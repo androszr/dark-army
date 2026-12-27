@@ -324,6 +324,22 @@ extension DaemonClient {
         await postReporting(["action": "chief_open"])
     }
 
+    /// The **Delivery Lead** row: open its one conversation, or find it alive.
+    func deliveryOpen() async -> ActionResult {
+        await postReporting(["action": "delivery_open"])
+    }
+
+    /// Scout: open his one conversation, or find it alive. The detail of a
+    /// success is the tab's id.
+    func scoutOpen() async -> ActionResult {
+        await postReporting(["action": "scout_open"])
+    }
+
+    /// One of Scout's three settings: `on`, `orders` or `hour`.
+    func scoutSet(_ field: String, _ value: Any) async -> ActionResult {
+        await postReporting(["action": "scout_set", "field": field, "value": value])
+    }
+
     /// Take one question off the Chief column's queue (loopback only).
     func chiefAskDismiss(_ id: String) async -> ActionResult {
         await post(["action": "chief_ask_dismiss", "id": id])
@@ -613,6 +629,18 @@ extension DaemonClient {
         await post(["action": "board_decision_answer", "card_id": cardId,
                     "answer": answer,
                     "expected_decision_question": expectedQuestion])
+    }
+
+    /// Send again: the recorded answer, once more, to the agent it did not
+    /// reach. The same verb carrying `resend`, so a late replay of the first
+    /// press is never read as this one; the daemon requires the stored
+    /// question and answer exactly and writes no new answer.
+    func resendDecision(cardId: String, answer: String,
+                        expectedQuestion: String) async -> ActionResult {
+        await post(["action": "board_decision_answer", "card_id": cardId,
+                    "answer": answer,
+                    "expected_decision_question": expectedQuestion,
+                    "resend": "1"])
     }
 
     /// Record Passed or Failed on a manual check file, with the person's

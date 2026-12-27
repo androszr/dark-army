@@ -45,6 +45,9 @@ struct Snapshot: Decodable {
     /// which decodes `available == false` and draws the Comm tab's one
     /// sentence.
     var mission = MissionSection()
+    /// How work flows and the Delivery Lead's fixes. Older Macs send none,
+    /// which decodes `available == false`.
+    var factory = FactorySection()
     /// The Review section: runs with their findings, picks and step ledger,
     /// read for the Needs you entry a run waiting on picks makes. Older Macs
     /// send none, which decodes `available == false`.
@@ -89,6 +92,11 @@ struct Snapshot: Decodable {
     /// and the screen says so in a line.
     var fleetActivity = FleetActivitySection()
 
+    /// Where work waits, stage by stage (`WorkRoad.swift`), drawn by the
+    /// Dashboard. Older Macs send none, which decodes `available == false`
+    /// and the Dashboard draws no road.
+    var workRoad = WorkRoad.Section()
+
     /// Live decision subjects, one per agent and one per card.
     var decisionItems: [PhoneInboxItem] { PhoneInbox.items(from: self) }
 
@@ -101,9 +109,10 @@ struct Snapshot: Decodable {
         case counts, agents, board, notifications, permissions, devices, collaboration
         case fleetFigures = "fleet_figures"
         case enrollment, inbox, security, mission, power, vitals, rebuild, review, flags, accounts
-        case maintenance, magpie
+        case maintenance, magpie, factory
         case localModel = "local_model"
         case fleetActivity = "fleet_activity"
+        case workRoad = "work_road"
         case stateDigest = "state_digest"
     }
 
@@ -131,8 +140,10 @@ struct Snapshot: Decodable {
         accounts = c.value(.accounts, AccountsSection())
         maintenance = c.value(.maintenance, MaintenanceSection())
         magpie = c.value(.magpie, MagpieSection())
+        factory = c.value(.factory, FactorySection())
         localModel = c.value(.localModel, LocalModelSection())
         fleetActivity = c.value(.fleetActivity, FleetActivitySection())
+        workRoad = c.value(.workRoad, WorkRoad.Section())
         stateDigest = c.value(.stateDigest, "")
     }
 
@@ -149,8 +160,10 @@ struct Snapshot: Decodable {
         case enrollment, devices, inbox, security, mission, power, vitals, rebuild, review, flags, accounts
         case maintenance
         case magpie
+        case factory
         case local_model
         case fleet_activity
+        case work_road
     }
 
     /// Take one section, named on the wire, from the picture already held.
@@ -181,8 +194,10 @@ struct Snapshot: Decodable {
         case .accounts: accounts = held.accounts
         case .maintenance: maintenance = held.maintenance
         case .magpie: magpie = held.magpie
+        case .factory: factory = held.factory
         case .local_model: localModel = held.localModel
         case .fleet_activity: fleetActivity = held.fleetActivity
+        case .work_road: workRoad = held.workRoad
         }
         return true
     }
@@ -497,9 +512,14 @@ struct MissionTab: Decodable, Equatable, Identifiable {
     /// The Chief Agent's tab (`chief.py`), the phone's Chief Agent tab; false
     /// from an older Mac.
     var chief = false
+    /// The Delivery Lead's tab, a read-only page of its own; false from an
+    /// older Mac.
+    var delivery = false
+    /// Scout's tab (`scout_agent.py`); false from an older Mac.
+    var scout = false
 
     enum CodingKeys: String, CodingKey {
-        case id, alive, name, support, chief
+        case id, alive, name, support, chief, delivery, scout
         case sessionId = "session_id"
         case openedAt = "opened_at"
         case localModel = "local_model"
@@ -525,6 +545,66 @@ struct MissionTab: Decodable, Equatable, Identifiable {
         localModel = (try? c.decodeIfPresent(String.self, forKey: .localModel)) ?? ""
         support = (try? c.decodeIfPresent(Bool.self, forKey: .support)) ?? false
         chief = (try? c.decodeIfPresent(Bool.self, forKey: .chief)) ?? false
+        scout = (try? c.decodeIfPresent(Bool.self, forKey: .scout)) ?? false
+        delivery = (try? c.decodeIfPresent(Bool.self, forKey: .delivery)) ?? false
+    }
+}
+
+/// The `factory` section of `/api/state` (`factory_flow.section`): how work
+/// flows and the Delivery Lead's fixes, every line made by the daemon and
+/// drawn as it is. Every key tolerant; an absent section reads as unavailable.
+struct FactorySection: Decodable, Equatable {
+    struct Station: Decodable, Equatable, Identifiable {
+        var id = ""
+        var label = ""
+        var line = ""
+        var worst = false
+
+        enum CodingKeys: String, CodingKey { case id, label, line, worst }
+
+        init(from decoder: Decoder) throws {
+            let c = try decoder.container(keyedBy: CodingKeys.self)
+            id = c.value(.id, "")
+            label = c.value(.label, "")
+            line = c.value(.line, "")
+            worst = c.value(.worst, false)
+        }
+    }
+
+    struct Fix: Decodable, Equatable, Identifiable {
+        var id = ""
+        var title = ""
+        var line = ""
+
+        enum CodingKeys: String, CodingKey { case id, title, line }
+
+        init(from decoder: Decoder) throws {
+            let c = try decoder.container(keyedBy: CodingKeys.self)
+            id = c.value(.id, "")
+            title = c.value(.title, "")
+            line = c.value(.line, "")
+        }
+    }
+
+    var available = false
+    /// Its conversation is open.
+    var open = false
+    /// The person's switch for its own fixes on main.
+    var landing = false
+    var stations: [Station] = []
+    var fixes: [Fix] = []
+
+    enum CodingKeys: String, CodingKey { case available, open, landing, stations, fixes }
+
+    init() {}
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        available = c.value(.available, false)
+        open = c.value(.open, false)
+        landing = c.value(.landing, false)
+        stations = c.value(.stations, [])
+        fixes = c.value(.fixes, [])
     }
 }
 
@@ -4207,6 +4287,10 @@ struct BoardCard: Decodable, Identifiable, Equatable {
     var decisionQuestion = ""
     var decisionAnswer = ""
     var decisionDue = false
+    /// The Mac's sentence saying the answer did not reach the agent
+    /// (`decision_undelivered`), drawn verbatim. Empty when there is nothing
+    /// to say, and from an older Mac.
+    var decisionUndelivered = ""
     /// Why a refinement found nothing to plan on this Prep card (the
     /// daemon's `no_work_note`), and whether the card waits on the person to
     /// delete it (`no_work_due`: the note on a Prep card, which the daemon
@@ -4459,6 +4543,7 @@ struct BoardCard: Decodable, Identifiable, Equatable {
         case decisionQuestion = "decision_question"
         case decisionAnswer = "decision_answer"
         case decisionDue = "decision_due"
+        case decisionUndelivered = "decision_undelivered"
         case noWorkNote = "no_work_note"
         case changeRequest = "change_request"
         case noWorkDue = "no_work_due"
@@ -4571,6 +4656,7 @@ struct BoardCard: Decodable, Identifiable, Equatable {
         decisionAnswer = c.value(.decisionAnswer, "")
         decisionDue = !decisionQuestion.isEmpty && decisionAnswer.isEmpty
             && (c.maybe(.decisionDue) ?? true)
+        decisionUndelivered = c.value(.decisionUndelivered, "")
         noWorkNote = c.value(.noWorkNote, "")
         changeRequest = c.value(.changeRequest, "")
         noWorkDue = !noWorkNote.isEmpty && column == "prep"

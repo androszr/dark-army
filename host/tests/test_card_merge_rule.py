@@ -169,26 +169,32 @@ def test_the_swift_tests_table_it():
 
 
 def test_all_three_surfaces_read_the_rule():
-    for path in (TILE, SHEET, PHONE_VIEW):
+    """The board reads the offers in one place (`CardOffers`), the card
+    window and the phone on their own screens."""
+    board = PANEL / "BoardCardActions.swift"
+    for path in (board, SHEET, PHONE_VIEW):
         text = _code(card_screen.source() if path == PHONE_VIEW else _read(path))
         assert "CardMerge.offered(" in text, path.name
         assert "CardMerge.fixOffered(" in text, path.name
         assert "CardMerge.reviewOffered(" in text, path.name
+    for path in (SHEET, PHONE_VIEW):
+        text = _code(card_screen.source() if path == PHONE_VIEW else _read(path))
         assert "CardMerge.verdictLine(" in text, path.name
     # No surface spells the labels or the states itself.
-    for path in (TILE, SHEET, PHONE_VIEW):
+    for path in (TILE, board, SHEET, PHONE_VIEW):
         text = _code(card_screen.source() if path == PHONE_VIEW else _read(path))
         assert '"Merge into main?"' not in text, path.name
         assert '"Fix the merge?"' not in text, path.name
         assert '"Review: ' not in text, path.name
 
 
-def test_the_tile_sends_the_three_verbs_and_arms_merge_and_fix_in_their_own_slots():
-    tile = _code(_read(TILE))
-    assert "client.boardMerge(card.id)" in tile
-    assert "client.boardMergeFix(card.id)" in tile
-    assert "client.boardReviewRun(card.id)" in tile
-    assert "state.armMerge(card.id)" in tile and "state.armFix(card.id)" in tile
+def test_the_board_sends_the_three_verbs_and_the_window_keeps_its_slots():
+    board = _code(_read(PANEL / "BoardCardActions.swift"))
+    assert "client.boardMerge(id)" in board
+    assert "client.boardMergeFix(id)" in board
+    assert "client.boardReviewRun(id)" in board
+    # A merge nobody reviewed asks first.
+    assert "if verb == .merge && card.reviewVerdict.isEmpty {" in board
     state = _code(_read(PANEL / "BoardState.swift"))
     assert "@Published var mergeArmed: String?" in state
     assert "@Published var fixArmed: String?" in state

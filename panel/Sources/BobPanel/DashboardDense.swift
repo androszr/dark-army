@@ -19,7 +19,9 @@ enum DashboardDense {
     static let cellMinWidth: CGFloat = 150
     static let rowGap: CGFloat = 12
     static let pagePad: CGFloat = 16
-    static let headlineHeight: CGFloat = 28
+    /// What the fold gives the band: its head line and a question with three
+    /// answers. A budget, never a frame.
+    static let bandHeight: CGFloat = 360
     /// A budget the tests check, never a frame on the Map or the stack.
     static let mainRowHeight: CGFloat = 576
     static let bottomRowHeight: CGFloat = 156
@@ -72,7 +74,7 @@ enum DashboardDense {
         // The figure is the whole count, the one the toolbar says; the line
         // says how much of it is outside the projects shown.
         let needs = elsewhere > 0 ? "\(elsewhere) elsewhere"
-            : waiting > 0 ? "› Answer" : "nothing waiting"
+            : waiting > 0 ? "› Next" : "nothing waiting"
         // The figure is one day's (or the live sessions'), never the
         // sparkline's total. While today's records are unread, or nothing is
         // composed yet, the tile says so instead.
@@ -104,38 +106,6 @@ enum DashboardDense {
                  tone: DashboardRules.tone(warn: cpuHot, empty: gauges.isEmpty),
                  tag: tag),
         ]
-    }
-
-    // MARK: - needs you
-
-    /// The ask that has waited longest: among entries to answer, the smallest
-    /// `since` above 0, else the first undated one, else the list's first.
-    static func oldestAsk(_ inbox: [InboxItem]) -> InboxItem? {
-        let asks = inbox.filter { $0.wire.kind == .answer }
-        if let dated = asks.filter({ $0.since > 0 }).min(by: { $0.since < $1.since }) {
-            return dated
-        }
-        return asks.first ?? inbox.first
-    }
-
-    static func needsWord(for wire: InboxWireKind) -> String {
-        switch wire {
-        case .permission, .question, .startAsked, .decision, .settingProposed:
-            return "Answer"
-        case .endedWork, .reviewPicks: return "Review"
-        case .manualCheck: return "Check"
-        case .waiting, .mergeTrip: return "Open"
-        }
-    }
-
-    /// The symbol for that word on the row's icon button.
-    static func needsIcon(for wire: InboxWireKind) -> String {
-        switch needsWord(for: wire) {
-        case "Answer": return CardActionWeight.icon(.answer)
-        case "Review": return "eye"
-        case "Check": return "checklist"
-        default: return "arrow.up.right"
-        }
     }
 
     // MARK: - cards (already scoped by the caller)

@@ -249,6 +249,18 @@ def test_two_stopfailures_log_one_error(tmp_path):
     assert d._event_log.recent()[0]["text"] == "claude hit an API error in bob"
 
 
+def test_a_usage_limit_stop_is_logged_as_usage_limit(tmp_path):
+    d = _daemon(tmp_path)
+    _known(d)
+    asyncio.run(d._handle_message(
+        {"event": "add", "hook": "StopFailure", "session_id": "s1",
+         "project": "bob", "message": "You've hit your limit",
+         "error_kind": "rate_limit"}))
+    entry = d._event_log.recent()[0]
+    assert entry["detail"]["reason"] == "usage_limit"
+    assert entry["text"] == "claude stopped on its usage limit in bob"
+
+
 # ── permissions ───────────────────────────────────────────────────────────────
 
 def _ask(daemon, *, sid="s1", request_id="hook-abc", claim="cl41m"):
@@ -290,10 +302,11 @@ def test_channel_ask_then_channel_gone_logs_lapsed_with_why(tmp_path):
     d._session_states["s1"] = {"pid": 4242, "last_event": 0}
     d._handle_channel_message(
         {"type": "channel_attach", "port": 51000, "pid": 4242, "cwd": "/tmp",
-         "session_id": "s1", "is_channel": True, "secret": "",
-         "host": cs.HOST_CLAUDE})
+         "session_id": "s1", "is_channel": True, "secret": "s3cret",
+         "proves_asks": True, "host": cs.HOST_CLAUDE})
     d._handle_channel_message({
         "type": "channel_permission_request", "port": 51000, "pid": 4242,
+        "secret": "s3cret",
         "request_id": "abcde", "tool_name": "Bash",
         "description": "Delete the build directory",
         "input_preview": '{"command": "rm -rf .build"}'})

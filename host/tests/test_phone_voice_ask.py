@@ -292,7 +292,7 @@ def test_a_write_that_outruns_the_budget_is_unconfirmed_within_the_budget(probe)
 def test_the_unconfirmed_line_does_not_claim_nothing_was_sent(probe):
     lines = dict(zip(*[probe({"mode": "outcomes"})[k] for k in ("raw", "lines")]))
     assert "Nothing was sent" not in lines["unconfirmed"]
-    assert "Check Comm" in lines["unconfirmed"]
+    assert "Check their chat on the Agents tab" in lines["unconfirmed"]
 
 
 def test_voice_ask_bounds_the_write_by_the_budget():
@@ -333,7 +333,7 @@ def spoken(probe, text):
 
 def test_spoken_turns_a_code_fence_into_one_sentence(probe):
     assert spoken(probe, "Run this:\n```bash\nls -la\n```\nDone.") \
-        == "Run this: There is code in Comm. Done."
+        == "Run this: There is code in the chat. Done."
 
 
 def test_spoken_strips_markdown_and_link_targets(probe):
@@ -342,14 +342,14 @@ def test_spoken_strips_markdown_and_link_targets(probe):
 
 
 def test_spoken_keeps_three_sentences_and_says_where_the_rest_is(probe):
-    assert spoken(probe, "One. Two. Three. Four.") == "One. Two. Three. The rest is in Comm."
+    assert spoken(probe, "One. Two. Three. Four.") == "One. Two. Three. The rest is in the chat."
 
 
 def test_spoken_cuts_a_long_reply_at_a_word(probe):
     long = " ".join(["wordy"] * 200)
     out = spoken(probe, long)
     head, tail = out.rsplit(" The rest", 1)
-    assert tail == " is in Comm."
+    assert tail == " is in the chat."
     assert len(head) <= 300
     assert "wordy." in head and not head.endswith("wor.")
 

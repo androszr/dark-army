@@ -51,9 +51,11 @@ INVARIANT_PINS: dict[str, tuple[str, ...]] = {
     "GoalThreadRule": (_T + "test_goal_thread_phone.py",),
     "SentPictures": (_T + "test_sent_pictures.py",),
     "LookRules": (_T + "test_mac_look.py",),
+    "AskRules": (_T + "test_mac_ask_first.py",),
     "AnotherPass": (_T + "test_change_request.py",),
     "RefusalRecovery": (_T + "test_refusal_recovery.py",),
     "AgentStateMark": (_T + "test_agent_state_mark.py",),
+    "WorkRoad": (_T + "test_work_road.py",),
     "WorkInHand": (_T + "test_work_in_hand_swift.py",),
     "BoardQueueLine": (_T + "test_board_queue_column.py",),
     # The other invariants a Swift-reading test guards.
@@ -69,12 +71,17 @@ INVARIANT_PINS: dict[str, tuple[str, ...]] = {
         _T + "test_phone_writes.py",
         _T + "test_terminal_socket.py",
         _T + "test_terminal_stream.py",
+        _T + "test_source_conventions.py::"
+        "test_the_panel_sends_x_bob_token_and_never_authorization",
     ),
     "CommRules": (_T + "test_comm_rules.py",),
     "CommChat": (_T + "test_comm_chat.py",),
     "CyberField": (_T + "test_cyber_field.py",),
     "RunFigures": (_T + "test_run_figures.py",),
     "CardMerge": (_T + "test_card_merge_rule.py",),
+    "CardStateRule": (_T + "test_mac_board_cards.py",),
+    "CardCheckRule": (_T + "test_mac_board_cards.py",),
+    "CardVerbWords": (_T + "test_mac_board_cards.py",),
 }
 
 #: What a pin's text must contain to be said to name the rule, where the

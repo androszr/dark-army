@@ -222,7 +222,7 @@ async def test_a_crash_between_the_inserts_and_the_update_rolls_back(
 
 
 @pytest.mark.parametrize("field,value", [
-    ("column_name", "prep"), ("queue_state", "queued"),
+    ("column_name", "prep"), ("batch_id", "b1"),
     ("session_id", "s9"), ("link_state", "dispatching")])
 @pytest.mark.asyncio
 async def test_a_card_that_moved_on_refuses_and_rollback_leaves_the_board(
@@ -490,13 +490,16 @@ async def test_a_press_then_a_reset_never_starts_the_card_again(
         world, monkeypatch):
     cid, passes = await _held(world, monkeypatch)
     ok, detail = await world.d.dispatch_card(cid)
-    assert ok, detail
+    # Too big to build: the press opens the splitting session and queues it.
+    assert not ok and detail == dispatch.SPLITTING_NOTE
     assert world.get(cid)["start_when_planned"] == ""
     await world.d.reset_card(cid, {"column_name": "backlog"})
+    await world.d.unqueue_card(cid)
     world.d._dispatch_attempts.clear()
     await passes()
     await passes(daemon_card_size.SIZE_WAIT_SECONDS)
-    assert len(world.opened) == 1
+    # The attaching session was still splitting it, so nothing ever opened.
+    assert world.opened == []
     assert world.get(cid)["column_name"] == "backlog"
 
 
@@ -588,6 +591,8 @@ async def test_a_held_batch_member_is_not_started_again_once_the_batch_is_gone(
     head = world.planned("Head", path=world.write(
         "small", "## How I'll build it\n\n1. a\n"))
     cid, passes = await _held(world, monkeypatch)
+    # A batch leaves a too-big card out, so the plan gains its reason first.
+    world.whole(9, header=[f"- **One card because:** {LONG_REASON}"])
     ok, detail = await world.d.start_cards([head["id"], cid])
     assert ok, detail
     member = world.get(cid)
@@ -639,7 +644,30 @@ async def test_only_a_persons_refused_start_spends_the_tick(
 async def test_an_automatic_start_that_starts_spends_the_tick(
         world, monkeypatch):
     cid, _passes = await _held(world, monkeypatch)
+    # The attaching session has had its turn.
+    world.d._split_asked.clear()
     with daemon_board.automatic_start():
         ok, detail = await world.d.dispatch_card(cid)
-    assert ok, detail
+    assert not ok and detail == dispatch.SPLITTING_NOTE
+    assert len(world.opened) == 1
     assert world.get(cid)["start_when_planned"] == ""
+
+
+@pytest.mark.parametrize("stored, filed", [("60", True), ("", False)])
+@pytest.mark.asyncio
+async def test_card_limit_of_the_goal_admits_a_split(world, stored, filed):
+    goal = world.card("Goal: X", kind="goal", column_name="in_progress")
+    if stored:
+        world.store.set_goal_card_limit(goal["id"], int(stored))
+    for n in range(39):
+        world.store.create({"title": f"old {n}", "goal_id": goal["id"],
+                            "root": world.root})
+    card = world.planned()
+    with world.store._lock:
+        world.store._conn.execute(
+            "UPDATE cards SET goal_id=? WHERE id=?", (goal["id"], card["id"]))
+        world.store._conn.commit()
+    reply = await world.split(world.stages(2))
+    assert reply["ok"] is filed, reply
+    if not filed:
+        assert "may file 40" in reply["detail"]

@@ -510,3 +510,19 @@ def test_integration_and_security_reading_the_diff_sections_are_byte_identical()
 def test_every_reviewers_reading_the_diff_opens_the_same_way(role):
     opening = "Review the packet's **delta identity** (`ship-delta-paths.txt`,"
     assert " ".join(_raw_section(role, READING_THE_DIFF).split()).startswith(opening), role
+
+
+@pytest.mark.parametrize("relative, phrases", [
+    (".claude/agents/bc-implementer.md",
+     ("A test proves behaviour, not wording",
+      "a new row in an existing table to a new file",
+      "security, data-loss or destructive-action test",
+      "loop.py tests-added", "TESTS ADDED:")),
+    (".claude/agents/bc-planner.md",
+     ("a new row in a named existing table to a new test file",)),
+    (".claude/skills/buildidea/references/implement.md", ("TESTS ADDED:",)),
+])
+def test_the_rule_for_new_tests_is_stated(relative, phrases):
+    text = " ".join((REPO / relative).read_text(encoding="utf-8").split())
+    for phrase in phrases:
+        assert phrase in text, phrase

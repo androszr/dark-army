@@ -109,6 +109,8 @@ struct TerminalPane: View {
                        value: GraceCover.stated(session: agent.sessionId,
                                                 visible: client.visible, inGrace: covered))
         }
+        // A terminal stays dark, its note and header with it.
+        .environment(\.colorScheme, .dark)
     }
 
     private var header: some View {

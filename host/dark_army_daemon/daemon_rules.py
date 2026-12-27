@@ -21,7 +21,8 @@ import logging
 import secrets
 import time
 
-from . import account_handoff, chief, daemon_board, dispatch, mission
+from . import (account_handoff, chief, daemon_board, delivery, dispatch,
+               mission, scout_agent)
 
 logger = logging.getLogger("dark-army")
 
@@ -40,16 +41,24 @@ class RulesMixin:
     def _rules_kind(entry: dict) -> str:
         if entry.get("chief"):
             return "chief"
+        if entry.get("scout"):
+            return "scout"
+        if entry.get("delivery"):
+            return "delivery"
         return "support" if entry.get("support") else "lead"
 
     def _rules_digest_for(self, kind: str, brief_digest: str, root) -> str:
         """The rules a `kind` spawned in `root` with that brief holds. The
         grants are built for **no** projects, so enrolling one is not a rule
         change."""
-        if kind == "chief":
+        if kind in ("chief", "delivery", "scout"):
+            who = {"chief": chief, "delivery": delivery}.get(kind, scout_agent)
+            if kind == "scout":
+                # His closed tool list and his reader are rules too.
+                brief_digest += scout_agent.agents_json("")
             return mission.rules_digest(
-                brief_digest, chief.AGENT_NAME, chief.AGENT_DESCRIPTION,
-                chief.allowed_tools(root, ()), chief.DISALLOWED_TOOLS)
+                brief_digest, who.AGENT_NAME, who.AGENT_DESCRIPTION,
+                who.allowed_tools(root, ()), who.DISALLOWED_TOOLS)
         return mission.rules_digest(
             brief_digest, mission.AGENT_NAME, mission.AGENT_DESCRIPTION,
             mission.allowed_tools(root, ()), ())
@@ -61,7 +70,9 @@ class RulesMixin:
         if not root:
             return ""
         root = dispatch.normalise_root(str(root))
-        read = chief.read_brief if kind == "chief" else mission.read_brief
+        read = {"chief": chief.read_brief, "delivery": delivery.read_brief,
+                "scout": scout_agent.read_brief}.get(
+            kind, mission.read_brief)
         brief, refusal = read(root)
         if refusal:
             return ""
@@ -185,6 +196,12 @@ class RulesMixin:
         if kind == "chief":
             args.update(chief=True, extra_tab=False,
                         prompt=chief.REOPEN_PROMPT)
+            return args
+        if kind == "scout":
+            args.update(scout=True, prompt=scout_agent.REOPEN_PROMPT)
+            return args
+        if kind == "delivery":
+            args.update(delivery=True, prompt=delivery.REOPEN_PROMPT)
             return args
         if kind == "support":
             args["prompt"] = mission.SUPPORT_OPENING_PROMPT

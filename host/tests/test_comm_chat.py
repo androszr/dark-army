@@ -94,7 +94,8 @@ def test_the_phone_draws_only_the_chat():
     assert ".lineLimit(" not in chat
     # Replies are prose (system sans 15, 4 pt between lines), never mono;
     # code blocks inside still draw mono (`MarkdownText`'s own rule).
-    assert "MarkdownText(source: bubble.text, base: 15).equatable()" in chat
+    # The Chief's and a lead's chat draw them at body size.
+    assert "MarkdownText(source: bubble.text, base: asksInField ? replyBase : 15).equatable()" in chat
     assert ".lineSpacing(4)" in chat
     assert "mono: true" not in chat.split("private func agentText", 1)[1].split("private func echoView", 1)[0]
 
@@ -211,6 +212,24 @@ out["bottomStep"] = [
     // A rubber band's bounce while a reply grows is not the reader leaving.
     step(bounced, 1010, 10, 600, true),
     step(rest, 1080, 134, 600, true),
+]
+out["reachedEnd"] = [
+    // Arriving.
+    CommChat.reachedEnd(false, gap: 10, from: 80, resized: false),
+    // A small move up is not an arrival.
+    CommChat.reachedEnd(false, gap: 20, from: 5, resized: false),
+    // A rubber band's bounce is not a move up.
+    CommChat.reachedEnd(false, gap: -60, from: 0, resized: false),
+    // A move past the slack leaves the end.
+    CommChat.reachedEnd(true, gap: 41, from: 10, resized: false),
+    // A new size keeps what was true, and makes nothing true.
+    CommChat.reachedEnd(true, gap: 30, from: 10, resized: true),
+    CommChat.reachedEnd(false, gap: 30, from: 80, resized: true),
+]
+out["restsAtEnd"] = [
+    CommChat.restsAtEnd(gap: 40, reachedEnd: false),
+    CommChat.restsAtEnd(gap: 41, reachedEnd: false),
+    CommChat.restsAtEnd(gap: 120, reachedEnd: true),
 ]
 out["earlier"] = [CommChat.earlierLabel(hidden: 0), CommChat.earlierLabel(hidden: 1),
                   CommChat.earlierLabel(hidden: 12), CommChat.earlierLabel(hidden: 500)]
@@ -416,8 +435,12 @@ def test_both_chats_draw_the_state_the_step_and_the_receipts():
         assert "CommChat.receipts(" in text or "receipts(" in text, name
     assert "CommPhaseBar(" in mac
     assert "CommChat.phase(" in mac and "CommChat.phase(" in header
-    assert "CommChat.phaseWord(" in header
-    assert "CommChat.phaseHint(" in mac and "CommChat.phaseHint(" in header
+    # The phone's bar says the state in words (`ChatPageRules.stateWords`).
+    assert "ChatPageRules.stateWords(" in (PHONE / "ChatHeader.swift").read_text()
+    assert "ChatPageRules.stateWords(" in header
+    assert "CommChat.phaseHint(" in mac
+    # The phone's field names whom it speaks to (`MessageFieldRules`).
+    assert "MessageFieldRules.placeholder(" in (PHONE / "MessageField.swift").read_text()
 
 
 def test_a_helper_reads_as_its_own_line(ran):
@@ -468,6 +491,14 @@ def test_the_end_coming_to_a_reader_releases_them(ran):
     released, held = "reader(atBottom: true)", "stay"
     assert ran["bottomStep"] == [released, released, released, held, held,
                                  "follow", "reader(atBottom: false)"]
+
+
+def test_a_readers_own_move_is_what_reaches_the_end(ran):
+    assert ran["reachedEnd"] == [True, False, True, False, True, False]
+
+
+def test_a_chat_at_rest_counts_at_the_end_by_where_it_rests(ran):
+    assert ran["restsAtEnd"] == [True, False, True]
 
 
 def test_the_button_says_what_waits_below(ran):
@@ -579,13 +610,12 @@ def test_the_phone_chat_stack_is_eager_so_the_chat_never_goes_dark():
 
 def test_the_phone_sends_a_message_with_its_line_breaks_as_the_mac_does():
     comm = (PHONE / "CommView.swift").read_text()
-    send = comm.split("private func send(_ text: String", 1)[1].split("private func ", 1)[0]
-    assert "CommRules.message(from: text)" in send
-    assert "CommRules.line(from: text)" not in send
+    send = comm.split("private func send(_ pressed", 1)[1].split("private func ", 1)[0]
+    assert "CommRules.message(from: pressed ?? draft.text)" in send
     mac = (PANEL / "MissionChatPane.swift").read_text()
     assert "CommRules.message(from: expanded)" in mac
     # The count the cap is judged on is the message's, not the collapsed line's.
-    assert "CommRules.length(of: draft)" in comm
+    assert "CommRules.length(of: draft.text)" in send
 
 
 def test_the_sealed_door_hands_a_multiline_message_to_the_terminal_untouched():
@@ -612,8 +642,14 @@ def test_the_sealed_door_hands_a_multiline_message_to_the_terminal_untouched():
 
 def test_the_phone_draws_the_welcome_only_once_caught_up():
     chat = (PHONE / "CommChatView.swift").read_text()
-    assert "if settled { empty } else { loadingRow }" in chat
-    assert "if settled, bubbles.isEmpty, echoes.isEmpty {" in chat
+    # An agent's sheet: a failure says why first, then the empty page only
+    # once caught up.
+    assert "else if let reason = failure { loadingRow(reason) }" in chat
+    assert "else if settled { empty } else { waitingRow }" in chat
+    assert "if !asksInField, settled, bubbles.isEmpty, nothingSent {" in chat
+    # The Chief's and a lead's chat: quiet shapes until caught up, never the
+    # empty page.
+    assert "else if !settled { loadingShapes }" in chat
     assert "loading the conversation…" in chat
 
 
@@ -661,8 +697,11 @@ def test_the_mac_composer_keeps_up_with_the_terminal():
 
 def test_the_phone_folds_its_chips_into_a_menu_and_confirms_clear():
     view = (PHONE / "CommView.swift").read_text()
-    assert "CommRules.showsChips(messageCount: pageHasMessages ? 1 : 0)" in view
-    assert "if pageHasMessages { moreMenu }" in view
+    rules = (PHONE / "MessageFieldRules.swift").read_text()
+    assert "chipRow" not in view and "moreMenu" not in view
+    assert "CommRules.menuLines(mission: true)" in rules
+    assert "CommRules.chiefChips" in rules
+    assert "clearChat: { confirmClear = true }" in view
     assert ".confirmationDialog(CommRules.clearQuestion" in view
 
 
@@ -701,17 +740,23 @@ def test_both_chats_hold_the_small_fixes_of_the_repair_pass():
     # W1: a send during a burst restarts the window.
     assert ".task(id: burstToken)" in phone and "burstToken += 1" in phone
     assert phone.count("burst = true") == 1, "only startBurst sets it"
-    # W2: a first read that never lands says so, with Retry.
-    assert "Can't reach the Mac" in phone and "client.status == .unreachable" in phone
+    # W2: a first read that never lands says why, with Try again that asks
+    # again every time it is pressed.
+    assert "client.status == .unreachable" in phone and "ReadTrouble.notYet" in phone
+    assert "Can't reach the Mac" not in phone
+    assert 'DecryptButton("Try again") { tryAgain() }' in phone
+    assert "loadTry += 1" in phone and r'.task(id: "\(session)|\(settled)|\(loadTry)")' in phone
+    assert "client.askConversationAgain(own)" in phone
+    assert "Not up to date. " in phone
+    assert "unreachable: client.status == .unreachable" in phone.split(
+        "private var staleReason", 1)[1][:400]
     # W3: one page per scroll until the place-keeping scroll has settled.
     assert "!loadingEarlier" in phone and "loadingEarlier = false" in phone
     # W4: Copy on any bubble of a run copies the whole run.
     assert "runMarkdown(_ bubbles: [CommChat.Bubble], containing index: Int)" in phone
     # F4: the dock never builds bubbles per keystroke.
     view = (PHONE / "CommView.swift").read_text()
-    start = view.index("private var pageHasMessages: Bool {")
-    assert "chatBubbles" not in view[start:start + 600]
-    assert "CommChat.drawsBubble(" in view[start:start + 600]
+    assert "chatBubbles" not in view
     # F2 / F3: a new word shows no old rows; no word clears Escape's hold.
     completion = (PANEL / "CommCompletion.swift").read_text()
     update = completion[completion.index("func update(text:"):completion.index("func move(")]

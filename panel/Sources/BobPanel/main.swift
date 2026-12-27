@@ -26,18 +26,6 @@ enum PanelMetrics {
 
     static let sectionHeader: CGFloat = 27
 
-    /// One line of the htop table, every field single-line. **Only the
-    /// estimate** before a list reports its own height — `PanelView.tableHeight`
-    /// and `processViewportHeight(count:measured:)` both replace it with the
-    /// measurement as soon as one lands. It is deliberately not the drawn
-    /// figure (the 16pt chip slot over 5pt either side draws 26pt): sizing a
-    /// viewport from this constant is what once cut the last row mid-line.
-    static let processRow: CGFloat = 24
-    /// How many items a rail list shows before it scrolls. Shared by the
-    /// process table and the pipeline lists so the four rail sections
-    /// show the same number of rows. 7.5 peeks the next item; it was 3.5,
-    /// which left the rail mostly empty under a fleet of nine.
-    static let railVisibleItems: CGFloat = 7.5
     /// One caption line under the project tabs.
     static let projectFacts: CGFloat = 22
     /// The Comm tab's terminal column, overlaid on the wide pane's trailing
@@ -473,10 +461,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         ) { [weak self] note in
             // The ⌘K palette names a section (`SettingsSectionID`'s raw
             // value); the ⋯ button names none and keeps the last one.
-            let section = (note.object as? String).flatMap(SettingsSectionID.init(rawValue:))
+            let word = note.object as? String ?? ""
             MainActor.assumeIsolated {
                 guard let self else { return }
-                if let section { self.settingsWindow?.state.section = section }
+                if let section = SettingsHomes.landing(word) {
+                    self.settingsWindow?.state.section = section
+                    self.settingsWindow?.state.page = SettingsHomes.landingPage(word)
+                }
                 self.settingsWindow?.present()
                 Trace.log("settings shown")
             }
@@ -492,6 +483,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
             forName: .panelOpenSettingsRow, object: nil, queue: .main
         ) { [weak self] note in
             let rowId = note.object as? String ?? ""
+            // Only the menus' *Stop Everything…* asks; Lead Agents' own open
+            // request never carries it.
+            let ask = note.userInfo?["ask"] as? Bool ?? false
             MainActor.assumeIsolated {
                 guard let self, let window = self.settingsWindow else { return }
                 if let hit = SettingsLocator.hit(rowId: rowId,
@@ -499,6 +493,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
                     window.state.jump(to: hit)
                 }
                 window.present()
+                if ask, rowId == SettingsMenuModel.killRowId {
+                    // A turn later, so the row is there for the question.
+                    DispatchQueue.main.async {
+                        window.actions.handleCustom(.killSwitch)
+                    }
+                }
                 Trace.log("settings shown at a row")
             }
         }
@@ -697,6 +697,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         cancelGrace()
         // A held press is sent, never dropped with the window.
         LookPresses.shared.flush()
+        AskPresses.shared.flush()
         // While `panel.screen` is still valid: a move followed within the
         // coalescing window by Escape would otherwise fire the save after
         // `orderOut`, find no screen, and silently lose the frame.
@@ -745,13 +746,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     /// makes the row's `@FocusState` really go false, and its one `onChange`
     /// route releases the slot; the by-hand clear stays as the floor.
     ///
-    /// Guarded on the switcher actually holding the slot, so the hosted
+    /// An answer card holding the keys is let go the same way, or it comes back
+    /// ringed while Return goes to the key monitor.
+    ///
+    /// Guarded on one of the two actually holding the keys, so the hosted
     /// terminal's caret (`TerminalFocus.holdsCaret`) and a text view
     /// dictation promoted (`DictationFocus`) survive a hide exactly as they
     /// did before — neither is ever the responder this resigns.
     private func releaseSwitcherFocus(reason: String) {
-        guard boardState.switcherFocused != nil else { return }
-        Trace.log("switcher released (\(reason))")
+        guard boardState.switcherFocused != nil || AskBandState.keyboardHeld else { return }
+        Trace.log("keyboard released (\(reason))")
         panel?.makeFirstResponder(nil)
     }
 
@@ -782,6 +786,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     /// for Undo goes first (`LastSends`).
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
         LookPresses.shared.flush()
+        AskPresses.shared.flush()
         guard LastSends.count > 0 else { return .terminateNow }
         LastSends.settle { sender.reply(toApplicationShouldTerminate: true) }
         return .terminateLater
@@ -801,6 +806,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         cancelGrace()             // a close is immediate, like `hide()`
         windowNav.noteAway()
         LookPresses.shared.flush()
+        AskPresses.shared.flush()
         flushPendingFrameSave()   // drag-then-⌘W must not lose the frame
         Trace.log("closed")
         releaseSwitcherFocus(reason: "close")
@@ -1114,6 +1120,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     /// dead pipe and relaunches on the next `show`/`toggle`.
     @objc private func quitFromMenu(_ sender: Any?) {
         LookPresses.shared.flush()
+        AskPresses.shared.flush()
         PanelUsage.shared.windowHidden(how: .quit)
         PanelExit.requested("user quit")
     }

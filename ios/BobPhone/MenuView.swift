@@ -40,7 +40,9 @@ enum MenuSection: String, CaseIterable, Hashable, Identifiable {
     /// (`MenuView.visible`) — a dim row that opens a "not yet" page is a
     /// promise the phone cannot keep, so it is simply absent.
     static var onGrid: [MenuSection] {
-        allCases.filter { $0 != .usage && $0 != .designSystem && $0 != .fleet }
+        allCases.filter {
+            $0 != .usage && $0 != .designSystem && $0 != .fleet && $0 != .comm
+        }
     }
 
     /// One plain line on what is inside. No live counts.
@@ -228,8 +230,6 @@ struct MenuView: View {
         f.weekCards = client.heldHistoryWeek()?.cards.count
         f.ideas = lit(.scouting)
         f.ideasLine = MenuSection.scouting.detail
-        f.terminals = lit(.terminals)
-        f.terminalsLine = MenuSection.terminals.detail
         f.map = lit(.map)
         f.mapLine = MenuSection.map.detail
         f.comm = lit(.comm)
@@ -431,9 +431,9 @@ struct MenuSectionScreen: View {
         case .designSystem:
             SignalWorkshopPhone()
                 .navigationTitle("Design system")
-        case .terminals:
-            TerminalsView(client: client)
-                .navigationTitle("terminals")
+        case .terminals, .fleet:
+            // Both words land on Agents (`PhoneLanding`); neither has a page.
+            EmptyView()
         case .comm:
             // Lead Agents' conversation, as the Comm tab drew it.
             CommView(client: client, selected: selected)
@@ -457,9 +457,6 @@ struct MenuSectionScreen: View {
                               client: client)
                     .background(SwipeBackKeeper())
             }
-        case .fleet:
-            FleetView(client: client)
-                .navigationTitle("fleet")
         case .magpie:
             // The screen itself says why an unsupported, missing or
             // switched-off Magpie is not usable.

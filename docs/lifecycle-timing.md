@@ -21,7 +21,20 @@ gap rows untouched, then VACUUMs.
 so each wake is a gap on every card; with no episode open and no fact that
 opens one, `_mark_gap(idle=True)` writes no row, since no reader counts it.
 `_drop_idle_gaps_once` deleted the older rows (`idle_gaps_dropped`).
-`lifecycle_span_join` and `lifecycle_span_execution` serve the per-pass reads.
+
+**A span's end is in no index** but the execution total's
+(`lifecycle_span_execution`), since it moves on every pass for every open
+card. `_confirm_spans` finds the newest span of its key by start, through
+`lifecycle_span_card`; `lifecycle_span_join` held the end, and is dropped on
+every open because an older build makes it again.
+
+**Repeated gaps are one row with a count.** Retention never takes a gap row,
+so each open folds an episode's gaps of one reason into the earliest, with
+the others counted in `folded` (`_fold_gaps`). No figure moves: the earliest
+gap alone decides whether a sample is partial, and `gap_count` adds `folded`
+(an older build shows the smaller count). A file holding over
+10,000 empty pages is then shrunk (`_give_back_pages`), on a connection of its
+own since a VACUUM is refused beside an open statement; once on a real Mac: 804k rows to 355k, 190 MB to 84 MB, 7.5 seconds.
 
 ## What is measured
 

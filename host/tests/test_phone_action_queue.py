@@ -38,7 +38,7 @@ PHONE = ROOT / "ios" / "BobPhone"
 #: `OutboxStore` are stubbed in the harness — the two constants
 #: `Receipts.swift` reads off them are values, not behaviour.
 SOURCES = [
-    "Receipts.swift", "Models.swift", "DeployGroup.swift", "AreaWire.swift", "Collaboration.swift",
+    "Receipts.swift", "Models.swift", "DeployGroup.swift", "WorkRoad.swift", "AreaWire.swift", "Collaboration.swift",
     "Actions.swift", "Inbox.swift", "RunFigures.swift", "RunHealth.swift",
     "HostAddress.swift", "WorkReport.swift", "ReviewRules.swift", "Haptics.swift",
     "FlagRules.swift",  # `Snapshot.flags`'s section type
@@ -172,6 +172,9 @@ func runScript(_ steps: [[String: String]], snapshot: Snapshot?) {
     for step in steps {
         let known = Set(ledger.receipts.map(\.id))
         switch step["op"] ?? "" {
+        case "load":
+            ledger.load()
+            for r in ledger.receipts { names[r.id] = r.id }
         case "enqueue":
             let r = ledger.enqueue(action: step["action"] ?? "x", scope: step["scope"] ?? "s",
                                    fields: [:], effect: .none, pairingToken: "p",
@@ -393,7 +396,8 @@ def _run(binary: pathlib.Path, payload: dict) -> dict:
     home.mkdir(exist_ok=True)
     proc = subprocess.run([str(binary)], input=json.dumps(payload),
                           capture_output=True, text=True, timeout=30,
-                          check=False, env={**os.environ, "HOME": str(home)})
+                          check=False, env={**os.environ, "HOME": str(home),
+                               "CFFIXED_USER_HOME": str(home)})
     assert proc.returncode == 0, proc.stderr or proc.stdout
     out = {}
     for line in proc.stdout.splitlines():
@@ -417,6 +421,27 @@ def _r(id: str, scope: str, state: str = "queued", created: float = 0,
 
 
 # --- the arithmetic -------------------------------------------------------------
+
+
+def test_a_refused_typed_message_outlives_the_retention(queue_bin):
+    """The record is the only copy of the words: a day old and read, it
+    stays through a load and the next write; a refused verb still ages out."""
+    support = queue_bin.parent / "home" / "Library" / "Application Support"
+    support.mkdir(parents=True, exist_ok=True)
+
+    def row(ident, action, fields):
+        return {"id": ident, "action": action, "scope": ident, "state": "refused",
+                "createdAt": 1000.0, "fields": fields, "lastError": "no",
+                "pairingToken": "p"}
+
+    (support / "receipts.json").write_text(json.dumps([
+        row("typed", "terminal_input", {"session_id": "s", "text": "keep me"}),
+        row("own", "answer_question", {"other_text": "mine"}),
+        row("key", "terminal_input", {"session_id": "s", "bytes": "Gw=="}),
+        row("verb", "board_start", {"card_id": "c"}),
+    ]))
+    left = _ledger(queue_bin, [{"op": "load"}, {"op": "enqueue", "as": "next"}])
+    assert sorted(left) == ["next", "own", "typed"]
 
 
 def test_creation_order_across_scopes(queue_bin):
@@ -1653,13 +1678,12 @@ def test_the_sender_and_the_direct_press_hold_those_rules():
 
 
 def test_a_group_names_its_questions_before_face_id_is_asked():
-    client = _text("Client.swift")
-    body = _block(client, "    func enqueue(action: String", 3600)
+    body = _enqueue(_text("Client.swift"))
     assert body.index("let atTap = snapshot") \
         < body.index("RemoteAuth.shared.authorize()") \
         < body.index("write(action: action")
     assert "atTap: atTap" in body
-    written = _block(client, "private func write(action: String", 4200)
+    written = _block(_text("Client.swift"), "private func write(action: String", 4200)
     assert "ReceiptLedger.queueBaseline(" in written
     assert "fields: fields, in: atTap)" in written
 

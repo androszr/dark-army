@@ -37,4 +37,22 @@ final class ChiefOfficeTests: XCTestCase {
         let away = ChiefOffice.frame(.away, t: 3)
         XCTAssertEqual(away.soft.count, 0)
     }
+
+    /// The clock is the view's own, so a tick never lays the window out: it
+    /// rests off a window and under Reduce Motion, and a click passes through.
+    @MainActor
+    func testTheDrawingKeepsItsOwnClockAndDraws() throws {
+        let view = ChiefOfficeNSView(frame: NSRect(x: 0, y: 0, width: 288, height: 84))
+        view.show(.working, still: true)
+        XCTAssertFalse(view.ticking)
+        XCTAssertNil(view.hitTest(NSPoint(x: 10, y: 10)))
+        let rep = try XCTUnwrap(view.bitmapImageRepForCachingDisplay(in: view.bounds))
+        view.cacheDisplay(in: view.bounds, to: rep)
+        var inked = 0
+        for x in stride(from: 0, to: rep.pixelsWide, by: 2) {
+            for y in stride(from: 0, to: rep.pixelsHigh, by: 2)
+            where (rep.colorAt(x: x, y: y)?.alphaComponent ?? 0) > 0.1 { inked += 1 }
+        }
+        XCTAssertGreaterThan(inked, 200)
+    }
 }

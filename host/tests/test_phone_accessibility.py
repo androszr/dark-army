@@ -67,7 +67,7 @@ BYTE_PINNED_WHOLE = {"OutcomeViews.swift"}
 #: The files that fork their layout on the system's text size.
 REFLOW = (
     "Theme.swift",
-    "ProcessTable.swift",
+    "LookCards.swift",
     "UsageView.swift",
     "RecentlyView.swift",
     "LookBars.swift",
@@ -234,37 +234,6 @@ def test_the_reflow_threshold_is_read_from_the_environment(name):
     # the width it happens to produce.
     assert "UIScreen" not in text, name
     assert "UIFont.preferredFont" not in text, name
-
-
-# --- the fleet row's columns survive the fork -----------------------------------
-
-
-def test_the_columnar_row_survives_the_fork():
-    """`ProcessTable.swift` is the most heavily pinned file on the phone: five
-    assertions across `test_phone_fleet_and_board_legibility.py`,
-    `test_phone_helpers_per_agent.py` and `test_phone_context_trend.py` count
-    literals in it, and three of them find the *first* occurrence. A stacked
-    branch that repeats one of them fails tests with nothing to do with
-    accessibility, and reads as an unrelated regression."""
-    text = _read(PHONE / "ProcessTable.swift")
-    assert "private var columns" in text
-    assert "private var stacked" in text
-    assert text.index("private var columns") < text.index("private var stacked"), (
-        "columns must come first: the pinned regexes read the first match")
-    # `lineLimit(3)` was here until the command line stopped being capped at
-    # all (`test_phone_text_in_full.py`). What replaced it as the shared,
-    # once-only line-2 marker is the `fixedSize` that makes it wrap.
-    assert "lineLimit(3)" not in text
-    for literal, why in (
-        ("Text(ctxLabel)", "test_context_trend_marker_is_not_reverted"),
-        ('Text("AGE")', "test_phone_age_ticks_once_a_second"),
-        ("agent.subagentSummary",
-         "test_the_row_draws_the_summary_on_live_agents_only"),
-        ("TimelineView(.periodic(from: .now, by: 1))",
-         "test_phone_age_ticks_once_a_second"),
-    ):
-        assert text.count(literal) == 1, (
-            f"{literal!r} appears {text.count(literal)} times; {why} counts it")
 
 
 # --- every control speaks -------------------------------------------------------
@@ -434,8 +403,6 @@ IGNORE_SITES = {
         (1, "a run's own rail (Prep, Review & merge, Deploy) — drawn stops "
             "with no press anywhere in it, spoken as one sentence "
             "(`CardJourney.spoken(rail)`) rather than fifteen fragments"),
-    ("ProcessTable.swift", "PhoneProcessRow"):
-        (1, "on the row, drawn as a DecryptButton's label; the button presses"),
     ("CatchUpView.swift", "CatchUpView"):
         (1, "same — the decision row is a DecryptButton's label"),
     ("AgentDetailView.swift", "AgentDetailView"):
@@ -477,6 +444,10 @@ IGNORE_SITES = {
         (1, "the CREW block on the card screen; a reading with no control "
             "inside it, spoken as `CrewBand.caption`'s one sentence rather "
             "than as one fragment per face"),
+    ("ChatHeader.swift", "FocusStrip"):
+        (1, "the strip over the message field, spoken as one sentence (name, "
+            "state, how many need you); it is not a Button, and each press on "
+            "it is offered again as a named accessibility action"),
     ("AgentChatter.swift", "AgentChatterView"):
         (1, "byte-pinned to the panel; a status line with no control inside "
             "it — the tap only finishes the typing, which the spoken sentence "
@@ -534,7 +505,6 @@ def test_glyph_buttons_speak():
 # --- every row speaks as one sentence -------------------------------------------
 
 _ROWS = (
-    ("ProcessTable.swift", "PhoneProcessRow"),
     ("RecentlyView.swift", "RecentlyRow"),
     ("UsageView.swift", "UsageWindowRow"),
     ("ComposerView.swift", "ComposerUsageRow"),
@@ -563,10 +533,11 @@ def test_the_spoken_sentence_reads_only_the_drawn_row(name, struct):
 
 
 def test_the_row_sentences_name_the_fields_they_read():
-    process = _struct(_read(PHONE / "ProcessTable.swift"), "PhoneProcessRow")
-    spoken = _member(process, "private var spoken: String")
-    assert "FleetAge.spoken" in spoken
-    assert "ctxSpoken" in spoken
+    # The Agents row is `LookRow`: its drawn name, line and end word are one
+    # combined element, and a refusal is the row's value.
+    row = _struct(_read(PHONE / "LookCards.swift"), "LookRow")
+    assert ".accessibilityElement(children: .combine)" in row
+    assert "row.accessibilityValue(note)" in row
     card = _struct(_read(PHONE / "BoardTiles.swift"), "BoardTileFacts")
     card_spoken = _member(card, "var spoken: String")
     for field in ("title", "project", "reading.short", "mark", "note"):
@@ -603,14 +574,6 @@ def test_group_headings_carry_the_header_trait():
     assert ".accessibilityAddTraits(.isHeader)" in header
     queue = _struct(_read(PHONE / "BoardQueueGroup.swift"), "PhoneQueueGroup")
     assert ".accessibilityAddTraits(.isHeader)" in queue
-
-
-def test_the_column_headings_are_absent_and_silent_at_accessibility_sizes():
-    header = _struct(_read(PHONE / "ProcessTable.swift"), "PhoneProcessHeader")
-    assert "!dynamicTypeSize.isAccessibilitySize" in header, (
-        "column headings over stacked rows are noise")
-    assert ".accessibilityHidden(true)" in header, (
-        "each row speaks its own fields now")
 
 
 def test_nothing_announces_itself():

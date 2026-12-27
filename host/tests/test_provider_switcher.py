@@ -170,9 +170,9 @@ def test_the_phone_composer_menu_helper_is_gone():
 def test_the_chip_only_gate_replaced_falls_back_to_chip():
     for path in PANEL.glob("*.swift"):
         assert "fallsBackToChip" not in path.read_text(), path.name
-    face = _read(CARD_FACE)
-    assert "ProviderChoice.wordChipOnly(" in face
-    assert "names one it no longer offers" in face
+    # The board's chooser is the card's list, which offers none where the
+    # card names an assistant no longer offered.
+    assert "ProviderChoice.wordChipOnly(" in _read(PANEL / "BoardCardMenu.swift")
 
 
 # --- what a screen reader hears ---------------------------------------------
@@ -261,20 +261,19 @@ def test_the_focus_fact_rides_board_state_to_the_router():
     assert "keys.controlFocused = holder != nil" in panel_view
     assert panel_view.count("keys.controlFocused = false") >= 1
     assert "board.switcherFocused = false" not in panel_view
-    card_face = _read(CARD_FACE)
-    assert "state.noteSwitcherFocus(card: card.id," in card_face
-    assert "state.switcherFocused = $0" not in card_face
 
 
 def test_a_hide_releases_the_focus_and_not_only_the_flag():
     """`hide()`, the close path and the occlusion edge resign the first
     responder while a switcher holds the slot, so `@FocusState` really goes
     false; a cleared flag over a still-focused row would come back with the
-    ring drawn and every key eaten. Guarded on the switcher, so the terminal's
+    ring drawn and every key eaten. Guarded on the switcher or an answer card
+    holding the keys, so the terminal's
     caret and a dictation-promoted field are never the responder resigned."""
     text = _read(MAIN)
     helper = _block(text, "private func releaseSwitcherFocus(reason: String) {")
-    assert "guard boardState.switcherFocused != nil else { return }" in helper
+    assert ("guard boardState.switcherFocused != nil || AskBandState.keyboardHeld "
+            "else { return }") in helper
     assert "panel?.makeFirstResponder(nil)" in helper
     assert 'releaseSwitcherFocus(reason: "hide")' in text
     assert 'releaseSwitcherFocus(reason: "close")' in text

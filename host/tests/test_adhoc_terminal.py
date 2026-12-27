@@ -84,7 +84,8 @@ def test_the_argv_is_exactly_the_executable():
         ["/usr/local/bin/codex"]
     for tool in ("claude", "codex", "grok"):
         argv = dispatch.adhoc_argv(tool, f"/x/{tool}")
-        assert len(argv) == 1
+        # Grok alone carries one fixed flag of Dark Army's own.
+        assert argv[1:] == (["--trust"] if tool == "grok" else [])
         assert "--" not in argv
         assert "--model" not in argv
 

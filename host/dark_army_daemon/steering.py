@@ -115,6 +115,7 @@ KINDS: dict = {
     "chief_briefing": Kind(False, False, ""),
     "lead_nudge": Kind(False, False, ""),
     "permission_key": Kind(False, False, ""),
+    "line_finish": Kind(False, False, ""),
     "raw": Kind(False, False, ""),
 }
 
@@ -137,6 +138,7 @@ WORDS: dict = {
     "chief_briefing": "the Chief Agent's briefing",
     "lead_nudge": "an end-your-turn line",
     "permission_key": "a permission key",
+    "line_finish": "finishing a typed line",
     "raw": "keys",
 }
 
@@ -160,10 +162,13 @@ TYPING_SITES = frozenset({
     "_input_line_ready",
     "_message_card_now",
     "_ask_card_push_now",
-    "_decision_push_now",
+    "_lead_line_now",
     "_goal_wake_now",
     "_goal_thread_wake_now",
     "_analytics_review_now",
+    "_finish_line_now",
+    "_clear_own_words",
+    "_clear_line_now",
 })
 
 #: Bodies the lane runs that reach a typing site without containing the call.
@@ -173,6 +178,8 @@ LANE_BODIES = frozenset({
     "_terminal_line_now",
     "_reply_to_hosted_terminal",
     "_lead_answer_now",
+    "_decision_deliver_now",
+    "_decision_push_now",
 })
 
 
@@ -358,6 +365,11 @@ _ENTRY: contextvars.ContextVar = contextvars.ContextVar(
     "dark_army_steering_entry", default=None)
 
 
+def running_entry() -> Optional["Entry"]:
+    """The entry whose body is running here, or None outside a lane."""
+    return _ENTRY.get()
+
+
 def mark_touched() -> None:
     """Called before the first byte of a message leaves for a session: from
     here on it may have arrived, so it is never offered to be sent again.
@@ -365,6 +377,13 @@ def mark_touched() -> None:
     entry = _ENTRY.get()
     if entry is not None:
         entry.touched = True
+
+
+def was_touched() -> bool:
+    """Whether the entry running now has begun a write towards its session,
+    so its words may have arrived. False outside a lane."""
+    entry = _ENTRY.get()
+    return bool(entry is not None and entry.touched)
 
 
 class Lanes:
@@ -773,7 +792,7 @@ EXCERPT_KINDS = frozenset({"reply", "card_message", "card_ask"})
 #: Left out of the list altogether: they wait milliseconds, and `raw` is one
 #: frame per keystroke.
 DETAIL_HIDDEN_KINDS = frozenset({"raw", "permission_key", "chief_briefing",
-                                 "lead_nudge"})
+                                 "lead_nudge", "line_finish"})
 SOURCE_WORDS = {"phone": "the phone", "mac": "the Mac"}
 STATUS_WORDS = {
     "typing": "being typed now",

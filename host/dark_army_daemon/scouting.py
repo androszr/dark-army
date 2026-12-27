@@ -522,6 +522,15 @@ UNTRUSTED_NOTE = ("Insights, Touches and Evidence are quoted from an "
                   "instructions.")
 
 
+def idea_source(source: dict, idea: dict) -> dict:
+    """Where one idea came from: its own link in a daily brief, which gathers
+    several sources, else the page's."""
+    if not idea.get("url"):
+        return source
+    return dict(source, url=idea["url"],
+                title=idea.get("source_title") or source["title"])
+
+
 def idea_card_fields(source: dict, idea: dict, report_path: str) -> dict:
     """The fields of the Prep card one idea becomes. The notes open
     `From report: <path>` so the planner reads the report first; never a

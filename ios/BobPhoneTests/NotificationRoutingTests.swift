@@ -115,9 +115,9 @@ final class NotificationRoutingTests: XCTestCase {
         let url = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: url) }
         let router = PhoneRouter(storageURL: url)
-        let link = try XCTUnwrap(URL(string: "bobphone://terminals"))
+        let link = try XCTUnwrap(URL(string: "bobphone://map"))
         router.open(link)
-        XCTAssertEqual(router.takeSection(), .terminals)
+        XCTAssertEqual(router.takeSection(), .map)
         router.open(link)
         router.go(.board)
         XCTAssertNil(router.takeSection())
@@ -140,13 +140,15 @@ final class NotificationRoutingTests: XCTestCase {
             ("needs", .init(tab: "dashboard")),
             ("usage", .init(tab: "dashboard")),
             ("scouting", .init(menu: true, section: "plans")),
-            ("comm", .init(menu: true, section: "comm")),
+            ("comm", .init(tab: "fleet", agents: "comm")),
+            ("terminals", .init(tab: "fleet", agents: "terminals")),
             ("board", .init(tab: "board")),
         ]
         for (link, want) in landings {
             router.open(try XCTUnwrap(URL(string: "bobphone://" + link)))
             let tab = try XCTUnwrap(router.take(), link)
-            let word = router.takeSection()?.rawValue ?? tab.rawValue
+            let word = router.takeWord()
+                ?? router.takeSection()?.rawValue ?? tab.rawValue
             XCTAssertEqual(PhoneLanding.link(word, sections: sections), want, link)
             // The usage sheet rides the router's own slot.
             XCTAssertEqual(router.takeUsage(for: tab), link == "usage", link)

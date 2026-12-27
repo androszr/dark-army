@@ -78,6 +78,7 @@ REPO_WIDE: frozenset[str] = frozenset({
     "test_build_output_rule.py",
     "test_stray_dependency.py",
     "test_manual_checks_off.py",
+    "test_source_conventions.py",
 })
 
 #: Never left out of a small run.
@@ -87,6 +88,7 @@ SAFETY: frozenset[str] = frozenset({
     "test_lead_permission.py",
     "test_lead_permission_daemon.py",
     "test_hard_rules.py",
+    "test_preflight_script.py",
     "test_home_seal.py",
     "test_lan_access.py",
     "test_lan_door.py",
@@ -115,6 +117,7 @@ SAFETY: frozenset[str] = frozenset({
     "test_phone_url_guard.py",
     "test_permission_broker.py",
     "test_permission_prompts_providers.py",
+    "test_permission_text_swap.py",
     "test_permission_hold_livefire.py",
     "test_terminal_socket.py",
     "test_lock_screen_actions.py",
@@ -156,6 +159,9 @@ SAFETY: frozenset[str] = frozenset({
     # A fast track commits on main by itself (docs/fast-track.md).
     "test_fast_track.py",
     "test_fast_track_daemon.py",
+    "test_factory_fix.py",
+    "test_factory_fix_daemon.py",
+    "test_delivery_lead.py",
 })
 
 #: Never removed either, beside ``SAFETY``: they may be made faster or split.

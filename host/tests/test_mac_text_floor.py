@@ -18,10 +18,8 @@ PANEL = Path(__file__).resolve().parents[2] / "panel" / "Sources" / "BobPanel"
 
 # file -> how many lines in it draw at `Theme.Text.micro` after the audit.
 FLOORED = {
-    "BoardCardView.swift": 5,
     "ProcessTable.swift": 2,
     "AgentDetailPane.swift": 2,
-    "CommRail.swift": 1,
     "BoardCardSheet.swift": 1,
 }
 

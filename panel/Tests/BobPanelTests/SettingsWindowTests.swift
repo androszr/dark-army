@@ -9,9 +9,86 @@ import XCTest
 /// the manual check on the card.
 final class SettingsWindowTests: XCTestCase {
 
+    private var originalRoot: URL!
+    private var tempRoot: URL!
+
+    /// The window keeps its frame by name: each test starts with none kept.
+    override func setUpWithError() throws {
+        originalRoot = PanelPlacement.root
+        tempRoot = FileManager.default.temporaryDirectory
+            .appendingPathComponent("settings-window-\(UUID().uuidString)")
+        try FileManager.default.createDirectory(at: tempRoot,
+                                                withIntermediateDirectories: true)
+        PanelPlacement.root = tempRoot
+    }
+
+    override func tearDownWithError() throws {
+        PanelPlacement.root = originalRoot
+        try? FileManager.default.removeItem(at: tempRoot)
+    }
+
     @MainActor
     private func makeController() -> SettingsWindowController {
         SettingsWindowController(client: DaemonClient())
+    }
+
+    // MARK: - Keys and questions across an opening
+
+    @MainActor
+    func testCommandZUndoesFromTheEmptySearchFieldAndNotFromTypedText() throws {
+        let controller = makeController()
+        controller.present()
+        defer { controller.forceClose() }
+        let win = try XCTUnwrap(controller.windowForTesting)
+        func settle() { RunLoop.main.run(until: Date().addingTimeInterval(0.4)) }
+        func fields(_ view: NSView) -> [NSTextField] {
+            ((view as? NSTextField).map { $0.isEditable ? [$0] : [] } ?? [])
+                + view.subviews.flatMap(fields)
+        }
+        var reverted: [String] = []
+        func commandZ(query: String) throws {
+            controller.state.query = query
+            settle()
+            let field = try XCTUnwrap(fields(try XCTUnwrap(win.contentView)).first)
+            XCTAssertTrue(win.makeFirstResponder(field))
+            XCTAssertEqual((win.firstResponder as? NSText)?.string, query)
+            controller.state.undo.offer(id: "x|" + query, words: "Sound turned off") {
+                reverted.append(query)
+            }
+            settle()
+            let event = try XCTUnwrap(NSEvent.keyEvent(
+                with: .keyDown, location: .zero, modifierFlags: .command,
+                timestamp: ProcessInfo.processInfo.systemUptime,
+                windowNumber: win.windowNumber, context: nil,
+                characters: "z", charactersIgnoringModifiers: "z",
+                isARepeat: false, keyCode: 6))
+            _ = win.performKeyEquivalent(with: event)
+            settle()
+        }
+        try commandZ(query: "")
+        XCTAssertEqual(reverted, [""])
+        try commandZ(query: "sound")
+        XCTAssertEqual(reverted, [""], "typed text keeps its own undo")
+        controller.state.undo.keep()
+    }
+
+    @MainActor
+    func testAQuestionLeftWhileClosedIsGoneWhenSettingsOpens() {
+        var sent: [String] = []
+        Panel.record = { action, _ in sent.append(action) }
+        defer { Panel.record = nil }
+        let controller = makeController()
+        defer { controller.forceClose() }
+        let id = SettingsMenuModel.killRowId
+        // The hand-off's two presses, the window closed, still work.
+        XCTAssertTrue(controller.actions.pressRow(id: id, wanted: nil))
+        XCTAssertTrue(controller.actions.pressRow(id: id, wanted: nil))
+        XCTAssertEqual(sent, ["kill_all"])
+        XCTAssertTrue(controller.actions.pressRow(id: id, wanted: nil))
+        XCTAssertNotNil(controller.state.ask)
+        controller.present()
+        XCTAssertNil(controller.state.ask)
+        XCTAssertEqual(sent, ["kill_all"])
     }
 
     // MARK: - The window itself
@@ -47,15 +124,15 @@ final class SettingsWindowTests: XCTestCase {
         let win = try! XCTUnwrap(controller.windowForTesting)
         XCTAssertEqual(win.contentMinSize.width, SettingsWindowMetrics.minWidth)
         XCTAssertEqual(win.contentMinSize.height, SettingsWindowMetrics.minHeight)
-        XCTAssertEqual(SettingsWindowMetrics.minWidth, 720)
-        XCTAssertEqual(SettingsWindowMetrics.minHeight, 520)
-        XCTAssertEqual(SettingsWindowMetrics.defaultWidth, 860)
-        XCTAssertEqual(SettingsWindowMetrics.defaultHeight, 620)
-        XCTAssertEqual(SettingsWindowMetrics.sidebarWidth, 210)
+        XCTAssertEqual(SettingsWindowMetrics.minWidth, 820)
+        XCTAssertEqual(SettingsWindowMetrics.minHeight, 560)
+        XCTAssertEqual(SettingsWindowMetrics.defaultWidth, 960)
+        XCTAssertEqual(SettingsWindowMetrics.defaultHeight, 680)
+        XCTAssertEqual(SettingsWindowMetrics.sidebarWidth, 236)
         controller.forceClose()
     }
 
-    /// The first present opens at 860 × 620 of content, or as much of it as
+    /// The first present opens at 960 × 680 of content, or as much of it as
     /// the screen has room for.
     @MainActor
     func testTheFirstPresentOpensAtTheDefaultSizeClampedToTheScreen() {
@@ -149,7 +226,7 @@ final class SettingsWindowTests: XCTestCase {
         let entry = SettingsEntry(row: SettingsRow(
             id: "custom:unenrol:/Users/me/proj", title: "Un-enrol",
             kind: .custom(.unenrol(root: "/Users/me/proj"))), block: "proj")
-        state.jump(to: SettingsSearch.Hit(section: .projects, crumb: "Projects › proj",
+        state.jump(to: SettingsSearch.Hit(section: .projects, crumb: "Projects ▸ proj",
                                           entry: entry, projectRoot: "/Users/me/proj"))
         XCTAssertEqual(state.section, .projects)
         XCTAssertEqual(state.selectedProjectRoot, "/Users/me/proj")
@@ -158,16 +235,16 @@ final class SettingsWindowTests: XCTestCase {
     }
 
     @MainActor
-    func testAJumpToTheSidebarFootKeepsTheSectionAndTheProject() {
+    func testAJumpToQuitOpensThisMacAndKeepsTheProject() {
         let state = SettingsWindowState()
         state.select(section: .devices)
         state.selectedProjectRoot = "/a"
         state.query = "quit"
         let quit = SettingsEntry(row: SettingsRow(
             id: "send:quit_app", title: "Quit", kind: .send(action: "quit_app", value: nil)))
-        state.jump(to: SettingsSearch.Hit(section: nil, crumb: "Sidebar", entry: quit,
+        state.jump(to: SettingsSearch.Hit(section: .thisMac, crumb: "This Mac", entry: quit,
                                           projectRoot: nil))
-        XCTAssertEqual(state.section, .devices)
+        XCTAssertEqual(state.section, .thisMac)
         XCTAssertEqual(state.selectedProjectRoot, "/a")
         XCTAssertEqual(state.highlightedRowId, "send:quit_app")
         XCTAssertEqual(state.query, "")
@@ -199,7 +276,7 @@ final class SettingsWindowTests: XCTestCase {
         state.markSeconds = 60
         let root = SettingsEntry(row: SettingsRow(
             id: "info:project-root:/a", title: "/a", kind: .info))
-        state.jump(to: SettingsSearch.Hit(section: .projects, crumb: "Projects › a",
+        state.jump(to: SettingsSearch.Hit(section: .projects, crumb: "Projects ▸ a",
                                           entry: root, projectRoot: "/a"))
         XCTAssertEqual(state.jumpSerial, 3)
         // A negative-over-time check, so a fixed window stays: the older
@@ -242,6 +319,33 @@ final class SettingsWindowTests: XCTestCase {
         controller.present()
         let second = try! XCTUnwrap(controller.windowForTesting)
         XCTAssertTrue(first === second)
+        controller.forceClose()
+    }
+
+    @MainActor
+    func testAClosedWindowDrawsNothingAndTheNextOpenDrawsItAgain() throws {
+        let controller = makeController()
+        func settle() { RunLoop.main.run(until: Date().addingTimeInterval(0.3)) }
+        func fields(_ view: NSView) -> Int {
+            ((view as? NSTextField)?.isEditable == true ? 1 : 0)
+                + view.subviews.reduce(0) { $0 + fields($1) }
+        }
+        controller.present()
+        let content = try XCTUnwrap(controller.windowForTesting?.contentView)
+        settle()
+        XCTAssertGreaterThan(fields(content), 0, "the search field is drawn")
+        controller.forceClose()
+        settle()
+        XCTAssertFalse(controller.state.isOpen)
+        XCTAssertEqual(fields(content), 0, "a closed window follows no live update")
+        controller.present()
+        settle()
+        XCTAssertGreaterThan(fields(content), 0)
+        // Closed and opened in one breath: the page stays.
+        controller.forceClose()
+        controller.present()
+        settle()
+        XCTAssertTrue(controller.state.isOpen)
         controller.forceClose()
     }
 
@@ -317,6 +421,53 @@ final class SettingsWindowTests: XCTestCase {
         XCTAssertEqual(closes, 0)
         XCTAssertEqual(state.escape(), .close)
         XCTAssertEqual(closes, 1)
+    }
+
+    // MARK: - The question's pop-up
+
+    @MainActor
+    func testAPopUpHangingOffTheWindowIsTheWindows() {
+        let controller = makeController()
+        controller.present()
+        let win = try! XCTUnwrap(controller.windowForTesting)
+        let popup = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 80, height: 40),
+                             styleMask: [.borderless], backing: .buffered, defer: false)
+        popup.isReleasedWhenClosed = false
+        win.addChildWindow(popup, ordered: .above)
+        XCTAssertTrue(controller.owns(popup))
+        win.removeChildWindow(popup)
+        popup.close()
+        controller.forceClose()
+    }
+
+    @MainActor
+    func testEscapeClosesTheQuestionBeforeAnythingElse() {
+        let state = SettingsWindowState()
+        var closes = 0
+        state.onCloseRequest = { closes += 1 }
+        state.ask = SettingsAsk(rowId: "custom:killSwitch", action: .killSwitch,
+                                title: "Stop everything now?", detail: "d",
+                                act: "Stop everything", keep: "Keep running",
+                                question: "stop_everything")
+        XCTAssertEqual(state.escape(), .closedAsk)
+        XCTAssertNil(state.ask)
+        XCTAssertEqual(closes, 0)
+        XCTAssertEqual(state.escape(), .close)
+    }
+
+    @MainActor
+    func testClosingTheWindowClosesTheQuestionAndKeepsAChange() {
+        let controller = makeController()
+        controller.present()
+        var reverted = false
+        controller.state.undo.offer(id: "a|change", words: "A") { reverted = true }
+        controller.state.ask = SettingsAsk(rowId: "custom:killSwitch", action: .killSwitch,
+                                           title: "Stop?", detail: "d", act: "a", keep: "k",
+                                           question: "stop_everything")
+        controller.forceClose()
+        XCTAssertNil(controller.state.ask)
+        XCTAssertFalse(controller.state.undo.isOffered)
+        XCTAssertFalse(reverted)
     }
 
     // MARK: - Optimistic toggles

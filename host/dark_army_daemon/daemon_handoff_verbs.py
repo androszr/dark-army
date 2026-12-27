@@ -2,7 +2,8 @@
 *What a hand-off may do*; `plans/2026-12-20-handoff-verbs.md`).
 
 `dark_army_handoff_action` names one action and its target. The daemon
-answers only a Lead Agents conversation on Claude. A card action asks
+answers a Lead Agents conversation on Claude, and the Chief Agent for
+`message` alone (below). A card action asks
 whether the tab may press **that card** (`LeadPermissionMixin._lead_may`: the
 cards it was handed, until each is finished or taken back); an action naming
 no card needs a hand-off being worked on now
@@ -26,11 +27,24 @@ under the person's standing word of 22 Dec 2026
 (`daemon_rebuild.request_standing_rebuild`, *He decides on Rebuild &
 restart*). The mark is never a quote and opens nothing else.
 
+`order_merges` puts the cards waiting to merge in an order somebody asked for
+(`MergeLanesMixin.set_merge_order`); it names no card of its own and starts
+nothing.
+
 Two actions clear finished cards for **one** enrolled project, both needing
 `root` and `persons_word`: `delete_done` deletes its Done cards for good and
 is refused without the true `expected_count` and `expected_token` (the refusal
 gives them); `hide_live` only hides its Live rows. There is no every-project
 form.
+
+`goal_limit` sets how many cards one goal may file (40 to 100, 40 puts it
+back), on a handed goal card, and needs `persons_word` too: no session,
+least of all the goal's own pilot, can raise it by itself.
+
+The Chief Agent has one card action of his own: `message`, with
+`persons_word` and never `question`, to a card's agent or its review. It
+needs no hand-off and makes nobody a coordinator; the board's dispatch switch
+stops it as it stops a Lead's.
 
 Still the person's, and on no action here: answering a permission prompt,
 merging by hand and killing the pty broker.
@@ -54,9 +68,8 @@ import logging
 import os
 import time
 
-from .daemon_lead_route import PERSONS_ONLY_REFUSAL
-from . import (board, dispatch, enrollment, lead_permission, lead_route,
-               scout_report, setting_asks, rebuild_state)
+from . import (board, dispatch, enrollment, goals, lead_permission,
+               lead_route, loops, rebuild_state, scout_report, setting_asks)
 
 logger = logging.getLogger(__name__)
 
@@ -64,13 +77,14 @@ logger = logging.getLogger(__name__)
 CARD_ACTIONS = ("start", "start_new_tab", "refine", "edit", "priority",
                 "remove", "attach_plan", "attach_report", "review_only",
                 "message", "answer", "pick", "close", "request_start",
-                "unqueue")
+                "unqueue", "goal_limit")
 DEPLOY_ACTIONS = ("deploy", "rebuild")
 PROJECT_ACTIONS = ("enroll", "unenroll")
 SETTING_ACTIONS = ("setting",)
 CLEAR_ACTIONS = ("delete_done", "hide_live")
+MERGE_ACTIONS = ("order_merges",)
 ACTIONS = (CARD_ACTIONS + DEPLOY_ACTIONS + PROJECT_ACTIONS + SETTING_ACTIONS
-           + CLEAR_ACTIONS)
+           + CLEAR_ACTIONS + MERGE_ACTIONS)
 
 #: The card fields `edit` may write: what the card sheet's Save writes.
 EDIT_FIELDS = ("title", "summary", "prompt")
@@ -81,10 +95,13 @@ GUARDED_SETTING_SECTIONS = frozenset({"security", "devices", "advanced"})
 #: Rows no hand-off presses: the desk key opens every write on this Mac.
 PERSON_ONLY_ROWS = frozenset({"custom:copyDeskToken",
                               "toggle:set_chief_rebuilds",
-                              "toggle:set_fast_track"})
+                              "toggle:set_fast_track",
+                              "toggle:set_factory_fixes"})
 PERSON_ONLY_REFUSAL = "only the person may copy the desk key"
 CHIEF_REBUILDS_REFUSAL = (
     "only the person may change whether the Chief Agent rebuilds Dark Army")
+FACTORY_FIXES_REFUSAL = (
+    "only the person may turn the Delivery Lead's own fixes on or off")
 FAST_TRACK_REFUSAL = "only the person may turn fast track on or off"
 #: The footer's rows (restart, quit, the kill switch) need the person's word
 #: too: the panel lists them under `footer`, not on a guarded page.
@@ -114,6 +131,17 @@ PLANNING_PICK_ONLY_REFUSAL = (
     "pop-up it marked routine or with the person's quoted answer; any other "
     "question is the person's, so tell them it is waiting")
 NO_DIALOG_REFUSAL = "that card's session is not stopped on a question"
+NO_REVIEW_REFUSAL = ("nobody is reviewing that card now, so there is no "
+                     "review to reach")
+REVIEW_AT_WORK = ('; its review is at work, and target "review" reaches it')
+CHIEF_NOTE_ONLY_REFUSAL = (
+    "the Chief Agent's message answers no question: leave out question, and "
+    "quote the person in persons_word")
+TARGET_REFUSAL = ('target is for message alone, and is "building" or '
+                  '"review"')
+LONG_QUOTE_REFUSAL = (
+    f"that quote is longer than {MAX_WORD_CHARS} characters; quote less of "
+    "what the person said")
 PICKS_REFUSAL = ("give picks: one list of 1-based option numbers per "
                  "question, in the dialog's order")
 #: The actions a Lead Agents tab on Claude may also take when the person
@@ -128,8 +156,18 @@ ROUTE_ONLY_REFUSAL = (
     "this turn holds one card's question only: pick, answer or message on "
     "that card")
 #: The card actions that do not make the tab the card's coordinator.
-UNCOORDINATED_ACTIONS = ("remove", "close", "request_start", "unqueue")
+UNCOORDINATED_ACTIONS = ("remove", "close", "request_start", "unqueue",
+                         "goal_limit")
 UNQUEUE_NOT_QUEUED_REFUSAL = "that card is not in the start queue"
+LIMIT_NOT_GOAL_REFUSAL = "only a goal card has a card limit"
+LIMIT_FINISHED_REFUSAL = "that goal is finished; its card limit stays"
+LIMIT_NUMBER_REFUSAL = (
+    f"give card_limit as a whole number from {goals.MAX_GOAL_CARDS} to "
+    f"{goals.GOAL_CARDS_CEILING}")
+LIMIT_CHARTER_REFUSAL = (
+    "that goal's charter cannot be read, so its card limit stays")
+LIMIT_LOOP_REFUSAL = (
+    "a standing loop has its own open-card limit, not a card limit")
 NO_ROOT_REFUSAL = "name the project's folder in root"
 NOT_PROJECT_REFUSAL = "that folder is not an enrolled project"
 DONE_UNREAD_REFUSAL = "Dark Army could not read Done; nothing was cleared"
@@ -140,7 +178,8 @@ SETTING_KIND_REFUSAL = (
 def needs_word(action: str, section: str = "") -> bool:
     """Whether `action` (on a Settings row in `section`) needs the
     person's quoted word."""
-    if action in DEPLOY_ACTIONS or action in CLEAR_ACTIONS:
+    if action in DEPLOY_ACTIONS or action in CLEAR_ACTIONS \
+            or action == "goal_limit":
         return True
     return action == "setting" and section in GUARDED_SETTING_SECTIONS
 
@@ -167,9 +206,12 @@ class HandoffVerbsMixin:
             return False, ROUTE_ONLY_REFUSAL, ""
         on_handoff = self._carries_chief_handoff(session_id)
         lead = self._lead_of(session_id)
+        # The Chief Agent's one card action: a note, on the person's word.
+        by_chief = action == "message" and self._is_chief_session(session_id)
         if action in CARD_ACTIONS:
-            if lead is None and not (action in DIRECT_ACTIONS
-                                     and self._may_start_directly(session_id)):
+            if lead is None and not by_chief and not (
+                    action in DIRECT_ACTIONS
+                    and self._may_start_directly(session_id)):
                 return False, HANDOFF_REFUSAL, ""
         elif not on_handoff:
             if lead is None:
@@ -184,6 +226,10 @@ class HandoffVerbsMixin:
         # wins: then it is their press.
         standing = (action == "rebuild" and not word
                     and args.get("standing_decision") is True)
+        if by_chief and not word:
+            return False, WORD_REFUSAL, ""
+        if by_chief and str(args.get("question") or "").strip():
+            return False, CHIEF_NOTE_ONLY_REFUSAL, ""
         if action in CARD_ACTIONS:
             # Read before the press: only machine wakes since the last line
             # Dark Army typed here keep this start the hand-off's.
@@ -191,7 +237,8 @@ class HandoffVerbsMixin:
             # A Lead's answer to a routed question is recorded before the
             # press, so the turn it starts reads as the Lead's.
             act = (self._lead_act(
-                session_id, str(args.get("card_id") or "").strip())
+                session_id, str(args.get("card_id") or "").strip(),
+                str(args.get("target") or ""))
                 if action in ROUTE_ACTIONS else None)
             ok, detail, title, via, refused = await self._handoff_card(
                 action, args, session_id, routed=scope if narrow else "")
@@ -231,6 +278,9 @@ class HandoffVerbsMixin:
             ok, detail, title = await self._handoff_deploy(action, args)
             if ok:
                 self._lead_pressed(session_id)
+        elif action in MERGE_ACTIONS:
+            ok, detail = await self.set_merge_order(args.get("card_ids"))
+            title = ""
         elif action in PROJECT_ACTIONS:
             ok, detail, title = await self._handoff_project(action, args)
         elif action in CLEAR_ACTIONS:
@@ -248,7 +298,9 @@ class HandoffVerbsMixin:
                                         "handed", "turn", "milestone",
                                         "live"),
                                     "persons_word": word,
-                                    "standing_decision": standing})
+                                    "standing_decision": standing,
+                                    "by": "chief" if self._is_chief_session(
+                                        session_id) else "lead"})
         except Exception:
             logger.debug("could not log a hand-off action", exc_info=True)
         self._track_handoff(action, outcome_for(ok), via)
@@ -310,10 +362,16 @@ class HandoffVerbsMixin:
         ok, detail, title = await self.handoff_action(
             session_id, str(msg.get("action") or ""),
             args if isinstance(args, dict) else {})
+        by_chief = self._is_chief_session(session_id)
         if ok:
-            logger.info("Lead Agents did %s on the Chief Agent's hand-off",
-                        str(msg.get("action") or ""))
-        return {"ok": bool(ok), "detail": detail, "title": title}
+            if by_chief:
+                logger.info("the Chief Agent sent a card's agent a message")
+            else:
+                logger.info(
+                    "Lead Agents did %s on the Chief Agent's hand-off",
+                    str(msg.get("action") or ""))
+        return {"ok": bool(ok), "detail": detail, "title": title,
+                **({"chief": True} if by_chief else {})}
 
     # --- cards -------------------------------------------------------------
 
@@ -335,8 +393,17 @@ class HandoffVerbsMixin:
             return plain(False, NO_CARD_REFUSAL, "")
         title = str(card.get("title") or "")
         # After the last read before the press: a take-back cannot slip in.
-        may, via = self._lead_may(session_id, card)
-        if routed and routed == card_id:
+        by_chief = action == "message" and self._is_chief_session(session_id)
+        if by_chief and not self.board_dispatch_enabled:
+            return (False, lead_permission.refusal("switched_off", title,
+                                                   card_id),
+                    title, "none", True)
+        may, via = ((True, "chief") if by_chief
+                    else self._lead_may(session_id, card))
+        # A turn holding one card's question answers its builder only: the
+        # review takes a Lead that holds the card.
+        if (routed and routed == card_id
+                and str(args.get("target") or "") != lead_route.RUN_REVIEW):
             may, via = True, "milestone"
         if not may:
             if (action in DIRECT_ACTIONS
@@ -359,24 +426,52 @@ class HandoffVerbsMixin:
         # is never answered by a Lead. The record goes with the words and is
         # judged again where they are typed.
         record = None
+        target = str(args.get("target") or "")
+        if target and (action != "message"
+                       or target not in lead_route.TARGETS):
+            return plain(False, TARGET_REFUSAL, title, via)
+        target = target or lead_route.TARGETS[0]
+        if action == "message" and len(str(args.get("persons_word")
+                                           or "").strip()) > MAX_WORD_CHARS:
+            return plain(False, LONG_QUOTE_REFUSAL, title, via)
         if action in ROUTE_ACTIONS or action == "close":
-            on_card, run = lead_route.card_session(card)
-            if not on_card:
-                return plain(False, NO_SESSION_REFUSAL, title, via)
+            on_card, run = self._lead_target(card, target)
+            refusal = ""
+            if target == lead_route.RUN_REVIEW:
+                refusal = "" if on_card else NO_REVIEW_REFUSAL
+            elif not on_card or (action == "message"
+                                 and run == lead_route.RUN_BUILD
+                                 and card.get("link_state") != "live"):
+                refusal = NO_SESSION_REFUSAL
+                if (action == "message"
+                        and self._lead_review_session(card_id)):
+                    refusal += REVIEW_AT_WORK
+            if refusal:
+                if action == "message":
+                    self._lead_message_refused(
+                        {"act": action, "card_id": card_id, "target": target},
+                        "no_session", by_chief)
+                return plain(False, refusal, title, via)
             if run == lead_route.RUN_PLAN and action != "pick":
                 return plain(False, PLANNING_PICK_ONLY_REFUSAL, title, via)
         if action in ROUTE_ACTIONS:
             record = self._lead_act_record(session_id, action, card, args)
             why = self._lead_may_deliver(record, card)
             if why:
+                if action == "message":
+                    self._lead_message_refused(record, why, by_chief)
+                else:
+                    self._lead_log_refusal(record, why)
                 no_dialog = (action == "pick" and why == "changed"
                              and not record["dialog"])
                 return plain(False, NO_DIALOG_REFUSAL if no_dialog
-                             else PERSONS_ONLY_REFUSAL, title, via)
-        if action == "start":
-            ok, detail = await self.dispatch_card(card_id)
-        elif action == "start_new_tab":
-            ok, detail = await self.dispatch_card(card_id, own_terminal=True)
+                             else lead_route.refusal_words(why), title, via)
+        if action in ("start", "start_new_tab"):
+            ok, detail = await self.dispatch_card(
+                card_id, **({"own_terminal": True}
+                            if action == "start_new_tab" else {}))
+            # A split is the start taken up, not a refusal.
+            ok = ok or dispatch.is_split_reply(detail)
         elif action == "refine":
             ok, detail = await self.refine_card(card_id)
         elif action in ("edit", "priority"):
@@ -396,7 +491,8 @@ class HandoffVerbsMixin:
                 self._permission_end(card_id, "removed")
         elif action == "attach_plan":
             ok, detail = await self._handoff_attach(
-                card, args, report=False, still=still)
+                card, args, report=False, still=still,
+                session_id=session_id)
         elif action == "attach_report":
             ok, detail = await self._handoff_attach(
                 card, args, report=True, still=still)
@@ -424,12 +520,60 @@ class HandoffVerbsMixin:
             if str(card.get("queue_state") or "") != "queued":
                 return plain(False, UNQUEUE_NOT_QUEUED_REFUSAL, title, via)
             ok, detail = await self.unqueue_card(card_id)
+        elif action == "goal_limit":
+            ok, detail = await self._handoff_goal_limit(card, args, still)
         else:  # request_start
             asked, detail = await self.ask_start(
                 self._mission_session_for_ask(), card_id)
             ok = asked is not None
         return plain(bool(ok), str(detail or ("done" if ok else "refused")),
                      title, via)
+
+    async def _handoff_goal_limit(self, card: dict, args: dict,
+                                  still) -> tuple:
+        """Set how many cards one goal may file, on the person's quoted word.
+        Touches the number only: not the pilot, its terminal or its column;
+        the next board pass reads it. A standing decision never stands in."""
+        if not str(args.get("persons_word") or "").strip():
+            return False, WORD_REFUSAL
+        if str(card.get("kind") or "") != goals.KIND_GOAL:
+            return False, LIMIT_NOT_GOAL_REFUSAL
+        if str(card.get("column_name") or "") == "done":
+            return False, LIMIT_FINISHED_REFUSAL
+        limit = args.get("card_limit")
+        if (isinstance(limit, bool) or not isinstance(limit, int)
+                or not goals.MAX_GOAL_CARDS <= limit
+                <= goals.GOAL_CARDS_CEILING):
+            return False, LIMIT_NUMBER_REFUSAL
+        loop = asyncio.get_running_loop()
+        charter = await loop.run_in_executor(
+            None, goals.read_charter, str(card.get("plan_path") or ""),
+            str(card.get("root") or ""))
+        if goals.check_charter(charter):
+            return False, LIMIT_CHARTER_REFUSAL
+        if loops.is_loop(charter):
+            return False, LIMIT_LOOP_REFUSAL
+        # The read awaited: the permission may have ended meanwhile.
+        ended = still()
+        if ended:
+            return False, ended
+        written, detail = await self._board_call(
+            "set_goal_card_limit", card["id"], limit)
+        if written is None:
+            return False, str(detail or "Dark Army could not set it")
+        cards = await self._board_call("cards") or []
+        await self._publish_board()
+        count = len(goals.goal_children(card["id"], cards))
+        return True, f"this goal may now file {limit} cards; it has {count}"
+
+    def _lead_message_refused(self, record: dict, why: str,
+                              by_chief: bool) -> None:
+        """A message refused at the press: logged and counted, never its
+        words."""
+        self._lead_log_refusal(record, why)
+        self.track_event("lead_message_refused", {
+            "target": record.get("target") or lead_route.TARGETS[0],
+            "by": "chief" if by_chief else "lead", "why": why})
 
     async def _handoff_pick(self, picks, record: dict) -> tuple:
         """Pick the options of the question dialog the card's session is
@@ -488,7 +632,8 @@ class HandoffVerbsMixin:
         return out
 
     async def _handoff_attach(self, card: dict, args: dict, *,
-                              report: bool, still) -> tuple:
+                              report: bool, still,
+                              session_id: str = "") -> tuple:
         """Attach a plan or a report to a named card: the session verbs'
         checks (`_plan_path_refusal`, and for a report the scout kind and
         `_report_shape_refusal`) and the same store writes."""
@@ -535,6 +680,8 @@ class HandoffVerbsMixin:
                              plan_path=os.path.basename(str(resolved or "")))
         self._schedule_auto_start(attached)
         note = await loop.run_in_executor(None, self._size_note, attached)
+        if note:
+            self._note_split_asked(attached["id"], session_id)
         return True, f"plan attached. {note}" if note else "plan attached"
 
     # --- deploys -----------------------------------------------------------
@@ -650,6 +797,7 @@ class HandoffVerbsMixin:
             refusal = {
                 "toggle:set_chief_rebuilds": CHIEF_REBUILDS_REFUSAL,
                 "toggle:set_fast_track": FAST_TRACK_REFUSAL,
+                "toggle:set_factory_fixes": FACTORY_FIXES_REFUSAL,
             }.get(row.get("id"), PERSON_ONLY_REFUSAL)
             return False, refusal, str(row.get("title") or "")
         section = str(row.get("section") or "")

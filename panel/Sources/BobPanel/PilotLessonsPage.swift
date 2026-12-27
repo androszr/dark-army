@@ -1,6 +1,6 @@
 import SwiftUI
 
-/// Settings ▸ Pilot lessons: the text a goal's pilot reads at its start, with
+/// Settings ▸ Advanced ▸ Pilot lessons: the text a goal's pilot reads at its start, with
 /// a character count, Save, and the last 30 versions each with Show and
 /// Restore. Draws the daemon's report verbatim; it computes only the counter
 /// and whether Save and Restore are pressable (`PilotLessonsRules`).

@@ -55,11 +55,18 @@ CAP = re.compile(r"\.lineLimit\([^\n]*\)")
 #: `(file, exact matched text) -> why`. A cap in a file not listed here, or a
 #: new cap in a listed file, fails and names the file.
 ALLOWED = {
+    # The strip over the message field (name and state) and the one line of
+    # who spoke last over a full-height field: fixed-height chrome, both said
+    # in full elsewhere.
+    ("ChatHeader.swift", ".lineLimit(1)"):
+        "the focus strip is a reserved-height chrome line, spoken in full",
+    ("CommView.swift", ".lineLimit(1)"):
+        "the last words said, one reserved line over a full-height field",
+    ("ChiefAgent.swift", ".lineLimit(2)"):
+        "the answers bar only names which question it sends; the card above "
+        "says it in full, and a long one must not push Send off the screen",
     ("FleetView.swift", ".lineLimit(dynamicTypeSize.isAccessibilitySize ? nil : 1)"):
         "the project chip strip scrolls sideways, same shape",
-    ("ProcessTable.swift", ".lineLimit(1)"):
-        "AGE sits in a fixed-width cell and reads `12s` / `5m` / `1h` / `—`, "
-        "which can never need two lines",
     ("Theme.swift", ".lineLimit(1)"):
         "one-line top-bar chrome over a shipped vocabulary — every call site "
         "passes a literal — and `.accessibilityLabel(spoken)` carries it whole",
@@ -291,9 +298,9 @@ def test_the_wrong_axis_is_never_used():
 
 
 def test_the_variable_height_row_keeps_its_touch_target():
-    """An uncapped command line makes the fleet row's height vary. The 44pt
-    floor is what stops a one-word row dropping under the touch target."""
-    assert "minHeight: 44" in _read(PHONE / "ProcessTable.swift")
+    """An uncapped line makes an Agents row's height vary. The row's floor is
+    what stops a one-word row dropping under the touch target."""
+    assert "minHeight: Look.Size.row" in _read(PHONE / "LookCards.swift")
 
 
 # --- the byte-pinned tile -------------------------------------------------------

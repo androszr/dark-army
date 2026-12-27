@@ -16,6 +16,7 @@ enum WindowCommand: Hashable {
     case back, forward, nextWaiting, needsList, find, searchView
     case column, sidebar, bigger, smaller, actualSize, fullScreen
     case shortcuts, flags, settings, newCard, newTerminal, closeWindow
+    case closeTerminal
     case minimise, hide, quit
     /// Read the page again, press its one button, copy what is chosen.
     case refresh, mainPress, copyPath
@@ -119,6 +120,13 @@ enum WindowCommands {
     /// key does; ⌃ digits and Escape do not.
     static func passesTerminal(_ key: WindowKey) -> Bool { key.command }
 
+    /// The keys a Needs you card takes while it has the keyboard. The card
+    /// hears them itself (`LookCardKeys`); no window monitor does.
+    static let questionKeys: [(glyph: String, word: String)] = [
+        ("1–9", "Mark an answer"), ("⏎", "Send it, or Allow"),
+        ("O", "Something else"), ("Esc", "Deny, or let go"),
+    ]
+
     /// Keys that a field or a hosted terminal keeps for itself, and that do
     /// nothing outside the page they act on.
     static let pageKeys: Set<WindowCommand> = [.refresh, .mainPress, .copyPath]
@@ -158,12 +166,18 @@ enum WindowCommands {
         Row(command: .go(.chief), title: "Chief Agent",
             keys: [.command("c", shift: true)], menu: .go, group: .agents,
             analytics: "go_chief"),
+        Row(command: .go(.delivery), title: "Delivery Lead",
+            keys: [.command("d", shift: true)], menu: .go, group: .agents,
+            analytics: "go_delivery"),
         Row(command: .go(.leads), title: "Lead Agents",
             keys: [.command("l", shift: true)], menu: .go, group: .agents,
             analytics: "go_leads"),
         Row(command: .go(.support), title: "Support Agents",
             keys: [.command("u", shift: true)], menu: .go, group: .agents,
             analytics: "go_support"),
+        Row(command: .go(.scout), title: "Scout",
+            keys: [.command("s", shift: true)], menu: .go, group: .agents,
+            analytics: "go_scout"),
     ]
 
     private static let going: [Row] = [
@@ -219,6 +233,9 @@ enum WindowCommands {
             menu: .file, group: .window, analytics: "new_card"),
         Row(command: .newTerminal, title: "New Terminal", keys: [.command("t")],
             menu: .file, group: .window, analytics: "new_terminal"),
+        Row(command: .closeTerminal, title: "Close Terminal\u{2026}",
+            keys: [.command("w", shift: true)], menu: .file, group: .window,
+            analytics: "wrap_up"),
         Row(command: .closeWindow, title: "Close", keys: [.command("w")],
             menu: .file, group: .window, analytics: "close_window"),
         Row(command: .minimise, title: "Minimise", keys: [.command("m")],
@@ -273,6 +290,8 @@ struct WindowCommandState: Equatable {
     var pageKeys = false
     /// Something is drawn over the page, so its main button waits.
     var pageCovered = false
+    /// The Terminals view shows a tab a close or a stop can be asked of.
+    var closableTab = false
 
     /// Whether a command can do anything now.
     func enabled(_ command: WindowCommand) -> Bool {
@@ -284,6 +303,7 @@ struct WindowCommandState: Equatable {
         case .newTerminal: return canNewTerminal
         case .refresh, .copyPath: return pageKeys
         case .mainPress: return pageKeys && !pageCovered
+        case .closeTerminal: return closableTab
         default: return true
         }
     }

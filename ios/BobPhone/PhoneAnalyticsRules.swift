@@ -23,8 +23,10 @@ enum PhoneScreen: String, CaseIterable {
     case menuAutopilot = "menu_autopilot"
     case menuMap = "menu_map"
     case menuYourMac = "menu_your_mac"
+    case roadStage = "road_stage"
     case usage, profile
     case needsYou = "needs_you"
+    case chiefQuestions = "chief_questions"
     case composer
     case sheetAgent = "sheet_agent"
     case sheetCard = "sheet_card"

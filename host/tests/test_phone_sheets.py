@@ -64,9 +64,14 @@ def test_one_sheet_and_one_full_screen_terminal():
     # not sent yet, and the new idea's sheet. One in
     # `LookPress.swift`: the new look's one question before something final
     # (`lookAsk`, 22 Dec 2026), a half-height sheet that is not a route.
+    # Two in `CommView.swift`: the choice of lead and "What he is doing",
+    # both half sheets that are not routes.
     # Two more since 25 Dec 2026, both half sheets that are not routes: one
     # flag's facts under Advanced, and a rebuild's steps.
+    # And one stage of the Dashboard's road, a half sheet too (26 Dec 2026).
     assert sorted(sheets) == ["BobPhoneApp.swift", "BobPhoneApp.swift",
+                              "CommView.swift", "CommView.swift",
+                              "DashboardView.swift",
                               "FlagsView.swift", "LookPress.swift",
                               "PhoneTopBar.swift", "PhoneTopBar.swift",
                               "RebuildView.swift"]
@@ -74,7 +79,8 @@ def test_one_sheet_and_one_full_screen_terminal():
     # button. And Profile's *New look* sample page (22 Dec 2026): its own
     # presentation, so its Light switch stays inside it. The Comm tab has
     # none since 1 Dec 2026: Lead Agents' terminal is the tab's main view.
-    assert sorted(covers) == ["AgentDetailView.swift", "ProfileView.swift"]
+    assert sorted(covers) == ["AgentDetailView.swift", "MessageField.swift",
+                              "ProfileView.swift"]
     # Profile links to the phone doors' access log
     # and to the bundled Design system (UI audit Q11, off the Menu grid).
     # The composer links to Profile ("Add a key under Profile").
@@ -89,8 +95,10 @@ def test_every_converted_surface_uses_shared_router(name):
     assert "@EnvironmentObject private var sheets: PhoneSheetRouter" in code
     assert "sheets.show(" in code
     # The Board's card is a `DecryptButton` with a label closure.
+    # Agents presses through `AgentRow`, whose `LookRow` is a DecryptButton.
     assert "DecryptButton(action:" in code or (
-        name == "BoardView" and "DecryptButton {" in code)
+        name == "BoardView" and "DecryptButton {" in code) or (
+        name == "FleetView" and "AgentRow(" in code)
 
 
 def test_pure_rules_and_project_registration():

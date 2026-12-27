@@ -189,6 +189,7 @@ enum PanelExit {
         detachSheets()
         // A press held for Undo is sent, not dropped with the process.
         LookPresses.shared.flush()
+        AskPresses.shared.flush()
         // `.common` rather than `.default`: the panel's own menus track outside
         // the default mode, and a fallback a popped menu can outlast is not a
         // fallback. (An open menu starves the main queue entirely; that is a

@@ -27,6 +27,30 @@ final class AwayRulesTests: XCTestCase {
         XCTAssertNil(opening.end(.left, route: "none", now: t0 + 3, lineHeld: false))
     }
 
+    @MainActor
+    func testAFailedTryGivesItsOwnReason() {
+        let client = PhoneClient()
+        client.status = .unreachable
+        client.lastError = "The relay's storage is unavailable."
+        let silence = MacSilent.kind(client)
+        XCTAssertEqual(silence, .failed(reason: "The relay's storage is unavailable."))
+        XCTAssertEqual(silence.sentence, "The away connection has a fault of its own right now.")
+        XCTAssertEqual(AskRules.headline(count: 0, offline: true, slow: silence == .slow),
+                       "Your Mac is not answering")
+    }
+
+    @MainActor
+    func testASlowAnswerIsNotCalledAsleep() {
+        let client = PhoneClient()
+        client.status = .live
+        client.lastError = "The relay's storage is unavailable."
+        let silence = MacSilent.kind(client)
+        XCTAssertEqual(silence, .slow)
+        XCTAssertFalse(silence.sentence.lowercased().contains("asleep"))
+        XCTAssertEqual(AskRules.headline(count: 0, offline: true, slow: silence == .slow),
+                       "Your Mac is slow to answer")
+    }
+
     func testReservedNumbersAreNeverHandedOutTwice() {
         XCTAssertEqual(CounterReserve.ceiling(for: 1, stored: 0), 65)
         XCTAssertNil(CounterReserve.ceiling(for: 2, stored: 65))

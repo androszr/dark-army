@@ -82,21 +82,28 @@ caller or pressable by it as a Lead. `BoardStore.split_card` is one
 transaction: new cards for all but the last stage, the first taking what the
 whole card waited for, each next waiting for the one before; the original
 keeps its id, title and notes, takes the last stage's plan and waits for the
-one before, so whatever waited for it still does. A card that was moved,
-queued or started in between is not split.
+one before, so whatever waited for it still does. A card that was moved
+or started in between is not split.
 
-A card of a goal is not split past the goal's cap: the 40-card lifetime cap,
-or for a standing loop its open-card and weekly caps.
+A card of a goal is not split past the goal's cap: the goal's own card limit (40
+unless raised), or for a standing loop its open-card and weekly caps.
 
-**Never split:** a stage, a queued or running card, a route step already filed,
-a goal, a scout.
+A **queued** card may be split: every stage takes its `queue_state`,
+`queued_at` and `queue_rank` in the same transaction, so the stages stand where
+the whole card stood and the queue may hold up to five more than
+`MAX_QUEUED_PER_PROJECT`, one press's worth of work. `refine_state` is cleared
+and `refine_session_id` stays the session that split it.
+
+**Never split:** a stage, a running card or one that ran before, a route step
+already filed, a goal, a scout.
 
 ## Start when planned
 
 A ticked card over the limit waits for its stages. The split then presses the
 standing start for each stage in order: the first starts, the others join the
-queue behind their dependency. With no split after 30 minutes the card starts
-whole; after a restart the 30 minutes count afresh.
+queue behind their dependency. With no split after 30 minutes the card is
+started, and the start splits it (*Splitting at the start*); after a restart
+the 30 minutes count afresh.
 
 A person who takes the card in hand first (Start, queueing, unqueue, reset or
 send back, a move to another column) spends the tick and ends the wait, so
@@ -111,7 +118,62 @@ is still in Backlog with its tick.
 A route with a step over the limit is refused whole (`refused_size`), naming
 each step, and nothing is filed.
 
-## Not yet
+## Splitting at the start
 
-Start is not refused on a card over the limit, and cards already waiting are
-only labelled. That is the second part of this work.
+A card in **Backlog** over the limit with no written reason never starts whole.
+Every start of such a card reaches one rung in `_dispatch_card_locked` (a
+press on the Mac or the phone, a drop into In progress, a Lead's or the Chief
+Agent's start, a goal's, *Start when planned*, the queue's drain), after the
+dependency and place gates and before the assistant is resolved. It opens **one
+short session that only splits the plan** (`dispatch.split_prompt`), through
+Refine's own launch, and never an implement prompt; a confirmed *Start without
+a plan* does not pass it. A card started from Prep or already in In progress is
+not split. The press answers: *This card is too big, so it is being split into
+stages first. The first stage then starts by itself.* A Chief Agent or Lead
+start reads that answer as taken up, not refused. A refused split call is
+corrected and repeated at most twice more before the session closes.
+
+The card is **queued** for the length of the run, so the one press covers all
+of the stages. A full queue refuses the press and opens nothing. A card that
+waits for another, or for a place, waits first and is split when it is next,
+against the newest code. While it is split its queued tile reads *Being split
+into stages*; it takes no place, so the next card may start. **One card of a
+project is split at a time**: another too-big one waits and reads *Too big for
+one card. It is split into stages when its turn comes.* If the session that
+attached the plan was told to split it less than 30 minutes ago and is still
+open, the card only queues and waits for it.
+
+**With automatic starting off** (`board_autostart`) nothing drains the queue,
+so no words promise it: the reply and the queued line say Start must be pressed
+again, a failed run takes the card out of the queue after one try with
+*splitting it did not work*, and the stages wait for a press.
+
+**What is never split at the start:** a written reason, a stage (`Split
+from:`), a filed route step, a scout, a goal card, a card with a session or
+link on record, a card a build session ever ran (`has_build_run`, so *Back to
+Backlog*, *Reopen* and *Clear* do not make it new; a planning run does not
+count), a card whose branch holds work or whose folder has an unsaved edit, a
+plan that cannot be read. Such a card starts as before. A batch or epic press
+leaves a too-big card out and names why.
+
+**Which assistant.** The card's own, on the planning model, where it has the
+split tool (Claude and Codex). Grok is offered no board tool
+(`channel_server.tools_for_host`), so a Grok card is split by Claude; the
+stages keep Grok.
+
+**When it ends without stages** (the session closed, or never appeared, or the
+terminal did not open) the card stays queued and its next turn opens a second
+session. After the second it leaves the queue with: *This card is too big, and
+splitting it did not work twice. Press Start to try again, or ask a Lead Agent
+to split it.* A person's press starts the count again, and so does a restart of
+Dark Army. A written reason added during the run makes the card start whole on
+its next turn. Taking it out of the queue leaves the session alone, and its
+stages land unqueued. The one gap: a splitting session that stays open without
+splitting holds its own card, and every other too-big card of that project,
+until its terminal closes.
+
+A goal's card is split under the goal's running START; the goal's flush takes
+it out of the plain queue as it does any goal card, and the goal starts nothing
+else while the split runs. Its stages are then the goal's to start.
+
+`card_split_run_ended` counts each run: `split`, `retry` or `gave_up`.

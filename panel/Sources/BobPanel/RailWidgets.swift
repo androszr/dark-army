@@ -162,19 +162,3 @@ struct SectionHeader: View {
         }
     }
 }
-
-
-
-
-
-/// The measured height of the scrollable body's content.
-///
-/// `max` rather than a sum: the geometry reader is one background behind the
-/// whole content, so there is only ever one value per pass, and taking the
-/// larger of a stale and a fresh one is the safe way to combine them.
-struct ListHeightKey: PreferenceKey {
-    static var defaultValue: CGFloat { 0 }
-    static func reduce(value: inout CGFloat, nextValue: () -> CGFloat) {
-        value = max(value, nextValue())
-    }
-}

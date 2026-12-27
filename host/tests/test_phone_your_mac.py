@@ -140,7 +140,7 @@ var full = MenuRules.Facts(macLine: "Connected")
 full.library = true; full.waitingPlans = 1; full.goals = true; full.runningGoals = 1
 full.checks = true; full.openChecks = 2; full.magpie = true
 full.lastLinkAt = 1_800_000_000 - 60; full.history = true; full.weekCards = 23
-full.ideas = true; full.ideasLine = "Ideas"; full.terminals = true; full.map = true
+full.ideas = true; full.ideasLine = "Ideas"; full.map = true
 full.comm = true
 show("full", full)
 var zero = full
@@ -156,8 +156,7 @@ show("zero", zero)
     assert first == ("plans=1 plan waits for approval;autopilot=1 running;"
                      "checks=2 open;magpie=Last link sent 07:59")
     assert second.startswith("history=23 cards this week;scouting=Ideas;")
-    assert [r.split("=")[0] for r in second.split(";")][2:] == [
-        "terminals", "map", "comm"]
+    assert [r.split("=")[0] for r in second.split(";")][2:] == ["map"]
     assert third.startswith("yourMac=")
     assert lines["zero"].split("|")[0] == (
         "plans=Plans, reports and notes;autopilot=Long work, step by step;"

@@ -309,6 +309,54 @@ async def test_a_head_held_by_its_own_blocker_does_not_freeze_the_line(
     assert third["id"] in d._consults and len(opened) == 2
 
 
+@pytest.mark.asyncio
+async def test_a_held_press_is_not_repeated_while_nothing_moves(
+        daemon, repo, monkeypatch):
+    """Each repeat ran git and rebuilt the whole board, for every card in the
+    line, on every agents push (26 Dec 2026). A still line does neither; a
+    moved branch, a freed turn or `PRESS_RETRY_SECONDS` presses again."""
+    d, store = daemon
+    opened: list = []
+    _stub_spawn(d, monkeypatch, repo, opened)
+    first = await _done_card(d, store, repo, title="one", file="a.txt")
+    second = await _done_card(d, store, repo, title="two", file="b.txt")
+    for card in (first, second):
+        assert (await d.review_merge_card(card["id"]))[0] is True
+    d._consults[first["id"]]["session_id"] = "rm-1"
+    presses, published = [], []
+    real_press, real_publish = d.review_merge_card, d._publish_board
+
+    async def press(cid, **kw):
+        presses.append(cid)
+        return await real_press(cid, **kw)
+
+    async def publish():
+        published.append(1)
+        await real_publish()
+    monkeypatch.setattr(d, "review_merge_card", press)
+    monkeypatch.setattr(d, "_publish_board", publish)
+    await d._flush_card_press_waiting()
+    settled = len(published)
+    for _ in range(5):
+        await d._flush_card_press_waiting()
+    assert presses == [second["id"]]
+    assert len(published) == settled
+    # A branch of the project moved: asked again, and still no board frame.
+    _git(repo, "branch", "elsewhere")
+    await d._flush_card_press_waiting()
+    assert len(presses) == 2 and len(published) == settled
+    # The bound on what the mark cannot see.
+    monkeypatch.setattr(d, "PRESS_RETRY_SECONDS", 0.0)
+    await d._flush_card_press_waiting()
+    assert len(presses) == 3
+    monkeypatch.setattr(d, "PRESS_RETRY_SECONDS", 30.0)
+    # The turn comes free: it starts on the very next push.
+    d._consults.pop(first["id"])
+    await d._flush_card_press_waiting()
+    assert second["id"] in d._consults
+    assert not d._card_press_waiting
+
+
 def test_ordinal_words():
     assert [merges.ordinal(n) for n in (1, 2, 3, 4, 11, 12, 13, 21, 22)] \
         == ["1st", "2nd", "3rd", "4th", "11th", "12th", "13th", "21st",
@@ -544,3 +592,29 @@ async def test_a_landed_merge_starts_no_round(daemon, repo, monkeypatch):
     await _settle(d)
     assert store.get(card["id"])["merge_state"] == "merged"
     assert spawned == [] and not d._review_merge_auto
+
+
+# -- the order of the line (`merge_order`) --
+
+@pytest.mark.asyncio
+async def test_places_follow_priority_and_a_hand_order(
+        daemon, repo, monkeypatch):
+    d, store = daemon
+    cards = [await _done_card(d, store, repo, title=f"card {n}",
+                              file=f"f{n}.txt") for n in range(3)]
+    root = dispatch.normalise_root(repo)
+    now = time.time()
+    d._card_press_waiting = {
+        c["id"]: {"verb": "review_merge", "why": "queued", "root": root,
+                  "since": now - 30 + n} for n, c in enumerate(cards)}
+    ids = [c["id"] for c in cards]
+    store.update(ids[2], {"priority": "90"}, bump=False)
+    await d._line_facts_refresh()
+    assert d._review_merge_line(root) == [ids[2], ids[0], ids[1]]
+    assert d._review_merge_place(cards[2]) == 1
+    d._merge_hand_order = {root: (ids[1], ids[0])}
+    assert d._review_merge_line(root) == [ids[1], ids[0], ids[2]]
+    d._drop_card_press_waiting(ids[1])
+    assert d._merge_hand_order == {root: (ids[0],)}
+    d._drop_card_press_waiting(ids[0])
+    assert d._merge_hand_order == {}

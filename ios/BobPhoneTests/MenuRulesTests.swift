@@ -26,7 +26,6 @@ final class MenuRulesTests: XCTestCase {
         f.history = true
         f.ideas = true
         f.ideasLine = "Ideas from articles you shared"
-        f.terminals = true
         f.map = true
         f.comm = true
         return f
@@ -35,7 +34,7 @@ final class MenuRulesTests: XCTestCase {
     func testTheOrderAndTheGroups() {
         XCTAssertEqual(ids(full()), [
             ["plans", "autopilot", "checks", "magpie"],
-            ["history", "scouting", "terminals", "map", "comm"],
+            ["history", "scouting", "map"],
             ["yourMac", "settings"],
         ])
     }
@@ -49,7 +48,7 @@ final class MenuRulesTests: XCTestCase {
             ("plans", { $0.library = false }), ("autopilot", { $0.goals = false }),
             ("checks", { $0.checks = false }), ("magpie", { $0.magpie = false }),
             ("history", { $0.history = false }), ("scouting", { $0.ideas = false }),
-            ("terminals", { $0.terminals = false }), ("map", { $0.map = false }),
+            ("map", { $0.map = false }),
             ("comm", { $0.comm = false }),
         ]
         for (id, change) in changes {
@@ -84,9 +83,11 @@ final class MenuRulesTests: XCTestCase {
         XCTAssertEqual(line("magpie", f), "Last link sent 12 Jan")
     }
 
-    /// Terminals, Map and Comm go by their landing alone.
+    /// Map goes by its landing alone. Comm and Terminals have gone: their
+    /// words open Agents.
     func testARowGoesWhenItsWordStopsOpeningAMenuPage() {
-        XCTAssertTrue(MenuRules.stillAPage("terminals", sections: sections))
+        XCTAssertFalse(MenuRules.stillAPage("terminals", sections: sections))
+        XCTAssertFalse(MenuRules.stillAPage("comm", sections: sections))
         XCTAssertFalse(MenuRules.stillAPage("fleet", sections: sections))
         XCTAssertFalse(MenuRules.stillAPage("usage", sections: sections))
         XCTAssertFalse(MenuRules.stillAPage("accounts", sections: sections))

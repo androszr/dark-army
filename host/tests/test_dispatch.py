@@ -108,7 +108,7 @@ def test_grok_is_startable_and_takes_its_prompt_behind_a_separator():
     assert ok
     assert dispatch._EXECUTABLES["grok"] == "grok"
     assert dispatch.argv_for("grok", "/bin/grok", "fix it") == [
-        "/bin/grok", "--", "fix it"]
+        "/bin/grok", "--trust", "--", "fix it"]
 
 
 def test_a_tool_bob_knows_of_but_cannot_launch_is_refused_in_words(monkeypatch):
@@ -496,8 +496,8 @@ async def test_a_planned_card_dispatches_implement_not_the_leftover_idea(
     ok, detail = await d.dispatch_card(card["id"])
     assert ok, detail
     assert seen["argv"][0] == "/bin/grok"
-    assert seen["argv"][1] == "--"
-    handed = seen["argv"][2]
+    assert seen["argv"][1:3] == ["--trust", "--"]
+    handed = seen["argv"][3]
     assert handed.startswith(f"Plan: {plan}")
     assert f"/buildidea implement {plan}" in handed
     assert leftover not in handed
@@ -1790,7 +1790,7 @@ def test_grok_4_7_extends_the_grok_catalogue_once_in_order():
     Agent models chips, all read this tuple — none of them keeps a copy."""
     assert dispatch.MODELS["grok"] == ("grok-4.7", "grok-4.6", "grok-4.5")
     assert dispatch.argv_for("grok", "grok", "do it", model="grok-4.7") == [
-        "grok", "--model", "grok-4.7", "--", "do it"]
+        "grok", "--trust", "--model", "grok-4.7", "--", "do it"]
 
 
 @pytest.mark.parametrize("available", [True, False])
@@ -1815,7 +1815,8 @@ def test_a_default_card_launches_exactly_as_it_did_before():
     assert dispatch.argv_for("claude", "claude", "do it") == ["claude", "do it"]
     assert dispatch.argv_for("codex", "codex", "do it") == [
         "codex", "--", "do it"]
-    assert dispatch.argv_for("grok", "grok", "do it") == ["grok", "--", "do it"]
+    assert dispatch.argv_for("grok", "grok", "do it") == [
+        "grok", "--trust", "--", "do it"]
 
 
 def test_the_model_flag_sits_before_the_separator():
@@ -1827,7 +1828,7 @@ def test_the_model_flag_sits_before_the_separator():
                              model="gpt-5.6-sol") == [
         "codex", "--model", "gpt-5.6-sol", "--", "do it"]
     assert dispatch.argv_for("grok", "grok", "do it", model="grok-4.5") == [
-        "grok", "--model", "grok-4.5", "--", "do it"]
+        "grok", "--trust", "--model", "grok-4.5", "--", "do it"]
 
 
 def test_the_prompt_is_still_the_last_element_with_a_model():
@@ -2796,7 +2797,7 @@ def test_effort_before_separator_on_every_tool():
     assert dispatch.argv_for("codex", "codex", "do it", effort="high") == [
         "codex", "-c", "model_reasoning_effort=high", "--", "do it"]
     assert dispatch.argv_for("grok", "grok", "do it", effort="high") == [
-        "grok", "--reasoning-effort", "high", "--", "do it"]
+        "grok", "--trust", "--reasoning-effort", "high", "--", "do it"]
 
 
 def test_effort_and_model_both_sit_before_the_separator():
@@ -2809,7 +2810,8 @@ def test_effort_and_model_both_sit_before_the_separator():
         "claude", "--model", "opus", "--effort", "max", "p"]
     assert dispatch.argv_for("grok", "grok", "p", model="grok-4.5",
                              effort="minimal") == [
-        "grok", "--model", "grok-4.5", "--reasoning-effort", "minimal",
+        "grok", "--trust", "--model", "grok-4.5",
+        "--reasoning-effort", "minimal",
         "--", "p"]
 
 

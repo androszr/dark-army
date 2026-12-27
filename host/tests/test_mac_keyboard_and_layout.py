@@ -211,8 +211,9 @@ def test_the_palette_lists_every_kind_with_the_verbs_own_shortcut(probe):
     assert stop.split("|")[2] == "S" and stop.endswith(".stop)")
     assert any(e.startswith("Selected agent|Show summary|⌥⌘1|") for e in entries)
     assert any(e.startswith("Views|Dashboard|⌘1|") for e in entries)
-    assert not any(e.startswith(("Views|Inbox|", "Views|Agents|", "Views|Map|")) for e in entries)
+    assert not any(e.startswith(("Views|Inbox|", "Views|Map|")) for e in entries)
     assert any(e.startswith("Views|Terminals|⌘3|") for e in entries)
+    assert any(e.startswith("Views|Agents|⌘7|") for e in entries)
     assert any(e.startswith("Window|Chief Agent Column|⌥⌘0|") for e in entries)
     assert any(e.startswith("Window|Keyboard Shortcuts|⌘/|") for e in entries)
     assert any(e.startswith("Projects|Show dark-army|⌃1|") for e in entries)
@@ -258,7 +259,7 @@ def test_the_palette_performs_only_verbs_the_panel_already_has():
     assert "TriageKeys.table" in palette and "TriageKeys.detailChords" in palette
     assert "WindowCommands.glyph" in palette and "WindowPlace.views" in palette
     main = _code(_block(_read(MAIN), "private func installSettingsObserver() {"))
-    assert "SettingsSectionID.init(rawValue:)" in main
+    assert "SettingsHomes.landing(word)" in main
     assert "self.settingsWindow?.state.section = section" in main
 
 

@@ -467,6 +467,7 @@ ALLOWED_EXACT = {
     ("host/dark_army_daemon/daemon_card_size.py", "bob"),  # card_messages author
     ("host/dark_army_daemon/daemon_steering.py", "bob"),  # card_messages author
     ("host/dark_army_daemon/daemon_issues.py", "bob"),    # card_messages author
+    ("host/dark_army_daemon/daemon_merge_lanes.py", "bob"),  # card_messages author
     ("host/dark_army_daemon/daemon_goal_thread.py", "bob"),  # card_messages author
     ("host/dark_army_daemon/daemon_chief.py", "bob"),  # card_messages author (hand-off Done)
     ("host/dark_army_daemon/api_server.py", "bob"),  # card_messages author (phone thread)
@@ -651,6 +652,7 @@ EXPECTED_PREFERENCE_KEYS = {
     "limit_resume",
     "chief_rebuilds",
     "fast_track",
+    "factory_fixes",
     "board_dispatch",
     "board_autostart",
     "board_epics",
@@ -659,6 +661,7 @@ EXPECTED_PREFERENCE_KEYS = {
     "board_parallel_by_root",
     "board_load_ceiling",
     "deploy_ci_reruns",
+    "suite_parallel",
     "board_isolation_by_root",
     "alerts_quiet_by_root",
     "agent_issues_by_root",
@@ -680,7 +683,6 @@ EXPECTED_PREFERENCE_KEYS = {
     "talk_enabled",
     "talk_shortcut",
     "talk_to_chief",
-    "speak_replies",
     "launch_accounts_enabled",
     "launch_accounts",
     "launch_account_choice",

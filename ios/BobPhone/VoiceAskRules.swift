@@ -25,8 +25,8 @@ enum VoiceAskRules {
     static let minLegSeconds = 1.0
     static let spokenMaxChars = 300
     static let spokenMaxSentences = 3
-    static let restLine = "The rest is in Comm."
-    static let codeLine = "There is code in Comm."
+    static let restLine = "The rest is in the chat."
+    static let codeLine = "There is code in the chat."
 
     /// How a phrase ended. The raw values are
     /// `phone_analytics.VOICE_OUTCOMES`, word for word.
@@ -98,14 +98,14 @@ enum VoiceAskRules {
             return words.isEmpty ? askLine(for: .sent, chief: chief) : "\(first) says: " + words
         case .sent:
             return "Sent to \(who). The reply will be "
-                + (chief ? "on the Chief tab." : "in Comm, in the Menu.")
+                + (chief ? "on the Chief tab." : "in their chat, on the Agents tab.")
         case .off: return "\(first) is off. Nothing was sent."
         case .starting: return "\(first) is still starting. Nothing was sent."
         case .unreachable: return "I could not reach your Mac. Nothing was sent."
         case .notSent: return "\(first) did not take that. Nothing was sent."
         case .unconfirmed:
             return "I could not confirm \(who) got it. "
-                + (chief ? "Check the Chief tab." : "Check Comm in the Menu.")
+                + (chief ? "Check the Chief tab." : "Check their chat on the Agents tab.")
         case .empty: return "I did not get a question. Nothing was sent."
         case .locked: return "Unlock your phone, then ask again. Nothing was sent."
         case .unpaired: return "Open Dark Army and pair with your Mac first."

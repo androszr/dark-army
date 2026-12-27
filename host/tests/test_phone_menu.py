@@ -78,6 +78,12 @@ def test_the_dashboard_keeps_no_jump_list():
     dash = _read(PHONE / "DashboardView.swift")
     assert "DashJump" not in dash
     assert "MenuSection" not in dash
+    # Comm left the grid: the leads are a row on Agents.
+    menu = _enum(_read(MENU), "MenuSection")
+    assert "comm" in set(re.findall(r"\$0 != \.(\w+)", menu))
+    agents = _read(PHONE / "FleetView.swift")
+    assert 'title: "Lead Agents"' not in agents
+    assert "AgentsRules.Lead(" in agents and "openLeads" in agents
 
 
 def test_every_row_has_an_icon_a_name_and_a_line():
@@ -115,7 +121,8 @@ def test_the_unbuilt_sections_say_so():
 def test_design_system_lives_behind_profile():
     # UI audit Q11: a reference page, not a daily tile.
     menu = _read(MENU)
-    assert "allCases.filter { $0 != .usage && $0 != .designSystem && $0 != .fleet }" in menu
+    assert ("$0 != .usage && $0 != .designSystem && $0 != .fleet && $0 != .comm"
+            in menu)
     profile = _read(PHONE / "ProfileView.swift")
     assert "MenuSectionScreen(section: .designSystem, client: client" in profile
 

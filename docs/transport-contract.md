@@ -46,8 +46,10 @@ loopback token. No SSE on LAN (`GET /api/events` stays 404); the phone
 stays poll-only because iOS suspends background sockets. `wrap_up` joined
 the list on 3 Dec 2026 (below); `prepare_card` is, routed to the `_prepare` **helper**, whose
 "already writing" refusal is a **202** the receipt ledger does not record
-(every other refusal a 409), so a phone replaying a lost reply under the
-same `command_token` is handed the finished draft, never the busy sentence.
+(every other refusal a 409). A phone replaying a lost reply under the same
+`command_token` while the draft is being written waits for that run and is
+handed its draft (*A press carries a one-time mark*); the busy sentence is
+what a **different** press meets.
 `hide_session`, `board_unqueue`, `board_queue_move`,
 `board_start_project`, `set_board_autostart`,
 `set_board_parallel_root` and `inbox_ack` are each explicitly
@@ -60,7 +62,7 @@ are chosen the same way — each its own line on `LAN_ACTIONS` and again on
 `board_approve_plan`'s shape of echo: `expected_manual_steps`, or
 `expected_closed_by` + `expected_close_note` (half a pair is refused before
 any UPDATE), envelope keys the store ANDs into its own one-shot WHERE.
-`board_decision_answer` (6 Dec 2026) is chosen the same way on `BOARD_ACTIONS`, both phone tuples and `_LAN_BOARD`, and is in `BOT_NEVER_ACTIONS` beside the outcome verbs, an answer to a one-way question being a person's decision. It is not on `SESSION_ACTIONS` (the session token cannot post it) and reads `answer` and the required echo `expected_decision_question` in its own `_board_action` branch, never through `_BOARD_FIELDS`; the store ANDs the echo into its own WHERE. `decision_answer_writable` is its version marker on `_pipeline_writable()`; an older Mac sends none and the phone draws no Answer.
+`board_decision_answer` (6 Dec 2026) is chosen the same way on `BOARD_ACTIONS`, both phone tuples and `_LAN_BOARD`, and is in `BOT_NEVER_ACTIONS` beside the outcome verbs, an answer to a one-way question being a person's decision. It is not on `SESSION_ACTIONS` (the session token cannot post it) and reads `answer` and the required echo `expected_decision_question` in its own `_board_action` branch, never through `_BOARD_FIELDS`; the store ANDs the echo into its own WHERE. The optional `resend: "1"` is **Send again** for an answer that did not arrive (`docs/steering-queue.md`, *Never sent twice by itself*). `decision_answer_writable` is its version marker on `_pipeline_writable()`; an older Mac sends none and the phone draws no Answer.
 `board_promote` (21 Sep 2026) is chosen the same way and carries `card_id`
 alone: every field of the new card comes off the scout's own row, it
 dispatches nothing, and a second press is refused. Where that report opens with an answer block, the title, summary and notes come instead from the report the scout itself attached (`report_path`, never the phone's words), read bounded and containment-checked again at the press; the press still dispatches nothing.
@@ -1223,6 +1225,31 @@ every receipt, and what covers that window is the phone's own effect test,
 `OutboxStore.alreadyLanded`'s argument one rung on: never resend what you can
 check. Steering verbs: `docs/steering-queue.md`.
 
+**A press still running is not run twice.** The phone resends the same mark by
+itself while a verb is slow (another address, the relay, the mailbox,
+PREPARE's replays), so the ledger also holds the runs in progress, under the
+same `(device, token)` key; home and away hand `_sealed_run` the same device
+id and share it. The join sits where the receipt lookup does, **below** the
+allow-list and **below** the lease and bot-grant checks: every copy is
+admitted on its own, and a copy sent after away access ended is refused. A
+copy that finds its press running waits for that run and gets the same
+answer; it is logged, counted as `phone_press_joined`, and is neither a
+second `phone_action_sent` nor a second remote record (the run carries the
+flags of the copy that started it). A marked run is its own task, awaited
+through `shield` by every copy, the first included, so it does not end with
+the connection that carried it: a relay connector being stopped (Away access
+or the Socket link switched off) lets an admitted press finish and be filed.
+An answer the ledger does not keep (202, 5xx, an exception) is shared by the
+copies already waiting and then forgotten, so a later resend runs afresh;
+the entry is removed however the run ends. There is **no time limit** on the
+mark, because one that expired would let the double run back in: the phone
+stops listening on its own clock, and a person's RETRY mints a new mark that
+a hung verb does not block. At shutdown, after the steering lanes and before
+any store closes, `ApiServer.finish_presses` gives running presses
+`PRESS_SHUTDOWN_GRACE_SECONDS` (1s) and then cancels them. A press with no
+mark runs inside its caller, as before. A restart forgets running presses as
+it forgets receipts.
+
 **The helper bot carries one too.** `relay_bot._marked` mints a
 `secrets.token_hex(8)` mark per action, keeps a well-formed caller mark and
 replaces a malformed one. It is applied once, before `_Line.request`'s retry
@@ -1298,6 +1325,10 @@ which account*).
 `_LOOPBACK_ONLY_SECTIONS`. Words, ids, counts and call `seq` only; at most eight
 calls a session; no timestamp, path, command or key.
 
+**The `work_road` section rides both sealed doors** (the phone's Dashboard,
+`docs/fleet-map-contract.md`, *The road*): in `_OMITTABLE_SECTIONS`. Card ids,
+titles, counts, times and Dark Army's own sentences; no path, command or key.
+
 **The local model rides the sealed doors in two places** (`docs/local-model.md`).
 `spawn_terminal` takes an **optional string `model`**, an Ollama tag (a non-string
 is a 400, as `root` and `tool` are): the daemon re-checks its shape
@@ -1310,6 +1341,12 @@ is the Mac panel's own loopback verb (desk token and Origin through
 `_authorised`) and is on neither `LAN_ACTIONS` nor `REMOTE_ACTIONS`.
 
 `mission_tab_open` takes one **optional string `model`**, a bare Ollama tag (a non-string or one over 100 characters is a 400): Comm's + sends it for Local. It is honoured only while the Mac's own `mission_local_enabled` switch is on (retired 2026-12-20: the app no longer turns it on, so today it is always refused and the rail's Support Agents, the loopback-only `support_open`, is the local door), re-checked against the list Ollama itself reports under `_dispatch_lock`, and refused in words otherwise, never silently dropped; a paired bot's `model` is **dropped** in `_lan_run` by the verified sender and its tab opens on Claude. The `mission` section carries `local_offer` (`offered`, `model`, `label`, `suggested`, `caveat`) and each tab a `local_model`; they hold words and a tag, **no path, URL or key**.
+
+`delivery_open` opens the Delivery Lead's one conversation or finds it alive.
+It reads no field, is on `LAN_ACTIONS` and `REMOTE_ACTIONS`, and is refused to
+the paired bot. The `factory` section is in `_OMITTABLE_SECTIONS` and rides
+both sealed `state` reads: words, counts and fix ids, **no path, commit or
+session id**.
 
 `model = local:<tag>` is accepted on the existing `board_update` / `board_create` `model` field of both sealed doors (shape-checked in the store; Start re-checks the tag against Ollama's live list). `step_model` is **loopback-only**: `_door_payload` drops it from **every** sealed action (not a named list: `board_reset`, `board_reorder` and any verb added later that reads `_board_fields` are covered) on both doors and for the paired bot, dropped rather than refused so the rest of the write lands.
 

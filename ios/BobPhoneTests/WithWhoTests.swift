@@ -19,10 +19,10 @@ final class WithWhoTests: XCTestCase {
     }
 
     func testTheWords() {
-        XCTAssertEqual(PhoneProcessRow.withWords("Bravo"), "with Bravo")
-        XCTAssertEqual(PhoneProcessRow.withWords(""), "")
-        XCTAssertEqual(PhoneProcessRow.workLine("Add a thing", withWho: "Bravo"),
-                       "Bravo · Add a thing")
-        XCTAssertEqual(PhoneProcessRow.workLine("—", withWho: ""), "—")
+        XCTAssertEqual(AgentsRules.withWords("Bravo"), "with Bravo")
+        XCTAssertEqual(AgentsRules.withWords(""), "")
+        XCTAssertEqual(AgentsRules.detail(ask: "", summary: "", card: "Add a thing",
+                                          withWho: "Bravo", helpers: 0, marks: []),
+                       "with Bravo · Add a thing")
     }
 }
