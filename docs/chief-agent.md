@@ -999,8 +999,11 @@ cannot type a tab's line (`state["holds"][tab] = {why, since}`, memory only;
 `since` moves when the reason changes, except between `loop` and `turn`, which
 are one unended turn, and a delivery clears it).
 `chief.held_why` picks the first that fits: `clearing`, `gone`, `prompt`,
-`question`, `draft` (somebody's unsent words sit in the input box; named only
-where it is what blocks, the turn over or the first message replacing;
+`question`, `own` (a message Dark Army typed there is not sent yet; the line
+names the sender: the Chief Agent, the person's chat or Dark Army), `draft`
+(unsent words sit in the input box, a person's or, where Dark Army cannot
+tell, it says so; both named only
+where they are what blocks, the turn over or the first message replacing;
 `docs/pty-broker-contract.md`, *A draft keeps apart*), `limit`, `answer` (the last answer not yet taken), `loop` (the
 turn runs a wait loop, `chief.is_wait_loop`) or `turn`. When the oldest message
 has waited `chief.HELD_LINE_SECONDS` (300) he gets one line of class `now`, and one
@@ -1012,7 +1015,15 @@ the phone. It types nothing into any session.
 A tab with a draft is not free and not ready, so untargeted work goes to
 another Lead; a named one, a new job, a milestone and a relayed answer wait
 in its line and are typed once the box is empty. Work handed back after three
-hours of this says the box held unsent words, not that the tab stayed busy. A
+hours of this says the box held unsent words, and whose where that is known,
+not that the tab stayed busy. **"handed to" means seen to be taken.** A line
+typed and not confirmed answers "typed for …, not confirmed yet; Dark Army
+watches it and tells you if it was not taken" (or that it cannot read the chat
+box), and one later never taken is cleared and told as one `⚠ … did not get
+your hand-off` line, to be handed over again (an answer or a card notice is
+named as that, and a routed question climbs instead) (`chief.handed_words`,
+`lost_line`; `docs/pty-broker-contract.md`, *A typed line is the words, then
+Enter*). A
 hand-off waiting on a `/clear` or a new tab's opening is never dropped for a
 draft: past `DELIVERY_WAIT_SECONDS` it goes first in that tab's line with its
 hand-over, under the same three hours.

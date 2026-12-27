@@ -61,7 +61,7 @@ from . import (background_watch, bearings, board_queue, chat_names, chief, dispa
                limit_resume, live_activity, merges, mission, paths, session_io)
 from . import (delivery, factory_fix, input_draft, lead_fresh, lead_permission,
                lead_route, scout_agent)
-from . import steering
+from . import steering, typed_line
 from .board import LIVE_RUN_STATES, MAX_QUEUED_PER_PROJECT
 from .daemon_handoff_verbs import MAX_WORD_CHARS
 from .work_record import argv_subjects, git_env
@@ -709,6 +709,24 @@ class ChiefMixin:
         """Somebody's unsent words sit in this tab's input box."""
         return bool(sid) and self._input_draft(sid)
 
+    def _delegate_whose(self, sid: str) -> tuple:
+        """`_unsent_whose` for this tab's session."""
+        handle = self._draft_handle(sid) if sid else ""
+        if not handle:
+            return "unknown", ""
+        return self._unsent_whose(handle)
+
+    def _delegate_unsent_words(self, sid: str) -> str:
+        """What sits unsent in the tab's box, for a refusal or a wait."""
+        whose, sender = self._delegate_whose(sid)
+        if whose == "own":
+            return (f"a message from {chief.SENDER_WORDS[sender]} that Dark "
+                    "Army typed there and has not sent")
+        if whose == "person":
+            return "a person's unsent words in its input box"
+        return ("unsent words in its input box, and Dark Army cannot tell "
+                "whose")
+
     def _delegate_limit_stopped(self, sid: str) -> bool:
         """Whether `sid` holds a usage-limit card (`limit_resume`)."""
         return limit_resume.is_limit_card(
@@ -831,7 +849,7 @@ class ChiefMixin:
             return (self._lead_job(how, forced or because, False, tab)
                     if lead else None)
 
-        async def as_it_is(words: str, because: str, how: str = "kept"):
+        async def as_it_is(suffix: str, because: str, how: str = "kept"):
             stamp = self._permission_stamp(tab)
             ok, detail = await self._delegate_send(
                 session_id, sid, target, text, entry["label"],
@@ -842,34 +860,34 @@ class ChiefMixin:
                     cards=self._permission_since(cards, tab, stamp))
             if not ok:
                 return False, f"{where} could not be reached: {detail}"
-            return True, words
+            words = chief.handed_words(where, detail)
+            return True, words if detail else words + suffix
 
         if self._delegate_parked(sid):
             return await as_it_is(
-                (f"handed to {where}, whose turn is over (what it watches in "
-                 "the background keeps running)"), "watch")
+                (", whose turn is over (what it watches in the background "
+                 "keeps running)"), "watch")
         history = self._delegate_has_history(sid)
         if not history:
-            return await as_it_is(f"handed to {where}", "none", "fresh")
+            return await as_it_is("", "none", "fresh")
         if lead:
             kept = ("person" if self._lead_person(tab, sid)
                     else "question" if self._lead_asking(sid) else "")
             if kept:
-                return await as_it_is(
-                    f"handed to {where}, which keeps its conversation", kept)
+                return await as_it_is(", which keeps its conversation", kept)
             if self._lead_cards(tab):
                 ok, detail = self._delegate_queue(
                     session_id, target, tab, text, entry["label"],
                     tied=False, cards=cards, new_job=True)
                 if not ok:
                     return False, detail
-                return True, (f"handed to {where}; it starts a fresh "
-                              "conversation for it; its cards stay with it")
+                return True, (f"queued for {where}; it is typed once a fresh "
+                              "conversation is open for it; its cards stay "
+                              "with it")
             blocked = self._lead_block(tab, sid)
             if blocked:
-                return await as_it_is(
-                    f"handed to {where}, which keeps its conversation",
-                    blocked)
+                return await as_it_is(", which keeps its conversation",
+                                      blocked)
         # Marked while the `/clear` is being typed; `pending` covers the wait
         # after it (`_asker_clearing`).
         clearing = self._chief_state().setdefault("clearing", set())
@@ -898,8 +916,8 @@ class ChiefMixin:
         self._delegate_later(session_id, target, tab, sid, text,
                              fresh=False, rerouted=rerouted, cards=cards,
                              job=cleared)
-        return True, (f"handed to {where}; its earlier conversation is "
-                      "being cleared first")
+        return True, (f"for {where}; its earlier conversation is being "
+                      "cleared first, then this is typed")
 
     def _delegate_state_words(self, entry: dict) -> str:
         """What one Lead is doing, in Bob's words, for `lead_states_line`."""
@@ -923,7 +941,15 @@ class ChiefMixin:
                      if time.time() - opened < chief.DELIVERY_WAIT_SECONDS
                      else "idle, not reporting yet")
         elif self._turn_over(sid) and self._delegate_draft(sid):
-            words = "has unsent words in its input box"
+            whose, sender = self._delegate_whose(sid)
+            if whose == "own":
+                words = (f"has a message from {chief.SENDER_WORDS[sender]} "
+                         "that Dark Army typed there, not sent yet")
+            elif whose == "person":
+                words = "has a person's unsent words in its input box"
+            else:
+                words = ("has unsent words in its input box, and Dark Army "
+                         "cannot tell whose")
         elif self._delegate_ready(sid):
             words = "free"
         elif self._delegate_parked(sid):
@@ -1076,6 +1102,13 @@ class ChiefMixin:
         sending.add(sid)
         routes = self.__dict__.setdefault("_draft_routes", {})
         routes[sid] = "handoff"
+        # What the typed line is stamped with (`_line_stamp`), so a line never
+        # taken undoes exactly what this send made.
+        carried = {"token": secrets.token_hex(8), "kind": kind, "route": route,
+                   "text": input_draft.fold(text)}
+        stamps = self.__dict__.setdefault("_typed_delegate", {})
+        stamps[sid] = carried
+        detail = ""
         try:
             # A take-back during the typing strips the card off this list.
             tab = next((p["tab"] for p in self._delegate_pool(target)
@@ -1087,6 +1120,10 @@ class ChiefMixin:
         finally:
             sending.discard(sid)
             routes.pop(sid, None)
+            # A line still queued in its lane is stamped when it is typed.
+            if detail != steering.STEER_QUEUED_NOTE:
+                if stamps.get(sid) is carried:
+                    del stamps[sid]
         if not ok:
             return False, detail
         before = str(row.get("last_text") or "")
@@ -1124,6 +1161,12 @@ class ChiefMixin:
                           and not older.get("route")
                           and older.get("kind", "handoff") != "milestone"):
             record["route"] = route
+        record["typed"] = carried["token"]
+        if older is not None:
+            kept = self.__dict__.setdefault("_typed_older", {})
+            kept[carried["token"]] = older
+            while len(kept) > chief.MAX_DELIVERED_ASKS:
+                kept.pop(next(iter(kept)))
         if route and kind == "milestone":
             self._lead_route_landed(route, sid)
         state["delegations"][sid] = record
@@ -1171,7 +1214,10 @@ class ChiefMixin:
             logger.debug("could not log a delegation", exc_info=True)
         if job and target == "mission":
             self._lead_job_typed(job)
-        return True, ""
+        # The words go on only where the line was not confirmed.
+        return True, (detail if detail in (
+            typed_line.PENDING_NOTE, typed_line.UNSEEN_NOTE,
+            steering.STEER_QUEUED_NOTE) else "")
 
     async def _delegate_when_ready(self, session_id: str, target: str,
                                    tab: str, old_sid: str, text: str,
@@ -1311,7 +1357,7 @@ class ChiefMixin:
                 withdrawn=replaced[0] if replaced else 0)
             if ok:
                 return
-            detail = "it has unsent words in its input box"
+            detail = f"it has {self._delegate_unsent_words(old_sid)}"
         if replaced:
             self._chief_replaced(replaced[0], "returned", replaced[1])
         self._chief_note(f"\u26a0 {chief.who_of(target, label)} did not get "
@@ -1379,6 +1425,7 @@ class ChiefMixin:
                     box = self._read_input_box(handle)
                     if (current == old_sid
                             and self._input_line_still_clear(old_sid)
+                            and not self._answer_hint_on(handle)
                             and (box.state == input_draft.UNREAD
                                  or (box.state == input_draft.DRAFT
                                      and input_draft.same_words(
@@ -1566,9 +1613,9 @@ class ChiefMixin:
         if conv and sid and (now or self._turn_over(sid)) \
                 and self._delegate_draft(sid):
             self._note_draft_held(sid, route="handoff")
-            return True, (f"{where} has unsent words in its input box; Dark "
-                          "Army hands this over the moment they are sent or "
-                          "cleared" + after)
+            return True, (f"{where} has {self._delegate_unsent_words(sid)}; "
+                          "Dark Army hands this over the moment they are sent "
+                          "or cleared" + after)
         return True, (f"{where} is busy; Dark Army hands this over the moment "
                       "it finishes" + after)
 
@@ -1694,8 +1741,17 @@ class ChiefMixin:
                                      exc_info=True)
                 loop = bool(got) and chief.is_wait_loop(got[2])
                 seen[sid] = (now, loop)
+        own = draft and self._delegate_whose(sid)[0] == "own"
         return chief.held_why(prompt=prompt, question=question, draft=draft,
-                              limit=limit, answer=answer, loop=loop)
+                              own=own, limit=limit, answer=answer, loop=loop)
+
+    def _tab_whose(self, target: str, tab: str, why: str) -> tuple:
+        """Whose words hold `tab`'s line, where `why` is about its box."""
+        if why not in ("own", "draft"):
+            return "", ""
+        sid = next((p["session_id"] for p in self._delegate_pool(target)
+                    if p["tab"] == tab), "")
+        return self._delegate_whose(sid)
 
     def _held_lines_pass(self, state: dict, now: float) -> list:
         """The `\u29d7 Held` lines: one when a tab's oldest message has waited
@@ -1725,12 +1781,15 @@ class ChiefMixin:
             if not due or not hold:
                 continue
             why = hold["why"]
+            whose, sender = self._tab_whose(
+                str(oldest.get("target") or "mission"), tab, why)
             minutes = int((now - at) // 60)
             lines.append(chief.held_line(
                 str(oldest.get("target") or "mission"),
                 str(oldest.get("label") or tab), why, minutes,
                 int((now - float(hold["since"])) // 60), len(items),
-                chief.held_excerpt(oldest.get("text", ""))))
+                chief.held_excerpt(oldest.get("text", "")),
+                sender=sender, whose=whose))
             told[tab] = {"oldest": at, "at": now,
                          "n": (rec["n"] + 1) if rec else 1}
             try:
@@ -1815,7 +1874,8 @@ class ChiefMixin:
         return True
 
     def _chief_held_back(self, target: str, label: str, why: str,
-                         entries: list) -> None:
+                         entries: list, *, sender: str = "",
+                         whose: str = "") -> None:
         """Waiting hand-offs that are not typed go back to Bob with their
         words, one urgent line, counted anonymously. A routed question climbs
         instead of becoming a note."""
@@ -1833,7 +1893,8 @@ class ChiefMixin:
             return
         self._chief_note(chief.held_back_line(
             target, label, why,
-            [chief.held_excerpt(e.get("text", "")) for e in entries]))
+            [chief.held_excerpt(e.get("text", "")) for e in entries],
+            sender=sender, whose=whose))
         try:
             self.track_event("chief_held_line_returned",
                              {"why": why, "count": len(entries)})
@@ -1961,7 +2022,7 @@ class ChiefMixin:
                 return False, f"{where} could not be reached: {detail}{taken}"
             self._chief_replaced(len(gone), "idle", started)
             self._chief_rebrief(tab, message)
-            return True, f"handed to {where}{taken}"
+            return True, f"{chief.handed_words(where, detail)}{taken}"
         ok, detail = self._delegate_queue(
             session_id, target, tab, text, entry["label"], now=True,
             withdrawn=len(gone), cards=cards)
@@ -2183,9 +2244,12 @@ class ChiefMixin:
                 if late:
                     line[:] = [e for e in line if e not in late]
                     held_by = state.get("holds", {}).get(tab) or {}
-                    self._chief_held_back(
-                        target, label, "draft" if held_by.get("why") == "draft"
-                        else "stayed_busy", late)
+                    held_why = held_by.get("why")
+                    why_late = (held_why if held_why in ("own", "draft")
+                                else "stayed_busy")
+                    whose, sender = self._tab_whose(target, tab, why_late)
+                    self._chief_held_back(target, label, why_late, late,
+                                          sender=sender, whose=whose)
                     self._chief_save_lines()
                     continue
                 entry = next((p for p in self._delegate_pool(target)
@@ -2250,7 +2314,7 @@ class ChiefMixin:
                         state.setdefault("holds", {}).pop(tab, None)
                     if line:
                         why_held = await self._delegate_hold_why(tab, sid)
-                        if why_held == "draft":
+                        if why_held in ("own", "draft"):
                             self._note_draft_held(sid, route="handoff")
                         self._chief_note_hold(tab, why_held)
                     await self._delegate_rebalance(session_id, target, tab,
@@ -2259,7 +2323,7 @@ class ChiefMixin:
                 if sid in state["delegations"] or not self._delegate_ready(
                         sid, addressed=True):
                     why_held = await self._delegate_hold_why(tab, sid)
-                    if why_held == "draft":
+                    if why_held in ("own", "draft"):
                         self._note_draft_held(sid, route="handoff")
                     elif line and line[0].get("noted_at"):
                         why_held = "note"
@@ -2735,7 +2799,8 @@ class ChiefMixin:
                         new_job=True))
                 if not ok:
                     return False, f"{who} could not be reached: {detail}"
-                return self._with_states(target, (True, f"handed to {where}"))
+                return self._with_states(target, (
+                    True, chief.handed_words(where, detail)))
             if not self._delegate_free(entry, addressed=True):
                 queued = self._delegate_queue(session_id, target, tab, text,
                                               entry["label"], cards=cards)
@@ -2750,8 +2815,8 @@ class ChiefMixin:
                     cards=self._permission_since(cards, tab, stamp)))
             if not ok:
                 return False, f"{who} could not be reached: {detail}"
-            return self._with_states(target, (
-                True, f"handed to {chief.who_of(target, entry['label'])}"))
+            return self._with_states(target, (True, chief.handed_words(
+                chief.who_of(target, entry["label"]), detail)))
         from .daemon_board import MAX_SUPPORT_TABS
         cap = (chief.MAX_LEAD_AGENTS if target == "mission"
                else 1 if target in ("delivery", "scout") else MAX_SUPPORT_TABS)

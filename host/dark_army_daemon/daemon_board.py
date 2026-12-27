@@ -9419,7 +9419,9 @@ class BoardVerbsMixin:
             self._lead_own_untyped(sid)
         if dropped:
             left = bool(result and result.get("typedNotSent"))
-            if left and self._input_line_still_clear(sid):
+            if (left and self._input_line_still_clear(sid)
+                    and not self._answer_hint_on(
+                        self._pty_handle_for(sid) or "")):
                 # No dialog owns the line: take the unsent words off it.
                 cleared = await session_io.send_text(
                     pid, "", _D.INPUT_LINE_CLEAR, newline=False)
@@ -18664,14 +18666,15 @@ class BoardVerbsMixin:
                         str(card_id)[:8], exc_info=True)
             return None
 
-    def _restore_managed_ignore(self, path: str) -> bool:
+    def _restore_managed_ignore(self, path: str) -> Optional[bool]:
         """Executor only. When the folder's `.gitignore` differs from its
         committed copy **only** by Dark Army's own managed ignore block (a
         carried pack copy that stopped matching its record, then un-marked),
         put the committed copy back so `git worktree remove` — still without
         `--force` — can take the folder. Anything else in the file, a link,
         or a git failure leaves it as it is and git decides. True when it
-        restored the file."""
+        restored the file, None when git ran out of time (cannot tell)."""
+        timed_out = work_record.GIT_TIMEOUT_REASON
         rel = worktrees.IGNORE_FILE
         target = os.path.join(path, rel)
         try:
@@ -18681,18 +18684,20 @@ class BoardVerbsMixin:
                 current = fh.read(work_record.MAX_GIT_OUTPUT_BYTES + 1)
             if len(current) > work_record.MAX_GIT_OUTPUT_BYTES:
                 return False
-            ok, committed, _why = self._git_blocking(
+            ok, committed, why = self._git_blocking(
                 worktrees.argv_show_committed(path, rel), path)
             if not ok:
-                return False
+                return None if why == timed_out else False
             if not worktrees.only_managed_ignore_block(
                     current.decode("utf-8", "replace"),
                     committed.decode("utf-8", "replace")):
                 return False
             self._git_blocking(
                 worktrees.argv_skip_worktree(path, [rel], False), path)
-            done, _o, _why = self._git_blocking(
+            done, _o, why = self._git_blocking(
                 worktrees.argv_restore_committed(path, rel), path)
+            if not done and why == timed_out:
+                return None
             if done:
                 logger.info("%s: put back the committed .gitignore — the "
                             "only change was Dark Army's own ignore block",
@@ -19105,6 +19110,31 @@ class BoardVerbsMixin:
         if cid not in queue:
             queue.append(cid)
 
+    #: How often one folder's release is tried again after git could not
+    #: answer, before the folder is kept.
+    _RELEASE_UNSURE_RETRIES = 5
+
+    async def _release_unsure(self, card: dict, deleting: bool,
+                              what: str) -> bool:
+        """Git failed or ran out of time, so nothing is removed: the release
+        is tried again on a later pass, a bounded number of times, and then
+        the folder is kept. `_maybe_release_worktree`'s own answer."""
+        cid = str(card.get("id") or "")
+        path = str(card.get("worktree_path") or "")
+        tries = getattr(self, "_worktree_unsure", None)
+        if tries is None:
+            tries = self._worktree_unsure = {}
+        count = tries.pop(cid, 0) + 1
+        if count <= self._RELEASE_UNSURE_RETRIES:
+            tries[cid] = count
+            logger.info("card %s: %s; its release is tried again (%d of %d)",
+                        cid[:8], what, count, self._RELEASE_UNSURE_RETRIES)
+            self._defer_worktree_release(card, deleting)
+            return False
+        logger.info("card %s: kept %s \u2014 %s", cid[:8], path, what)
+        await self._publish_board()
+        return True
+
     async def _kick_worktree_releases(self) -> None:
         """Start the queued releases as **one detached task**, one in flight
         — `_work_record_task`'s pattern. Nothing on the agents-push path, a
@@ -19327,13 +19357,14 @@ class BoardVerbsMixin:
             # (a flagged check is copied there and its original stays).
             read, listing, _why = await self._run_git(
                 worktrees.argv_crew_output(path), path)
-            if not read or (worktrees.holds_crew_output(listing)
-                            and not await loop.run_in_executor(
-                                None, _crew_output_is_copied,
-                                listing, path, root)
-                            and not await loop.run_in_executor(
-                                None, _bring_crew_output_home,
-                                listing, path, root)):
+            if not read:
+                return await self._release_unsure(
+                    current, deleting, "git could not list its crew output")
+            if (worktrees.holds_crew_output(listing)
+                    and not await loop.run_in_executor(
+                        None, _crew_output_is_copied, listing, path, root)
+                    and not await loop.run_in_executor(
+                        None, _bring_crew_output_home, listing, path, root)):
                 logger.info("card %s: kept %s — it holds crew output git "
                             "ignores (a report, plan or check) that differs "
                             "from the main checkout's", cid[:8], path)
@@ -19343,21 +19374,26 @@ class BoardVerbsMixin:
                 None, self._unskip_edited_pack_copies, root, path,
                 self._pack_card_id(path))
             if unmarked is None:
-                logger.info("card %s: kept %s — Dark Army could not tell "
-                            "whether its carried pack files were edited",
-                            cid[:8], path)
-                await self._publish_board()
-                return True
-            await loop.run_in_executor(
-                None, self._restore_managed_ignore, path)
+                return await self._release_unsure(
+                    current, deleting, "Dark Army could not tell whether its "
+                    "carried pack files were edited")
+            if await loop.run_in_executor(
+                    None, self._restore_managed_ignore, path) is None:
+                return await self._release_unsure(
+                    current, deleting, "git ran out of time over its "
+                    ".gitignore")
             removed, _o, why = await self._run_git(
                 worktrees.argv_worktree_remove(root, path), root,
                 timeout=worktrees.WORKTREE_ADD_TIMEOUT_SECONDS)
+            if not removed and why == work_record.GIT_TIMEOUT_REASON:
+                return await self._release_unsure(
+                    current, deleting, "git ran out of time removing it")
             if not removed:
                 logger.info("card %s: kept %s — it holds work that was not "
                             "committed (%s)", cid[:8], path, why)
                 await self._publish_board()
                 return True
+        (getattr(self, "_worktree_unsure", None) or {}).pop(cid, None)
         for done in [current] + sharing:
             await self._board_call("clear_worktree",
                                    str(done.get("id") or ""))

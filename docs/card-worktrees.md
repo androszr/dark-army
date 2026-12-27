@@ -570,6 +570,12 @@ and it must not be preparing, hold no spawn receipt and have no live
 session inside the folder. A card dragged out of Done and started again
 while the release was on its way keeps its folder.
 
+**A git call that failed or ran out of time is no answer.** Nothing is removed
+on it, and the release is tried again on a later pass, at most five times
+(`_release_unsure`), then the folder is kept. That covers the crew-output
+listing, the carried pack copies, the `.gitignore` look and a remove that ran
+out of time; a remove git refuses is an answer and keeps the folder at once.
+
 **It is never awaited on a hot path.** Every seam queues the card, and the
 queue runs as **one detached task** with one in flight
 (`_kick_worktree_releases`, `_work_record_task`'s pattern), which looks at
@@ -665,7 +671,7 @@ and **carries what is there into the main checkout**
 byte-identical twin is left alone, and then the side copies are deleted so
 a non-forced remove no longer refuses an untracked check. A twin that
 **differs** is never overwritten — the folder is kept, with the same note —
-as it is when git cannot say. A run therefore reads and edits its plan at the main checkout's
+as it is when git still cannot say after the retries. A run therefore reads and edits its plan at the main checkout's
 `plan_path` and never copies it into the folder's `plans/`
 (`references/implement.md`, Phase 6). Setting its Status line to `implemented` at that path, once the card has closed to Done, is one of those edits: the plan is the one file outside its card folder a run writes (`references/implement.md`, Phase 7). `host/tests/test_docs_current.py`
 resolves `plans/` citations against the main checkout from a linked worktree,

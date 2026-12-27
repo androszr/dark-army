@@ -30,6 +30,7 @@ from typing import NamedTuple, Optional
 from pathlib import Path
 
 from . import channel_server, lead_fresh, lead_permission, merges, mission, paths
+from . import typed_line
 from .board_queue import CLAIMING_LINK_STATES, in_open_projects
 
 #: The person-facing role and the persona.
@@ -719,6 +720,49 @@ HELD_LINE_AGAIN_SECONDS = 1800
 #: The mark that opens the line.
 HELD_LINE_MARK = "\u29d7"
 
+#: Who a line Dark Army typed was from (`typed_line.Line.sender`).
+SENDER_WORDS = {"chief": "the Chief Agent", "person": "the person's chat",
+                "dark_army": "Dark Army"}
+
+
+def handed_words(where: str, note: str = "") -> str:
+    """The hand-off's answer: "handed to" only for a line seen to be taken."""
+    if not note:
+        return f"handed to {where}"
+    if note == typed_line.UNSEEN_NOTE:
+        return (f"typed for {where}, not confirmed yet; Dark Army cannot "
+                "read that chat box")
+    return (f"typed for {where}, not confirmed yet; Dark Army watches it and "
+            "tells you if it was not taken")
+
+
+#: What a lost line was, by the delegation's kind (`ENTRY_KINDS`).
+_LOST_WHAT = {"handoff": ("your hand-off", "hand it over again"),
+              "answer": ("the person's answer", "send it again if it still "
+                         "applies"),
+              "milestone": ("Dark Army's card notice", "tell it if it still "
+                            "matters")}
+
+
+def lost_line(target: str, label: str, gist: str, kind: str = "handoff",
+              cleared: bool = True) -> str:
+    """A line for a delegate, typed, never taken and cleared (or left)."""
+    what, again = _LOST_WHAT.get(kind, _LOST_WHAT["handoff"])
+    said = f": \u201c{gist}\u201d" if gist else ""
+    end = ("Dark Army cleared it" if cleared
+           else "Dark Army could not clear it, so it is still in the box")
+    return (f"\u26a0 {who_of(target, label)} did not get {what}{said}. It "
+            f"was typed there and never sent, and {end}; {again}.")
+
+
+def lost_briefing(gist: str) -> str:
+    """A briefing typed for the Chief Agent, never taken and cleared."""
+    said = f" It began \u201c{gist}\u201d." if gist else ""
+    return ("\u26a0 An earlier briefing was typed here and never sent, so you "
+            f"did not get it.{said} Look at the board and the open chats for "
+            "what it told you.")
+
+
 #: `{why: (in the briefing's sentence, shorter)}`, in the order `held_why`
 #: tries them. `{n}` is the whole minutes the reason has held.
 HELD_WHY_WORDS = {
@@ -729,8 +773,10 @@ HELD_WHY_WORDS = {
     "fresh": ("it is not ready to start afresh yet", "waiting to start afresh"),
     "prompt": ("it is waiting on a permission prompt", "permission prompt"),
     "question": ("it is waiting on an open question", "open question"),
-    "draft": ("somebody has unsent words in its input box",
-              "unsent words in its input box"),
+    "own": ("a message from {who} that Dark Army typed there is not sent "
+            "yet; Dark Army is seeing to it", "Dark Army's line not sent yet"),
+    "draft": ("unsent words are in its input box, and Dark Army cannot tell "
+              "whose", "unsent words in its input box"),
     "limit": ("it is stopped on its usage limit", "usage limit"),
     "answer": ("its last answer has not been taken yet", "answer not taken"),
     "loop": ("its turn has not ended for {n} min (waiting in a shell loop)",
@@ -743,13 +789,14 @@ _HELD_REPLACEABLE = ("loop", "turn")
 
 def held_why(*, clearing: bool = False, gone: bool = False,
              prompt: bool = False, question: bool = False,
-             draft: bool = False, limit: bool = False,
+             draft: bool = False, own: bool = False, limit: bool = False,
              answer: bool = False, loop: bool = False) -> str:
     """Why a waiting line is not being typed: the first that fits, else the
     tab's turn has not ended. Pure."""
     for why, holds in (("clearing", clearing), ("gone", gone),
                        ("prompt", prompt), ("question", question),
-                       ("draft", draft), ("limit", limit), ("answer", answer),
+                       ("own", own), ("draft", draft), ("limit", limit),
+                       ("answer", answer),
                        ("loop", loop)):
         if holds:
             return why
@@ -760,11 +807,21 @@ def held_short(why: str) -> str:
     return HELD_WHY_WORDS.get(why, HELD_WHY_WORDS["turn"])[1]
 
 
+def held_why_long(why: str, sender: str = "", whose: str = "",
+                  minutes: int = 1) -> str:
+    """`HELD_WHY_WORDS`' sentence, naming whose words where that is known."""
+    if why == "draft" and whose == "person":
+        return "a person's unsent words are in its input box"
+    return HELD_WHY_WORDS.get(why, HELD_WHY_WORDS["turn"])[0].format(
+        n=max(1, int(minutes)),
+        who=SENDER_WORDS.get(sender, SENDER_WORDS["dark_army"]))
+
+
 def held_line(target: str, label: str, why: str, held_minutes: int,
-              why_minutes: int, count: int, excerpt: str) -> str:
+              why_minutes: int, count: int, excerpt: str,
+              sender: str = "", whose: str = "") -> str:
     """The briefing line for a line of hand-offs that has waited too long."""
-    reason = HELD_WHY_WORDS.get(why, HELD_WHY_WORDS["turn"])[0].format(
-        n=max(1, int(why_minutes)))
+    reason = held_why_long(why, sender, whose, why_minutes)
     noun = "message" if count == 1 else "messages"
     tail = (" A hand-off with replaces reaches it now."
             if why in _HELD_REPLACEABLE else "")
@@ -2722,18 +2779,26 @@ _HELD_WHY = {
     "cleared": "chat was cleared before {n} waiting hand-off{s} reached it",
     "gone": "tab closed before {n} waiting hand-off{s} reached it",
     "stayed_busy": "tab stayed busy, so it did not get {n} waiting hand-off{s}",
-    "draft": ("input box held unsent words, so it did not get {n} waiting "
-              "hand-off{s}"),
+    "own": ("input box held a message from {who} that Dark Army typed and "
+            "had not sent, so it did not get {n} waiting hand-off{s}"),
+    "draft": ("input box held unsent words, and Dark Army cannot tell whose, "
+              "so it did not get {n} waiting hand-off{s}"),
 }
 
 
-def held_back_line(target: str, label: str, why: str, excerpts: list) -> str:
+def held_back_line(target: str, label: str, why: str, excerpts: list,
+                   sender: str = "", whose: str = "") -> str:
     """The Chief's line when waiting messages are handed back instead of
     typed: who, why, and each message's first words, so he can decide what
     still applies."""
     n = len(excerpts)
-    reason = _HELD_WHY.get(why, _HELD_WHY["stayed_busy"]).format(
-        n=n, s="s" if n != 1 else "")
+    words = _HELD_WHY.get(why, _HELD_WHY["stayed_busy"])
+    if why == "draft" and whose == "person":
+        words = ("input box held a person's unsent words, so it did not get "
+                 "{n} waiting hand-off{s}")
+    reason = words.format(n=n, s="s" if n != 1 else "",
+                          who=SENDER_WORDS.get(sender,
+                                               SENDER_WORDS["dark_army"]))
     quoted = " ".join(f"{i}) \u201c{e}\u201d" for i, e in enumerate(excerpts, 1))
     return (f"\u26a0 {who_of(target, label)}'s {reason}: {quoted}; "
             "send again what still applies.")
