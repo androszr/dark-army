@@ -477,10 +477,11 @@ final class DraftTests: XCTestCase {
     func testIdeaRoundTripsThroughTheFile() throws {
         CardDrafts.upsert(CardDraft(id: "a", title: "t",
                                     idea: "the whole thought",
-                                    updatedAt: 1))
+                                    updatedAt: 1, writtenFrom: "the whole"))
         CardDrafts.root = tempRoot  // force a fresh read off disk
 
         XCTAssertEqual(CardDrafts.all().first?.idea, "the whole thought")
+        XCTAssertEqual(CardDrafts.all().first?.writtenFrom, "the whole")
         let rows = try XCTUnwrap(try readRaw()["drafts"] as? [String: Any])
         let row = try XCTUnwrap(rows["a"] as? [String: Any])
         XCTAssertEqual(row["idea"] as? String, "the whole thought")
@@ -505,6 +506,7 @@ final class DraftTests: XCTestCase {
                                   "attachments": [], "updated_at": 3.0]
         let decoded = try XCTUnwrap(CardDraft(id: "a", any: row))
         XCTAssertEqual(decoded.idea, "")
+        XCTAssertEqual(decoded.writtenFrom, "")
         XCTAssertEqual(decoded.title, "Back")
     }
 
@@ -514,12 +516,15 @@ final class DraftTests: XCTestCase {
         CardDrafts.upsert(CardDraft(id: CardAttachments.mintStagingId(),
                                     project: "proj", root: "/tmp/proj",
                                     title: "Back", idea: "one whole thought",
-                                    updatedAt: 5))
+                                    updatedAt: 5, writtenFrom: "one whole"))
         state.reloadDrafts()
 
         state.resumeDraft(state.drafts[0])
 
         XCTAssertEqual(state.editor.draft.idea, "one whole thought")
+        XCTAssertEqual(state.editor.draft.writtenFrom, "one whole")
+        state.closeEditor()
+        XCTAssertEqual(state.drafts.first?.writtenFrom, "one whole", "kept when it is put away again")
     }
 
     /// A card has no idea field, so opening an existing card must not put a

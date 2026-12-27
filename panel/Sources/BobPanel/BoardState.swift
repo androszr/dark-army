@@ -1601,7 +1601,8 @@ final class BoardState: ObservableObject {
                          intendedBenefit: editor.draft.outcome.intendedBenefit,
                          successCriterion: editor.draft.outcome.successCriterion,
                          expanded: editor.draft.expanded,
-                         blockedBy: editor.draft.blockedBy)
+                         blockedBy: editor.draft.blockedBy,
+                         writtenFrom: editor.draft.writtenFrom)
     }
 
     /// The autosave tick. Writes the row and leaves the folder where it is —
@@ -1655,6 +1656,7 @@ final class BoardState: ObservableObject {
         next.effort = d.effort
         next.workflow = d.workflow
         next.idea = d.idea
+        next.writtenFrom = d.writtenFrom
         next.outcome.beneficiary = d.beneficiary
         next.outcome.intendedBenefit = d.intendedBenefit
         next.outcome.successCriterion = d.successCriterion
@@ -1973,6 +1975,15 @@ struct BoardDraft {
     /// not set it, because a card has no idea field — it is never saved, and
     /// lives only here and in `card-drafts.json`.
     var idea = ""
+    /// The idea as it was at the last Prepare that wrote the boxes. Anything
+    /// typed there since is in no other box yet.
+    var writtenFrom = ""
+    /// Title and instructions as a new card takes them (`IdeaCard`): an idea
+    /// alone is both, a filled box wins, and an idea Prepare has not read
+    /// joins the instructions.
+    var sent: (title: String, prompt: String) {
+        IdeaCard.words(title: title, prompt: prompt, idea: idea, writtenFrom: writtenFrom)
+    }
     /// Whether the composer has opened its second half. False on a fresh
     /// composer; true in `init(_ card:)` so a saved card's editor is never
     /// gated.

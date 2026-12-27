@@ -53,6 +53,10 @@ struct BoardCardSheet: View {
     /// The press whose answer is awaited; Stop forgets it.
     @State private var preparePress = 0
 
+    /// Whether the keys of Add and plan it rest, and which rest it is.
+    @State private var planKeysOff = false
+    @State private var planKeysRest = 0
+
     /// The window's width, which stands the choices beside the words or
     /// under them.
     @State private var room: CGFloat = CardWindowMetrics.defaultWidth
@@ -539,7 +543,21 @@ struct BoardCardSheet: View {
     /// boxes stay as they are.
     private func forgetPrepare() {
         preparePress += 1
+        endPreparing()
+    }
+
+    /// The same keys were Stop a moment ago, so for that moment they do not
+    /// add the card; its button always does.
+    private func endPreparing() {
+        guard preparing else { return }
         preparing = false
+        planKeysRest += 1
+        let rest = planKeysRest
+        planKeysOff = true
+        Task { @MainActor in
+            try? await Task.sleep(for: .seconds(1))
+            if planKeysRest == rest { planKeysOff = false }
+        }
     }
 
     /// There has to be something to prepare *from* — either box will do —
@@ -653,7 +671,7 @@ struct BoardCardSheet: View {
             guard preparePress == press else { return }
             guard state.editing == BoardState.newCard,
                   state.prepareGeneration == generation else {
-                preparing = false
+                endPreparing()
                 return
             }
             let attached = editor.stagedAttachments.joined(separator: "\n")
@@ -672,7 +690,7 @@ struct BoardCardSheet: View {
                 attachments: attached,
                 idea: idea)
             guard preparePress == press else { return }
-            preparing = false
+            endPreparing()
             // Still the composer *this* press opened: every composer shares
             // `newCard`, so a close/reopen (or a second New card) while this
             // was in flight must not drop generated text into the next draft.
@@ -682,6 +700,7 @@ struct BoardCardSheet: View {
             state.revealPhaseTwo()
             if result.ok {
                 editor.draft.prompt = result.prompt
+                editor.draft.writtenFrom = idea
                 editor.draft.workflow = result.workflow
                 // Non-empty only. An older daemon answers without these two,
                 // which arrives here as empty, and blanking a typed title on
@@ -794,7 +813,8 @@ struct BoardCardSheet: View {
                                                       key: "\u{21E7}\u{2318}\u{21A9}") {
                             saveAndRefine()
                         })
-                        .keyboardShortcut(.return, modifiers: [.command, .shift])
+                        .keyboardShortcut(planKeysOff ? nil
+                            : KeyboardShortcut(.return, modifiers: [.command, .shift]))
                         .disabled(saveHeld)
                     }
                     LookVerbButton(verb: LookVerb(id: "add",
@@ -905,10 +925,7 @@ struct BoardCardSheet: View {
         state.composerSaving = true
         state.refusals[BoardState.newCard] = ""
         let draft = editor.draft
-        // An idea alone names the card and is its instructions; a box that
-        // was filled always wins.
-        let words = IdeaCard.words(title: draft.title, prompt: draft.prompt,
-                                   idea: draft.idea, writtenFrom: draft.idea)
+        let words = draft.sent
         let generation = state.prepareGeneration
         let id = state.stagingId
         Task { @MainActor in
