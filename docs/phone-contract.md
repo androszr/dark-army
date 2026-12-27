@@ -2158,12 +2158,14 @@ ends without an answer — the deadline passed, a poll popped the reply, the
 phone slept past the mailbox's expiry — `recoverPrepare` sends the same
 body up to `prepareReplayAttempts` (4) more times, `prepareReplayGap` (5 s)
 apart, each waiting `prepareReplayTimeout` (30 s), and the Mac's receipt
-ledger answers with the draft it already wrote. The Mac answers the
-single-flight "already writing" refusal with a **202** the ledger skips
-(`daemon_board.PREPARE_BUSY_DETAIL`, `api_server._prepare`), so a replay
-that lands mid-write is asked again rather than freezing "give it a
-moment" into the ledger; every other refusal stays a 409. Cancellation
-stops the loop between hops. **The direct walk's
+ledger answers with the draft it already wrote. A replay that lands
+mid-write waits on the Mac for that same run and is handed its draft
+(`docs/transport-contract.md`, *A press carries a one-time mark*). The Mac
+answers the single-flight "already writing" refusal, which a **different**
+press meets, with a **202** the ledger skips
+(`daemon_board.PREPARE_BUSY_DETAIL`, `api_server._prepare`), so asking again
+is never frozen into "give it a moment"; every other refusal stays a 409.
+Cancellation stops the loop between hops. **The direct walk's
 non-primary candidates share one probe length** (`Client.directProbe`,
 4s): only the address on file keeps the action's own patience — 135s for
 PREPARE, which is load-bearing at home because `timeoutInterval` is an

@@ -125,8 +125,11 @@ class World:
                      if not t.done()]
             if not tasks:
                 return
+            # A guard against a hang, never a speed check: a landing runs
+            # about forty git processes in turn, and a Mac at load 273 took
+            # over 30 s for them.
             await asyncio.wait_for(
-                asyncio.gather(*tasks, return_exceptions=True), 30)
+                asyncio.gather(*tasks, return_exceptions=True), 180)
 
     async def start(self, cid, files=(VIEW,), plan="Change the label.",
                     sid=LEAD, word=""):

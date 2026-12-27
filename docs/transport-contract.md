@@ -46,8 +46,10 @@ loopback token. No SSE on LAN (`GET /api/events` stays 404); the phone
 stays poll-only because iOS suspends background sockets. `wrap_up` joined
 the list on 3 Dec 2026 (below); `prepare_card` is, routed to the `_prepare` **helper**, whose
 "already writing" refusal is a **202** the receipt ledger does not record
-(every other refusal a 409), so a phone replaying a lost reply under the
-same `command_token` is handed the finished draft, never the busy sentence.
+(every other refusal a 409). A phone replaying a lost reply under the same
+`command_token` while the draft is being written waits for that run and is
+handed its draft (*A press carries a one-time mark*); the busy sentence is
+what a **different** press meets.
 `hide_session`, `board_unqueue`, `board_queue_move`,
 `board_start_project`, `set_board_autostart`,
 `set_board_parallel_root` and `inbox_ack` are each explicitly
@@ -1222,6 +1224,31 @@ malformed token is no dedupe and today's behaviour exactly. A restart forgets
 every receipt, and what covers that window is the phone's own effect test,
 `OutboxStore.alreadyLanded`'s argument one rung on: never resend what you can
 check. Steering verbs: `docs/steering-queue.md`.
+
+**A press still running is not run twice.** The phone resends the same mark by
+itself while a verb is slow (another address, the relay, the mailbox,
+PREPARE's replays), so the ledger also holds the runs in progress, under the
+same `(device, token)` key; home and away hand `_sealed_run` the same device
+id and share it. The join sits where the receipt lookup does, **below** the
+allow-list and **below** the lease and bot-grant checks: every copy is
+admitted on its own, and a copy sent after away access ended is refused. A
+copy that finds its press running waits for that run and gets the same
+answer; it is logged, counted as `phone_press_joined`, and is neither a
+second `phone_action_sent` nor a second remote record (the run carries the
+flags of the copy that started it). A marked run is its own task, awaited
+through `shield` by every copy, the first included, so it does not end with
+the connection that carried it: a relay connector being stopped (Away access
+or the Socket link switched off) lets an admitted press finish and be filed.
+An answer the ledger does not keep (202, 5xx, an exception) is shared by the
+copies already waiting and then forgotten, so a later resend runs afresh;
+the entry is removed however the run ends. There is **no time limit** on the
+mark, because one that expired would let the double run back in: the phone
+stops listening on its own clock, and a person's RETRY mints a new mark that
+a hung verb does not block. At shutdown, after the steering lanes and before
+any store closes, `ApiServer.finish_presses` gives running presses
+`PRESS_SHUTDOWN_GRACE_SECONDS` (1s) and then cancels them. A press with no
+mark runs inside its caller, as before. A restart forgets running presses as
+it forgets receipts.
 
 **The helper bot carries one too.** `relay_bot._marked` mints a
 `secrets.token_hex(8)` mark per action, keeps a well-formed caller mark and

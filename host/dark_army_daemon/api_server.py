@@ -571,6 +571,12 @@ def _valid_section_quotes(value) -> dict[str, str]:
     return quotes
 
 
+#: How long quitting waits for a phone press still running, before and again
+#: after cancelling it (`ApiServer.finish_presses`). The menu bar's whole
+#: wait for shutdown is 8 s.
+PRESS_SHUTDOWN_GRACE_SECONDS = 1.0
+
+
 class _Frame:
     """One SSE frame's picture, built once per `_flush` and read by every
     kind of listener.
@@ -2538,6 +2544,20 @@ class ApiServer:
                 self._track_phone_comm(tracker, source, payload)
         except Exception:  # noqa: BLE001 - analytics never breaks a press
             logger.debug("phone action not tracked", exc_info=True)
+
+    def _track_joined_press(self, action: str, actions: tuple) -> None:
+        """Count one second copy that joined a press still running: the verb
+        and the door, never a second press. Never raises."""
+        # Named `track`: `analytics_check.py` reads literal `track("…")` calls.
+        track = getattr(self._daemon, "track_event", None)
+        if track is None:
+            return
+        source = "phone_home" if actions is self.LAN_ACTIONS else "phone_away"
+        try:
+            track("phone_press_joined", {"action": str(action)},
+                  source=source)
+        except Exception:  # noqa: BLE001 - analytics never breaks a press
+            logger.debug("joined press not tracked", exc_info=True)
 
     def _action(self, payload: dict):
         action = payload.get("action", "")
@@ -6622,41 +6642,96 @@ class ApiServer:
             # never replay out of a lapsed away window, and an unchosen verb
             # must 404 before anything is looked up. An absent or malformed
             # token means no dedupe and today's behaviour exactly, which is
-            # what keeps a phone older than the ledger working.
+            # what keeps a phone older than the ledger working. Nothing is
+            # awaited between `look_up`, `running` and `begin`, so two copies
+            # cannot both start a run.
             token = self._receipts.usable(payload.get("command_token"))
-            if token:
-                replayed = self._receipts.look_up(device_id, token)
-                if replayed is not None:
-                    logger.info("replayed action %s from device %s",
-                                action, device_id)
-                    return replayed
-            # Tagged for the steering queue: a press from a sealed door is
-            # the phone's, and its one-time mark outlives a restart there as
-            # a digest (`docs/steering-queue.md`). The Mac door sets nothing.
-            with steering.calling(steering.Caller(
-                    source="phone",
-                    dedupe=steering.dedupe_digest(device_id, token),
-                    bot=headless)):
+
+            def run():
+                return self._run_press(
+                    action, payload, device_id, token, actions=actions,
+                    record=record, headless=headless)
+
+            if not token:
+                return await run()
+            replayed = self._receipts.look_up(device_id, token)
+            if replayed is not None:
+                logger.info("replayed action %s from device %s",
+                            action, device_id)
+                return replayed
+            task = self._receipts.running(device_id, token)
+            if task is not None:
+                logger.info("joined a running action %s from device %s",
+                            action, device_id)
+                self._track_joined_press(action, actions)
+            else:
+                # Its own task, so the run does not end with the connection
+                # that brought it (a relay connector being stopped).
+                task = asyncio.ensure_future(run())
+                self._receipts.begin(device_id, token, task)
+            # `shield` for the copy that started it too: cancelling any one
+            # waiter must not cancel the run the others are waiting on.
+            return await asyncio.shield(task)
+        return 404, "application/json", b'{"error":"not found"}'
+
+    async def _run_press(self, action: str, payload: dict, device_id: str,
+                         token: str, *, actions: tuple, record: bool,
+                         headless: bool):
+        """One run of one admitted press: the verb, its count, its receipt
+        and its remote record. `_sealed_run` has already made every check;
+        nothing here may be reached without it."""
+        # Tagged for the steering queue: a press from a sealed door is
+        # the phone's, and its one-time mark outlives a restart there as
+        # a digest (`docs/steering-queue.md`). The Mac door sets nothing.
+        with steering.calling(steering.Caller(
+                source="phone",
+                dedupe=steering.dedupe_digest(device_id, token),
+                bot=headless)):
+            try:
                 status, ctype, body = await self._lan_run(
                     action, self._door_payload(action, payload, actions),
                     device_id=device_id)
-            body = self._with_refusal_code(status, ctype, body)
-            self._track_phone_action(action, status, actions, payload, body)
-            if token and status in (200, 409):
-                # Both are final answers about this press; a person's RETRY
-                # mints a new token, so recording a refusal freezes nobody
-                # out. Anything else (a transport-shaped failure, a 403) is
-                # deliberately not recorded — it is not an answer yet.
-                self._receipts.record(device_id, token, (status, ctype, body))
-            if record:
-                ok = status == 200
-                recorder = getattr(self._daemon, "record_remote_action", None)
-                if recorder is not None:
-                    recorder(device_id, action, ok)
-                logger.info("remote action %s from device %s -> %d",
-                            action, device_id, status)
-            return status, ctype, body
-        return 404, "application/json", b'{"error":"not found"}'
+            except Exception:
+                # Said here: every waiter may be gone by now (a stopped
+                # relay connector), and the ledger's done-callback only
+                # retrieves the error.
+                logger.warning("action %s from device %s raised",
+                               action, device_id, exc_info=True)
+                raise
+        body = self._with_refusal_code(status, ctype, body)
+        self._track_phone_action(action, status, actions, payload, body)
+        if token and status in (200, 409):
+            # Both are final answers about this press; a person's RETRY
+            # mints a new token, so recording a refusal freezes nobody
+            # out. Anything else (a transport-shaped failure, a 403) is
+            # deliberately not recorded — it is not an answer yet.
+            self._receipts.record(device_id, token, (status, ctype, body))
+        if record:
+            ok = status == 200
+            recorder = getattr(self._daemon, "record_remote_action", None)
+            if recorder is not None:
+                recorder(device_id, action, ok)
+            logger.info("remote action %s from device %s -> %d",
+                        action, device_id, status)
+        return status, ctype, body
+
+    async def finish_presses(self) -> None:
+        """Shutdown's step for the presses still running: a short grace for
+        them to finish and be filed, then cancelled. It covers only the
+        presses running when it is called: the listeners close later, so a
+        press admitted after this is not covered. Returns at once when
+        nothing runs."""
+        tasks = self._receipts.in_progress()
+        if not tasks:
+            return
+        _done, pending = await asyncio.wait(
+            tasks, timeout=PRESS_SHUTDOWN_GRACE_SECONDS)
+        for task in pending:
+            task.cancel()
+        if pending:
+            logger.info("stopped %d press(es) still running at shutdown",
+                        len(pending))
+            await asyncio.wait(pending, timeout=PRESS_SHUTDOWN_GRACE_SECONDS)
 
     @staticmethod
     def _bot_refusal(device_id: str, side: str) -> str:
@@ -9438,12 +9513,15 @@ class ApiServer:
         **"Still writing" is a 202, not a 409.** The sealed door files every
         200 and 409 under the press's `command_token`, so a phone whose
         reply went missing on the relay can ask again with the same token
-        and be handed the draft it paid for. A replay that arrives while the
-        helper is still running must therefore not be *recorded* as the
-        answer — a 409 there would freeze "give it a moment" into the
-        ledger and every later replay would read it back. 202 is skipped by
-        the ledger, and both composers already read any non-200 as a
-        refusal carrying its `detail`, so the words on screen are unchanged.
+        and be handed the draft it paid for. A replay of the *same* press
+        that arrives while the helper is still running never gets here: it
+        waits for the first run and shares its draft. The busy answer is for
+        a **different** press while one is being written, and for the
+        cooldown; it must not be *recorded* as that press's answer — a 409
+        there would freeze "give it a moment" into the ledger and every
+        later replay would read it back. 202 is skipped by the ledger, and
+        both composers already read any non-200 as a refusal carrying its
+        `detail`, so the words on screen are unchanged.
         """
         result, detail = await self._daemon.prepare_card_text({
             "title": str(payload.get("title") or ""),
