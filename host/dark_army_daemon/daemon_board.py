@@ -5778,6 +5778,22 @@ class BoardVerbsMixin:
         return (link == "live" and bool(str(card.get("session_id") or ""))
                 and str(card.get("column_name") or "") != "done")
 
+    def _forget_deleted_card(self, card_id: str) -> None:
+        """What memory held of a card that is gone (`delete_card`,
+        `_clear_scouting`)."""
+        self._dispatch_attempts.pop(card_id, None)
+        self._dispatch_baseline.pop(card_id, None)
+        self._change_requests_map().pop(card_id, None)
+        self._spawn_shell_pids.pop(card_id, None)
+        self._spawn_pty_pids.pop(card_id, None)
+        getattr(self, "_own_terminal_dispatch", set()).discard(card_id)
+        self._board_missing_since.pop(card_id, None)
+        self._refine_baseline.pop(card_id, None)
+        self._refine_missing_since.pop(card_id, None)
+        self._consults.pop(card_id, None)
+        self._consult_attempts.pop(card_id, None)
+        self._drop_prepare_failed(card_id)
+
     async def delete_card(self, card_id: str) -> tuple:
         """Delete a card, unless it has a live run.
 
@@ -5826,18 +5842,7 @@ class BoardVerbsMixin:
         if ok:
             # Only a delete that happened forgets the card: a refused one is
             # a live run whose baseline, receipt and cooldown its bind needs.
-            self._dispatch_attempts.pop(str(card_id), None)
-            self._dispatch_baseline.pop(str(card_id), None)
-            self._change_requests_map().pop(str(card_id), None)
-            self._spawn_shell_pids.pop(str(card_id), None)
-            self._spawn_pty_pids.pop(str(card_id), None)
-            getattr(self, "_own_terminal_dispatch", set()).discard(str(card_id))
-            self._board_missing_since.pop(str(card_id), None)
-            self._refine_baseline.pop(str(card_id), None)
-            self._refine_missing_since.pop(str(card_id), None)
-            self._consults.pop(str(card_id), None)
-            self._consult_attempts.pop(str(card_id), None)
-            self._drop_prepare_failed(str(card_id))
+            self._forget_deleted_card(str(card_id))
             await self._publish_board()
             if current:
                 # The card's own worktree, on the same rules as Done: never
@@ -11698,6 +11703,11 @@ class BoardVerbsMixin:
             self._consider_worktree_prunes()
         except Exception:
             logger.warning("queueing the worktree prunes failed",
+                           exc_info=True)
+        try:
+            self._consider_scoutings_done(cards)
+        except Exception:
+            logger.warning("naming the finished scoutings failed",
                            exc_info=True)
         self._finish_size_pass()
         return changed

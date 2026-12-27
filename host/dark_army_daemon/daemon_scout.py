@@ -316,8 +316,20 @@ class ScoutAgentMixin:
                         >= sa._num(open_reads[cid].get("at"))), None)
             state["reads"][cid]["told"] = True
             self._scout_say(sa.read_done_text(
-                url, hit["report_path"]) if hit else sa.read_empty_text(url))
+                url, self._scout_report_words(root, hit)) if hit
+                else sa.read_empty_text(url))
         await self._scout_save()
+
+    @staticmethod
+    def _scout_report_words(root: str, hit: dict) -> str:
+        """The report's path; for one still in its card's own folder also the
+        place it moves to when that folder is put away."""
+        path = str(hit["report_path"] or "")
+        home = os.path.join(os.path.realpath(root), "scout",
+                            os.path.basename(os.path.dirname(path)),
+                            "report.md")
+        return path if not path or path == home \
+            else f"{path} (later {home})"
 
     # --- a card he ordered -------------------------------------------------------------
 

@@ -134,6 +134,9 @@ KINDS = (
     # An older card a goal's merged card replaced, closed by autopilot
     # (`daemon_board._close_superseded`).
     "autopilot_card_superseded",
+    # A finished scouting whose report is home left Done by itself
+    # (`daemon_scouting._clear_scouting`). Its title only.
+    "card_scouting_cleared",
     # A goal pilot's wake delivered, and a route call answered
     # (`daemon_board._flush_goal_starts`, `_handle_board_route_request`).
     # A fixed kind, mode and status; never a title or the wake's words.
@@ -664,6 +667,9 @@ def sentence(kind: str, **fields) -> str:
                 "autopilot_merge_started", "autopilot_card_superseded",
                 "autopilot_pilot_woken", "autopilot_route_filed"):
         return _autopilot_sentence(kind, merged, title)
+    if kind == "card_scouting_cleared":
+        return (f"Cleared the finished scouting {title or 'of a page'}; its "
+                "ideas are on the Scouting page")
     if kind == "goal_thread_post":
         def _n(key: str) -> int:
             try:

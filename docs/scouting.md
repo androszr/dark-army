@@ -216,7 +216,9 @@ released the folder. `scouting.scan(root, side_roots_of(cards))` also reads
 the `scout/` of every page card's `worktree_path`; the main checkout's copy of
 a folder wins, and the key is the same either side, so a tick, plan or delete
 carries over when the folder comes home. An idea planned from a side folder
-names the side folder's report.
+names the side folder's report; once that folder is gone, Dark Army corrects the
+card's first line to the copy in the main checkout (`scouting_tidy.home_line`),
+without stepping its revision.
 
 **A scout card is never reviewed or merged.** It writes a report, never code,
 so `_merge_gate_sync` refuses every scout card (`merges.SCOUT_CARD_REFUSAL`,
@@ -224,15 +226,34 @@ beside the goal card's rung): `merge_offered` and `review_merge_offered` are
 false, and neither the Mac nor the phone draws REVIEW or MERGE on it.
 `CardMerge.workBranch` keeps the opened card from saying it waits for a merge.
 
-**A finished page card leaves Done by itself.** Its ideas are handled on the
-Scouting page, so when its run closes it with a report attached,
+**A finished page card leaves Done by itself** (27 Dec 2026). Its ideas are
+handled on the Scouting page, so when its run closes it with a report attached,
 `close_card_by_session` marks it reviewed at once (`_review_merged_closes`
-does the same at startup for older ones). A page card closed without a report,
-and any other scout card, stays in Done until somebody presses Reviewed.
+does the same at startup for older ones). Then a pass on every board look
+(`scouting_tidy.decide`, `daemon_scouting._tidy_scouting`) does two things:
+
+1. It closes the terminal once it has been quiet for two minutes, under *Close the
+   terminal when a card is done*. The folder is then released as after any Done.
+2. It clears the card as Clear Done does, once the folder is put away and the
+   report and the whole idea list are readable in the main checkout
+   (`home_report`). Nothing under `scout/` and nothing in `scouting.json` is
+   touched, and the diary says *Cleared the finished scouting …*.
+
+It looks at cards of any age, so an older one goes too. **In doubt the card stays**,
+and the log says why once: no report, an incomplete idea list, a manual check, an
+open question or an error on it, anything the person wrote on it or attached to
+it, a card that waits on it, a Lead that looks after it. The terminal stays, and
+the card with it, while it works or asks, while somebody looks at it, while an idea
+is being planned from its folder, when it is not one Dark Army hosts, and **for
+good once the person has typed there**: `note_person_typed` stamps
+`person_typed_at` on the session, kept across a restart. A session Dark Army did not
+watch from its start (`typing_watched`) counts as typed in. Close such a terminal by
+hand and its card goes too. Any other scout card stays in Done until somebody
+presses Reviewed.
 
 ## Counted
 
-`scouting_page_added {ok, started, surface, source}` (`source`: `page`, `github` or `youtube`), `scouting_plans_created {ideas,
+`scouting_tidied {step, reason}` (`closed`, `cleared` or `kept`, and why it was kept), `scouting_page_added {ok, started, surface, source}` (`source`: `page`, `github` or `youtube`), `scouting_plans_created {ideas,
 refine_ok, surface}` and `scouting_ideas_deleted {ideas, surface}`, sent by the
 daemon (`analytics/events.md`, *Scouting*); never a link, a title or a key.
 `panel_screen_viewed`'s `screen` gains `scouting`, and `leave_scouting` is a

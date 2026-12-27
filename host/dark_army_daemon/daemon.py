@@ -8489,6 +8489,14 @@ class BobDaemon(BoardVerbsMixin, CardSizeMixin, IssueVerbsMixin,
             "launch_plan")
         if kept_plan:
             fresh["launch_plan"] = kept_plan
+        # Whether the person has typed there, and whether Dark Army watched
+        # from the first moment (`scouting_tidy.decide`).
+        before = self._session_states.get(session_id) or {}
+        for key in ("person_typed_at", "typing_watched"):
+            if before.get(key):
+                fresh[key] = before[key]
+        if source == "startup" and not before:
+            fresh["typing_watched"] = True
         self._session_states[session_id] = fresh
         self._drop_parked_turn(session_id)
 
@@ -16457,6 +16465,12 @@ class BobDaemon(BoardVerbsMixin, CardSizeMixin, IssueVerbsMixin,
             await self._close_superseded()
         except Exception:
             logger.debug("autopilot supersede flush failed", exc_info=True)
+        # Finished scoutings: the terminal closes, the card leaves Done once
+        # its report is home (`daemon_scouting.py`). Detached.
+        try:
+            await self._flush_scoutings_done()
+        except Exception:
+            logger.warning("scouting tidy failed", exc_info=True)
         # The compacts the snapshot decided on, before the alerts it decided on:
         # a push that fails re-arms the banner, and the session should hear
         # about that on the next tick rather than after a banner it was
