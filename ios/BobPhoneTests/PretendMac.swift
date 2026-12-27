@@ -150,13 +150,22 @@ final class PretendMac {
         }
     }
 
+    /// Quiet is two looks alike with no picture being read: a read runs off
+    /// the main actor in real time, and a cold start makes the first one slow.
     private func settle() async {
         var last = -1
-        for _ in 0..<60 {
+        var looks = 0
+        let patience = Date().addingTimeInterval(10)
+        while looks < 60 {
             for _ in 0..<20 { await Task.yield() }
             try? await Task.sleep(nanoseconds: 3_000_000)
+            if StateFrame.reading > 0, Date() < patience {
+                last = -1
+                continue
+            }
             if activity == last { return }
             last = activity
+            looks += 1
         }
     }
 
