@@ -9,10 +9,20 @@
 // a light picture; the ground is the most common colour in its box and the ink
 // the strongest contrast that at least 2% of the box has. A line under 4.5:1
 // fails, and so does a line the dark picture of the same shot has and the
-// light one lacks: text too faint to be found is not text that passed.
+// light one lacks: text too faint to be found is not text that passed. Such a
+// line is first looked for again, enlarged, in its own place in the light
+// picture; found there, it is measured like any other.
 //
 // Exceptions: tab-separated `picture, words, kind, reason`, the first two with
-// `*` for anything; the kinds are `off`, `terminal` and `photo`.
+// `*` for anything. `!a|b` as the words is every line that shares no four
+// letters in a row with `a` or `b`: those stay measured. The kinds:
+//   off       a control that is switched off
+//   terminal  the terminal's own output
+//   photo     words inside a photograph
+//   behind    a page's words sliding behind the glass tab bar: only in the
+//             lowest tenth of the picture
+//   effect    the typing effect's falling glyphs, which are no words
+// `behind` and `effect` must name, with `!`, the real words that stay measured.
 //
 // Exit 0: all can be read. 1: a line fails. 2: a picture that is missing,
 // unreadable or under twice the normal size, or a bad exceptions file.
@@ -21,7 +31,9 @@ import Foundation
 import Vision
 
 let floorRatio = 4.5
-let kinds: Set<String> = ["off", "terminal", "photo"]
+let kinds: Set<String> = ["off", "terminal", "photo", "behind", "effect"]
+/// Where a phone's tab bar lies: from here down, as a share of the height.
+let tabBarTop = 0.9
 
 struct Line { let words: String; let box: CGRect; let ratio: Double; let ink: String; let ground: String }
 
@@ -127,6 +139,39 @@ func share(_ a: [Character], in b: [Character]) -> Double {
     return Double(row[b.count]) / Double(a.count)
 }
 
+/// Whether two texts share four letters in a row.
+func alike(_ a: String, _ b: String) -> Bool {
+    let a = plain(a), b = plain(b)
+    guard a.count >= 4, b.count >= 4 else { return false }
+    let runs = Set((0...(b.count - 4)).map { String(b[$0..<($0 + 4)]) })
+    return (0...(a.count - 4)).contains { runs.contains(String(a[$0..<($0 + 4)])) }
+}
+
+/// The line again, in its own place in the light picture and enlarged: Vision
+/// passes over short spaced words in a full page. Nil where they are not there.
+func again(_ line: Line, in image: CGImage) throws -> Line? {
+    let bounds = CGRect(x: 0, y: 0, width: image.width, height: image.height)
+    let area = line.box.insetBy(dx: -line.box.height, dy: -line.box.height * 0.5)
+        .integral.intersection(bounds)
+    guard let part = image.cropping(to: area), let space = CGColorSpace(name: CGColorSpace.sRGB),
+          let context = CGContext(data: nil, width: part.width * 3, height: part.height * 3,
+                                  bitsPerComponent: 8, bytesPerRow: 0, space: space,
+                                  bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)
+    else { return nil }
+    context.interpolationQuality = .high
+    context.draw(part, in: CGRect(x: 0, y: 0, width: context.width, height: context.height))
+    guard let large = context.makeImage(), let raster = Raster(image) else { return nil }
+    let found = try lines(in: large)
+    guard share(plain(line.words), in: found.flatMap { plain($0.words) }) >= 0.6 else { return nil }
+    // Measured in the picture itself: enlarging makes new colours. The worst counts.
+    return found.map { part -> Line in
+        let box = CGRect(x: area.minX + part.box.minX / 3, y: area.minY + part.box.minY / 3,
+                         width: part.box.width / 3, height: part.box.height / 3)
+        let (ratio, ink, ground) = measure(raster, box)
+        return Line(words: line.words, box: box, ratio: ratio, ink: ink, ground: ground)
+    }.min { $0.ratio < $1.ratio }
+}
+
 /// Loosely: Vision misreads, and splits one line in two.
 func missing(dark: [Line], light: [Line]) -> [Line] {
     dark.filter { line in
@@ -145,12 +190,22 @@ struct Exception { let picture: String; let words: String; let kind: String }
 
 func matches(_ pattern: String, _ text: String) -> Bool { fnmatch(pattern, text, 0) == 0 }
 
+func covers(_ entry: Exception, _ picture: String, _ line: Line, height: Int) -> Bool {
+    guard matches(entry.picture, picture) else { return false }
+    if entry.kind == "behind", line.box.minY < CGFloat(height) * tabBarTop { return false }
+    guard entry.words.hasPrefix("!") else { return matches(entry.words, line.words) }
+    return !entry.words.dropFirst().split(separator: "|").contains { alike(String($0), line.words) }
+}
+
 func readExceptions(_ path: String) -> [Exception] {
     guard let text = try? String(contentsOfFile: path, encoding: .utf8) else { fail("cannot read \(path)") }
     return text.split(separator: "\n").filter { !$0.hasPrefix("#") && !$0.allSatisfy(\.isWhitespace) }.map { row in
         let parts = row.split(separator: "\t", omittingEmptySubsequences: false).map(String.init)
         guard parts.count == 4, kinds.contains(parts[2]), !parts[3].isEmpty else {
-            fail("not an exception (picture, words, off|terminal|photo, reason): \(row)")
+            fail("not an exception (picture, words, off|terminal|photo|behind|effect, reason): \(row)")
+        }
+        guard parts[1].hasPrefix("!") == ["behind", "effect"].contains(parts[2]) else {
+            fail("`behind` and `effect`, and they alone, name with ! the words that stay measured: \(row)")
         }
         return Exception(picture: parts[0], words: parts[1], kind: parts[2])
     }
@@ -207,20 +262,28 @@ func check(_ paths: [String], _ exceptions: [Exception]) -> Report {
             do {
                 let found = try lines(in: image)
                 var used: Set<Int> = []
-                func excused(_ words: String) -> Bool {
+                func excused(_ line: Line) -> Bool {
                     let hit = exceptions.indices.filter {
-                        matches(exceptions[$0].picture, name) && matches(exceptions[$0].words, words)
+                        covers(exceptions[$0], name, line, height: image.height)
                     }
                     used.formUnion(hit)
                     return !hit.isEmpty
                 }
-                var faint = found.filter { $0.ratio < floorRatio && !excused($0.words) }.map {
-                    String(format: "%.2f\t%@ on %@\t%@", $0.ratio, $0.ink, $0.ground, $0.words)
+                func place(_ line: Line) -> String {
+                    "\(line.words)\tat \(Int(line.box.midX / CGFloat(image.width) * 100))% \(Int(line.box.midY / CGFloat(image.height) * 100))%"
                 }
+                func said(_ line: Line) -> String {
+                    String(format: "%.2f\t%@ on %@\t%@", line.ratio, line.ink, line.ground, place(line))
+                }
+                var faint = found.filter { $0.ratio < floorRatio && !excused($0) }.map(said)
                 let twin = path.replacingOccurrences(of: "--light--", with: "--dark--")
                 if FileManager.default.fileExists(atPath: twin), let dark = load(twin) {
-                    faint += missing(dark: try lines(in: dark), light: found)
-                        .filter { !excused($0.words) }.map { "missing\tonly in the dark picture\t\($0.words)" }
+                    for line in missing(dark: try lines(in: dark), light: found) {
+                        let seen = try again(line, in: image)
+                        if let seen, seen.ratio >= floorRatio { continue }
+                        if excused(seen ?? line) { continue }
+                        faint.append(seen.map(said) ?? "missing\tonly in the dark picture\t\(place(line))")
+                    }
                 }
                 report.add(name, lines: found.count, faint: faint, broken: [], used: used)
             } catch {
@@ -271,6 +334,21 @@ func selfTest() -> Int32 {
     let light = (try? lines(in: drawn([rows[0], ("", 0, 0xFFFFFF), rows[2]]))) ?? []
     expect(missing(dark: found, light: light).map(\.words) == [sorted[1].words], "a missing line is not reported")
     expect(missing(dark: found, light: found).isEmpty, "a line that is there is reported missing")
+    // A line passed over is found again in its own place, and measured there.
+    let page = drawn(rows)
+    let passed = try? again(sorted[1], in: page), failed = try? again(sorted[0], in: page)
+    expect((passed?.ratio ?? 0) >= floorRatio, "a readable line passed over is not found again")
+    expect((failed?.ratio ?? 21) < floorRatio, "a faint line passed over is excused")
+    expect((try? again(sorted[1], in: drawn([rows[0], ("", 0, 0xFFFFFF), rows[2]]))) == nil,
+           "a line that is not there is found")
+    // `behind` holds in the bar's strip alone and never for the bar's own names.
+    func at(_ words: String, _ y: CGFloat) -> Line {
+        Line(words: words, box: CGRect(x: 0, y: y, width: 90, height: 20), ratio: 2, ink: "", ground: "")
+    }
+    let behind = Exception(picture: "a--*", words: "!Dashboard|Board", kind: "behind")
+    expect(covers(behind, "a--light", at("se to the lim", 950), height: 1000), "a line behind the bar is not excused")
+    expect(!covers(behind, "a--light", at("se to the lim", 700), height: 1000), "a line above the bar is excused")
+    expect(!covers(behind, "a--light", at("Dashboarc", 950), height: 1000), "the bar's own name is excused")
     if bad == 0 { print("self-test: ok") }
     return bad == 0 ? 0 : 1
 }

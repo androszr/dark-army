@@ -220,7 +220,8 @@ def test_the_contrast_tool_and_its_exceptions():
             if line and not line.startswith("#")]
     assert rows
     for row in rows:
-        assert len(row) == 4 and row[2] in {"off", "terminal", "photo"}, row
+        assert len(row) == 4 and row[2] in {"off", "terminal", "photo", "behind", "effect"}, row
+        assert row[1].startswith("!") == (row[2] in {"behind", "effect"}), row
         assert len(row[3].split()) >= 3, row
     probe = None
     try:
