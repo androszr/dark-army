@@ -5,6 +5,11 @@
 "promise": 28886,
 "seconds": 5412.2
 },
+"other": {
+"ceiling": 109,
+"promise": 109,
+"seconds": 0.5
+},
 "panel": {
 "ceiling": 3228,
 "promise": 3216,

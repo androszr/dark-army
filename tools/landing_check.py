@@ -19,7 +19,8 @@ phone's when `ios/` did. Any other value of the variable runs everything.
 
 Before any suite, in every scope, the test budget is checked on the commit
 (`tools/suite_budget.py landing --base HEAD^1`, `docs/test-budget.md`), and a
-green Swift suite's times are checked after it.
+green Swift suite's times are checked after it. Both run the main line's own
+copy of that tool, so no change is judged by a rule it wrote.
 
 It says which check is running in the words `merges.CheckProgress` reads.
 The phone's suite also takes its simulator's own lock, once it has its turn
@@ -728,30 +729,54 @@ def check(key: str, root: Path, main_root: str, env: dict,
         shutil.rmtree(build, ignore_errors=True)
 
 
-def over_budget(root: Path, env: dict, runner) -> bool:
+def budget_tool(root: Path, base: str = "HEAD^1") -> "str | None":
+    """The main line's own `suite_budget.py`, or the commit's where git says
+    main has none yet. None when there is neither. Git failing is an error,
+    never a reason to take the commit's own."""
+    first = len(_git_out(root, "rev-list", "--parents", "-n1", "HEAD").split()) == 1
+    if not first and _git_out(root, "ls-tree", "--name-only", base, "--", "tools/suite_budget.py"):
+        return _git_out(root, "show", base + ":tools/suite_budget.py")
+    try:
+        return (root / "tools/suite_budget.py").read_text(encoding="utf-8")
+    except OSError:
+        return None
+
+
+def over_budget(root: Path, env: dict, runner, base: str = "HEAD^1") -> bool:
     """The test budget's own gate (`docs/test-budget.md`): a gate and no
     test, so never run again and never carried over."""
-    script = root / "tools/suite_budget.py"
-    if not script.is_file():
+    try:
+        tool = budget_tool(root, base)
+    except (OSError, subprocess.SubprocessError) as error:
+        print("merge check: test budget failed (%s)" % error, flush=True)
+        return True
+    if tool is None:
         return False
     print("merge check: test budget", flush=True)
-    code = runner([sys.executable, str(script), "--root", str(root),
-                   "landing", "--base", "HEAD^1"], root, env)[0]
+    with tempfile.TemporaryDirectory(prefix="dark-army-budget-") as held:
+        script = Path(held, "suite_budget.py")
+        script.write_text(tool, encoding="utf-8")
+        code = runner([sys.executable, str(script), "--root", str(root),
+                       "landing", "--base", base], root, env)[0]
     if code != 0:
         print("merge check: test budget failed (exit %d)" % code, flush=True)
     return code != 0
 
 
-def over_time(root: Path, key: str, proof: list) -> bool:
+def over_time(root: Path, key: str, proof: list, base: str = "HEAD^1") -> bool:
     """After a green Swift suite, the budget's time rule on the lines it
     passed on."""
     times = getattr(proof[0], "times", None) if proof else None
-    if not times or not (root / "tools/suite_budget.py").is_file():
+    try:
+        tool = budget_tool(root, base) if times else None
+    except (OSError, subprocess.SubprocessError):
+        return True
+    if tool is None:
         return False
-    import suite_budget  # beside this file, so the merge commit's own copy
-
-    red, said = suite_budget.swift_time(
-        root, "panel" if key == "panel_tests" else "phone", times, "HEAD^1")
+    rule: dict = {"__name__": "main_lines_budget", "__file__": "suite_budget.py"}
+    exec(compile(tool, "suite_budget.py", "exec"), rule)
+    red, said = rule["swift_time"](
+        root, "panel" if key == "panel_tests" else "phone", times, base)
     for line in said:
         print("merge check: %s" % line)
     if red:

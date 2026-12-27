@@ -747,7 +747,8 @@ def test_a_green_swift_log_over_the_time_limit(tree, monkeypatch, capsys):
     """The budget's own gate goes first; a green suite is then timed before it
     is written down, so checking the same merge again is red again."""
     _commit(tree, "host/tests/budget/budget.json", '{"suites": {}}')
-    _commit(tree, "tools/suite_budget.py")
+    _commit(tree, "tools/suite_budget.py",
+            (REPO / "tools/suite_budget.py").read_text())
     ran = []
 
     def runner(argv, cwd, env):
@@ -769,3 +770,28 @@ def test_a_green_swift_log_over_the_time_limit(tree, monkeypatch, capsys):
     assert ran[0][-3:] == ["landing", "--base", "HEAD^1"]
     _commit(tree, "c.txt")  # the same slow line, and no test added
     assert lc.main(tree, ENV, runner) == 0
+
+
+@pytest.mark.parametrize("scope", ["", "fast"])
+def test_the_limits_go_first_by_the_main_lines_own_rule(
+        tree, monkeypatch, capsys, scope):
+    """The card rewrote the rule to say yes: main's copy says no, and no suite
+    starts, on an overloaded Mac either."""
+    _commit(tree, "tools/suite_budget.py", "raise SystemExit(1)\n")
+    _git(tree, "checkout", "-q", "-b", "card")
+    _commit(tree, "tools/suite_budget.py", "raise SystemExit(0)\n")
+    _git(tree, "checkout", "-q", "main")
+    _commit(tree, "b.txt")
+    _git(tree, "merge", "-q", "--no-ff", "-m", "merge", "card")
+    ran = []
+
+    def runner(argv, cwd, env):
+        ran.append(argv)
+        return subprocess.run(argv).returncode, False, 0.0, 0.0
+
+    monkeypatch.setattr(lc.os, "getloadavg", lambda: (999.0,) * 3)
+    env = dict(ENV, DARK_ARMY_CHECK_SCOPE=scope)
+    assert lc.main(tree, env, runner) == lc.EXIT_RED
+    assert len(ran) == 1 and "test budget failed" in capsys.readouterr().out
+    monkeypatch.setattr(lc, "_git_out", lambda *a: (_ for _ in ()).throw(OSError()))
+    assert lc.over_budget(tree, env, runner) and len(ran) == 1  # git failed

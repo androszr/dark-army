@@ -2,8 +2,8 @@
 
 The number of tests, and the time they take, only go down. A change takes out
 at least as many tests, and at least as much test time, as it adds, in each of
-the three suites: host, panel and phone. `tools/suite_budget.py` holds the
-rule.
+the suites: host, panel and phone, and `other`, every test file outside those
+three by its name. `tools/suite_budget.py` holds the rule.
 
 ## The rule
 
@@ -11,27 +11,29 @@ A change is red when, in any suite, it adds more cases than it removes, or
 more reference seconds than it removes. The total, and any room under a limit,
 do not matter. There is no margin.
 
-- A case is one test as it runs: a table row counts. Folding rows into a loop
-  takes a case away and saves nothing, so it does not count as taking a test
-  out; do not do it to pay.
+- A case is one test as it runs: a table row counts. A loop over a list written
+  out in the test's file, with a check in its body, counts every entry after the
+  first against what the change took out, so folding a table into a loop pays
+  for nothing. Taking such a loop out pays for no other test.
 - A card branch is measured from where it left main
   (`git merge-base main HEAD`); a merge commit and a single-parent landing
   commit from their first parent. A test the other side already removed is not
   a removal of this change. A branch from before the budget is judged the same
   way at its merge.
-- A table the source cannot count (computed), in a test file the change
-  touches, is collected on both sides, `git archive` of the comparison commit
+- Tests the source does not show (a computed table, inherited or generated
+  tests, a fixture with values), in a test file the change
+  touches, are collected on both sides, `git archive` of the comparison commit
   beside the tree. Rows such a table gains because product code grew are not
   charged to the change: counting every table twice at every merge cost more
-  than the rows. They show in the count beside the ceiling.
+  than the rows. They show in `check --collect`.
 - A renamed or moved test, known by its body or its name, keeps its price.
 - Renamed and edited at once, a test that pays nothing is set against a new one
   only when the two are evidently the same test: same file, the new one pays
   nothing too, and their names or bodies are alike. Nothing is paid; rows or
   time above the old test's price are still owed. Any other new test is an
   addition like any other.
-- On main itself edits not yet committed are compared with `HEAD`. A total over
-  the ceiling is printed and never red: it is no one change's debt.
+- On main itself edits not yet committed are compared with `HEAD`. There a total
+  over the ceiling is printed by a test run and red at a deploy.
 - A shallow checkout without a comparison commit is reported and nothing fails.
   At a merge the first parent is always there, so there it is red, as it is
   wherever git cannot say what changed.
@@ -46,9 +48,36 @@ All under `host/tests/budget/`.
 | `times.json` | reference seconds of each host function over 0.05 s and of each Swift class, the flat rate for the rest, and the case counts of computed tables |
 | `retire_next.json` | what could go next, rows that run the same lines as one that stays, the dearest first |
 
-**Only the person can raise a limit.** `ratchet` lowers a ceiling to the
-tree's numbers and never raises one; there is no option to. A change that
-raises or removes a limit in `budget.json` is red.
+A change is priced by the `times.json` of the commit it is measured from, so it
+cannot set its own prices.
+
+## Raising a limit
+
+**Only the person can.** `ratchet` lowers a ceiling to the tree's numbers and
+never raises one. A change that raises or removes a limit in `budget.json` is
+red, whatever reason it gives, until the person has pressed yes to it:
+
+1. On the card's branch, `suite_budget.py ask-raise --suite <suite> --reason
+   "…"` writes the raise into `budget.json` and prints one line: the numbers,
+   the branch, a digest of the tests that came, went or changed size, and the
+   reason. `--seconds N` asks for more time, where a run measured more.
+2. The Chief Agent files that line with `dark_army_queue_ask`, `card_id`
+   `test-limits`. Dark Army writes the question, the two answers and the lane
+   (`risky`, so never from the chat): "Raise the test limit for the main part
+   by 3 tests and 0.42 seconds, for “<card>”? The agent's reason: …"
+3. Only a press on **Yes, raise it** counts, not a typed line and not an answer
+   to several at once (`daemon_test_limits.py`). The merge check of that card is
+   told of it by Dark Army, from its memory, in `DARK_ARMY_TEST_RAISES`. The
+   check counts again: another branch, other tests, more of them, more time or a
+   higher limit than was named is red. Editing a test's body keeps the yes; the
+   reviewer reads bodies.
+4. Once the branch is on main its yes is gone.
+
+The record that carries this across a restart is `~/.dark-army/test-limits.json`
+(0600). A run outside a merge check reads it, to say what the merge will say.
+It is not a wall against a program running as the same user, which could write
+that file, or the question's words in `chief-queue.json`, before a restart, or
+commit on main by hand.
 
 ## How time is judged
 
@@ -57,14 +86,23 @@ of those of the tests that exist. Only a test the change adds is measured, and
 its time is divided by how much slower than the table the known tests ran in
 the same run. Under half a second it costs the flat rate, because one clock
 reading of a quick test on a busy Mac proves nothing; its real price comes at
-the next ratchet. A known test that became much slower in place is printed as
-a warning and priced there too.
+the next ratchet. A test that became much slower in place (three times, and half
+a second) is charged when the change edited it or its file's helpers; a Swift
+one by its class. Any other is printed as a warning and priced at the ratchet.
 
 ## Where it goes red
 
 - `tools/landing_check.py`, first, before any suite and in every scope:
   `suite_budget.py landing --base HEAD^1`. It is a gate, not a test: never run
-  again, never carried over from an earlier check.
+  again, never carried over from an earlier check. The first parent's own copy
+  of the tool judges, so a change to the rule holds from the next merge on, and
+  a change that edits the rule is named in the output for the reviewer. Not so
+  `landing_check.py` itself, which runs as the merge commit has it: an edit
+  there could switch this gate, or any suite, off in the same merge, and only
+  the reviewer reading the diff stands there. Nor `times.json`: an edited price
+  counts from the next change on, so the reviewer asks for a ratchet's reason.
+- A deploy (`tools/deploy_suites.py`): main over a ceiling is red, a reused
+  green run included. That is what meets a commit made on main by hand.
 - After a green panel or phone suite there, the time rule on the lines it
   printed.
 - A whole host run (`tests/budget_watch.py`): the count, and the time outside
@@ -110,6 +148,7 @@ changed what the test asserts.
 | `card` | this change's cost, early |
 | `check [--collect]` | each suite's count, ceiling and promise |
 | `landing --base <commit>` | the rule, one line a suite, exit 1 when red |
+| `ask-raise --suite S --reason "…"` | the wish for a higher limit, for the person's press |
 | `suggest --cases N --seconds S` | tests that could go |
 | `suggest --refresh [--record <file>]` | rebuild `retire_next.json` from `tools/fault_check.py record` |
 | `ratchet [--times DUMP] [--panel-log L] [--phone-log L]` | new reference times and lower ceilings |

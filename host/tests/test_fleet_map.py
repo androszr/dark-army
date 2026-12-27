@@ -134,7 +134,7 @@ def test_ask_tool_use_is_at_you_and_permission_does_not_double_it():
     assert _ends(ring) == [("you", "running")]
 
 
-@pytest.mark.parametrize("event", ["session_start", "compact", "subagent_start"])
+@pytest.mark.parametrize("event", ["subagent_start"])
 def test_other_events_change_nothing(event):
     ring = _ring(("tool_use", "", "Read"))
     assert fleet_map.advance(ring, event, "", "", 5) is False

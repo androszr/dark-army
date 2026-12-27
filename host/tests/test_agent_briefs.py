@@ -516,7 +516,7 @@ def test_every_reviewers_reading_the_diff_opens_the_same_way(role):
     (".claude/agents/bc-implementer.md",
      ("A test proves behaviour, not wording",
       "a new row in an existing table to a new file",
-      "security, data-loss or destructive-action test",
+      "a safety test too",
       "loop.py tests-added", "TESTS ADDED:",
       "suite_budget.py card", "never protected ones")),
     (".claude/agents/bc-planner.md",

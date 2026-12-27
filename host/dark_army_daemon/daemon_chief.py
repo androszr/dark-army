@@ -59,7 +59,7 @@ from typing import Optional
 
 from . import (background_watch, bearings, board_queue, chat_names, chief, dispatch, identity,
                limit_resume, live_activity, merges, mission, paths, session_io)
-from . import (delivery, factory_fix, input_draft, lead_fresh, lead_permission,
+from . import (daemon_test_limits, delivery, factory_fix, input_draft, lead_fresh, lead_permission,
                lead_route, scout_agent)
 from . import steering, typed_line
 from .board import LIVE_RUN_STATES, MAX_QUEUED_PER_PROJECT
@@ -4686,6 +4686,10 @@ class ChiefMixin:
             ok, detail = self._fix_file_question(
                 session_id, card_id, str(msg.get("question") or ""))
             return {"ok": ok, "detail": detail}
+        if card_id == daemon_test_limits.CARD_ID:
+            ok, detail = await self._limits_file(
+                session_id, str(msg.get("question") or ""))
+            return {"ok": ok, "detail": detail}
         card = None
         if card_id and len(card_id) <= 64 and self._is_chief_session(session_id):
             # The stored row (a Done card may be off the snapshot, and only
@@ -4879,6 +4883,8 @@ class ChiefMixin:
             return False, detail
         self._fix_answered(str(ident or ""), option=option, typed=bool(text),
                            bulk=bulk)
+        await self._limits_answered(str(ident or ""), option=option,
+                                    typed=bool(text), bulk=bulk)
         try:
             self.track_event("queue_item_answered", {
                 "surface": surface, "lane": str(item.get("lane") or ""),

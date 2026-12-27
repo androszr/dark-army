@@ -124,7 +124,7 @@ def test_over_the_limit_without_additions_is_green(repo, monkeypatch):
 
 def test_a_limit_is_never_raised_or_taken_away_by_a_change(repo):
     _write(repo, {"host/tests/budget/budget.json": _budget(11)})
-    assert "raised from 10" in "\n".join(sb.judge(repo)[1]) and _red(repo)
+    assert "raised by 1" in "\n".join(sb.judge(repo)[1]) and _red(repo)
     _write(repo, {"host/tests/budget/budget.json": None})
     assert _red(repo)
 
@@ -217,6 +217,21 @@ def test_a_table_counts_its_rows_and_a_computed_one_by_the_runs_ids(
     assert not _red(repo)  # one for one
     assert _red(repo, ids=["tests/test_b.py::test_new[%d]" % n
                            for n in range(3)])
+    # Tests that only a run finds, and a name pytest takes as well.
+    for hidden in ("test_x = make()\n", "if 1:\n    def test_x(): pass\n",
+                   "class TestB(A): pass\n", "def pytest_generate_tests(m): pass\n",
+                   "@pytest.fixture(params=[1, 2])\ndef f(): pass\n"):
+        assert sb.only_a_run_can_count(hidden)
+    assert not sb.only_a_run_can_count(_tests("test_x"))
+    sneaky = "host/tests/sneaky_test.py"
+    monkeypatch.setattr(sb, "collect_counts", lambda tree, python, files:
+                        {"tests/sneaky_test.py::test_x": 1} if tree == repo else {})
+    _write(repo, {A: BASE[A], "host/tests/test_b.py": None,
+                  sneaky: "test_x = make()\n"})
+    assert "still owes 1 tests" in "\n".join(sb.judge(repo)[1])
+    monkeypatch.setattr(sb, "collect_counts", lambda *a: None)
+    assert _red(repo)
+    _write(repo, {sneaky: None, "host/tests/test_b.py": "\n"})
     # A computed table in a file this change touched, counted on both sides.
     table = _tests("test_each", rows="@pytest.mark.parametrize('n', VERBS)\n")
     monkeypatch.setitem(BASE, "host/tests/test_e.py", table)
@@ -281,6 +296,83 @@ def test_a_ratchet_never_raises_a_limit(repo):
     _write(repo, {"host/tests/test_b.py": _tests("test_new")})
     sb.ratchet(repo)
     assert sb.load_budget(repo)["host"]["ceiling"] == 4
+
+
+def test_what_hides_a_new_test_from_the_count_does_not_help(repo, monkeypatch):
+    """Rows folded into a loop, in Python and in Swift, and a test file in no
+    suite's folder."""
+    table = ("ROWS = [1, 2, 3]\n@pytest.mark.parametrize('n', ROWS)\n"
+             "def test_table(n):\n    assert n\n")
+    looped = ("ROWS = [1, 2, 3]\ndef test_table():\n    for n in ROWS:\n"
+              "        assert n\n")
+    swift = ("class T: XCTestCase {\n  func testA() {\n    %s\n  }\n}\n")
+    monkeypatch.setitem(BASE, "host/tests/test_f.py", table)
+    monkeypatch.setitem(BASE, "panel/Tests/T/T.swift", swift % "XCTAssert(f(1))")
+    relay = "relay/tests/box.test.mjs"
+    monkeypatch.setitem(BASE, relay, "test('a', () => {})\n")
+    fold = {"host/tests/test_f.py": looped}
+    _write(repo, dict(BASE, **fold))
+    assert not _red(repo)  # two rows out, two hidden: worth nothing
+    _write(repo, {"host/tests/test_b.py": _tests("test_new")})
+    assert _red(repo)
+    _write(repo, {"host/tests/test_b.py": None, "panel/Tests/T/T.swift":
+                  swift % 'for x in ["a, b", "c",] { XCTAssert(f(x)) }'})
+    assert "panel is over: still owes 1 tests" in "\n".join(sb.judge(repo)[1])
+    _write(repo, {"panel/Tests/T/T.swift": BASE["panel/Tests/T/T.swift"],
+                  relay: BASE[relay] + "test('b', () => {})\n"})
+    assert "other is over: still owes 1 tests" in "\n".join(sb.judge(repo)[1])
+
+
+def test_a_test_made_slower_in_place_is_added_time(repo, monkeypatch):
+    """Edited, or its file's helper edited: charged. Only slower: said."""
+    monkeypatch.setitem(BASE, A, BASE[A] + "def helper():\n    pass\n")
+    ids = ["tests/test_a.py::test_one", KNOWN]
+    for text, red in ((BASE[A] + "# a word\n", False),
+                      (BASE[A].replace("one():\n    pass", "one():\n    go()"),
+                       True),
+                      (BASE[A].replace("helper():\n    pass", "helper():\n    go()"),
+                       True)):
+        _write(repo, {A: text})
+        for took in (0.4, 2.0):
+            measured = {ids[0]: took, KNOWN: 1.0}
+            assert _red(repo, ids=ids, measured=measured) is (red and took > 1)
+    slow = "class S: XCTestCase {\n  func testA() { %s }\n}\n"
+    monkeypatch.setitem(BASE, "panel/Tests/T/S.swift", slow % "a()")
+    _write(repo, {A: BASE[A], "panel/Tests/T/S.swift": slow % "b()"})
+    monkeypatch.setitem(BASE, "host/tests/budget/times.json", json.dumps(
+        {"panel": {"flat": 0.004, "classes": {"S": [0.1, 1], "K": [1.0, 1]}}}))
+    _write(repo, {"host/tests/budget/times.json":
+                  '{"panel": {"classes": {"S": [9, 1]}}}'})  # not its to set
+    for took, red in (("0.300", False), ("2.000", True)):
+        lines = ["panel class: K 1.000 1", "panel class: S %s 1" % took]
+        assert sb.swift_time(repo, "panel", lines, "base")[0] is red
+
+
+def test_only_the_persons_yes_to_exactly_this_lets_it_grow(repo, monkeypatch):
+    new = "host/tests/test_b.py"
+    _write(repo, {new: _tests("test_new", "test_more")})
+    code, lines = sb.ask_raise(repo, "host", "it guards the merge")
+    assert code == 0 and lines[0].startswith("host +2 tests +0.02 s on card as ")
+    assert sb.load_budget(repo)["host"]["ceiling"] == 12
+    yes = {"suite": "host", "cases": 2, "seconds": 0.02,
+           "tests": lines[0].split(" as ")[1].split(" ")[0]}
+
+    def red(*rows):
+        monkeypatch.setenv(sb.RAISES_ENV, json.dumps(rows))
+        return _red(repo)
+
+    assert not red(yes)
+    for other in ({"suite": "panel"}, {"cases": 1}, {"seconds": 0.01},
+                  {"tests": "0" * 64}, {"cases": "2"}):
+        assert red(dict(yes, **other))
+    assert red()  # nobody said yes
+    _write(repo, {new: _tests("test_new", "test_other")})
+    assert red(yes)  # as many, and not the ones that were asked for
+    _write(repo, {new: _tests("test_new", "test_more"),
+                  "host/tests/budget/budget.json": _budget(13)})
+    assert red(yes)  # a limit above what was asked for
+    _write(repo, {new: None})
+    assert red(yes)  # and no limit without the tests
 
 
 @pytest.fixture(scope="module")

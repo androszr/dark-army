@@ -18786,6 +18786,8 @@ class BoardVerbsMixin:
                     ["/bin/bash", script], cwd=path,
                     env={**worktrees.setup_env(None, root, path, card_id,
                                                branch),
+                         **(self._limits_env(card_id, branch)
+                            if rel == merges.MERGE_CHECK_SCRIPT else {}),
                          **(extra_env or {})},
                     stdin=subprocess.DEVNULL, stdout=log,
                     stderr=subprocess.STDOUT, start_new_session=True)
@@ -20921,6 +20923,7 @@ class BoardVerbsMixin:
         the tip merged), clear the card's memory of both, and say so. A
         folder the release kept is put back on its branch and keeps it."""
         cid = str(card.get("id") or "")
+        await self._limits_used(branch)
         await self._maybe_release_worktree({"id": cid}, merging=True)
         after = await self._board_call("get", cid) or {}
         folder_kept = bool(str(after.get("worktree_path") or ""))
