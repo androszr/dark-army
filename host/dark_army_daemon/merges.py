@@ -456,7 +456,7 @@ RERUN_CARD_PROMPT = (
 LANDING_RED_NOTE = ("the tests failed on the merge commit ({0}); the log is "
                     "at {1}.")
 LANDING_BUSY_NOTE = ("Merge needs you: the test queue was busy three times, "
-                     "so nothing was tested.")
+                     "so nothing was tested. Press Review & merge again.")
 LANDING_MOVED_NOTE = ("Merge needs you: the main line moved three times while "
                       "the tests ran, so nothing was merged. Press Review & "
                       "merge again.")
@@ -470,6 +470,14 @@ LANDING_ROUNDS_NOTE = ("Merge needs you: other cards kept landing first in "
 LANDING_SCRIPT_NOTE = ("Merge needs you: Dark Army's own landing check is "
                        "missing or changed, so nothing was merged. Press "
                        "Review & merge to review it again.")
+#: The stops that were the machine's, never the card's: the test queue was
+#: busy, the merge check ran out of time, the main line kept moving.
+KEPT_REVIEW_CAUSES = ("lock", "timed_out", "moved")
+#: Composed under such a stop while its review is kept (`kept_review`).
+KEPT_REVIEW_SUFFIX = (" Its review still counts: while the branch stays as it "
+                      "is, the next press goes straight to the merge check.")
+KEPT_REVIEW_PRESS_NOTE = ("Already reviewed: this goes straight to the merge "
+                          "check.")
 CHECK_UNTESTED_NOTE = ("Merge needs you: the test queue was busy, so nothing "
                        "was tested. Press MERGE again.")
 
@@ -1609,6 +1617,26 @@ def one_way_ship(card) -> bool:
         return False
     rubric = load_rubric(card.get("review_rubric"), card.get("review_tip"))
     return rubric.get("door") == "one-way"
+
+
+def kept_review(card, record) -> str:
+    """Why this card's passed review still counts after its merge stopped
+    (one of `KEPT_REVIEW_CAUSES`), or `""`. `record` is what was written down
+    at the stop: the cause, the reviewed tip and the exact note the card
+    carried then. The note is what voids a stale record (any later stop
+    changes it), so it is compared and never read for its meaning. The branch
+    is not looked at: the press asks git. Pure."""
+    card = card if isinstance(card, dict) else {}
+    record = record if isinstance(record, dict) else {}
+    cause, tip, note = (record.get(k) for k in ("cause", "tip", "note"))
+    if cause not in KEPT_REVIEW_CAUSES or not is_tip(tip) or not note:
+        return ""
+    if str(card.get("review_verdict") or "") != "ship" \
+            or str(card.get("merge_state") or "") != "blocked" \
+            or card.get("review_tip") != tip \
+            or card.get("merge_note") != note:
+        return ""
+    return cause
 
 
 def rubric_lines(rubric) -> list:

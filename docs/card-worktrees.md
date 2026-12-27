@@ -1055,8 +1055,8 @@ this check, `LANDING_CHECK_TIMEOUT_SECONDS` (6000), is a backstop above both.
 | Every suite passed, however long the wait | 0 | the merge goes on |
 | A suite failed | 1 | `checks_failed`, with the log |
 | Tests ended by the queue with the testing budget spent | 1 | `checks_failed`; the log says the tests ran past 40 minutes |
-| The waiting budget ran out, a stuck run was ended with testing time left, or another run held the simulator | 75 | nothing proved: back in the line up to three times (`LANDING_BUSY_NOTE`), a plain MERGE `blocked` (`CHECK_UNTESTED_NOTE`) |
-| The 6000 s backstop | (killed) | `blocked` (`LANDING_TIMED_OUT_NOTE`), never red, not retried; the diary line says `timed_out` |
+| The waiting budget ran out, a stuck run was ended with testing time left, or another run held the simulator | 75 | nothing proved: back in the line up to three times (`LANDING_BUSY_NOTE`, the review kept), a plain MERGE `blocked` (`CHECK_UNTESTED_NOTE`) |
+| The 6000 s backstop | (killed) | `blocked` (`LANDING_TIMED_OUT_NOTE`), never red, not retried, the review kept; the diary line says `timed_out` |
 
 Red wins over a 75. Another project's script, or an edited one here, keeps the
 1800 s limit and its timeout is `checks_failed`. Each check that ran writes a
@@ -1566,13 +1566,31 @@ folder back on its branch: that `blocked` stop stands); all rounds share
 touched by any of these. A second look that is refused stands as `blocked`
 with the reason, and a stored one-way SHIP skips its review only on a person's
 press, never on that automatic round.
+*A stop that was the machine's keeps the review* (27 Dec 2026). A landing that
+stopped because the test queue was busy (`lock`) or main moved (`moved`) for
+the third time, or because the check met its backstop (`timed_out`), says
+nothing about the card. `_review_merge_kept` then holds that cause, the
+reviewed tip and the exact note on the card, and the card adds
+`KEPT_REVIEW_SUFFIX`. The next press puts that version back in the landing
+line and opens no reviewer (`_lane_land_kept`); Dark Army never presses by
+itself. Four promises: the branch is exactly at the reviewed tip, or the card
+gets a full review; the whole landing check runs, and without it nothing
+lands; a related card that landed in between still brings the second look; and
+only those three causes are ever written. `merges.kept_review` judges the
+record against the card each time, so any later stop, verdict or tip voids it.
+Kept by nothing else: a red check, a conflict, a STOP, used-up rounds, a
+folder left detached, a missing landing check, a plain MERGE, a joined group.
+An open or failed hand check at the press takes the ordinary review. At the
+stop the record is saved after the stop is written; at the press the landing
+is saved before the stop is cleared.
 *No landing check, no landing*: a card whose reviewer left the whole suite to
 the landing (`suite_skipped` in `review-merge.json`, until it merges or a
 review that ran every test ships it) moves the main line only while the check
 is the landing text, asked before it runs and again after; otherwise any
 merge, a plain MERGE included, stops as `blocked`.
 *Restart*: `review-merge.json` keeps `landing` (written before the merge
-starts, taken back as a pending SHIP at the next start) and `meta`; an entry
+starts, taken back as a pending SHIP at the next start), `kept_reviews` (rows
+that do not read are skipped: a lost one costs a review) and `meta`; an entry
 with no `lanes` holds the line alone until it has merged or stopped.
 `card_merged` carries `beside`, `rounds`, `ready_seconds` and
 `review_seconds`; the app log has a `landing timing:` line per merge of this
