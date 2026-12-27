@@ -77,6 +77,8 @@ ALLOWED = {
     # carry their own `.clickable(enabled)` (a call site adds none).
     # The message field's own ground: a click puts the caret in the words.
     ("MessageField.swift", ".onTapGesture {"),
+    # A terminal's question bar: a click beside the answers gives it the keys.
+    ("TerminalFrame.swift", ".onTapGesture(perform: onKeys)"),
     # The column background's full-surface cancel tap. Not a control — a hand
     # over the empty part of a column advertises a button that does not exist.
     ("BoardView.swift", ".onTapGesture { state.disarm() }"),

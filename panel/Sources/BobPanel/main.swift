@@ -340,6 +340,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         terminalWindows.screenHint = { [weak self] in self?.panel?.screen }
         terminalWindows.onOcclusionChange = { [weak self] in self?.publishSeen() }
         terminalWindows.onShowMain = { [weak self] in self?.panel?.makeKeyAndOrderFront(nil) }
+        terminalWindows.onCommand = { [weak self] command in
+            // New Terminal asks in the main window.
+            if command == .newTerminal { self?.panel?.makeKeyAndOrderFront(nil) }
+            self?.keys.send(.window(command))
+        }
         settingsInventoryPublisher = SettingsInventoryPublisher(
             client: client, actions: settingsWindow.actions)
         settingsOpenWatcher = SettingsOpenWatcher(client: client)

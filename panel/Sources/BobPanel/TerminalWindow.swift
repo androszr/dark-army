@@ -33,6 +33,9 @@ final class TerminalWindows: ObservableObject {
     var screenHint: (() -> NSScreen?)?
     /// Bring the main window forward, for *Open the report*.
     var onShowMain: (() -> Void)?
+    /// The few window keys that mean the same with a terminal in front.
+    var onCommand: ((WindowCommand) -> Void)?
+    static let commands: Set<WindowCommand> = [.bigger, .smaller, .actualSize, .newTerminal]
     /// Tests keep every window off the screen.
     var ordersFront = true
 
@@ -175,7 +178,8 @@ final class TerminalWindowController: NSObject, NSWindowDelegate {
     }
 
     /// A key pressed with this window in front. Its terminal types as the main
-    /// window's does; ⇧⌘W asks here; the main window hears nothing.
+    /// window's does; ⇧⌘W asks here; the main window hears the text size and
+    /// New Terminal, nothing else.
     func key(_ event: NSEvent, typed: (NSEvent, NSWindow) -> NSEvent?) -> NSEvent? {
         // The question's own keys.
         if desk.question != nil || (event.window ?? window) !== window { return event }
@@ -186,6 +190,10 @@ final class TerminalWindowController: NSObject, NSWindowDelegate {
             control: flags.contains(.control), shift: flags.contains(.shift))
         if command == .closeTerminal {
             desk.requestCloseByKey()
+            return nil
+        }
+        if let command, TerminalWindows.commands.contains(command) {
+            owner?.onCommand?(command)
             return nil
         }
         if TerminalFocus.holdsCaret(window) { return typed(event, window) }

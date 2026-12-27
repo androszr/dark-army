@@ -465,9 +465,10 @@ struct MissionTerminalColumn: View {
                             .modifier(MissionFocusHeartbeat(session: activeSession,
                                                             client: client))
                     } else {
-                        TerminalPane(agent: missionAgent, client: client,
+                        TerminalPane(agent: missionAgent, client: client, asks: true,
                                      onInputFocus: onInputFocus,
-                                     onTerminalFocus: onTerminalFocus)
+                                     onTerminalFocus: onTerminalFocus,
+                                     onAskHold: onAskHold)
                             .id(activeSession)
                             .frame(maxWidth: .infinity, maxHeight: .infinity)
                     }

@@ -34,10 +34,28 @@ final class TerminalFrameTests: XCTestCase {
         DemoWindow.stopAccessibility()
     }
 
+    @MainActor
     private final class Uses: ObservableObject {
         @Published var count = 0
         @Published var caret = false
         @Published var ask: Ask?
+        let handle = TerminalHandle()
+    }
+
+    /// What a terminal was sent, in place of the stream.
+    private final class Sent: NSObject, TerminalViewDelegate {
+        var bytes: [UInt8] = []
+        func send(source: TerminalView, data: ArraySlice<UInt8>) { bytes += data }
+        func sizeChanged(source: TerminalView, newCols: Int, newRows: Int) {}
+        func setTerminalTitle(source: TerminalView, title: String) {}
+        func hostCurrentDirectoryUpdate(source: TerminalView, directory: String?) {}
+        func scrolled(source: TerminalView, position: Double) {}
+        func requestOpenLink(source: TerminalView, link: String, params: [String: String]) {}
+        func bell(source: TerminalView) {}
+        func clipboardCopy(source: TerminalView, content: Data) {}
+        func clipboardRead(source: TerminalView) -> Data? { nil }
+        func iTermContent(source: TerminalView, content: ArraySlice<UInt8>) {}
+        func rangeChanged(source: TerminalView, startY: Int, endY: Int) {}
     }
 
     private struct Host: View {
@@ -51,6 +69,8 @@ final class TerminalFrameTests: XCTestCase {
             TerminalFrameView(facts: TerminalFrameFacts(name: "Ledger", project: "trailhead-api",
                                                     link: link),
                           caret: uses.caret, uses: uses.count, ask: uses.ask,
+                          onCaret: { uses.handle.take() }, onLetGo: { uses.handle.letGo() },
+                          onHold: { uses.handle.hold($0) },
                           onClose: onClose, onReport: onReport, presses: presses) {
                 StillTerminal(text: "> Add a migration")
             }
@@ -146,6 +166,140 @@ final class TerminalFrameTests: XCTestCase {
         XCTAssertTrue(window.press { $0.contains("Answer here") })
         window.settle(0.5)
         XCTAssertTrue(window.words().contains("Which name stays?"))
+    }
+
+    // MARK: whose key it is
+
+    private func press(_ characters: String, code: UInt16) throws -> NSEvent {
+        try XCTUnwrap(NSEvent.keyEvent(
+            with: .keyDown, location: .zero, modifierFlags: [],
+            timestamp: ProcessInfo.processInfo.systemUptime,
+            windowNumber: window.window.windowNumber, context: nil, characters: characters,
+            charactersIgnoringModifiers: characters, isARepeat: false, keyCode: code))
+    }
+
+    /// The question arrives over a terminal that is typed into: it takes no
+    /// key, and no key typed there answers it, not even its own.
+    func testAKeyForTheTerminalNeverAnswersTheQuestion() throws {
+        let uses = Uses()
+        mount(uses)
+        let view = try terminal()
+        let sent = Sent()
+        view.terminalDelegate = sent
+        uses.handle.view = view
+        XCTAssertTrue(window.window.makeFirstResponder(view))
+        uses.caret = true
+        let ask = try question(DaemonClient())
+        uses.ask = ask
+        window.settle(0.8)
+        XCTAssertTrue(window.words().contains("Which name stays?"))
+        XCTAssertTrue(window.window.firstResponder === view, "the bar takes nothing by itself")
+        for (characters, code) in [("1", 18), ("o", 31), ("\r", 36), ("\u{1b}", 53)] {
+            let event = try press(characters, code: UInt16(code))
+            XCTAssertFalse(window.window.performKeyEquivalent(with: event), characters)
+            window.window.sendEvent(event)
+        }
+        window.settle(0.3)
+        XCTAssertEqual(sent.bytes, [0x31, 0x6f, 0x0d, 0x1b])
+        XCTAssertTrue(AskPresses.shared.state(of: ask) == .open)
+        XCTAssertTrue(window.window.firstResponder === view)
+    }
+
+    /// Without the caret in the terminal it still takes nothing by itself.
+    func testTheQuestionWaitsToBeGivenTheKeyboard() throws {
+        let uses = Uses()
+        mount(uses)
+        window.window.makeFirstResponder(nil)
+        let before = window.window.firstResponder
+        uses.ask = try question(DaemonClient())
+        window.settle(0.8)
+        XCTAssertTrue(window.window.firstResponder === before)
+    }
+
+    /// Asked for by a press, the terminal lets go at once: what is typed next
+    /// is the question's and none of it reaches the agent.
+    func testAKeyForTheQuestionNeverReachesTheTerminal() throws {
+        let uses = Uses()
+        mount(uses)
+        let view = try terminal()
+        let sent = Sent()
+        view.terminalDelegate = sent
+        uses.handle.view = view
+        window.window.makeFirstResponder(view)
+        uses.caret = true
+        uses.ask = try question(DaemonClient())
+        window.settle(0.4)
+        uses.count += 1
+        window.settle(0.4)
+        XCTAssertTrue(window.press { $0.contains("Answer here") })
+        XCTAssertFalse(window.window.firstResponder === view, "before the caret is read again")
+        window.settle(0.4)
+        window.window.sendEvent(try press("1", code: 18))
+        XCTAssertEqual(sent.bytes, [])
+    }
+
+    func testThePaneClaimsNoCaretFromTheQuestion() {
+        func claims(_ held: Bool) -> Bool {
+            TerminalKeys.claimsCaret(paneAttached: true, windowIsKey: true,
+                                     currentIsTerminal: false, currentIsEditable: false,
+                                     askHolds: held)
+        }
+        XCTAssertTrue(claims(false))
+        XCTAssertFalse(claims(true), "a window coming back leaves the question its keys")
+        let view = PaneTerminalView(frame: .zero)
+        let handle = TerminalHandle()
+        handle.view = view
+        handle.hold(true)
+        XCTAssertTrue(view.askHolds)
+        handle.hold(false)
+        XCTAssertFalse(view.askHolds)
+    }
+
+    /// Escape gave the caret back and is still down: it is not the agent's.
+    func testAHeldKeyIsNotHandedOnToTheAgent() throws {
+        mount(Uses())
+        TerminalFocus.handOver(try press("\u{1b}", code: 53))
+        XCTAssertTrue(TerminalFocus.stillHandedOver(keyCode: 53, isRepeat: true))
+        XCTAssertTrue(TerminalFocus.stillHandedOver(keyCode: 53, isRepeat: true))
+        XCTAssertFalse(TerminalFocus.stillHandedOver(keyCode: 53, isRepeat: false), "a new press")
+        XCTAssertFalse(TerminalFocus.stillHandedOver(keyCode: 53, isRepeat: true))
+        TerminalFocus.handOver(nil)
+        XCTAssertFalse(TerminalFocus.stillHandedOver(keyCode: 53, isRepeat: true))
+    }
+
+    // MARK: the margin
+
+    /// At every width and height the frame costs no column and no row, and
+    /// always stands off the edges.
+    func testTheMarginCostsNoColumnAndNoRow() {
+        let cell = TerminalLook.cell(scale: 2)
+        for width in stride(from: CGFloat(480), through: 2000, by: 0.5) {
+            let side = TerminalMargin.side(width: width, cell: cell.width)
+            let framed = width - 2 * side
+            let left = framed - TerminalMargin.padInside(width: framed, cell: cell.width)
+            XCTAssertGreaterThanOrEqual(side, 2)
+            XCTAssertLessThanOrEqual(side, 6)
+            XCTAssertEqual(Int((left - TerminalMargin.scroller) / cell.width),
+                           Int((width - 4 - TerminalMargin.scroller) / cell.width), "\(width)")
+        }
+        for height in stride(from: CGFloat(320), through: 1400, by: 0.5) {
+            let foot = TerminalMargin.bottom(height: height, line: 26, cell: cell.height)
+            XCTAssertGreaterThanOrEqual(foot, 2)
+            XCTAssertEqual(Int((height - 28 - foot) / cell.height),
+                           Int((height - 30) / cell.height), "\(height)")
+        }
+    }
+
+    func testTheRealTerminalHasThoseColumnsAndRows() throws {
+        for size in [NSSize(width: 960, height: 600), NSSize(width: 1163, height: 777)] {
+            mount(size: size, Uses())
+            let view = try terminal()
+            let cell = TerminalLook.cell(scale: window.window.backingScaleFactor)
+            XCTAssertEqual(view.getTerminal().cols,
+                           Int((size.width - 4 - TerminalMargin.scroller) / cell.width))
+            XCTAssertEqual(view.getTerminal().rows, Int((size.height - 30) / cell.height))
+            window.close()
+        }
     }
 
     func testTheBarsSize() {

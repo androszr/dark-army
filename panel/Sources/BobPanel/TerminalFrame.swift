@@ -52,9 +52,9 @@ struct TerminalFrameFacts: Equatable {
 /// repaints for it. Generic over the terminal: tests and pictures feed it
 /// text (`docs/panel-window-contract.md`, *The Terminals view*).
 struct TerminalFrameView<Screen: View>: View {
-    static var line: CGFloat { 28 }
+    static var line: CGFloat { 26 }
     /// From the tab row's top to the first line of output.
-    static var topInset: CGFloat { TerminalTabRow.rowHeight + line }
+    static var topInset: CGFloat { TerminalTabRow.rowHeight + TerminalMargin.least + line }
 
     let facts: TerminalFrameFacts
     /// The terminal has the caret.
@@ -66,6 +66,8 @@ struct TerminalFrameView<Screen: View>: View {
     var parts: [AgentQuestion] = []
     /// Gives the terminal the caret.
     var onCaret: () -> Void = {}
+    /// Takes the caret from the terminal: the question gets the keys.
+    var onLetGo: () -> Void = {}
     var onHold: (Bool) -> Void = { _ in }
     var onField: (Bool) -> Void = { _ in }
     /// The ended row's two ways on, each drawn only where the host has one.
@@ -77,26 +79,38 @@ struct TerminalFrameView<Screen: View>: View {
     /// Someone uses the terminal, so the question steps aside.
     @State private var folded = false
     @State private var wantsKeys = false
+    @Environment(\.displayScale) private var displayScale
 
     private var askKey: String { ask.map { "\($0.id)|\($0.proof)" } ?? "" }
 
     var body: some View {
         VStack(spacing: 0) {
-            header
-            screen()
-                .padding([.horizontal, .bottom], 2)
-                .background(TerminalLook.background)
+            let cell = TerminalLook.cell(scale: displayScale)
+            TerminalMarginLayout(cell: cell, line: Self.line) {
+                VStack(spacing: 0) {
+                    header
+                    TerminalPadLayout(cell: cell) { screen() }
+                        .background(TerminalLook.background)
+                        .overlay(alignment: .top) {
+                            if let queue, !queue.items.isEmpty {
+                                MessageQueueBand(queue: queue).background(Look.card)
+                            }
+                        }
+                        // Nothing lies over a terminal that has nothing to say.
+                        .overlay { if ask != nil || !facts.said.isEmpty { over } }
+                }
+                .clipShape(RoundedRectangle(cornerRadius: Look.Radius.field,
+                                            style: .continuous))
+                // In the margin, so no letter lies under it.
                 .overlay {
-                    Rectangle().strokeBorder(Look.focus, lineWidth: 2)
-                        .opacity(caret ? 1 : 0)
+                    let width = caret ? TerminalMargin.least : 1
+                    RoundedRectangle(cornerRadius: Look.Radius.field + width,
+                                     style: .continuous)
+                        .strokeBorder(caret ? Look.focus : Look.line, lineWidth: width)
+                        .padding(-width)
                         .allowsHitTesting(false)
                 }
-                .overlay(alignment: .top) {
-                    if let queue, !queue.items.isEmpty {
-                        MessageQueueBand(queue: queue).background(Look.card)
-                    }
-                }
-                .overlay { over }
+            }
             if facts.link == .ended, onClose != nil || onReport != nil { ended }
         }
         .background(Look.canvas)
@@ -108,6 +122,20 @@ struct TerminalFrameView<Screen: View>: View {
             folded = false
             wantsKeys = false
         }
+        .onChange(of: caret) { _, now in if now { wantsKeys = false } }
+    }
+
+    /// The keys go to the question, and only by a press on it: the terminal
+    /// lets go first, so no key lands in both.
+    private func takeKeys() {
+        folded = false
+        onLetGo()
+        wantsKeys = true
+    }
+
+    private func leaveKeys() {
+        wantsKeys = false
+        onCaret()
     }
 
     private var header: some View {
@@ -150,17 +178,16 @@ struct TerminalFrameView<Screen: View>: View {
                     if folded {
                         LookVerbButton(verb: LookVerb(
                             id: "answer_here", title: "Answer here", symbol: "hand.raised.fill",
-                            role: .outlined, action: {
-                                folded = false
-                                wantsKeys = true
-                            }), size: .small)
+                            role: .outlined, action: takeKeys), size: .small)
                             .padding(2)
                             .lookGlass(in: Capsule(style: .continuous))
                     } else {
-                        TerminalAskBar(ask: ask, parts: parts, keyboard: !caret,
+                        // `caret` is read a moment late: a press on the bar
+                        // counts at once.
+                        TerminalAskBar(ask: ask, parts: parts, keyboard: !caret || wantsKeys,
                                        wantsKeys: wantsKeys, room: room.size,
-                                       onHold: onHold, onField: onField, onLeave: onCaret,
-                                       presses: presses)
+                                       onHold: onHold, onField: onField, onKeys: takeKeys,
+                                       onLeave: leaveKeys, presses: presses)
                             .id(askKey)
                             .frame(maxWidth: .infinity)
                     }
@@ -204,8 +231,90 @@ struct TerminalFrameView<Screen: View>: View {
     }
 }
 
+/// How far a terminal stands from the edges of its place. The margin is made
+/// of the part of a letter that would not fit anyway: it is never less than
+/// `least`, and it never costs the terminal a column or a row.
+enum TerminalMargin {
+    static let least: CGFloat = 2
+    static let most: CGFloat = 6
+    /// The widest gap between the frame's left edge and the letters.
+    static let pad: CGFloat = 3
+    /// What SwiftTerm keeps free for its scroller.
+    static let scroller: CGFloat = MainActor.assumeIsolated {
+        NSScroller.scrollerWidth(for: .regular, scrollerStyle: .overlay)
+    }
+
+    /// Points no letter uses, a whole one kept back for rounding.
+    private static func spare(_ room: CGFloat, cell: CGFloat) -> CGFloat {
+        guard room.isFinite, room > 0, cell > 0 else { return 0 }
+        return max(0, room.truncatingRemainder(dividingBy: cell) - 1)
+    }
+
+    private static func half(_ value: CGFloat) -> CGFloat { (value * 2).rounded(.down) / 2 }
+
+    /// Left and right margin; half of what is spare stays for the gap.
+    static func side(width: CGFloat, cell: CGFloat) -> CGFloat {
+        let spare = spare(width - 2 * least - scroller, cell: cell)
+        return min(most, least + half((spare - min(pad, spare / 2)) / 2))
+    }
+
+    /// The same gap, asked for from inside the frame: what is left over there.
+    static func padInside(width: CGFloat, cell: CGFloat) -> CGFloat {
+        half(min(pad, spare(width - scroller, cell: cell)))
+    }
+
+    static func bottom(height: CGFloat, line: CGFloat, cell: CGFloat) -> CGFloat {
+        min(most, least + half(spare(height - 2 * least - line, cell: cell)))
+    }
+}
+
+/// The frame in its place, `TerminalMargin` from the edges.
+private struct TerminalMarginLayout: Layout {
+    let cell: CGSize
+    let line: CGFloat
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews,
+                      cache: inout ()) -> CGSize {
+        proposal.replacingUnspecifiedDimensions()
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews,
+                       cache: inout ()) {
+        let side = TerminalMargin.side(width: bounds.width, cell: cell.width)
+        let foot = TerminalMargin.bottom(height: bounds.height, line: line, cell: cell.height)
+        let size = ProposedViewSize(width: max(0, bounds.width - 2 * side),
+                                    height: max(0, bounds.height - TerminalMargin.least - foot))
+        for view in subviews {
+            view.place(at: CGPoint(x: bounds.minX + side, y: bounds.minY + TerminalMargin.least),
+                       proposal: size)
+        }
+    }
+}
+
+/// The letters in the frame: the gap at the left is the margin's own rule,
+/// read back from the frame's width.
+private struct TerminalPadLayout: Layout {
+    let cell: CGSize
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews,
+                      cache: inout ()) -> CGSize {
+        proposal.replacingUnspecifiedDimensions()
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews,
+                       cache: inout ()) {
+        let pad = TerminalMargin.padInside(width: bounds.width, cell: cell.width)
+        for view in subviews {
+            view.place(at: CGPoint(x: bounds.minX + pad, y: bounds.minY),
+                       proposal: ProposedViewSize(width: max(0, bounds.width - pad),
+                                                  height: bounds.height))
+        }
+    }
+}
+
 /// A waiting question over the foot of its terminal. It keeps no answer: every
-/// press is `AskPresses`', so one given anywhere shows as held here.
+/// press is `AskPresses`', so one given anywhere shows as held here. It takes
+/// the keyboard only by a press on it, never by itself.
 struct TerminalAskBar: View {
     static let side: CGFloat = 18
     static let foot: CGFloat = 12
@@ -221,6 +330,8 @@ struct TerminalAskBar: View {
     let room: CGSize
     let onHold: (Bool) -> Void
     let onField: (Bool) -> Void
+    /// A press beside the answers: the person means the question.
+    let onKeys: () -> Void
     /// Escape, where the question has no use of its own for it.
     let onLeave: () -> Void
     var presses: AskPresses?
@@ -258,6 +369,8 @@ struct TerminalAskBar: View {
         .frame(maxWidth: Self.widest)
         .lookGlass(in: RoundedRectangle(cornerRadius: Look.Radius.card, style: .continuous))
         .environment(\.lookKeysLeft, onLeave)
+        .contentShape(Rectangle())
+        .onTapGesture(perform: onKeys)
         .opacity(measured > 0 ? 1 : 0)
     }
 }
@@ -269,6 +382,19 @@ final class TerminalHandle {
 
     func take() {
         guard let view else { return }
+        // The key that gave the caret back is the question's while it is down.
+        TerminalFocus.handOver(NSApp.currentEvent)
         view.window?.makeFirstResponder(view)
+    }
+
+    /// Only the terminal's own caret: a field that has it keeps it.
+    func letGo() {
+        guard let view, view.window?.firstResponder === view else { return }
+        view.window?.makeFirstResponder(nil)
+    }
+
+    /// The question has the keyboard, so the pane may not claim the caret.
+    func hold(_ on: Bool) {
+        (view as? PaneTerminalView)?.askHolds = on
     }
 }

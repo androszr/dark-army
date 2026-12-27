@@ -268,8 +268,8 @@ Transparency and macOS 14. Every window's root sets `signalGlassAllowed` through
 brought it back. `PaneTerminalView` overrides `mouseDown` — calling `makeFirstResponder` **before** `super`, because a click inside an application tracking the
 mouse is forwarded as a report and returns early — and `viewDidMoveToWindow`, plus a `NSWindow.didBecomeKeyNotification` observer in
 `Coordinator.startFocusWatch()` torn down in `shutdown()`. All three ask `TerminalKeys.claimsCaret(paneAttached:windowIsKey:currentIsTerminal:
-currentIsEditable:)`, whose last clause is what stops this becoming a theft in the other direction: a reply field or the board's search box keeps a caret a
-person put there. `keyDown` is `public` and not `open`, so it is **not** overridden; the monitor is the seam.
+currentIsEditable:askHolds:)`, whose last two clauses stop this becoming a theft in the other direction: a reply field, the board's search box or the question
+over the pane keeps a caret a person put there. `keyDown` is `public` and not `open`, so it is **not** overridden; the monitor is the seam.
 
 **And dictation may not take it.** `DictationFocus.promote` refuses (`mayPromote(currentIsTerminal:currentIsEditable:)`) while a terminal holds the caret, and
 its `.flagsChanged` monitor promotes only for the *recorded* push-to-talk modifier (`isShortcutModifier`), never for every modifier down. The old behaviour was
@@ -488,17 +488,21 @@ With nothing to list it is a `LookEmptyPage`. The phone's list is its Agents tab
 ## The Terminals view
 
 **The Terminals view** (the sidebar's *Terminals*, `RailLayout.LeftPane.terminals`, `TerminalsPane`): every hosted terminal in the board's place. Above the output stand
-one row of tabs (36 pt) and one slim line (28 pt) and nothing else (`TerminalFrameView.topInset`). Summary, card, chat, Stop, Low priority, the local model and the hand check
+one row of tabs (36 pt) and one slim line (26 pt, under a 2 pt margin) and nothing else (`TerminalFrameView.topInset`). Summary, card, chat, Stop, Low priority, the local model and the hand check
 are one press away on the agent's page (*Open agent*). No Lead Agents tab is listed (main, extra or the Chief Agent's, helpers or not: `CommRules.isMissionRow`, in
 `TerminalTabs.entries`); the agent places are drawn whole on this frame (`missionShown`).
 
 **The slim line and what lies over the output** (`TerminalFrameView`, drawn by every `TerminalPane`): name, project, card, branch, then *Connecting*, *Live*, *Reconnecting* or
-*Ended*; the size and *click to type* are its hover help. Whatever comes and goes over a running terminal is an **overlay**, so no size is sent to the pty and the agent's
+*Ended*; the size and *click to type* are its hover help. Line and output are one frame with round corners, 2 to 6 pt from the edges (`TerminalMargin`): the margin is the part
+of a letter that would not fit anyway, so it costs no column and no row. Whatever comes and goes over a running terminal is an **overlay**, so no size is sent to the pty and the agent's
 screen never repaints for it: queued messages at the top (`MessageQueueBand`), the stream's note at the foot (`TerminalNoteHold`, else *Reconnecting. The screen repaints
-when it is back.*), a 2 pt ring while the caret is inside, and **the waiting question** (`TerminalAskBar`): `AgentAskView` on one glass bar, 18 pt from the sides, 12 from
+when it is back.*), a 2 pt ring in the margin while the caret is inside, and **the waiting question** (`TerminalAskBar`): `AgentAskView` on one glass bar, 18 pt from the sides, 12 from
 the bottom, at most 720 wide and 60 % of the height, then it scrolls. It keeps no answer (`AskPresses`). While the terminal has the caret the bar takes no key and draws no
-hint. A mouse press or a typed key in the terminal folds it to *Answer here*; a caret the pane took by itself does not, and a new question opens it. Escape on the bar gives
-the terminal the caret (`lookKeysLeft`). A Lead's terminal has no bar. An ended session has one row under it: *Close terminal* and, with a `workReport`, *Open the report*.
+hint. A mouse press or a typed key in the terminal folds it to *Answer here*; a caret the pane took by itself does not, and a new question opens it. **A key belongs to one of them.** The bar takes the keyboard only by a press on it (*Answer
+here*, or beside its answers), and the terminal lets go of the caret first (`TerminalHandle.letGo`); nothing in it has a window-wide shortcut. While it has the keyboard the
+pane claims no caret (`askHolds`), also when the window comes back to the front. Escape on the bar gives the terminal the caret (`lookKeysLeft`), and that Escape held down
+is not typed at the agent (`TerminalFocus.stillHandedOver`). A Lead's terminal has the same bar. An ended session has one row under it: *Close terminal*, on an agent's page
+with one press since nothing runs, and, with a `workReport`, *Open the report*.
 
 **The pages** (`TerminalsPage`): not heard yet, no terminals open (with *New terminal*), all of them in windows of their own, a project whose folder is not known (*Show the
 project* opens Settings ▸ Projects), and git with no project chosen, each in its own words. **Git** is one toolbar button that says whether it is on: `ProjectGitPane` under
@@ -513,7 +517,7 @@ before a chat where none was used; at once on a change and every two seconds whi
 **A terminal in its own window** (`TerminalWindows`, *Move to a new window* in a tab's menu, never a Lead's): the panel's process and `DaemonClient`, at least 480 × 320, at
 most six, the seventh refused in words under the row. One session is drawn in one place: its tab leaves the row, and any other place says *This terminal is in its own window*
 with *Show the window*; a Jump brings that window forward. ⌘W or the red button puts the tab back and ends nothing; ⇧⌘W asks there. `KeyMonitor` gives such a window its
-terminal's keys and nothing else reaches the main window. Both hide paths call `forceClose()`, and `seenNow()` counts it.
+terminal's keys; only the text size and New Terminal reach the main window (`TerminalWindows.commands`). Both hide paths call `forceClose()`, and `seenNow()` counts it.
 
 **The tab row** (`TerminalTabRow`; rules in `TerminalTabRules.swift`) is shared with Lead Agents. A tab is 196 × 32 pt in a 36 pt row, 3 apart, corners 9: face
 (`LookFace` 18), state mark (`Entry.mark`), project's two letters, name, and a 20 pt × always drawn. The row scrolls to the chosen tab; tabs past the right edge

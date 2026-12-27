@@ -28,6 +28,7 @@ final class TerminalWindowTests: XCTestCase {
     override func tearDown() async throws {
         windows.forceClose()
         windows.onOcclusionChange = nil
+        windows.onCommand = nil
         windows.ordersFront = true
     }
 
@@ -84,6 +85,14 @@ final class TerminalWindowTests: XCTestCase {
         // A letter is AppKit's; the triage rungs never see it.
         XCTAssertNotNil(own.key(try key("s", code: 1, in: window), typed: type))
         XCTAssertEqual(typed, 0, "no terminal has the caret")
+        // The text size and New Terminal mean the same here.
+        var heard: [WindowCommand] = []
+        windows.onCommand = { heard.append($0) }
+        XCTAssertNil(own.key(try key("=", code: 24, .command, in: window), typed: type))
+        XCTAssertNil(own.key(try key("t", code: 17, .command, in: window), typed: type))
+        XCTAssertEqual(heard, [.bigger, .newTerminal])
+        // ⌘W is AppKit's: it closes this window.
+        XCTAssertNotNil(own.key(try key("w", code: 13, .command, in: window), typed: type))
         let asked = own.desk.keyRequest
         XCTAssertNil(own.key(try key("W", code: 13, [.command, .shift], in: window), typed: type))
         XCTAssertEqual(own.desk.keyRequest, asked + 1, "⇧⌘W asks here")
