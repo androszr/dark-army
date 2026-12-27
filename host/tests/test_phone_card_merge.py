@@ -86,6 +86,7 @@ def test_the_verbs_have_receipts_and_notes():
     review = receipts.split("case .cardReviewRunning(let cardId, let verdict):", 1)[1]
     review = review.split("case .magpieSent", 1)[0]
     assert "return card.reviewRunning || card.reviewMergePlace > 0" in review
+    assert "|| card.reviewMergeRunning" in review  # the head has no place
     assert "|| card.reviewVerdict != verdict" in review
     assert "case PhoneActions.boardMerge:" in receipts
     for verb in ("boardMerge", "boardMergeFix", "boardReviewRun"):

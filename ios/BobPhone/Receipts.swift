@@ -1281,6 +1281,7 @@ final class ReceiptLedger: ObservableObject {
         case .cardReviewRunning(let id, _):
             guard let card = card(id) else { return false }
             return card.reviewRunning || card.reviewMergePlace > 0
+                || card.reviewMergeRunning
                 || card.mergeState == "merged"
         case .cardMergeState(let id, _, _):
             return card(id)?.mergeState == "merged"
@@ -1503,8 +1504,9 @@ final class ReceiptLedger: ObservableObject {
         case .cardReviewRunning(let cardId, let verdict):
             guard let card = snapshot.board.cards.first(where: { $0.id == cardId })
             else { return false }
-            // A place in the merge line is the press at work too.
+            // A place in the merge line, or its head, is the press at work too.
             return card.reviewRunning || card.reviewMergePlace > 0
+                || card.reviewMergeRunning
                 || card.reviewVerdict != verdict
                 || card.mergeState == "merging" || card.mergeState == "merged"
         case .magpieSent(let sendId):
