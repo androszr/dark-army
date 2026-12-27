@@ -68,13 +68,13 @@ def test_ring_sweep(pct, want):
     assert art.ring_sweep(pct) == want
 
 
-def test_the_ring_lanes_nest_inside_the_circle():
-    radii = [art.RING_RADII[b] for b in ("claude", "grok", "codex")]
-    assert radii == sorted(radii, reverse=True)
-    assert radii[0] + art.RING_STROKE / 2 <= art.RING_PT / 2
-    assert radii[-1] - art.RING_STROKE / 2 > 0
-    gaps = [a - b for a, b in zip(radii, radii[1:])]
-    assert all(g > art.RING_STROKE for g in gaps), gaps
+def test_the_ring_and_its_dot_stay_inside_the_circle():
+    half = art.RING_PT / 2
+    assert art.RING_RADIUS + art.RING_STROKE / 2 <= half
+    assert art.RING_RADIUS + art.RING_DOT / 2 <= half + 0.3
+    # Clockwise from twelve o'clock.
+    assert art.dot_centre(0.0) == pytest.approx((half, half + art.RING_RADIUS))
+    assert art.dot_centre(0.25) == pytest.approx((half + art.RING_RADIUS, half))
 
 
 # --- the drawings ----------------------------------------------------------------

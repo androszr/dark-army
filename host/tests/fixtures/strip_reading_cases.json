@@ -1,0 +1,294 @@
+{
+ "about": "The one limit the menu bar's ring shows. menu_format.strip_reading and UsageDialRules.busiest(_:room: 1) must name the same one; read by host/tests/test_strip_outside.py and DockMenuTests.swift. percent is out of 100, elapsed in twelfths.",
+ "now": 1800000000,
+ "cases": [
+  {
+   "name": "a fuller week wins over the five hours",
+   "claude": [
+    {
+     "kind": "session",
+     "percent": 25,
+     "resets_at": 1800009000.0,
+     "stale": false
+    },
+    {
+     "kind": "weekly_all",
+     "percent": 78,
+     "resets_at": 1800302400.0,
+     "stale": false
+    }
+   ],
+   "codex": [],
+   "grok": {},
+   "want": {
+    "brand": "claude",
+    "kind": "weekly_all",
+    "figure": 78,
+    "tier": "warn",
+    "elapsed": 6
+   }
+  },
+  {
+   "name": "the five hours, tight",
+   "claude": [
+    {
+     "kind": "session",
+     "percent": 92.6,
+     "resets_at": 1800003600,
+     "stale": false
+    },
+    {
+     "kind": "weekly_all",
+     "percent": 40,
+     "resets_at": 1800086400,
+     "stale": false
+    }
+   ],
+   "codex": [],
+   "grok": {},
+   "want": {
+    "brand": "claude",
+    "kind": "session",
+    "figure": 92,
+    "tier": "crit",
+    "elapsed": 9
+   }
+  },
+  {
+   "name": "a model's own week never wins",
+   "claude": [
+    {
+     "kind": "session",
+     "percent": 10,
+     "resets_at": 1800003600,
+     "stale": false
+    },
+    {
+     "kind": "weekly_all",
+     "percent": 20,
+     "resets_at": 1800086400,
+     "stale": false
+    },
+    {
+     "kind": "weekly_scoped",
+     "percent": 99,
+     "resets_at": 1800086400,
+     "stale": false,
+     "title": "Fable"
+    }
+   ],
+   "codex": [],
+   "grok": {},
+   "want": {
+    "brand": "claude",
+    "kind": "weekly_all",
+    "figure": 20,
+    "tier": "ok",
+    "elapsed": 10
+   }
+  },
+  {
+   "name": "a tie keeps the window's order",
+   "claude": [
+    {
+     "kind": "session",
+     "percent": 50,
+     "resets_at": 1800003600,
+     "stale": false
+    }
+   ],
+   "codex": [
+    {
+     "kind": "codex_primary",
+     "percent": 50,
+     "resets_at": 1800009000.0,
+     "stale": false,
+     "label": "5h"
+    }
+   ],
+   "grok": {
+    "percent": 50,
+    "resets_at": 1800086400
+   },
+   "want": {
+    "brand": "claude",
+    "kind": "session",
+    "figure": 50,
+    "tier": "ok",
+    "elapsed": 9
+   }
+  },
+  {
+   "name": "Codex comes before Grok in a tie",
+   "claude": [],
+   "codex": [
+    {
+     "kind": "codex_primary",
+     "percent": 50,
+     "resets_at": 1800009000.0,
+     "stale": false,
+     "label": "5h"
+    }
+   ],
+   "grok": {
+    "percent": 50,
+    "resets_at": 1800086400
+   },
+   "want": {
+    "brand": "codex",
+    "kind": "codex_primary",
+    "figure": 50,
+    "tier": "ok",
+    "elapsed": 6
+   }
+  },
+  {
+   "name": "a stale window comes last",
+   "claude": [
+    {
+     "kind": "session",
+     "percent": 97,
+     "resets_at": 1799999940,
+     "stale": true
+    }
+   ],
+   "codex": [],
+   "grok": {
+    "percent": 3,
+    "resets_at": 1800302400.0
+   },
+   "want": {
+    "brand": "grok",
+    "kind": "grok_weekly",
+    "figure": 3,
+    "tier": "ok",
+    "elapsed": 6
+   }
+  },
+  {
+   "name": "nothing live is a dash on the first",
+   "claude": [
+    {
+     "kind": "session",
+     "percent": 97,
+     "resets_at": 1799999940,
+     "stale": true
+    }
+   ],
+   "codex": [],
+   "grok": {
+    "percent": 80,
+    "resets_at": 1799999940,
+    "stale": true
+   },
+   "want": {
+    "brand": "claude",
+    "kind": "session",
+    "figure": null,
+    "tier": "stale",
+    "elapsed": null
+   }
+  },
+  {
+   "name": "no percent is no live figure",
+   "claude": [
+    {
+     "kind": "session",
+     "percent": null,
+     "resets_at": 1800003600,
+     "stale": false
+    },
+    {
+     "kind": "weekly_all",
+     "percent": 1,
+     "resets_at": 1800086400,
+     "stale": false
+    }
+   ],
+   "codex": [],
+   "grok": {},
+   "want": {
+    "brand": "claude",
+    "kind": "weekly_all",
+    "figure": 1,
+    "tier": "ok",
+    "elapsed": 10
+   }
+  },
+  {
+   "name": "a reset nobody sent draws no dot",
+   "claude": [
+    {
+     "kind": "session",
+     "percent": 12,
+     "resets_at": null,
+     "stale": false
+    }
+   ],
+   "codex": [],
+   "grok": {},
+   "want": {
+    "brand": "claude",
+    "kind": "session",
+    "figure": 12,
+    "tier": "ok",
+    "elapsed": null
+   }
+  },
+  {
+   "name": "a Codex window of its own length",
+   "claude": [],
+   "codex": [
+    {
+     "kind": "codex_primary",
+     "percent": 60,
+     "resets_at": 1800021600,
+     "stale": false,
+     "label": "24h"
+    },
+    {
+     "kind": "codex_secondary",
+     "percent": 75,
+     "resets_at": 1800259200,
+     "stale": false,
+     "label": "30d"
+    }
+   ],
+   "grok": {},
+   "want": {
+    "brand": "codex",
+    "kind": "codex_secondary",
+    "figure": 75,
+    "tier": "warn",
+    "elapsed": 10
+   }
+  },
+  {
+   "name": "just under a colour stays under it",
+   "claude": [
+    {
+     "kind": "session",
+     "percent": 89.9,
+     "resets_at": 1800003600,
+     "stale": false
+    }
+   ],
+   "codex": [],
+   "grok": {},
+   "want": {
+    "brand": "claude",
+    "kind": "session",
+    "figure": 89,
+    "tier": "warn",
+    "elapsed": 9
+   }
+  },
+  {
+   "name": "nobody has reported",
+   "claude": [],
+   "codex": [],
+   "grok": {},
+   "want": null
+  }
+ ]
+}

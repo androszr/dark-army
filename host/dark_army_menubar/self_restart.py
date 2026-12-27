@@ -46,13 +46,10 @@ RESTARTED_BODY = ("The background service stopped, so Dark Army started a "
 
 GAVE_UP_IDENT = "bob.self-restart-gave-up"
 GAVE_UP_TITLE = "Dark Army has stopped restarting itself"
-# Right-click, named rather than implied: `_StatusClickHandler` sends a left
-# click to the panel and only a right or ctrl click to `_popup_menu`, which is
-# the one route to these three rows. In the give-up state the panel is usually
-# still available, so "click the icon" would open a working panel and the
-# promised list would never appear.
+# Either button: while the app has given up, both open the native rows
+# (`_menu_reason`).
 GAVE_UP_BODY = ("It restarted itself three times in the last hour and kept "
-                "stopping. Right-click the menu bar icon to open the log, "
+                "stopping. Click the menu bar icon to open the log, "
                 "restart or quit.")
 
 

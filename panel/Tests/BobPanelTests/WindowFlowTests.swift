@@ -580,6 +580,19 @@ final class WindowFixRuleTests: XCTestCase {
         XCTAssertEqual(WindowBannerRules.all(facts).first?.title, "No.")
     }
 
+    func testOnlyARefusalByMacOSSaysNotificationsAreOff() {
+        let client = DaemonClient()
+        for (status, says) in [("unknown", false), ("authorized", false), ("denied", true)] {
+            client.context.settings.notificationStatus = status
+            let banner = WindowBannerRules.all(WindowBanners(client: client).facts)
+                .first { $0.id == "notifications_off" }
+            XCTAssertEqual(banner != nil, says, status)
+            if let banner {
+                XCTAssertEqual(banner.buttons.map(\.action), [.notificationSettings])
+            }
+        }
+    }
+
     func testAQuitWaitsForAHeldPressToGoAndNoLonger() async throws {
         var sent = false
         LookPresses(seconds: 60) { _ in }.press(id: "x", words: "x", counts: nil) {

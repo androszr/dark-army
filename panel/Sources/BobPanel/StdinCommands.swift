@@ -122,13 +122,13 @@ extension AppDelegate {
                         // The Dock badge rides the context push too, so a
                         // freshly spawned panel shows the number at once.
                         if let count = DockBadge.count(from: obj["dock_badge"]) {
-                            DockBadge.apply(count)
+                            if DockBadge.apply(count) { self.client.readOnce() }
                         }
                     case "badge":
                         // How many agents need you, the strip's own figure,
                         // pushed whenever it changes — window shown or not.
                         if let count = DockBadge.count(from: obj["count"]) {
-                            DockBadge.apply(count)
+                            if DockBadge.apply(count) { self.client.readOnce() }
                         }
                     case "quit":
                         PanelExit.requested("quit on stdin")

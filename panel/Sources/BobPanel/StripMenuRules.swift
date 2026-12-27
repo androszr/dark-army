@@ -20,6 +20,14 @@ enum StripMenuRules {
     static let openWord = "Open in window"
     static let armedStop = "Click again to stop everything"
 
+    static func pauseTitle(until: Double) -> String {
+        until > 0 ? "Resume notifications" : "Pause notifications for an hour"
+    }
+
+    static func pauseNote(until: Double) -> String {
+        until > 0 ? "until \(WindowLinkRule.stamp(Date(timeIntervalSince1970: until)))" : ""
+    }
+
     enum Page: Equatable { case loading, failed, ready }
 
     /// `live`: the stream has brought its first picture since it was opened.

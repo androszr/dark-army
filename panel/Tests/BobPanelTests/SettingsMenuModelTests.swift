@@ -248,6 +248,23 @@ final class SettingsMenuModelTests: XCTestCase {
         XCTAssertFalse(withoutRemote.contains { toggleAction($0) == "set_relay_ws" })
     }
 
+    func testThePauseSaysUntilWhenFromTheMenuBarsAnswer() throws {
+        var settings = DaemonClient.Settings()
+        let row = { (s: DaemonClient.Settings, id: String) -> SettingsRow? in
+            SettingsMenuModel.flattened(self.rows(settings: s)).first { $0.id == id }
+        }
+        XCTAssertEqual(row(settings, "toggle:pause_notifications").flatMap(toggleIsOn), false)
+        XCTAssertNil(row(settings, "info:notification-buttons"))
+        settings = DaemonClient.Settings(["notifications_paused_until": 1_800_000_000.0,
+                                          "notification_buttons": false], base: settings)
+        let paused = try XCTUnwrap(row(settings, "toggle:pause_notifications"))
+        XCTAssertEqual(toggleIsOn(paused), true)
+        XCTAssertTrue(paused.tooltip.hasPrefix("Until "), paused.tooltip)
+        XCTAssertNotNil(row(settings, "info:notification-buttons"))
+        XCTAssertEqual(DaemonClient.Settings(["notifications_paused_until": 0.0], base: settings)
+            .notificationsPausedUntil, 0)
+    }
+
     func testStaysOpenForTogglesAndPicksOnly() {
         let flat = SettingsMenuModel.flattened(rows())
         for row in flat {

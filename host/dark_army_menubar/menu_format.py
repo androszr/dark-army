@@ -2,9 +2,9 @@
 spoken words*.
 
 Pure string formatting kept out of the AppKit/rumps layer so it can be unit
-tested: the usage ring's lanes (`usage_text`, `grok_usage_text`,
-`codex_usage_text`, their percents and tiers) and `strip_words`, the sentence
-the strip's tooltip and accessibility label carry.
+tested: which limit the usage ring shows (`strip_reading`), the other readings
+(`usage_text`, `grok_usage_text`, `codex_usage_text`) and `strip_words`, the
+sentence the strip's tooltip and accessibility label carry.
 
 It used to format the dropdown's agent rows too — model names, durations,
 per-session detail lines, the Usage submenu. Those went with the dropdown: the
@@ -13,6 +13,9 @@ is left here is what the strip itself draws.
 """
 
 from __future__ import annotations
+
+import math
+from typing import NamedTuple
 
 _LONG_CONTEXT_SUFFIX = "[1m]"
 
@@ -127,9 +130,161 @@ def codex_usage_text(snapshot: dict) -> str:
     return f"{round(percent)}%" if percent is not None else ""
 
 
-# The providers the usage ring draws, outside in, with the name a person
-# reads in the strip's words.
+# The providers the strip speaks for, with the name a person reads.
 PROVIDER_NAMES = (("claude", "Claude"), ("grok", "Grok"), ("codex", "Codex"))
+# The windows each provider's one-figure reading already speaks for: when the
+# ring names the same one, the sentence says it once. Codex's is its fullest.
+_SPOKEN_KINDS = {"claude": ("session",), "grok": ("grok_weekly",),
+                 "codex": ("codex_primary", "codex_secondary")}
+
+
+# --- The one limit the strip shows --------------------------------------------
+#
+# The window's own rule, `UsageDialRules.busiest(_:room: 1)` in
+# `panel/Sources/BobPanel/UsageDialRules.swift`: of every provider's short and
+# long window, the fullest live one. `host/tests/fixtures/strip_reading_cases.json`
+# feeds the same readings to both.
+
+_HOUR = 3600.0
+_DAY = 86400.0
+#: How finely the ring's time dot moves. A twelfth of five hours is 25 minutes,
+#: so a quiet strip stays still.
+ELAPSED_STEPS = 12
+
+
+class StripReading(NamedTuple):
+    """The limit the strip's ring draws."""
+
+    brand: str                 # "claude" | "codex" | "grok"
+    kind: str                  # the window's kind, as the daemon names it
+    window: str                # "5 hours", "7 days"
+    figure: "int | None"       # what stands beside the ring; None: no live figure
+    percent: "float | None"
+    tier: str                  # `usage_tier`
+    elapsed: "int | None"      # twelfths of the window gone; None: not known
+
+    @property
+    def text(self) -> str:
+        return USAGE_UNKNOWN if self.figure is None else str(self.figure)
+
+    @property
+    def words(self) -> str:
+        name = f"{dict(PROVIDER_NAMES)[self.brand]} {self.window}".rstrip()
+        return _reading_words(
+            name, USAGE_UNKNOWN if self.figure is None else f"{self.figure}%")
+
+
+def _number(value):
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
+        return None
+    return float(value) if math.isfinite(value) else None
+
+
+def _codex_length(bar: dict):
+    label = str(bar.get("label") or "")
+    try:
+        n = float(label[:-1])
+    except ValueError:
+        return None
+    if n <= 0 or not math.isfinite(n):
+        return None
+    return {"h": n * _HOUR, "d": n * _DAY}.get(label[-1:])
+
+
+def _window_length(bar: dict):
+    """Seconds in a bar's window (`UsageDialRules.length`), or None."""
+    kind = str(bar.get("kind") or "")
+    if kind.startswith("codex_"):
+        return _codex_length(bar)
+    return {"session": 5 * _HOUR, "weekly_all": 7 * _DAY,
+            "grok_weekly": 7 * _DAY, "weekly_scoped": 7 * _DAY}.get(kind)
+
+
+def _slot(bar: dict) -> str:
+    """`UsageDialRules.slot`: short, long or minor."""
+    kind = str(bar.get("kind") or "")
+    if kind == "session":
+        return "short"
+    if kind in ("weekly_all", "grok_weekly"):
+        return "long"
+    label = str(bar.get("label") or "")
+    if kind.startswith("codex_") and label.endswith(("h", "d")):
+        return "short" if label.endswith("h") else "long"
+    return "minor"
+
+
+def _drawn_windows(bars) -> list:
+    """The outer and inner window of one account's dial: the short one, then
+    the long one. An account with neither shows its first."""
+    bars = [b for b in (bars or []) if isinstance(b, dict)]
+    found = [next((b for b in bars if _slot(b) == slot), None)
+             for slot in ("short", "long")]
+    drawn = [b for b in found if b is not None]
+    return drawn or bars[:1]
+
+
+def _live(bar: dict):
+    percent = _number(bar.get("percent"))
+    if percent is None or bar.get("stale"):
+        return None
+    return min(max(percent, 0.0), 100.0)
+
+
+def elapsed_twelfth(resets_at, length, stale: bool, now: float):
+    """How much of a window's time has gone, in twelfths
+    (`UsageDialRules.elapsed`), or None when it cannot be known."""
+    resets_at = _number(resets_at)
+    if stale or resets_at is None or not length or resets_at < now:
+        return None
+    gone = min(max(1.0 - (resets_at - now) / length, 0.0), 1.0)
+    return int(gone * ELAPSED_STEPS)
+
+
+def _window_words(bar: dict) -> str:
+    seconds = _window_length(bar)
+    if not seconds:
+        return ""
+    unit, size = ("day", _DAY) if seconds >= _DAY else ("hour", _HOUR)
+    n = int(seconds / size)
+    return f"{n} {unit}" if n == 1 else f"{n} {unit}s"
+
+
+def reading_of(brand: str, bar: dict, now: float) -> StripReading:
+    percent = _live(bar)
+    return StripReading(
+        brand, str(bar.get("kind") or ""), _window_words(bar),
+        # Cut, not rounded, as the window's rings do: 89.6 is still amber.
+        None if percent is None else int(percent), percent, usage_tier(percent),
+        elapsed_twelfth(bar.get("resets_at"), _window_length(bar),
+                        bool(bar.get("stale")), now))
+
+
+def grok_bars(snapshot) -> list:
+    """Grok's week as `/api/usage` puts it: a bar only with a figure."""
+    if not isinstance(snapshot, dict) or _number(snapshot.get("percent")) is None:
+        return []
+    return [{"kind": "grok_weekly", "label": "7d",
+             "percent": snapshot.get("percent"),
+             "resets_at": snapshot.get("resets_at"),
+             "stale": bool(snapshot.get("stale"))}]
+
+
+def strip_reading(claude, codex, grok, now: float) -> "StripReading | None":
+    """The fullest of Main's Claude, Codex and Grok windows, in the order the
+    window lists them; ties keep it, and a window with no live figure comes
+    last. None: nobody has reported a window."""
+    def bars(snapshot):
+        return snapshot.get("bars") if isinstance(snapshot, dict) else None
+
+    drawn = [(brand, bar)
+             for brand, own in (("claude", bars(claude)), ("codex", bars(codex)),
+                                ("grok", grok_bars(grok)))
+             for bar in _drawn_windows(own)]
+    if not drawn:
+        return None
+    brand, bar = max(drawn, key=lambda pair: -1.0 if _live(pair[1]) is None
+                     else _live(pair[1]))
+    return reading_of(brand, bar, now)
 
 
 def _reading_words(name: str, label: str) -> str:
@@ -138,7 +293,8 @@ def _reading_words(name: str, label: str) -> str:
     return f"{name} {label}" if label else ""
 
 
-def strip_words(groups, readings, accounts=None) -> str:
+def strip_words(groups, readings, accounts=None, *, ring=None,
+                working=None, attention=None) -> str:
     """The whole strip in words, for its tooltip and accessibility label.
 
     ``groups`` are `_compose_strip`'s ``(key, count, suffix)`` tuples;
@@ -154,7 +310,12 @@ def strip_words(groups, readings, accounts=None) -> str:
     rings are told apart. ``None`` or one entry: the sentence is exactly the
     single-account one.
 
-    The usage ring has no digits, so this is where its percentages are read.
+    ``ring`` is the `StripReading` the strip draws: it is named, window and
+    all, right after who needs you, and its own reading is not said twice.
+    ``working`` and ``attention`` are the full counts, for a strip too crowded
+    to draw them; without them they are read off ``groups``.
+
+    The strip shows one limit of several, so the others are read here.
     An accessibility label *replaces* the title VoiceOver would read, so the
     counts are here too — words carrying only the percentages would take the
     counts away from the one reader this exists for. Offline says only that.
@@ -164,27 +325,31 @@ def strip_words(groups, readings, accounts=None) -> str:
         return "Dark Army is offline"
     names = dict(PROVIDER_NAMES)
     parts = []
-    working = 0
+    drawn_working = 0
     helpers = ""
-    attention = 0
+    drawn_attention = 0
     live = False
     for key, count, suffix in groups:
         n = int(count) if str(count).isdigit() else 0
         if key.endswith("work"):
             live = True
-            working += n if n else 1
+            drawn_working += n if n else 1
             helpers = helpers or suffix
         elif key.endswith("attn"):
             live = True
-            attention += n if n else 1
+            drawn_attention += n if n else 1
+    working = drawn_working if working is None else working
+    attention = drawn_attention if attention is None else attention
+    if attention:
+        parts.append(f"{attention} {'needs' if attention == 1 else 'need'} you")
+    if ring is not None:
+        parts.append(ring.words)
     if working:
         part = f"{working} working"
         extra = helpers.lstrip("+")
         if extra.isdigit():
             part += f" (+{extra} {'helper' if extra == '1' else 'helpers'})"
         parts.append(part)
-    if attention:
-        parts.append(f"{attention} {'needs' if attention == 1 else 'need'} you")
     if not live:
         parts.append("nothing working")
     several = [entry for entry in (accounts or [])
@@ -198,6 +363,8 @@ def strip_words(groups, readings, accounts=None) -> str:
             parts.append(words)
     for brand, label in readings or []:
         if several and brand == "claude":
+            continue
+        if ring is not None and ring.brand == brand and ring.kind in _SPOKEN_KINDS[brand]:
             continue
         words = _reading_words(names.get(brand, brand.capitalize()), label)
         if words:

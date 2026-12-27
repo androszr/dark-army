@@ -204,10 +204,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     /// from.
     private var reactivateTarget: NSRunningApplication?
 
-    /// When the app last became active — so a Dock click that pulled the
-    /// window from behind another app fronts it rather than hiding it
-    /// (`DockToggle`).
-    private var becameActiveAt: Date?
+    /// The Dock icon's menu (`applicationDockMenu`).
+    private lazy var dockMenu = DockMenu { [weak self] in self?.leaveDockMenu($0) }
 
     /// True when the menu bar launched us, rather than a person.
     private let owned = CommandLine.arguments.contains("--hidden")
@@ -464,7 +462,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         }
     }
 
-    /// The strip's menu, and later the Dock's: the window on one Needs you
+    /// The strip's menu and the Dock's: the window on one Needs you
     /// entry, or with the limits open. `PanelView` and the toolbar do the rest.
     private func installNeedObserver() {
         for name in [Foundation.Notification.Name.panelOpenNeed, .panelOpenLimits] {
@@ -1013,28 +1011,45 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     /// is not a return to it.
     func applicationDidBecomeActive(_ notification: System.Notification) {
         _ = notification
-        becameActiveAt = Date()
         guard panel.isVisible, panel.occlusionState.contains(.visible) else { return }
         Panel.send(action: "refresh_notification_status")
     }
 
-    /// A click on the Dock icon toggles the window, like the strip: shown if
-    /// nothing of ours is on screen or it sits behind another app, put away
-    /// if it is already in front (`DockToggle`). Asked of the panel itself,
-    /// not `hasVisibleWindows`.
+    /// A click on the Dock icon shows the window and never puts it away, as in
+    /// every Mac app. ⌘H, the red button and the strip still hide it.
     func applicationShouldHandleReopen(_ sender: NSApplication,
                                        hasVisibleWindows: Bool) -> Bool {
-        let seen = panel.isVisible && panel.occlusionState.contains(.visible)
-        switch DockToggle.verdict(seen: seen, active: NSApp.isActive,
-                                  becameActive: becameActiveAt, now: Date()) {
-        case .show:
-            PanelUsage.shared.stampShown(.dock)
-            show(x: nil, y: nil)
-        case .hide:
-            PanelUsage.shared.stampHidden(.toggle)
-            hide()
-        }
+        PanelUsage.shared.stampShown(.dock)
+        show(x: nil, y: nil)
         return false
+    }
+
+    /// What waits, from what is already in memory: the Dock waits for no read.
+    /// One goes out after, for the next time.
+    func applicationDockMenu(_ sender: NSApplication) -> NSMenu? {
+        let menu = dockMenu.menu(DockMenuRules.rows(
+            in: client.newest, now: Date().timeIntervalSince1970))
+        client.readOnce()
+        return menu
+    }
+
+    private func leaveDockMenu(_ pick: DockMenuRules.Pick) {
+        PanelUsage.shared.stampShown(.dockMenu)
+        switch pick {
+        case .need(let id): NeedsYouDoor.open(id)
+        case .all: NeedsYouDoor.open(nil)
+        case .window: show(x: nil, y: nil)
+        case .next:
+            // On screen it is ⌘J, which knows where the person stands. Hidden,
+            // the window has no picture yet, so it opens on the first.
+            if client.visible {
+                show(x: nil, y: nil)
+                keys.send(.window(.nextWaiting), fromMenu: true)
+            } else {
+                NeedsYouDoor.open(NeedsYou.waiting(
+                    in: client.newest, now: Date().timeIntervalSince1970).items.first?.id)
+            }
+        }
     }
 
     private func scheduleFrameSave() {

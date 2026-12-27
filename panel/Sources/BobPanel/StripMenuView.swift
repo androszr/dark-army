@@ -151,6 +151,13 @@ struct StripMenuView: View {
                 model.onLeave?(.window)
             }
             StripMenuRow(title: "Settings…", key: "⌘,") { model.onLeave?(.settings) }
+            // Stays open: the row says "until" once the menu bar app has.
+            let paused = client.context.settings.notificationsPausedUntil
+            StripMenuRow(title: StripMenuRules.pauseTitle(until: paused),
+                         note: StripMenuRules.pauseNote(until: paused),
+                         noteSpoken: true) {
+                model.onPause?(paused <= 0)
+            }
             StripMenuRow(title: "Quit Dark Army", key: "⌘Q") { model.onLeave?(.quit) }
             StripMenuLine().padding(.vertical, 4)
             StripMenuRow(title: model.armed ? StripMenuRules.armedStop
@@ -174,6 +181,7 @@ struct StripMenuRow: View {
     let title: String
     var key = ""
     var note = ""
+    var noteSpoken = false
     var danger = false
     let action: () -> Void
 
@@ -189,7 +197,7 @@ struct StripMenuRow: View {
                 if !key.isEmpty { LookKeys(key) }
                 if !note.isEmpty {
                     Text(note).lookFont(.detail).foregroundStyle(Look.muted)
-                        .accessibilityHidden(true)
+                        .accessibilityHidden(!noteSpoken)
                 }
             }
             .padding(.horizontal, 8)

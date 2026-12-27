@@ -15,6 +15,7 @@ final class StripMenuModel: ObservableObject {
     @Published var room: CGFloat = 640
     var onLeave: ((Way) -> Void)?
     var onStop: (() -> Void)?
+    var onPause: ((Bool) -> Void)?
     var onRetry: (() -> Void)?
     var onHeight: ((CGFloat) -> Void)?
 }
@@ -118,6 +119,7 @@ final class StripMenuWindowController: NSObject, NSWindowDelegate {
         let model = StripMenuModel()
         model.onLeave = { [weak self] in self?.leave($0) }
         model.onStop = { [weak self] in self?.pressStop() }
+        model.onPause = { [weak self] in self?.send("pause_notifications", $0) }
         model.onRetry = { [weak self] in self?.retry() }
         model.onHeight = { [weak self] in self?.fit($0) }
         self.model = model

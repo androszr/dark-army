@@ -134,9 +134,7 @@ Lead Agents, with a real menu bar and Dock icon. The red close button and
 mirrors `hide()`; `isReleasedWhenClosed = false` keeps the object for the next
 `show`). App-menu Quit routes through `PanelExit.requested`; a Dock-tile quit
 with a sheet up is refused by AppKit, accepted as residual. A Dock-icon click
-toggles like the strip (`DockToggle`): it shows a hidden or covered window and
-hides one already in front, but a click that has just activated the app (within
-`DockToggle.activationWindow`) only fronts it.
+only ever shows the window; ⌘H, the red button and the strip hide it.
 
 **One Dock icon, whichever build.** The panel's nested `Dark Army.app` is the
 Dock app, so the menu bar starts it hidden at launch (`_warm_panel_for_dock`)
@@ -162,6 +160,12 @@ as `badge` from `on_needs_you_change`'s `callAfter` hop
 (`PanelProcess.set_badge`: `alive()` + `_enqueue`, never `_send`, so a dead
 panel is skipped, not respawned) and as `dock_badge` on every context push,
 so it stays current with the window closed; blank at zero, `99+` above 99.
+
+**A right-click on it lists what waits** (`DockMenuRules`, `applicationDockMenu`): the first eight entries of
+`NeedsYou.waiting(in: client.newest)` with their time, each opening its own entry through `NeedsYouDoor`, then Show all, Show
+Dark Army and Next Waiting. It is built from memory at once: hidden, the panel reads the state once when the badge moves and
+once after the menu was opened (`DaemonClient.readOnce`), with no timer and no second stream. Before the first picture it
+claims nothing.
 
 ## A frame per screen
 
@@ -1029,7 +1033,8 @@ that can be key, so the app in front stays in front. The left click is unchanged
 
 **What stands in it.** "2 need you" or "All clear"; the first three entries of `NeedsYou.waiting(in:)` as `AskCard`s, whole,
 and "Show all 5" for the rest; who works, with the daemon's own estimate where there is one; the toolbar's rings, which open
-the window with the limits; Show Dark Army, Settings…, Quit, and *Stop everything…*, which arms first
+the window with the limits; Show Dark Army, Settings…, the hour's pause for notifications (it says "until 15:20" once the
+menu bar app has answered), Quit, and *Stop everything…*, which arms first
 (`docs/kill-switch.md`). It has no text field: "Something else…" and whatever cannot be answered here open that entry in the
 window (`NeedsYouDoor`, kept until the window has its first live picture). **It never says "All clear" from an old
 picture**: until the stream brings one (`DaemonClient.live`) it says "Loading…", and after five seconds why not, with Try
