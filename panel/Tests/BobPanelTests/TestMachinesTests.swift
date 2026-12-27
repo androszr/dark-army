@@ -343,7 +343,7 @@ final class TestMachinesTests: XCTestCase {
             let first = section.machines.first?.name
             let add = "Add a machine"
             for (suffix, size) in [("", Self.page), ("--narrow", Self.narrow)]
-            where suffix.isEmpty || ["one-testing", "three"].contains(name) {
+            where suffix.isEmpty || ["none", "one-testing", "three"].contains(name) {
                 shots.append(Shot(
                     name: "page-\(name)\(suffix)", size: size,
                     says: [first, add].compactMap { $0 },
@@ -364,13 +364,15 @@ final class TestMachinesTests: XCTestCase {
             wire["runs"] = runs
         }
         let refused = state(settings)
-        shots.append(Shot(
-            name: "card-settings-open", size: NSSize(width: 860, height: 640),
-            says: ["Send tests", "iPhone tests"],
-            view: AnyView(TestMachineCard(machine: try section().machines[0], state: refused,
-                                          open: true)
-                .padding(16).frame(maxHeight: .infinity, alignment: .top)
-                .background(Look.canvas))))
+        for (suffix, width) in [("", 860.0), ("--narrow", Self.narrow.width)] {
+            shots.append(Shot(
+                name: "card-settings-open\(suffix)", size: NSSize(width: width, height: 640),
+                says: ["Send tests", "iPhone tests"],
+                view: AnyView(TestMachineCard(machine: try section().machines[0], state: refused,
+                                              open: true)
+                    .padding(16).frame(maxHeight: .infinity, alignment: .top)
+                    .background(Look.canvas))))
+        }
 
         let job: Wire = ["kind": "prepare", "percent": 35, "words": "Copying the project",
                          "since": Date().timeIntervalSince1970 - 130]
@@ -423,23 +425,61 @@ final class TestMachinesTests: XCTestCase {
         return window
     }
 
-    /// The tile, the page and every step of the sheet draw with none, one and
-    /// three Macs, at the smallest width too: each verb is there, and no
-    /// button leaves the picture or lies on another.
+    /// What one window shows, one shot after another.
+    private final class Stage: ObservableObject {
+        @Published var shot: Shot?
+    }
+
+    private struct StageView: View {
+        @ObservedObject var stage: Stage
+
+        var body: some View {
+            ZStack(alignment: .topLeading) {
+                Color.clear
+                if let shot = stage.shot {
+                    shot.view.frame(width: shot.size.width, height: shot.size.height)
+                        .id(shot.name)
+                }
+            }
+        }
+    }
+
+    /// The shots where something can be cut off: the fullest page, tile and
+    /// card at the smallest width, the empty page, and the sheet's fullest
+    /// steps. The others are drawn by the pictures on request.
+    private static let tight = ["page-three--narrow", "page-none--narrow", "tile-three--narrow",
+                                "card-settings-open--narrow", "sheet-1-which", "sheet-2-other",
+                                "sheet-4-ready"]
+
+    /// The tile, the page, the card and the sheet are drawn whole where they
+    /// are tightest: each verb is there, and no button leaves the picture or
+    /// lies on another. One window holds them in turn.
     func testTheTileThePageAndTheSheetAreDrawnWhole() throws {
         _ = NSApplication.shared
         defer { DemoWindow.stopAccessibility() }
-        for shot in try shots() {
-            let window = window(shot, dark: true)
-            defer { window.close() }
+        let shots = try shots().filter { Self.tight.contains($0.name) }
+        XCTAssertEqual(Set(shots.map(\.name)), Set(Self.tight))
+        let stage = Stage()
+        let window = DemoWindow(size: Self.narrow) { StageView(stage: stage) }
+        defer { window.close() }
+        for shot in shots {
+            stage.shot = shot
+            // As long as it takes for its words to be there, and no longer.
+            let limit = Date().addingTimeInterval(3)
+            var spoken = ""
+            repeat {
+                RunLoop.main.run(until: Date().addingTimeInterval(0.03))
+                window.host.layoutSubtreeIfNeeded()
+                spoken = window.words()
+            } while !shot.says.allSatisfy(spoken.contains) && Date() < limit
+            for words in shot.says {
+                XCTAssertTrue(spoken.contains(words), "\(shot.name) has no \(words)")
+            }
             var all = buttons(in: window)
+            XCTAssertFalse(all.isEmpty, shot.name)
             if shot.name.hasPrefix("sheet"), let close = all.first(where: { $0.label == "Close" }) {
                 // Rows scrolled below the sheet's last line are not on screen.
                 all.removeAll { $0.label != "Close" && $0.frame.maxY > close.frame.minY - 14 }
-            }
-            let spoken = window.words()
-            for words in shot.says {
-                XCTAssertTrue(spoken.contains(words), "\(shot.name) has no \(words)")
             }
             XCTAssertEqual(overlaps(all), [], shot.name)
             for button in all {
