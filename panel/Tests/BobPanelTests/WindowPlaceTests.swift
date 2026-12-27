@@ -2,12 +2,14 @@ import XCTest
 @testable import BobPanel
 
 final class WindowPlaceTests: XCTestCase {
-    func testTheSixViewsHaveTheNumbersOneToSix() {
-        XCTAssertEqual(WindowPlace.views.compactMap(\.number), Array(1...6))
+    func testTheSevenViewsHaveTheNumbersOneToSeven() {
+        XCTAssertEqual(WindowPlace.views.compactMap(\.number), Array(1...7))
         XCTAssertTrue(WindowPlace.agents.allSatisfy { $0.number == nil })
         XCTAssertEqual(WindowPlace.views.map(\.title),
                        ["Dashboard", "Board", "Terminals", "Library",
-                        "Autopilot", "History"])
+                        "Autopilot", "History", "Agents"])
+        XCTAssertEqual(WindowPlace.sidebarTop.map(\.title),
+                       ["Dashboard", "Board", "Agents", "Terminals", "Library"])
     }
 
     func testBackAndForwardWalkTheTrailAndSkipAgentsThatLeft() {
@@ -103,6 +105,7 @@ final class WindowPlaceTests: XCTestCase {
             Row(place: .library, page: .reports),
             Row(place: .autopilot, page: .autopilot),
             Row(place: .history, page: .history),
+            Row(place: .sessions),
             Row(place: .chief, terminals: true, mission: true),
             Row(place: .delivery, terminals: true, mission: true),
             Row(place: .leads, terminals: true, mission: true),
@@ -117,9 +120,10 @@ final class WindowPlaceTests: XCTestCase {
             XCTAssertEqual(row.place.isTerminalPlace, row.terminals, name)
             XCTAssertEqual(WindowPlace.agents.contains(row.place), row.mission, name)
             // `selected` is the spot's own agent: it opens a detail on the
-            // Board, and neither a page nor a terminal place draws one.
+            // Board and over the Agents page; no other page and no terminal
+            // place draws one.
             let opened = RailLayout.pane(for: WindowSpot(row.place, agent: "s1"))
-            if row.place == .board || row.place == .dashboard {
+            if [.board, .dashboard, .sessions].contains(row.place) {
                 XCTAssertEqual(opened, .detail("s1"), name)
             } else {
                 XCTAssertNotEqual(opened, .detail("s1"), name)

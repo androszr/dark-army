@@ -15,10 +15,12 @@ struct WindowSidebar: View {
     let needs: NeedsYou
     /// Hosted terminals in the projects shown.
     let terminalCount: Int
+    /// Live sessions in the projects shown, as the Agents page lists them.
+    let agentCount: Int
     /// The room left above the first row for the window's three buttons, in
     /// logical points.
     let topInset: CGFloat
-    /// Go to one of the seven views.
+    /// Go to one of the eight views.
     let onPlace: (WindowPlace) -> Void
     /// Show a Lead, Support or Chief conversation (a tab id, `""` main).
     let onAgent: (WindowPlace, String) -> Void
@@ -39,7 +41,7 @@ struct WindowSidebar: View {
     @State private var hovered = ""
 
     init(client: DaemonClient, board: BoardState, place: WindowPlace, folded: Bool,
-         needs: NeedsYou, terminalCount: Int, topInset: CGFloat,
+         needs: NeedsYou, terminalCount: Int, agentCount: Int = 0, topInset: CGFloat,
          onPlace: @escaping (WindowPlace) -> Void,
          onAgent: @escaping (WindowPlace, String) -> Void,
          notes: Binding<[WindowPlace: String]> = .constant([:])) {
@@ -51,6 +53,7 @@ struct WindowSidebar: View {
         self.folded = folded
         self.needs = needs
         self.terminalCount = terminalCount
+        self.agentCount = agentCount
         self.topInset = topInset
         self.onPlace = onPlace
         self.onAgent = onAgent
@@ -90,13 +93,13 @@ struct WindowSidebar: View {
             Color.clear.frame(height: max(topInset, 0))
             ScrollView(.vertical, showsIndicators: false) {
                 VStack(alignment: .leading, spacing: rowGap) {
-                    ForEach([WindowPlace.dashboard, .board, .terminals, .library], id: \.self) {
+                    ForEach(WindowPlace.sidebarTop, id: \.self) {
                         placeRow($0)
                     }
                     projectsHeading
                     ForEach(tiles) { projectRow($0) }
                     if folded { addRow }
-                    heading("Agents")
+                    heading("Team")
                     ForEach(WindowPlace.agents, id: \.self) { agentRow($0) }
                 }
                 .padding(.horizontal, 6)
@@ -232,6 +235,7 @@ struct WindowSidebar: View {
         case .board:
             return Self.openCards(client.snapshot.board.cards, selected: boardMirror.projectFilter)
         case .terminals: return terminalCount
+        case .sessions: return agentCount
         default: return 0
         }
     }

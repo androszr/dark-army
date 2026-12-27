@@ -27,15 +27,10 @@ enum Category: String, CaseIterable {
         }
     }
 
-    /// Sections that open closed. Both of these are *records* rather than work:
-    /// a tombstone and a run that is already over. They are worth keeping — the
-    /// cost of a finished run is the one thing nothing else reports — but they
-    /// are not what the panel is opened to look at, and on a busy day they push
-    /// the live sections below the fold. The count stays on the header, so a
-    /// collapsed section still says how much is in it.
-    var startsCollapsed: Bool {
-        self == .finished || self == .abandoned
-    }
+    /// Abandoned opens closed: a stuck job is a record, and its count stays
+    /// on the header. Recently finished opens unrolled: an ended session can
+    /// be continued from its row, and the list lets go of it in half an hour.
+    var startsCollapsed: Bool { self == .abandoned }
 
     /// The buckets that hold live work — the ones flattened into their project.
     /// The order here is only the order they are *gathered* in; what a project's
@@ -52,8 +47,8 @@ enum Category: String, CaseIterable {
 /// job appear under the project they ran in, as sibling sections of the
 /// live table — finished first, abandoned last, so a stuck job is not
 /// mistaken for a run that just ended. Each heading carries its count, so a
-/// rolled-up section still says how much is in it. Active starts open; the
-/// two record buckets start rolled up.
+/// rolled-up section still says how much is in it. Only Abandoned
+/// starts rolled up.
 enum PanelSection: Hashable {
     case project(String)
     case category(Category)
@@ -121,24 +116,4 @@ func tabTableRows(pilot: [SectionRow] = [], live: [SectionRow],
         + (liveOpen ? live : [])
         + (finishedOpen ? finished : [])
         + (abandonedOpen ? abandoned : [])
-}
-
-/// Exact height of an Active / Recently finished / Abandoned list. Shrinks
-/// to content under a 7.5-item cap; empty returns 0. `measured` is the
-/// list's own reported content height (`ListHeightKey`): once it has landed
-/// the row height is `measured / count`, the rows' business and not a
-/// constant's, so the cap never cuts the last row mid-line. Before the
-/// first measurement (`measured == 0`) the estimate is
-/// `count × PanelMetrics.processRow`, the value the first frame draws with.
-func processViewportHeight(count: Int, measured: CGFloat = 0) -> CGFloat {
-    guard count > 0 else { return 0 }
-    let row = measured > 0 ? measured / CGFloat(count) : PanelMetrics.processRow
-    return min(CGFloat(count), PanelMetrics.railVisibleItems) * row
-}
-
-/// Whether a band whose content measures `measured` fits its `viewport`
-/// with nothing hidden — the one condition under which its scrolling may
-/// be switched off. Unmeasured content is never assumed to fit.
-func processBandFits(measured: CGFloat, viewport: CGFloat) -> Bool {
-    measured > 0 && measured <= viewport + 0.5
 }
