@@ -569,7 +569,13 @@ enum CommChat {
         func letters(_ text: String) -> [UInt32] {
             text.unicodeScalars.filter { !$0.properties.isWhitespace }.map(\.value).sorted()
         }
-        let said = turns.indices.filter { turns[$0].kind == "user" }
+        // A draw asks this each time, mostly with nothing sent: only the turns
+        // that could record a message have their words read.
+        let asked = sent.filter { !$0.needle.isEmpty }.map(\.at)
+        guard let first = asked.min() else { return sent.map { _ in nil } }
+        let said = turns.indices
+            .filter { turns[$0].kind == "user"
+                && (first <= 0 || turns[$0].ts <= 0 || turns[$0].ts >= first - clockSlack) }
             .map { (at: $0, ts: turns[$0].ts, text: normalised(turns[$0].text)) }
         var out: [Int?] = sent.map { _ in nil }
         var used: Set<Int> = []

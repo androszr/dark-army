@@ -108,6 +108,8 @@ final class CommChatFeed: ObservableObject {
                 log.turns = []
                 log.arrived = [:]
                 log.work = nil
+                // Their turns' numbers begin anew.
+                echoes[session]?.removeAll { $0.turn != nil && $0.refusal.isEmpty }
             }
             log.work = WorkInHand.merged(page.work, into: log.work)
             log.key = page.key
