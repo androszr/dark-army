@@ -210,8 +210,8 @@ final class PanelRedrawSpeedTests: XCTestCase {
         XCTAssertEqual(mirror.projectFilter, ["alpha"])
         board.switcherFocused = "card"
         XCTAssertEqual(mirror.switcherFocused, "card")
-        board.compactCards = false
-        XCTAssertFalse(mirror.compactCards)
+        board.compactCards = true
+        XCTAssertTrue(mirror.compactCards)
         board.refusals["c"] = "no"
         XCTAssertEqual(mirror.refusals["c"], "no")
         XCTAssertEqual(fires, 5)

@@ -195,13 +195,14 @@ final class BoardRowDensityTests: XCTestCase {
         XCTAssertLessThan(lines, boardHeight(in: host))
     }
 
-    /// Every part draws lines, not only Backlog.
+    /// Every part draws lines, in one list. Done folds what is finished,
+    /// so its cards are not counted here.
     func testEveryPartDrawsLines() {
         let (_, _, window, host) = hostedBoard(
-            cards: 48, columns: ["prep", "backlog", "in_progress", "done"])
+            cards: 36, columns: ["prep", "backlog", "in_progress"])
         defer { window.close() }
-        settle(host, above: 48 * BoardCardView.lineHeight - 1)
-        XCTAssertGreaterThan(boardHeight(in: host), 48 * BoardCardView.lineHeight - 1)
+        settle(host, above: 36 * BoardCardView.lineHeight - 1)
+        XCTAssertGreaterThan(boardHeight(in: host), 36 * BoardCardView.lineHeight - 1)
     }
 
     /// A press on a line redraws that line: it observes nothing, so the row

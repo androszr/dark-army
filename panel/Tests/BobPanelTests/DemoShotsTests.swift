@@ -162,9 +162,10 @@ final class DemoShotsTests: XCTestCase {
         let state = BoardState()
         state.openEditor(card, client: DaemonClient())
         XCTAssertTrue(state.isOpen(card.id))
-        XCTAssertEqual(state.editor.draft.title, card.title)
-        XCTAssertTrue(state.editor.draft.expanded)
-        XCTAssertNil(state.saveHoldReason(preparing: false),
+        let model = try XCTUnwrap(state.cardModel(card.id))
+        XCTAssertEqual(model.editor.draft.title, card.title)
+        XCTAssertTrue(model.editor.draft.expanded)
+        XCTAssertNil(model.saveHoldReason,
                      "a saved, titled card holds nothing back from Save")
     }
 

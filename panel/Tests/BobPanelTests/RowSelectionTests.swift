@@ -126,6 +126,7 @@ extension RowSelectionTests {
     @MainActor
     func testPicksOutliveASearchAndLeaveWithTheirCard() {
         let state = BoardState()
+        state.columnsOnScreen = { [.init(id: "backlog", cards: ["a", "b"])] }
         state.select(in: "backlog", holding: ["a", "b"])
         XCTAssertTrue(state.picks("a", []))
         XCTAssertTrue(state.picks("b", .command))

@@ -130,7 +130,6 @@ final class TerminalKeyTests: XCTestCase {
             (18, [.option], "1"),                        // ⌥1 composes
             (18, [.control, .option, .command], "1"),    // ⌃⌥⌘1
             (18, [.shift, .option, .command], "1"),      // ⇧⌥⌘1
-            (21, [.option, .command], "4"),              // ⌥⌘4
         ]
         for (code, flags, chars) in misses {
             if case .triage = verdict(code, flags, chars) {

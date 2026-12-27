@@ -493,7 +493,7 @@ final class SettingsMenuModelTests: XCTestCase {
             rows(settings: settings, devices: listed))
         let caption = tree.first { $0.id == "info:lan-exposure" }
         XCTAssertNotNil(caption)
-        XCTAssertTrue(caption?.title.contains("every device on this Wi-Fi") ?? false)
+        XCTAssertTrue(caption?.title.contains("Every device on this Wi-Fi") ?? false)
         XCTAssertTrue(caption?.title.contains("VPN") ?? false)
         let toggleIndex = tree.firstIndex { $0.title == "Phone access" }
         let captionIndex = tree.firstIndex { $0.id == "info:lan-exposure" }

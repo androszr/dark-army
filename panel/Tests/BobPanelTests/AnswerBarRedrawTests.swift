@@ -243,7 +243,11 @@ final class AnswerBarRedrawTests: XCTestCase {
             return CommAnswers(agent: agent, category: category, card: nil,
                                prompt: waiting, actions: actions)
         }))
-        drawn(host)
+        #if DEBUG
+        XCTAssertTrue(PumpWait.until { host.layoutSubtreeIfNeeded(); return MissionChatPane.bodyEvaluations > 0 },
+                      "the chat never drew")
+        #endif
+        settle(host)
         zero()
         otherAgentFrames(client, ask: ask, mission: mission)
         settle(host)

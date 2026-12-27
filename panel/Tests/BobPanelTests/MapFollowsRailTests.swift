@@ -15,6 +15,8 @@ final class MapFollowsRailTests: XCTestCase {
         defer { DemoWindow.stopAccessibility() }
         let client = DaemonClient()
         client.visible = true
+        client.connected = true
+        client.snapshot.generatedAt = 1
         defer { client.stop() }
         func agent(_ name: String, _ project: String, _ started: Double,
                    pilot: Bool = false) throws -> Agent {

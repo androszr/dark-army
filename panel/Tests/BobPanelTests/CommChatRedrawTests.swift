@@ -350,12 +350,13 @@ final class CommChatRedrawTests: XCTestCase {
         f.textView.onSubmit()
         CommDrafts.reset()
         XCTAssertEqual(CommDrafts.text(session), "", "a sent draft is gone from disk")
-        // Let the send's own work — a refused send's words put back —
-        // finish inside this test, not the next one: take the hosted pane
-        // down and wait for the refusal's words.
+        // Let the send's own work finish inside this test, not the next one:
+        // take the hosted pane down and wait for the refused words, which
+        // stand above the field as not sent.
         window?.contentView = nil
         XCTAssertTrue(PumpWait.until(timeout: 3) {
-            CommDrafts.text(session) == "kept words"
+            ChatUnsent.shared.chats.values.joined()
+                .contains { $0.text == "kept words" && $0.state == .unsent }
         }, "the refused send's words never came back")
     }
 }

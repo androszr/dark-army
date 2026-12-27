@@ -167,7 +167,8 @@ final class BoardQueueRowTests: XCTestCase {
         let (window, _, frames, _, _) = mount(board(cards, supported: false))
         defer { window.close() }
         XCTAssertNil(frames.values["row:queue"])
-        XCTAssertNil(frames.values[cards[0].id])
+        // It stands in its own column instead.
+        XCTAssertNotNil(frames.values[cards[0].id])
         XCTAssertNotNil(frames.values["row:backlog"])
     }
 

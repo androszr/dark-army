@@ -218,15 +218,15 @@ final class ThemeLightTests: XCTestCase {
         for terminal in terminals {
             XCTAssertTrue(isDark(terminal), "the terminal reports light")
         }
-        // Its words stand on the terminal's ground: the header is the dark well.
-        let well = rgba(NSColor(SignalTokens.well), .darkAqua)
+        // Its words stand on the terminal's own dark ground.
+        let well = rgba(NSColor(TerminalLook.background), .darkAqua)
         // Drawn when the window server gets to it, which a busy Mac delays.
         var dark = 0
         PumpWait.looks(minimum: 5, floor: 5, timeout: 30, step: 0.1) { _ in
             dark = (try? pixels(of: well, in: window)) ?? 0
             return dark > 500
         }
-        XCTAssertGreaterThan(dark, 500, "the pane's header is not drawn dark")
+        XCTAssertGreaterThan(dark, 500, "the terminal is not drawn dark")
     }
 
     func testTheFullSizePictureInALightWindowIsDark() throws {
