@@ -12,6 +12,11 @@ closes to Done commits its work once, on its own card branch (by path on
 `main`), and still never pushes, merges, tags, installs or releases. Releases
 go through `.claude/skills/releasing/SKILL.md`.
 
+Dark Army itself commits two things to local main: a fast track
+(`docs/fast-track.md`) and a Delivery Lead's fix (`docs/delivery-lead.md`,
+agreed by the person on 26 Dec 2026), each behind its own switch, after its
+checks and a second reader. Neither agent commits, and nothing is pushed.
+
 ## Why
 
 A commit, a push or a release changes what other people and machines see, and

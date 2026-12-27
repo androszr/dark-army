@@ -228,6 +228,11 @@ TOOL_USAGE_PATH = STATE_DIR / 'tool-usage.json'
 # ids, project roots and commit hashes, so it is in _PRIVATE_FILES. A missing
 # or damaged file reads as none.
 FAST_TRACKS_PATH = STATE_DIR / 'fast-tracks.json'
+# The Delivery Lead's fixes and the hourly flow readings (daemon_factory.py,
+# docs/delivery-lead.md): the checkout's root, commits and the fix's words, so
+# it is in _PRIVATE_FILES. A missing or damaged file reads as none, which asks
+# the person again and lands nothing more.
+FACTORY_FIXES_PATH = STATE_DIR / 'factory-fixes.json'
 # Review & merge in flight (daemon_board.py, `_save_review_merge_state`): the
 # bound reviewer per card, a SHIP waiting to merge and a press waiting its
 # turn, so a restart picks them up instead of offering the card again. Card
@@ -365,8 +370,9 @@ ANALYTICS_REVIEW_PATH = STATE_DIR / ANALYTICS_REVIEW_NAME
 # The per-folder signature of the session channel's registration in a second
 # account's folder (channel_install.install_in): folder paths, so the same ring.
 CHANNEL_ACCOUNTS_MARKER = STATE_DIR / "channel-install-accounts.json"
-# The folders an agent may search (search_scope.py): Dark Army's own checkout,
-# this state folder and every enrolled project, rewritten on every ledger write
+# The folders an agent may search (search_scope.py): Dark Army's own checkout
+# and every enrolled project (never this state folder, which holds key files),
+# rewritten on every ledger write
 # and once at launch, read by the notify script by exact path. Roots only,
 # never a digest or a key, but it names every enrolled project's full path,
 # so 0600 with enrollment.json.
@@ -447,6 +453,7 @@ DASHBOARD_MEMORY_NAME = "dashboard-memory.json"
 #: matter. It holds every project path and the full text of every instruction
 #: anybody queued on the board.
 _PRIVATE_FILES = (MAINTENANCE_PATH.name, FAST_TRACKS_PATH.name,
+                  FACTORY_FIXES_PATH.name,
                   PTY_STOPS_PATH.name,
                   OFFSITE_ENV_PATH.name, OFFSITE_STATE_PATH.name,
                   SPEND_LAST_PATH.name,

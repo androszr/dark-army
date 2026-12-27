@@ -29,7 +29,7 @@ MAX_AGE_MS = 3_600_000
 PANEL_SCREENS = (
     "dashboard", "board", "detail_summary", "detail_card", "detail_terminal",
     "terminals", "terminals_git", "comm", "history", "reports", "library_plans",
-    "autopilot", "scouting", "other",
+    "autopilot", "scouting", "agents", "other",
 )
 RAILS = ("inbox", "agents", "map", "hidden")
 SCREEN_VIA = ("click", "key", "palette", "dashboard", "inbox", "banner",
@@ -45,10 +45,12 @@ CARD_VERBS = (
     "reset", "delete", "move_backlog", "move_in_progress", "undo", "ask",
     "message", "manual_passed", "manual_failed", "manual_clear",
     "start_when_planned", "start_batch", "refine_batch", "start_epic",
-    "review_merge_all", "clear_done", "leave_batch",
+    "review_merge_all", "clear_done", "leave_batch", "move_prep", "move_up",
+    "move_down", "copy_title",
 )
 CARD_VIA = ("tile", "card_window", "menu", "drop", "batch", "row",
-            "library")
+            "library",
+            "context_menu")
 SESSION_VERBS = (
     "jump", "dismiss", "stop", "delete", "close_terminal", "low_priority",
     "switch_local",
@@ -65,8 +67,9 @@ SHORTCUTS = (
     # The window's key table (`WindowCommands`, the panel). The names above
     # an older panel still sends stay accepted.
     "go_dashboard", "go_board", "go_terminals", "go_library", "go_autopilot",
-    "go_scouting", "go_history", "map", "project", "all_projects",
-    "pick_project", "go_chief", "go_leads", "go_support", "forward",
+    "go_scouting", "go_history", "go_sessions", "map", "project", "all_projects",
+    "pick_project", "go_chief", "go_delivery", "go_leads", "go_support",
+    "forward",
     "next_waiting", "needs_list", "search_view", "chief_column", "sidebar",
     "text_bigger", "text_smaller", "text_actual", "full_screen", "flags",
     "settings", "new_card", "new_terminal", "close_window", "minimise",
@@ -124,7 +127,8 @@ TALK_OUTCOMES = ("sent", "picked", "other", "empty", "refused")
 COMM_COPIES = ("reply", "markdown", "code")
 CHARS_BUCKETS = ("lt_50", "lt_200", "lt_800", "gte_800")
 #: What a held press taken back was for (`UndoAction`).
-UNDO_ACTIONS = ("answer", "start", "done", "merge", "clear", "follow_up", "other")
+UNDO_ACTIONS = ("answer", "start", "done", "merge", "clear", "follow_up",
+                "plan", "move", "other")
 COLUMNS = ("prep", "backlog", "queue", "in_progress", "done", "other")
 #: Who added a card (`card_source.SOURCES`, plus `unknown` for an older Mac).
 CARD_SOURCES = ("owner", "workflow", "analytics", "papercut", "unknown")
@@ -250,6 +254,8 @@ PANEL_EVENTS: dict = {
                             "kind": _set(("plain", "new", "needs_ok"))},
     # The Chief Agent's door pressed open (`plans/2026-12-20-chief-agent.md`).
     "chief_opened": {"surface": _set(("rail", "banner", "column", "palette", "talk"))},
+    # The Delivery Lead's row pressed open (`docs/delivery-lead.md`).
+    "delivery_opened": {"surface": _set(("rail", "palette"))},
     # A portrait on the org chart pressed
     # (`plans/2026-12-20-map-factory-org-chart.md`); `where` tells the
     # dashboard's Map from its expanded one
@@ -326,13 +332,6 @@ PANEL_EVENTS: dict = {
                             "lead": _set(("text", "thinking", "none"))},
     # One hold of the Chief Agent's chat mic on the Mac.
     "comm_mic_used": {"outcome": _set(("sent", "picked", "other", "kept", "empty", "refused"))},
-    # The Chief Agent's reply read aloud after a spoken line, one per armed
-    # line when it ends (`plans/2026-12-21-chief-replies-read-aloud.md`).
-    "reply_spoken": {"surface": _set(("bubble", "chat")),
-                     "ended": _set(("finished", "stopped", "barged", "dismissed",
-                                    "replaced", "expired", "cancelled")),
-                     "cut": bool, "code": bool, "question": bool,
-                     "duration_seconds": (0, 600)},
     # The dashboard's usage dials and the top bar's rings: which account's
     # details were opened, where, by hover or a pinning click, and how full
     # its rings were.

@@ -1,6 +1,8 @@
 // Every Settings row as it stood before the nine sections, written once
 // from the inventories in `SettingsInventories` on the last build before
 // the change. Never regenerated: a row that goes missing must be seen.
+// Taken out on purpose since: the switch that read answers aloud
+// (25 Dec 2026), removed with the feature.
 //
 // One line a row, in the order the inventory flattens: `id`, the section
 // word the panel sent (`footer` for the sidebar's foot) and the kind.
@@ -34,7 +36,6 @@ enum SettingsRowsFixture {
         (#"submenu:talk"#, "general", "group"),
         (#"toggle:set_talk_enabled"#, "general", "toggle"),
         (#"toggle:set_talk_to_chief"#, "general", "toggle"),
-        (#"toggle:set_speak_replies"#, "general", "toggle"),
         (#"custom:recordTalkShortcut"#, "general", "custom"),
         (#"toggle:set_channel"#, "sessions", "toggle"),
         (#"toggle:set_auto_compact"#, "sessions", "toggle"),
@@ -46,6 +47,7 @@ enum SettingsRowsFixture {
         (#"toggle:set_board_dispatch"#, "board", "toggle"),
         (#"toggle:set_chief_rebuilds"#, "board", "toggle"),
         (#"toggle:set_fast_track"#, "board", "toggle"),
+        (#"toggle:set_factory_fixes"#, "board", "toggle"),
         (#"toggle:set_board_close_terminal"#, "board", "toggle"),
         (#"toggle:set_board_compact"#, "board", "toggle"),
         (#"toggle:set_board_epics"#, "board", "toggle"),
@@ -187,7 +189,6 @@ enum SettingsRowsFixture {
         (#"submenu:talk"#, "general", "group"),
         (#"toggle:set_talk_enabled"#, "general", "toggle"),
         (#"toggle:set_talk_to_chief"#, "general", "toggle"),
-        (#"toggle:set_speak_replies"#, "general", "toggle"),
         (#"custom:recordTalkShortcut"#, "general", "custom"),
         (#"toggle:set_channel"#, "sessions", "toggle"),
         (#"toggle:set_auto_compact"#, "sessions", "toggle"),
@@ -199,6 +200,7 @@ enum SettingsRowsFixture {
         (#"toggle:set_board_dispatch"#, "board", "toggle"),
         (#"toggle:set_chief_rebuilds"#, "board", "toggle"),
         (#"toggle:set_fast_track"#, "board", "toggle"),
+        (#"toggle:set_factory_fixes"#, "board", "toggle"),
         (#"toggle:set_board_close_terminal"#, "board", "toggle"),
         (#"toggle:set_board_compact"#, "board", "toggle"),
         (#"toggle:set_board_epics"#, "board", "toggle"),
@@ -341,7 +343,6 @@ enum SettingsRowsFixture {
         (#"submenu:talk"#, "general", "group"),
         (#"toggle:set_talk_enabled"#, "general", "toggle"),
         (#"toggle:set_talk_to_chief"#, "general", "toggle"),
-        (#"toggle:set_speak_replies"#, "general", "toggle"),
         (#"custom:recordTalkShortcut"#, "general", "custom"),
         (#"toggle:set_channel"#, "sessions", "toggle"),
         (#"toggle:set_auto_compact"#, "sessions", "toggle"),
@@ -353,6 +354,7 @@ enum SettingsRowsFixture {
         (#"toggle:set_board_dispatch"#, "board", "toggle"),
         (#"toggle:set_chief_rebuilds"#, "board", "toggle"),
         (#"toggle:set_fast_track"#, "board", "toggle"),
+        (#"toggle:set_factory_fixes"#, "board", "toggle"),
         (#"toggle:set_board_close_terminal"#, "board", "toggle"),
         (#"toggle:set_board_compact"#, "board", "toggle"),
         (#"toggle:set_board_epics"#, "board", "toggle"),
@@ -496,7 +498,6 @@ enum SettingsRowsFixture {
         (#"submenu:talk"#, "general", "group"),
         (#"toggle:set_talk_enabled"#, "general", "toggle"),
         (#"toggle:set_talk_to_chief"#, "general", "toggle"),
-        (#"toggle:set_speak_replies"#, "general", "toggle"),
         (#"custom:recordTalkShortcut"#, "general", "custom"),
         (#"toggle:set_channel"#, "sessions", "toggle"),
         (#"toggle:set_auto_compact"#, "sessions", "toggle"),
@@ -508,6 +509,7 @@ enum SettingsRowsFixture {
         (#"toggle:set_board_dispatch"#, "board", "toggle"),
         (#"toggle:set_chief_rebuilds"#, "board", "toggle"),
         (#"toggle:set_fast_track"#, "board", "toggle"),
+        (#"toggle:set_factory_fixes"#, "board", "toggle"),
         (#"toggle:set_board_close_terminal"#, "board", "toggle"),
         (#"toggle:set_board_compact"#, "board", "toggle"),
         (#"toggle:set_board_epics"#, "board", "toggle"),
@@ -686,7 +688,6 @@ enum SettingsRowsFixture {
         (#"submenu:talk"#, "general", "group"),
         (#"toggle:set_talk_enabled"#, "general", "toggle"),
         (#"toggle:set_talk_to_chief"#, "general", "toggle"),
-        (#"toggle:set_speak_replies"#, "general", "toggle"),
         (#"custom:recordTalkShortcut"#, "general", "custom"),
         (#"toggle:set_channel"#, "sessions", "toggle"),
         (#"toggle:set_auto_compact"#, "sessions", "toggle"),
@@ -698,6 +699,7 @@ enum SettingsRowsFixture {
         (#"toggle:set_board_dispatch"#, "board", "toggle"),
         (#"toggle:set_chief_rebuilds"#, "board", "toggle"),
         (#"toggle:set_fast_track"#, "board", "toggle"),
+        (#"toggle:set_factory_fixes"#, "board", "toggle"),
         (#"toggle:set_board_close_terminal"#, "board", "toggle"),
         (#"toggle:set_board_compact"#, "board", "toggle"),
         (#"toggle:set_board_epics"#, "board", "toggle"),
@@ -982,7 +984,6 @@ enum SettingsRowsFixture {
         (#"submenu:talk"#, "general", "group"),
         (#"toggle:set_talk_enabled"#, "general", "toggle"),
         (#"toggle:set_talk_to_chief"#, "general", "toggle"),
-        (#"toggle:set_speak_replies"#, "general", "toggle"),
         (#"custom:recordTalkShortcut"#, "general", "custom"),
         (#"info:talk-clash"#, "general", "info"),
         (#"info:talk-registration"#, "general", "info"),
@@ -998,6 +999,7 @@ enum SettingsRowsFixture {
         (#"toggle:set_board_dispatch"#, "board", "toggle"),
         (#"toggle:set_chief_rebuilds"#, "board", "toggle"),
         (#"toggle:set_fast_track"#, "board", "toggle"),
+        (#"toggle:set_factory_fixes"#, "board", "toggle"),
         (#"toggle:set_board_close_terminal"#, "board", "toggle"),
         (#"toggle:set_board_compact"#, "board", "toggle"),
         (#"toggle:set_board_epics"#, "board", "toggle"),

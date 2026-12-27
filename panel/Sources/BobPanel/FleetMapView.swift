@@ -252,7 +252,7 @@ struct FleetMapPane: View {
 
     private var plan: FleetChartPlan {
         let chief = agents.first { role($0) == .chief }
-        let leads = agents.filter { [.lead, .support].contains(role($0)) }
+        let leads = agents.filter { [.lead, .support, .delivery].contains(role($0)) }
         let cardRows = agents.filter { role($0) == .agent }
         let groups = FleetMap.groups(rows: cardRows.map(\.agent), board: board)
         let row = FleetMap.rowStations(stations)
@@ -329,16 +329,26 @@ struct FleetMapPane: View {
                                   uniquingKeysWith: { first, _ in first })
         let asks = ChiefAsks.count(mission.chiefAsks)
         return ZStack {
+            // Three layers: everything still is drawn once per change, and only
+            // what flies is drawn on the clock. In one Canvas the whole chart
+            // was drawn again thirty times a second, for a dot.
+            Canvas { gc, _ in drawStill(&gc, plan: plan) }
+                .frame(width: side, height: layout.height)
+                .accessibilityHidden(true)
             // `AnimationTimelineSchedule` is the type behind `.animation(...)`; spelled
             // out so the reduced-motion sweep sees no bare modifier.
             TimelineView(AnimationTimelineSchedule(minimumInterval: 1.0 / 30.0,
                                                    paused: paused)) { context in
                 Canvas { gc, _ in
-                    draw(&gc, plan: plan, t: context.date.timeIntervalSince1970)
+                    drawMoving(&gc, plan: plan, t: context.date.timeIntervalSince1970)
                 }
             }
             .frame(width: side, height: layout.height)
             .accessibilityHidden(true)
+            // Above the clock, so a pulse still arrives under its station.
+            Canvas { gc, _ in drawStations(&gc, plan: plan) }
+                .frame(width: side, height: layout.height)
+                .accessibilityHidden(true)
             youNode
                 .position(x: layout.you.x, y: layout.you.y)
             Text("You")
@@ -560,7 +570,92 @@ struct FleetMapPane: View {
         return last
     }
 
-    private func draw(_ gc: inout GraphicsContext, plan: FleetChartPlan, t: Double) {
+    /// Under the Chief's name: where every hand-off edge starts, and its way
+    /// to one Lead / Support Agent.
+    private func elbow(_ at: CGPoint, _ layout: FleetMapLayout) -> [CGPoint] {
+        let busTop = CGPoint(x: layout.chief.x, y: layout.leadBus - 10)
+        return [busTop, CGPoint(x: busTop.x, y: layout.leadBus),
+                CGPoint(x: at.x, y: layout.leadBus),
+                CGPoint(x: at.x, y: at.y - layout.leadPortrait / 2 - 4)]
+    }
+
+    /// The Lead / Support Agents a hand-off is lit to.
+    private func litLeads(_ plan: FleetChartPlan) -> Set<String> {
+        let byId = Dictionary(agents.map { ($0.agent.sessionId, $0) },
+                              uniquingKeysWith: { first, _ in first })
+        return Set(plan.leadIds.filter { sid in
+            guard let row = byId[sid] else { return false }
+            return FleetMap.handoffLit(target: activity.handoffs[sid], category: row.category)
+        })
+    }
+
+    private func face(_ kind: FleetRole, _ layout: FleetMapLayout) -> Double {
+        kind == .chief ? FleetMap.chiefFace
+            : (kind == .agent ? layout.portrait : layout.leadPortrait)
+    }
+
+    /// What flies, and nothing else: the hand-off and call pulses, a card's
+    /// glide and a turn's ending ring. Never under Reduce Motion.
+    private func drawMoving(_ gc: inout GraphicsContext, plan: FleetChartPlan, t: Double) {
+        guard !reduceMotion else { return }
+        let layout = plan.layout
+        let lit = litLeads(plan)
+        for sid in plan.leadIds where lit.contains(sid) {
+            guard let at = plan.positions[sid], let seen = handoffSeen[sid], seen > 0
+            else { continue }
+            let p = FleetMap.pulseProgress(seenAt: seen, now: t)
+            guard p < 1 else { continue }
+            let dot = along(elbow(at, layout), p)
+            gc.fill(Path(ellipseIn: CGRect(x: dot.x - 4, y: dot.y - 4, width: 8, height: 8)),
+                    with: .color(Theme.phosphorBright))
+        }
+        if layout.lanes.count == 4 {
+            for stamp in moves {
+                let p = FleetMap.pulseProgress(seenAt: stamp.seenAt, now: t,
+                                               flight: FleetMap.cardGlide)
+                guard p < 1,
+                      let a = FleetMap.lanes.firstIndex(of: stamp.move.from),
+                      let b = FleetMap.lanes.firstIndex(of: stamp.move.to) else { continue }
+                let from = layout.lanes[a], to = layout.lanes[b]
+                let centre = CGPoint(x: from.midX + (to.midX - from.midX) * p,
+                                     y: from.midY + (to.midY - from.midY) * p)
+                let tile = CGRect(x: centre.x - 27, y: centre.y - 7, width: 54, height: 14)
+                gc.fill(Path(roundedRect: tile, cornerRadius: 3), with: .color(Theme.bg))
+                gc.stroke(Path(roundedRect: tile, cornerRadius: 3),
+                          with: .color(Theme.phosphorBright), lineWidth: 1)
+                gc.draw(Text(String(stamp.title.prefix(8))).font(Theme.mono(8))
+                            .foregroundStyle(Theme.phosphorBright), at: centre)
+            }
+        }
+        for row in agents {
+            let sid = row.agent.sessionId
+            let kind = plan.roles[sid] ?? .agent
+            guard kind == .agent, !FleetMap.waitingLine(category: row.category),
+                  let from = plan.positions[sid] else { continue }
+            let ink = colour(sid)
+            let size = face(kind, layout)
+            let start = CGPoint(x: from.x, y: from.y + size / 2 + 4)
+            for call in FleetMap.pulsingCalls(category: row.category,
+                                              calls: activity.sessions[sid]?.calls ?? []) {
+                let p = FleetMap.pulseProgress(seenAt: arrivals[call.seq] ?? 0, now: t)
+                guard p < 1 else { continue }
+                let at = bezier(start, point(call.station, plan), p)
+                gc.fill(Path(ellipseIn: CGRect(x: at.x - 4, y: at.y - 4, width: 8, height: 8)),
+                        with: .color(call.end == .failed ? Theme.alarm : ink))
+            }
+            // A turn ending: one expanding ring.
+            if let ended = endedAt[sid], t - ended < 0.8 {
+                let grow = (t - ended) / 0.8
+                let r = size / 2 + 4 + grow * 18
+                gc.stroke(Path(ellipseIn: CGRect(x: from.x - r, y: from.y - r,
+                                                 width: r * 2, height: r * 2)),
+                          with: .color(ink.opacity(1 - grow)), lineWidth: 1.5)
+            }
+        }
+    }
+
+    /// The chart itself: edges, lanes, tiles, station paths. No clock.
+    private func drawStill(_ gc: inout GraphicsContext, plan: FleetChartPlan) {
         let layout = plan.layout
 
         // You, the Chief Agent and the edge between them.
@@ -580,35 +675,14 @@ struct FleetMapPane: View {
         // lit one is never painted over.
         let byId = Dictionary(agents.map { ($0.agent.sessionId, $0) },
                               uniquingKeysWith: { first, _ in first })
-        let busTop = CGPoint(x: layout.chief.x, y: layout.leadBus - 10)
-        func elbow(_ at: CGPoint) -> [CGPoint] {
-            [busTop, CGPoint(x: busTop.x, y: layout.leadBus),
-             CGPoint(x: at.x, y: layout.leadBus),
-             CGPoint(x: at.x, y: at.y - layout.leadPortrait / 2 - 4)]
-        }
-        let litIds = Set(plan.leadIds.filter { sid in
-            guard let row = byId[sid] else { return false }
-            return FleetMap.handoffLit(target: activity.handoffs[sid], category: row.category)
-        })
+        let litIds = litLeads(plan)
         for pass in [false, true] {
             for sid in plan.leadIds where litIds.contains(sid) == pass {
                 guard let at = plan.positions[sid] else { continue }
                 var edge = Path()
-                edge.addLines(elbow(at))
+                edge.addLines(elbow(at, layout))
                 gc.stroke(edge, with: .color(pass ? Theme.phosphor : Theme.hair),
                           lineWidth: pass ? 2 : 1)
-            }
-        }
-        if !reduceMotion {
-            for sid in plan.leadIds where litIds.contains(sid) {
-                guard let at = plan.positions[sid], let seen = handoffSeen[sid], seen > 0
-                else { continue }
-                let p = FleetMap.pulseProgress(seenAt: seen, now: t)
-                guard p < 1 else { continue }
-                let dot = along(elbow(at), p)
-                gc.fill(Path(ellipseIn: CGRect(x: dot.x - 4, y: dot.y - 4,
-                                               width: 8, height: 8)),
-                        with: .color(Theme.phosphorBright))
             }
         }
 
@@ -637,25 +711,6 @@ struct FleetMapPane: View {
                 line.addLine(to: CGPoint(x: frame.rect.midX, y: frame.rect.minY))
                 gc.stroke(line, with: .color(Theme.hair), lineWidth: 1)
             }
-            if !reduceMotion {
-                for stamp in moves {
-                    let p = FleetMap.pulseProgress(seenAt: stamp.seenAt, now: t,
-                                                   flight: FleetMap.cardGlide)
-                    guard p < 1,
-                          let a = FleetMap.lanes.firstIndex(of: stamp.move.from),
-                          let b = FleetMap.lanes.firstIndex(of: stamp.move.to) else { continue }
-                    let from = layout.lanes[a], to = layout.lanes[b]
-                    let centre = CGPoint(x: from.midX + (to.midX - from.midX) * p,
-                                         y: from.midY + (to.midY - from.midY) * p)
-                    let tile = CGRect(x: centre.x - 27, y: centre.y - 7, width: 54, height: 14)
-                    gc.fill(Path(roundedRect: tile, cornerRadius: 3),
-                            with: .color(Theme.bg))
-                    gc.stroke(Path(roundedRect: tile, cornerRadius: 3),
-                              with: .color(Theme.phosphorBright), lineWidth: 1)
-                    gc.draw(Text(String(stamp.title.prefix(8))).font(Theme.mono(8))
-                                .foregroundStyle(Theme.phosphorBright), at: centre)
-                }
-            }
         }
 
         // Group boxes (card tiles): the border turns amber when a member
@@ -678,8 +733,7 @@ struct FleetMapPane: View {
             guard let from = plan.positions[sid] else { continue }
             let kind = plan.roles[sid] ?? .agent
             let ink = colour(sid)
-            let size = kind == .chief ? FleetMap.chiefFace
-                : (kind == .agent ? layout.portrait : layout.leadPortrait)
+            let size = face(kind, layout)
             let activitySession = activity.sessions[sid]
             // Helpers sit on an arc above their parent as small still dots.
             let satelliteR = size / 2 + 3 + FleetRing.lineWidth + 4
@@ -722,24 +776,13 @@ struct FleetMapPane: View {
                 if call.end == .running {
                     gc.stroke(curve(start, to), with: .color(ink.opacity(0.6)), lineWidth: 1)
                 }
-                let p = FleetMap.pulseProgress(seenAt: arrivals[call.seq] ?? 0, now: t)
-                guard p < 1 else { continue }
-                let at = bezier(start, to, p)
-                let tint: Color = call.end == .failed ? Theme.alarm : ink
-                gc.fill(Path(ellipseIn: CGRect(x: at.x - 4, y: at.y - 4,
-                                               width: 8, height: 8)),
-                        with: .color(tint))
-            }
-            // A turn ending: one expanding ring, never under Reduce Motion.
-            if !reduceMotion, let ended = endedAt[sid], t - ended < 0.8 {
-                let grow = (t - ended) / 0.8
-                let r = size / 2 + 4 + grow * 18
-                gc.stroke(Path(ellipseIn: CGRect(x: from.x - r, y: from.y - r,
-                                                 width: r * 2, height: r * 2)),
-                          with: .color(ink.opacity(1 - grow)), lineWidth: 1.5)
             }
         }
+    }
 
+    /// The stations and the You node's counts, over whatever flies.
+    private func drawStations(_ gc: inout GraphicsContext, plan: FleetChartPlan) {
+        let layout = plan.layout
         // A `you` count or failure sits beside the You node.
         if let n = plan.counts["you"], n > 0 {
             gc.draw(Text("\(n)").font(Theme.mono(10, weight: .medium))
@@ -862,6 +905,7 @@ struct FleetMapPane: View {
         case .chief: return "Chief Agent, "
         case .lead: return "Lead Agents, "
         case .support: return "Support Agents, "
+        case .delivery: return "Delivery Lead, "
         case .agent: return ""
         }
     }

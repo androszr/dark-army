@@ -468,3 +468,36 @@ def test_a_late_write_never_puts_an_older_table_on_disk(daemon):
     d._write_merge_trips()
     d._write_merge_trips()
     assert merge_trip.held(merge_trip.load(paths.MERGE_TRIP_PATH), root)
+
+
+def _press(root, why="queued"):
+    return {"verb": "review_merge", "why": why, "root": root, "since": 1.0}
+
+
+@pytest.mark.asyncio
+async def test_five_cards_waiting_to_merge_hold_their_project_alone(daemon):
+    d, store = daemon
+    alpha = dispatch.normalise_root("/tmp/alpha")
+    ours, other = _card(store, "alpha", "ours"), _card(store, "beta", "other")
+    _queue(store, ours)
+    _queue(store, other)
+    d._card_press_waiting = {f"w{i}": _press(alpha) for i in range(3)}
+    d._review_merge_pending = {"p": {"root": alpha}}
+    assert d._auto_start_hold("/tmp/alpha") == ""
+    d._card_press_waiting = {**d._card_press_waiting, "w3": _press(alpha)}
+    assert d._auto_start_hold("/tmp/alpha").startswith(
+        "Queued — paused: 5 finished cards are waiting to merge.")
+    assert await d._auto_start_hold_for_card(ours["id"])
+    d._decide_queue_dispatches(store.cards())
+    assert d._queue_candidates == [other["id"]]
+
+
+def test_nothing_starts_while_a_landing_is_tested(daemon):
+    d, _store = daemon
+    alpha = dispatch.normalise_root("/tmp/alpha")
+    d._merging = {"c": {"root": alpha}}
+    assert d._auto_start_hold("/tmp/beta") == ""
+    d._lane_roots = {alpha: True}
+    assert d._auto_start_hold("/tmp/beta") == merge_trip.LANDING_REASON
+    d._merging = {}
+    assert d._auto_start_hold("/tmp/beta") == ""

@@ -76,7 +76,8 @@ a few KB for twenty, far inside `PHONE_PICTURE_MAX_BYTES`.
 **The phone's Map** (`ios/BobPhone/FleetMapScreen.swift`, rules in
 `FleetMap.swift`, wire at the end of `Models.swift`): Menu tile `Map`, read-only.
 The same chart at the screen's width (`FleetMap.layout`, its column counts and
-portrait sizes the panel's), one `Canvas` in a `TimelineView` paused when the
+portrait sizes the panel's), a still `Canvas`, one for what
+flies in a `TimelineView` and one for the stations over it; the clock is paused when the
 screen is not in front, under Reduce Motion or with nothing in flight. A
 portrait press opens that agent's sheet. Counted as `phone_screen_viewed`
 with `screen: menu_map`. The Menu's Map page is the phone's one way to it, with

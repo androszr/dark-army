@@ -293,7 +293,7 @@ def test_mission_control_shows_on_fleet_only_with_live_helpers(
     (REPO / "panel" / "Sources" / "BobPanel" / "FleetFold.swift",
      "static func build(", "fold.live ="),
     (REPO / "ios" / "BobPhone" / "FleetView.swift",
-     "private var allRows: [Row] {", "struct Fold"),
+     "static func rows(snapshot: Snapshot) -> [Row] {", "static func stateWords("),
 ])
 def test_both_fleet_lists_pass_the_extra_tabs(path, start, end):
     text = path.read_text()
@@ -319,8 +319,8 @@ def test_the_phone_fleet_keeps_mission_control_out_of_the_project_lists():
     """Lead Agents lives in Dark Army's checkout, so without the rule it
     is listed as work on that project; its home is the Comm tab."""
     text = FLEET_VIEW.read_text()
-    start = text.index("private var allRows: [Row] {")
-    body = text[start:text.index("struct Fold", start)]
+    start = text.index("static func rows(snapshot: Snapshot) -> [Row] {")
+    body = text[start:text.index("static func stateWords(", start)]
     assert "CommRules.staysOffFleet(" in body
     assert "helpers: $0.agent.liveHelpers" in body
     assert "waiting: $0.category == .waiting" in body
@@ -332,7 +332,8 @@ def test_the_phone_fleet_keeps_mission_control_out_of_the_project_lists():
     body = text[start:text.index("\n    }\n", start)]
     assert "CommRules.isMissionRow(" in body
     assert "missionSessionId: mission" in body
-    assert "live: snapshot.projectChipFacts" in text
+    board = FLEET_VIEW.with_name("BoardView.swift").read_text()
+    assert "live: client.snapshot.projectChipFacts" in board
 
 
 PANEL_VIEW = REPO / "panel" / "Sources" / "BobPanel" / "PanelView.swift"

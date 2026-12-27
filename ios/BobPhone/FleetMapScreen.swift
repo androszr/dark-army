@@ -285,7 +285,7 @@ struct FleetMapScreen: View {
 
     private var plan: FleetChartPlan {
         let chief = agents.first { role($0) == .chief }
-        let leads = agents.filter { [.lead, .support].contains(role($0)) }
+        let leads = agents.filter { [.lead, .support, .delivery].contains(role($0)) }
         let cardRows = agents.filter { role($0) == .agent }
         let groups = FleetMap.groups(rows: cardRows.map(\.agent), board: board)
         let row = FleetMap.rowStations(stations)
@@ -846,6 +846,7 @@ struct FleetMapScreen: View {
         case .chief: return "Chief Agent, "
         case .lead: return "Lead Agents, "
         case .support: return "Support Agents, "
+        case .delivery: return "Delivery Lead, "
         case .agent: return ""
         }
     }

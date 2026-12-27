@@ -101,7 +101,7 @@ def test_explicit_refresh_inventory_and_automatic_silence():
                 # 3 Dec 2026, the phone usability pass: every screen that
                 # reads a list or a page pulls to refresh.
                 # 20 Dec 2026: the Chief Agent tab's closed state as well.
-                "CommView.swift": 2, "CommChatView.swift": 1, "TerminalsView.swift": 1,
+                "CommView.swift": 2, "CommChatView.swift": 1, "AgentsListViews.swift": 1,
                 "ManualChecksView.swift": 1,
                 "PlansView.swift": 1, "ScoutReportsView.swift": 1,
                 # 5 Dec 2026, R5: the reader reads its report again.

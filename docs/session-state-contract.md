@@ -33,6 +33,12 @@ the session while the route record is memory only, so after a restart the tick
 raises the card. **What the agent has asked** is saved the same way:
 `open_ask` (absent reads as open), `asked_since` (absent reads as asked) and
 `turn_no`, the turn stamp a Lead's words are bound to.
+`open_ask` is set at a stop: a turn parked on its own background work
+(`turn_parked_at`) only by a marker or a real question
+(`lead_route.asks_person`), every other stop also by topic words
+(`closing_asks`). A stop only the grace re-check finds parked is read again as
+a parked one (`_lead_stop_was_parked`). A card's review session (`origin` `card-review` or
+`card-review-merge`) keeps it like a session a card links.
 
 ## Category breakdown
 
@@ -143,6 +149,8 @@ Sessions whose PID is gone are evicted immediately; sessions that never got a PI
 ## Finished sessions
 
 `_finished`, `FINISHED_RETENTION_SECONDS` = 30 min. Every removal path routes through `_forget_session(sid, reason)`, which leaves a tombstone so *Recently finished* can still show what a run cost. Codex has no hook stream to forget, so `_settle_codex_stop` and `_refresh_codex_records` write the tombstone themselves; `_collect_agent_stubs` emits **one row per session id**, first source winning. `finished_at` is the session's `last_event`, **not** the removal time. The `finished` bucket is assembled in `_enrich_agent_stubs`, **not** in `_reconciled_categories()`, and also holds live sessions quiet past `FINISHED_IDLE_GRACE_SECONDS` (2 min), flagged `alive`, so the panel's `idle` KPI = Sleeping + the live rows here. Background agents are tombstoned on vanishing from `claude agents --json`. Finished entries are excluded from signal evaluation. In memory only — a restart forgets.
+
+**A person may open an ended Grok session again** (`reopen_finished_session`, wire `reopen_session`, desk only, advertised by `can_reopen`). It runs `grok --trust --resume <id>` in Dark Army's own terminal whatever the launcher, in the session's recorded folder, through `open_adhoc_terminal` and every guard it has. A session live anywhere is refused: two processes on one id would write one history; so is an `evicted` one. `--trust` is passed only inside the project's own checkout or its worktrees (`dispatch.same_checkout`); in a clone nested in the project Grok asks. Grok keeps the grant in `~/.grok/trusted_folders.toml`, and un-enrolling does not withdraw it. The tombstone goes when the session reports itself, by the ordinary rule. `host/tests/test_reopen_session.py`.
 
 **A person may drop a tombstone early** (`dismiss_finished_session`, wire `dismiss_finished`, advertised by `can_dismiss`). Only a real tombstone: `_category == "finished"`, `alive` False, `end_reason != "evicted"`. **`evicted` is never dismissible**: it is staleness, not a known end, and `recent_owners` and `_mid_turn_quiet_ids` read those. The press re-checks and refuses in words (`DISMISS_LIVE_REFUSAL`, `DISMISS_EVICTED_REFUSAL`, `DISMISS_PROMPT_REFUSAL`); no tombstone answers `already dismissed`. A success pops it and stamps `_dismissed_finished[sid]`; `_record_finished` skips a `last_event` no newer than the stamp (the same run reported twice), so the row stays gone unless the session runs again.
 
@@ -295,6 +303,12 @@ minutes with nothing left, `close_mission_tab` for an extra tab or the
 `/clear` for the main one. All of it stops while the Chief Agent is not
 running except a hand-off already given, and never touches a tab the person
 typed into (`docs/chief-agent.md`, *A new job starts afresh*).
+
+And it covers Dark Army's lines into the Delivery Lead's own tab
+(`daemon_factory.py`): a step that stays stuck, a fix's outcome, a measured
+result and the day's report, each once, only while that tab is free, by the
+hand-off path. Dark Army never opens the tab for one
+(`docs/delivery-lead.md`).
 
 ## Alerts
 

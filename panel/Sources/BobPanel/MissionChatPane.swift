@@ -589,22 +589,14 @@ struct MissionChatPane: View {
     /// place of the plain ask card, so a dialog is answered from the chat
     /// itself. Plain values, so an unchanged ask compares equal (`==` below).
     var answers: CommAnswers? = nil
+    /// Set for a conversation the person only reads (the Delivery Lead's):
+    /// in place of the message box, one line and this press.
+    var onAskChief: (() -> Void)? = nil
 
     /// The few facts about this session the pane draws (`CommRowFacts`),
     /// published only when one of them moved.
     @ObservedObject private var facts: CommRowBox
     @ObservedObject private var feed = CommChatFeed.shared
-    /// The Chief Agent's reply read aloud after a line spoken into this chat's
-    /// mic (`speak_replies`): armed by a spoken send or pick, disarmed by a
-    /// typed line, spoken once by `speakLoop`.
-    @ObservedObject private var voice = ReplySpeaker.shared
-    @State private var speakArm: CommChat.SpeakArm?
-    /// The journal's next turn and the picked question, noted at release.
-    @State private var releaseBaseline = 0
-    @State private var releaseQuestion = ""
-    /// The last `send` went out (not refused over the cap or while he cannot
-    /// be asked): a spoken line arms only then.
-    @State private var lastSendWent = false
     @State private var openHelpers: Set<String> = []
     /// Folded lines of Dark Army's own the person opened (21 Dec 2026). View
     /// state only: never persisted, never sent.
@@ -663,7 +655,9 @@ struct MissionChatPane: View {
          onShowTerminal: @escaping () -> Void = {},
          name: String = CommChat.title, canSend: Bool? = nil, chips: Bool = true,
          chief: Bool = false,
+         onAskChief: (() -> Void)? = nil,
          answers: CommAnswers? = nil) {
+        self.onAskChief = onAskChief
         self.session = session
         self.client = client
         self.status = status
@@ -761,24 +755,11 @@ struct MissionChatPane: View {
                         onHeight: { if reader.atBottom { reader.snapToFoot?() } }) {
                 askDockContent
             }
-            if chief, voice.speaking, voice.surface == "chat" {
-                speakingRow
+            if let onAskChief {
+                DeliveryFoot(ask: onAskChief)
+            } else {
+                composer(bubbles, echoes)
             }
-            CommComposerMac(session: session, name: name, canAsk: canAsk,
-                            folder: row?.0.cwd ?? "",
-                            busy: running,
-                            chips: chips,
-                            chief: chief,
-                            hasMessages: !bubbles.isEmpty || !echoes.isEmpty,
-                            placeholder: log.linkDown ? CommChat.sendWaitsPlaceholder
-                                : canAsk ? (ChiefTalkPick.ownWordsQuestion(questions) != nil
-                                            ? CommChat.ownWordsPlaceholder : phasePlaceholder) : unavailable,
-                            dictation: facts.facts.dictation,
-                            onInputFocus: onInputFocus,
-                            press: press, send: { send($0) }, complete: complete,
-                            chiefRelease: chief ? chiefRelease : nil,
-                            onSpoken: chief ? spoken : nil)
-                .equatable()
         }
         .background(Theme.bg)
         .background(GeometryReader { geo in
@@ -792,108 +773,30 @@ struct MissionChatPane: View {
             await follow()
         }
         .onChange(of: visible) { _, now in if now { pace.touch() } }
-        .task(id: speakArm) { await speakLoop() }
-        .onDisappear {
-            onInputFocus(false)
-            disarmSpeech(.dismissed)
-            if ReplySpeaker.shared.speaking, ReplySpeaker.shared.surface == "chat" {
-                ReplySpeaker.shared.stop(.dismissed)
-            }
-        }
+        .onDisappear { onInputFocus(false) }
     }
 
-    // MARK: His reply, read aloud
-
-    /// One row above the composer while his reply is read in this chat.
-    private var speakingRow: some View {
-        HStack(spacing: 8) {
-            Image(systemName: "speaker.wave.2")
-                .font(Theme.Text.meta.mono())
-                .foregroundStyle(Theme.muted)
-                .accessibilityHidden(true)
-            Text(CommChat.speakingLine)
-                .font(Theme.Text.meta.mono())
-                .foregroundStyle(Theme.muted)
-            Spacer(minLength: 0)
-            Button { ReplySpeaker.shared.stop(.stopped) } label: {
-                Text(CommChat.stopSpeakingLabel)
-                    .font(Theme.Text.meta.mono())
-                    .foregroundStyle(Theme.accent)
-            }
-            .buttonStyle(.plain)
-            .clickable()
-        }
-        .padding(.horizontal, 14)
-        .padding(.vertical, 6)
-    }
-
-    /// A spoken send or pick went out: arm one reading of his next reply.
-    /// Runs after the composer's `submit()`, so a typed line's disarm in
-    /// `send` never undoes it.
-    private func spoken(_ decision: ChiefTalkDecision) {
-        guard ReplySpeaker.shared.enabled else { return }
-        switch decision {
-        case .send, .pick, .other:
-            // An own-words answer settles his question like a pick does: the
-            // reading skips the question it answered.
-            var picked = false
-            if case .pick = decision { picked = true }
-            if case .other = decision {
-                guard lastSendWent else { return }
-                picked = true
-            }
-            // A refused send arms nothing; a second spoken line replaces the
-            // first arm, which is recorded as cancelled.
-            if !picked, !lastSendWent { return }
-            disarmSpeech(.cancelled)
-            speakArm = CommChat.SpeakArm(baseline: releaseBaseline,
-                                         armedAt: Date().timeIntervalSince1970,
-                                         picked: picked,
-                                         answeredQuestion: picked ? releaseQuestion : "")
-        case .keep, .empty:
-            break
-        }
-    }
-
-    /// Drop an armed reading; says why when nothing was ever said.
-    private func disarmSpeech(_ why: SpokenEnd) {
-        guard speakArm != nil else { return }
-        speakArm = nil
-        ReplySpeaker.shared.noteUnspoken(why, surface: "chat")
-    }
-
-    /// Wait for his reply to the armed line, then read it once.
-    private func speakLoop() async {
-        while !Task.isCancelled, let arm = speakArm {
-            let open = questions.first.map {
-                CommChat.SpeakQuestion(id: $0.id, text: $0.text, options: $0.options)
-            }
-            switch CommChat.speakDue(arm: arm, turns: log.turns, working: running,
-                                     question: open, now: Date().timeIntervalSince1970,
-                                     micOpen: TalkMic.chatBusy
-                                         || TalkController.shared.state.phase == .listening) {
-            case .speak(let script):
-                speakArm = nil
-                ReplySpeaker.shared.speak(script, surface: "chat") { _ in }
-                return
-            case .expire:
-                speakArm = nil
-                ReplySpeaker.shared.noteUnspoken(.expired, surface: "chat")
-                return
-            case .wait:
-                break
-            }
-            try? await Task.sleep(nanoseconds: UInt64(CommChat.speakPoll * 1_000_000_000))
-        }
+    private func composer(_ bubbles: [CommChat.Bubble], _ echoes: [CommChat.Echo]) -> some View {
+            CommComposerMac(session: session, name: name, canAsk: canAsk,
+                            folder: row?.0.cwd ?? "",
+                            busy: running,
+                            chips: chips,
+                            chief: chief,
+                            hasMessages: !bubbles.isEmpty || !echoes.isEmpty,
+                            placeholder: log.linkDown ? CommChat.sendWaitsPlaceholder
+                                : canAsk ? (ChiefTalkPick.ownWordsQuestion(questions) != nil
+                                            ? CommChat.ownWordsPlaceholder : phasePlaceholder) : unavailable,
+                            dictation: facts.facts.dictation,
+                            onInputFocus: onInputFocus,
+                            press: press, send: { send($0) }, complete: complete,
+                            chiefRelease: chief ? chiefRelease : nil)
+                .equatable()
     }
 
     /// A line spoken into the Chief Agent's mic: send, pick his open option
     /// (the same press the answer bars make) or keep the words.
     private func chiefRelease(_ words: String) -> ChiefTalkDecision {
         let decision = ChiefTalkDecision.after(words: words, canAsk: canAsk, questions: questions)
-        releaseBaseline = max(log.nextSeq, (log.turns.map(\.seq).max() ?? -1) + 1)
-        releaseQuestion = ChiefTalkPick.openQuestion(questions)?.id ?? ""
-        lastSendWent = false
         if case .pick(let index) = decision, let open = ChiefTalkPick.openQuestion(questions) {
             let sid = session
             AskPresses.shared.drop(session: sid)
@@ -1629,18 +1532,6 @@ struct MissionChatPane: View {
     /// Answers whether the line went out, so the composer clears its draft.
     @discardableResult
     private func send(_ text: String, ownWords: Bool = true) -> Bool {
-        let went = sendLine(text, ownWords: ownWords)
-        lastSendWent = went
-        return went
-    }
-
-    private func sendLine(_ text: String, ownWords: Bool) -> Bool {
-        // A typed line never makes him speak: it ends any armed reading. A
-        // spoken send arms after this, in `spoken(_:)`.
-        disarmSpeech(.cancelled)
-        if ReplySpeaker.shared.speaking, ReplySpeaker.shared.surface == "chat" {
-            ReplySpeaker.shared.stop(.stopped)
-        }
         // A picture's `[image-N]` goes out as its path (`CommImageRefs`).
         let expanded = CommImageRefs.expand(text, scope: session)
         let line = CommRules.message(from: expanded)
@@ -2055,9 +1946,6 @@ private struct CommComposerMac: View, Equatable {
     let complete: (String, String) async -> [CommCompletionItem]
     /// The Chief Agent's chat mic: what a spoken line does. Nil elsewhere.
     let chiefRelease: ((String) -> ChiefTalkDecision)?
-    /// After a spoken line's decision was acted on: the pane arms a reading.
-    /// Not compared by `==`, like the other closures.
-    let onSpoken: ((ChiefTalkDecision) -> Void)?
 
     /// Skipped (`.equatable()`) when none of its values moved: a frame for
     /// the session re-runs the pane, never the field. The closures are not
@@ -2091,10 +1979,8 @@ private struct CommComposerMac: View, Equatable {
          onInputFocus: @escaping (Bool) -> Void,
          press: @escaping (String) -> Void, send: @escaping (String) -> Bool,
          complete: @escaping (String, String) async -> [CommCompletionItem] = { _, _ in [] },
-         chiefRelease: ((String) -> ChiefTalkDecision)? = nil,
-         onSpoken: ((ChiefTalkDecision) -> Void)? = nil) {
+         chiefRelease: ((String) -> ChiefTalkDecision)? = nil) {
         self.chiefRelease = chiefRelease
-        self.onSpoken = onSpoken
         self.session = session
         self.name = name
         self.canAsk = canAsk
@@ -2191,8 +2077,7 @@ private struct CommComposerMac: View, Equatable {
                 }
                 if let chiefRelease {
                     ChiefTalkButton(draft: $draft, note: $voiceNote, canAsk: canAsk,
-                                    release: chiefRelease, submit: { submit() },
-                                    onSpoken: onSpoken)
+                                    release: chiefRelease, submit: { submit() })
                 }
                 if stopShown {
                     Button { press(CommRules.stopKey) } label: {
@@ -2626,6 +2511,7 @@ extension MissionChatPane: Equatable {
             && l.canSend == r.canSend
             && l.chips == r.chips
             && l.chief == r.chief
+            && (l.onAskChief == nil) == (r.onAskChief == nil)
             && l.answers == r.answers
             && ObjectIdentifier(l.client) == ObjectIdentifier(r.client)
     }

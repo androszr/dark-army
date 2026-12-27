@@ -5,27 +5,24 @@ Loaded after `references/common.md` by every adapter in implement mode
 `Plan: <path>`), and by a plan-mode session the person has explicitly told
 to build it now. It runs Phase 6 through the handoff: implement → blind
 verify → bug scan → conditional integration review → conditional security
-review → one full run → handoff. The plan file is the whole brief, and the session that wrote
+review → last check → handoff. The plan file is the whole brief, and the session that wrote
 it is gone.
 
-The steps and branches below, and in the Phase 0 and failure rows of `references/common.md`, are also declared in `.claude/skills/buildidea/step-map.json`; `python3 .claude/skills/buildidea/step_map.py next` answers what is next, advisory only. Where the map and this file disagree this file wins, and `host/tests/test_ship_step_map.py` fails.
+The steps and branches below, and in the Phase 0 and failure rows of `references/common.md`, are also declared in `.claude/skills/buildidea/step-map.json`; `python3 .claude/skills/buildidea/step_map.py next` says the next, advisory only. Where they disagree this file wins and `test_ship_step_map.py` fails.
 
 ## Phase 6: implement
 
 *Implement mode only.* In plan mode the skill ended at Phase 5b, and the card
 is picked up by pressing Start on the board. If you are here from `/buildidea
-implement <plan path>`, read that plan now — it is the whole brief, and the
-session that wrote it is gone. Take the Phase 0 baseline snapshot now if this
+implement <plan path>`, read that plan now. Take the Phase 0 baseline snapshot now if this
 session did not already (`SCRATCH="$SCRATCH" bash .claude/skills/buildidea/gate.sh snapshot`).
 The card and its plan are the whole package
 (`docs/context-board.md`, *A complete Prep card is the handoff*); never ask
 for the chat that prepared them.
 
 Read and edit the plan at the absolute path the card or command gave, in the
-main checkout; it is never copied into a card worktree's `plans/` (that folder
-is git-ignored crew output carried home at release, where a differing twin
-keeps the folder, and a partial `plans/` there turned `test_docs_current.py`
-red on 16 Dec 2026).
+main checkout; it is never copied into a card worktree's `plans/` (git-ignored
+crew output, where a differing twin keeps the folder at release).
 
 Making a page for the person? Follow *A page opens for every account* in `references/plan.md` first.
 
@@ -121,6 +118,16 @@ means `ios/` changed and no phone run has passed: send it back to
 `bc-implementer`, or, when the tests cannot start here, stop as the same
 reference says. Never go on with the phone rows open.
 
+**Every checker looks before anything is repaired.** Refresh the delta, run
+`gate.sh lane` (Phase 6.6), and on `LANE: full` open the 6.7–6.9 panel in the
+same message as this verifier. Wait for all of them, whatever the first says,
+and report the verdicts in phase order. Then make **one repair**: every FAIL,
+in-scope finding and in-scope `BLOCK`, one numbered list, the same fault once,
+is the `gaps` of one dispatch. Its reason is the first of `verify`, `audit`,
+`integration`, `security` that raised something; it counts once in the cap of
+each that did. After it only the failing and affected tests run, and the
+verifier takes the repaired rows and those reading a changed file.
+
 Show the **bc-verifier** banner (`banners/verifier.txt`), then spawn `bc-verifier`
 with **only** `plan_path`, `context_path`, the selected references and the
 baseline artifacts, including the saved tracked/untracked file bytes and the
@@ -131,7 +138,8 @@ in this tree. Never pass it the implementer's report. It must read
 blindly. Window open first (`exempt.py on`).
 
 - `FAIL` → close the window (`exempt.py off`),
-  then re-dispatch `bc-implementer` with the FAIL list as `gaps`. **Max 2
+  then re-dispatch `bc-implementer` once every checker has answered, the FAIL
+  list first in its `gaps`. **Max 2
   verify cycles** (at most two repair rounds), then surface to the user rather
   than looping.
 - `PASS` / `PASS-WITH-MANUAL` → Phase 6.6 (the lane), then the 6.7–6.9
@@ -171,26 +179,26 @@ neither `PASS` nor `FAIL`, and Phase 6.10 settles it.
 
 ### Phase 6.6: the lane
 
-After the verifier's `PASS`, run `SCRATCH="$SCRATCH" bash
-.claude/skills/buildidea/gate.sh lane` against the refreshed delta identity. It
+Before the verifier is spawned, and again after a repair, run
+`SCRATCH="$SCRATCH" bash .claude/skills/buildidea/gate.sh lane` against the refreshed delta identity. It
 prints `LANE: fast` through one of two doors, else `LANE: full` (the patterns
 live in `gate.sh`, the one copy). Both doors need no security or integration
 match and no file on `FULL_LANE_PATHS`. *small*: at or under 150 changed lines.
 *looks*: drawing files with their tests and docs, at most 300 product lines,
 no listed send.
 
-- **fast** → skip Phase 6.7, 6.8 and 6.9 and go to Phase 6.10; the handoff says
+- **fast** → skip Phase 6.7, 6.8 and 6.9 and go to Phase 6.10 once the verifier passes; the handoff says
   `Lane: fast (<n> lines; no door, no packaging)`. A short review is not a blind
   one: when the delta does work 6.8 or 6.9 below names — packaging, saved data,
   an ending or deleting press, a new action in a tuple, a new place a header is
   trusted — spawn that reviewer anyway and say why.
-- **full** → Phases 6.7, 6.8 and 6.9 **together**, next heading.
+- **full** → Phases 6.7, 6.8 and 6.9 **together**, beside the verifier, next heading.
 
 ### Phases 6.7–6.9: one parallel panel
 
-After verifier `PASS` / `PASS-WITH-MANUAL` and `LANE: full`, open the
-shunt exemption window **once** and spawn every reviewer that applies, in
-one parallel panel — they are all read-only on a stable delta:
+On `LANE: full`, open the shunt exemption window **once** and spawn, in the
+same message as the verifier, every reviewer that applies — each reads its
+own `.claude/agents/<role>.md` brief and all are read-only on a stable delta:
 
 - always `bc-bug-auditor` (Phase 6.7 below)
 - `bc-integration-reviewer` when the integration floor or its judgment
@@ -199,12 +207,10 @@ one parallel panel — they are all read-only on a stable delta:
   paragraph matches (Phase 6.9)
 
 Wait for all. Then apply the `ITERATE` / `BLOCK` / out-of-scope filing
-rules already written on those phases. An auditor `ITERATE` or a door
-`BLOCK` still returns to the implementer. After the repair, re-run affected
+rules already written on those phases, in the one repair of Phase 6f. After the repair, re-run affected
 verification, the checker that raised it and every door reviewer whose
 `gate.sh lane` floor still matches, all in delta mode: a door verdict is
-tied to the delta digest it saw. Do not wait for the auditor to finish
-before starting a door review. A blocker's repair adds its guarding test or line: `RULE: <#> => <test id | path:line>`.
+tied to the delta digest it saw. A blocker's repair adds its guarding test or line: `RULE: <#> => <test id | path:line>`.
 
 **Door verdicts.** A `BLOCK` returns to `bc-implementer` from either door review; rerun affected verification and the blocking review after repair. It does not consume the bug-audit allowance and never permits a success handoff while unresolved; the repair dispatch is counted against Phase 6.5's six. A `BLOCK` the reviewer marked `In scope: no` does not return to the implementer: it is escalated as Phase 6.7's *Out of scope* paragraph states, and the reviewer's `WARN` and `NOTE` rows marked `In scope: no` are filed as Prep cards the same way.
 
@@ -215,12 +221,12 @@ Show the **bc-bug-auditor** banner (`banners/bugauditor.txt`), then spawn
 `.claude/agents/bc-bug-auditor.md`. Window open first (`exempt.py on`).
 
 - `ITERATE` → close the window (`exempt.py off`),
-  then re-dispatch `bc-implementer` with the **in-scope findings only** as
+  then the one repair takes the **in-scope findings only** into its
   `gaps`. **Max 3
   iterations** (at most three audit/repair rounds). From iteration 2 the
   auditor runs in delta mode.
 - `SHIP` → consume the door reviewers' results from the same panel (already
-  spawned), or Phase 6.10 when neither door review ran.
+  spawned), or Phase 6.10 when neither door review ran and the verifier passed.
 
 **Out-of-scope rows never drive an iteration.** Before any re-dispatch, and on
 `SHIP` alike, file each row the auditor marked `In scope: no` as a **Prep**
@@ -252,10 +258,8 @@ dropped** and never becomes a fix round.
 
 **An out-of-scope row marked `ESCALATE`** — a FUNC blocker the auditor placed outside the plan, or a `BLOCK` a Phase 6.8 / 6.9 reviewer marked `In scope: no` — stops the run and asks the person; the five-part question and its three answers are `references/implement-questions.md`. Never decide it yourself.
 
-Both conditional review stages below run independently, each reviewer reading
-its authoritative `.claude/agents/<role>.md` brief and remaining read-only.
-Packaging, saved data and destructive presses require integration review;
-access and secrets require security review.
+Both door reviewers run alone, reading
+`.claude/agents/<role>.md` and remaining read-only.
 
 ### Phase 6.8: conditional integration review
 
@@ -288,9 +292,7 @@ touched — `$SCRATCH/ship-delta-paths.txt` against `SECURITY_PATHS` in
 `dark_army_daemon/(relay|relay_client|devices|lan_hosts|enrollment|paths|channel_server|terminal_stream|command_receipts|api_server)\.py`
 and `panel/Sources/BobPanel/(PairingView|RelaySheet)\.swift`. That is the
 phone's transport, pairing, push and auth files, **not every phone file**: a
-phone screen that draws a card is the verifier's to check, and until 21 Sep
-2026 a blanket `ios/BobPhone/` match sent every phone card through a security
-review with nothing to find. The second is over the diff's own **content** —
+phone screen that draws a card is the verifier's to check. The second is over the diff's own **content** —
 `$SCRATCH/ship-delta.patch` against `SECURITY_CONTENT`,
 `LAN_ACTIONS|REMOTE_ACTIONS|_home_open|SealedCodec|note_lan_proof|set_lease_days|_PRIVATE_FILES|X-Bob-Token`
 — because a hunk that touches a door is security-relevant wherever it lives.
@@ -313,12 +315,18 @@ access inside a read-only role is never restricted — a reviewer refused a
 read anyway runs `exempt.py on` itself (`references/common.md`, *The handoff
 packet*).
 
-### Phase 6.10: the one full run
+### Phase 6.10: the last check
 
-When the lane said `fast`, or the whole panel is clean, the
-host suite runs once, on the finished code. If `gate.sh phone --final`
-says `run`, first `reuse phone`, else `run phone` (*Gates*); red there is red
-here.
+After a verifier pass and lane `fast` or a clean panel.
+
+**On a `card/` branch no whole suite runs**: the merge runs each one the card
+reaches and nothing lands without it. On the last code `gate.sh reuse pytest-touched` answers `REUSE`, else `run pytest-touched`;
+`swift-targeted` / `phone-targeted` are green on the last `panel/` / `ios/`
+edit. The 6f verdict stands; an `AT THE FULL RUN` row "runs at the merge".
+
+**On any other branch** each whole suite runs once. A
+`panel/` change: `reuse swift`, else `run swift` (*Gates*). `gate.sh phone
+--final` says `run`: `reuse phone`, else `run phone`.
 
 1. `SCRATCH="$SCRATCH" bash .claude/skills/buildidea/gate.sh reuse pytest-full`.
 2. On `RERUN`, this session runs `SCRATCH="$SCRATCH" bash
@@ -335,33 +343,34 @@ follow the verifier's own rule. A `YOURS` id is a verify `FAIL` (report
 `verify` · `block`; dispatch reason `verify`, counted in the two verify
 cycles): repair, then the affected verification, the bug auditor in delta mode
 over the repair (unless the lane is still `fast`), every door reviewer whose
-floor matches, and this phase again.
+floor matches. **No whole suite runs twice**: the affected runs must be green
+on the last code; the closing verifier gets `repaired: yes`.
 
 ## Gates
 
 Run gates reached by the final delta:
 
 - While fixing: `pytest-targeted` on the failing ids, then `gate.sh run pytest-touched <dispatch>` (no command: the touched and guard tests; `full` means the picker failed and becomes `pytest-full`)
-- Once, at Phase 6.10: `cd host && python3 ../tools/suite_lock.py -- .venv/bin/pytest -q -n 8 -p no:cacheprovider` — eight workers, never one per core
+- While building or fixing `panel/` or `ios/`: `gate.sh run swift-targeted|phone-targeted <dispatch> -- <Class>…`, the test classes the change edits and those naming a type it changes
+- Off a card branch, once (Phase 6.10): `cd host && python3 ../tools/suite_lock.py -- .venv/bin/pytest -q -n 8 -p no:cacheprovider` — eight workers, never one per core
 - Python: `cd host && .venv/bin/python -m compileall -q -x agent_pack dark_army_daemon dark_army_menubar`
-- Swift: `cd panel && python3 ../tools/suite_lock.py -- sh -c 'swift build --build-tests && python3 ../tools/panel_tests.py'`
+- Swift, the same: `cd panel && python3 ../tools/suite_lock.py -- sh -c 'swift build --build-tests && python3 ../tools/panel_tests.py'`
 - Packaging/hooks: `cd host && ./build.sh --allow-untagged`
-- Phone, only on `gate.sh phone`'s `PHONE: run`, once per code: the iPhone's name is `bash .claude/skills/buildidea/gate.sh simulator-pick`, never boot or shut down one yourself (the helper starts it once and leaves it on); then `gate.sh run phone <dispatch> -- bash -c 'cd ios && xcodebuild test -project BobPhone.xcodeproj -scheme BobPhone -destination "platform=iOS Simulator,name=<an available iPhone>" -skipPackagePluginValidation -derivedDataPath "$SCRATCH/build/phone"'` (`name=` only, never `id=`). `later` waits for 6.10. A targeted run while fixing: `gate.sh run phone-targeted <dispatch> -- <Class>…`. Only `gate.sh run` judges crashes: its `SIMULATOR CRASHED` (exit 75) is not an attempt, run it again. `SIMULATOR LOOPING` (exit 75): rerun on `simulator-pick`'s. Own phone (no `simctl create`, no `run phone`): `gate.sh simulator-own -- sh -c '… -destination "platform=iOS Simulator,id=$DARK_ARMY_SIMULATOR_OWN"'`. The `simulator --` form judges none: on a red run there with a new `SpringBoard-*.ips` for that iPhone, run it once more. A test never forks; it starts a fresh interpreter
+- Phone, the same, on `gate.sh phone --final`'s `PHONE: run`: the iPhone's name is `bash .claude/skills/buildidea/gate.sh simulator-pick`, never boot or shut down one yourself (the helper starts it once and leaves it on); then `gate.sh run phone <dispatch> -- bash -c 'cd ios && xcodebuild test -project BobPhone.xcodeproj -scheme BobPhone -destination "platform=iOS Simulator,name=<an available iPhone>" -skipPackagePluginValidation -derivedDataPath "$SCRATCH/build/phone"'` (`name=` only, never `id=`). Only `gate.sh run` judges crashes: exit 75 is not an attempt, do what its line says. A test never forks; it starts a fresh interpreter
 
 `gate.sh run` runs every gate at low priority through
 `.claude/skills/buildidea/low-priority.sh`; `SHIP_PRIORITY=normal` is the
 person's switch, never set by an agent. Priority is no part of a command's
 identity: a comparison of commands strips the helper.
 
-`gate.sh run` goes into `host/` for the pytest gates and `panel/` for swift by itself, so
-give it those commands without their `cd`.
+Give `gate.sh run` those commands without their `cd`.
 
 Development packaging uses `--allow-untagged` for the version gate alone;
 panel and extension freshness stay strict. Never use `--dev` or `--install`
 for this gate. Release builds keep their strict tagged, clean version gate.
 
 Whole-suite gates queue on the machine-wide suite lock (`tools/suite_lock.py`),
-which `gate.sh run` applies to `pytest-full` and `swift` (and `phone`); a lock timeout
+which `gate.sh run` applies to `pytest-full`, `swift` and `phone` (and the two `-targeted` app runs); a lock timeout
 (exit 75), or a run the line ended (exit 76), is not an attempt.
 
 Every run goes through `gate.sh run`; the implementer's order, budgets and
@@ -385,8 +394,7 @@ In a card worktree run it as `gate.sh gitnexus detect-changes --scope all`
 
 Close the shunt exemption window first: `python3 .claude/skills/shunt/exempt.py off`.
 
-Same principle as Phase 5: lead with plain language, reference technical detail by
-path. Open with a 2–4 sentence plain-language summary of what the user can now see
+Open with a 2–4 sentence plain-language summary of what the user can now see
 or do (mirror the plan's `## What this does` register), then report:
 
 - plan path and verifier verdicts; never rewrite the accepted acceptance criteria
@@ -508,11 +516,12 @@ Reviewed, and nobody has to drag it across on trust.
   lane with no judgment floor requiring that review
 - no integration or security reviewer returned `BLOCK`
 - no required capability or review remains incomplete
-- `gate.sh reuse pytest-full` still answers `REUSE` as the last command before
-  the close. Where it cannot (`RERUN the gate helper itself changed`, or a red
+- on a `card/` branch `gate.sh reuse pytest-touched`, elsewhere
+  `gate.sh reuse pytest-full` still answers `REUSE` as the last command before
+  the close. Where the full one cannot (`RERUN the gate helper itself changed`, or a red
   run whose ids are all `PRE-EXISTING` / `IN-FLIGHT`), `gate.sh fingerprint
-  pytest-full` equals the closing run's. Otherwise Phase 6.10 again; for
-  `ios/`, `phone` too
+  pytest-full` equals the closing run's; after one that was repaired the
+  touched one answers. Otherwise Phase 6.10 again, app runs included
 
 A finding marked `In scope: no` — filed or listed — never blocks the close; an
 `ESCALATE` row awaiting the person's answer does, because the run ended on that
@@ -525,12 +534,6 @@ question.
 "Moved to Done:" with the note and the check file's path; when the run stopped
 short it reads "Left open:" and says why, so what nobody checked is on screen
 in the terminal and not only in the transcript.
-
-Either tool may simply not exist — a session that was already open when Dark Army was
-upgraded keeps the tool list it was given at startup. Report the missing tool and leave the card alone.
-
-Closing a card is not authorization to push or release. The rule below is
-unchanged but for its one exception.
 
 **Commit only a card closed to Done; never push.** Pressing Start on a card
 authorises the *work* in that card's plan and, once the card closes to Done,
