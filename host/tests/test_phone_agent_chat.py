@@ -21,7 +21,7 @@ def _read(name):
 def _screen():
     conv = _read("ConversationView.swift")
     return conv.split("struct ConversationScreen: View", 1)[1].split(
-        "struct ConversationClose", 1)[0]
+        "struct ConversationRunRow", 1)[0]
 
 
 def test_the_chip_reads_chat():
@@ -48,12 +48,13 @@ def test_the_echoes_map_onto_the_chat():
 
 def test_the_chat_bar_leads_and_the_composer_follows():
     screen = _screen()
-    screen = screen[screen.index("var body: some View"):]
-    chat = screen.index("CommChatView(")
-    assert screen.index("chatBar") < chat
-    assert "CommPhonePhasePill(phase: phase)" in _screen()
-    assert screen.index("CommPhoneSweep(phase: phase)") < chat
-    assert screen.index("part: .composer") > chat
+    body = screen[screen.index("var body: some View"):screen.index("private var header")]
+    chat = body.index("CommChatView(")
+    assert body.index("header") < chat < body.index("dock")
+    assert "asksInField: true" in body
+    header = _block(screen, "private var header: some View")
+    assert "ChatHeader(lead: .back(back), name: nickname" in header
+    assert "MessageField(" in _block(screen, "private var dock: some View")
 
 
 def test_the_agent_only_rows_are_gone():
@@ -76,16 +77,17 @@ def test_the_comm_chat_takes_a_name():
 
 
 def test_details_reads_in_order():
-    src = _read("AgentDetailView.swift")
+    src = _read("AgentFactsView.swift")
     rest = _code(_block(src, "private var rest: some View"))
-    needles = ["statusSummary", "body(for: agent)", "runFacts", "placeFacts",
-               "originLead", "CollaborationView("]
+    needles = ["PhoneAgentFacts.head(", "body(for: agent)", "runFacts", "placeFacts",
+               "originLead", "messageQueueBlock", "journey", "runRails",
+               "CollaborationView("]
     positions = [rest.index(n) for n in needles]
     assert positions == sorted(positions)
     assert "AgentSheetLead.DetailsSection." in rest
     assert '"# stdout"' not in src
     section = src.split("struct PhoneDetailsSection", 1)[1].split("struct PhoneFactRow", 1)[0]
-    for needle in ("Theme.card", ".accessibilityAddTraits(.isHeader)", "cornerRadius: 12"):
+    for needle in ("LookCard {", ".accessibilityAddTraits(.isHeader)"):
         assert needle in section, needle
 
 

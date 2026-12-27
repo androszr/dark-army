@@ -25,6 +25,7 @@ PHONE = ROOT / "ios" / "BobPhone"
 MODELS = PHONE / "Models.swift"
 PROCESS = PHONE / "ProcessTable.swift"
 DETAIL = PHONE / "AgentDetailView.swift"
+FACTS = PHONE / "AgentFactsView.swift"
 PANEL_MODELS = ROOT / "panel" / "Sources" / "BobPanel" / "Models.swift"
 DAEMON = ROOT / "host" / "dark_army_daemon"
 SAMPLES = DAEMON / "samples.py"
@@ -176,9 +177,9 @@ def test_the_detail_line_is_the_signals_register():
 
 
 def test_the_detail_view_reads_the_trend_through_context_line():
-    detail = _read(DETAIL)
+    detail = _read(FACTS)
     facts = _member(detail, "private var runFacts: [AgentSheetLead.DetailFact] {")
-    assert "Self.contextLine(ctx: $0, trend: agent.trend)" in facts
+    assert "AgentDetailView.contextLine(ctx: $0, trend: agent.trend)" in facts
     assert '("context"' in facts
     # The label is a row's own now: no `ctx       ` prefix survives.
     assert detail.count('"ctx       \\(') == 0

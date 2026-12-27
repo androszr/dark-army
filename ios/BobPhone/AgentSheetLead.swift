@@ -1,25 +1,49 @@
 import Foundation
 
-/// What the agent sheet's lead says and how big its still is, as rules with
-/// no view in them. Foundation only, so the host suite compiles and runs
-/// them under `swiftc` beside `PhoneSheet.swift` and `ConversationModels.swift`
+/// What the agent sheet's head and pages say, as rules with no view in them.
+/// Foundation only, so the host suite compiles and runs them under `swiftc`
+/// beside `PhoneSheet.swift` and `ConversationModels.swift`
 /// (`host/tests/test_phone_sheet_lead.py`), and the phone job runs the same
 /// table (`AgentSheetLeadTests.swift`).
-///
-/// The half-height sheet exists to answer from, so at that height the lead
-/// is a glance: the name, one status line, the card chip. The large still
-/// comes back when the sheet is dragged up.
 enum AgentSheetLead {
-    /// The still beside the name at half height.
-    static let compactStill: CGFloat = 40
-    /// The still at full height — the lead's large portrait.
-    static let fullStill: CGFloat = 96
+    /// The face in the sheet's head.
+    static let faceSize: CGFloat = 48
 
-    /// The lead still's size for the sheet's current height. A view drawn
-    /// outside a sheet (no detent: a saved decision, a held notification
-    /// page) keeps the full size it always had.
-    static func stillSize(detent: SheetDetent?) -> CGFloat {
-        detent == .medium ? compactStill : fullStill
+    /// What the sheet shows under its head, one of five.
+    enum SheetState: String {
+        case question, permission, waiting, working, resting
+    }
+
+    /// A permission blocks a tool, so it leads a question; an open ask leads
+    /// whatever bucket the Mac has the row in.
+    static func state(bucket: String, question: Bool, permission: Bool) -> SheetState {
+        if permission { return .permission }
+        if question { return .question }
+        switch bucket {
+        case "waiting": return .waiting
+        case "running": return .working
+        default: return .resting
+        }
+    }
+
+    /// The state line under the name, in the Agents list's words. `time` is
+    /// `AgentsRules.span` (empty under a minute or undated); `rest` is the
+    /// resting row's end word.
+    static func stateWords(_ state: SheetState, time: String, rest: String) -> String {
+        let head: String
+        switch state {
+        case .question: head = "Asks a question"
+        case .permission: head = "Asks permission"
+        case .waiting: head = "Waiting for you"
+        case .working: head = "Working"
+        case .resting: return rest.isEmpty ? "Resting" : rest
+        }
+        return time.isEmpty ? head : head + " \u{00B7} " + time
+    }
+
+    /// `2 of 3`, for a dialog asking several questions one at a time.
+    static func step(_ index: Int, of count: Int) -> String {
+        "\(index + 1) of \(count)"
     }
 
     /// The one line under the name: what the agent is doing, how long it
@@ -103,7 +127,7 @@ enum AgentSheetLead {
 
     /// The Details page's sections, top to bottom.
     enum DetailsSection: String, CaseIterable {
-        case status, latest, run, place, origin, collaboration
+        case status, latest, run, place, origin, queue, rails, collaboration
 
         var title: String {
             switch self {
@@ -112,6 +136,8 @@ enum AgentSheetLead {
             case .run: return "RUN"
             case .place: return "WHERE"
             case .origin: return "ORIGIN"
+            case .queue: return "QUEUE"
+            case .rails: return "JOURNEY"
             case .collaboration: return "COLLABORATION"
             }
         }

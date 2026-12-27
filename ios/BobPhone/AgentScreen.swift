@@ -1,49 +1,38 @@
 import Foundation
 
-/// The phone's container around `DetailTab`.
+/// The pages of one agent's sheet: the phone's recorded exception to the
+/// Mac's detail tabs (`docs/phone-contract.md`, *One sheet, two buttons*).
 ///
-/// Main, Chat and Details are the phone's own screens, in that order
-/// along the top of the agent sheet. Main is the sheet's lead — the still,
-/// who this is, the card and every verb — as one scrolling page; the others
-/// keep only the card's title above them. `DetailTab` stays the Mac-shared
-/// rule for the stream and is never a case here.
-///
-/// **Chat is the old Terminal tab** (5 Dec 2026): the session's conversation drawn
-/// as a chat, answered from the same screen. Its case keeps the name and the
-/// stored word `Conversation`, so a saved place still restores onto it; the
-/// chip reads `label`. The raw emulator is `.terminal`, never a chip: a
-/// press inside the chat opens it full screen, and closing it comes back to
-/// the chat.
+/// `main` is the sheet itself: who the agent is, what it asks and the
+/// answers, at half height. `conversation` (**Chat**) and `details` open from
+/// the sheet's two buttons at full height, and Back returns. `terminal` is
+/// the raw emulator, a full-screen cover reached from the sheet's menu or the
+/// chat's. The raw values are what a saved place holds, so they stay.
 enum AgentScreen: String, CaseIterable {
     case main = "Main"
     case conversation = "Conversation"
     case details = "Details"
     case terminal = "Terminal"
 
-    /// Where an agent with no remembered page lands: Main, the first tab. An
-    /// agent opened before lands on its remembered page instead
+    /// Where an agent with no remembered page lands: the sheet. An agent
+    /// opened before lands on its remembered page instead
     /// (`AgentPageMemory`, `PhonePlace.swift`).
     static let defaultScreen: AgentScreen = .main
 
-    /// Main whatever the Mac serves: it needs no read of its own. The
+    /// The sheet whatever the Mac serves: it needs no read of its own. The
     /// argument stays so a caller that once chose by the conversation
     /// marker still compiles.
     static func defaultScreen(supported: Bool) -> AgentScreen { .main }
 
-    /// The chips drawn: Main, Chat and Details, hosted or
-    /// not — a session in an editor still has a conversation to read and
-    /// answer. The raw screen is opened from inside the chat.
-    static func chips(hosted: Bool) -> [AgentScreen] {
-        [.main, .conversation, .details]
-    }
+    /// The sheet's two buttons.
+    static let buttons: [AgentScreen] = [.conversation, .details]
 
-    /// The word on the chip.
+    /// The word on the button.
     var label: String {
         self == .conversation ? "Chat" : rawValue
     }
 
-    /// Whether the chat offers the raw screen: only on a terminal Dark Army
-    /// hosts.
+    /// Whether the raw screen is offered: only on a terminal Dark Army hosts.
     static func offersRaw(hosted: Bool) -> Bool { hosted }
 
     /// The screen actually drawn. A row without a hosted terminal cannot
@@ -53,15 +42,14 @@ enum AgentScreen: String, CaseIterable {
         return screen
     }
 
-    /// Where closing the raw screen lands: back on the chat it opened from.
+    /// Where closing the raw screen lands when it was not opened from the
+    /// sheet, and where a remembered raw screen comes back.
     static let afterRaw: AgentScreen = .conversation
 
-    /// Whether the fixed top keeps only the card's title: every tab but Main,
-    /// whose page is the whole lead.
-    static func titleOnly(_ screen: AgentScreen) -> Bool { screen != .main }
-
-    /// Which stream tab the screen implies. Only the raw screen is a stream.
-    static func detailTab(_ screen: AgentScreen) -> DetailTab {
-        screen == .terminal ? .terminal : .details
+    /// Whether the live screen is on show, and so whether the stream is
+    /// connected and the Mac holds that terminal's width. Only the raw
+    /// screen's cover answers true.
+    static func terminalAttached(hosted: Bool, screen: AgentScreen) -> Bool {
+        hosted && screen == .terminal
     }
 }

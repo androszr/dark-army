@@ -934,19 +934,6 @@ def test_phone_404_latches_only_on_an_older_mac():
 
 @pytest.mark.slow
 def test_agent_screen_rules_run_under_swiftc(tmp_path):
-    detail_src = DETAIL.read_text()
-    start = detail_src.index("enum DetailTab: String, CaseIterable {")
-    depth = 0
-    for i, ch in enumerate(detail_src[start:], start):
-        if ch == "{":
-            depth += 1
-        elif ch == "}":
-            depth -= 1
-            if depth == 0:
-                detail_enum = detail_src[start:i + 1]
-                break
-    else:
-        raise AssertionError("DetailTab enum not found")
     harness = r'''
 import Foundation
 struct In: Decodable {
@@ -957,49 +944,37 @@ struct In: Decodable {
 let input = try! JSONDecoder().decode(In.self, from: FileHandle.standardInput.readDataToEndOfFile())
 let screen = AgentScreen(rawValue: input.screen) ?? .details
 var out: [String: Any] = [:]
-out["chipsUnhosted"] = AgentScreen.chips(hosted: false).map { $0.rawValue }
-out["chipsHosted"] = AgentScreen.chips(hosted: true).map { $0.rawValue }
+out["buttons"] = AgentScreen.buttons.map { $0.label }
 out["pane"] = AgentScreen.pane(hosted: input.hosted, screen: screen).rawValue
-out["detailTab"] = AgentScreen.detailTab(screen).rawValue
+out["attached"] = AgentScreen.terminalAttached(hosted: input.hosted, screen: screen)
 out["defaultOn"] = AgentScreen.defaultScreen(supported: true).rawValue
 out["defaultOff"] = AgentScreen.defaultScreen(supported: false).rawValue
 let data = try! JSONSerialization.data(withJSONObject: out, options: [.sortedKeys])
 FileHandle.standardOutput.write(data)
 '''
     path = tmp_path / "AgentScreenProbe.swift"
-    path.write_text("import Foundation\n" + detail_enum + "\n"
-                    + AGENT_SCREEN.read_text() + "\n" + harness)
+    path.write_text("import Foundation\n" + AGENT_SCREEN.read_text() + "\n" + harness)
     executable = tmp_path / "AgentScreenProbe"
     swift_build.build([], name=executable.name, harness=path.read_text(encoding="utf-8"),
                       harness_name=path.name, timeout=180, missing="skip",
                       into=executable.parent)
-    ran = subprocess.run(
-        [str(executable)],
-        input=json.dumps({"hosted": False, "screen": "Terminal",
-                          "supported": True}),
-        capture_output=True, text=True, timeout=30)
-    assert ran.returncode == 0, ran.stderr
-    out = json.loads(ran.stdout)
-    # The chat is the Terminal tab (its stored word stays `Conversation`);
-    # the raw screen is no chip, and without a hosted terminal it falls back
-    # to the chat.
-    assert out["chipsUnhosted"] == ["Main", "Conversation", "Details"]
-    assert out["chipsHosted"] == ["Main", "Conversation", "Details"]
+
+    def ask(hosted, screen):
+        ran = subprocess.run(
+            [str(executable)],
+            input=json.dumps({"hosted": hosted, "screen": screen, "supported": True}),
+            capture_output=True, text=True, timeout=30)
+        assert ran.returncode == 0, ran.stderr
+        return json.loads(ran.stdout)
+
+    # Two buttons, and the chat's stored word stays `Conversation`; without a
+    # hosted terminal the raw screen falls back to the chat.
+    out = ask(False, "Terminal")
+    assert out["buttons"] == ["Chat", "Details"]
     assert out["pane"] == "Conversation"
-    tab_term = subprocess.run(
-        [str(executable)],
-        input=json.dumps({"hosted": True, "screen": "Terminal",
-                          "supported": True}),
-        capture_output=True, text=True, timeout=30)
-    tab = json.loads(tab_term.stdout)
-    assert tab["detailTab"] == "Terminal"
-    tab_conv = subprocess.run(
-        [str(executable)],
-        input=json.dumps({"hosted": True, "screen": "Conversation",
-                          "supported": True}),
-        capture_output=True, text=True, timeout=30)
-    conv = json.loads(tab_conv.stdout)
-    assert conv["detailTab"] == "Details"
+    assert out["attached"] is False
+    assert ask(True, "Terminal")["attached"] is True
+    assert ask(True, "Conversation")["attached"] is False
     assert out["defaultOn"] == "Main"
     assert out["defaultOff"] == "Main"
 
