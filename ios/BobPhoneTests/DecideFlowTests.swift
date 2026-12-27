@@ -238,6 +238,30 @@ final class DecideFlowTests: XCTestCase {
         XCTAssertFalse(spoken(window).contains("The Mac says no."), spoken(window))
     }
 
+    func testASkipAfterARefusalStandsWhenAnotherCardIsRefused() throws {
+        client.snapshot.board.cards = [done("c1"), done("c2")]
+        let window = try mount(QuickDecisionsView(client: client))
+        try activate(QuickDecisions.spoken(.reviewMerge), in: window)
+        until { presses.contains { $0.scope == "c1" } }
+        let first = try XCTUnwrap(presses.first { $0.scope == "c1" })
+        client.receipts.refuse(first.id, detail: "The Mac says no to one.")
+        wait()
+        // Sending c1 turned the page to c2: press it, then go back to c1.
+        try activate(QuickDecisions.spoken(.reviewMerge), in: window)
+        until { presses.contains { $0.scope == "c2" } }
+        wait()
+        try activate("Card c1", in: window)
+        try activate(QuickDecisions.skipSpoken, in: window)
+        try activate("Finish", in: window)
+        XCTAssertTrue(spoken(window).contains("You sent 1 to merge and skipped 1."),
+                      spoken(window))
+        let second = try XCTUnwrap(presses.first { $0.scope == "c2" })
+        client.receipts.refuse(second.id, detail: "The Mac says no to two.")
+        wait()
+        XCTAssertTrue(spoken(window).contains("You skipped 1."), spoken(window))
+        XCTAssertTrue(spoken(window).contains("1 card left"), spoken(window))
+    }
+
     private func planned(_ id: String) -> BoardCard {
         var card = BoardCard()
         card.id = id
@@ -402,6 +426,35 @@ final class DecideFlowTests: XCTestCase {
         wait()
         XCTAssertTrue(spoken(window).contains("PASSED"), spoken(window))
         XCTAssertFalse(spoken(window).contains("Not recorded yet"), spoken(window))
+    }
+
+    func testARefusalDrawnHereLeavesTheUnsentList() throws {
+        let window = try mount(reader("## Steps\n1. Look."))
+        let verdict = client.receipts.enqueue(
+            action: PhoneActions.boardManualOutcome, scope: check().path,
+            fields: ["path": check().path, "status": "failed", "note": "It stayed dark."],
+            effect: .none, pairingToken: "t", authorised: false)
+        client.receipts.refuse(verdict.id, detail: "The Mac says no.")
+        XCTAssertEqual(presses.first?.state, .stuck)
+        wait()
+        XCTAssertTrue(spoken(window).contains("The Mac says no."), spoken(window))
+        XCTAssertEqual(presses.first?.state, .refused)
+        close(window)
+
+        client.receipts.forget()
+        client.snapshot.board.cards = [done("c1"), done("c2")]
+        let walk = try mount(QuickDecisionsView(client: client))
+        try activate(QuickDecisions.spoken(.reviewMerge), in: walk)
+        until { !presses.isEmpty }
+        wait()
+        let sent = try XCTUnwrap(presses.first)
+        client.receipts.refuse(sent.id, detail: "The Mac says no.")
+        wait()
+        XCTAssertEqual(presses.first?.state, .stuck, "its page is not in front")
+        CardPress.presses.undo()
+        try activate(QuickDecisions.skipSpoken, in: walk)
+        XCTAssertTrue(spoken(walk).contains("The Mac says no."), spoken(walk))
+        XCTAssertEqual(presses.first?.state, .refused)
     }
 
     func testAReloadKeepsTheOpenedCheck() throws {

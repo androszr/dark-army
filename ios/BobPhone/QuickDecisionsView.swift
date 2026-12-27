@@ -57,6 +57,7 @@ struct QuickDecisionsView: View {
     var body: some View {
         let listed = Self.items(client.snapshot)
         let refused = walk.ids.filter { refusalWords($0) != nil }
+        let drawn = walk.finished ? refused : refused.filter { $0 == walk.current }
         return VStack(spacing: 0) {
             LookTopBar(lead: .back { dismiss() }, title: QuickDecisions.title,
                        detail: walk.counter.isEmpty ? nil : walk.counter,
@@ -99,10 +100,17 @@ struct QuickDecisionsView: View {
                   walk.current == sent.card else { return }
             walk.show(walk.next(after: sent.card))
         }
-        .onChange(of: refused, initial: true) { _, ids in
-            for id in ids where tried[id]?.verb != .approve {
+        .onChange(of: refused) { before, ids in
+            // A refusal is taken once: a Skip after it stands, whatever
+            // another card's refusal does to this list.
+            for id in ids where !before.contains(id) && tried[id]?.verb != .approve {
                 walk.takeBack(id)
+                counted[id] = nil
             }
+        }
+        // The Mac's words are on this screen: the press is no longer unsent.
+        .onChange(of: drawn) { _, ids in
+            for id in ids { client.readQueueNote(for: id) }
         }
     }
 

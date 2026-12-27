@@ -107,7 +107,6 @@ enum ManualCheckPages {
         return parts.joined(separator: " · ")
     }
 
-    /// A search reply is drawn only while its words are still the typed ones.
     static let cutLine = "These steps are cut off. The rest is in the check on your Mac."
 
     /// Whether the list's preview lost the end of the steps.
@@ -123,6 +122,7 @@ enum ManualCheckPages {
         }
     }
 
+    /// A search reply is drawn only while its words are still the typed ones.
     static func accepts(asked: String, current: String) -> Bool { asked == current }
 
     enum Verdict: Equatable {

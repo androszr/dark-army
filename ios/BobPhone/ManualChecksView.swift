@@ -328,6 +328,7 @@ struct ManualCheckReaderView: View {
             case .refused:
                 // The typed reason comes back, from the press's own fields.
                 if let typed = newest?.fields["note"], !typed.isEmpty { note = typed }
+                client.readQueueNote(for: entry.path)
             case .none, .waiting: break
             }
         }

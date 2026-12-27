@@ -3278,7 +3278,9 @@ card to decide (`AskRules.decideTitle`); it pushes
   action*, made during this walk, `refused`, or `stuck` with other words than
   "nothing has changed", takes the card out of the count. In front, the bar
   shows the Mac's words with *Try again*; otherwise the end page lists the
-  card and opens it on a press. The page never turns by itself.
+  card and opens it on a press. The page never turns by itself. A refusal is
+  taken once, so a Skip after it stands; drawn words are read
+  (`readQueueNote`), here and on a check, so no unsent row is left behind.
 - **A card counts only while its press stands**: held, or with a receipt made
   since it. Undo on the card screen leaves neither, so the walk takes the card
   back; so does the Board offering another verb (Review & merge that became
