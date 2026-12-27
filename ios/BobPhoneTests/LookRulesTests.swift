@@ -155,20 +155,21 @@ final class LookRulesTests: XCTestCase {
         XCTAssertEqual(second, 1)
     }
 
-    func testTheSameIdPressedAgainDropsTheFirstUnsent() async {
+    func testTheSameIdPressedAgainDropsTheFirstAndTheWaitSendsTheSecond() async {
         let presses = LookPresses()
         var first = 0, second = 0
         presses.press(id: "a", words: "One") { first += 1 }
-        presses.press(id: "a", words: "Two") { second += 1 }
+        presses.press(id: "a", words: "Two", expiresIn: 60) { second += 1 }
         XCTAssertEqual(first, 0)
         XCTAssertEqual(second, 0)
         XCTAssertEqual(presses.current?.words, "Two")
         await settle { second > 0 }
         XCTAssertEqual(first, 0)
         XCTAssertEqual(second, 1)
+        XCTAssertNil(presses.current)
     }
 
-    func testTheSameIdAboutToExpireStillDropsTheFirst() async {
+    func testAPressAboutToExpireGoesAtOnceAndStillDropsTheFirst() async {
         let presses = LookPresses()
         var first = 0, second = 0
         presses.press(id: "a", words: "One") { first += 1 }
@@ -238,24 +239,6 @@ final class LookRulesTests: XCTestCase {
         XCTAssertEqual(cover.scheme, .dark)
         XCTAssertEqual(host.traitCollection.userInterfaceStyle, .dark)
         XCTAssertEqual(window.traitCollection.userInterfaceStyle, .dark)
-    }
-
-    func testTheWaitSendsByItself() async {
-        let presses = LookPresses()
-        var sent = 0
-        presses.press(id: "a", words: "Sample", expiresIn: 60) { sent += 1 }
-        XCTAssertEqual(sent, 0)
-        await settle { sent > 0 }
-        XCTAssertEqual(sent, 1)
-        XCTAssertNil(presses.current)
-    }
-
-    func testAPressAboutToExpireGoesAtOnce() {
-        let presses = LookPresses()
-        var sent = 0
-        presses.press(id: "a", words: "Sample", expiresIn: 9) { sent += 1 }
-        XCTAssertEqual(sent, 1)
-        XCTAssertNil(presses.current)
     }
 
     // MARK: - bars over a page that stays dark
