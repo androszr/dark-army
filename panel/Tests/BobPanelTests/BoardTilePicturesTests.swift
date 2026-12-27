@@ -245,7 +245,7 @@ final class BoardTilePicturesTests: XCTestCase {
             column(Array(states()[11...15]))
             DeployGroupView(client: client, feed: client.boardFeed, state: state)
             asked.padding(.horizontal, 12)
-        })
+        }.fixedSize(horizontal: false, vertical: true))
     }
 
     /// The Ship panel: one project ready, one stopped by its check, one held,

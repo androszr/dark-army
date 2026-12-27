@@ -131,7 +131,8 @@ final class BoardScreenTests: XCTestCase {
         else { throw XCTSkip("set DARK_ARMY_LOOK_OUT to draw") }
         let out = URL(fileURLWithPath: folder)
         try FileManager.default.createDirectory(at: out, withIntermediateDirectories: true)
-        let snapshot = try madeUpSnapshot()
+        var snapshot = try madeUpSnapshot()
+        snapshot.board.doneClearToken = String(repeating: "a", count: 64)
         let shots: [(String, NSSize, (BoardState) -> Void)] = [
             ("wide", NSSize(width: 1240, height: 820), { _ in }),
             ("strips", NSSize(width: 970, height: 760), { _ in }),

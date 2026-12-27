@@ -116,7 +116,11 @@ final class CardWindowPicturesTests: XCTestCase {
         board.dispatchEnabled = true
         board.tools = ["claude", "codex"]
         board.projects = [BoardProject(name: "garden-planner", root: root)]
-        board.cards = [card]
+        // A second one, so "Waits on" has something to offer.
+        var other = card
+        other.id = "p2"
+        other.title = "Paint the made-up station"
+        board.cards = [card, other]
         client.snapshot.board = board
         client.boardFeed.take(client.snapshot)
         let state = BoardState()

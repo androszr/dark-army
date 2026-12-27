@@ -18,6 +18,11 @@ final class HistoryScoutingRenderTests: XCTestCase {
         list.sources[0].inspiration = "Good apps hide the first failure: they wait and try again."
         list.pending = [try LibraryFixtures.decode([
             "card_id": "p1", "title": "example.net/maps-offline", "line": "Vex is reading it"])]
+        list.scout = try LibraryFixtures.decode([
+            "supported": true, "on": true, "hour": 7, "day": "Sun 27 Dec",
+            "line": "Read 4 pages. 3 new ideas, one worth a plan.",
+            "sources": [["id": "a", "title": "example.net/trails"],
+                        ["id": "b", "title": "example.org/toy-trains"]]])
         page.take(list)
         if ticked { page.selection = Set(page.order) }
         return page

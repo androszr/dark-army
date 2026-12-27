@@ -99,6 +99,8 @@ final class UnsentPicturesTests: XCTestCase {
         }
         try window.write(to: url)
         TalkMic.cancelHold?()
+        // The words that stood there before the hold are kept again.
+        window.settle(0.2)
     }
 
     private func converse(_ client: DaemonClient, unsent: Bool) throws {
