@@ -87,17 +87,17 @@ enum CommDrafts {
         }
     }
 
-    /// A refused message's words, put back: alone when the draft is empty,
-    /// above what was typed since otherwise. The composer on screen hears
-    /// `restored` and reloads.
-    static let restored = Foundation.Notification.Name("CommDrafts.restored")
-
+    /// Words another page asks him with, above what is typed (`openChiefConversation`).
     static func restore(_ session: String, _ words: String) {
         let now = text(session)
         set(session, now.isEmpty ? words : words + "\n" + now)
         flush()
         NotificationCenter.default.post(name: restored, object: session)
     }
+
+    /// A draft another part of the panel changed: the field on screen hears it
+    /// and reloads.
+    static let restored = Foundation.Notification.Name("CommDrafts.restored")
 
     /// The unsent messages of every other conversation, newest first.
     static func others(than session: String) -> [(session: String, text: String)] {

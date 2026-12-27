@@ -54,7 +54,7 @@ words with whatever held only it (quotes, backticks, brackets, an emptied
 left). The name ends at the first picture extension, so a path glued to the
 next word is still found; a word stuck in front stays. It runs on the person's
 messages only, never a fold or a card line, and everything that compares or
-sends (echo matching, `chipLabel`, folds, recall, restore) keeps the original
+sends (echo matching, `chipLabel`, folds, recall, *Messages not sent*) keeps the original
 text; copying a selection gives the words shown.
 
 On the Mac the pictures sit above the words (`CommSentFiles`), with no bubble
@@ -81,7 +81,9 @@ chat takes words. What it offers, says and leaves out is `MessageFieldDesk`
   (the channel takes words only once the agent has stopped, or only after its
   question: the words are kept and Send waits, saying why) or `none` (the
   field cannot be written, says why and keeps its words; *Jump to terminal*
-  stands beside it where there is one). Stop is only ever on `terminal`.
+  stands beside it where there is one). `opening` holds one message for a
+  conversation that is not up (*Messages not sent*). Stop is only ever on
+  `terminal`.
 - **It grows by whole lines** (`FieldLines.swift`, the phone's file byte for
   byte): 12 in the column, 14 elsewhere, fewer in a short pane, never half a
   line. From the second line the words take the full width and the buttons go
@@ -413,20 +415,63 @@ the person is filed in the question queue with `dark_army_queue_ask`; he asks
 no "what next" (`docs/chief-agent.md`, *The question queue*). Lead tabs' docks
 are unchanged.
 
-## Talk in the Chief Agent's chat (21 Dec 2026)
+## One microphone in every chat (27 Dec 2026)
 
-A hold-to-talk microphone (`ChiefTalkButton`, `ChiefTalk.swift`) sits in his
-Mac composer, an AppKit mouseDown / mouseUp probe, one `.clickable()`. It owns
-one `TalkListening` (on device, no network); live words go to the draft; on
-release the three-way `ChiefTalkDecision.after` runs: send through `submit()`,
-pick his open single-choice question's option through `answerQuestion`, answer
-it in own words (`.other`, below) or keep the words in the field when the ask is
-one voice cannot answer. A multi-question or multi-select
-ask is never answered by voice. `TalkMic.chatBusy` and the global hold refuse
-each other (one microphone); every end path clears it. Event
-`comm_mic_used {outcome: sent | picked | other | kept | empty | refused}`, never the
+A hold-to-talk microphone (`MessageMic`, `ChiefTalk.swift`) stands in every
+chat's message field; there is no Dictate button in a chat. It owns one
+`TalkListening` (on device, no network). While it is held the words appear in
+the field, `TalkLevelBars` stand in the buttons' place and the line under the
+field says how to send and how to cancel. Letting go runs
+`ChiefTalkDecision.after`: send through the field's own submit, pick the open
+single-choice question's option, answer it in own words (`.other`, below), or
+keep the words with the reason when the ask is one voice cannot answer. A
+multi-question or multi-select ask is never answered by voice. A pick that is
+refused puts the spoken words in the field with the reason.
+
+- **Cancelled**: letting go more than 80 pt away, Escape (before anything else
+  Escape does, `KeyMonitor`), leaving the chat, hiding the window, a sheet or
+  the time limit. What was typed before comes back and nothing is sent
+  (`TalkMic.cancelHold`).
+- **Off**: the note under the field offers **Open Settings**, for the
+  microphone's permission alone.
+- **From the keyboard** and for VoiceOver one *Talk* action starts, and the
+  same one sends.
+
+`TalkMic.chatBusy` and the global hold refuse each other (one microphone);
+every end path clears it. Event `comm_mic_used {outcome, target}`, never the
 words. The phone's equivalent is in `docs/phone-contract.md`, *Talk to the Chief
 Agent*.
+
+## Messages not sent (27 Dec 2026)
+
+No written message is lost on the Mac (`ChatUnsent.swift`,
+`ChatUnsentTests`). A send writes the message to disk (`comm.unsent`, beside
+the drafts), then the field lets go of it, then it goes out with its bubble in
+the chat. Taken: the record goes. Refused, or no answer: the bubble leaves and
+the message stands above the field in `NotSentStrip`, word for word with its
+reason, through a relaunch.
+
+- **Try again** sends it once more by the route of the moment; an answer in own
+  words only while that same question is open. **Edit** puts it after what is
+  typed, its pictures attached again. **Remove** has Undo. Nothing is ever sent
+  again by itself.
+- A record holds each picture's path, never `[image-N]`: those numbers start
+  again after a send.
+- No answer may mean it arrived: the reason says so, and the record goes when
+  the journal shows the message at or after the time it was sent.
+- Too long with its pictures' paths: it stays in the field with the reason
+  under it, and nothing is recorded.
+- **A conversation that is not up** (`MessageRoute.opening`, `ChatOpener`): the
+  Chief Agent off duty, or a lead that is starting. One message waits above the
+  field, a second joins it, and it goes in once when he is ready by the talk
+  key's rules (`TalkRules.decision`). Writing to the Chief Agent opens him once;
+  Lead Agents is opened only by its own button (`ClosedChatPage`). Until a
+  session exists the words are kept under `chief` or `lead:<tab>` and move to
+  the session when it appears.
+- Under it stand the messages Dark Army itself holds (`MessageQueueBand`,
+  `docs/steering-queue.md`).
+
+Event `comm_message_rescued {action, reason}`.
 
 ## Answer in your own words (21 Dec 2026)
 
@@ -436,7 +481,7 @@ Chief Agent's chat or Lead Agents', on the Mac (`MissionChatPane.send`) and the
 phone (`CommView.send`; the phone also offers **Say something else…** under a
 question standing in the field's place, which brings the field back), posts `answer_question` with `other_text` instead of
 `terminal_input`; the placeholder reads `CommChat.ownWordsPlaceholder`. The
-echo, the settle and the restore-on-refusal are the typed route's own. A line
+echo, the settle and *Messages not sent* are the typed route's own. A line
 with a pasted picture or staged photos keeps the typed route, which the daemon
 refuses in words. `terminal_input` never changes meaning: its
 `TERMINAL_QUESTION_REFUSAL` stands. The words stay in the chat as the person's

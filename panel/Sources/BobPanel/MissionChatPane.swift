@@ -229,16 +229,15 @@ final class CommChatFeed: ObservableObject {
     }
 
     func addEcho(_ echo: CommChat.Echo, session: String) {
-        // A refusal stays until the next send, then goes.
-        var list = (echoes[session] ?? []).filter { $0.refusal.isEmpty }
-        list.append(echo)
-        echoes[session] = list
+        echoes[session, default: []].append(echo)
     }
 
-    func settleEcho(_ id: String, session: String, refusal: String) {
+    /// Taken, or gone from the chat: a refused message stands above the field
+    /// (`NotSentStrip`).
+    func settleEcho(_ id: String, session: String, accepted: Bool) {
         guard var list = echoes[session],
               let at = list.firstIndex(where: { $0.id == id }) else { return }
-        if refusal.isEmpty { list[at].taken = true } else { list[at].refusal = refusal }
+        if accepted { list[at].taken = true } else { list.remove(at: at) }
         echoes[session] = list
     }
 
@@ -747,11 +746,19 @@ struct MissionChatPane: View {
                 }
         })
         .onChange(of: askKey, initial: true) { _, key in trackDock(key, bubbles: bubbles) }
-        .task(id: "\(session)|\(running)|\(echoes.filter { $0.refusal.isEmpty }.count)") {
+        .task(id: "\(session)|\(running)|\(echoes.count)") {
             await follow()
         }
         .onChange(of: visible) { _, now in if now { pace.touch() } }
-        .onAppear { ChatNewest.shared.join(reader, handle, column: chief) }
+        .onAppear {
+            ChatNewest.shared.join(reader, handle, column: chief)
+            // Written while this conversation had no session yet.
+            if chief {
+                ChatUnsent.shared.move(from: ChatUnsent.chief, to: session)
+            } else if canSend == nil, let tab = leadTab {
+                ChatUnsent.shared.move(from: ChatUnsent.lead(tab), to: session)
+            }
+        }
         .onDisappear {
             ChatNewest.shared.leave(reader)
             jumper.cancel()
@@ -792,6 +799,15 @@ struct MissionChatPane: View {
                             answers?.agent.replyOptions ?? [], empty: true, asking: asking,
                             stopped: !running, route: route),
                          send: { send($0) })
+        } unsent: {
+            if onAskChief == nil {
+                NotSentStrip(chat: session, who: MessageFieldDesk.spoken(chat: chat, name: name),
+                             pane: paneHeight.rounded(), handle: handle,
+                             canRetry: canRetry, retry: retry)
+                if let queue = facts.facts.queue, !queue.items.isEmpty {
+                    MessageQueueBand(queue: queue).padding(.bottom, 6)
+                }
+            }
         } question: {
             // One fixed place, always in the layout: it holds its height from
             // one question to the next, so the messages above never jump
@@ -814,6 +830,7 @@ struct MissionChatPane: View {
     private var route: MessageRoute {
         guard let canSend else {
             return CommRules.canAsk(status: status) ? .terminal
+                : chief ? .opening(who: ChatOpener.Target.chief.name)
                 : .later(reason: "\(MessageFieldDesk.short(name)) is \(status)")
         }
         guard let a = answers else {
@@ -858,41 +875,13 @@ struct MissionChatPane: View {
                             chat: chat, name: name, route: route, linkDown: log.linkDown,
                             ownWords: ChiefTalkPick.ownWordsQuestion(questions) != nil),
                          column: chief, pane: paneHeight.rounded(),
-                         dictation: facts.facts.dictation,
                          handle: handle,
                          onInputFocus: onInputFocus,
                          press: press, send: { send($0) }, complete: complete,
-                         chiefRelease: chief ? chiefRelease : nil,
-                         drafts: FieldDrafts(who: { who($0) }, open: { openChat($0) }))
+                         decide: decide, pick: pick,
+                         drafts: FieldDrafts(who: { ChatNames.who($0, client: client) },
+                                             open: { ChatNames.open($0, client: client) }))
                 .equatable()
-        }
-    }
-
-    /// Who an unsent message is for: a standing chat, or an agent still listed.
-    private func who(_ id: String) -> String? {
-        let mission = client.snapshot.mission
-        if id == mission.sessionId { return CommChat.title }
-        if let tab = mission.tabs.first(where: { $0.sessionId == id }) {
-            return tab.chief ? ChiefAgent.title : tab.scout ? "Scout"
-                : tab.name.isEmpty ? CommChat.title : tab.name
-        }
-        guard let agent = client.snapshot.agents.row(session: id)?.0 else { return nil }
-        return agent.nickname.isEmpty ? ProviderMark.displayName(agent.provider) : agent.nickname
-    }
-
-    /// The chat an unsent message was written in.
-    private func openChat(_ id: String) {
-        let mission = client.snapshot.mission
-        CommFocusGesture.arm()
-        if let tab = mission.tabs.first(where: { $0.sessionId == id }), tab.chief {
-            NotificationCenter.default.post(name: .panelOpenComm, object: "chief")
-        } else if id == mission.sessionId || mission.tabs.contains(where: { $0.sessionId == id }) {
-            MissionTabChoice.shared.selected = id == mission.sessionId ? ""
-                : mission.tabs.first { $0.sessionId == id }?.id ?? ""
-            NotificationCenter.default.post(name: .panelOpenComm, object: nil)
-        } else {
-            NotificationCenter.default.post(name: .panelShowSession, object: id,
-                                            userInfo: ["chat": true])
         }
     }
 
@@ -910,18 +899,23 @@ struct MissionChatPane: View {
                            perform: { press(CommRules.clearLine) })
     }
 
-    /// A line spoken into the Chief Agent's mic: send, pick his open option
-    /// (the same press the answer bars make) or keep the words.
-    private func chiefRelease(_ words: String) -> ChiefTalkDecision {
-        let decision = ChiefTalkDecision.after(words: words, canAsk: canAsk, questions: questions)
-        if case .pick(let index) = decision, let open = ChiefTalkPick.openQuestion(questions) {
-            let sid = session
-            AskPresses.shared.drop(session: sid)
-            Task { @MainActor in
-                _ = await client.answerQuestion(sid, questionId: open.id, index: index)
-            }
-        }
-        return decision
+    /// What a line spoken here does: send, answer his open question (the same
+    /// press the answer bars make) or keep the words.
+    private func decide(_ words: String) -> ChiefTalkDecision {
+        ChiefTalkDecision.after(words: words, canAsk: route.sends, questions: questions)
+    }
+
+    private func pick(_ index: Int) async -> ActionResult {
+        guard let open = ChiefTalkPick.openQuestion(questions), open.options.indices.contains(index)
+        else { return ActionResult(ok: false, detail: "That question is no longer open.") }
+        AskPresses.shared.drop(session: session)
+        return await client.answerQuestion(session, questionId: open.id, index: index)
+    }
+
+    /// The lead's tab this chat is, "" for the main one; nil for any other.
+    private var leadTab: String? {
+        let mission = client.snapshot.mission
+        return session == mission.sessionId ? "" : mission.tabs.first { $0.sessionId == session }?.id
     }
 
     private func follow() async {
@@ -929,7 +923,8 @@ struct MissionChatPane: View {
         while !Task.isCancelled {
             await feed.pull(session, client: client)
             feed.prune(session)
-            let waiting = echoes.filter { $0.refusal.isEmpty }.count
+            ChatUnsent.shared.landed(session, turns: log.turns)
+            let waiting = echoes.count
             let pause = CommChat.followPause(running: running, waiting: waiting,
                                              sinceActive: pace.sinceActive)
             try? await Task.sleep(nanoseconds: UInt64(pause * 1_000_000_000))
@@ -1540,18 +1535,10 @@ struct MissionChatPane: View {
                         .padding(.horizontal, pressed == nil ? 14 : 10)
                         .padding(.vertical, pressed == nil ? 9 : 6)
                         .background(personShape.fill(Look.accentSoft))
-                        .overlay {
-                            if !echo.refusal.isEmpty {
-                                personShape.stroke(Look.warning,
-                                                   style: StrokeStyle(lineWidth: 1, dash: [4, 3]))
-                            }
-                        }
                 }
-                Text(echo.refusal.isEmpty
-                     ? (echo.taken ? CommChat.takenMark : CommChat.sendingMark)
-                     : echo.refusal)
+                Text(echo.taken ? CommChat.takenMark : CommChat.sendingMark)
                     .lookFont(.fine)
-                    .foregroundStyle(echo.refusal.isEmpty ? Look.muted : Look.warning)
+                    .foregroundStyle(Look.muted)
                     .multilineTextAlignment(.trailing)
                     .fixedSize(horizontal: false, vertical: true)
                     .padding(.horizontal, 6)
@@ -1702,9 +1689,9 @@ struct MissionChatPane: View {
         }
     }
 
-    /// One line through the text route; the words show at once as a bubble
-    /// marked *sending*, then *sent*, until the journal records them.
-    /// Answers whether the line went out, so the composer clears its draft.
+    /// One line through the text route: written down (`ChatUnsent`), then
+    /// shown as a bubble marked *sending*, then *sent*, until the journal
+    /// records it. Answers whether the field may let go of the words.
     @discardableResult
     private func send(_ text: String, ownWords: Bool = true) -> Bool {
         // A picture's `[image-N]` goes out as its path (`CommImageRefs`).
@@ -1713,48 +1700,84 @@ struct MissionChatPane: View {
         let route = self.route
         guard !line.isEmpty, route.sends, !session.isEmpty else { return false }
         // Over the cap is refused in words, never clamped (the picture
-        // paths an `[image-N]` expands to count).
-        if CommRules.isOverCap(expanded) {
-            feed.addEcho(CommChat.Echo(id: UUID().uuidString, text: line,
-                                       sentAt: Date().timeIntervalSince1970,
-                                       refusal: CommRules.overCapLine(length: CommRules.length(of: expanded))),
-                         session: session)
-            return false
+        // paths an `[image-N]` expands to count), and the field keeps it.
+        let tooLong = { handle.say(CommRules.overCapLine(length: CommRules.length(of: expanded))) }
+        guard !CommRules.isOverCap(expanded) else { tooLong(); return false }
+        let pictures = CommImageRefs.paths(in: text, scope: session)
+        if case .opening = route {
+            let held = ChatOpener.shared.hold(line, pictures: pictures, phrase: !ownWords,
+                                              chat: session, target: .chief, transport: client)
+            if !held { tooLong() }
+            return held
         }
         PanelAnalytics.track("comm_message_sent", [
             "surface": "mac",
             "target": isMission ? "mission" : "agent",
             "chars_bucket": CommRules.charsBucket(CommRules.length(of: expanded))])
-        let echo = CommChat.Echo(id: UUID().uuidString, text: line,
-                                 sentAt: Date().timeIntervalSince1970)
-        feed.addEcho(echo, session: session)
-        pace.touch()
-        let sid = session
         // His open single pick-one question: the line answers it in the
         // person's own words instead of being typed (the daemon refuses a
         // typed line while a question is open). A pasted picture keeps the
         // typed route, which the daemon refuses in words, and so does a
         // pressed line ("/clear", a chip), which is no answer.
-        let own = ownWords && expanded == text ? ChiefTalkPick.ownWordsQuestion(questions) : nil
-        let words = CommRules.line(from: expanded)
-        // Words that answer his open question drop an answer still held here.
-        if own != nil, !words.isEmpty { AskPresses.shared.drop(session: sid) }
+        let own = ownWords && expanded == text && !CommRules.line(from: expanded).isEmpty
+            ? ChiefTalkPick.ownWordsQuestion(questions) : nil
+        let record = ChatUnsent.Record(text: line, pictures: pictures,
+                                       question: (own ?? questions.first)?.id ?? "",
+                                       answers: own != nil, phrase: !ownWords)
+        ChatUnsent.shared.add(record, chat: session)
+        feed.addEcho(CommChat.Echo(id: record.id, text: line, sentAt: record.at), session: session)
+        deliver(record, again: false)
+        return true
+    }
+
+    /// The write itself, by the route of the moment.
+    private func deliver(_ record: ChatUnsent.Record, again: Bool) {
+        pace.touch()
+        let sid = session, route = self.route
+        // Words that answer an open question drop an answer still held here.
+        if record.answers || route != .terminal { AskPresses.shared.drop(session: sid) }
         Task { @MainActor in
             let result: ActionResult
-            if let own, !words.isEmpty {
-                result = await client.answerQuestionInOwnWords(sid, questionId: own.id, text: words)
+            if record.answers {
+                result = await client.answerQuestionInOwnWords(
+                    sid, questionId: record.question, text: CommRules.line(from: record.text))
             } else if case .reply = route, let answers {
-                AskPresses.shared.drop(session: sid)
-                result = await answers.actions.sendReply(answers.agent, text: line, client: client)
+                result = await answers.actions.sendReply(answers.agent, text: record.text, client: client)
             } else {
-                result = await client.terminalInput(session: sid, text: line)
+                result = await client.terminalInput(session: sid, text: record.text)
             }
-            feed.settleEcho(echo.id, session: sid, refusal: result.ok ? "" : result.detail)
-            // Refused: the words go back into the composer, never lost.
-            if !result.ok { CommDrafts.restore(sid, line) }
+            if again {
+                if result.ok {
+                    feed.addEcho(CommChat.Echo(id: record.id, text: record.text,
+                                               sentAt: Date().timeIntervalSince1970, taken: true),
+                                 session: sid)
+                }
+            } else {
+                feed.settleEcho(record.id, session: sid, accepted: result.ok)
+            }
+            // Refused: the words stand above the field, never lost.
+            ChatUnsent.shared.settle(record.id, result)
             await feed.pull(sid, client: client)
         }
-        return true
+    }
+
+    /// Whether a message not sent may go out again as it is: an answer only
+    /// while its question is still the open one, and no other words where
+    /// they would become an answer.
+    private func canRetry(_ record: ChatUnsent.Record) -> Bool {
+        guard route.sends else { return false }
+        if record.answers { return ChiefTalkPick.ownWordsQuestion(questions)?.id == record.question }
+        guard case .reply = route, asking else { return true }
+        return !record.question.isEmpty && questions.first?.id == record.question
+    }
+
+    private func retry(_ record: ChatUnsent.Record) {
+        guard canRetry(record) else { return }
+        if case .opening = route {
+            ChatOpener.shared.again(record.id, chat: session, target: .chief, transport: client)
+        } else if let claimed = ChatUnsent.shared.claim(record.id) {
+            deliver(claimed, again: true)
+        }
     }
 }
 

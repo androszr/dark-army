@@ -121,4 +121,33 @@ final class MessageFieldDeskTests: XCTestCase {
         XCTAssertEqual(Desk.Row.draft(.init(session: "x", text: "Words", who: "")).title,
                        "“Words” — an agent that is gone")
     }
+
+    func testAConversationThatIsNotUpHoldsTheMessage() {
+        let chief = MessageRoute.opening(who: "the Chief Agent")
+        XCTAssertTrue(chief.sends && chief.writes)
+        XCTAssertEqual(Desk.button(words: true, over: false, working: true, route: chief), .send)
+        XCTAssertEqual(Desk.button(words: false, over: false, working: true, route: chief), .none)
+        XCTAssertEqual(Desk.words(chat: .chief, name: "x", route: chief, linkDown: false, ownWords: false),
+                       "Write to wake him")
+        XCTAssertEqual(Desk.words(chat: .lead, name: "x", route: .opening(who: "Lead Agents"),
+                                  linkDown: false, ownWords: false),
+                       "Write now — it goes in when Lead Agents is ready")
+    }
+
+    func testTheClosedLeadPage() {
+        func page(_ loaded: Bool = true, _ available: Bool = true, _ starting: Bool = false,
+                  _ refused: String = "") -> ClosedChat {
+            .lead(loaded: loaded, available: available, starting: starting, refused: refused)
+        }
+        XCTAssertEqual(page(false, false), .connecting, "never off before the first picture")
+        XCTAssertEqual(page().title, "Lead Agents is off")
+        XCTAssertEqual(page().verb, "Open Lead Agents")
+        XCTAssertNil(page().target)
+        XCTAssertEqual(page(true, true, true).title, "Starting Lead Agents")
+        XCTAssertEqual(page(true, true, true).target, .lead(""))
+        XCTAssertEqual(page(true, false), .tooOld)
+        XCTAssertEqual(page(true, false).verb, "")
+        XCTAssertEqual(page(true, true, false, "Agents are paused.").verb, "Try again")
+        XCTAssertEqual(ClosedChat.chief.verb, "Start him now")
+    }
 }

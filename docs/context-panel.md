@@ -860,7 +860,7 @@ you coral, your turn blue, ended faint with a hollow dot.
 Focus on mount, Escape reaching the composer before `RailLayout.escapeRung`,
 ↑ recall, the "…" menu once a chat has words, `/` and `@` completion and the
 picture tiles: `docs/comm-composer.md`. Event `comm_completion_used {kind}`.
-The question above the field, Chief Agent chat mic: `docs/comm-composer.md`.
+The question above the field, the one microphone, messages not sent: `docs/comm-composer.md`.
 A sent picture draws above its words and opens large over the
 panel: `SentPictures`, byte-pinned with the phone's from `enum SentPictures {`
 down (`test_sent_pictures.py`); `docs/comm-composer.md`, *A sent picture*.

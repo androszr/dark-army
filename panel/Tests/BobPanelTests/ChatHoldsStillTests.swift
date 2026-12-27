@@ -815,6 +815,29 @@ final class ChatHoldsStillTests: XCTestCase {
         XCTAssertTrue(PumpWait.until { keeper.rested == nil }, "the check was kept")
     }
 
+    // MARK: - Messages not sent
+
+    func testTheStripComesGrowsAndGoesAndTheChatStays() {
+        ChatUnsent.shared.reload()
+        defer { for r in ChatUnsent.shared.records(session) { ChatUnsent.shared.remove(r.id) } }
+        func refuse(_ text: String) {
+            let record = ChatUnsent.Record(text: text)
+            ChatUnsent.shared.add(record, chat: session)
+            ChatUnsent.shared.refuse(record.id, reason: "The tab is gone.", cause: .refused)
+        }
+        let chat = open()
+        refuse("one")
+        settle(chat.host, 30)
+        atNewest(chat.scroll, "the strip came")
+        refuse("two")
+        settle(chat.host, 30)
+        atNewest(chat.scroll, "the strip grew")
+        scrollUp(chat)
+        assertHolds(chat, "the strip went") {
+            for record in ChatUnsent.shared.records(session) { ChatUnsent.shared.remove(record.id) }
+        }
+    }
+
     // MARK: - The person's own acts
 
     func testTheirOwnMessageSentWhileScrolledUpGoesToIt() {

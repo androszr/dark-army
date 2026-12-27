@@ -52,7 +52,7 @@ final class MessageFieldTests: XCTestCase {
             VStack(spacing: 0) {
                 Color.clear
                 ChatFoot(handle: handle, onHeight: {}, above: { EmptyView() },
-                         line: { EmptyView() }, question: { EmptyView() }) {
+                         line: { EmptyView() }, unsent: { EmptyView() }, question: { EmptyView() }) {
                     MessageField(session: session, name: "Vex", chat: chat, route: stage.route,
                                  working: stage.working, asking: stage.asking, placeholder: "Message Vex",
                                  pane: 700, handle: handle, onInputFocus: { _ in },
@@ -181,20 +181,25 @@ final class MessageFieldTests: XCTestCase {
     }
 
     /// Refused words come back above what was typed since, on any route.
-    func testRefusedWordsComeBack() throws {
+    func testAnEditedMessageComesBackAfterWhatIsTyped() throws {
         let stage = Stage()
         stage.route = .reply(via: "channel")
-        let (_, _, field) = try open(stage)
+        let (_, handle, field) = try open(stage)
         type("Keep the old wording", field)
         field.textView.onSubmit()
         settle(field)
         XCTAssertEqual(sent, ["Keep the old wording"])
         XCTAssertEqual(field.textView.string, "")
         type("and one more", field)
-        CommDrafts.restore(session, "Keep the old wording")
+        CommDrafts.append(session, "Keep the old wording")
+        handle.say("The tab is gone.", over: CommDrafts.text(session))
         XCTAssertTrue(PumpWait.until {
-            field.textView.string == "Keep the old wording\nand one more"
+            field.textView.string == "and one more\nKeep the old wording"
         }, "the words never came back: \(field.textView.string)")
+        settle(field)
+        XCTAssertEqual(handle.note?.words, "The tab is gone.", "the reason stands until the next key")
+        type("!", field)
+        XCTAssertTrue(PumpWait.until { handle.note == nil })
     }
 
     /// The keys belong to a field with the caret, and to nobody after it.

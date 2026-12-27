@@ -12,8 +12,21 @@ final class FieldHandle: ObservableObject {
     @Published var focused = false
     /// Words stand after the caret: ⌘↓ goes to their end first.
     @Published var wordsAfterCaret = false
-    /// A line about the last spoken hold ("pick an answer above").
-    @Published var note = ""
+    /// One line under the field about the words now in it: why they were not
+    /// sent, or what the microphone ran into. It goes with the next change.
+    struct Note: Equatable {
+        var words: String
+        /// The microphone is off: the way to its settings stands beside it.
+        var settings = false
+        /// The draft it is about.
+        var over: String
+    }
+    @Published var note: Note?
+    /// The draft as it is now, for a note said right after a write.
+    var draft = ""
+    func say(_ words: String, settings: Bool = false, over: String? = nil) {
+        note = words.isEmpty ? nil : Note(words: words, settings: settings, over: over ?? draft)
+    }
     var expand: () -> Void = {}
     var attach: () -> Void = {}
     /// Give the field the caret: an answer in the person's own words.
@@ -75,16 +88,16 @@ struct MessageField: View, Equatable {
     var column = false
     /// The chat's height, for the number of lines and the large field.
     var pane: Double = 0
-    /// `DictateButton.available`, worked out by `CommRowFeed`.
-    var dictation = false
     let handle: FieldHandle
     let onInputFocus: (Bool) -> Void
     let press: (String) -> Void
     let send: (String) -> Bool
     /// The `/` and `@` list's read (kind, typed text).
     var complete: (String, String) async -> [CommCompletionItem] = { _, _ in [] }
-    /// The Chief Agent's chat mic: what a spoken line does. Nil elsewhere.
-    var chiefRelease: ((String) -> ChiefTalkDecision)?
+    /// What a spoken line does; nil sends or keeps it by the route alone.
+    var decide: ((String) -> ChiefTalkDecision)?
+    /// Presses the open question's option a spoken line named.
+    var pick: (Int) async -> ActionResult = { _ in ActionResult(ok: false, detail: "") }
     var drafts = FieldDrafts()
 
     /// Skipped (`.equatable()`) when none of its values moved. The closures
@@ -94,7 +107,7 @@ struct MessageField: View, Equatable {
         a.session == b.session && a.name == b.name && a.chat == b.chat && a.route == b.route
             && a.folder == b.folder && a.working == b.working && a.asking == b.asking
             && a.placeholder == b.placeholder && a.column == b.column && a.pane == b.pane
-            && a.dictation == b.dictation && a.handle === b.handle
+            && a.handle === b.handle
     }
 
     @State private var draft: String
@@ -113,6 +126,7 @@ struct MessageField: View, Equatable {
     @State private var width: CGFloat = 0
     @State private var meter = CyberFieldMeter()
     @State private var menu = BriefcaseMenu()
+    @StateObject private var mic = MessageMicModel()
     @Environment(\.dynamicTypeSize) private var typeSize
     @Environment(\.colorScheme) private var scheme
     @Environment(\.colorSchemeContrast) private var contrast
@@ -121,12 +135,12 @@ struct MessageField: View, Equatable {
 
     init(session: String, name: String, chat: MessageFieldDesk.Chat, route: MessageRoute,
          folder: String = "", working: Bool, asking: Bool = false, placeholder: String,
-         column: Bool = false, pane: Double = 0,
-         dictation: Bool = false, handle: FieldHandle,
+         column: Bool = false, pane: Double = 0, handle: FieldHandle,
          onInputFocus: @escaping (Bool) -> Void,
          press: @escaping (String) -> Void, send: @escaping (String) -> Bool,
          complete: @escaping (String, String) async -> [CommCompletionItem] = { _, _ in [] },
-         chiefRelease: ((String) -> ChiefTalkDecision)? = nil,
+         decide: ((String) -> ChiefTalkDecision)? = nil,
+         pick: @escaping (Int) async -> ActionResult = { _ in ActionResult(ok: false, detail: "") },
          drafts: FieldDrafts = FieldDrafts()) {
         self.session = session
         self.name = name
@@ -138,13 +152,13 @@ struct MessageField: View, Equatable {
         self.placeholder = placeholder
         self.column = column
         self.pane = pane
-        self.dictation = dictation
         self.handle = handle
         self.onInputFocus = onInputFocus
         self.press = press
         self.send = send
         self.complete = complete
-        self.chiefRelease = chiefRelease
+        self.decide = decide
+        self.pick = pick
         self.drafts = drafts
         _draft = State(initialValue: CommDrafts.text(session))
     }
@@ -182,9 +196,7 @@ struct MessageField: View, Equatable {
     /// The width the words have beside the buttons, a little under the real
     /// one so a line never wraps before the shape turns.
     private var oneRow: CGFloat {
-        let mic: CGFloat = chiefRelease != nil ? 38 : 0
-        let dictate: CGFloat = dictation ? 88 : 0
-        return width - 2 * MessageShape.side - 28 - 34 - mic - dictate - 34
+        width - 2 * MessageShape.side - 28 - 34 - 38 - 34
     }
 
     private func rows(_ width: CGFloat) -> Int {
@@ -211,7 +223,9 @@ struct MessageField: View, Equatable {
                                   caretColor: ink(Look.accent),
                                   maxLines: limit,
                                   fixedHeight: large ? largeHeight(pictures: !pictures.isEmpty) : nil,
-                                  editable: route.writes,
+                                  // A hold writes the words itself; none typed meanwhile
+                                  // would be kept.
+                                  editable: route.writes && !mic.listening,
                                   accessibilityLabel: "Message for \(MessageFieldDesk.short(name))",
                                   dropFolder: folder, dropScope: session,
                                   onSubmit: { submit() },
@@ -228,11 +242,9 @@ struct MessageField: View, Equatable {
                 briefcase
                     .layoutValue(key: FieldPartKey.self, value: .briefcase)
                     .accessibilitySortPriority(4)
-                if dictation || chiefRelease != nil {
-                    microphone
-                        .layoutValue(key: FieldPartKey.self, value: .microphone)
-                        .accessibilitySortPriority(3)
-                }
+                microphone
+                    .layoutValue(key: FieldPartKey.self, value: .microphone)
+                    .accessibilitySortPriority(3)
                 let count = MessageFieldDesk.count(length: length, scrolls: scrolls)
                 if !count.isEmpty {
                     Text(count)
@@ -243,12 +255,17 @@ struct MessageField: View, Equatable {
                         .layoutValue(key: FieldPartKey.self, value: .count)
                         .accessibilityLabel("\(length) of \(CommRules.maxChars) characters")
                 }
-                if under {
+                if under, !mic.listening {
                     sizeButton
                         .layoutValue(key: FieldPartKey.self, value: .size)
                         .accessibilitySortPriority(2)
                 }
-                if button != .none {
+                if mic.listening {
+                    TalkLevelBars()
+                        .frame(height: MessageShape.controls)
+                        .accessibilityHidden(true)
+                        .layoutValue(key: FieldPartKey.self, value: .send)
+                } else if button != .none {
                     roundButton
                         .layoutValue(key: FieldPartKey.self, value: .send)
                         .accessibilitySortPriority(5)
@@ -271,6 +288,16 @@ struct MessageField: View, Equatable {
                     .fixedSize(horizontal: false, vertical: true)
                     .padding(.horizontal, 12)
                     .padding(.bottom, 10)
+            }
+            if mic.listening {
+                Text(mic.line)
+                    .lookFont(.detail)
+                    .foregroundStyle(mic.away ? Look.warning : Look.muted)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .padding(.horizontal, 12)
+                    .padding(.bottom, 10)
+            } else {
+                FieldNote(handle: self.handle)
             }
         }
         .onChange(of: focused) { _, now in
@@ -313,6 +340,8 @@ struct MessageField: View, Equatable {
             refreshCompletion()
             tellCaret()
             self.handle.empty = text.isEmpty
+            self.handle.draft = text
+            if let note = self.handle.note, note.over != text { self.handle.note = nil }
             CommDrafts.set(session, text)
             // Emptied by hand: the next picture is `[image-1]` again.
             if text.isEmpty { CommImageRefs.forget(session) }
@@ -343,25 +372,28 @@ struct MessageField: View, Equatable {
         .accessibilityLabel("Attach to the message")
     }
 
-    /// Today's microphones, each where it was offered.
+    /// Dark Army's own microphone, the same in every chat.
     private var microphone: some View {
-        HStack(spacing: 6) {
-            if dictation {
-                DictateButton(focus: {
-                    engagement.engaged = true
-                    focused = true
-                })
-            }
-            if let chiefRelease {
-                ChiefTalkButton(draft: $draft, note: Binding(get: { handle.note },
-                                                             set: { handle.note = $0 }),
-                                canAsk: route.sends,
-                                release: chiefRelease, submit: { submit() })
-            }
-        }
-        .disabled(!route.writes)
-        .opacity(route.writes ? 1 : 0.55)
-        .allowsHitTesting(route.writes)
+        MessageMic(model: mic, who: MessageFieldDesk.short(name), field: { micField })
+            .disabled(!route.writes)
+            .opacity(route.writes ? 1 : 0.55)
+            .allowsHitTesting(route.writes)
+    }
+
+    private var micField: MicField {
+        let ready = route.sends
+        return MicField(
+            who: MessageFieldDesk.spoken(chat: chat, name: name),
+            target: chat.rawValue, canAsk: ready,
+            draft: { [handle] in handle.draft },
+            write: { [handle] words in
+                handle.draft = words
+                draft = words
+            },
+            say: { [handle] words, settings in handle.say(words, settings: settings) },
+            decide: decide ?? { ChiefTalkDecision.after(words: $0, canAsk: ready, questions: []) },
+            pick: pick,
+            submit: { submit() })
     }
 
     private var sizeButton: some View {
@@ -446,6 +478,7 @@ struct MessageField: View, Equatable {
         handle.expand = { setLarge(!large) }
         handle.attach = { pickFiles(pictures: false) }
         handle.empty = draft.isEmpty
+        handle.draft = draft
         handle.focus = {
             guard route.writes else { return }
             engagement.engaged = true
@@ -784,7 +817,7 @@ struct MessageShape: Layout {
 
 /// Buttons side by side where they fit, else one under the other: a long name
 /// is never cut.
-private struct AdaptiveRow<Content: View>: View {
+struct AdaptiveRow<Content: View>: View {
     @ViewBuilder let content: Content
 
     var body: some View {
@@ -915,17 +948,39 @@ enum ChatColumn {
     static let barRadius: CGFloat = 20
 }
 
+/// The line under the words about them (`FieldHandle.note`).
+private struct FieldNote: View {
+    @ObservedObject var handle: FieldHandle
+
+    var body: some View {
+        if let note = handle.note {
+            HStack(spacing: 8) {
+                LookRefused(words: note.words)
+                if note.settings {
+                    LookVerbButton(verb: LookVerb(id: "settings", title: "Open Settings", role: .plain,
+                                                  action: SettingsActions.openMicrophonePrivacy),
+                                   size: .small)
+                }
+            }
+            .padding(.horizontal, 12)
+            .padding(.bottom, 10)
+        }
+    }
+}
+
 /// What stands under a chat, in one block: the agent's buttons, one line for
-/// *Status & next* and the way to the newest message, then the glass bar with
-/// the open question above the message field. Its height is told once, so a
+/// *Status & next* and the way to the newest message, the messages not sent,
+/// then the glass bar with the open question above the message field. Its height is told once, so a
 /// reader at the end keeps the last message in view whatever in it grew.
-struct ChatFoot<Above: View, Line: View, Question: View, Field: View>: View {
+struct ChatFoot<Above: View, Line: View, Unsent: View, Question: View, Field: View>: View {
     @ObservedObject var handle: FieldHandle
     /// The Chief Agent's own column.
     var column = false
     let onHeight: () -> Void
     @ViewBuilder let above: Above
     @ViewBuilder let line: Line
+    /// Solid, outside the glass: messages not sent and those that wait.
+    @ViewBuilder let unsent: Unsent
     @ViewBuilder let question: Question
     @ViewBuilder let field: Field
 
@@ -936,6 +991,8 @@ struct ChatFoot<Above: View, Line: View, Question: View, Field: View>: View {
             above
             line
                 .padding(.bottom, 6)
+                .padding(.horizontal, side)
+            unsent
                 .padding(.horizontal, side)
             VStack(spacing: 0) {
                 question
@@ -975,12 +1032,6 @@ struct ChatFootLine: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
-            if !handle.note.isEmpty {
-                Text(handle.note)
-                    .lookFont(.detail)
-                    .foregroundStyle(Look.muted)
-                    .fixedSize(horizontal: false, vertical: true)
-            }
             if handle.empty, !options.isEmpty {
                 AdaptiveRow {
                     ForEach(options, id: \.self) { option in

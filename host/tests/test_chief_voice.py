@@ -272,8 +272,8 @@ def test_a_spoken_pick_keeps_what_was_typed_before_the_hold():
     view = (PHONE / "CommView.swift").read_text(encoding="utf-8")
     assert "drafts.setText(preHold, for: draftKey)" in view
     mac = (PANEL / "ChiefTalk.swift").read_text(encoding="utf-8")
-    assert "saved = draft" in mac and "draft = before" in mac
-    assert "guard began else { return }" in mac
+    assert "saved = field.draft()" in mac and "field.write(before)" in mac
+    assert "guard talk.listening else { return }" in mac
 
 
 def test_the_docks_first_frame_sizes_to_content():

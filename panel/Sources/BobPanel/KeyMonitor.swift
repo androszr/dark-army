@@ -43,6 +43,12 @@ extension AppDelegate {
                 CommandPaletteKeys.perform(key)
                 return nil
             }
+            // **Escape ends a hold of a chat's microphone first of all**, and
+            // sends nothing.
+            if event.keyCode == 53, let cancel = TalkMic.cancelHold {
+                cancel()
+                return nil
+            }
             if event.window?.isSheet == true || self.panel?.attachedSheet != nil {
                 return event
             }

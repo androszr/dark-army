@@ -1,7 +1,7 @@
 import AppKit
 import SwiftUI
 
-/// What a spoken line does in the Chief Agent's chat on the Mac: the same
+/// What a spoken line does in a chat on the Mac: the same
 /// three-way decision the phone makes (`ChiefTalkRules.afterRelease`). Pure,
 /// so `ChiefTalkTests` can pin it without a microphone.
 enum ChiefTalkDecision: Equatable {
@@ -36,8 +36,13 @@ enum ChiefTalkDecision: Equatable {
         }
     }
 
-    static let keepLine = "The Chief Agent is asking you \u{2014} pick an answer above; your words are in the field."
-    static let notReadyLine = "The Chief Agent is not ready \u{2014} your words are in the field."
+    static func keepLine(_ who: String) -> String {
+        "\(sentence(who)) is asking you \u{2014} pick an answer above; your words are in the field."
+    }
+    static func notReadyLine(_ who: String) -> String {
+        "\(sentence(who)) is not ready \u{2014} your words are in the field."
+    }
+    private static func sentence(_ who: String) -> String { who.prefix(1).uppercased() + who.dropFirst() }
 }
 
 /// The one microphone: the Mac's global hold (`TalkController`) and the chat's
@@ -45,6 +50,8 @@ enum ChiefTalkDecision: Equatable {
 @MainActor
 enum TalkMic {
     static var chatBusy = false
+    /// Ends the hold a chat has now and sends nothing; nil with none.
+    static var cancelHold: (() -> Void)?
 }
 
 /// Owns one listener for the chat's hold-to-talk mic: live words go to the
@@ -55,6 +62,8 @@ final class ChiefTalkModel: ObservableObject {
 
     private let listener: TalkListening
     private let globalListening: @MainActor () -> Bool
+    /// Why the last hold could not listen; nil when it ran out of time.
+    private(set) var refusal: TalkRefusal?
     private var generation = 0
     private var onWords: ((String) -> Void)?
 
@@ -73,6 +82,7 @@ final class ChiefTalkModel: ObservableObject {
         }
         TalkMic.chatBusy = true
         listening = true
+        refusal = nil
         generation += 1
         let mine = generation
         self.onWords = onWords
@@ -84,6 +94,7 @@ final class ChiefTalkModel: ObservableObject {
             onFailure: { [weak self] why in
                 guard let self, self.generation == mine else { return }
                 self.end()
+                self.refusal = why
                 self.failed?(why.message)
             },
             onCap: { [weak self] in
@@ -121,93 +132,199 @@ final class ChiefTalkModel: ObservableObject {
     }
 }
 
-/// A hold-to-talk microphone in the Chief Agent's composer. An AppKit
-/// mouseDown / mouseUp probe, since a SwiftUI zero-distance drag is cancelled
-/// by the scroll view around it (`DictateButton` does the same).
-struct ChiefTalkButton: View {
-    @Binding var draft: String
-    @Binding var note: String
-    let canAsk: Bool
-    let release: (String) -> ChiefTalkDecision
-    let submit: () -> Void
+/// What one hold of a chat's microphone reads and writes: that chat's field
+/// and its presses, taken once as the hold begins.
+struct MicField {
+    /// Whom it talks to, in a sentence: "the Chief Agent", "Vex".
+    var who = ""
+    /// The analytics `target`.
+    var target = "agent"
+    var canAsk = true
+    var draft: () -> String = { "" }
+    var write: (String) -> Void = { _ in }
+    /// A line under the field; `settings` offers the microphone's settings.
+    var say: (_ words: String, _ settings: Bool) -> Void = { _, _ in }
+    var decide: (String) -> ChiefTalkDecision = { _ in .keep }
+    var pick: (Int) async -> ActionResult = { _ in ActionResult(ok: false, detail: "") }
+    var submit: () -> Void = {}
+}
 
-    @StateObject private var model = ChiefTalkModel()
-    @State private var held = false
-    /// The draft as it stood when the hold began: spoken words are appended
-    /// to it and it comes back whenever the hold sends nothing.
-    @State private var saved = ""
-    /// The hold actually began listening (a refusal or a cap ends it early).
-    @State private var began = false
+/// One hold of the one microphone, in any chat: the words appear in the field
+/// as they are heard, letting go sends them, and dragging away, Escape or
+/// leaving puts back what was typed before and sends nothing.
+@MainActor
+final class MessageMicModel: ObservableObject {
+    @Published private(set) var listening = false
+    /// Dragged past `cancelDistance`: letting go now sends nothing.
+    @Published private(set) var away = false
 
-    /// The saved draft with the spoken words after it.
-    static func joined(_ saved: String, _ spoken: String) -> String {
+    static let cancelDistance: CGFloat = 80
+    static let offLine = "The microphone is off for Dark Army. Turn it on in Settings to talk instead of typing."
+    #if DEBUG
+    /// Tests: what a chat's microphone listens with.
+    static var listenerForTests: (() -> TalkListening)?
+    #endif
+
+    private let talk: ChiefTalkModel
+    private let report: @MainActor (String, String) -> Void
+    private var field = MicField()
+    /// The draft as the hold began: spoken words are put after it, and it
+    /// comes back whenever the hold sends nothing.
+    private var saved = ""
+
+    init(talk: ChiefTalkModel? = nil,
+         track: @escaping @MainActor (String, String) -> Void = { outcome, target in
+             PanelAnalytics.track("comm_mic_used", ["outcome": outcome, "target": target])
+         }) {
+        #if DEBUG
+        self.talk = talk ?? ChiefTalkModel(listener: Self.listenerForTests?())
+        #else
+        self.talk = talk ?? ChiefTalkModel()
+        #endif
+        self.report = track
+    }
+
+    /// What was typed with the spoken words after it.
+    nonisolated static func joined(_ saved: String, _ spoken: String) -> String {
         let words = spoken.trimmingCharacters(in: .whitespacesAndNewlines)
         if saved.isEmpty { return words }
         if words.isEmpty { return saved }
-        return saved + (saved.hasSuffix(" ") ? "" : " ") + words
+        return saved + (saved.hasSuffix(" ") || saved.hasSuffix("\n") ? "" : " ") + words
     }
 
-    var body: some View {
-        Image(systemName: model.listening ? "mic.fill" : "mic")
-            .font(.system(size: 13, weight: .semibold))
-            .foregroundStyle(model.listening ? Theme.accentInk : Theme.dim)
-            .frame(width: 32, height: 32)
-            .background(Circle().fill(model.listening ? Theme.accent : Theme.control))
-            .contentShape(Circle())
-            .clickable()
-            .overlay(HoldProbe(onDown: down, onUp: up))
-            .onDisappear { model.cancel() }
-            .accessibilityLabel(model.listening ? "Listening to you" : "Hold to talk to the Chief Agent")
-            .accessibilityAddTraits(.isButton)
-    }
+    var line: String { away ? "Let go to cancel" : "Release to send · drag away to cancel" }
 
-    private func down() {
-        guard !held else { return }
-        held = true
-        began = false
-        note = ""
-        saved = draft
-        model.failed = { message in
-            note = message
-            held = false
-            began = false
-            // The partial words stay, joined onto what was typed (the draft
-            // already holds them from the live callback).
-            PanelAnalytics.track("comm_mic_used", ["outcome": "refused"])
-        }
+    func down(_ field: MicField) {
+        guard !listening, !talk.listening else { return }
+        self.field = field
+        saved = field.draft()
+        away = false
+        talk.failed = { [weak self] message in self?.failed(message) }
         let base = saved
-        if let refusal = model.begin(onWords: { words in draft = Self.joined(base, words) }) {
-            note = refusal
-            held = false
-            PanelAnalytics.track("comm_mic_used", ["outcome": "refused"])
+        if let refusal = talk.begin(onWords: { [weak self] words in
+            guard let self, self.listening else { return }
+            self.field.write(Self.joined(base, words))
+        }) {
+            field.say(refusal, false)
+            report("refused", field.target)
             return
         }
-        began = true
+        // A listener may refuse as it starts.
+        guard talk.listening else { return }
+        listening = true
+        TalkMic.cancelHold = { [weak self] in self?.cancel() }
     }
 
-    private func up() {
-        guard held else { return }
-        held = false
-        // The hold already ended by itself (a cap or a failure said why).
-        guard began else { return }
-        began = false
-        let before = saved
-        Task { @MainActor in
-            let heard = await model.finish()
-            let decision = release(heard)
-            PanelAnalytics.track("comm_mic_used", ["outcome": decision.outcome])
+    func drag(_ distance: CGFloat) {
+        guard listening else { return }
+        let now = distance > Self.cancelDistance
+        if away != now { away = now }
+    }
+
+    /// Let go. What was heard is sent, picked, or kept with the reason.
+    @discardableResult
+    func up() -> Task<Void, Never>? {
+        guard listening else { return nil }
+        guard !away else { cancel(); return nil }
+        ended()
+        let field = self.field, before = saved
+        return Task { @MainActor in
+            let heard = await talk.finish()
+            let words = CommRules.line(from: heard)
+            let decision = field.decide(heard)
             switch decision {
-            case .empty, .pick:
-                draft = before
+            case .empty:
+                field.write(before)
+                field.say(TalkRules.emptyLine, false)
+            case .pick(let index):
+                field.write(before)
+                let result = await field.pick(index)
+                guard result.ok else {
+                    // The spoken words are the person's: back in the field.
+                    field.write(Self.joined(field.draft(), words))
+                    field.say(result.detail.isEmpty ? ChatUnsent.noReason : result.detail, false)
+                    report("refused", field.target)
+                    return
+                }
             case .keep:
-                draft = Self.joined(before, CommRules.line(from: heard))
-                note = canAsk ? ChiefTalkDecision.keepLine : ChiefTalkDecision.notReadyLine
+                field.write(Self.joined(before, words))
+                field.say(field.canAsk ? ChiefTalkDecision.keepLine(field.who)
+                                       : ChiefTalkDecision.notReadyLine(field.who), false)
             case .send, .other:
-                // `.other` answers his open question: the pane's `send` routes
-                // the line to the own-words write while the question is open.
-                draft = Self.joined(before, CommRules.line(from: heard))
-                submit()
+                // `.other` answers the open question: the pane's send routes
+                // the line to the own-words write while that question is open.
+                field.write(Self.joined(before, words))
+                field.submit()
             }
+            report(decision.outcome, field.target)
         }
+    }
+
+    /// Escape, a drag away, another chat, a hidden window or a sheet.
+    func cancel() {
+        guard listening else { return }
+        ended()
+        talk.cancel()
+        field.write(saved)
+        report("cancelled", field.target)
+    }
+
+    /// The keyboard's and VoiceOver's one action: it begins, then it sends.
+    func press(_ field: MicField) {
+        if listening { up() } else { down(field) }
+    }
+
+    private func ended() {
+        listening = false
+        away = false
+        TalkMic.cancelHold = nil
+    }
+
+    private func failed(_ message: String) {
+        ended()
+        // The time limit sends nothing and keeps nothing of a lost hold. Any
+        // other failure keeps what was already heard.
+        if talk.refusal == nil { field.write(saved) }
+        let off = talk.refusal == .consent
+        field.say(off ? Self.offLine : message, off)
+        report("refused", field.target)
+    }
+}
+
+/// The microphone button of the message field. An AppKit mouseDown / mouseUp
+/// probe, since a SwiftUI zero-distance drag is cancelled by the scroll view
+/// around it (`DictateButton` does the same).
+struct MessageMic: View {
+    @ObservedObject var model: MessageMicModel
+    let who: String
+    let field: () -> MicField
+    @FocusState private var focused: Bool
+
+    var body: some View {
+        let on = model.listening
+        Image(systemName: on ? "waveform" : "mic.fill")
+            .foregroundStyle(on ? (model.away ? Look.warning : Look.accentInk) : Look.text)
+            .frame(width: Look.Size.control, height: Look.Size.control)
+            .background {
+                if on { Circle().fill(model.away ? Look.warningSoft : Look.accent) }
+            }
+            .contentShape(Circle())
+            .clickable()
+            .overlay(HoldProbe(onDown: { model.down(field()) }, onUp: { model.up() },
+                               onDrag: { model.drag($0) }))
+            .focusable()
+            .focused($focused)
+            .modifier(ClaimsKeyboardFocus(focused: focused, keys: [.return, .space],
+                                          onPress: { model.press(field()) }))
+            .onDisappear { model.cancel() }
+            .onReceive(NotificationCenter.default.publisher(
+                for: NSWindow.willBeginSheetNotification)) { _ in model.cancel() }
+            .accessibilityElement()
+            .accessibilityLabel(on ? "Listening to you" : "Hold to talk to \(who)")
+            .accessibilityAddTraits(.isButton)
+            .accessibilityAction { model.press(field()) }
+            .accessibilityAction(named: on ? "Send what was heard" : "Talk") {
+                model.press(field())
+            }
     }
 }

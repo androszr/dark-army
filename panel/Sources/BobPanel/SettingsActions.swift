@@ -628,6 +628,13 @@ final class SettingsActions {
         perform(action)
     }
 
+    /// macOS's own list of who may use the microphone.
+    static func openMicrophonePrivacy() {
+        if let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_Microphone") {
+            NSWorkspace.shared.open(url)
+        }
+    }
+
     /// What a press does. An action that asks reaches here only from its
     /// question's act and from a hand-off's second press.
     private func perform(_ action: SettingsRow.CustomAction) {
@@ -645,9 +652,7 @@ final class SettingsActions {
         case .recordTalkShortcut:
             beginRecordingTalkShortcut()
         case .openPrivacySettings:
-            if let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_Microphone") {
-                NSWorkspace.shared.open(url)
-            }
+            Self.openMicrophonePrivacy()
         case .githubRemote(let root):
             guard state.githubNotes[root] != Self.githubWorking else { return }
             state.githubNotes[root] = Self.githubWorking

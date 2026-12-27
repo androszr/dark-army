@@ -3404,7 +3404,7 @@ struct PanelView: View {
 
     /// The Chief Agent's chat, mounted in the column and nowhere else: his
     /// conversation with its question dock and the composer with hold-to-talk.
-    /// None alive: one line and an Open press.
+    /// None alive: his off-duty page, with the field that wakes him.
     @ViewBuilder
     private var chiefColumnChat: some View {
         let mission = snapshot.mission
@@ -3432,18 +3432,14 @@ struct PanelView: View {
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
                 .modifier(MissionFocusHeartbeat(session: tab.sessionId, client: client))
         } else {
-            VStack(alignment: .leading, spacing: 10) {
-                Text("The Chief Agent is off duty. Open him to talk to your agents.")
-                    .font(Theme.mono(11))
-                    .foregroundStyle(Theme.dim)
-                    .fixedSize(horizontal: false, vertical: true)
-                Button("Open Chief Agent") { openChiefFromBanner(surface: "column") }
-                    .clickable()
-                    .controlSize(.small)
-                    .buttonStyle(.bordered)
-            }
-            .padding(14)
-            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+            let up = ProjectRailRules.chiefTab(in: mission)?.alive == true
+            ClosedChatPage(page: snapshot.generatedAt == 0 ? .connecting
+                               : up ? .starting(name: ChatOpener.Target.chief.name, target: .chief)
+                               : .chief,
+                           client: client, refused: nav.agentNotes[.chief] ?? "", column: true,
+                           onInputFocus: { setStripEditing($0) },
+                           open: { self.openChiefFromBanner(surface: "column") })
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
     }
 

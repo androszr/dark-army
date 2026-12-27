@@ -24,10 +24,12 @@ final class CommComposerSupportTests: XCTestCase {
         CommDrafts.set("a", "  \n")
         XCTAssertEqual(CommDrafts.text("a"), "", "a blank draft is forgotten")
         XCTAssertEqual(CommDrafts.text(""), "")
-        CommDrafts.restore("r", "refused words")
-        XCTAssertEqual(CommDrafts.text("r"), "refused words", "a refused send comes back")
-        CommDrafts.restore("r", "older")
-        XCTAssertEqual(CommDrafts.text("r"), "older\nrefused words")
+        CommDrafts.append("r", "a message to edit")
+        XCTAssertEqual(CommDrafts.text("r"), "a message to edit")
+        CommDrafts.append("r", "another")
+        XCTAssertEqual(CommDrafts.text("r"), "a message to edit\nanother")
+        CommDrafts.restore("r", "a question to discuss")
+        XCTAssertEqual(CommDrafts.text("r"), "a question to discuss\na message to edit\nanother")
         for i in 0..<(CommDrafts.limit + 5) { CommDrafts.set("s\(i)", "x") }
         CommDrafts.flush()
         CommDrafts.reset()
@@ -36,7 +38,7 @@ final class CommComposerSupportTests: XCTestCase {
     }
 
     /// A burst of keystrokes reaches the disk once, after the pause; a
-    /// restore (a refused send's words) is written at once.
+    /// message put back to edit is written at once.
     @MainActor
     func testADraftIsWrittenOncePerPauseAndAtOnceOnRestore() throws {
         let suite = "comm-drafts-\(UUID().uuidString)"
@@ -70,9 +72,9 @@ final class CommComposerSupportTests: XCTestCase {
         #if DEBUG
         XCTAssertEqual(CommDrafts.writes, 1, "a flush with nothing new writes nothing")
         #endif
-        CommDrafts.restore("r", "refused words")
+        CommDrafts.append("r", "refused words")
         #if DEBUG
-        XCTAssertEqual(CommDrafts.writes, 2, "a restore writes at once")
+        XCTAssertEqual(CommDrafts.writes, 2, "words put back are written at once")
         #endif
         CommDrafts.reset()
         XCTAssertEqual(CommDrafts.text("r"), "refused words")

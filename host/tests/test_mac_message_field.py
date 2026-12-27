@@ -26,9 +26,9 @@ def test_one_field_in_every_chat():
     assert _users("struct MessageField: View") == ["MessageField.swift"]
     assert _users("CyberTextFieldMac(") == ["MessageField.swift"]
     assert SOURCES["MessageField.swift"].count("CyberTextFieldMac(") == 1
-    assert _users(" MessageField(session:") == ["MissionChatPane.swift"]
+    assert _users(" MessageField(session:") == ["ChatOpening.swift", "MissionChatPane.swift"]
     for gone in ("ReplyBar", "struct CommRail:", "CommComposerMac", "CyberDockRainMac",
-                 "CyberEdgeSweepMac", "CyberFieldOverlay"):
+                 "CyberEdgeSweepMac", "CyberFieldOverlay", "ChiefTalkButton"):
         assert _users(gone) == [], gone
 
 
@@ -83,3 +83,37 @@ def test_the_old_chat_parts_are_gone():
     for gone in ("ChatAnswerHold", "CommMatrixRain", "CommPhaseBar", "CommNewPill",
                  "CommAskDock", "CommChatClock"):
         assert _users(gone) == [], gone
+
+
+CHAT_FILES = ("MissionChatPane.swift", "MessageField.swift", "ChatOpening.swift",
+              "ChatUnsent.swift", "NotSentStrip.swift", "ChiefTalk.swift")
+
+
+def test_no_written_message_is_lost():
+    pane = SOURCES["MissionChatPane.swift"]
+    send = pane[pane.index("private func send("):]
+    send = send[:send.index("\n    }\n")]
+    # On disk before the field may let go, and before the words go out.
+    assert send.index("ChatUnsent.shared.add(") < send.index("deliver(") < send.rindex("return true")
+    # Words asked for from the queue go above a draft; a send never uses it.
+    assert _users("CommDrafts.restore(") == ["PanelView.swift"]
+    assert _users("_ = await client.answerQuestion(") == []
+    assert "settle(record.id, result)" in pane
+
+
+def test_one_microphone_in_every_chat():
+    for name in CHAT_FILES:
+        assert "DictateButton(" not in SOURCES[name], name
+        assert "panel_terminal" not in SOURCES[name], name
+    assert _users("MessageMic(model:") == ["MessageField.swift"]
+    # The settings open for a microphone that is off, and for nothing else.
+    assert SOURCES["ChiefTalk.swift"].count("field.say(off ? Self.offLine : message, off)") == 1
+    off = re.search(r'offLine = "([^"]+)"', SOURCES["ChiefTalk.swift"]).group(1)
+    assert off in (PHONE / "TalkPanel.swift").read_text(encoding="utf-8")
+    keys = SOURCES["KeyMonitor.swift"]
+    assert keys.index("TalkMic.cancelHold") < keys.index("popupKeepsKeys"), "Escape ends a hold first"
+
+
+def test_a_lead_is_opened_by_its_own_button_alone():
+    assert "missionOpen" not in SOURCES["ChatOpening.swift"]
+    assert SOURCES["ChatOpening.swift"].count("chiefOpen()") == 1

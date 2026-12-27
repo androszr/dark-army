@@ -19,8 +19,8 @@ struct CommRowFacts: Equatable {
     var permissions: [PermissionPrompt] = []
     /// `DaemonClient.visible`: the working rows' clocks pause on it.
     var visible = true
-    /// `DictateButton.available` on the pushed settings.
-    var dictation = false
+    /// What Dark Army holds for the session, a lead's own tab first.
+    var queue: MessageQueue?
     /// The person's question queue: a chat card's buttons are its options.
     var asks: [ChiefAsk] = []
 
@@ -41,14 +41,17 @@ struct CommRowFacts: Equatable {
 
     init() {}
 
-    init(session: String, snapshot: Snapshot, visible: Bool, dictation: Bool) {
+    init(session: String, snapshot: Snapshot, visible: Bool) {
         if let hit = snapshot.agents.row(session: session) {
             agent = Self.slim(hit.0)
             bucket = hit.1
         }
         permissions = snapshot.permissions.filter { $0.sessionId == session }
         self.visible = visible
-        self.dictation = dictation
+        let mission = snapshot.mission
+        let own = mission.sessionId == session ? mission.mainMessageQueue
+            : mission.tabs.first(where: { $0.sessionId == session })?.messageQueue
+        queue = own ?? snapshot.agents.row(session: session)?.0.messageQueue
         asks = snapshot.mission.chiefAsks
     }
 }
@@ -76,27 +79,25 @@ final class CommRowFeed {
     /// The last inputs, so a box made between frames starts current.
     private var snapshot = Snapshot()
     private var visible = true
-    private var dictation = false
 
     /// The box for `session`: the live one a chat already holds, else a new
     /// one filled from the last snapshot taken.
     func box(_ session: String) -> CommRowBox {
         if let live = boxes[session]?.box { return live }
         let box = CommRowBox(CommRowFacts(session: session, snapshot: snapshot,
-                                          visible: visible, dictation: dictation))
+                                          visible: visible))
         boxes[session] = Held(box)
         return box
     }
 
-    func take(_ snap: Snapshot, visible: Bool, settings: DaemonClient.Settings) {
+    func take(_ snap: Snapshot, visible: Bool) {
         snapshot = snap
         self.visible = visible
-        dictation = DictateButton.available(settings)
         boxes = boxes.filter { $0.value.box != nil }
         for (session, held) in boxes {
             guard let box = held.box else { continue }
             let facts = CommRowFacts(session: session, snapshot: snap,
-                                     visible: visible, dictation: dictation)
+                                     visible: visible)
             if facts != box.facts { box.facts = facts }
         }
     }

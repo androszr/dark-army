@@ -475,29 +475,11 @@ struct MissionTerminalColumn: View {
                             .frame(maxWidth: .infinity, maxHeight: .infinity)
                     }
                 } else {
-                    VStack(alignment: .leading, spacing: 10) {
-                        Text(mission.available
-                             ? "Lead Agents is \(opening ? "starting" : status). Open it to ask what the agents are doing."
-                             : "This Mac's Dark Army is too old for Lead Agents.")
-                            .font(Theme.mono(11))
-                            .foregroundStyle(Theme.dim)
-                            .fixedSize(horizontal: false, vertical: true)
-                        if mission.available, CommRules.showsOpen(status: status) || mission.sessionId.isEmpty {
-                            Button("Open Lead Agents") { open() }
-                                .clickable()
-                                .controlSize(.small)
-                                .buttonStyle(.bordered)
-                                .disabled(opening || mission.alive)
-                        }
-                        if !note.isEmpty {
-                            Text(note)
-                                .font(Theme.mono(11))
-                                .foregroundStyle(Theme.attention)
-                                .fixedSize(horizontal: false, vertical: true)
-                        }
-                    }
-                    .padding(12)
-                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+                    ClosedChatPage(page: closedPage, client: client,
+                                   refused: chiefShowing ? note : "",
+                                   onInputFocus: onInputFocus,
+                                   open: { chiefShowing ? onChief() : self.open() })
+                        .id(tabChoice.selected)
                 }
             }
         }
@@ -506,6 +488,23 @@ struct MissionTerminalColumn: View {
             armClose(MissionTabRules.selection(tabChoice.selected, tabs: mission.tabs),
                      byKey: true)
         }
+    }
+
+    /// The page of a tab without a session to show.
+    private var closedPage: ClosedChat {
+        let loaded = client.snapshot.generatedAt > 0
+        guard loaded, mission.available, let extra else {
+            return .lead(loaded: loaded, available: mission.available,
+                         starting: opening || mission.alive, refused: note)
+        }
+        guard extra.alive else {
+            return extra.chief ? .chief : .lead(loaded: true, available: true, starting: opening,
+                                                refused: note)
+        }
+        // Up, and its session not on the snapshot yet.
+        if extra.chief { return .starting(name: ChatOpener.Target.chief.name, target: .chief) }
+        return .starting(name: extra.delivery ? DeliveryLead.title : tabLabel(extra.id),
+                         target: extra.delivery ? nil : .lead(extra.id))
     }
 
     private func open() {

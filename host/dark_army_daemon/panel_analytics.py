@@ -344,8 +344,13 @@ PANEL_EVENTS: dict = {
     "comm_ask_dock_shown": {"surface": _set(("mac",)),
                             "kind": _set(("question", "permission")), "chief": bool,
                             "lead": _set(("text", "thinking", "none"))},
-    # One hold of the Chief Agent's chat mic on the Mac.
-    "comm_mic_used": {"outcome": _set(("sent", "picked", "other", "kept", "empty", "refused"))},
+    # One hold of a chat's microphone on the Mac.
+    "comm_mic_used": {"outcome": _set(("sent", "picked", "other", "kept", "empty", "refused",
+                                       "cancelled")),
+                      "target": _set(("chief", "lead", "agent"))},
+    # A message that was not sent, acted on above the field.
+    "comm_message_rescued": {"action": _set(("retry", "edit", "remove", "sent_when_ready")),
+                             "reason": _set(("refused", "unreachable", "starting"))},
     # The dashboard's usage dials and the top bar's rings: which account's
     # details were opened, where, by hover or a pinning click, and how full
     # its rings were.

@@ -77,7 +77,7 @@ def test_the_mac_column_draws_the_chat_or_the_terminal():
     pane = (PANEL / "MissionChatPane.swift").read_text()
     # Read the journal, write through the text route — nothing new on a door.
     assert "/api/conversation?session=" in pane
-    assert "client.terminalInput(session: sid, text: line)" in pane
+    assert "client.terminalInput(session: sid, text: record.text)" in pane
     assert "ProgressView" not in pane
 
 

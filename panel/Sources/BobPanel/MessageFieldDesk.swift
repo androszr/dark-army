@@ -10,6 +10,8 @@ enum MessageRoute: Equatable {
     case terminal
     /// Handed to a stopped agent by the way the daemon names (`reply_via`).
     case reply(via: String)
+    /// The conversation is not up: one message is held and goes in when it is.
+    case opening(who: String)
     /// Not yet: words can be written and kept, Send waits, and why.
     case later(reason: String)
     /// Never from here: the field is read only, and why.
@@ -17,7 +19,7 @@ enum MessageRoute: Equatable {
 
     var sends: Bool {
         switch self {
-        case .terminal, .reply: return true
+        case .terminal, .reply, .opening: return true
         case .later, .none: return false
         }
     }
@@ -57,6 +59,7 @@ enum MessageRoute: Equatable {
         case .reply(let via) where via == "typed":
             return "Typed onto this session's own input line"
         case .reply: return "Sent through Dark Army's channel"
+        case .opening(let who): return "Goes in when \(who) is ready"
         case .later(let reason), .none(let reason): return reason
         }
     }
@@ -91,12 +94,19 @@ enum MessageFieldDesk {
         name.components(separatedBy: " · ").first ?? name
     }
 
+    /// Whom a sentence about the chat names.
+    static func spoken(chat: Chat, name: String) -> String {
+        chat == .chief ? "the Chief Agent" : short(name)
+    }
+
     static let notConnected = "Not connected — a message now will be refused"
 
     static func words(chat: Chat, name: String, route: MessageRoute, linkDown: Bool,
                       ownWords: Bool) -> String {
         switch route {
         case .later(let reason), .none(let reason): return reason
+        case .opening(let who):
+            return chat == .chief ? "Write to wake him" : "Write now — it goes in when \(who) is ready"
         case .terminal, .reply: break
         }
         if linkDown { return notConnected }
