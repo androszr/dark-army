@@ -817,7 +817,8 @@ from the test's name, every row must be there, and a table built by code counts
 as changed. A BLIND sample is judged once: other lists need a new one, which
 `plan --sample blind` draws from unused points after setting the judged one
 aside (the result counts these as `blind_redraws`). `confirm` asks only for
-test names pytest lists now, and a fault it could not run is an error.
+test names pytest lists now, names each fault whose tests are all gone, and a
+fault it could not run is an error.
 
 **How long it holds the queue.** Every run goes through `suite_lock.py --label
 fault-check`, one portion a turn; a portion starts nothing after 13 minutes and

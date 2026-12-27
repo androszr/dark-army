@@ -454,7 +454,10 @@ def test_confirm_tries_the_caught_faults_on_the_suite_as_it_is(
         .replace('    assert matches("aab") and not matches("xab")', "    assert False")
         .replace("    assert not adult(30)", "    assert False"))
     assert fault_check.confirm("06", repo=project, data=data, queued=False) == 1
-    assert "confirmed: 0, set aside: 3, not caught: 1" in capfd.readouterr().out
+    said = capfd.readouterr().out
+    assert "confirmed: 0, set aside: 3, not caught: 1" in said
+    # Each of those is named, so a lost witness is never only a number.
+    assert said.count("its tests are gone: ") == 3
     # The tests stay, but no longer assert anything: nothing notices now.
     (project / "host" / "tests" / "test_thing.py").write_text(
         TEST_THING.replace("    assert adult(18) and not adult(17)", "    pass")

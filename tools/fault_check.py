@@ -65,7 +65,7 @@ PRODUCT = ("host/dark_army_daemon/", "host/dark_army_menubar/", "tools/",
 NOT_PRODUCT = ("host/dark_army_menubar/agent_pack/",)
 
 #: A portion starts nothing new after this, and nothing may run past `HARD`
-#: (the queue ends a run at 900 s).
+#: (one turn stays under a quarter of an hour; the queue ends a run at 1200 s).
 PORTION = 780.0
 HARD = 870.0
 MORE = 3
@@ -83,6 +83,9 @@ FAULT_SECONDS = 60.0
 CONTROL_BATCH = 60.0
 #: Over this share of faults set aside, the baseline is too old to judge by.
 TOO_OLD = 0.25
+
+#: `confirm`: every test that ran a fault was removed or renamed.
+GONE = "its tests are gone"
 
 #: `report --check`: what a result must hold.
 NEED_BLIND = 1000
@@ -1549,7 +1552,7 @@ class Portion:
             if span is None:
                 row["note"] = "set aside: the code changed"
             elif not present:
-                row["note"] = "its tests are gone"
+                row["note"] = GONE
             else:
                 first = [c for c in fault["catchers"] if c in present]
                 for ids in (first, [c for c in present if c not in first]):
@@ -1930,6 +1933,9 @@ def confirm(card, repo=REPO, data=DATA, queued=True):
         write_json(path, result, mode=0o644)
     for row in missed:
         print("not caught any more: %s" % row["key"])
+    for row in rows:
+        if row["note"] == GONE:
+            print("%s: %s" % (GONE, row["key"]))
     for row in unknown:
         print("could not be checked: %s (%s)" % (row["key"], row["error"]))
     print("confirmed: %d, set aside: %d, not caught: %d" % (
