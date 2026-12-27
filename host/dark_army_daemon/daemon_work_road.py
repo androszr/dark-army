@@ -85,6 +85,7 @@ class WorkRoadMixin:
         done = store.done_since(now - _DONE_DAYS * work_road.DAY, _DONE_LIMIT)
         runs, ahead, holder = self._test_line_now()
         roads = []
+        slowed = self._slowed_cards()
         until = time.monotonic() + _GIT_BUDGET_S
         lines = list(state.get("queue_lines") or ())
         # A project whose window is closed still has its pile.
@@ -107,7 +108,8 @@ class WorkRoadMixin:
                 held=self._auto_start_hold(root),
                 holds_queue=self._waiting_to_merge(key) > merge_trip.WAITING_MOST,
                 paused=paused, log_lines=self._main_log(key, now, until),
-                test_line=work_road.tests(runs, ahead, holder, key, now), now=now))
+                test_line=work_road.tests(runs, ahead, holder, key, now), slowed=slowed,
+                now=now))
         return {"available": True, "projects": roads}
 
     def _main_log(self, root: str, now: float, until: float):
@@ -124,6 +126,19 @@ class WorkRoadMixin:
             lines = found[1].splitlines()
         memo[root] = (now, lines)
         return lines
+
+    def _slowed_cards(self) -> frozenset:
+        """The short ids of the cards the test line says are slowed while a
+        merge is tested (`tools/quiet_mac.py`'s record). Any doubt is none."""
+        try:
+            data = json.loads((paths.STATE_DIR / "heavy-suite.lock.slowed")
+                              .read_text(encoding="utf-8"))
+            if not data.get("slowed") or not _alive(int(data.get("pid") or 0)):
+                return frozenset()
+            return frozenset(c for c in data.get("cards") or ()
+                             if isinstance(c, str) and len(c) == 8)
+        except (OSError, ValueError, TypeError, AttributeError, OverflowError):
+            return frozenset()
 
     def _test_line_now(self) -> tuple:
         """`(records, runs waiting, the run going or None)` of the shared test

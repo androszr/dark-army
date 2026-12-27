@@ -266,3 +266,39 @@ def test_the_projects_log_is_read_under_the_installed_apps_ascii_locale(tmp_path
                          cwd=Path(__file__).resolve().parents[1],
                          capture_output=True, text=True)
     assert ran.returncode == 0, ran.stderr
+
+
+def _building(**over):
+    return {"id": "abcdef01" + "0" * 24, "project": "p", "column_name": "in_progress",
+            "being_worked": True, "dispatched_at": 1, **over}
+
+
+def test_a_slowed_card_under_building_says_so():
+    out = road([_building()], slowed=frozenset({"abcdef01"}))
+    assert [c["line"] for c in out["building"]["cards"]] == [work_road.SLOWED]
+    assert work_road.SLOWED == "Slowed down while another card is tested for its merge"
+    assert [c["line"] for c in road([_building()])["building"]["cards"]] == [""]
+
+
+def test_nobody_working_on_it_goes_before_slowed():
+    out = road([_building(being_worked=False)], slowed=frozenset({"abcdef01"}))
+    assert out["building"]["cards"][0]["line"] == "Nobody is working on it now"
+
+
+def test_the_daemon_reads_slowed_cards_from_a_living_helper(monkeypatch, tmp_path):
+    from dark_army_daemon import paths
+    monkeypatch.setattr(paths, "STATE_DIR", tmp_path)
+    record = tmp_path / "heavy-suite.lock.slowed"
+    daemon = _Daemon(0)
+    assert daemon._slowed_cards() == frozenset()
+    body = {"pid": os.getpid(), "slowed": [[1, "s"]], "cards": ["abcdef01", 3, "x" * 99]}
+    record.write_text(json.dumps(body))
+    assert daemon._slowed_cards() == frozenset({"abcdef01"})
+    record.write_text(json.dumps(dict(body, slowed=[])))
+    assert daemon._slowed_cards() == frozenset()
+    dead = subprocess.Popen(["true"])
+    dead.wait()
+    record.write_text(json.dumps(dict(body, pid=dead.pid)))
+    assert daemon._slowed_cards() == frozenset()
+    record.write_text("broken")
+    assert daemon._slowed_cards() == frozenset()
