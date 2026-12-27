@@ -26,6 +26,8 @@ from __future__ import annotations
 
 import os
 import pwd
+import signal
+import subprocess
 from typing import Mapping, Optional
 
 
@@ -176,6 +178,58 @@ def user_shell() -> str:
     if os.path.basename(shell) not in USER_SHELLS or not os.path.isabs(shell):
         return ""
     return shell if os.access(shell, os.X_OK) else ""
+
+
+#: The longest a login shell may take to say where a program is.
+SHELL_WHICH_SECONDS = 10.0
+
+_WHICH_MARK = "dark-army-which:"
+
+
+def login_shell_which(name: str) -> str:
+    """Where the person's login, interactive shell finds `name`, or "".
+
+    For a program installed by a tool that only a shell profile puts on PATH
+    (nvm, volta, asdf, mise, fnm, pnpm). The program is looked up, never run.
+    **Blocking** (the person's profile runs): worker threads only. The answer
+    is untrusted text, so only an absolute path to an existing executable
+    file comes back. Off with `USER_SHELL_ENV`, and for a shell
+    `user_shell` does not know."""
+    shell = user_shell() if USER_SHELL_ENV else ""
+    if not shell:
+        return ""
+    # A PATH search alone: an alias or a shell function is not a program.
+    ask = "whence -p" if os.path.basename(shell) == "zsh" else "type -P"
+    script = f'printf "\\n{_WHICH_MARK}%s\\n" "$({ask} {name})"'
+    try:
+        proc = subprocess.Popen(
+            [shell, "-l", "-i", "-c", script], stdin=subprocess.DEVNULL,
+            stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
+            env=clean_env(), start_new_session=True)
+    except OSError:
+        return ""
+    try:
+        out, _ = proc.communicate(timeout=SHELL_WHICH_SECONDS)
+    except subprocess.TimeoutExpired:
+        # The shell and whatever its profile started: its own session, so
+        # nothing of anybody else's is in the group.
+        try:
+            os.killpg(proc.pid, signal.SIGKILL)
+        except OSError:
+            pass
+        proc.communicate()
+        return ""
+    for line in out.decode("utf-8", "replace").splitlines():
+        if not line.startswith(_WHICH_MARK):
+            continue
+        found = line[len(_WHICH_MARK):].strip()
+        if os.path.isabs(found) and os.path.isfile(found) \
+                and os.access(found, os.X_OK):
+            # The folder resolved, the name kept: fnm answers through a
+            # per-shell link that goes with that shell.
+            return os.path.join(os.path.realpath(os.path.dirname(found)),
+                                os.path.basename(found))
+    return ""
 
 
 def shell_argv(argv, shell: Optional[str] = None) -> list:

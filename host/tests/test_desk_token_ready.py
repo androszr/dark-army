@@ -1,8 +1,11 @@
 """The daemon tells its observers the moment the desk token exists
 (`BobDaemon._start_loopback_api`), so the panel never writes with none."""
 
+import asyncio
+
 import pytest
 
+from dark_army_daemon import daemon as daemon_module
 from dark_army_daemon.daemon import BobDaemon
 
 
@@ -38,10 +41,16 @@ async def test_observers_hear_once_the_token_is_minted():
 
 
 @pytest.mark.asyncio
-async def test_a_failed_bind_announces_nothing():
+async def test_a_failed_bind_announces_nothing(monkeypatch):
+    """Another account holds the port: the panel is told not to connect, no
+    token is announced, and the bind is tried until it takes."""
+    monkeypatch.setattr(daemon_module, "API_RETRY_SECONDS", 0.001)
     d = BobDaemon()
     d._api = _Api(fail=True)
     obs = _Observer(d)
     d._observers.append(obs)
     await d._start_loopback_api()
-    assert obs.seen == []
+    assert obs.seen == [] and "another account" in d.api_blocked()
+    d._api.fail = False
+    await asyncio.wait_for(d._api_retry_task, 1)
+    assert d.api_blocked() == "" and d.desk_token() == "minted"

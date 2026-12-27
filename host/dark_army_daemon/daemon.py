@@ -2155,6 +2155,13 @@ class _HookStep(NamedTuple):
     error_kind: str = ""
 
 
+#: How often a port somebody else holds is tried again, and what is said.
+API_RETRY_SECONDS = 10.0
+API_BLOCKED_WORDS = ("Another program holds Dark Army's port, usually Dark "
+                     "Army in another account on this Mac. Nothing is shown "
+                     "until it is free.")
+
+
 class BobDaemon(BoardVerbsMixin, CardSizeMixin, IssueVerbsMixin,
                 ReviewVerbsMixin,
                 MaintenanceVerbsMixin, DeployVerbsMixin,
@@ -7995,14 +8002,38 @@ class BobDaemon(BoardVerbsMixin, CardSizeMixin, IssueVerbsMixin,
         once this returns, and the menu bar's launch push to the panel
         usually went out before it (28 Nov 2026: three presses of Review &
         merge all came back 403 in that gap), so the observers hear of it at
-        once (`on_desk_token_ready`)."""
+        once (`on_desk_token_ready`).
+
+        A failed bind is said (`api_blocked`, so the panel does not connect to
+        whoever does hold the port: another account's Dark Army would show it
+        that account's work) and tried again until it succeeds."""
         try:
             await self._api.start()
         except OSError as exc:
             logger.warning("API not started: %s", exc)
+            self._api_blocked = API_BLOCKED_WORDS
+            self._api_retry_task = asyncio.create_task(
+                self._retry_loopback_api())
+            self._notify_observers("on_api_blocked_changed")
             return
         if self.desk_token():
             self._notify_observers("on_desk_token_ready")
+
+    async def _retry_loopback_api(self) -> None:
+        while True:
+            await asyncio.sleep(API_RETRY_SECONDS)
+            try:
+                await self._api.start()
+            except OSError:
+                continue
+            self._api_blocked = ""
+            self._notify_observers("on_api_blocked_changed")
+            return
+
+    def api_blocked(self) -> str:
+        """Why the loopback API is not this daemon's, or "". Safe from any
+        thread."""
+        return getattr(self, "_api_blocked", "")
 
     def desk_token(self) -> str:
         """The loopback door's desk token, for the panel's context push alone.
@@ -19516,6 +19547,9 @@ class BobDaemon(BoardVerbsMixin, CardSizeMixin, IssueVerbsMixin,
         await self._stop_steering()
         # Phone presses still running, after the lanes (a press waiting on
         # one hears the lane's own answer first) and before any store closes.
+        retry = getattr(self, "_api_retry_task", None)
+        if retry is not None:
+            retry.cancel()
         if self._api is not None:
             try:
                 await self._api.finish_presses()

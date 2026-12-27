@@ -23,6 +23,7 @@ from Foundation import (NSObject, NSRunLoop, NSRunLoopCommonModes, NSThread,
 from PyObjCTools.AppHelper import callAfter
 
 from dark_army_daemon import agent_models
+from dark_army_daemon import agents_poll
 from dark_army_daemon import deploys
 from dark_army_daemon import dispatch
 from dark_army_daemon import maintenance
@@ -40,6 +41,7 @@ from . import (
     pack_ledger, pack_render, self_restart, settings_restore, statusline,
 )
 from .logsetup import log_file_path
+from . import setup_checks
 from . import preferences
 from .preferences import load_preferences, save_preferences
 from .version import get_version
@@ -104,7 +106,8 @@ def _record_hook_outcome(before_current: bool, after_current: bool,
     read as current; an install that ran and still does not is `failed`."""
     if error:
         LAUNCH_REPORT.set(launch_report.HOOKS, launch_report.FAILED,
-                          "hook install raised; see the log")
+                          hooks.claude_settings_problem()
+                          or "hook install raised; see the log")
     elif before_current and after_current:
         LAUNCH_REPORT.set(launch_report.HOOKS, launch_report.UNCHANGED,
                           "hooks current")
@@ -113,7 +116,8 @@ def _record_hook_outcome(before_current: bool, after_current: bool,
                           "hooks installed")
     else:
         LAUNCH_REPORT.set(launch_report.HOOKS, launch_report.FAILED,
-                          "hooks still not installed")
+                          hooks.claude_settings_problem()
+                          or "hooks still not installed")
 
 
 def _repair_login_item_if_stale() -> None:
@@ -129,18 +133,23 @@ def _repair_login_item_if_stale() -> None:
     full disk is a `failed` login item and a log line, not an app that does
     not start (`main()` treats the carry the same way)."""
     try:
-        if not (launchd.is_enabled() and launchd.is_stale()):
+        if launchd.is_enabled():
+            if not launchd.is_stale():
+                return
+            logger.info("The login item would start something else; rewriting it")
+            result = launchd.repair_stale_login_item()
+        elif launchd.is_pending():
+            # Wanted at first run, from a place that could not be recorded.
+            result = launchd.enable()
+        else:
             return
-        logger.info("The login item names another interpreter or module; rewriting it")
-        result = launchd.repair_stale_login_item()
     except Exception as exc:
         logger.warning("could not repair the login item", exc_info=True)
         status, detail = launch_report.login_outcome(None, error=exc)
         LAUNCH_REPORT.set(launch_report.LOGIN_ITEM, status, detail)
         return
     LAUNCH_REPORT.set(launch_report.LOGIN_ITEM,
-                      launch_report.CHANGED if result.written
-                      else launch_report.FAILED, result.detail)
+                      *launch_report.login_outcome(result))
 
 
 def _write_hook_scripts() -> None:
@@ -157,10 +166,45 @@ def _write_hook_scripts() -> None:
 
 
 def _hooks_current() -> bool:
-    """The whole managed hook surface as installed right now: the handler
-    script byte-current *and* both harnesses' configuration current."""
+    """Claude Code's hooks as installed right now: the handler script
+    byte-current *and* the groups in its settings. Grok's and Codex's files
+    have no say: a person may use neither."""
     return (hooks.script_current(hooks.NOTIFY_SCRIPT_PATH, hooks.NOTIFY_SCRIPT)
-            and hooks.are_hooks_installed())
+            and hooks.are_claude_hooks_installed())
+
+
+def _install_hooks_at_launch() -> None:
+    """The scripts, the statusline and the hook groups, on the way up.
+
+    **Never raises**: a settings file nobody can read or write, or a
+    `~/.claude` that is a file, costs the hooks and says so on the launch
+    line, not the app. The launch line is judged by a before/after read, so it
+    never says "installed" about an attempt."""
+    before = _hooks_current()
+    error = False
+    try:
+        _write_hook_scripts()
+        # Refreshed by *content*, like the notify script above: a
+        # version-marker gate cannot repair a file whose marker is right and
+        # whose body is wrong.
+        statusline.install_statusline_script()
+    except Exception:
+        logger.warning("Could not write Dark Army's scripts", exc_info=True)
+        error = True
+    try:
+        if not statusline.is_statusline_installed():
+            statusline.install_statusline()
+    except Exception:
+        logger.warning("Could not install the status line", exc_info=True)
+    try:
+        # Writes the scripts its groups name before the settings, itself.
+        if not hooks.are_hooks_installed():
+            logger.info("Hook settings are out of date; rewriting them")
+            hooks.install_hooks()
+    except Exception:
+        logger.warning("Could not install the hooks", exc_info=True)
+        error = True
+    _record_hook_outcome(before, _hooks_current(), error=error)
 
 # NSEvent.ModifierFlags device-independent bits, the same values CGEventFlags
 # uses, so a recorded mask can be handed straight to CGEventSetFlags.
@@ -1177,7 +1221,7 @@ class BobCompanionApp(rumps.App, DaemonObserver):
             "board_close_terminal": bool(
                 prefs.get("board_close_terminal", True)),
             "channel_command": channel_install.launch_command(),
-            "hooks_installed": hooks.are_hooks_installed(),
+            "hooks_installed": hooks.are_claude_hooks_installed(),
             "version": get_version(),
         }
         # Idempotent, and cheap enough to do on every launch: it is the only way
@@ -1980,6 +2024,11 @@ class BobCompanionApp(rumps.App, DaemonObserver):
             # never has to: `check_staleness` is a glob+stat file-tree walk,
             # and it used to run on the AppKit thread on this same 30s cadence.
             probes = self._compute_panel_probes()
+            # Before the hand-back below, whose context push carries the rows.
+            try:
+                self._check_setup()
+            except Exception:
+                logger.warning("could not check the setup", exc_info=True)
             # Each extra account's folder, read here off the main thread,
             # and the daemon's per-account readings (in-memory dicts).
             statuses, readings = self._read_account_facts(accounts)
@@ -4013,6 +4062,8 @@ class BobCompanionApp(rumps.App, DaemonObserver):
         alert, no settings echo. A failure is a log line — the toggle in the
         panel is the surface that reports one loudly."""
         try:
+            # Off the main thread, so the login shell may be asked first.
+            agents_poll.ask_login_shell_for_claude()
             channel_install.install()
         except Exception:
             logger.exception("Launch-time channel install failed")
@@ -4132,10 +4183,22 @@ class BobCompanionApp(rumps.App, DaemonObserver):
     def _on_install_hooks(self) -> None:
         """The panel's install button: write the scripts, then the settings
         that name them, and say which of the two it was."""
-        refreshing = hooks.are_hooks_installed()
-        _write_hook_scripts()
-        hooks.install_hooks()
-        self._settings["hooks_installed"] = True
+        refreshing = hooks.are_claude_hooks_installed()
+        before = _hooks_current()
+        try:
+            _write_hook_scripts()
+            written = hooks.install_hooks()
+        except Exception:
+            logger.warning("Could not install the hooks", exc_info=True)
+            written = False
+        current = bool(written) and _hooks_current()
+        _record_hook_outcome(before, current, error=not current)
+        self._settings["hooks_installed"] = current
+        if not current:
+            rumps.alert(title="Hooks not installed",
+                        message=hooks.claude_settings_problem()
+                        or "The log says what stopped it.")
+            return
         if refreshing:
             rumps.alert(
                 title="Hooks Updated",
@@ -5159,8 +5222,12 @@ class BobCompanionApp(rumps.App, DaemonObserver):
             anchor = self._status_anchor()
             if anchor is not None:
                 extra["status_anchor"] = [float(v) for v in anchor]
+        blocked = self._api_blocked()
         self._panel.set_context(
             **extra,
+            # Non-empty: the panel must not connect (another account's daemon
+            # would answer its ungated reads).
+            api_blocked=blocked,
             # The strip's Needs you count, for the Dock icon: a freshly
             # spawned panel shows it at once, before the next change.
             dock_badge=int(getattr(self, "_attention_count", 0) or 0),
@@ -5277,6 +5344,8 @@ class BobCompanionApp(rumps.App, DaemonObserver):
                 # facts only this process has; the panel draws them on the
                 # first-run checklist and under Troubleshooting.
                 "launch": LAUNCH_REPORT.to_dict(),
+                "setup_rows": [*self.__dict__.get("_setup_rows", ()),
+                               setup_checks.port_row(blocked)],
                 "notification_status": getattr(
                     self, "_notification_status", notifier.STATUS_UNKNOWN),
                 # The other Claude accounts, for Settings ▸ Board ▸ Accounts:
@@ -5467,6 +5536,33 @@ class BobCompanionApp(rumps.App, DaemonObserver):
         """
         value = {"root": str(root or ""), "profile": str(profile or "")}
         callAfter(self._install_agent_pack, value, False)
+
+    def on_api_blocked_changed(self) -> None:
+        """The loopback port was taken, or has come free: tell the panel at
+        once. Loop thread: hop, and never respawn."""
+        callAfter(self._push_panel_context, False)
+
+    def _api_blocked(self) -> str:
+        read = getattr(getattr(self, "_daemon", None), "api_blocked", None)
+        value = read() if callable(read) else ""
+        return value if isinstance(value, str) else ""
+
+    def _check_setup(self) -> None:
+        """What this Mac still lacks (`setup_checks`), for the panel's rows,
+        and the board server registered once Claude Code turns up.
+
+        The limits worker's, never the AppKit thread's: it asks a login shell
+        and `xcode-select`."""
+        rows = setup_checks.rows()
+        self._setup_rows = rows
+        if not setup_checks.found(rows, setup_checks.CLAUDE_CODE):
+            self._claude_was_missing = True
+        elif self.__dict__.pop("_claude_was_missing", False):
+            if (self._settings.get("channel_enabled")
+                    and not channel_install._marker_path().exists()):
+                threading.Thread(target=self._install_channel_quietly,
+                                 name="channel-install-found",
+                                 daemon=True).start()
 
     def on_desk_token_ready(self) -> None:
         """The daemon's desk token now exists. The panel's launch push
@@ -6272,26 +6368,7 @@ def main():
     elif shrink is not None:
         logger.info("preferences: still %d keys short of the last-good copy "
                     "(already reported)", shrink.dropped)
-    # Hooks are judged by a before/after read around the ordinary conditional
-    # install — the launch line must never say "installed" about an attempt.
-    hooks_before = _hooks_current()
-    try:
-        _write_hook_scripts()
-        # Refreshed by *content*, like the notify script above: a version-marker
-        # gate cannot repair a file whose marker is right and whose body is wrong,
-        # but comparing the whole body can — an identical copy is skipped, any
-        # difference is rewritten, which still closes the upgrade window where a
-        # pre-enrolment copy sends unkeyed messages the daemon throws away.
-        statusline.install_statusline_script()
-        if not statusline.is_statusline_installed():
-            statusline.install_statusline()
-        if not hooks.are_hooks_installed():
-            logger.info("Hook settings are out of date; rewriting them")
-            hooks.install_hooks()
-    except Exception:
-        _record_hook_outcome(hooks_before, False, error=True)
-        raise
-    _record_hook_outcome(hooks_before, _hooks_current())
+    _install_hooks_at_launch()
 
     # Hide the Dock icon so only the menu-bar strip shows. The built .app sets
     # LSUIElement in its plist, but when launched via the Python interpreter

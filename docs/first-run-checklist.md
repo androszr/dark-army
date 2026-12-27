@@ -169,13 +169,14 @@ a path) for two fields. Statuses: `pending`, `changed`, `unchanged`,
 
 | Field | Read from | Rules |
 |---|---|---|
-| `hooks` | `_hooks_current()` before and after the ordinary conditional install in `main()` — the handler script byte-current **and** both harnesses' configuration current | `unchanged` when current before and after; `changed` when it became current; `failed` when an install ran and the after-read is still not current, or the install raised. Never re-run to measure. |
-| `login_item` | `first_run.apply_first_run()` → `FirstRunReport`, then the stale-plist repair in `__init__` if it runs | `changed` only when `launchctl bootstrap` exited 0 (`launchd.EnableResult.bootstrapped`), except the one mid-launch write that never bootstraps — the stale-plist repair (`launchd.repair_stale_login_item`, run when `is_stale()` finds another interpreter **or another module**, as after the 22 Sep 2026 package rename: it boots the old job out unless it is this process and writes the plist, because a `RunAtLoad` job loaded mid-launch would start a second copy) — which is `changed` with a detail naming the next login, drawn verbatim (*login item updated, effective at the next login*); a repair that raises is `failed`, logged, and the app keeps starting (`app._repair_login_item_if_stale`); a plist written but refused is `failed`; a plist already there is `unchanged`; a prior run reports the plist as it stands and touches nothing; a stub returning `None` is `unknown`; a raise is `failed`. `FIRST_RUN_PREFERENCES` holds `channel_enabled: true` alone (the board server's registration) and the marker semantics are unchanged. |
+| `hooks` | `_hooks_current()` before and after `app._install_hooks_at_launch()` — the handler script byte-current **and Claude Code's** groups current; Grok's and Codex's files have no say on the row | `unchanged` when current before and after; `changed` when it became current; `failed` otherwise, with `hooks.claude_settings_problem()` as the detail (the file and the remedy: not UTF-8, byte order mark, comments, not JSON with the line, not an object, read-only folder, `~/.claude` a file). The launch step never raises. *Reinstall hooks* records the same way and alerts *Hooks not installed* with that reason. |
+| `login_item` | `first_run.apply_first_run()` → `FirstRunReport`, then `app._repair_login_item_if_stale` in `__init__` | **Writing never loads** (`launchd.py`): the job is `RunAtLoad` and the app is running, so a bootstrap would start a second copy. An installed app's item is `/usr/bin/open -g -a <bundle>` (its own interpreter run with `-m` finds no module and exits 1); a source run's is `-m dark_army_menubar.app` with `host/` as the working folder. A write is `changed`, its detail naming the next login and drawn verbatim (*login item set up, starts at your next login*; *updated* for a repair, which `is_stale()` asks for when the command or folder differs). A translocated copy records nothing: `skipped`, *move Dark Army to Applications first*, and a `.pending` marker beside the plist makes the next launch from a real place write it. A write that raises is `failed` and the app keeps starting; a plist already there is `unchanged`; a stub returning `None` is `unknown`. `FIRST_RUN_PREFERENCES` holds `channel_enabled: true` alone. |
 
 It rides the context push as `settings["launch"]` and is drawn by
 `FirstRunChecklist.launchLine`: *This launch: hooks current; login item
 enabled.* A `changed` login item whose
-detail names the next login is drawn in those words instead of *enabled*.
+detail names the next login (every write) is drawn in those words instead of
+*enabled*.
 A pending field reads *checking…*;
 a failed one leads the sentence with *This launch had a problem:* and
 carries its detail; nothing here ever calls an attempt a success. It sits
@@ -185,6 +186,38 @@ the worker calls `_push_panel_context(respawn=False)` through `callAfter` —
 a background completion may update the line, never open a panel — and a
 result landing before the app exists is held in the report until the first
 push.
+
+## Setup rows
+
+What this Mac still lacks (`dark_army_menubar/setup_checks.py`). On the wire:
+`settings["setup_rows"]` on the context push, a list beside `launch`, so an
+older panel ignores the key and draws nothing wrong. Looked at again on the
+menu bar's 30 s limits worker (never the AppKit thread), so a row goes away by
+itself.
+
+Each row is `{"id", "state", "title", "detail", "command"}`, all strings.
+`state` is `ok` or `problem`; an `ok` row carries empty words and is drawn as
+nothing (or a tick). A panel draws `title`, `detail` and, when non-empty,
+`command` (something to copy into Terminal) **verbatim**, tolerates an absent
+or empty list (an older app, or the first check not yet back), and ignores an
+unknown id or state. Order, when present:
+
+| id | `problem` when | title | command |
+|---|---|---|---|
+| `apple_tools` | the only `python3` is Apple's stub and `xcode-select -p` fails or names a missing folder (the stub is never run) | *Apple's command line tools are missing* | `xcode-select --install` |
+| `claude_code` | `claude` is on neither PATH, the known list nor the login shell's PATH (asked again after 5 minutes) | *Claude Code was not found* | empty |
+| `app_location` | the bundle is outside `/Applications` and `~/Applications` (a source run never is) | *Move Dark Army to Applications* | empty |
+| `daemon_port` | the loopback bind failed; added at push time, and the list may hold this row alone before the first check | *Another Dark Army is running on this Mac* | empty |
+
+Claude Code arriving after launch, with the board server's switch on and no
+install marker, registers the server without a restart.
+
+**A port somebody else holds.** The daemon tries the bind again every 10 s
+(`API_RETRY_SECONDS`), and the context push carries a top-level
+`api_blocked` string: non-empty, the panel drops its stream and everything
+read from it and connects to nothing, because the holder (another account's
+Dark Army) would answer its ungated reads. Empty or absent, it connects as
+usual. The panel's `client.context.apiBlocked` is that string.
 
 ## Denied notifications
 

@@ -141,6 +141,9 @@ final class DaemonClient: ObservableObject {
             answerBars.take(context)
             // The desk token arriving frees the analytics hold (`PanelAnalytics`).
             if !context.deskToken.isEmpty { PanelAnalytics.flushHeld() }
+            if context.apiBlocked.isEmpty != oldValue.apiBlocked.isEmpty {
+                apiBlockedChanged()
+            }
         }
     }
 
@@ -150,7 +153,7 @@ final class DaemonClient: ObservableObject {
     private var started = false
     /// The port asked. A client nobody started (a test's frame drawn off
     /// screen) asks port 0, so it never reads the running Dark Army.
-    private var reach: Int { started ? port : 0 }
+    private var reach: Int { started && context.apiBlocked.isEmpty ? port : 0 }
     private var task: Task<Void, Never>?
     /// The limit-bar poll, which the stream cannot stand in for — see `start`.
     private var usageTask: Task<Void, Never>?
@@ -335,7 +338,8 @@ final class DaemonClient: ObservableObject {
         started = true
         // Nothing to read for a window nobody is looking at — see `visible`,
         // which is what starts this again.
-        guard visible || boardOpen, task == nil else { return }
+        guard visible || boardOpen, task == nil,
+              context.apiBlocked.isEmpty else { return }
         task = Task { [weak self] in
             while !Task.isCancelled {
                 await self?.readEvents()
@@ -360,6 +364,22 @@ final class DaemonClient: ObservableObject {
                 await self?.refreshUsage()
             }
         }
+    }
+
+    /// Whoever holds the port is not this account's Dark Army: drop the stream
+    /// and everything read from it. Free again, attach as usual.
+    private func apiBlockedChanged() {
+        if context.apiBlocked.isEmpty {
+            if started { start() }
+            return
+        }
+        stop()
+        pending = nil
+        lastApplied = nil
+        lastAppliedPayload = ""
+        carried = Snapshot()
+        carriedStamps = [:]
+        snapshot = Snapshot()
     }
 
     func stop() {
