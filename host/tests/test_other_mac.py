@@ -1,0 +1,616 @@
+"""`tools/other_mac.py`: a whole run on another Mac, against a stand-in.
+
+The stand-in is this Mac: the one ssh command is replaced by `/bin/sh` running
+the same constant words with a home folder of its own, a small repository and a
+`pytest` that only prints a summary. No other machine and no real suite is ever
+reached.
+"""
+
+from __future__ import annotations
+
+import importlib.util
+import json
+import os
+import re
+import shutil
+import subprocess
+import sys
+import time
+from pathlib import Path
+
+import pytest
+
+from dark_army_daemon import enrollment
+
+REPO = Path(__file__).resolve().parents[2]
+ID = "0a1b2c3d"
+#: What a quiet, plugged-in Mac answers, and no waiting.
+CALM = '''
+power = lambda text=None: (True, 99)
+on_screen = lambda: True
+thermal = lambda: "normal"
+disk_gb = lambda: 80
+ticks = lambda: (0, 0, 0, 0)
+busy = lambda before, after: 3.0
+_said = said
+said = lambda *argv: "yes" if "xcrun" in argv[0] else _said(*argv)
+'''
+SPEEDY = '''
+LOOK, BEAT, GIT = 0.0, 0.1, %r
+PATH = %r
+find = lambda tool: "/bin/" + tool
+''' % (shutil.which("git"), os.environ["PATH"])
+SAYS = {
+    "green": 'echo "....  [ 60%]"; echo "5 passed, 1 skipped in 0.10s"',
+    "red": 'echo "FAILED tests/test_a.py::test_x - boom"; '
+           'echo "1 failed, 4 passed in 0.1s"; exit 1',
+    "hang": 'echo $$ > "$HOME/pid"; sleep 60'}
+
+
+def _load(name):
+    spec = importlib.util.spec_from_file_location(name + "_under_test",
+                                                  REPO / "tools" / (name + ".py"))
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+def _git(root, *args) -> str:
+    env = {k: v for k, v in os.environ.items() if not k.startswith("GIT_")}
+    return subprocess.run(
+        ["git", "-C", str(root), "-c", "user.name=t", "-c", "user.email=t@example.com", *args],
+        env=env, check=True, capture_output=True, text=True).stdout.strip()
+
+
+def _script(path: Path, text: str) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text("#!/bin/sh\n" + text + "\n")
+    path.chmod(0o755)
+
+
+@pytest.fixture(scope="module")
+def ground(tmp_path_factory):
+    """The card's folder, the other Mac's home and the programs sent there."""
+    base = tmp_path_factory.mktemp("om")
+    root, home = base / "p/.worktrees/card-0123abcd", base / "away"
+    for name, text in (("host/requirements.txt", "a\n"), ("host/requirements-dev.txt", "b\n"),
+                       ("host/tests/test_a.py", "x = 1\n"), (".gitignore", ".venv\nsecret\n"),
+                       ("tools/suite_lock.py", "import os, sys\nos.execv(sys.argv[2], sys.argv[2:])\n")):
+        (root / name).parent.mkdir(parents=True, exist_ok=True)
+        (root / name).write_text(text)
+    _git(base, "init", "-q", "-b", "main", str(root))
+    _git(root, "add", "-A")
+    _git(root, "commit", "-q", "-m", "one")
+    there = home / ".dark-army-tests"
+    (there / ".venv").mkdir(parents=True)
+    _git(base, "clone", "-q", "--bare", str(root), str(there / "repo.git"))
+    sources = base / "sources"
+    shutil.copytree(REPO / "host/dark_army_daemon", sources, ignore=lambda _, names: [
+        n for n in names if not n.startswith("machine_")])
+    for name, more in (("machine_watch", CALM), ("machine_runner", SPEEDY)):
+        with open(sources / (name + ".py"), "a") as handle:
+            handle.write(more)
+    return root, home, sources
+
+
+@pytest.fixture
+def away(ground, tmp_path, monkeypatch):
+    """`(om, tool, folder, says)`: both tools set on the stand-in, a state folder
+    with one machine that is on, and what `pytest` says there and here."""
+    root, home, sources = ground
+    om, tool = _load("other_mac"), _load("suite_lock")
+    folder = tmp_path / "state"
+    folder.mkdir()
+    lock = folder / "l"
+    for name in ("DARK_ARMY_SUITE_LOCK_HELD", "BOB_COMPANION_ORIGIN", "PYTEST_ADDOPTS",
+                 "DARK_ARMY_TOOLING_ASLEEP"):
+        monkeypatch.delenv(name, raising=False)
+    monkeypatch.setenv("DARK_ARMY_SUITE_LOCK", str(lock))
+    monkeypatch.chdir(root / "host")
+    monkeypatch.setattr(om, "ROOT", root)
+    monkeypatch.setattr(om, "SOURCES", sources)
+    monkeypatch.setattr(om.link, "ssh_argv", lambda machine, where: [
+        "/usr/bin/env", "HOME=%s" % home, "/bin/sh", "-c", om.link.REMOTE])
+    monkeypatch.setattr(tool, "_elsewhere",
+                        lambda *args: om.go(tool, *args))
+    (folder / "test-machines.json").write_text(json.dumps(
+        {"v": 1, "machines": [_machine()]}))
+    copy = om.Copy(root)
+    (home / ".dark-army-tests/.venv/dark-army-stamp").write_text(copy.take(_git(root, "rev-parse", "HEAD")).stamp())
+    copy.close()
+
+    def says(there="green", here="green"):
+        _script(home / ".dark-army-tests/.venv/bin/pytest", SAYS[there])
+        _script(root / "host/.venv/bin/pytest", SAYS[here])
+    says()
+    yield om, tool, folder, says
+    _git(root, "reset", "-q", "HEAD")
+    for name in _git(root, "ls-files", "-o", "--exclude-standard").splitlines():
+        (root / name).unlink()
+
+
+def _machine(key=ID, **more) -> dict:
+    return {"id": key, "name": "Air", "address": "t@air.local", "on": True, "step": "done",
+            "cores": 8, "memory_gb": 16, "kinds": {"cards": True, "merges": True}, **more}
+
+
+def _run(tool, root) -> int:
+    return tool.main(["--", str(root / "host/.venv/bin/pytest"), *tool.HOST_SUITE_ARGS])
+
+
+def _rows(folder, name="suite-runs.jsonl") -> list:
+    path = folder / name
+    return [json.loads(line) for line in path.read_text().splitlines()] if path.exists() else []
+
+
+# --- a run that ends there -------------------------------------------------------
+
+
+def test_there_a_green_run_of_the_exact_copy_ends_there(ground, away, capfd):
+    root, home, _sources = ground
+    om, tool, folder, says = away
+    says("green", "red")  # it must not run here
+    (root / "new.txt").write_text("not committed\n")
+    before = ((root / ".git/index").read_bytes(), _git(root, "count-objects"))
+    assert _run(tool, root) == 0
+    out = capfd.readouterr().out.splitlines()
+    commit, tree = re.fullmatch(r"suite lock: tested on the other Mac: commit (\w{40}), "
+                                r"tree (\w{40})", out[-2]).groups()
+    assert re.fullmatch(r"5 passed, 1 skipped in \d+\.\d\ds", out[-1])
+    assert ((root / ".git/index").read_bytes(), _git(root, "count-objects")) == before
+    # The copy's tree is what a real commit of the same files has.
+    _git(root, "add", "-A")
+    assert _git(root, "write-tree") == tree != _git(root, "rev-parse", "HEAD^{tree}")
+    [row] = _rows(folder)
+    assert (row["elsewhere"], row["machine"], row["commit"], row["tree"], row["code"],
+            row["suite"]) == (True, ID, commit, tree, 0, "host")
+    [row] = _rows(folder, "test-machine-runs.jsonl")
+    assert (row["machine"], row["kind"], row["card"], row["result"], row["passed"]) == \
+        (ID, "cards", "0123abcd", "passed", 5)
+    assert not (folder / "l.queue").exists()
+    assert om.link.read_slots(folder / "l", ID) == []
+    assert list((home / ".dark-army-tests/runs").iterdir()) == []
+
+
+def test_cleared_told_to_stop_in_the_middle_leaves_nothing_there(ground, away, monkeypatch):
+    root, home, _sources = ground
+    om, tool, folder, says = away
+    says("hang")
+    (home / "pid").unlink(missing_ok=True)
+    real = om.Talk.hear
+
+    def hear(self, wait, told=None):
+        if (home / "pid").exists():
+            told.append(1)
+            assert om.link.read_slots(folder / "l", ID)[0]["card"] == "0123abcd"
+        return real(self, wait, told)
+    monkeypatch.setattr(om.Talk, "hear", hear)
+    assert _run(tool, root) == tool.EXIT_TIMEOUT
+    assert _rows(folder)[0]["ended"] == "left"
+    assert list((home / ".dark-army-tests/runs").iterdir()) == []
+    with pytest.raises(ProcessLookupError):
+        os.kill(int((home / "pid").read_text()), 0)
+
+
+# --- one that does not ------------------------------------------------------------
+
+
+class Said:
+    """A `Talk` that answers what it is given."""
+
+    answers: list = []
+    made = 0
+
+    def __init__(self, machine, folder, head):
+        type(self).made += 1
+        self.head = head
+
+    def send(self, data):
+        pass
+
+    def close(self):
+        pass
+
+    def hear(self, wait, told=None):
+        got = self.answers.pop(0)
+        if isinstance(got, Exception):
+            raise got
+        return got(self.head) if callable(got) else got
+
+    first = lambda self, told=None: self.hear(0)  # noqa: E731
+
+
+@pytest.fixture
+def said(away, monkeypatch):
+    om, _tool, _folder, _says = away
+
+    def give(*answers):
+        monkeypatch.setattr(Said, "answers", list(answers))
+        monkeypatch.setattr(Said, "made", 0)
+        monkeypatch.setattr(om, "Talk", Said)
+    return give
+
+
+def _done(**more):
+    return lambda head: {"done": True, "ids": [head["commit"], head["tree"]], "code": 0,
+                         "seconds": 9, "passed": 5, "failed": 0, "skipped": 0, "other": 0,
+                         "names": [], **more}
+
+
+def test_off_it_runs_here_and_is_left_alone_for_a_while(ground, away, said, capfd):
+    om, tool, folder, says = away
+    says("green", "red")
+    said(om.Nothing("unplugged"))
+    assert _run(tool, ground[0]) == 1  # this Mac's own
+    assert "it is not on its charger); running here as usual" in capfd.readouterr().err
+    assert om.link.read_state(folder)[ID]["rest_why"] == "unplugged"
+    assert _run(tool, ground[0]) == 1 and Said.made == 1  # not asked again
+    assert "other Mac" not in capfd.readouterr().err
+    assert [r["elsewhere_why"] for r in _rows(folder)] == ["unplugged", "resting"]
+    assert [(r["machine"], r["why_here"], r["result"]) for r in
+            _rows(folder, "test-machine-runs.jsonl")] == [
+        ("", "unplugged", "failed"), ("", "resting", "failed")]
+
+
+@pytest.mark.parametrize("words, why", [
+    ("Host key verification failed.", "untrusted"), ("Connection refused", "unreachable")])
+def test_off_a_connection_that_fails_has_its_own_word(away, monkeypatch, words, why):
+    om, _tool, folder, _says = away
+    monkeypatch.setattr(om.link, "ssh_argv", lambda *_: [
+        "/bin/sh", "-c", "echo '%s' >&2; exit 255" % words])
+    talk = om.Talk(_machine(), folder, {"do": "check"})
+    try:
+        with pytest.raises(om.Nothing, match=why):
+            talk.first()
+    finally:
+        talk.close()
+
+
+def test_hang_a_silent_machine_costs_its_time_limits_and_no_more(away, monkeypatch):
+    om, _tool, folder, _says = away
+    monkeypatch.setattr(om, "ASK", 0.02)
+    monkeypatch.setattr(om, "GRACE", 0.05)
+    monkeypatch.setattr(om.link, "ssh_argv", lambda *_: ["/bin/sleep", "60"])
+    began = time.monotonic()
+    talk = om.Talk(_machine(), folder, {"do": "check"})
+    talk.send(b"x" * (1 << 20))  # nobody reads it
+    with pytest.raises(om.Nothing, match="unreachable"):
+        talk.first()
+    talk.close()
+    assert time.monotonic() - began < 5 and talk.proc.returncode is not None
+
+
+def test_lost_only_a_clear_answer_counts(away):
+    """Anything else is no answer at all: never green, never red."""
+    om, _tool, _folder, _says = away
+    head = {"commit": "a" * 40, "tree": "b" * 40}
+    copy = type("C", (), head)
+
+    def told(**more):
+        return om.result_of(_done(**more)(head), copy, lambda name: "gone" not in name)
+    assert told()["green"] and told()["total"] == 5
+    assert not told(code=1, failed=1, names=["tests/test_a.py::t"])["green"]
+    for bad in ({"ids": ["a" * 40, "c" * 40]}, {"done": 1}, {"passed": "5"}, {"passed": True},
+                {"passed": 0}, {"passed": -1}, {"code": 1}, {"code": 76}, {"failed": 1},
+                {"code": 1, "failed": 1, "names": ["tests/test_a.py::x\x1b[2J"]},
+                {"code": 1, "failed": 1, "names": ["tests/test_gone.py::t"]},
+                {"code": 1, "failed": 1, "names": ["tests/../../x.py::t"]},
+                {"code": 1, "failed": 1, "names": "tests/test_a.py"},
+                {"code": 1, "failed": 2, "names": ["tests/test_a.py::t"] * 2}):
+        with pytest.raises(om.Nothing, match="unclear"):
+            told(**bad)
+
+
+def test_lost_in_the_middle_it_runs_here_in_its_first_place(ground, away, said, capfd):
+    om, tool, folder, _says = away
+    said({"ready": True, "have": ""}, {"beat": True, "percent": 5}, om.Nothing("lost"))
+    began = time.time()
+    assert _run(tool, ground[0]) == 0
+    [row] = _rows(folder)
+    assert "elsewhere" not in row and row["elsewhere_why"] == "lost"
+    assert abs(row["joined"] / 1e9 - began) < 5 and row["kept"] is True
+    assert "the other Mac proved nothing" in capfd.readouterr().err
+    assert om.link.read_state(folder)[ID]["rest_until"] > began + 1000
+    # Nor do 5 tests count where this Mac's last merge check had a hundred.
+    (folder / "test-machines-state.json").write_text(json.dumps(
+        {"machines": {ID: {"here_total": 100}}}))
+    said({"ready": True, "have": ""}, _done())
+    assert _run(tool, ground[0]) == 0 and _rows(folder)[-1]["elsewhere_why"] == "unclear"
+
+
+@pytest.mark.parametrize("here, code", [("green", 0), ("red", 1)])
+def test_red_there_only_this_macs_red_counts(ground, away, said, capfd, here, code):
+    om, tool, folder, says = away
+    says("green", here)
+    said({"ready": True, "have": ""}, _done(code=1, failed=1, passed=4,
+                                            names=["tests/test_a.py::test_x"]))
+    assert _run(tool, ground[0]) == code
+    row, out = _rows(folder)[-1], capfd.readouterr().out.splitlines()
+    assert row["code"] == code and row["elsewhere"] is True
+    assert row.get("there_only") == (None if code else 1)
+    if not code:  # the limit on tests is judged here, whatever ran there
+        rule = ground[0] / "tools/suite_budget.py"
+        rule.write_text("print('test budget: host is over')\nraise SystemExit(1)\n")
+        said({"ready": True, "have": ""}, _done())
+        assert _run(tool, ground[0]) == 1
+        assert capfd.readouterr().out.splitlines()[-3:] == [
+            "test budget: host is over", "test budget: red", "5 passed in 9.00s"]
+        with pytest.MonkeyPatch.context() as patch, pytest.raises(om.Nothing):
+            patch.setattr(om, "_git", lambda *a, **k: str(ground[0]))
+            patch.setattr(om.subprocess, "run", lambda argv, **k: (_ for _ in ()).throw(
+                subprocess.TimeoutExpired(argv, 1)))
+            om._over_budget(ground[0])
+    if code:
+        assert "FAILED tests/test_a.py::test_x - boom" in out
+    else:
+        assert out[-1] == "5 passed in 9.00s"
+
+
+def test_red_a_stop_while_they_run_here_or_while_copying_starts_no_whole_run(
+        ground, away, said, monkeypatch):
+    om, tool, folder, _says = away
+    stop = "kill -TERM %d" % os.getpid()
+    _script(ground[0] / "host/.venv/bin/pytest", stop + "; sleep 1; exit 0")
+    said({"ready": True, "have": ""}, _done(code=1, failed=1, names=["tests/test_a.py::t"]))
+    assert _run(tool, ground[0]) == tool.EXIT_TIMEOUT
+
+    def freeze(self):
+        os.kill(os.getpid(), 15)
+        raise fault
+    monkeypatch.setattr(om.Copy, "freeze", freeze)
+    for fault in (om.Nothing("unclear"), OSError()):
+        assert _run(tool, ground[0]) == tool.EXIT_TIMEOUT
+    assert [(r["ended"], r["code"]) for r in _rows(folder)] == [("left", tool.EXIT_TIMEOUT)] * 3
+    assert om.link.read_state(folder)[ID]["rest_until"] == 0
+
+
+def test_red_many_or_of_a_folder_that_moved_on_runs_whole_here(ground, away, said, capfd):
+    root = ground[0]
+    om, tool, folder, _says = away
+    many = ["tests/test_a.py::t%d" % n for n in range(26)]
+
+    def moved(head):
+        (root / "later.txt").write_text("an edit meanwhile")
+        return _done(code=1, failed=1, names=many[:1])(head)
+    for answer, rests in ((_done(code=1, failed=26, names=many), True), (moved, False)):
+        (folder / "test-machines-state.json").unlink(missing_ok=True)
+        said({"ready": True, "have": ""}, answer)
+        assert _run(tool, root) == 0
+        assert "elsewhere" not in _rows(folder)[-1]
+        assert (om.link.read_state(folder)[ID]["rest_until"] > time.time()) is rests
+
+
+def test_frozen_a_new_file_like_a_key_keeps_the_run_here(ground, away):
+    root = ground[0]
+    om, _tool, _folder, _says = away
+    assert set(enrollment._SECRET_GLOBS) <= set(om.SECRET_GLOBS)
+    (root / "secret").write_text("ignored: it stays here and stops nothing")
+    for name in (".env.local", ".ENV/plain", "ID_RSA", "Credentials-x.json", "a.pem"):
+        (root / name).parent.mkdir(exist_ok=True)
+        (root / name).write_text("x")
+        copy = om.Copy(root)
+        with pytest.raises(om.Nothing, match="secret_file"):
+            copy.freeze()
+        copy.close()
+        if name != "a.pem":
+            (root / name).unlink()
+    _git(root, "checkout", "-q", "-b", "side")
+    _git(root, "add", "a.pem")
+    _git(root, "commit", "-q", "-m", "a key, committed on the branch")
+    _git(root, "mv", "a.pem", "notes.txt")
+    _git(root, "commit", "-q", "-m", "and renamed: its commit would still travel")
+    copy = om.Copy(root)
+    try:
+        for sent in (copy.freeze, lambda: copy.no_secrets(_git(root, "rev-parse", "HEAD"))):
+            with pytest.raises(om.Nothing, match="secret_file"):
+                sent()
+    finally:
+        copy.close()
+        _git(root, "checkout", "-q", "main")
+        _git(root, "branch", "-q", "-D", "side")
+    _git(root, "add", "-f", "secret")  # the copy would lack it
+    copy = om.Copy(root)
+    with pytest.raises(om.Nothing, match="unclear"):
+        copy.freeze()
+    copy.close()
+
+
+# --- who is asked --------------------------------------------------------------------
+
+
+def test_wanted_only_an_ordinary_whole_run_of_a_work_folder(ground, away, monkeypatch):
+    root = ground[0]
+    om, tool, _folder, _says = away
+    from types import SimpleNamespace as Args
+    whole = [str(root / "host/.venv/bin/pytest"), *tool.HOST_SUITE_ARGS]
+
+    def asks(command=whole, **more):
+        return om.wanted(tool, command, Args(**{
+            "front": False, "run_limit": None, "idle_limit": tool.IDLE_LIMIT,
+            "memory_limit": tool.MEMORY_LIMIT, **more}))
+    assert asks() == root
+    assert asks(whole + ["-x"]) is asks(front=True) is asks(run_limit=9.0) is None
+    monkeypatch.setenv("BOB_COMPANION_ORIGIN", "card-review-merge|x")
+    assert asks() is None
+    monkeypatch.delenv("BOB_COMPANION_ORIGIN")
+    monkeypatch.setattr(om, "ROOT", root / "elsewhere")
+    assert asks() is None
+
+
+def test_choose_the_fastest_that_may_and_two_at_most(away, monkeypatch):
+    om, _tool, folder, _says = away
+    link, asked = om.link, []
+    keys = ["%08x" % n for n in range(6)]
+
+    def listed(**more):
+        machines = [_machine(k) for k in keys]
+        for key, change in more.items():
+            machines[int(key[1:])].update(change)
+        (folder / "test-machines.json").write_text(json.dumps({"machines": machines}))
+
+    def there(machine, *_args):
+        asked.append(keys.index(machine["id"]))
+        raise om.Nothing("busy")
+    monkeypatch.setattr(om, "test_there", there)
+
+    def order(kind="cards", **more):
+        asked.clear()
+        (folder / "test-machines-state.json").write_text(json.dumps({"machines": {
+            keys[3]: {"times": [500, 510, 9000]}, keys[4]: {"times": [900]},
+            **more.pop("states", {})}}))
+        with pytest.raises(om.Nothing) as nothing:
+            om.send(folder, folder / "l", kind, lambda: type("C", (), {"commit": "a" * 40}),
+                    {}, **more)
+        return list(asked), str(nothing.value)
+    listed()
+    assert order() == ([3, 4], "busy")
+    now = time.time()
+    listed(m0={"on": False}, m1={"kinds": {"cards": False}}, m2={"when": "busy"})
+    assert order(states={keys[4]: {"seen": {"at": now, "thermal": "hot"}},
+                         keys[3]: {"rest_until": now + 60},
+                         keys[5]: {"seen": {"at": now, "charging": False}}}) == \
+        ([], "hot")
+    assert order(would_wait=True, states={keys[3]: {"rest_until": now + 60}})[0] == [4, 2]
+    held = link.take_slot(folder / "l", link.clean(_machine(keys[3])), {})
+    assert order()[0] == [4, 5]
+    os.close(held)
+    # Switched off, or another Mac, between the look and the place.
+    listed()
+    for change in ({"on": False}, {"address": "t@other"}):
+        with monkeypatch.context() as patch:
+            patch.setattr(link, "take_slot", lambda *args, real=link.take_slot: (
+                listed(m3=change), real(*args))[1])
+            assert order()[0] == [4, 0]
+        listed()
+    night = link.clean(_machine(when="night"))
+    noon = time.mktime((2026, 12, 27, 12, 0, 0, 0, 0, -1))
+    assert link.not_now(night, link.state_of({}, ID), "cards", noon, True) == "not_now"
+    assert link.not_now(night, link.state_of({}, ID), "cards", noon - 9 * 3600, False) == ""
+
+
+def test_the_one_command_beats_every_bad_setting(tmp_path, monkeypatch):
+    link = _load("other_mac").link
+    for bad in ("a.local", "-o@b", "a@-x", "a b@c", "a@b;c", "a@$(x)", "a@b:22", "a@b\n",
+                "a@%h", "a@b/c", "ż@b", "a@" + "b" * 260, None):
+        assert not link.valid_address(bad), bad
+    monkeypatch.setenv("SECRET", "x")
+    assert "SECRET" not in link.ssh_env() and set(link.ssh_env()) <= {
+        "HOME", "USER", "LOGNAME", "PATH"}
+    folder = tmp_path / "a b"
+    (folder / "test-machines" / ID).mkdir(parents=True)
+    (folder / "test-machines" / ID / "key").write_text("")  # ssh drops one it cannot find
+    argv = link.ssh_argv(_machine(), folder)
+    assert argv[:3] == ["/usr/bin/ssh", "-F", "/dev/null"] and argv[-3:] == \
+        ["--", "t@air.local", link.REMOTE]
+    told = subprocess.run([argv[0], "-G", *argv[1:-1]], capture_output=True,
+                          text=True, check=True).stdout.splitlines()
+    for line in ("batchmode yes", "stricthostkeychecking true", "identitiesonly yes",
+                 "forwardagent no", "permitlocalcommand no", "hostkeyalias " + ID,
+                 "clearallforwardings yes",
+                 "globalknownhostsfile /dev/null", "requesttty false",
+                 "identityfile %s/test-machines/%s/key" % (folder, ID),
+                 "preferredauthentications publickey", "identityagent none"):
+        assert line in told, line
+    assert any(line.startswith("userknownhostsfile ") and "known_hosts" in line
+               for line in told)
+
+
+# --- preparing and the trial ----------------------------------------------------------------
+
+
+def test_prepare_and_the_trial_prove_a_new_machine(ground, away, tmp_path, monkeypatch, capfd):
+    _root, _home, sources = ground
+    om, tool, folder, _says = away
+    mine, home = tmp_path / "sources", tmp_path / "new"
+    shutil.copytree(sources, mine)
+    home.mkdir()
+    with open(mine / "machine_runner.py", "a") as handle:
+        handle.write("python = lambda: '/bin/python'\n"
+                     "def pip(argv, gone):\n"
+                     "    if 'venv' in argv:\n"
+                     "        target = Path(argv[-1]) / 'bin'\n"
+                     "        target.mkdir(parents=True)\n"
+                     "        (target / 'pytest').write_text('''#!/bin/sh\n%s\n''')\n"
+                     "        (target / 'pytest').chmod(0o755)\n" % SAYS["green"])
+    monkeypatch.setattr(om, "SOURCES", mine)
+    monkeypatch.setattr(om.link, "ssh_argv", lambda *_: [
+        "/usr/bin/env", "HOME=%s" % home, "/bin/sh", "-c", om.link.REMOTE])
+    lock = folder / "l"
+    fd = om.link.take_slot(lock, om.link.clean(_machine()), {})
+    assert om.prepare(folder, lock, ID, []) == 1 and "it is busy" in capfd.readouterr().out
+    os.close(fd)
+    held = om.link.take_all(lock, ID)
+    assert om.link.take_slot(lock, om.link.clean(_machine()), {}) is None
+    assert om.link.read_slots(lock, ID) == [] and om.link.read_slots(lock, ID, True)
+    for fd in held:
+        os.close(fd)
+    assert om.prepare(folder, lock, ID, []) == 0
+    assert json.loads(capfd.readouterr().out.splitlines()[-1]) == {"ok": True, "words": "Prepared"}
+    assert os.readlink(home / ".dark-army-tests") == ".dark-army-tests.noindex"
+    assert om.trial(folder, folder / "l", ID, []) == 0
+    assert json.loads(capfd.readouterr().out.splitlines()[-1])["ok"] is True
+    state = om.link.read_state(folder)[ID]
+    assert state["proved"] == ["cards", "merges"] and len(state["times"]) == 1
+    # A test tool changed there since: nothing of a merge is tested with it.
+    (home / ".dark-army-tests/.venv/bin/more").write_text("x")
+    assert om.trial(folder, folder / "l", ID, []) == 1
+    assert "needs Prepare again" in capfd.readouterr().out
+    assert tool is not None
+
+
+# --- the merge check's shadow ------------------------------------------------------------
+
+
+def test_matching_only_two_same_greens_count_and_one_wrong_yes_ends_it(away):
+    om, _tool, _folder, _says = away
+
+    def said(green, total=9, skipped=1):
+        return {"green": green, "total": total, "skipped": skipped,
+                "passed": total - skipped}
+    state = {"trust": 4}
+    for there, here, word, trust in (
+            (said(True), said(True), "matched", 5), (said(True), said(True, 8), "", 5),
+            (said(True), said(True, 9, 2), "", 5),
+            (said(False), said(True), "only_there", 5), (said(False), said(False), "", 5),
+            (None, said(True), "", 5), (said(True), None, "", 5),
+            (said(True), said(False), "wrong_yes", 0)):
+        assert om.compared(there, here) == word
+        om.count_trust(state, word)
+        assert state["trust"] == trust
+    assert state["only_there"] == 1
+
+
+def test_matching_the_shadow_tests_the_commit_and_reads_the_verdict(ground, away, monkeypatch):
+    root = ground[0]
+    om, tool, folder, _says = away
+    monkeypatch.setattr(om.signal, "signal", lambda *_: None)
+    monkeypatch.setattr(om.os, "nice", lambda _n: 0)
+    (root / "later.txt").write_text("not part of the commit")
+    commit, tree = _git(root, "rev-parse", "HEAD", "HEAD^{tree}").split()
+    there = ground[1] / ".dark-army-tests"
+    monkeypatch.setattr(om, "test_there", (lambda real: lambda machine, state, *rest: real(
+        machine, {**state, "venv_digest": digest}, *rest))(om.test_there))
+    verdict = folder / "test-machines" / "verdict-a.json"
+    verdict.parent.mkdir(exist_ok=True)
+
+    def follow(green=True, total=6):
+        verdict.write_text(json.dumps({"commit": commit, "tree": tree, "green": green,
+                                       "total": total, "passed": total - 1,
+                                       "skipped": 1}))
+        assert om.follow(tool, folder / "l", commit, root, verdict) == 0
+        assert not verdict.exists()
+        return om.link.state_of(om.link.read_state(folder), ID)["trust"]
+    digest = "f" * 64  # test tools that somebody changed: nothing is compared
+    assert follow() == 0
+    digest = subprocess.run(
+        [sys.executable, "-c", "import sys; from pathlib import Path; import machine_runner;"
+         "print(machine_runner.digest(Path(sys.argv[1])))", str(there / ".venv")],
+        env={"PYTHONPATH": str(om.SOURCES), "PYTHONDONTWRITEBYTECODE": "1"},
+        capture_output=True, text=True, check=True).stdout.strip()
+    (folder / "test-machines-state.json").unlink(missing_ok=True)
+    assert follow() == 1
+    assert om.link.read_state(folder)[ID]["here_total"] == 6
+    assert follow(green=False) == 0
+    assert [r["compared"] for r in _rows(folder, "test-machine-runs.jsonl")[-2:]] == [
+        "matched", "wrong_yes"]
+    assert not (folder / "suite-runs.jsonl").exists()  # it is no run of the line's

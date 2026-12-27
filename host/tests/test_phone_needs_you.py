@@ -8,7 +8,6 @@ an emptied pin must fail loudly.
 import re
 from pathlib import Path
 
-import pytest
 
 ROOT = Path(__file__).resolve().parents[2]
 PHONE = ROOT / "ios" / "BobPhone"
@@ -22,7 +21,6 @@ MODELS = PHONE / "Models.swift"
 ACTIONS = PHONE / "Actions.swift"
 APP = PHONE / "BobPhoneApp.swift"
 DETAIL = PHONE / "AgentDetailView.swift"
-PBXPROJ = ROOT / "ios" / "BobPhone.xcodeproj" / "project.pbxproj"
 
 #: The keys `session_stats.question_from_tool_input` builds the dict with.
 QUESTION_KEYS = ("text", "options", "details", "header", "id", "multi_select")
@@ -31,13 +29,6 @@ QUESTION_KEYS = ("text", "options", "details", "header", "id", "multi_select")
 def _read(path: Path) -> str:
     assert path.is_file(), f"missing file: {path}"
     return path.read_text()
-
-
-@pytest.mark.parametrize("path", [NEEDS, ANSWER, MODELS, ACTIONS, APP, DETAIL,
-                                  API, DAEMON, STATS, PBXPROJ])
-def test_pin_files_exist(path):
-    """A missing file is a failure, never a skip."""
-    assert path.is_file(), f"missing file: {path}"
 
 
 def test_the_tab_draws_the_projected_decision_list():

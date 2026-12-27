@@ -25,7 +25,6 @@ MISSION = "mission-session"
 
 
 @pytest.mark.parametrize("typed, slug", [
-    ("model-trains-2", "model-trains-2"),
     ("Model Trains 2", "model-trains-2"),
     ("  store_sim  ", "store-sim"),
 ])

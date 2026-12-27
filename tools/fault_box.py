@@ -277,6 +277,13 @@ def profile_text(root: str, *, tag: Optional[str] = None,
     return "\n".join(lines) + "\n"
 
 
+def _only_warnings(text: str) -> bool:
+    """Whether every line is an `lsof` warning, or the indented rest of one."""
+    lines = [line for line in text.splitlines() if line.strip()]
+    return all(line.startswith("lsof: WARNING:")
+               or (at > 0 and line[:1].isspace()) for at, line in enumerate(lines))
+
+
 def listening_ports() -> List[int]:
     """Ports below the ephemeral range that some program on this Mac listens
     on now: real services a planted mistake must not reach. Raises when they
@@ -287,8 +294,10 @@ def listening_ports() -> List[int]:
             capture_output=True, text=True, timeout=20)
     except (OSError, subprocess.SubprocessError) as error:
         raise SealError("the listening ports cannot be listed: %s" % error)
-    # `lsof` exits 1 and says nothing at all when nothing listens.
-    nothing = done.returncode == 1 and not (done.stdout.strip() or done.stderr.strip())
+    # `lsof` exits 1 and says nothing at all when nothing listens, or only
+    # warns of a disk it cannot look at.
+    nothing = (done.returncode == 1 and not done.stdout.strip()
+               and _only_warnings(done.stderr))
     if done.returncode != 0 and not nothing:
         raise SealError("the listening ports cannot be listed (lsof exit %s): %s"
                         % (done.returncode, done.stderr.strip()[-500:]))

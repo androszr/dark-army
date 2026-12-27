@@ -113,12 +113,16 @@ taking `main` in conflicts with one, keep `main`'s side and fit the card to it.
 Whole test runs take turns on one Mac: `tools/suite_lock.py` holds an exclusive
 `flock` on a place while a run goes. Since 26 Dec 2026 there are two places, so
 two big runs of different kinds may go side by side; before that, one run held
-the line at a time.
+the line at a time. A card's whole host run may instead go to another Mac the
+person has added: `docs/testing-machines.md`.
 
 ```bash
 cd host && python3 ../tools/suite_lock.py -- .venv/bin/pytest -q -n 8 -p no:cacheprovider
 cd panel && python3 ../tools/suite_lock.py -- sh -c 'swift build --build-tests && python3 ../tools/panel_tests.py'
 ```
+
+A whole run also counts and times itself against the test budget
+(`docs/test-budget.md`).
 
 - **Why eight workers.** Measured on 7 Dec 2026 with `-n auto` (18 workers on 18
   cores): the full host suite took 60 s wall but 413 s of CPU (211 s user, 202 s

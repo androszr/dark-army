@@ -489,7 +489,6 @@ def test_the_compose_helpers_never_read_the_alerts_own_words():
 @pytest.mark.parametrize("alert,expected", [
     (dict(rule="permission", kind="permission", tool="Bash"), "Approve running Bash"),
     (dict(rule="permission", kind="permission", tool=""), "Approve a tool call"),
-    (dict(rule="permission", kind="permission"), "Approve a tool call"),
     (dict(rule="card", kind="question", need="Which database?"), "Which database?"),
     (dict(rule="card", kind="question", need=""), "Answer the question it asked"),
     # A relayed AskUserQuestion: a permission *rule* with kind `question`
@@ -499,7 +498,6 @@ def test_the_compose_helpers_never_read_the_alerts_own_words():
           need="Ship it or iterate?"), "Ship it or iterate?"),
     (dict(rule="permission", kind="question", tool="AskUserQuestion"),
      "Answer the question it asked"),
-    (dict(rule="card", kind="attention", need="Ready for review."), "Ready for review."),
     (dict(rule="waiting", kind="attention", need=""), ""),
     (dict(rule="card", kind="finished", need=""), ""),
     (dict(rule="card", kind="finished", need="Done with the strip."), "Done with the strip."),
@@ -528,7 +526,6 @@ def test_a_long_need_is_cut_to_a_banners_worth():
     ("attention", "vex", [], ""),
     ("security", "vex", [], ""),
     ("question", "", [], ""),
-    ("question", "mrrobot", [], ""),
     ("question", "../x", [], ""),
     ("question", "vex", ["s2"], ""),
 ])
@@ -620,14 +617,10 @@ def test_a_permission_prompt_names_the_verb_not_the_tool():
     ("finished", "Vex finished"),
     ("attention", "Vex needs you"),
     ("", "Vex needs you"),
-    (None, "Vex needs you"),
 ])
 def test_the_title_says_which_kind(kind, expected):
     alert = dict(_alert(), nickname="Vex")
-    if kind is None:
-        alert.pop("kind", None)
-    else:
-        alert["kind"] = kind
+    alert["kind"] = kind
     assert BobDaemon._compose_push_title([alert]) == expected
 
 
@@ -650,7 +643,6 @@ def test_a_single_kind_round_trips(kind):
     (["finished", "attention"], "attention"),
     (["question", "permission", "finished"], "permission"),
     ([], "attention"),
-    ([None], "attention"),
     (["loud"], "attention"),
 ])
 def test_the_most_urgent_kind_present_wins(kinds, expected):

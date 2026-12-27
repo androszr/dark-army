@@ -4,8 +4,12 @@ from __future__ import annotations
 
 import importlib
 import fcntl
+import json
+import os
+import signal
 import subprocess
 import sys
+import time
 from pathlib import Path
 
 import pytest
@@ -636,6 +640,10 @@ def test_the_real_runner_notes_the_load_and_the_failures(tmp_path, capfdbinary, 
     code, _ended, _w, _t, proof = lc.run(["/bin/sh", "-c", script], tmp_path, {"PATH": "/bin"})
     assert code == 1 and proof.load == 77.0
     assert lc.failed_tests("host_tests", proof) == ["tests/a.py::b"]
+    # A run the test budget refused is never named test by test, so never
+    # turned green by running the flaky ones again.
+    proof.hear(b"test budget: red\n")
+    assert lc.failed_tests("host_tests", proof) is None
 
 
 def test_the_phones_reruns_start_cold_on_one_phone(tree, monkeypatch, capsys):
@@ -787,3 +795,152 @@ def test_a_red_that_cannot_be_named_takes_the_green_record_away(
     monkeypatch.setattr(lc, "carried", lambda *a: None)
     _run(tree, monkeypatch, capsys, {key: (1, False)})
     assert key not in [r["suite"] for r in lc._carry_rows()]
+
+
+def test_never_late_a_shadow_that_hangs_holds_and_turns_nothing(
+        tree, monkeypatch, capfd):
+    """`docs/testing-machines.md`: another Mac tests the same commit beside
+    this one, for a whole host run only, and the check never waits for it."""
+    folder = tree.parent / "queue"
+    (folder / "test-machines").mkdir()
+    (tree / "tools").mkdir()
+    (tree / "tools/other_mac.py").write_text(
+        "import os, sys, time\nprint(sys.argv[1:], os.getcwd(), flush=True)\n"
+        "open(sys.argv[-1] + '.pid', 'w').write(str(os.getpid()))\ntime.sleep(60)\n")
+    monkeypatch.setattr(lc, "iphone", lambda *args: "iPhone 99")
+    monkeypatch.setattr(lc, "queued", lambda root, label, argv, left: [
+        "/bin/sh", "-c", "echo '=== 7 passed, 2 skipped in 1.00s ==='"])
+    listed = folder / "test-machines.json"
+
+    def land(env=ENV):
+        code = lc.main(tree, env)
+        return code, [l for l in capfd.readouterr().out.splitlines() if l]
+    quiet = land()
+    assert os.listdir(folder / "test-machines") == []
+    listed.write_text('{"machines": [{"on": true, "kinds": {"merges": false}}]}')
+    assert land() == quiet and os.listdir(folder / "test-machines") == []
+    listed.write_text('{"machines": [{"on": true, "kinds": {"merges": true}}]}')
+    began = time.monotonic()
+    assert land() == quiet
+    assert time.monotonic() - began < 4  # `run` waits 5 s for a pipe left open
+    [verdict] = (folder / "test-machines").glob("verdict-*.json")
+    said = json.loads(verdict.read_text())
+    assert (said["green"], said["total"], said["passed"], said["skipped"],
+            said["commit"]) == (True, 9, 7, 2, lc._git_out(tree, "rev-parse", "HEAD"))
+    pid = Path(str(verdict) + ".pid")
+    while not (pid.exists() and pid.read_text()):
+        assert time.monotonic() - began < 10
+        time.sleep(0.01)
+    os.kill(int(pid.read_text()), signal.SIGKILL)
+    assert "'follow'" in (folder / "test-machines/follow.log").read_text()
+    verdict.unlink()
+    alone = lc.Proof()  # red on the test budget alone: nothing to compare
+    alone.lines = ["test budget: red", "=== 7 passed in 1.00s ==="]
+    lc.leave_verdict(verdict, tree, False, alone)
+    assert not verdict.exists()
+    (tree / "tools/other_mac.py").unlink()  # missing: nothing differs
+    assert land() == quiet
+
+
+# -- the test budget (docs/test-budget.md) --
+
+def test_a_green_swift_log_over_the_time_limit(tree, monkeypatch, capsys):
+    """The budget's own gate goes first; a green suite is then timed before it
+    is written down, so checking the same merge again is red again."""
+    _commit(tree, "host/tests/budget/budget.json", '{"suites": {}}')
+    _commit(tree, "tools/suite_budget.py",
+            (REPO / "tools/suite_budget.py").read_text())
+    ran = []
+
+    def runner(argv, cwd, env):
+        ran.append(argv)
+        proof = lc.Proof()
+        if cwd.name == "panel":
+            proof.hear(b"panel time: ATests testNew 2.500\n")
+        return 0, False, 0.0, 0.0, proof
+
+    _git(tree, "checkout", "-q", "-b", "card")
+    _commit(tree, "panel/Tests/T/ATests.swift",
+            "class ATests: XCTestCase {\n    func testNew() {}\n}\n")
+    _git(tree, "checkout", "-q", "main")
+    _commit(tree, "b.txt")
+    _git(tree, "merge", "-q", "--no-ff", "-m", "merge", "card")
+    for _ in range(2):
+        assert lc.main(tree, ENV, runner) == 1
+        said = capsys.readouterr().out
+        assert "test_budget failed (more test time" in said
+        # What is owed, once more where the app still reads.
+        assert said.splitlines()[-1].startswith("test budget: panel is over: ")
+    assert ran[0][-3:] == ["landing", "--base", "HEAD^1"]
+    slow, base = lc._git_out(tree, "rev-parse", "HEAD", "HEAD^1").split()
+    _commit(tree, "c.txt")  # the same slow line, and no test added
+    assert lc.main(tree, ENV, runner) == 0
+    # Both in one train: judged from the main line, and the slow one is named.
+    assert lc.main(tree, dict(ENV, DARK_ARMY_LANDS_ON=base), runner) == 1
+    assert "merge check: at fault: %s\n" % slow in capsys.readouterr().out
+
+
+def test_a_train_is_judged_card_by_card_and_names_who_owes(
+        tree, capsys, monkeypatch):
+    """The last card owes nothing; the one under it does."""
+    _commit(tree, "tools/suite_budget.py", (
+        "import subprocess, sys\nsys.exit(subprocess.run(['git', '-C', "
+        "sys.argv[2], 'diff', '--quiet', 'HEAD^1', 'HEAD', '--', 'owes'])"
+        ".returncode)\n"))
+    base = lc._git_out(tree, "rev-parse", "HEAD")
+    made = []
+    for name in ("first", "owes", "last"):
+        _git(tree, "checkout", "-q", "-b", name, base)
+        _commit(tree, name)
+        _git(tree, "checkout", "-q", "main")
+        _git(tree, "merge", "-q", "--no-ff", "-m", name, name)
+        made.append(lc._git_out(tree, "rev-parse", "HEAD"))
+    ran = []
+
+    def runner(argv, cwd, env):
+        ran.append(argv)
+        return subprocess.run(argv).returncode, False, 0.0, 0.0
+
+    import train_blame  # the train's own copy, which has no say here
+    monkeypatch.setattr(train_blame, "cards", lambda *a: [])
+    assert lc.train_over_budget(tree, ENV, runner, made[2]) and not ran
+    assert lc.main(tree, dict(ENV, DARK_ARMY_LANDS_ON=base), runner) == 1
+    said = [line for line in capsys.readouterr().out.splitlines()
+            if "at fault" in line]
+    assert said == ["merge check: at fault: " + made[1]] and len(ran) == 3
+    assert lc._git_out(tree, "rev-parse", "HEAD") == made[2]
+
+
+@pytest.mark.parametrize("scope", ["", "fast"])
+def test_the_limits_go_first_by_the_main_lines_own_rule(
+        tree, monkeypatch, capsys, scope):
+    """The card rewrote the rule to say yes: main's copy says no, and no suite
+    starts, on an overloaded Mac either."""
+    _commit(tree, "tools/suite_budget.py", "raise SystemExit(1)\n")
+    _git(tree, "checkout", "-q", "-b", "card")
+    _commit(tree, "tools/suite_budget.py", "raise SystemExit(0)\n")
+    _git(tree, "checkout", "-q", "main")
+    _commit(tree, "b.txt")
+    _git(tree, "merge", "-q", "--no-ff", "-m", "merge", "card")
+    ran = []
+
+    def runner(argv, cwd, env):
+        ran.append(argv)
+        return subprocess.run(argv).returncode, False, 0.0, 0.0
+
+    monkeypatch.setattr(lc.os, "getloadavg", lambda: (999.0,) * 3)
+    env = dict(ENV, DARK_ARMY_CHECK_SCOPE=scope)
+    assert lc.main(tree, env, runner) == lc.EXIT_RED
+    assert len(ran) == 1 and "test_budget failed" in capsys.readouterr().out
+    assert ran[0][0] == sys.executable
+    monkeypatch.setattr(lc, "_git_out", lambda *a: (_ for _ in ()).throw(OSError()))
+    assert lc.over_budget(tree, env, runner) and len(ran) == 1  # git failed
+    monkeypatch.setattr(lc, "budget_tool", lambda *a: "raise SystemExit(1)")
+    for home in (tree, tree.parent / "main"):  # the card's own Python, and main's
+        bin_ = home / "host/.venv/bin"
+        bin_.mkdir(parents=True, exist_ok=True)
+        for name in ("python", "pytest"):
+            (bin_ / name).write_text("#!/bin/sh\nexit 0\n")
+            (bin_ / name).chmod(0o755)
+    assert lc.over_budget(tree, env, runner)  # no say for the card's
+    assert not lc.over_budget(tree, env, runner, main_root=str(tree.parent / "main"))

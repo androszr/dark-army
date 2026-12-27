@@ -36,6 +36,7 @@ final class PanelUsageTests: XCTestCase {
         XCTAssertEqual(screen(.history), .history)
         XCTAssertEqual(screen(.reports), .reports)
         XCTAssertEqual(screen(.autopilot), .autopilot)
+        XCTAssertEqual(screen(.testMachines), .testMachines)
         XCTAssertEqual(screen(.terminals), .terminals)
         XCTAssertEqual(screen(.terminals, mission: true), .comm)
         XCTAssertEqual(screen(.terminals, git: true), .terminalsGit)

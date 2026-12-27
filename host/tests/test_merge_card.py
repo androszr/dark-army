@@ -755,6 +755,11 @@ def test_the_two_prompts_lead_with_their_preambles_and_never_a_dash():
     assert fix.startswith(dispatch.MERGE_FIX_PREAMBLE.strip())
     assert not fix.startswith("-") and "/w.log" in fix
     assert "## Merge ready" in fix and "never push" in fix
+    root = os.path.dirname(os.path.dirname(os.path.dirname(__file__)))
+    for folder, told in ((root, True), ("/w", False)):  # Dark Army's own code
+        assert (merges.TEST_LIMIT_CONFLICT_ORDERS in dispatch.merge_fix_prompt(
+            card, branch="card/x", worktree=folder, trunk="main",
+            state="conflict", detail="note")) is told
     review = dispatch.review_prompt(card, branch="card/x", trunk="main",
                                     worktree="/w")
     assert review.startswith(dispatch.REVIEW_PREAMBLE.strip())

@@ -69,8 +69,10 @@ experimental:
    On a re-dispatch the record exists and is never redone. It is not a gate,
    writes no ledger row and never runs once product code exists.
    A test proves behaviour, not wording; prefer a new row in an existing table
-   to a new file. A check a finding named, and any security, data-loss or
-   destructive-action test, is always worth adding.
+   to a new file. Every new test, a safety test too, takes one out
+   (`docs/test-budget.md`): `python3 tools/suite_budget.py card` says what you
+   owe, `suite_budget.py suggest` what could go, never protected ones. Only the
+   person raises the limit; `ask-raise` writes the question.
 4. Implement every step in order. Keep to the plan's scope: if you discover work
    the plan missed, do it only if it is required for the plan's own acceptance
    criteria to pass — otherwise list it under `Follow-ups` in your report.

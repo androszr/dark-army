@@ -12,6 +12,9 @@ figures over the loopback `GET /api/outcomes` (ungated reads, no token), and
 the last day of `event-log.jsonl`. It compares them with the previous
 retrospective and ranks what got worse.
 
+How far each suite is from its test limit is read from the checkout itself
+(`tools/suite_budget.py`).
+
 The test work per card (full runs, phone runs per card that ran the phone,
 processor-minutes, tests added) folds from the same run record;
 `tools/suite_cost.py` compares it before and after.
@@ -38,6 +41,7 @@ from __future__ import annotations
 
 import argparse
 import glob
+import importlib.util
 import json
 import os
 import re
@@ -116,6 +120,20 @@ def _title_key(title):
     text = re.sub(r"^(friction|scout):\s*", "", str(title or "").strip().lower())
     return " ".join(sorted(set(w for w in re.findall(r"[a-z0-9]+", text)
                                if len(w) >= 3 or any(c.isdigit() for c in w))))
+
+
+def budget_figure(root):
+    """How far each suite is from its test limit (`docs/test-budget.md`)."""
+    spec = importlib.util.spec_from_file_location(
+        "dark_army_retro_budget", os.path.join(
+            os.path.dirname(os.path.abspath(__file__)), "suite_budget.py"))
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    if not module.load_budget(root):
+        return unavailable("no test budget in this project")
+    return {"value": {suite: {name: held[name] for name in
+                              ("count", "ceiling", "promise")}
+                      for suite, held in module.totals(root).items()}}
 
 
 def figures(rows, outcomes, card_runs, events, window, readings=None,
@@ -358,6 +376,11 @@ def trends(now, previous):
 def _cell(value):
     if is_unavailable(value):
         return "unavailable (%s)" % value["unavailable"]
+    if "value" in value and isinstance(value["value"], dict):
+        return "; ".join(
+            "%s %d of %s (promise %s)" % (suite, held["count"],
+                                          held["ceiling"], held["promise"])
+            for suite, held in sorted(value["value"].items()))
     if "missed" in value and "value" in value:
         counts = ", ".join("%s x%d" % (k, v)
                            for k, v in sorted(value["missed"].items()))
@@ -388,7 +411,7 @@ def _cell(value):
 def markdown(now, previous, ranked):
     names = ("manual_check_rate", "verdict_mix", "repair_rounds", "cost_per_phase",
              "rework_rate", "failed_calls", "api_error_loops", "friction",
-             "rules", "procedure") + TEST_WORK
+             "rules", "procedure") + TEST_WORK + ("test_budget",)
     lines = ["| Figure | This week | Previous |", "|---|---|---|"]
     for name in names:
         label = name
@@ -658,6 +681,7 @@ def run(argv=None, env=None, now=None, **seams):
         procs = unavailable("procedures unavailable: %s"
                             % (str(exc) or type(exc).__name__))
     now_fig = figures(rows, summary, runs, ev, window, readings, procs)
+    now_fig["test_budget"] = budget_figure(root)
     ranked = trends(now_fig, prev_fig)
     doc = {"window": window, "root": root, "figures": now_fig, "trends": ranked}
     with open(args.out, "w", encoding="utf-8") as fh:

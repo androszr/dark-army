@@ -41,7 +41,7 @@ def test_the_views_carry_the_signed_keys():
     views = re.search(r"static let views: \[WindowPlace\] = \[(.*?)\]", text, re.S).group(1)
     assert [v.strip().lstrip(".") for v in views.split(",")] == [
         "dashboard", "board", "terminals", "library", "autopilot", "history",
-        "sessions"]
+        "sessions", "testMachines"]
 
 
 def test_find_anything_is_no_sheet():

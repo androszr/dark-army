@@ -49,6 +49,9 @@ only narrow. `ALWAYS_NEVER` in code wins over it (rules, agent briefs, tools,
 workflows, build and lint configuration, the map itself), and its limits may
 only lower the code's. A missing or damaged map refuses everything.
 
+It pays for a new test like any change (`docs/test-budget.md`), and as it may
+remove none, it can only add checks to a test that exists.
+
 A finished change is also refused for a deleted, renamed, binary, linked or
 mode-changed file, a removed or skipped test, and a product line carrying one
 of `gate.sh`'s integration, sending or security words; a test or doc line with a

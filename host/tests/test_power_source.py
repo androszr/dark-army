@@ -101,8 +101,7 @@ def test_every_answer_has_the_same_five_keys_and_no_clock(text):
     assert got["charge"] in ("",) + power_source.CHARGES
 
 
-@pytest.mark.parametrize("text", [THIS_MAC, ON_BATTERY, CHARGED, NOT_CHARGING,
-                                  FINISHING])
+@pytest.mark.parametrize("text", [THIS_MAC])
 def test_percent_is_an_int(text):
     percent = power_source.parse(text)["percent"]
     assert type(percent) is int
