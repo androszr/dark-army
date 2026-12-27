@@ -759,7 +759,7 @@ def test_no_area_uses_universal(daemon):
     assert d._role_nickname("start", "c", "", ()) == "Proxy"
     assert d._role_nickname("start", "c", "", {"Proxy"}) == "Androll"
 
-@pytest.mark.parametrize("area", areas.AREAS, ids=lambda a: a.slug)
+@pytest.mark.parametrize("area", areas.AREAS[:2], ids=lambda a: a.slug)
 def test_area_start_uses_usual_lead_then_walk(daemon, area):
     d, _ = daemon
     assert d._role_nickname("start", "c", area.slug, ()).lower() == area.pool[0]

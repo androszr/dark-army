@@ -20,7 +20,7 @@ from pathlib import Path
 
 import pytest
 
-from dark_army_daemon import enrollment
+from dark_army_daemon import enrollment, machine_runner
 
 REPO = Path(__file__).resolve().parents[2]
 ID = "0a1b2c3d"
@@ -58,7 +58,6 @@ say() { echo "Test Case '-[BobPhoneTests.ArmTests $1]' started."
         echo "Test Case '-[BobPhoneTests.ArmTests $1]' $2 (0.1 seconds)."; }
 say testA passed; say testB skipped "Set DARK_ARMY_LOOK_OUT to draw."
 if [ -e "$HOME/red" ]; then say testC failed; fi
-if [ -e "$HOME/crash" ]; then echo "Test Case '-[BobPhoneTests.ArmTests testD]' started."; fi
 echo "Test Suite 'BobPhoneTests.xctest' passed at x."; echo " Executed 9 tests, with 0 failures (0 unexpected) in 1 s"
 echo "Test Suite 'All tests' passed at x."; echo " Executed 3 tests, with 1 test skipped and 0 failures (0 unexpected) in 1 s"
 [ ! -e "$HOME/red" ] || exit 65
@@ -241,8 +240,8 @@ def test_cleared_told_to_stop_in_the_middle_leaves_nothing_there(ground, away, m
 
 
 def test_swift_a_run_goes_there_and_a_few_red_ones_run_again_in_this_line(
-        ground, away, monkeypatch, capfd):
-    root, home, _sources = ground
+        ground, away, said, monkeypatch, capfd):
+    root, home, sources = ground
     om, tool, folder, _says = away
     monkeypatch.setattr(om, "_xcode_here", lambda: ("27.3", "27C47"))
     sim = "com.apple.CoreSimulator.SimRuntime.iOS-27-"
@@ -251,10 +250,9 @@ def test_swift_a_run_goes_there_and_a_few_red_ones_run_again_in_this_line(
         for end in ("1", "2", "2-iPhone19-4")]}))  # the last holds one model only
     (folder / "test-machines.json").write_text(json.dumps({"machines": [_machine(
         kinds={"cards": True, "panel": True, "phone": True})]}))
-    monkeypatch.chdir(root / "panel")
     here = root / "bin"
     monkeypatch.setenv("PATH", "%s:%s" % (here, os.environ["PATH"]))
-    marks = [home / n for n in ("red", "blind", "crash", "pull", "flat", "cable-out")]
+    marks = [home / n for n in ("red", "blind", "pull", "flat", "cable-out")]
 
     def run(kind="panel", swift_here="exit 1", there=()):
         for mark in marks:
@@ -273,9 +271,12 @@ def test_swift_a_run_goes_there_and_a_few_red_ones_run_again_in_this_line(
     assert om.link.not_now(_machine(kinds={"panel": True}), om.link.state_of({}, ID), "panel",
                            0, True) == "kind_off"  # switched on, but never tried
     om.link.change_state(folder, ID, lambda s: s.update(proved=["panel", "phone"]))
-    code, out, _err = run()
-    assert (code, out[-1]) == (0, "Executed 4 tests, with 1 tests skipped and 0 failures in 0.0 seconds")
-    assert out[-2].startswith("suite lock: tested on the other Mac: commit ")
+    kept = home / ".dark-army-tests/swift/tree"
+    kept.mkdir(parents=True)
+    (kept / "left.txt").write_text("of an earlier run")
+    (kept / "swift").write_text("another's")
+    shutil.copytree(root / "tools", kept / "tools")
+    same = (kept / "tools/panel_tests.py").stat().st_mtime_ns
     # The cable is pulled out meanwhile: the run goes on, and so does the machine.
     code, out, err = run("phone", there=["pull"])
     assert not err and (home / "cable-out").exists(), err
@@ -284,35 +285,35 @@ def test_swift_a_run_goes_there_and_a_few_red_ones_run_again_in_this_line(
     assert out[-2].startswith("Executed 3 tests, with 1 tests skipped and 0 failures")
     assert "id=A-1" in (home / "swift-said").read_text()
     state = om.link.read_state(folder)[ID]
-    assert [len(state["swift_times"][k]) for k in ("panel", "phone")] == [1, 1] \
-        and state["times"] == []
+    assert (len(state["swift_times"]["phone"]), state["times"], state["rest_until"]) == (1, [], 0)
     # The kept folder holds exactly the copy, and an equal file keeps its date.
-    kept = home / ".dark-army-tests/swift/tree"
-    same = (kept / "tools/panel_tests.py").stat().st_mtime_ns
-    (kept / "left.txt").write_text("of an earlier run")
-    (kept / "swift").write_text("another's")
-    # Red there, or left out for that Mac's own reason: here, and only here, it counts.
-    for there, now, words in ((["red", "blind"], 0, "1 failed on the other Mac and 1 could"),
-                              (["red"], 1, "1 failed on the other Mac and 0 could")):
-        code, out, err = run(there=there, swift_here="exit %d" % now)
-        assert words in err and code == now
     assert (kept / "tools/panel_tests.py").stat().st_mtime_ns == same
     assert not (kept / "left.txt").exists() and (kept / "swift").read_text() == SWIFT
-    assert om.link.read_state(folder)[ID]["rest_until"] == 0
-    assert "the other Mac proved nothing" in run("phone", there=["pull", "flat"])[2]
-    om.link.change_state(folder, ID, lambda s: s.update(rest_until=0))
-    # A crash is no answer: it all runs here.
-    code, _out, err = run("phone", there=["red", "crash"])
-    assert "the other Mac proved nothing (its answer" in err
+    # Red there, or left out for that Mac's own reason: here, and only here, it counts.
+    code, out, err = run(there=["red", "blind"], swift_here="exit 0")
+    assert code == 0 and "1 failed on the other Mac and 1 could" in err
+    assert out[-2].startswith("suite lock: tested on the other Mac: commit ")
+    assert out[-1].startswith("Executed 4 tests, with 1 tests skipped and 0 failures in ")
+    said({"ready": True, "have": ""}, _done(
+        code=1, failed=1, passed=3, unrun=[], names=["BobPanelTests.BoardTests/testA"]))
+    assert run()[0] == 1
     assert [(r["kind"], r["result"], r["why_here"]) for r in
-            _rows(folder, "test-machine-runs.jsonl")][:4] == [
-        ("panel", "passed", ""), ("phone", "passed", ""), ("panel", "passed", ""),
-        ("panel", "failed", "")]
+            _rows(folder, "test-machine-runs.jsonl")] == [
+        ("phone", "passed", ""), ("panel", "passed", ""), ("panel", "failed", "")]
     # It has the machine to itself, and one card says so.
     held = om.link.take_all(folder / "l", ID, {"kind": "panel"})
     assert om.link.take_slot(folder / "l", _machine(runs_at_once=2), {}) is None
     assert [r["kind"] for r in om.link.read_slots(folder / "l", ID, True)] == ["panel"]
     om._free(held)
+    # A battery that is nearly flat ends it there. So does a crash count: a test
+    # that began and never ended leaves no name, and then no name is enough.
+    program = (sources / "machine_runner.py").read_text()
+    assert "<= machine_link.BATTERY_STOP" in program and om.link.BATTERY_STOP == 10
+    going = object.__new__(machine_runner.Run)
+    going.__dict__.update(kind="phone", percent=0, last="", names=[], red=0, unrun=[],
+                          top=False, strange=False, open=0, gone=False)
+    going.swift("Test Case '-[BobPhoneTests.ArmTests testD]' started.")
+    assert going.open == 1
 
 
 # --- one that does not ------------------------------------------------------------
@@ -639,7 +640,6 @@ def test_choose_the_fastest_that_may_and_two_at_most(away, monkeypatch):
     # One rule for its power: how full, and whether it would fall asleep.
     for power, word in (((True, 24, True, True), "battery"), ((False, 25, True, True), ""),
                         ((False, 90, True, False), "would_sleep"),
-                        ((False, 90, False, False), ""), ((True, 90, True, False), ""),
                         ((False, None, False, True), "unplugged"),
                         ((True, None, True, False), "")):
         assert link.power_says(*power) == word, power

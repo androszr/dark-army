@@ -124,6 +124,13 @@ def disk_gb() -> "int | None":
         return None
 
 
+def disk_total_gb() -> "int | None":
+    try:
+        return int(shutil.disk_usage(os.path.expanduser("~")).total / 1e9)
+    except OSError:
+        return None
+
+
 def on_screen() -> bool:
     """Whether this login is the one signed in at the screen."""
     try:
@@ -390,6 +397,7 @@ def main() -> None:
             line = {"cpu": busy(before, after), "chip_c": reader.read()["chip_c"],
                     "memory": memory(), "thermal": thermal(), "charging": charging,
                     "battery": battery, "disk_gb": disk_gb(),
+                    "disk_total_gb": disk_total_gb(),
                     "lid_closed": lid_closed(), "stays_awake": stays_awake(),
                     "screen": on_screen(), **room.reading()}
             before = after
