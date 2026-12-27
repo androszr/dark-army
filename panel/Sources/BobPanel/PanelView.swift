@@ -472,8 +472,9 @@ struct PanelView: View {
             // card as the opened tile in place, the face a click stopped
             // reaching on 13 Dec 2026 (`BoardRowDensity`), and the answer
             // box is not on it (19 Dec 2026).
-            if item.wire == .decision,
-               let card = client.snapshot.board.cards.first(where: { $0.id == id }) {
+            // A review's STOP is on the card too; its worker has finished.
+            if let card = client.snapshot.board.cards.first(where: { $0.id == id }),
+               NeedsYou.opensCard(item, card) {
                 board.openEditor(card, client: client)
                 Trace.log("inbox — open card \(card.id)")
                 return

@@ -58,8 +58,10 @@ YOUR_TURN = {
         "The film script is open in a new tab.",
         "Done. When you refresh, the page returns.",
         "Set.\n```\nwhy? please\n```\nThe `a?b` flag is on.",
-        "See https://x.example/a?b=1 and [it](https://x.example/?q=2).",
+        "Saved at https://x.example/a?b=1 and [it](https://x.example/?q=2).",
         'The slide now says "Which one?" and \u201cshall we\u201d.',
+        "All done. The tests pass.", "Fixed the two failing tests.",
+        "Done. 30 passed, 0 failed.",
     ],
     False: [
         "Which one should I put on the slide?", "Which one\uff1f",
@@ -71,17 +73,47 @@ YOUR_TURN = {
         'A 5" screen or a 6 one?', "Look: https://x.example/a?",
         "Gotowe. Potwierd\u017a wyb\u00f3r.", "", "  \n", "```\ncode\n```",
         "Done.\n<!-- bob-tldr: pick -->", "Done.\n<!-- bob-actions: A | B -->",
+        # An order, a wait or a need, with no question in it.
+        "Reply `go` to continue.", "Type yes to delete the branch.",
+        "Paste the error here and I will carry on.",
+        "Press Allow on the Mac, then I will retry.",
+        "Give me the API key and I'll finish the setup.",
+        "Pick one: A keeps the old file, B replaces it.",
+        "Pick one and I will carry on.", "Reply with 1 or 2.",
+        "Awaiting your reply before touching main.", "Awaiting input.",
+        "Run `./build.sh --install` and check the menu bar.",
+        "Done. Two steps left:\n1. Open the app\n2. Check the menu bar",
+        "I need a password to continue.",
+        "Your permission is required before I delete the bucket.",
+        "Fixed. That leaves one check:\n1. Press **Open in terminal** there.",
+        # No word of finished work: nothing says it is an answer.
+        "You've hit your weekly limit \u00b7 resets 2pm", "Czekam na decyzje.",
+        "See https://x.example/a.", "I am looking at it.",
+        # Work that failed or stopped short.
+        "I could not push: authentication failed. I stopped there.",
+        "The build failed with 3 errors and I did not fix them.",
     ],
 }
+#: What a staff chat or a judged reviewer must say to call the person: it
+#: asks. A failure, another language and a question to the Chief Agent do not.
+ASKS_NOBODY = ["", "The build failed with 3 errors.", "Gotowe, wybra\u0142em.",
+               "Done.\nQuestion for the Chief Agent: which one?",
+               "You've hit your weekly limit.", *YOUR_TURN[True]]
+ASKS = ["Which one should I use?", "Reply with 1 or 2.", "Let me know.",
+        "Done.\n<!-- bob-tldr: pick -->"]
 
 
 @pytest.mark.parametrize("want", [True, False])
 def test_your_turn_is_only_what_surely_asks_nothing(want):
-    script = _script_namespace()["_asks_nothing"]
+    names = _script_namespace()
+    script, asks = names["_asks_nothing"], names["_asks_person"]
+    for text in ASKS if want else ASKS_NOBODY:
+        assert (ss.asks_person(text), asks(text)) == (want, want), text
     for text in YOUR_TURN[want]:
         assert (ss.asks_nothing(text), script(text)) == (want, want), text
     began = time.monotonic()
-    for piece in ("```a\n", '"` ', "https://x", "\u201c", "wait for "):
+    for piece in ("```a\n", '"` ', "https://x", "\u201c", "wait for ", "- ",
+                  "* 1. ", "then ", "not yet "):
         script(piece * (200_000 // len(piece)))
     assert time.monotonic() - began < 2.0
     assert ss.asks_nothing(None) is False
@@ -100,6 +132,7 @@ def test_protocol_sends_the_verdict_not_the_words(key):
     msg = protocol.hook_payload_to_daemon_message(hook)
     assert msg["quiet_report"] is True and msg["asks_nothing"] is True
     sent = _script_namespace()["_on_stop"](hook, _seen())
+    assert sent["asks_person"] is msg["asks_person"] is False
     assert sent["asks_nothing"] is True and "Work done" not in json.dumps(sent)
     assert "Work done" not in json.dumps(msg)
 

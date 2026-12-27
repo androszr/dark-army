@@ -80,6 +80,20 @@ final class NeedsYouTests: XCTestCase {
         }
     }
 
+    /// A review's STOP is read on the card; any other stopped run opens its
+    /// live agent.
+    func testAStoppedReviewOpensItsCard() throws {
+        let cards = try decode([BoardCard].self, """
+        [{"id":"a","session_id":"w","needs_you":true,"review_verdict":"stop"},
+         {"id":"b","session_id":"v","needs_you":true},
+         {"id":"c","session_id":"u","decision_due":true,"decision_question":"Which?"}]
+        """)
+        let listed = NeedsYou.build(rows: [], prompts: [], cards: cards).items
+        XCTAssertEqual(Set(cards.filter { card in
+            listed.contains { $0.cardId == card.id && NeedsYou.opensCard($0, card) }
+        }.map(\.id)), ["a", "c"])
+    }
+
     func testNextWaitingWalksAndWraps() throws {
         let needs = try items()
         var at: String? = nil
