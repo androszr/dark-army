@@ -67,20 +67,24 @@ proposal's Apply, a hand-off's press or a choice with nothing chosen before.
 
 **Models is a table**: `SettingsModelsTable` regroups the Agent models pick
 runs into roles down and assistants across, one pop-up per cell, sending
-only a changed choice. **Projects is a list and a detail**
-(`SettingsProjectsPage`): the enrolled folders keyed by the root off
-`submenu:project:<root>`, never the label; the chosen one's agent pack,
-Knowledge and Checks beside the list, then its own model table (Inherit
-first) and Un-enrol under both panes at full width, since beside the list
-three columns do not fit. `SettingsModelsGridMetrics.minimumWidth` fits the
+only a changed choice; the assistants' columns share the card's whole width.
+**Projects is one list, and each project a page**
+(`SettingsProjectsPage`): the enrolled folders across the page with name,
+folder and pack, **Enrol a folder…** under them; a press opens that project's
+page (`SettingsWindowState.page` = `submenu:project:<root>`, keyed by the
+folder, never the label): agent pack, Knowledge and Checks, its own model table
+(Inherit first), Un-enrol. The arrow or Escape goes back, and a project
+un-enrolled while open goes back by itself (`reconcilePage`). No section draws
+a short column beside a long one (`SettingsRenderTests`).
+`SettingsModelsGridMetrics.minimumWidth` fits the
 page at 820 and at 960, and cells anchor and flash, never a `GridRow`.
 
 **Search spans every section.** `SettingsSearch.hits` runs the unchanged
 `filter` page by page, and each hit carries a **crumb**: section, heading and
 block joined with ▸ (*Board ▸ Starting*, *Projects ▸ proj*). The count line,
 ↑ ↓ and ⏎ work; nothing found offers **Clear search**. Pressing a hit opens
-its section (and project, and the Developer tools fold where the row is in
-it), scrolls to the row and flashes it, an outline instead under Reduce
+its section (and the project's page, and the Developer tools fold where the
+row is in it), scrolls to the row and flashes it, an outline instead under Reduce
 Motion; `jump(to:)` clears the mark after `markSeconds`.
 
 **Proposals.** A card above the page says *Lead Agents propose* with the
@@ -90,8 +94,8 @@ row counts its section's proposals, and Security also its open alerts.
 **Keys and the window.** ⌘1…⌘9 pick a section and ⌘F holds the search field,
 through controls on this window only (never the main menu, which would make
 them app-wide); ↑ / ↓ move the sidebar's selection once it holds the
-keyboard; Escape closes the question, then a page inside a section (Pilot
-lessons, the design system), then the search, then the window. The pop-up
+keyboard; Escape closes the question, then a page inside a section (a project,
+Pilot lessons, the design system), then the search, then the window. The pop-up
 counts as this window for the key monitor. The window is a
 `LookWindowStyle` named `settings`: opens at **960 × 680**, floors at
 **820 × 560**, a 236pt glass sidebar with the version at its foot; its frame

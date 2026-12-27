@@ -229,23 +229,33 @@ final class SettingsWindowTests: XCTestCase {
         state.jump(to: SettingsSearch.Hit(section: .projects, crumb: "Projects ▸ proj",
                                           entry: entry, projectRoot: "/Users/me/proj"))
         XCTAssertEqual(state.section, .projects)
-        XCTAssertEqual(state.selectedProjectRoot, "/Users/me/proj")
+        XCTAssertEqual(state.page, SettingsProjectsPage.page(root: "/Users/me/proj"))
         XCTAssertEqual(state.highlightedRowId, "custom:unenrol:/Users/me/proj")
         XCTAssertEqual(state.query, "")
+        // Another project's own line opens that project's page; Escape goes
+        // back to the list, and only the next one closes.
+        let other = SettingsEntry(row: SettingsRow(
+            id: "submenu:project:/b", title: "b", kind: .submenu(title: "b", rows: [])))
+        state.jump(to: SettingsSearch.Hit(section: .projects, crumb: "Projects",
+                                          entry: other, projectRoot: "/b"))
+        XCTAssertEqual(state.page, "submenu:project:/b")
+        XCTAssertEqual(state.escape(), .leftPage)
+        XCTAssertNil(state.page)
+        XCTAssertEqual(state.escape(), .close)
     }
 
     @MainActor
-    func testAJumpToQuitOpensThisMacAndKeepsTheProject() {
+    func testAJumpToQuitOpensThisMacAndLeavesTheProject() {
         let state = SettingsWindowState()
-        state.select(section: .devices)
-        state.selectedProjectRoot = "/a"
+        state.select(section: .projects)
+        state.page = SettingsProjectsPage.page(root: "/a")
         state.query = "quit"
         let quit = SettingsEntry(row: SettingsRow(
             id: "send:quit_app", title: "Quit", kind: .send(action: "quit_app", value: nil)))
         state.jump(to: SettingsSearch.Hit(section: .thisMac, crumb: "This Mac", entry: quit,
                                           projectRoot: nil))
         XCTAssertEqual(state.section, .thisMac)
-        XCTAssertEqual(state.selectedProjectRoot, "/a")
+        XCTAssertNil(state.page)
         XCTAssertEqual(state.highlightedRowId, "send:quit_app")
         XCTAssertEqual(state.query, "")
     }

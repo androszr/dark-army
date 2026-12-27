@@ -1090,6 +1090,10 @@ Mac's new look*.
 - A hovered or selected row uses `text` and `muted` (`subtle` and `needsYou`
   do not reach 4.5:1 there); coral words sit on `needsSoft`.
 - Code and commands use `Theme.mono`, and nothing else does.
+- A keyboard stop shared by several look controls sits behind the rows, in
+  `.background`, never round them: round them, each one reads as focused and
+  draws a ring. The list draws its one ring itself, on the chosen row
+  (`SettingsSidebar`).
 - **Messages.** Empty says what is missing and what to do; loading says what is
   coming, with a caret and no spinner; failed says what did not load, why, and
   *Try again*; refused shows the daemon's own words in amber, with *Try again*
