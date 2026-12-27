@@ -846,6 +846,14 @@ class ApiServer:
         # the oldest. A list rather than a scalar so the bound is the
         # constant's to state and not the code's to imply.
         self._lan_streams: dict[str, list] = {}
+        # The phone door's uploads whose body is still being read or acted
+        # on, per device id, so a removal can hang up on them
+        # (`hang_up_device`).
+        self._lan_uploads: dict[str, set] = {}
+        # Streams a device's newer stream replaced and that have not ended:
+        # `close()` waits for the write buffer, so a stalled one goes on
+        # receiving and a removal must still reach it (`hang_up_device`).
+        self._lan_replaced: dict[str, set] = {}
         # The one timer at the earliest running bot grant's end
         # (`_arm_bot_expiry`), and the moment it is set for.
         self._bot_expiry_handle = None
@@ -4122,6 +4130,17 @@ class ApiServer:
         # Admitted: count it. Exactly one increment per decrement below.
         self._lan_open_total += 1
         self._lan_open[peer] = self._lan_open.get(peer, 0) + 1
+        uploading = ""
+
+        def body_rule(method: str, path: str, headers: dict):
+            nonlocal uploading
+            cap, timeout, verified = self._lan_body_rule_with_frame(
+                method, path, headers)
+            if verified is not None:
+                uploading = verified[0]
+                self._lan_uploads.setdefault(uploading, set()).add(writer)
+            return cap, timeout, verified
+
         try:
             local = str((writer.get_extra_info("sockname") or ("",))[0])
             if self._arrived_on_tunnel(local):
@@ -4129,7 +4148,7 @@ class ApiServer:
                 # Nothing written: the `finally` closes the socket unread.
                 return
             request = await self._read_request(
-                reader, self._lan_body_rule_with_frame,
+                reader, body_rule,
                 on_oversize=lambda path, device_id: self._record_access(
                     self._door_for(path), peer, "oversize",
                     device_id=device_id))
@@ -4230,6 +4249,12 @@ class ApiServer:
                 self._lan_open[peer] = left
             else:
                 self._lan_open.pop(peer, None)
+            if uploading:
+                writers = self._lan_uploads.get(uploading)
+                if writers is not None:
+                    writers.discard(writer)
+                    if not writers:
+                        del self._lan_uploads[uploading]
             try:
                 writer.close()
                 await writer.wait_closed()
@@ -6686,7 +6711,7 @@ class ApiServer:
         with steering.calling(steering.Caller(
                 source="phone",
                 dedupe=steering.dedupe_digest(device_id, token),
-                bot=headless)):
+                bot=headless, device=device_id)):
             try:
                 status, ctype, body = await self._lan_run(
                     action, self._door_payload(action, payload, actions),
@@ -6763,6 +6788,26 @@ class ApiServer:
                 writer.close()
             except OSError:
                 pass
+
+    def hang_up_device(self, device_id: str) -> tuple[int, int]:
+        """Cut what a removed device holds open on the phone door:
+        `(terminal streams, uploads)`.
+
+        `transport.abort()`, never `close()`: `close()` first waits for the
+        write buffer, so a phone that stopped reading outlasts it. Each
+        stream's own `finally` does the unsubscribing. Ends connections
+        only, never a session or a terminal. One bad writer never spares
+        the next."""
+        streams = [*self._lan_streams.get(device_id, []),
+                   *self._lan_replaced.get(device_id, ())]
+        uploads = list(self._lan_uploads.get(device_id, ()))
+        for writer in streams + uploads:
+            try:
+                writer.transport.abort()
+            except (AttributeError, OSError, RuntimeError):
+                logger.debug("could not abort a removed device's connection",
+                             exc_info=True)
+        return len(streams), len(uploads)
 
     def _bot_grants_moved(self, device_id: str) -> None:
         """After a grant changed: close what it now forbids and redraw."""
@@ -9297,6 +9342,7 @@ class ApiServer:
                         if w is not writer]
         while len(open_streams) >= self.MAX_LAN_STREAMS_PER_DEVICE:
             oldest = open_streams.pop(0)
+            self._lan_replaced.setdefault(device_id, set()).add(oldest)
             try:
                 oldest.close()
             except OSError:
@@ -9330,8 +9376,7 @@ class ApiServer:
             await terminal_stream.serve(
                 daemon._pty, handle, paint, exited, reader, writer,
                 on_input=self._lan_stream_input(device_id, handle),
-                on_size=lambda c, r: daemon.terminal_phone_resize(
-                    handle, session_id, c, r),
+                on_size=self._lan_stream_size(device_id, handle, session_id),
                 codec=terminal_stream.SealedCodec(key, stream_id),
                 up_frames_per_minute=(
                     terminal_stream.STREAM_MAX_UP_FRAMES_PER_MINUTE))
@@ -9345,21 +9390,40 @@ class ApiServer:
                 self._lan_streams[device_id] = rest
             else:
                 self._lan_streams.pop(device_id, None)
+            replaced = self._lan_replaced.get(device_id)
+            if replaced is not None:
+                replaced.discard(writer)
+                if not replaced:
+                    del self._lan_replaced[device_id]
 
     def _lan_stream_input(self, device_id: str, handle: str):
         """The home stream's `I` frame handler for one device: every
-        keystroke is a write, so the bot's Write grant is re-read per frame
-        and a refusal goes back as the stream's own `E` frame. A phone
-        types under the desk's rules exactly as before."""
+        keystroke is a write, so the pairing and the bot's Write grant are
+        re-read per frame and a refusal goes back as the stream's own `E`
+        frame. A paired phone types under the desk's rules; the keys carry
+        its id, so any still queued at its removal are dropped."""
         def on_input(blob: bytes):
+            if not devices.is_paired(device_id):
+                return False, "that phone is not paired"
             refusal = self._bot_refusal(device_id, "write")
             if refusal:
                 return False, refusal
             if devices.is_bot(device_id) and self._daemon.chief_owns(
                     handle=handle):
                 return False, BOT_CHIEF_REFUSAL
-            return self._daemon.terminal_stream_input(handle, blob)
+            with steering.calling(steering.Caller(
+                    source="phone", device=device_id)):
+                return self._daemon.terminal_stream_input(handle, blob)
         return on_input
+
+    def _lan_stream_size(self, device_id: str, handle: str, session_id: str):
+        """The home stream's `S` frame handler: a removed device's size is
+        dropped."""
+        def on_size(cols, rows):
+            if devices.is_paired(device_id):
+                self._daemon.terminal_phone_resize(
+                    handle, session_id, cols, rows)
+        return on_size
 
     def _terminal_report_for(self, query: str, *, resize: bool,
                              viewer: str = ""):

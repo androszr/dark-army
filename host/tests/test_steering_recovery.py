@@ -6,8 +6,8 @@ import time
 
 import pytest
 
-from dark_army_daemon import daemon_steering, dispatch, steering
-from tests.test_steering_daemon import World
+from dark_army_daemon import daemon_steering, devices, dispatch, steering
+from tests.test_steering_daemon import World, phones  # noqa: F401  (fixture)
 
 
 def _rows(w, **kw):
@@ -346,3 +346,27 @@ async def test_without_a_board_recovery_is_a_no_op(monkeypatch):
     w = World(monkeypatch, None, board=False)
     assert await w.d.recover_steering() == {
         "replayed": 0, "dropped": 0, "interrupted": 0, "finished": 0}
+
+
+@pytest.mark.asyncio
+async def test_a_removed_phone_stored_line_is_not_typed_after_a_restart(
+        relaunch, phones):
+    gone, kept = phones
+
+    def seed(dead):
+        _rows(dead, created_at=_age(30), source="phone",
+              payload={"text": "from-gone", "device": gone,
+                       "from_door": True})
+        _rows(dead, created_at=_age(20), source="phone",
+              payload={"text": "from-kept", "device": kept})
+        _rows(dead, created_at=_age(10), payload={"text": "no-device"})
+
+    w = relaunch(seed)
+    assert devices.unpair(gone)[0]
+    await _recover(w)
+    assert [t for _p, t, _n in w.sent] == ["\x15from-kept", "\x15no-device"]
+    assert w.store.steer_counts() == {"refused": 1, "typed": 2}
+    assert [f["detail"]["why"] for k, f in w.logged
+            if k == "steer_not_delivered"] == [steering.STEER_REMOVED_REFUSAL]
+    record, = w.d._steer_undelivered["s1"]
+    assert record.payload == {"text": "from-gone"}

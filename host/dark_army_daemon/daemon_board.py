@@ -4049,23 +4049,34 @@ class BoardVerbsMixin:
         if as_person:
             self._lead_person_words(sid)
         ran: list = []
+
+        async def never_sent(why: str) -> None:
+            logger.warning(
+                "the answer on card %s did not reach session %s: %s",
+                cid[:8], sid[:12], why)
+            await self._decision_mark(
+                card, (decision_delivery.SENDING,), decision_delivery.NOT_SENT)
+            self._decision_count("not_sent", not as_person, again)
+
+        async def removed() -> None:
+            # Its phone was removed while it waited. The press may already
+            # have been answered "queued", so the books are kept here.
+            ran.append(True)
+            await never_sent(steering.STEER_REMOVED_REFUSAL)
+
         try:
             ok, detail = await self._steer(
                 "reply", sid, {"text": content},
                 work=lambda: self._decision_deliver_now(
                     card, content, as_person=as_person, lead=None,
-                    again=again, ran=ran))
+                    again=again, ran=ran),
+                on_removed=removed)
         except Exception:
             logger.debug("decision answer not sent", exc_info=True)
             ok, detail = False, "It could not be typed."
         if not ok and not ran:
             # Never had its turn: a full lane, or Dark Army is stopping.
-            logger.warning(
-                "the answer on card %s did not reach session %s: %s",
-                cid[:8], sid[:12], detail)
-            await self._decision_mark(
-                card, (decision_delivery.SENDING,), decision_delivery.NOT_SENT)
-            self._decision_count("not_sent", not as_person, again)
+            await never_sent(detail)
         # A Lead's words sent again are not the person's turn.
         if ok and as_person:
             self._lead_sent_to(sid)

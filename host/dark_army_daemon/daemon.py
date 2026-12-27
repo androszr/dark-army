@@ -18758,10 +18758,20 @@ class BobDaemon(BoardVerbsMixin, CardSizeMixin, IssueVerbsMixin,
     def unpair_device(self, device_id: str) -> tuple:
         """Forget one phone — ledger *and* away channel, so revocation bites
         mid-window: the connector re-reads the key per frame, and a deleted
-        key makes the next envelope fail closed. ``(ok, detail)``."""
-        ok, detail = devices.unpair(device_id)
+        key makes the next envelope fail closed. Then hang up whatever it
+        holds open at home, a terminal stream or an arriving upload, with
+        nothing awaited in between. A removal that cannot be saved cuts
+        nothing. ``(ok, detail)``."""
+        did = str(device_id or "").strip()
+        bot = devices.is_bot(did)
+        ok, detail = devices.unpair(did)
         if ok:
-            relay.forget(device_id)
+            relay.forget(did)
+            api = getattr(self, "_api", None)
+            terminals, uploads = (api.hang_up_device(did)
+                                  if api is not None else (0, 0))
+            self.track_event("phone_unpaired", {
+                "terminals": terminals, "uploads": uploads, "bot": bot})
         return ok, detail
 
     def set_bot_access(self, device_id: str, side: str, mode: str, *,
