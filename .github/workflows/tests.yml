@@ -98,7 +98,8 @@ jobs:
   host:
     name: Host (pytest + ruff)
     runs-on: macos-15
-    timeout-minutes: 30
+    # 30 cut the suite off at 94 % with nothing failed (27 Dec 2026).
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
@@ -157,7 +158,7 @@ jobs:
   panel:
     name: Panel (swift build + test)
     runs-on: xcode-27
-    timeout-minutes: 30
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
       - name: Use the newest Xcode on the image

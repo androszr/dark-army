@@ -116,7 +116,7 @@ final class ChatJumpTests: XCTestCase {
         window.rootViewController = host
         window.makeKeyAndVisible()
         windows.append(window)
-        turn(1.5)
+        turn(1.5) { !all(ChatPlaceProbe.View.self, in: host.view).isEmpty }
         let probe = try XCTUnwrap(all(ChatPlaceProbe.View.self, in: host.view).first)
         var parent: UIView? = probe
         while let next = parent, !(next is UIScrollView) { parent = next.superview }
@@ -142,8 +142,12 @@ final class ChatJumpTests: XCTestCase {
     /// page, until at least `rows` are drawn; then stand at the very top.
     private func showEarlier(_ chat: Chat, rows: Int) {
         for _ in 0..<30 where drawn(chat) < rows {
+            let had = drawn(chat)
             stand(chat, at: 0)
             turn(0.4)
+            // The next page loads on arriving at the top. On a slow machine
+            // the chat may still stand there: come from further down.
+            if drawn(chat) == had { stand(chat, at: chat.scroll.bounds.height) }
         }
         XCTAssertGreaterThanOrEqual(drawn(chat), rows)
         stand(chat, at: 0)
@@ -346,7 +350,7 @@ final class ChatJumpTests: XCTestCase {
         window.rootViewController = host
         window.makeKeyAndVisible()
         windows.append(window)
-        turn(1.5)
+        turn(1.5) { !all(ChatPlaceProbe.View.self, in: window).isEmpty }
         let probe = try XCTUnwrap(all(ChatPlaceProbe.View.self, in: window).first)
         var parent: UIView? = probe
         while let next = parent, !(next is UIScrollView) { parent = next.superview }
