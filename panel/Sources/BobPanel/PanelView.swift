@@ -247,10 +247,15 @@ struct PanelView: View {
                 nav.closeAgent()
                 return
             }
-            nav.openAgent(id, on: Self.placeForAgent(
-                from: nav.spot.place,
-                hosted: scopedTerminalEntries.contains { $0.sessionId == id }))
+            pick(id)
         }
+    }
+
+    /// `chat` asks for the agent's page even over the Terminals view.
+    private func pick(_ id: String, chat: Bool = false) {
+        nav.openAgent(id, on: Self.placeForAgent(
+            from: nav.spot.place,
+            hosted: scopedTerminalEntries.contains { $0.sessionId == id }, chat: chat))
     }
     /// The row a focus request put the selection on, and the sequence number of
     /// the request that did it. The id is what stops `selectTopAttentionIfNeeded`
@@ -1946,9 +1951,11 @@ struct PanelView: View {
     /// The place a picked agent opens on, decided before the move so the
     /// trail never holds an agent on a place that would send it on: a page
     /// draws no agent, and the terminal places show only a hosted one, on
-    /// Terminals.
-    static func placeForAgent(from place: WindowPlace, hosted: Bool) -> WindowPlace {
-        if place.isTerminalPlace { return hosted ? .terminals : .board }
+    /// Terminals. Terminals draws no chat, so a chat asked for there opens
+    /// the agent's page.
+    static func placeForAgent(from place: WindowPlace, hosted: Bool,
+                              chat: Bool = false) -> WindowPlace {
+        if place.isTerminalPlace { return hosted && !chat ? .terminals : .board }
         return RailLayout.page(for: place) == nil ? place : .board
     }
 
@@ -2668,13 +2675,6 @@ struct PanelView: View {
         }
     }
 
-    /// The talk bubble's **Open Comm**: the main Lead's chat, where a hold that
-    /// is not the Chief Agent's types its words (`TalkMissionReading`), opened
-    /// and never closed. A person's gesture, so the chat asks for the caret.
-    private func openMissionComm() {
-        openMissionTab("")
-    }
-
     /// Turn Terminals and History to the rail's choice
     /// (`ProjectRailRules.follow`); the Library narrows itself by the choice.
     private func followRail(_ chosen: Set<String>) {
@@ -3139,7 +3139,7 @@ struct PanelView: View {
     }
 
 
-    private func show(_ row: SectionRow) {
+    private func show(_ row: SectionRow, chat: Bool = false) {
         collaborationHelper = ""
         let agent = row.agent
         Trace.log("focus \(agent.nickname)")
@@ -3155,7 +3155,9 @@ struct PanelView: View {
         focusedRow = agent.id
         foldProjects(true)
         selectedTab = .project(agent.project)
-        selected = agent.id
+        // An older Jump to this agent would turn its page back to the terminal.
+        if chat { terminalRequest = nil }
+        pick(agent.id, chat: chat)
         Motion.animate(.snappy(duration: 0.18), reduced: reduceMotion) {
             if row.category == .finished || row.category == .abandoned {
                 collapsed.remove(.category(row.category))
@@ -3741,14 +3743,25 @@ struct PanelView: View {
             .eraseToAnyPublisher()
     }
 
+    /// The standing conversations show their chat, whatever they were left on.
+    private func showChatView() {
+        MissionTabChoice.shared.flipped = ChiefPlacement.flippedForChat(
+            preference: client.context.settings.commChat)
+    }
+
     private func receiveNavigation(_ note: Foundation.Notification) {
+        let wanted = CardSessionDoors.tab(note.userInfo)
+        if wanted != nil || note.userInfo?["terminal"] as? Bool == true { terminalsShowGit = false }
         if note.name == .panelOpenComm {
+            if wanted == .chat { showChatView() }
             // The talk bubble of a hold that went to the Chief Agent.
             if note.object as? String == "chief" {
                 openChiefFromBanner(surface: "talk")
                 return
             }
-            openMissionComm()
+            // The tab an unsent message names, else the main Lead's: the
+            // talk bubble's words went to him (`TalkMissionReading`).
+            openMissionTab(note.userInfo?["tab"] as? String ?? "")
             return
         }
         if note.name == .panelShowCard {
@@ -3766,16 +3779,13 @@ struct PanelView: View {
                 if note.userInfo?["terminal"] as? Bool == true {
                     MissionTabChoice.shared.flipped = ChiefPlacement.flippedForTerminal(
                         preference: client.context.settings.commChat)
-                } else if CardSessionDoors.tab(note.userInfo) == .chat {
-                    MissionTabChoice.shared.flipped = ChiefPlacement.flippedForChat(
-                        preference: client.context.settings.commChat)
+                } else if wanted == .chat {
+                    showChatView()
                 }
                 openMissionTab(tab)
             } else if let row = focusableRow(sid) {
-                if let tab = CardSessionDoors.tab(note.userInfo) {
-                    detailMemory.setTab(tab, for: sid)
-                }
-                show(row)
+                if let wanted { detailMemory.setTab(wanted, for: sid) }
+                show(row, chat: wanted == .chat)
                 if note.userInfo?["terminal"] as? Bool == true, row.agent.ownTerminal {
                     terminalRequest = TerminalRequest(
                         agentId: row.agent.id, seq: (terminalRequest?.seq ?? 0) + 1)

@@ -389,6 +389,14 @@ enum ChatNames {
         }?.sessionId
     }
 
+    /// The Lead or Support tab a chat is in, `""` for the main one.
+    private static func leadTab(_ id: String, mission: MissionSection) -> String? {
+        if id == mission.sessionId { return "" }
+        let main = ChatUnsent.lead("")
+        if id.hasPrefix(main) { return String(id.dropFirst(main.count)) }
+        return mission.tabs.first { $0.sessionId == id && !$0.delivery && !$0.scout }?.id
+    }
+
     /// The chat an unsent message was written in.
     static func open(_ id: String, client: DaemonClient) {
         let mission = client.snapshot.mission
@@ -397,11 +405,11 @@ enum ChatNames {
         let id = known ? id : standing(id, mission: mission) ?? id
         CommFocusGesture.arm()
         if id == ChatUnsent.chief || mission.tabs.first(where: { $0.sessionId == id })?.chief == true {
-            NotificationCenter.default.post(name: .panelOpenComm, object: "chief")
-        } else if id == mission.sessionId || id.hasPrefix(ChatUnsent.lead(""))
-            || mission.tabs.contains(where: { $0.sessionId == id && !$0.delivery && !$0.scout }) {
-            MissionTabChoice.shared.selected = mission.tabs.first { $0.sessionId == id }?.id ?? ""
-            NotificationCenter.default.post(name: .panelOpenComm, object: nil)
+            NotificationCenter.default.post(name: .panelOpenComm, object: "chief",
+                                            userInfo: ["chat": true])
+        } else if let tab = leadTab(id, mission: mission) {
+            NotificationCenter.default.post(name: .panelOpenComm, object: nil,
+                                            userInfo: ["chat": true, "tab": tab])
         } else {
             NotificationCenter.default.post(name: .panelShowSession, object: id,
                                             userInfo: ["chat": true])
