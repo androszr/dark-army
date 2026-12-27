@@ -270,9 +270,9 @@ PANEL_EVENTS: dict = {
     "dashboard_item_pressed": {
         "place": _set(("needs_you_cell", "working_cell", "review_cell",
                        "spend_cell", "machine_cell", "needs_you_row",
-                       "under_way_row", "landed_row", "list_row")),
+                       "under_way_row", "landed_row", "list_row", "machine_hour")),
         "verb": _set(("open", "list", "scroll", "answer", "review_merge",
-                      "done", "start"))},
+                      "done", "start", "hover"))},
     # A press on the Dashboard's road (`docs/fleet-map-contract.md`, *The
     # road*); `slow` says the stage was the one its headline named.
     "work_road_pressed": {

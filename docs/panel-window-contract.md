@@ -903,9 +903,10 @@ stack; then machine and the five sessions using this Mac most; below the fold
 the census and the local model. The stack is Under way, Recently
 landed and the limits, drawn in the lists' own box, with a list's "show all" on
 its title line. The bottom row is three equal parts (`DashThirds`): machine
-takes two, one line per reading in two columns of at least 220pt (cpu, gpu,
-ram, chip (hottest) | net, battery, one per fan; `MachineChartRules.columns`),
-else one; under 744pt it sits above using this Mac. The chip and fan figures
+takes two, as **the heat hour** (`HeatHour.swift`): a sentence saying whether
+there is room, then a row of sixty blocks a reading, one a minute (its highest
+reading, offline amber); the pointer on a minute turns every figure into that
+minute's; under 744pt it sits above using this Mac. The chip and fan figures
 come from `machine_sensors.py` through the vitals history alone, never the
 `vitals` section. The band and the counts stand above the fold of a 1440×900
 window and the Map starts under them (`DashboardDense.bandHeight`,
