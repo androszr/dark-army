@@ -261,8 +261,10 @@ final class LookRulesTests: XCTestCase {
         }
         for app in [ColorScheme.light, .dark] {
             var seen: (ColorScheme, Bool)?
-            _ = size(Seen { seen = ($0, $1) }.lookBarsOverDark(app: app)
-                .environment(\.colorScheme, .dark))
+            // Drawn, not measured: a view that only takes what it is offered
+            // can be measured without its body being read.
+            _ = ImageRenderer(content: Seen { seen = ($0, $1) }.lookBarsOverDark(app: app)
+                .environment(\.colorScheme, .dark).frame(width: 20, height: 20)).uiImage
             XCTAssertEqual(seen?.0, app)
             XCTAssertEqual(seen?.1, app == .light)
         }

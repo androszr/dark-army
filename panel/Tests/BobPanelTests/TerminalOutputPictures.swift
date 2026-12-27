@@ -211,7 +211,7 @@ final class TerminalOutputPictures: XCTestCase {
                 }
             }
         }
-        XCTAssertEqual(rows.count, 52)
+        XCTAssertEqual(rows.count, 64)
         try ("<!doctype html><meta charset=\"utf-8\"><title>Terminal output</title>"
              + "<style>img{max-width:48%;vertical-align:top}</style>" + rows.joined(separator: "\n"))
             .write(to: out.appendingPathComponent("index.html"), atomically: true, encoding: .utf8)
