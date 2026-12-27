@@ -7,7 +7,7 @@ line is shorter. With none listed nothing here runs, and nothing is printed.
 |---|---|
 | The list, its bounds, the one ssh command, the slots | `host/dark_army_daemon/machine_link.py` |
 | The program sent there for a run, and for readings | `machine_runner.py`, `machine_watch.py` beside it |
-| Who may go, the exact copy, choosing, the checked answer | `tools/other_mac.py`, called by `tools/suite_lock.py` |
+| Who may go, the exact copy, choosing, the checked answer | `tools/other_mac.py`, called by `tools/suite_lock.py` and `tools/landing_check.py` |
 | The section, the page's answer, the verbs, the helpers | `host/dark_army_daemon/daemon_test_machines.py` |
 
 `machine_link.py`, the two programs and `other_mac.py` are stdlib only and run
@@ -55,6 +55,27 @@ The last two lines are `suite lock: tested on the other Mac: commit â€¦, tree â€
 and pytest's own shape of summary. `tools/suite_line_report.py --elsewhere` says
 how many went and why others did not. After a failure a machine rests:
 `machine_link.REST`.
+
+## A merge, tested on both
+
+With *Checks before a merge* on, `tools/landing_check.py` starts
+`other_mac.py follow` beside its whole host run. **This Mac alone decides.** The
+follower has its own session and its own log, shares no pipe with the check, is
+never waited for, and everything slow (the bundle too) is its own. When this
+Mac's verdict is final the check leaves one small file with the commit, the tree,
+the verdict and the number of tests; the follower compares and ends within 32
+minutes.
+
+| There | Here | `trust.matching` |
+|---|---|---|
+| green, same commit, tree and number of tests | green | +1 |
+| green | red | 0 |
+| red | green | unchanged; `only_there` +1 |
+| anything else, or no answer | any | unchanged |
+
+Before it starts, the digest of the test tools there must be the one kept here at
+the last Prepare. `trust.alone` stays false: no merge counts on another Mac's
+word.
 
 ## Readings
 

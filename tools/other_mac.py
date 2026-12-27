@@ -4,12 +4,14 @@
     python3 tools/other_mac.py check --id ID
     python3 tools/other_mac.py prepare --id ID
     python3 tools/other_mac.py trial --id ID
+    python3 tools/other_mac.py follow --commit SHA --root FOLDER --verdict FILE
 
 `tools/suite_lock.py` asks `go` before it stands in the line: a run from a work
 folder goes to a free machine as one exact copy of the code, and only numbers
 and test names come back, for that same copy. Anything else than a clear answer
-means the run happens here. The daemon starts the three above on a person's press
-and reads their JSON lines.
+means the run happens here. `follow` is the merge check's shadow: it tests the
+same commit there while this Mac decides, and counts how often both agree. The
+daemon starts the first three on a person's press and reads their JSON lines.
 
 The machines are the person's list, `test-machines.json` beside the test line's
 lock; this tool never writes it. The rules of the list, the slots and the one
@@ -594,6 +596,93 @@ def confirm(tool, command: list, root: Path, copy: Copy, got: dict) -> int:
     return code
 
 
+# --- the merge check's shadow -------------------------------------------------------------------
+
+
+def compared(there: "dict | None", here: "dict | None") -> str:
+    """What two runs of one commit say of each other. `here` decides the merge."""
+    if there is None or here is None:
+        return ""
+    if there["green"]:
+        if not here["green"]:
+            return "wrong_yes"
+        return "matched" if there["total"] == here["total"] else ""
+    return "only_there" if here["green"] else ""
+
+
+def count_trust(state: dict, word: str) -> None:
+    if word == "matched":
+        state["trust"] += 1
+    elif word == "wrong_yes":
+        state["trust"] = 0
+    elif word == "only_there":
+        state["only_there"] = int(state.get("only_there") or 0) + 1
+
+
+def _verdict(path: Path, copy: Copy) -> "dict | None":
+    """What this Mac said of the same commit, once it has said it."""
+    try:
+        said = json.loads(path.read_text(encoding="utf-8"))
+        if [said["commit"], said["tree"]] == [copy.commit, copy.tree] \
+                and type(said["green"]) is bool and type(said["total"]) is int:
+            return said
+    except (OSError, ValueError, KeyError, TypeError):
+        pass
+    return None
+
+
+def follow(tool, lock: Path, commit: str, root: Path, verdict: Path) -> int:
+    """Test the merge commit on another Mac while this one decides. The check
+    never waits for this program, reads nothing of it and shares no pipe."""
+    folder, parent, began = lock.parent, os.getppid(), time.monotonic()
+    os.nice(10)
+    told: list = []
+    for name in tool.LEAVE_SIGNALS:
+        signal.signal(getattr(signal, name), lambda *_: told.append(1))
+    asleep = os.environ.get("DARK_ARMY_TOOLING_ASLEEP", "").split()
+    copies: list = []
+
+    def copy_of() -> Copy:
+        if not copies:
+            copies.append(Copy(root))
+            copies[0].take(commit)
+        return copies[0]
+    try:
+        for old in verdict.parent.glob("verdict-*"):  # of a check that was killed
+            if time.time() - old.stat().st_mtime > 86400:
+                old.unlink()
+        if not all(re.match(r"^test_[a-z0-9_]+\.py$", n) for n in asleep):
+            return 1
+        card = tool.card_of(str(root))
+        machine, got = send(folder, lock, "merges", copy_of, {
+            "card": card, "label": "merge", "compare": True, "trial": False},
+            asleep=asleep, would_wait=True, told=told)
+        here = _verdict(verdict, copies[0])
+        while here is None and not told and time.monotonic() - began < MOST:
+            alone = os.getppid() != parent  # the check is over: one last look
+            here = _verdict(verdict, copies[0])
+            if alone:
+                break
+            time.sleep(1.0)
+        word = compared(got, here)
+        if word:
+            link.change_state(folder, machine["id"], lambda s: count_trust(s, word))
+        link.add_row(folder, machine=machine["id"], kind="merges", card=card,
+                     commit=commit, seconds=got["seconds"],
+                     result="passed" if got["green"] else "failed",
+                     passed=got["passed"], skipped=got["skipped"], compared=word)
+    except (Nothing, Told) as end:
+        print("no comparison: %s" % (end or "stopped"))
+    finally:
+        for copy in copies:
+            copy.close()
+        try:
+            verdict.unlink()
+        except OSError:
+            pass
+    return 0
+
+
 # --- the daemon's three: check, prepare, trial --------------------------------------------------
 
 
@@ -793,11 +882,18 @@ def trial(folder: Path, lock: Path, machine_id: str, told: list) -> int:
 
 def main(argv=None) -> int:
     parser = argparse.ArgumentParser(prog="other_mac.py", description=__doc__.split("\n")[0])
-    parser.add_argument("do", choices=("check", "prepare", "trial"))
+    parser.add_argument("do", choices=("check", "prepare", "trial", "follow"))
     parser.add_argument("--id", default="")
+    parser.add_argument("--commit", default="")
+    parser.add_argument("--root", type=Path)
+    parser.add_argument("--verdict", type=Path)
     args = parser.parse_args(argv)
     tool = _load("dark_army_suite_lock", Path(__file__).with_name("suite_lock.py"))
     lock, told = tool.lock_path(), []
+    if args.do == "follow":
+        if not re.match(r"^[0-9a-f]{40}$", args.commit) or not args.root or not args.verdict:
+            parser.error("follow needs --commit, --root and --verdict")
+        return follow(tool, lock, args.commit, args.root, args.verdict)
     for name in tool.LEAVE_SIGNALS:
         signal.signal(getattr(signal, name), lambda *_: told.append(1))
     if args.do == "check":

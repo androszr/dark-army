@@ -486,3 +486,57 @@ def test_prepare_and_the_trial_prove_a_new_machine(ground, away, tmp_path, monke
     assert om.trial(folder, folder / "l", ID, []) == 1
     assert "needs Prepare again" in capfd.readouterr().out
     assert tool is not None
+
+
+# --- the merge check's shadow ------------------------------------------------------------
+
+
+def test_matching_only_two_same_greens_count_and_one_wrong_yes_ends_it(away):
+    om, _tool, _folder, _says = away
+
+    def said(green, total=9):
+        return {"green": green, "total": total}
+    state = {"trust": 4}
+    for there, here, word, trust in (
+            (said(True), said(True), "matched", 5), (said(True), said(True, 8), "", 5),
+            (said(False), said(True), "only_there", 5), (said(False), said(False), "", 5),
+            (None, said(True), "", 5), (said(True), None, "", 5),
+            (said(True), said(False), "wrong_yes", 0)):
+        assert om.compared(there, here) == word
+        om.count_trust(state, word)
+        assert state["trust"] == trust
+    assert state["only_there"] == 1
+
+
+def test_matching_the_shadow_tests_the_commit_and_reads_the_verdict(ground, away, monkeypatch):
+    root = ground[0]
+    om, tool, folder, _says = away
+    monkeypatch.setattr(om.signal, "signal", lambda *_: None)
+    monkeypatch.setattr(om.os, "nice", lambda _n: 0)
+    (root / "later.txt").write_text("not part of the commit")
+    commit, tree = _git(root, "rev-parse", "HEAD", "HEAD^{tree}").split()
+    there = ground[1] / ".dark-army-tests"
+    monkeypatch.setattr(om, "test_there", (lambda real: lambda machine, state, *rest: real(
+        machine, {**state, "venv_digest": digest}, *rest))(om.test_there))
+    verdict = folder / "test-machines" / "verdict-a.json"
+    verdict.parent.mkdir(exist_ok=True)
+
+    def follow(green=True, total=6):
+        verdict.write_text(json.dumps({"commit": commit, "tree": tree, "green": green,
+                                       "total": total}))
+        assert om.follow(tool, folder / "l", commit, root, verdict) == 0
+        assert not verdict.exists()
+        return om.link.state_of(om.link.read_state(folder), ID)["trust"]
+    digest = "f" * 64  # test tools that somebody changed: nothing is compared
+    assert follow() == 0
+    digest = subprocess.run(
+        [sys.executable, "-c", "import sys; from pathlib import Path; import machine_runner;"
+         "print(machine_runner.digest(Path(sys.argv[1])))", str(there / ".venv")],
+        env={"PYTHONPATH": str(om.SOURCES), "PYTHONDONTWRITEBYTECODE": "1"},
+        capture_output=True, text=True, check=True).stdout.strip()
+    (folder / "test-machines-state.json").unlink(missing_ok=True)
+    assert follow() == 1
+    assert follow(green=False) == 0
+    assert [r["compared"] for r in _rows(folder, "test-machine-runs.jsonl")[-2:]] == [
+        "matched", "wrong_yes"]
+    assert not (folder / "suite-runs.jsonl").exists()  # it is no run of the line's
