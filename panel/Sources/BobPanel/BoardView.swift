@@ -245,7 +245,7 @@ struct BoardView: View {
                 }
             }
             if shipShown {
-                ShipPanel(count: BoardShip.count(board.deploy, shows: state.showsProject),
+                ShipPanel(words: BoardShip.words(board.deploy, shows: state.showsProject),
                           close: { state.shipOpen = false }) { shipGroups }
             }
         }
@@ -596,7 +596,9 @@ struct BoardView: View {
         if board.isStoreEmpty { return .store }
         if board.doneCount > 0 && doneArchive.state != .ready { return nil }
         if state.searching { return .search }
-        return state.projectFilter.isEmpty ? nil : .project
+        // Its branches with no card stand at the end of Done.
+        return state.projectFilter.isEmpty
+            || BoardShip.branches(board.deploy, shows: state.showsProject) > 0 ? nil : .project
     }
 
     @ViewBuilder
@@ -952,8 +954,10 @@ struct BoardView: View {
     private func cardScroll(_ column: BoardColumn) -> some View {
         cardDrop(column, ScrollView(.vertical) {
             redraw(column) {
-                if saysEmpty(column) { columnEmpty(column) }
-                else if column == .queue { queueRow } else { rowTiles(column) }
+                if saysEmpty(column) {
+                    columnEmpty(column)
+                    if column == .done { branchLines.padding(.horizontal, 8) }
+                } else if column == .queue { queueRow } else { rowTiles(column) }
             }
             .id(RowStackIdentity(revealEpoch: revealEpoch,
                                  projects: state.projectFilter.sorted()))
@@ -982,7 +986,7 @@ struct BoardView: View {
     private func strip(_ column: BoardColumn) -> some View {
         headingDrop(column, BoardColumnStrip(
             title: column.title, count: countWord(column), waiting: waitingCount(column),
-            lit: state.drag.row(column).target != nil,
+            note: closedNote(column), lit: state.drag.row(column).target != nil,
             open: { state.show(stage: column) }))
             .contextMenu { columnMenuItems(column) }
     }
@@ -993,6 +997,13 @@ struct BoardView: View {
         visible.headingCount(column, storeDone: board.doneShownCount,
                              archiveReady: doneArchive.state == .ready)
             .map(String.init) ?? "\u{2026}"
+    }
+
+    /// The branches no card owns, said where a closed Done hides them.
+    private func closedNote(_ column: BoardColumn) -> String {
+        guard column == .done else { return "" }
+        let count = BoardShip.branches(board.deploy, shows: state.showsProject)
+        return count == 0 ? "" : BoardShip.branchWords(count)
     }
 
     /// The coral number: this column's cards in the one need-you list.
@@ -1204,6 +1215,9 @@ struct BoardView: View {
                     .foregroundStyle(Look.muted)
                     .accessibilityHidden(true)
                 if waiting > 0 { LookWaitingCount(count: waiting) }
+                if folded, !closedNote(column).isEmpty {
+                    Text(closedNote(column)).lookFont(.detail).foregroundStyle(Look.muted)
+                }
                 Spacer()
                 if column == .prep { newCardButton }
                 columnMenu(column)
@@ -1658,7 +1672,9 @@ struct BoardView: View {
     private var doneTail: BoardDoneTail {
         BoardDoneTail.split(
             visible.cards(.done).map { .init(id: $0.id, finishedAt: $0.knownFinishedAt) },
-            finished: state.finishedCards, now: Date())
+            // One that was refused something keeps its words and Try again.
+            finished: state.finishedCards.filter { (state.refusals[$0] ?? "").isEmpty },
+            now: Date())
     }
 
     private func doneCards(_ ids: [String]) -> [BoardCard] {
@@ -1682,6 +1698,7 @@ struct BoardView: View {
     private func doneEnd(compact: Bool) -> some View {
         let tail = doneTail
         return VStack(alignment: .leading, spacing: 2) {
+            branchLines
             if !tail.today.isEmpty {
                 BoardTailHeading(words: BoardDoneTail.todayWords(tail.today.count),
                                  open: todayOpen) { state.mergedOpen.toggle() }
@@ -1710,6 +1727,15 @@ struct BoardView: View {
             }
         }
         .padding(.top, 4)
+    }
+
+    /// The branches no card owns: not cards, so a search leaves them out.
+    @ViewBuilder
+    private var branchLines: some View {
+        if !state.searching {
+            BoardBranches(client: client, feed: feed, state: state,
+                          stacked: arrangement == .columns)
+        }
     }
 
     /// The finished cards come apart from the rest: until they are here Done

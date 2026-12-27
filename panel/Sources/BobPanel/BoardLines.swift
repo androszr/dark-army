@@ -668,6 +668,7 @@ struct BoardTailLine: View {
                 .frame(minHeight: BoardCardView.lineHeight)
             }
             .buttonStyle(LookBareStyle(shape: shape))
+            .help(title)
             .focusable(!keyboardSuppressed, interactions: .activate)
             .accessibilityLabel([title, card.scoreSpoken, card.project,
                                  kind == .merged ? "Merged" : Self.words(kind), refusal]

@@ -198,13 +198,16 @@ struct BoardVisible: Equatable {
             readFrom = (board, rows)
             var waiting = Set<String>()
             var finished = Set<String>()
+            let chrome = BoardChrome(board)
             for card in board.cards {
                 let now = CardStateRule.read(
                     card, facts: BoardTileFacts.stateFacts(
                         card: card, board: board, row: { rows[$0] }, rowsAt: 0),
                     now: 0)
                 if now.waitsOnPerson { waiting.insert(card.id) }
+                // A card that still offers a button is not finished with.
                 if card.column == BoardColumn.done.rawValue,
+                   CardMainVerb.of(card, board: chrome) == nil,
                    BoardDoneTail.finishedWith(now.kind, waits: now.waitsOnPerson,
                                               unread: card.awaitsReview) {
                     finished.insert(card.id)

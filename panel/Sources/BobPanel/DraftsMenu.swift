@@ -16,9 +16,12 @@ struct BoardDraftsMenu: View {
         let shown = state.shownDrafts(held: presses.current?.id)
         Button("New Card", action: newCard)
             .clickable()
-        Section("Drafts \u{2014} closed without saving") {
+        Section(BoardDraftWords.heading(shown.count)) {
             ForEach(shown) { draft in
-                Button(BoardDraftWords.line(draft)) { state.resumeDraft(draft) }
+                Button(BoardDraftWords.line(draft)
+                       + (draft.id == state.stagingId ? " \u{00B7} open now" : "")) {
+                    state.resumeDraft(draft)
+                }
                     .clickable()
             }
             if !state.draftNotice.isEmpty { Text(state.draftNotice) }
@@ -38,6 +41,10 @@ struct BoardDraftsMenu: View {
 }
 
 enum BoardDraftWords {
+    static func heading(_ count: Int) -> String {
+        "\(count) \(count == 1 ? "draft" : "drafts") \u{2014} closed without saving"
+    }
+
     /// "Bird song when a link is saved \u{00B7} magpie \u{00B7} 2m ago".
     static func line(_ draft: CardDraft, now: Date = Date()) -> String {
         let project = draft.project.trimmingCharacters(in: .whitespacesAndNewlines)

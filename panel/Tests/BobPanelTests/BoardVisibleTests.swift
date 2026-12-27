@@ -153,6 +153,30 @@ final class BoardVisibleTests: XCTestCase {
         XCTAssertFalse(slot.value.anyVisible, "a new board is a new pass")
     }
 
+    /// Merged and read: one short line, in the order it finished, so no
+    /// *Move up*. The same card with Review & merge still offered keeps it.
+    func testAFinishedCardHasNoPlaceToMoveAndAnOfferedOneIsNotFinished() {
+        let state = openState()
+        let slot = BoardVisible.Slot()
+        var merged = card("m", .done)
+        merged.mergeState = "merged"
+        var offered = card("o", .done)
+        offered.sessionId = "s"
+        offered.mergeState = "offered"
+        var shown = board
+        shown.dispatchEnabled = true
+        shown.cards = [merged, offered]
+        slot.refresh(board: shown, state: state)
+        XCTAssertTrue(state.finishedCards.contains("m"))
+        for card in shown.cards where CardMainVerb.of(card, board: BoardChrome(shown)) != nil {
+            XCTAssertFalse(state.finishedCards.contains(card.id), card.id)
+        }
+        let client = DaemonClient()
+        client.snapshot.board = shown
+        let actions = BoardCardActions(state: state, client: client, presses: LookPresses())
+        XCTAssertEqual(actions.facts(merged).column.count, 0)
+    }
+
     /// A long row draws its first `rowTileCap` cards and says how many it
     /// holds back; Done, a search and an opened row draw everything.
     func testALongRowIsHeldBackUntilOpenedOrSearched() {

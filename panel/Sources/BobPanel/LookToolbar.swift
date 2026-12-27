@@ -16,11 +16,14 @@ struct LookBarButton: Identifiable {
     var count: Int
     /// What the arrow beside it lists; nil draws no arrow.
     var menu: (() -> AnyView)?
+    /// What the arrow is called aloud.
+    var menuWords: String
     let action: () -> Void
 
     init(id: String, symbol: String, label: String, isOn: Bool = false,
          waiting: Bool = false, enabled: Bool = true, count: Int = 0,
-         menu: (() -> AnyView)? = nil, action: @escaping () -> Void) {
+         menu: (() -> AnyView)? = nil, menuWords: String = "",
+         action: @escaping () -> Void) {
         self.id = id
         self.symbol = symbol
         self.label = label
@@ -29,6 +32,7 @@ struct LookBarButton: Identifiable {
         self.enabled = enabled
         self.count = count
         self.menu = menu
+        self.menuWords = menuWords
         self.action = action
     }
 }
@@ -102,7 +106,8 @@ struct LookBarGroup: View {
         .menuIndicator(.hidden)
         .fixedSize()
         .clickable()
-        .accessibilityLabel("More for \(button.label)")
+        .accessibilityLabel(button.menuWords.isEmpty ? "More for \(button.label)"
+            : button.menuWords)
     }
 }
 

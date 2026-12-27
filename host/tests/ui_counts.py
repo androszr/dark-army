@@ -61,8 +61,9 @@ HELP_SITES = {
     "AskCards.swift": 1,
     # A card's title, which its row may cut, whole on hover (27 Dec 2026).
     "BoardCardView.swift": 1,
-    # The project line's folders switch: what it changes, in one sentence.
-    "BoardLines.swift": 1,
+    # The project line's folders switch: what it changes, in one sentence. A
+    # finished card's title, which its line may cut.
+    "BoardLines.swift": 2,
     # The queued line's three icon buttons share one builder: the verb and
     # the card's title, spoken the same way. The title itself is the second.
     "BoardQueueRow.swift": 2,

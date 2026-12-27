@@ -17,6 +17,27 @@ enum BoardShip {
         return DeployRules.count(shown)
     }
 
+    /// The branches no card owns, the ones past the page included.
+    static func branches(_ deploy: DeployGroup, shows: (String) -> Bool) -> Int {
+        guard deploy.available else { return 0 }
+        return deploy.projects.filter { shows($0.project) }
+            .reduce(0) { $0 + $1.branches.count + $1.branchesMore }
+    }
+
+    /// "2 merged changes, not yet out \u{00B7} 3 branches with no card".
+    static func words(_ deploy: DeployGroup, shows: (String) -> Bool) -> String {
+        let listed = deploy.available ? deploy.projects.filter { shows($0.project) }
+            .reduce(0) { $0 + $1.branches.count } : 0
+        let merged = words(count(deploy, shows: shows) - listed)
+        let loose = branches(deploy, shows: shows)
+        guard loose > 0 else { return merged }
+        return merged + " \u{00B7} \(branchWords(loose)) with no card"
+    }
+
+    static func branchWords(_ count: Int) -> String {
+        "\(count) \(count == 1 ? "branch" : "branches")"
+    }
+
     static func words(_ count: Int) -> String {
         switch count {
         case 0: return "Nothing waits to go out"
@@ -61,7 +82,7 @@ struct ShipLayout: Layout {
 /// What is merged but not sent out, and what is live (`docs/deploy.md`). Not
 /// a column: no card moves into it.
 struct ShipPanel<Groups: View>: View {
-    let count: Int
+    let words: String
     let close: () -> Void
     @ViewBuilder let groups: Groups
 
@@ -76,10 +97,11 @@ struct ShipPanel<Groups: View>: View {
                     Text("Ship")
                         .lookFont(.body, .semibold)
                         .foregroundStyle(Look.text)
-                    Text(BoardShip.words(count))
+                    Text(words)
                         .lookFont(.detail)
                         .monospacedDigit()
                         .foregroundStyle(Look.muted)
+                        .fixedSize(horizontal: false, vertical: true)
                 }
                 Spacer(minLength: 4)
                 Button(action: close) {

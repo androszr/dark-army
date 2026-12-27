@@ -161,23 +161,72 @@ final class BoardScreenTests: XCTestCase {
                     sending: false)
                 state.mergedOpen = true
             }),
+            ("merge-result", NSSize(width: 1240, height: 820), { state in
+                let done = snapshot.board.cards.filter { $0.column == "done" }.prefix(3).map(\.id)
+                state.mergeRun = BoardMergeRun(
+                    ids: done, batch: done, sent: done.count, sending: false,
+                    notes: [done.first ?? "": "No places are free. Try again when one is."])
+            }),
+            ("sending", NSSize(width: 1240, height: 820), { state in
+                let done = snapshot.board.cards.filter { $0.column == "done" }.prefix(3).map(\.id)
+                state.mergeRun = BoardMergeRun(ids: done, batch: done, sent: 1)
+            }),
             ("ship", NSSize(width: 1440, height: 900), { $0.shipOpen = true }),
             ("ship-narrow", NSSize(width: 960, height: 700), { $0.shipOpen = true }),
         ]
-        for (name, size, change) in shots {
+        let largest = PanelScale.factor(PanelScale.steps.last?.percent ?? 100)
+        let light = Set(["wide", "narrow", "ship"])
+        struct Drawn {
+            var name: String
+            var kind = ""
+            var size: NSSize
+            var change: (BoardState) -> Void = { _ in }
+            var appearance = NSAppearance.Name.darkAqua
+            var scale: CGFloat = 1
+        }
+        var everyLook = shots.map { Drawn(name: $0.0, size: $0.1, change: $0.2) }
+        for shot in shots where light.contains(shot.0) {
+            everyLook.append(Drawn(name: shot.0 + "-light", size: shot.1, change: shot.2,
+                                   appearance: .aqua))
+        }
+        for kind in ["paused", "silent", "largest"] {
+            everyLook.append(Drawn(name: kind, kind: kind, size: NSSize(width: 1240, height: 820),
+                                   scale: kind == "largest" ? largest : 1))
+        }
+        for drawn in everyLook {
+            let (kind, size, scale) = (drawn.kind, drawn.size, drawn.scale)
             let client = DaemonClient()
             client.snapshot = snapshot
+            if kind == "silent" {
+                client.connected = true
+                client.connected = false
+                client.refreshLink(now: Date().addingTimeInterval(60))
+            }
+            let paused = kind != "paused" ? [] : [MergeTrip(
+                root: "/sample/one", project: snapshot.board.cards.first?.project ?? "",
+                trippedAt: Date().timeIntervalSince1970, bad: 2,
+                line: "2 of the last 5 merges stopped, so merging waits.")]
             let state = BoardState()
             state.projectFilter = []
             state.query = ""
             state.columnFlips = ["done"]
             state.needsYouCards = Set(snapshot.board.cards.filter(\.needsYou).map(\.id))
-            let window = DemoWindow(size: size) { BoardView(client: client, state: state) }
+            let window = DemoWindow(size: size, appearance: drawn.appearance) {
+                VStack(spacing: 0) {
+                    if !paused.isEmpty || kind == "silent" {
+                        WindowBanners(client: client, paused: paused)
+                    }
+                    BoardView(client: client, state: state)
+                }
+                .frame(width: size.width / scale, height: size.height / scale)
+                .scaleEffect(scale, anchor: .topLeading)
+                .frame(width: size.width, height: size.height, alignment: .topLeading)
+            }
             defer { window.close() }
             window.settle(0.3)
-            change(state)
+            drawn.change(state)
             window.settle(0.6)
-            try window.write(to: out.appendingPathComponent("board-\(name).png"))
+            try window.write(to: out.appendingPathComponent("board-\(drawn.name).png"))
         }
     }
 }

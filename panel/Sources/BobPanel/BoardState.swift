@@ -288,6 +288,8 @@ final class BoardState: ObservableObject {
     /// The two folds at the end of Done.
     @Published var mergedOpen = false
     @Published var olderOpen = false
+    /// The branches no card owns, under Done's cards.
+    @Published var branchesOpen = true
     /// The Ship panel beside the columns.
     @Published var shipOpen = false
     /// The goal whose line stands in full; empty is the first running one.

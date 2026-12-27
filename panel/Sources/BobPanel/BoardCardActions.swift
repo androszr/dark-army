@@ -628,10 +628,12 @@ struct BoardCardActions {
         func epic(_ c: BoardCard) -> String { known.contains(c.epicId) ? c.epicId : "" }
         let waits = state.waitingCards
         let done = state.finishedCards
+        // Done's end stands by the day each card finished.
+        if done.contains(card.id) { return [] }
         return board.cards(in: card.column)
             // Those that wait stand above the rest, in a half of their own.
             .filter { waits.contains($0.id) == waits.contains(card.id) }
-            .filter { done.contains($0.id) == done.contains(card.id) }
+            .filter { !done.contains($0.id) }
             .filter { !$0.isQueued && state.showsProject($0.project)
                 && state.keepsFacets($0) && state.matches($0) }
             .filter { epic($0) == epic(card) }

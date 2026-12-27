@@ -1080,9 +1080,9 @@ Every line is absent where it has nothing to say, and none repeats another.
   cards stand among the others; the column says nothing more.
 - **Merging several** is held with Undo, then sent one by one, each card read again (`BoardState.reviewMergeAll`). Its result (`BoardMergeRun`, the iPhone's
   `MergeRunRule`) stays until the person closes it.
-- **Done ends in** Merged today and the older ones, both folded (`BoardDoneTail`), a line each; a search opens them. A close nobody read stays on top. *Clear
-  finished cards* asks once, naming the count.
-- **Ship** (`ShipPanel`) is the toolbar's box: Deploy and Live, beside the columns or over them; Escape closes it, and so does leaving the Board.
+- **Done ends in** *Branches with no card* (`BoardBranches`; a closed Done says how many), then Merged today and the older ones, folded (`BoardDoneTail`), a line
+  each; a search opens them. A close nobody read, or a card with a button left, stays on top. *Clear finished cards* asks once, naming the count.
+- **Ship** (`ShipPanel`) is the toolbar's box: Deploy and Live, beside the columns or over them; Escape or leaving the Board closes it.
 - **An empty column** says one sentence and where its next card comes from, never under a search, before the first answer or while Dark Army is silent.
 
 ## Answering in place

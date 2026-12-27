@@ -85,6 +85,8 @@ struct BoardColumnStrip: View {
     let title: String
     let count: String
     let waiting: Int
+    /// What else a closed column holds: "3 branches".
+    var note = ""
     /// A dragged card is over it.
     let lit: Bool
     let open: () -> Void
@@ -108,6 +110,9 @@ struct BoardColumnStrip: View {
                             .lookFont(.body)
                             .monospacedDigit()
                             .foregroundStyle(Look.muted)
+                        if !note.isEmpty {
+                            Text(note).lookFont(.detail).foregroundStyle(Look.muted)
+                        }
                     }
                     .fixedSize()
                     .rotationEffect(.degrees(90))
@@ -124,6 +129,7 @@ struct BoardColumnStrip: View {
         .buttonStyle(LookBareStyle(shape: shape))
         .accessibilityLabel(BoardColumnWords.spoken(title, count, waiting: waiting,
                                                     folded: true))
+        .accessibilityValue(note)
         .accessibilityHint("Shows the cards")
         .task(id: lit) {
             guard lit else { return }

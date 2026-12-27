@@ -354,6 +354,7 @@ struct WindowToolbar: View {
                                      menu: board.drafts.isEmpty && board.draftNotice.isEmpty ? nil
                                          : { AnyView(BoardDraftsMenu(state: board,
                                                                      newCard: onNewCard)) },
+                                     menuWords: BoardDraftWords.heading(board.drafts.count),
                                      action: onNewCard))
         }
         if searchesBoard, let ship { out.append(ship) }
@@ -375,7 +376,7 @@ struct WindowToolbar: View {
                                 shows: board.showsProject) else { return nil }
         let count = BoardShip.count(shown.deploy, shows: board.showsProject)
         return LookBarButton(id: "ship", symbol: "shippingbox",
-                             label: "Ship — \(BoardShip.words(count))",
+                             label: "Ship — \(BoardShip.words(shown.deploy, shows: board.showsProject))",
                              isOn: board.shipOpen, count: count,
                              action: { board.shipOpen.toggle() })
     }
