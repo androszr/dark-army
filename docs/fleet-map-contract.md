@@ -163,8 +163,9 @@ it is never mistaken for a usage ring. `FleetRingLegend` above the map names
 the four colours and `ring fill = context used`. The state mark stays beside
 the name (`docs/panel-window-contract.md`, *One state mark*). No motion.
 
-**Card tiles.** A card's group box is a tile: the whole title on up to two
-lines, `FleetMap.cardTag` (the short id), `RunFigures.line` and
+**Card tiles.** A card's group box is a tile, a Done card's (its session is
+still open) after the others with `Done · ` before its title: the whole title on
+up to two lines, `FleetMap.cardTag` (the short id), `RunFigures.line` and
 `RunHealthLine.chip` drawn verbatim and only when the card has them, and a
 border `FleetMap.tileTint` turns amber while a member waits and coral while
 one fails. Each card agent's note line is `FleetMap.agentNote` (station, then
