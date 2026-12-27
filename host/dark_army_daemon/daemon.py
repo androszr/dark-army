@@ -603,8 +603,6 @@ TERMINAL_MAX_INPUT_CHARS = 2000
 #: reloads the session (`SessionStart`, `source=resume`) before any
 #: `UserPromptSubmit` — `BobDaemon._typed_line_fate`. Measured: 1.7 s.
 TYPED_LINE_RELOAD_WINDOW_SECONDS = 10.0
-#: How many confirmed lines a session's conversation page names.
-TYPED_RECEIVED_KEPT = 4
 #: The pause before that line is typed again, for the reloaded CLI to draw
 #: its input box.
 TYPED_LINE_RETYPE_DELAY_SECONDS = 1.5
@@ -2527,9 +2525,6 @@ class BobDaemon(BoardVerbsMixin, CardSizeMixin, IssueVerbsMixin,
         # retype is armed as one and never retyped twice.
         self._typed_unconfirmed: dict = {}
         self._typed_retyping: set = set()
-        #: `{session_id: [{"text", "at"}]}`: typed lines a prompt hook
-        #: confirmed, for the chat's bubble (`conversation_page`).
-        self._typed_received: dict = {}
         # Whether the phone listener should be up. Stashed here before the
         # loop exists (preference apply in `_start_daemon_thread`) and acted
         # on after `await self._api.start()` in `run()`. The AppKit toggle
@@ -7362,7 +7357,6 @@ class BobDaemon(BoardVerbsMixin, CardSizeMixin, IssueVerbsMixin,
                 if reading is not True:
                     own_outcome = "row_not_shown"
                     return False, OWN_WORDS_ROW_NOT_SHOWN_REFUSAL
-                other_text = typed_line.spell_tabs(other_text)
                 for start in range(0, len(other_text), TERMINAL_WRITE_CHUNK):
                     if start:
                         await asyncio.sleep(TERMINAL_WRITE_CHUNK_GAP_SECONDS)
@@ -14363,10 +14357,6 @@ class BobDaemon(BoardVerbsMixin, CardSizeMixin, IssueVerbsMixin,
             read = functools.partial(
                 self._work_page, read, work, self._work_facts(sid))
         page = await loop.run_in_executor(None, read)
-        if not sidechain and page.get("available"):
-            received = getattr(self, "_typed_received", {}).get(sid)
-            if received:
-                page["received"] = list(received)
         if getattr(context, "fresh", None):
             # A card the chat had to read: the queue shows its name too.
             try:
@@ -15637,12 +15627,6 @@ class BobDaemon(BoardVerbsMixin, CardSizeMixin, IssueVerbsMixin,
         if event == "dismiss" and hook == "UserPromptSubmit":
             del self._typed_unconfirmed[session_id]
             sent.pop(session_id, None)
-            # A task notification's hook says nothing about these words.
-            if not msg.get("machine_prompt"):
-                rows = self.__dict__.setdefault("_typed_received", {})
-                rows[session_id] = (rows.get(session_id, []) + [
-                    {"text": pending[0], "at": time.time()}]
-                )[-TYPED_RECEIVED_KEPT:]
             return
         if event != "session_start" or msg.get("source") != "resume":
             return
@@ -18308,7 +18292,6 @@ class BobDaemon(BoardVerbsMixin, CardSizeMixin, IssueVerbsMixin,
         self._grok_origin_probed.pop(sid, None)
         self._lead_route_forget(sid)
         state = self._session_states.pop(sid, None)
-        self.__dict__.get("_typed_received", {}).pop(sid, None)
         self._turn_failed().discard(sid)
         # The repo economy's per-session memory (the stuck counter, the nudge
         # policy, the trail offset, the used tool servers), folded into the

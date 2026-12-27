@@ -137,10 +137,13 @@ RECORDS: dict = {}
 
 
 def spell_tabs(text: str) -> str:
-    """A tab as the four spaces Claude Code draws for it. Typed as a tab,
-    outside a bracketed paste, it moves that cursor by one only, so every
-    later piece lands three characters early per tab and the end of the
-    tab's own piece is left at the end of the message."""
+    """A tab as the four spaces Claude Code draws for it. Typed as a tab it
+    moves that cursor by one only, so every later piece lands three
+    characters early per tab and the end of the tab's own piece is left at
+    the end of the message. Inside a bracketed paste it is read in order and
+    stays a tab."""
+    if text.startswith("\x1b[200~"):
+        return text
     return text.replace("\t", "    ")
 
 
@@ -361,7 +364,7 @@ async def put(port: Port, text: str, line: Optional[Line], *, chunk: int,
               drain_enter: bool = True,
               entered: Optional[Callable[[], None]] = None) -> str:
     """Type `text` and Enter, under the handle's lock. `line` is the record of
-    the words (None for a bare Enter). Tabs go out as spaces (`spell_tabs`).
+    the words (None for a bare Enter). Unfenced tabs go out as spaces (`spell_tabs`).
     `still_clear` is asked after the pause and right before the Enter, and
     the answer hint there and before the first byte. `entered` is called as
     soon as the first Enter is written."""

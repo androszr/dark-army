@@ -529,13 +529,9 @@ enum CommChat {
         var taken: Bool = false
         /// The Mac's refusal in its own words; empty while none.
         var refusal: String = ""
-    }
-
-    /// A typed line the Mac says the agent was handed (`received` on the
-    /// conversation page: its prompt hook came).
-    struct Received: Equatable {
-        var text: String
-        var at: Double
+        /// The `seq` of the turn that recorded it: held while the echo would
+        /// still wait, so that turn never answers for a second message.
+        var turn: Int? = nil
     }
 
     static let sendingMark = "sending…"
@@ -550,41 +546,83 @@ enum CommChat {
         text.split(whereSeparator: { $0.isWhitespace }).joined(separator: " ")
     }
 
-    /// Has a person's turn recorded this message? Equal words, or a turn
-    /// that holds them, written no earlier than the press less `clockSlack`.
+    /// One message the person sent, as the matching reads it.
+    struct Sent {
+        /// The normalised words; "" is never matched.
+        var needle: String
+        var at: Double
+        /// May be found inside a longer turn, or damaged.
+        var loose: Bool
+    }
+
+    /// Under this many non-blank characters only equal or held words count.
+    static let damagedLeast = 40
+
+    /// Which turn of `turns` records each message, as an index, nil for
+    /// none. A person's turn written no earlier than the press less
+    /// `clockSlack` records it: equal words; or, for a `loose` one, words
+    /// that hold them; or the same non-blank characters in another order, at
+    /// least `damagedLeast` of them, which is what a reader that misplaced a
+    /// piece of a typed line writes. One turn records one message, the best
+    /// match first, then the earlier message.
+    static func heard(_ sent: [Sent], turns: [Turn]) -> [Int?] {
+        func letters(_ text: String) -> [UInt32] {
+            text.unicodeScalars.filter { !$0.properties.isWhitespace }.map(\.value).sorted()
+        }
+        let said = turns.indices.filter { turns[$0].kind == "user" }
+            .map { (at: $0, ts: turns[$0].ts, text: normalised(turns[$0].text)) }
+        var out: [Int?] = sent.map { _ in nil }
+        var used: Set<Int> = []
+        let order = sent.indices.sorted { (sent[$0].at, $0) < (sent[$1].at, $1) }
+        for rank in 0..<3 {
+            for i in order where out[i] == nil {
+                let message = sent[i]
+                guard !message.needle.isEmpty, rank == 0 || message.loose else { continue }
+                let want = rank == 2 ? letters(message.needle) : []
+                if rank == 2, want.count < damagedLeast { continue }
+                let found = said.first { turn in
+                    if used.contains(turn.at) { return false }
+                    if turn.ts > 0, message.at > 0, turn.ts < message.at - clockSlack { return false }
+                    switch rank {
+                    case 0: return turn.text == message.needle
+                    case 1: return turn.text.contains(message.needle)
+                    default: return turn.ts > 0 && letters(turn.text) == want
+                    }
+                }
+                guard let found else { continue }
+                out[i] = found.at
+                used.insert(found.at)
+            }
+        }
+        return out
+    }
+
+    /// Has a person's turn recorded this message (`heard`)?
     static func landed(_ echo: Echo, turns: [Turn]) -> Bool {
         let want = normalised(echo.text)
         guard !want.isEmpty else { return true }
-        for turn in turns.reversed() where turn.kind == "user" {
-            if turn.ts > 0, echo.sentAt > 0, turn.ts < echo.sentAt - clockSlack { break }
-            let have = normalised(turn.text)
-            if have == want || have.contains(want) { return true }
+        return heard([Sent(needle: want, at: echo.sentAt, loose: true)], turns: turns)[0] != nil
+    }
+
+    /// The echoes worth holding: not older than `echoLifetime` unless
+    /// refused, each recorded one naming its turn.
+    static func settled(_ echoes: [Echo], turns: [Turn], now: Double) -> [Echo] {
+        var list = echoes.filter { !$0.refusal.isEmpty || now - $0.sentAt < echoLifetime }
+        let used = Set(list.compactMap(\.turn))
+        let free = turns.filter { !used.contains($0.seq) }
+        let open = list.indices.filter { list[$0].refusal.isEmpty && list[$0].turn == nil }
+        let sent = open.map { Sent(needle: normalised(list[$0].text), at: list[$0].sentAt, loose: true) }
+        for (i, found) in zip(open, heard(sent, turns: free)) {
+            if let found { list[i].turn = free[found].seq }
         }
-        return false
+        return list
     }
 
-    /// Named as received after the press, and the journal has moved on to
-    /// hold it: a person's turn written since, whatever its words, or a slash
-    /// command, which leaves none. A line still queued has no such turn.
-    static func arrived(_ echo: Echo, turns: [Turn], received: [Received]) -> Bool {
-        let want = normalised(echo.text)
-        guard received.contains(where: { $0.at >= echo.sentAt && normalised($0.text) == want })
-        else { return false }
-        // A picture's path starts with a slash too; a command holds only one.
-        let first = want.prefix { $0 != " " }
-        let command = first.hasPrefix("/") && !first.dropFirst().contains("/")
-        return command || turns.contains { $0.kind == "user" && $0.ts >= echo.sentAt }
-    }
-
-    /// The echoes still to draw: not landed or arrived, and not older than
+    /// The echoes still to draw: not recorded, and not older than
     /// `echoLifetime` unless refused (a refusal stays until the next send).
-    static func pending(_ echoes: [Echo], turns: [Turn], now: Double,
-                        received: [Received] = []) -> [Echo] {
-        echoes.filter { echo in
-            if !echo.refusal.isEmpty { return true }
-            if now - echo.sentAt >= echoLifetime { return false }
-            return !landed(echo, turns: turns)
-                && !arrived(echo, turns: turns, received: received)
+    static func pending(_ echoes: [Echo], turns: [Turn], now: Double) -> [Echo] {
+        settled(echoes, turns: turns, now: now).filter {
+            !$0.refusal.isEmpty || ($0.turn == nil && !normalised($0.text).isEmpty)
         }
     }
 

@@ -96,10 +96,11 @@ def test_a_multiline_line_to_another_program_stays_fenced(tmp_path, monkeypatch)
     for provider in ("codex", "grok", None):
         d._pty.events.clear()
         monkeypatch.setattr(d, "_session_provider", lambda sid, p=provider: p)
-        ok, _ = asyncio.run(d._terminal_line_input("h-1", "one\ntwo", "s-1"))
+        ok, _ = asyncio.run(d._terminal_line_input("h-1", "one\n\ttwo", "s-1"))
         assert ok
         writes = [e[1] for e in d._pty.events if e[0] == "write"]
-        assert writes == [dm.PASTE_START + "one\ntwo" + dm.PASTE_END, "\r"]
+        # Inside a paste a tab is read in order, and stays one.
+        assert writes == [dm.PASTE_START + "one\n\ttwo" + dm.PASTE_END, "\r"]
 
 
 def test_no_write_ever_carries_the_words_and_the_enter_together(tmp_path, monkeypatch):
@@ -190,11 +191,6 @@ def test_a_submitted_line_is_never_typed_again(tmp_path, monkeypatch):
     asyncio.run(run())
     assert retyped == []
     assert "s-1" not in d._typed_unconfirmed
-    # The chat is told which line arrived, so its bubble can leave.
-    assert [r["text"] for r in d._typed_received["s-1"]] == ["hello"]
-    d._arm_typed_line("s-1", "not mine", False)
-    _hook(d, "dismiss", "UserPromptSubmit", machine_prompt=True)
-    assert [r["text"] for r in d._typed_received["s-1"]] == ["hello"]
 
 
 def test_a_retyped_line_lost_again_is_not_typed_a_third_time(tmp_path, monkeypatch):

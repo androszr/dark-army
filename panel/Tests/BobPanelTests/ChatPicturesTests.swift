@@ -394,20 +394,30 @@ final class ChatPicturesTests: XCTestCase {
         let turns = [CommChat.Turn(seq: 3, kind: "user", ts: 101, text: path + " when?")]
         XCTAssertTrue(CommChat.pending([echo], turns: turns, now: 102).isEmpty)
 
-        // The Mac's own word that the line arrived, read off the page: the
-        // bubble leaves once a person's turn holds it, whatever its words.
-        let got = CommChatPage(json: ["received": [["text": path + " when?", "at": 101]]]).received
-        let altered = [CommChat.Turn(seq: 3, kind: "user", ts: 101, text: "when?h")]
-        XCTAssertTrue(CommChat.pending([echo], turns: altered, now: 102, received: got).isEmpty)
-        // Still queued (no turn yet), never received, or refused: it stays.
-        XCTAssertEqual(CommChat.pending([echo], turns: [], now: 102, received: got), [echo])
-        XCTAssertEqual(CommChat.pending([echo], turns: altered, now: 102), [echo])
-        var refused = echo
+        // The same words damaged on the way: a piece left at the end.
+        let long = "please look at the whole of the release notes, which I pressed"
+        let damaged = "please look at the whole of the release noteshich I pressed, w"
+        let user = { (seq: Int, text: String) in
+            CommChat.Turn(seq: seq, kind: "user", ts: 101, text: text)
+        }
+        let a = CommChat.Echo(id: "a", text: long, sentAt: 100)
+        XCTAssertTrue(CommChat.pending([a], turns: [user(1, damaged)], now: 102).isEmpty)
+        // Short words are never taken for their own letters in another order.
+        let no = CommChat.Echo(id: "n", text: "no", sentAt: 100)
+        XCTAssertEqual(CommChat.pending([no], turns: [user(1, "on")], now: 102), [no])
+        // One turn takes one bubble, the best match first, and keeps it: the
+        // same words sent twice need two turns, settled or not.
+        let b = CommChat.Echo(id: "b", text: long, sentAt: 101)
+        XCTAssertEqual(CommChat.pending([a, b], turns: [user(1, long)], now: 102), [b])
+        let held = CommChat.settled([a, b], turns: [user(1, long)], now: 102)
+        XCTAssertEqual(CommChat.pending(held, turns: [user(1, long)], now: 103), [b])
+        XCTAssertTrue(CommChat.pending(held, turns: [user(1, long), user(2, damaged)], now: 103).isEmpty)
+        let other = CommChat.Echo(id: "o", text: damaged, sentAt: 101)
+        XCTAssertEqual(CommChat.pending([a, other], turns: [user(1, damaged)], now: 102), [a])
+        // Refused or never recorded, it stays.
+        var refused = a
         refused.refusal = "no"
-        XCTAssertEqual(CommChat.pending([refused], turns: altered, now: 102, received: got), [refused])
-        // A slash command leaves no person's turn at all.
-        let command = CommChat.Echo(id: "2", text: "/review", sentAt: 100)
-        let ran = [CommChat.Received(text: "/review", at: 101)]
-        XCTAssertTrue(CommChat.pending([command], turns: [], now: 102, received: ran).isEmpty)
+        XCTAssertEqual(CommChat.pending([refused], turns: [user(1, long)], now: 102), [refused])
+        XCTAssertEqual(CommChat.pending([a], turns: [], now: 102), [a])
     }
 }

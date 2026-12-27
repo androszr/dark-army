@@ -132,11 +132,14 @@ async def _type(d, box, route, line):
 @pytest.mark.parametrize("length,after", [(1270, 256), (200, 190)])
 async def test_a_stall_still_sends_the_line_once(tmp_path, route, length,
                                                  after):
-    line = _line(length)
+    # Its tabs go out as four spaces on both routes: Claude Code draws one so
+    # but moves its cursor by one, and every later piece lands early.
+    tabbed = _line(length).replace(" ", "\t", 2)
+    line = tabbed.replace("\t", "    ")
     async with _box(tmp_path, "--stall-after", str(after),
                     "--stall", "0.6") as box:
         d = box.daemon()
-        ok, _ = await _type(d, box, route, line)
+        ok, _ = await _type(d, box, route, tabbed)
         assert ok
         await _until(lambda: _submitted(box.log))
         await asyncio.sleep(0.2)
@@ -148,14 +151,10 @@ async def test_a_stall_still_sends_the_line_once(tmp_path, route, length,
 @pytest.mark.asyncio
 async def test_a_stall_on_a_message_of_several_lines(tmp_path):
     line = "\n".join(_line(120) for _ in range(5))
-    # Tabs go out as four spaces: Claude Code draws one so but moves its
-    # cursor by one, and every later piece lands early.
-    tabbed = line.replace(" ", "\t", 2)
-    line = line.replace(" ", "    ", 2)
     async with _box(tmp_path, "--stall-after", "256",
                     "--stall", "0.6") as box:
         d = box.daemon()
-        assert await _type(d, box, "terminal", tabbed) == (True, "")
+        assert await _type(d, box, "terminal", line) == (True, "")
         assert _submitted(box.log) == [line]
 
 

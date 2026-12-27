@@ -746,10 +746,9 @@ byte-pinned to `ios/BobPhone/CommRules.swift` from `enum CommRules {` down
 (`test_comm_rules.py`, which also runs it under `swiftc`). Escape on Comm
 is `RailLayout.escapeRung` after the composer's own claim on it (*The composer keeps up with the terminal*); the arrows walk no rows there.
 Hold to talk from any app: `docs/comm-composer.md`.
-A sent bubble leaves once the journal holds its words, or once the page
-names them in `received` (the Mac's prompt hook came) and holds a person's
-turn written since the press, or they were a slash command
-(`CommChat.arrived`).
+A sent bubble leaves once a person's turn records it (`CommChat.heard`, the
+phone's two bubble paths too): equal or held words, or, from 40 non-blank
+characters, the same ones in another order. One turn takes one bubble.
 
 Three rules in the API layer (`Models.swift` — envelope and fleet — with
 `BoardModels`, `EnrollmentModels`, `TerminalModels`, `ActionModels`;
