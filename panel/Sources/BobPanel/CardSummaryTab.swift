@@ -499,11 +499,17 @@ extension CardWindowView {
             if !objective.beneficiary.isEmpty {
                 CardFact("Who benefits") { CardLine(objective.beneficiary, ink: Look.text) }
             }
+            if !objective.intendedBenefit.isEmpty {
+                CardFact("Intended benefit") {
+                    CardLine(objective.intendedBenefit, ink: Look.text)
+                }
+            }
             if !objective.successCriterion.isEmpty {
                 CardFact("Success criterion") {
                     CardLine(objective.successCriterion, ink: Look.text)
                 }
             }
+            if !objective.checkOn.isEmpty { CardLine(objective.checkLabel()) }
         }
     }
 

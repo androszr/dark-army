@@ -79,6 +79,8 @@ extension CardWindowView {
                                           choices: effortChoices)
                         }
                     }
+                    .help("How hard the model thinks on each answer: lower is quicker and cheaper, "
+                          + "higher is slower and more thorough. Default lets the assistant decide.")
                 }
                 HStack(alignment: .firstTextBaseline, spacing: 10) {
                     LookField("How soon, 0 to 100", text: $editor.draft.priority,
@@ -88,6 +90,8 @@ extension CardWindowView {
                         .lookFont(.body, .semibold)
                         .foregroundStyle(Look.text)
                 }
+                .help("Empty means no opinion, and sorts with the zeroes at the bottom of the column. "
+                      + "The number decides the order; dragging only rearranges cards that share one.")
                 LookChoiceRow("Area", value: $editor.draft.area,
                               choices: [(id: "", title: "None")]
                                 + Areas.all.map { (id: $0.slug, title: $0.name) })
@@ -99,11 +103,18 @@ extension CardWindowView {
                                              (id: "scout", title: "Scout")],
                                      choice: $editor.draft.kind)
                     }
+                    .help("Build writes code; Scout investigates and writes a report.")
                 }
                 LookField("Expected specialists", text: $editor.draft.workflow,
                           hint: "One per line, in the order this card can still run them. "
                             + "This declares the plan; it does not claim anybody ran.",
                           many: true, mono: true, dictates: dictates)
+                if let live, case let edited = model.editedFields(live), !edited.isEmpty {
+                    Text("Not saved yet: " + edited.joined(separator: ", "))
+                        .lookFont(.fine)
+                        .foregroundStyle(Look.warning)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
                 Text("Delete is in the \u{22EF} menu, and asks once.")
                     .lookFont(.fine)
                     .foregroundStyle(Look.muted)
@@ -174,6 +185,8 @@ extension CardWindowView {
                 LookChoiceRow("Model", value: $editor.draft.model,
                               choices: [(id: "", title: "Default")]
                                 + options.map { (id: $0, title: Board.modelLabel($0)) })
+                    .help("An alias like \"opus\" always means the newest of that family; a full "
+                          + "name pins one exactly. Default lets the assistant decide.")
                 if board.isRouter(editor.draft.model) { modelNote(board.routerNote) }
             }
         }

@@ -25,7 +25,6 @@ enum CardWorkWords {
     static let binary = "This file is not text, so there are no lines to show."
     static let none = "No changes yet"
     static let readingFile = "Reading that file\u{2026}"
-    static let choose = "Choose a file to read its changes."
     static let watched = "Dark Army watched this run and wrote this down; nothing here is the assistant's own claim. The files are what changed in this project since the work started, which can include another agent working in the same folder."
 
     static func files(_ count: Int) -> String {
@@ -62,6 +61,12 @@ struct CardWorkFile: Identifiable, Equatable {
             CardWorkFile(id: index, path: file.path, counts: WorkRecordFormat.counts(file),
                          tag: file.isNew ? "new" : "changed")
         }
+    }
+
+    /// The file that stands open without a press: the one read before where
+    /// it is still listed, else the first drawn (tests stand first).
+    static func opened(_ files: [CardWorkFile], kept: String? = nil) -> Int? {
+        (files.first { $0.path == kept } ?? files.first(where: \.isTest) ?? files.first)?.id
     }
 }
 
@@ -212,8 +217,6 @@ extension CardWindowView {
             } else {
                 LookLoading(CardWorkWords.readingFile)
             }
-        } else {
-            CardLine(CardWorkWords.choose)
         }
     }
 
@@ -253,20 +256,16 @@ extension CardWindowView {
             } else {
                 LookLoading(CardWorkWords.readingFile)
             }
-        } else {
-            CardLine(CardWorkWords.choose)
         }
     }
 
     func openDiff(_ index: Int) {
-        guard let live else { return }
+        guard let live, let record = workRecord, index < record.files.count else { return }
+        openFile = index
         fileDiff = nil
         fileLines = []
-        if openFile == index {
-            openFile = nil
-            return
-        }
-        openFile = index
+        // The page says so itself.
+        if record.files[index].binary { return }
         Task {
             let fetched = await client.workRecordDiff(live.id, file: index)
             guard openFile == index else { return }
@@ -275,6 +274,14 @@ extension CardWindowView {
             fileLines = diff.available ? DiffNotes.lines(diff.text) : []
             fileDiff = diff
         }
+    }
+
+    /// The record's first file, once its list is the one on show.
+    func openFirstOfRecord() {
+        guard changesOpen, let live, openFile == nil, let record = workRecord,
+              !showsChanges(live) || changesFailed || changes?.available == false,
+              let first = CardWorkFile.opened(CardWorkFile.rows(record.files)) else { return }
+        openDiff(first)
     }
 
     /// The notes not sent yet, whom they go to and their one button. A
@@ -627,39 +634,55 @@ extension CardWindowView {
             changeFile = nil
             changeDiff = nil
             changeLines = []
+            openFirstOfRecord()
             return
         }
-        if let report = await client.cardChanges(live.id) {
-            changes = report
-            changesFailed = false
-        } else {
+        let report = await client.cardChanges(live.id)
+        guard !Task.isCancelled else { return }
+        guard let report else {
+            // What was read before stays, with its open file.
             changesFailed = changes == nil
+            openFirstOfRecord()
+            return
         }
+        let before = changes
+        changes = report
+        changesFailed = false
+        let kept = changeFile.flatMap { at in
+            before.flatMap { at < $0.files.count ? $0.files[at].path : nil }
+        }
+        let first = CardWorkFile.opened(CardWorkFile.rows(report.files), kept: kept)
+        // The same branch and the same file: what is on screen still holds.
+        if let first, first == changeFile, before?.branchTip == report.branchTip { return }
         changeFile = nil
         changeDiff = nil
         changeLines = []
+        if let first { readChange(first) }
+        openFirstOfRecord()
     }
 
+    /// A file a person pressed.
     func openChange(_ index: Int) {
-        guard let live, let tip = changes?.branchTip, !tip.isEmpty else { return }
-        if changeFile == index {
-            changeFile = nil
-            changeDiff = nil
-            changeLines = []
-            return
-        }
-        changeFile = index
-        changeDiff = nil
-        changeLines = []
         if let report = changes, index >= 0, index < report.files.count {
             PanelAnalytics.track("card_change_opened", [
                 "is_test": report.files[index].isTest,
                 "position": min(index, 200),
                 "tests": min(report.files.filter { $0.isTest }.count, 200)])
         }
+        readChange(index)
+    }
+
+    private func readChange(_ index: Int) {
+        guard let live, let report = changes, index < report.files.count else { return }
+        let tip = report.branchTip
+        changeFile = index
+        changeDiff = tip.isEmpty ? .unreadable : nil
+        changeLines = []
+        // The page says so itself.
+        if tip.isEmpty || report.files[index].binary { return }
         Task {
             let fetched = await client.cardChangeDiff(live.id, file: index, tip: tip)
-            guard changeFile == index else { return }
+            guard changeFile == index, changes?.branchTip == tip else { return }
             let diff = fetched ?? CardChangeDiff.unreadable
             changeLines = diff.available ? DiffNotes.lines(diff.text) : []
             changeDiff = diff
@@ -670,6 +693,7 @@ extension CardWindowView {
         workRecord = nil
         openFile = nil
         fileDiff = nil
+        fileLines = []
         guard let live else { return }
         // Absent on the card means there is nothing to fetch. Fetching anyway
         // would turn "no record" into a request per open for every card that
@@ -681,16 +705,23 @@ extension CardWindowView {
         // and the last run's is never drawn under this one's headline.
         let held = CardFetchHold.workRecordKey(id: id, at: live.workRecord?.at)
         workRecord = client.cardHold.workRecord.value(for: held)
+        openFirstOfRecord()
         if let full = await client.boardCard(id)?.workRecordFull {
             client.cardHold.workRecord.store(full, for: held)
-            if !Task.isCancelled { workRecord = full }
+            if !Task.isCancelled {
+                workRecord = full
+                openFirstOfRecord()
+            }
             return
         }
         // An older per-card reply carried no record; the dedicated route is
         // the fallback rather than a second normal path.
         if let fresh = await client.workRecordReport(id)?.record {
             client.cardHold.workRecord.store(fresh, for: held)
-            if !Task.isCancelled { workRecord = fresh }
+            if !Task.isCancelled {
+                workRecord = fresh
+                openFirstOfRecord()
+            }
         }
     }
 }

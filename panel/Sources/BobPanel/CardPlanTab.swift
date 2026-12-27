@@ -63,6 +63,7 @@ extension CardWindowView {
                 LookFailed(title: "The plan did not load",
                            detail: "The plan file is not where the card says it is: \(live.planPath)",
                            retry: retryPlan)
+                    .textSelection(.enabled)
             }
         } else {
             LookEmptyPage(symbol: "doc.text", title: "No plan yet",

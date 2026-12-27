@@ -192,7 +192,9 @@ def test_all_three_surfaces_read_the_rule():
 
 def test_one_file_sends_the_three_verbs_for_the_board_and_the_window():
     board = _code(_read(PANEL / "BoardCardActions.swift"))
-    assert "client.boardMerge(id)" in board
+    assert "client.boardMerge(id, expectedTip: tip)" in board
+    # A merge from the card window is of the changes that were read there.
+    assert "readTip: changes?.branchTip" in _read(PANEL / "CardWindowView.swift")
     assert "client.boardMergeFix(id)" in board
     assert "client.boardReviewRun(id)" in board
     # A merge nobody reviewed asks first.

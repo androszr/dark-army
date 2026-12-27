@@ -184,7 +184,7 @@ struct CardWindowView: View {
     /// The one sender of a card's verbs, on the board as it stands now.
     var actions: BoardCardActions {
         BoardCardActions(state: state, client: client, presses: presses, inWindow: true,
-                          transport: transport)
+                         readTip: changes?.branchTip ?? "", transport: transport)
     }
 
     // MARK: - Layout
@@ -550,6 +550,7 @@ struct CardWindowView: View {
                 }
                 if !refusal.isEmpty, model.changedAt == nil {
                     LookRefused(words: refusal, retry: retry(live), dismiss: dismiss(live))
+                        .textSelection(.enabled)
                 }
                 if let at = model.changedAt { changedRow(at) }
             }

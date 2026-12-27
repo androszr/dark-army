@@ -100,7 +100,8 @@ enum CardSend: Equatable {
     case reset(String, fields: [String: String])
     case reorder(String, column: String, beforeId: String, skipPlanGate: Bool)
     case delete(String)
-    case merge(String)
+    /// `tip` is the branch the person read, empty where none was read.
+    case merge(String, tip: String = "")
     case fix(String)
     case reviewMerge(String)
     case reviewRun(String)
@@ -188,6 +189,9 @@ struct BoardCardActions {
     /// Whether the list opens with the card's own verb. Not where that verb
     /// stands beside it already.
     var leadsWithMain = true
+    /// The tip of the branch whose changes are on show, so a merge is refused
+    /// once the branch has moved under them.
+    var readTip = ""
     /// Stands in for the daemon in a test; nil sends for real.
     var transport: (@MainActor (CardSend) async -> ActionResult)? = nil
 
@@ -397,7 +401,7 @@ struct BoardCardActions {
             await verbSend(card, .reviewMerge(id), verb: verb, daemon: "board_review_merge")
         case .merge:
             count(.merge, card, via: via)
-            await verbSend(card, .merge(id), verb: verb, daemon: "board_merge")
+            await verbSend(card, .merge(id, tip: readTip), verb: verb, daemon: "board_merge")
         case .fix:
             count(.fix, card, via: via)
             await verbSend(card, .fix(id), verb: verb, daemon: "board_merge_fix")
@@ -1004,7 +1008,7 @@ struct BoardCardActions {
             return await client.boardReorder(id, column: column, beforeId: beforeId,
                                              skipPlanGate: skip)
         case .delete(let id): return await client.boardDelete(id)
-        case .merge(let id): return await client.boardMerge(id)
+        case .merge(let id, let tip): return await client.boardMerge(id, expectedTip: tip)
         case .fix(let id): return await client.boardMergeFix(id)
         case .reviewMerge(let id): return await client.boardReviewMerge(id)
         case .reviewRun(let id): return await client.boardReviewRun(id)

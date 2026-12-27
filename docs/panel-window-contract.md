@@ -607,10 +607,11 @@ No `Theme` colour stands in the page files; a person's typed words live in `Card
 - Then how it was closed, the report and its GitHub issue, *Is this what you wanted?* (`OutcomeEditor`; a bare Yes sends "Accepted
   on the Mac, without a note.", Not quite needs words), what is wanted, who works on it, details.
 - **Work** (`CardWorkTab`) has three parts. *Changes* lists the branch where it can be read, else the run's record: a column 240
-  wide beside one open diff, a menu below 760. Tests stand first. The branch read does not say which files are new, so only the
-  record tags them. A note on a line (`ChangeDiffNotesView`) is added by Return, put away by Escape, changed or removed until
-  sent; Shift-Command-Return sends them all as one message. *What ran* has the run, the record's own words and the session.
-  *Timeline* has the moments. Reading, unreadable, cut short, not text and no changes are five sentences (`CardWorkWords`).
+  wide beside one open diff, a menu below 760. Tests stand first, and the first file opens by itself. The branch read does not
+  say which files are new, so only the record tags them. A note on a line (`ChangeDiffNotesView`) is added by Return, put away
+  by Escape, changed or removed until sent; Shift-Command-Return sends them all as one message. A Merge pressed there carries
+  the tip that was read (`readTip`). *What ran* has the run, the record's own words and the session. *Timeline* has the moments.
+  Reading, unreadable, cut short, not text and no changes are five sentences (`CardWorkWords`).
 - **Plan** (`CardPlanTab`, `CardPlanBody`) is at most 720 wide. The approval (`PlanApprovalStatus`) is read against the digest of
   the text on screen. The part after `## Technical detail`, the choices, the instructions, the crew and the files are folds.
 

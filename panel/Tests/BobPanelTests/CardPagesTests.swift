@@ -108,4 +108,14 @@ final class CardPagesTests: XCTestCase {
                        "2 notes for Vex \u{2014} they go as one message")
         XCTAssertEqual(CardWorkWords.notes(1, for: "Vex"), "1 note for Vex")
     }
+
+    func testAFileStandsOpenWithoutAPress() {
+        let files = [CardWorkFile(id: 0, path: "a.swift", counts: ""),
+                     CardWorkFile(id: 1, path: "tests/a.swift", counts: "", isTest: true),
+                     CardWorkFile(id: 2, path: "b.swift", counts: "")]
+        XCTAssertEqual(CardWorkFile.opened(files), 1, "the first one drawn")
+        XCTAssertEqual(CardWorkFile.opened(files, kept: "b.swift"), 2, "the one being read stays")
+        XCTAssertEqual(CardWorkFile.opened(files, kept: "gone.swift"), 1)
+        XCTAssertNil(CardWorkFile.opened([]))
+    }
 }
