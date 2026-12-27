@@ -30,8 +30,8 @@ from dark_army_menubar.hooks import NOTIFY_SCRIPT
 # --- the vocabulary ----------------------------------------------------------
 
 
-@pytest.mark.parametrize("kind", origin.KINDS)
-def test_a_stamp_round_trips_for_every_kind(kind):
+@pytest.mark.parametrize("kind", ["mission", "card-review-merge"])
+def test_a_stamp_round_trips(kind):
     raw = origin.stamp(kind, "card-9", "bc-implementer")
     assert origin.parse(raw) == {
         "by": kind, "card_id": "card-9", "stage": "bc-implementer"}

@@ -48,8 +48,9 @@ touches, becomes a card (`dark_army_add_card`) and you say so.
    every file you will change (at most ten, their tests included). Dark Army
    makes a separate copy of the code and tells you where. End your turn.
 2. Change only the files you named, only in that copy, with absolute paths.
-   Read a file before you change it. Add or extend a test that fails without
-   the fix. Run the covering tests with the `pytest` the message names.
+   Read a file before you change it. Extend a test so that it fails without the
+   fix, or add one and take another out: a fix may not raise the number of tests
+   (`docs/test-budget.md`). Run the covering tests with the `pytest` the message names.
 3. **Never commit, merge, push, stash or switch a branch.** Call `land`; Dark
    Army commits, runs every test, has a fresh agent read the change and puts
    it on main. End your turn; the result reaches you.

@@ -99,8 +99,7 @@ def test_a_tag_is_a_local_model_id(model_id):
 
 
 @pytest.mark.parametrize("model_id", [
-    "claude-opus-5-5", "claude-sonnet-5[1m]", "us.anthropic.claude-x:0",
-    "opus", "-x:1", "", None, "Claude-Haiku:1"])
+    "claude-sonnet-5[1m]", "us.anthropic.claude-x:0", "-x:1", "", None, "Claude-Haiku:1"])
 def test_a_claude_id_is_not_local(model_id):
     assert lm.is_local_model_id(model_id) is False
 

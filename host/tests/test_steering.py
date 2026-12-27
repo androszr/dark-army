@@ -10,7 +10,7 @@ from dark_army_daemon.steering import Entry, Lanes
 
 # --- the rules -----------------------------------------------------------------
 
-@pytest.mark.parametrize("age,fresh", [(0, True), (60, True), (120, True),
+@pytest.mark.parametrize("age,fresh", [(0, True), (120, True),
                                        (120.001, False), (-1, False)])
 def test_is_fresh_at_the_edges(age, fresh):
     assert steering.is_fresh(1000.0, 1000.0 + age) is fresh

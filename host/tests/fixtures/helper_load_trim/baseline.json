@@ -1623,6 +1623,11 @@
    "home": ".claude/skills/buildidea/references/implement.md",
    "anchor": "read that plan now. Take the Phase 0 baseline snapshot now if this session did not already",
    "why": "the file's opening already calls the plan the whole brief"
+  },
+  "4b089ae5f413": {
+   "home": ".claude/skills/buildidea/references/implement.md",
+   "anchor": "files changed (`git diff --stat`), without the Phase 0 out-of-scope paths",
+   "why": "the same rule in fewer words, to stay inside the reading budget"
   }
  }
 }

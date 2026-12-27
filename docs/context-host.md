@@ -60,6 +60,8 @@ its submodules, and the session state model. `board.py`, `dispatch.py` and
 
 - **Action journal** — `docs/action-journal.md`.
 
+- **Testing machines** (other Macs that run our tests) — `docs/testing-machines.md`.
+
 - **Steering queue** — everything typed into a session waits in that session's steering lane, journalled before it is typed and replayed after a restart only while fresh — `steering.py`, `board_steering_store.py`, `daemon_steering.py`; what waits and what was not delivered rides each row as `message_queue`, composed on the loop in `_collect_agent_stubs`; at the desk a person may cancel a waiting message of their own or send an undelivered one again (`cancel_waiting_message` / `resend_waiting_message`); `docs/steering-queue.md`. Nothing of Dark Army's is typed over a person's unsent draft (`input_draft.py`; `docs/pty-broker-contract.md`, *A draft keeps apart*).
 
 - **dark_army_daemon/** — Async Python daemon (asyncio): session state

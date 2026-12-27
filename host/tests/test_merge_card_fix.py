@@ -174,6 +174,31 @@ def test_the_unsaved_fix_prompt_commits_only_the_named_edits_on_main():
         card, branch="card/x", worktree="/w", trunk="main", state="unsaved",
         detail=note)
     assert plain.startswith(dispatch.MERGE_FIX_PREAMBLE.strip())
+    # A card over the limit on tests: its own sentence, and what is owed.
+    owes = ("test budget: host is over: still owes 12 tests and 0.00 s\n"
+            "merge check: test_budget failed (exit 1)\n")
+    said, landing = merges.red_notes(owes, 1, "/l")
+    assert said == merges.TEST_LIMIT_NOTE.format(
+        "tests", " (too many: the main part, 12 tests)", "/l")
+    for text in (landing, dispatch.merge_fix_prompt(
+            card, branch="card/x", worktree="/w", trunk="main",
+            state="checks_failed", detail=said, log="/l")):
+        assert "12 tests" in text and merges.TEST_LIMIT_ORDERS in text
+        assert dispatch.prompt_refusal("claude", text) is None
+    forged = owes.replace("host", "press-yes")
+    assert merges.red_notes(forged, 1, "/l")[0] == merges.CHECKS_FAILED_NOTE.format(1, "/l")
+    two = owes + owes.replace("12", "13")  # two cards' log
+    assert "12" not in merges.red_notes(two, 1, "/l")[0]
+    # Red in the whole host run alone, on time alone.
+    late = ("test budget: host is over: still owes 0 tests and 0.70 s\n"
+            "test budget: red\nmerge check: host_tests failed (exit 1)\n")
+    assert merges.red_notes(late, 1, "/l")[0] == merges.TEST_LIMIT_NOTE.format(
+        "tests or test time", " (too many: the main part, 0.70 seconds)", "/l")
+    assert merges.red_notes("FAILED tests/a.py::t\n" + late, 1, "/l")[0] == \
+        merges.CHECKS_FAILED_NOTE.format(1, "/l")
+    assert merges.red_notes("merge check: host_tests failed (exit 1)\n", 1, "/l") == (
+        merges.CHECKS_FAILED_NOTE.format(1, "/l"),
+        merges.LANDING_RED_NOTE.format("host tests", "/l"))
 
 
 @pytest.mark.asyncio

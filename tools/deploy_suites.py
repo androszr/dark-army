@@ -191,7 +191,18 @@ def _verdict(name: str, result: dict, how: str) -> "tuple[int, str]":
         name, how, result["waited"], tests)
 
 
+def over_limits(root: Path) -> bool:
+    """Whether main holds more tests than its limit (`docs/test-budget.md`):
+    no merge check judged a commit made on main by hand, and a reused green
+    run would not count again."""
+    tool = root / "tools" / "suite_budget.py"
+    return tool.is_file() and subprocess.run(
+        [sys.executable, str(tool), "check"], cwd=str(root)).returncode != 0
+
+
 def run_host(root: Path, scratch: Path, number: int) -> "tuple[int, str]":
+    if over_limits(root):
+        return 1, "RED host — more tests than the limit; take the rest out"
     proof = reuse(root, scratch, "pytest-full")
     if proof is None:
         # --closing: the helper runs a whole suite only with it.

@@ -69,9 +69,9 @@ cd host && .venv/bin/pytest -v
 # Across workers; one file runs plain. Card fix loops run gate.sh run pytest-touched
 # (tools/touched_tests.py); the full suite runs once after review.
 cd host && python3 ../tools/suite_lock.py -- .venv/bin/pytest -q -n 8 -p no:cacheprovider
-
-# Venv: python3 -m venv .venv && .venv/bin/pip install -r requirements-dev.txt
 ```
+
+The limit on the number and time of tests: `docs/test-budget.md`.
 
 Real state is fenced (`tests/state_fence.py`): patch a missing name from a
 `-p` plugin, never a `sitecustomize.py` importing the daemon.

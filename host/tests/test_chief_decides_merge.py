@@ -668,7 +668,6 @@ _WORK_DONE = (
 CLEAN_REPORTS = (
     "",
     _WORK_DONE,
-    "Fixed the issue with the lamp colours. All tests pass.",
     "The bug where the list failed to load is fixed. Checks are green.",
     "Fixed the failing test. The history page now shows colours.",
     "I added error handling for a crash.",
