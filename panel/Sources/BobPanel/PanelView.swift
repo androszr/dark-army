@@ -1343,7 +1343,7 @@ struct PanelView: View {
         var ids = Set(visibleRows.map(\.id))
         if let selected, openableRow(selected) != nil { ids.insert(selected) }
         if RailLayout.reaimAfterListChange(selected: selected, listed: ids) {
-            selected = nil
+            nav.closeAgent(byPerson: false)
             selectTopAttentionIfNeeded()
         }
     }

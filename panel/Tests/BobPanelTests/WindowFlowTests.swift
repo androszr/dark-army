@@ -394,7 +394,7 @@ final class WindowFlowTests: XCTestCase {
         XCTAssertEqual(nav.spot, WindowSpot(.library))
 
         let closed = "This conversation has closed."
-        // A conversation closed meanwhile: Back skips its place…
+        // A conversation closed meanwhile:
         func close(_ tab: String) {
             client.snapshot.mission.tabs.removeAll { $0.id == tab }
             PumpWait.turn(0.1)
@@ -411,7 +411,9 @@ final class WindowFlowTests: XCTestCase {
         nav.go(.history)
         close("delivery")
         press(.window(.back))
-        XCTAssertEqual(nav.spot, WindowSpot(.library))
+        // …the Delivery Agent's says itself that he is not running…
+        XCTAssertEqual(nav.spot, WindowSpot(.delivery))
+        nav.go(.library)
         // …or, on Lead Agents, says so and offers no other Lead's composer…
         show("s-charlie", at: .leads)
         XCTAssertTrue(PumpWait.until(timeout: 3) { nav.commandState.closableTab })
@@ -444,6 +446,22 @@ final class WindowFlowTests: XCTestCase {
         XCTAssertEqual(nav.spot.place, .dashboard)
     }
 
+    func testAConversationThatEndedByItselfIsNoMove() {
+        let nav = WindowNav()
+        nav.go(.sessions)
+        nav.openAgent("one")
+        let moves = nav.moves
+        nav.closeAgent(byPerson: false)
+        XCTAssertEqual(nav.moves, moves)
+        XCTAssertNil(nav.spot.agent)
+        nav.openAgent("two")
+        nav.closeAgent()
+        XCTAssertEqual(nav.moves, moves + 2)
+        // Neither closed conversation is a step.
+        nav.back()
+        XCTAssertNil(nav.spot.agent)
+    }
+
     func testCommandFOpensFindWhereTheToolbarDrawsNoSearchField() throws {
         // Docked column and full sidebar: the toolbar is compact on its own.
         try mount(width: 1_100, height: 700)
@@ -451,6 +469,11 @@ final class WindowFlowTests: XCTestCase {
         window.settle(0.3)
         XCTAssertTrue(nav.toolbarCompact)
         XCTAssertFalse(nav.sidebarFolded)
+        // The Board keeps its own search there too.
+        press(.window(.searchView))
+        XCTAssertFalse(CommandPaletteKeys.isOpen)
+        nav.go(.history)
+        window.settle(0.3)
         press(.window(.searchView))
         XCTAssertTrue(CommandPaletteKeys.isOpen)
     }
