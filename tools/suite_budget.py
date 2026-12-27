@@ -1048,12 +1048,15 @@ def own_repository(tree):
     """Makes an unpacked tree a repository: many tests ask git about theirs."""
     for args in (["init", "-q", "--template="], ["add", "-A", "-f"],
                  ["commit", "-q", "--no-verify", "-m", "base"]):
-        done = subprocess.run(
-            ["git", "-C", str(tree), "-c", "user.name=t",
-             "-c", "user.email=t@example.com", "-c", "core.hooksPath=/dev/null",
-             "-c", "maintenance.auto=false", "-c", "gc.auto=0", *args],
-            env=clean_git(), stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
-            stderr=subprocess.DEVNULL, timeout=120)
+        try:
+            done = subprocess.run(
+                ["git", "-C", str(tree), "-c", "user.name=t",
+                 "-c", "user.email=t@example.com", "-c", "core.hooksPath=/dev/null",
+                 "-c", "maintenance.auto=false", "-c", "gc.auto=0", *args],
+                env=clean_git(), stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+                stderr=subprocess.DEVNULL, timeout=120)
+        except (OSError, subprocess.SubprocessError):
+            return False
         if done.returncode:
             return False
     return True
