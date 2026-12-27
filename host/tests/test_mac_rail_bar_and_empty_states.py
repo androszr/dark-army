@@ -81,7 +81,6 @@ def test_every_loading_sentence_wears_the_mark_and_nothing_spins():
     assert ".id(text)" in line
     for name, words in (
         ("PageColumnHeader.swift", "LoadingLine(text: PageFreshness.words("),
-        ("KnowledgeView.swift", 'LoadingLine(text: "loading…"'),
         ("ManualChecksView.swift", 'LoadingLine(text: "loading…"'),
         ("ProjectGitPane.swift", 'LoadingLine(text: "Reading the project\'s git…"'),
         ("ProjectGitPane.swift", 'LoadingLine(text: "Reading the diff…"'),

@@ -19,7 +19,7 @@ struct FlagsWindowRoot: View {
 }
 
 /// The one reused Flags window (feature flags, `docs/feature-flags.md`).
-/// `KnowledgeWindowController`'s shape: one window, never a second;
+/// `LibraryWindowController`'s shape: one window, never a second;
 /// `forceClose` from both hide paths. The report is fetched while it is on
 /// screen only.
 @MainActor

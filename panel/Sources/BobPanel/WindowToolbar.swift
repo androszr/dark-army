@@ -61,7 +61,7 @@ private struct PageSearchField: View {
 
     var body: some View {
         LookSearchField(prompt: page.prompt, text: $page.text,
-                        tokens: .constant([]),
+                        tokens: $page.tokens,
                         key: WindowCommands.glyph(.searchView),
                         focusRequest: focusRequest, onFocus: onFocus)
     }

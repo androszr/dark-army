@@ -222,7 +222,7 @@ final class SettingsActions {
     var onKnowledge: ((String) -> Void)?
 
     /// Presents the Hard rules window on one enrolled root
-    /// (`HardRulesWindow.swift`); owned by the app delegate for the same
+    /// (the Library, `LibraryNotes.swift`); owned by the app delegate for the same
     /// reason `onKnowledge` is.
     var onHardRules: ((String, String) -> Void)?
 

@@ -1301,8 +1301,10 @@ struct PanelView: View {
             // the Chief column; there is no field for the key to focus.
             break
         case .clearFilter:
+            // An edit is left before anything is cleared.
+            if page == .reports, library.editing != nil { library.leaveEdit(); break }
             // The search of the page on show, and no other's.
-            if page == .reports { library.search.text = "" }
+            if page == .reports { library.clearSearch() }
             if nav.spot.place == .scout { scouting.search.text = "" }
             if RailLayout.boardSearchOnShow(spot: nav.spot, query: board.query) {
                 board.query = ""
@@ -1318,6 +1320,7 @@ struct PanelView: View {
             filterFocused = false
             board.searchFocused = false
             setStripEditing(false)
+            if page == .reports { library.leaveEdit() }
         case .up:
             if !walkLibrary(step: -1) { move2D(dx: 0, dy: -1) }
         case .down:
@@ -1531,6 +1534,8 @@ struct PanelView: View {
             mainPress(for: nav.spot.place)?.action()
         case .copyPath:
             copyChosenPath()
+        case .openWindow:
+            if page == .reports { LibraryActions(state: library, client: client).openInWindow() }
         case .newCard:
             board.openComposer(defaultProject: boardMirror.projectFilter.count == 1
                                    ? boardMirror.projectFilter.first ?? "" : "",
@@ -1815,7 +1820,7 @@ struct PanelView: View {
     /// Escape reads these, not the view tree. Keep them in lockstep with
     /// what is actually on screen.
     private func syncKeyFlags() {
-        keys.filterActive = !filter.isEmpty || (page == .reports && !library.query.isEmpty)
+        keys.filterActive = !filter.isEmpty || (page == .reports && library.narrowed)
             || (nav.spot.place == .scout && !scouting.search.text.isEmpty)
         keys.listOpen = needsShown
         keys.drilledIn = tab.showsFleet && drilled != nil && projectsVisible
@@ -1878,6 +1883,8 @@ struct PanelView: View {
             onShowOnBoard: { card in showCard(card: card) },
             onOpenBoard: { goPlace(.board) },
             onScout: { scoutAQuestion() },
+            onTerminals: { goPlace(.terminals) },
+            onEditing: { setStripEditing($0) },
             onSearchChange: { syncKeyFlags() })
     }
 

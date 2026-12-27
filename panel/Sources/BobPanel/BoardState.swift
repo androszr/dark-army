@@ -37,13 +37,13 @@ extension Foundation.Notification.Name {
     /// (`FlagsWindow.swift`), `panelOpenAccessLog`'s copy and for its reason:
     /// the window is this process's and a view has no handle on `AppDelegate`.
     static let panelOpenFlags = Foundation.Notification.Name("bob.panelOpenFlags")
-    /// Open the Hard rules window on one root (the notification's object),
+    /// Open the Library's hard rules at one root (the notification's object),
     /// with where the press came from in `userInfo["via"]`
     /// (`requestHardRules`); `panelOpenFlags`' copy and for its reason.
     static let panelOpenHardRules = Foundation.Notification.Name("bob.panelOpenHardRules")
 }
 
-/// Ask the main panel to open the Hard rules window on `root`. `via` is one
+/// Ask the main panel to open the Library's hard rules at `root`. `via` is one
 /// of `settings`, `goal_card`, `card_window`, `maintenance`,
 /// `start_when_planned`, `composer` (`panel_analytics.HARD_RULES_VIA`).
 func requestHardRules(root: String, via: String) {

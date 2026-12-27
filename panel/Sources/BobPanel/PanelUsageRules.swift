@@ -21,6 +21,9 @@ enum PanelScreen: String {
     case history = "history"
     case reports = "reports"
     case libraryPlans = "library_plans"
+    case libraryKnowledge = "library_knowledge"
+    case libraryRules = "library_rules"
+    case libraryMagpie = "library_magpie"
     case autopilot = "autopilot"
     case scouting = "scouting"
     case agents = "agents"
@@ -177,6 +180,8 @@ enum PanelReadKind: String {
     case autopilot = "autopilot"
     case history = "history"
     case projectGit = "project_git"
+    case knowledge = "knowledge"
+    case hardRules = "hard_rules"
     case scouting = "scouting"
 }
 
@@ -204,7 +209,7 @@ enum PanelUsageRules {
     /// The screen the panel draws, from the inputs it is already derived from.
     static func screen(dashboardOpen: Bool, pane: RailLayout.LeftPane,
                        detailTab: DetailTab, terminalsMission: Bool,
-                       terminalsGit: Bool, libraryPlans: Bool = false,
+                       terminalsGit: Bool, library: PanelScreen = .reports,
                        scout: Bool = false) -> PanelScreen {
         if dashboardOpen { return .dashboard }
         switch pane {
@@ -216,7 +221,7 @@ enum PanelUsageRules {
             case .terminal: return .detailTerminal
             }
         case .history: return .history
-        case .reports: return libraryPlans ? .libraryPlans : .reports
+        case .reports: return library
         case .autopilot: return .autopilot
         case .agents: return .agents
         case .terminals:

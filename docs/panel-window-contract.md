@@ -622,12 +622,13 @@ are `PanelScale.steps`; the settings window's **Window size** row is one pick pe
 is never renamed and `set_panel_scale` still rides the stdin/stdout channel
 and no daemon action table.
 The pairing window and the settings window are deliberately unscaled.
-The knowledge window is scaled like the card window (eighty notes need
-room): one reused `NSWindow`, titled `Knowledge — <label>`, closable /
+The Library's own window (`LibraryWindowController`) is scaled like the card
+window: one reused `NSWindow`, named after what it shows, closable /
 resizable, `.normal`, `.darkAqua` asserted. `hide()` and `windowWillClose`
 `forceClose` it with card, settings and pairing. Occlusion ORs into
-`publishSeen()`. The key monitor's knowledge-window guard sits beside the
-card-window guard (`owns()` narrow, `isKey` total, below the sheet test).
+`publishSeen()`. The key monitor's guard for it sits beside the card-window
+guard (`owns()` narrow, `isKey` total, below the sheet test) and takes Escape
+alone: it leaves the note being edited, else closes the window.
 
 ## One empty state, a bare prompt, a contrast swap
 
@@ -1127,8 +1128,8 @@ The sidebar's **Library** draws `LibraryView` in the wide pane: three `PageSplit
 reader) over `LibraryState`, which `PanelView` holds unobserved; the page and the toolbar's line
 (`PageWatch`) observe it, so a keystroke or an arrow never redraws the panel.
 
-- **Sources.** *Waiting for you* (**Plans to approve**), **Plans**, **Scout reports**. A count shows only
-  where it is known. Under 900 points of content the sources move to the toolbar's menu; under 620 the list
+- **Sources.** *Waiting for you* (**Plans to approve**), **Plans**, **Scout reports**, **Knowledge**, **Hard
+  rules**, **Magpie links**. A count shows only where it is known. Under 900 points of content the sources move to the toolbar's menu; under 620 the list
   stands above the reader. The choice is remembered (`library_source`).
 - **Waiting first.** A plan waits by `LibraryRules.waits` (byte-pinned with the phone). *Plans* opens with the
   waiting group (three, then *Show all*), then one group per project (eight, then *Show all*); a waiting plan
@@ -1144,11 +1145,29 @@ reader) over `LibraryState`, which `PanelView` holds unobserved; the page and th
 - **Reads** happen when a source is opened, on **Refresh** (⇧⌘R), after the page's own presses, when a card
   attaches a report and when a silent link comes back. No timer. Refresh, the link's return and a refused
   approval also re-read the chosen plan or report; the old text stays until the new one arrives.
+- **Knowledge** (`LibraryNotes.swift`) lists the notes of the projects on show, one group each, read one project
+  after another; every read, choice, draft and press is keyed on the project's root, and one failed read says so in
+  its own group. **Confirm** (⌘↩) and **Mark as archived** are held with Undo and ask `KnowledgeLoad.mayWrite`
+  again when they leave. **Edit** is in place: ⌘S sends at once, a refusal keeps every word, Escape leaves the edit
+  and nothing else, and changed words are kept for that note until the app quits.
+- **Hard rules** lists the projects with the daemon's sentence; with one project there is no list and the page takes
+  the width. *Only asked for* stands first, *Left to judgement* and *Other* are folded with their count, the line
+  about 400 rules is last. **Ask for a check** (⌘↩, held with Undo) files one Prep card for the rules in words only,
+  up to twenty named; its create token is made of the project and those rules, so a second press files nothing new.
+- **Magpie links** (`MagpieLinks.swift`) draws the daemon's `magpie` section and sends nothing: a failed link says
+  "Send it again from your iPhone.". Only a web address is opened, by `LibraryFiles.openInBrowser`. The project
+  choice does not narrow it.
+- **From elsewhere.** Settings' two rows, a card's, the composer's and a goal's *Hard rules* bring the main window
+  forward with the Library at that source (`AppDelegate.openLibrary`); the project stands in the search field with
+  a × and the sidebar's choice is left alone.
+- **A window of its own** (⌥⌘O, a row's right-click, the reader's ⋯) shows one item through the page's own reader,
+  with its own `LibraryState`, the same press ids and create tokens; a press that landed in one is read again in
+  the other.
 - **Never blank.** A project with no plans or reports draws the page's empty page; narrowing chooses the
   first row again. A report that failed its shape check says *unchecked* on its row and reader head.
 - **Keys.** ↑ ↓ choose in the list, Space scrolls the reader, ⌘↩ presses the filled button, ⌥⌘C copies the
-  path, Escape ends typing, then clears the search, then goes back. ⌘↩ waits while the Needs you list, Find
-  anything or the floating column is drawn over the page. ⇧⌘R, ⌘↩ and ⌥⌘C stay with a text field and a hosted
+  path, ⌥⌘O opens it in its own window, Escape ends typing, then clears the search, then goes back. ⌘↩ waits while the Needs you list, Find
+  anything or the floating column is drawn over the page. ⇧⌘R, ⌘↩, ⌥⌘C and ⌥⌘O stay with a text field and a hosted
   terminal (`WindowCommands.pageKeys`).
 
 ## A fetched page loads and fails one way

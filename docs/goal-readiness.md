@@ -155,11 +155,11 @@ schedules and Start when planned all run whatever the count says.
   `SESSION_READS` or a sealed door, never a scan: a dict lookup). An
   unmeasured root marks itself stale and answers `available: false`.
 - **Where it shows**: Settings, Projects, a project, *Hard rules · N rules
-  are only asked for · ...* (a press opens the window); the goal card's
+  are only asked for · ...* (a press opens the Library's *Hard rules* there); the goal card's
   tile and card window under the readiness line; the card window's and the
   composer's Start when planned tick; Settings, This Mac, Night maintenance for Dark
   Army's own checkout. Every sentence is the daemon's `line`; the panel
-  counts nothing and chooses amber from `prose_only` only. The window is
-  `HardRulesWindow.swift`, an auxiliary window of the panel.
+  counts nothing and chooses amber from `prose_only` only. The page is
+  the Library's (`docs/panel-window-contract.md`, *The Library*).
 - **Measured anonymously**: `hard_rules_opened` (panel; `via`, `prose_only`)
   and `hard_rules_counted` (daemon; counts and `own_checkout`), never a word.

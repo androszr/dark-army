@@ -15,7 +15,8 @@ PANEL = ROOT / "panel" / "Sources" / "BobPanel"
 
 PAGE_FILES = ("LibraryView.swift", "LibraryReaders.swift", "LibraryState.swift",
               "LibraryRules.swift", "ScoutReportsPane.swift",
-              "FetchedPage.swift", "PageSplit.swift")
+              "FetchedPage.swift", "PageSplit.swift", "LibraryNotes.swift",
+              "LibraryWindow.swift", "MagpieLinks.swift")
 
 
 def _read(path: pathlib.Path) -> str:
@@ -57,14 +58,19 @@ def test_each_read_has_only_the_callers_named_here():
     callers: dict[tuple[str, str], int] = {}
     for path in sorted(PANEL.glob("*.swift")):
         code = _code(path)
-        for name in ("plansIndex", "scoutReportsIndex", "scoutReportBody"):
+        for name in ("plansIndex", "scoutReportsIndex", "scoutReportBody",
+                     "knowledgeReport", "hardRulesReport"):
             count = len(re.findall(r"\.%s\(" % name, code))
             if count:
                 callers[(path.name, name)] = count
     assert callers == {
         ("LibraryView.swift", "plansIndex"): 1,
         ("LibraryView.swift", "scoutReportsIndex"): 2,
-        ("LibraryView.swift", "scoutReportBody"): 1,
+        ("LibraryReaders.swift", "scoutReportBody"): 1,
+        ("LibraryView.swift", "knowledgeReport"): 1,
+        ("LibraryView.swift", "hardRulesReport"): 1,
+        ("LibraryWindow.swift", "knowledgeReport"): 1,
+        ("LibraryWindow.swift", "hardRulesReport"): 1,
     }, callers
 
 
@@ -108,8 +114,33 @@ def test_the_new_analytics_words_are_on_both_sides():
     swift = (_read(PANEL / "PanelUsageRules.swift")
              + _read(PANEL / "WindowCommands.swift"))
     events = _read(ROOT / "analytics" / "events.md")
-    for word in ("library_plans", "approve", "library", "follow_up", "plans",
+    for word in ("library_plans", "library_knowledge", "library_rules",
+                 "library_magpie", "knowledge", "hard_rules", "approve", "library", "follow_up", "plans",
                  "refresh", "main_press"):
         assert f'"{word}"' in python, word
         assert f'"{word}"' in swift, word
     assert "library_plans" in events
+
+
+def test_one_library_window_replaces_the_two_old_ones():
+    main = _code(PANEL / "main.swift")
+    for gone in ("KnowledgeView.swift", "KnowledgeWindow.swift", "HardRulesWindow.swift"):
+        assert not (PANEL / gone).exists(), gone
+    assert main.count("libraryWindow?.forceClose()") == 2
+    assert "libraryWindow?.applyScale(percent)" in main
+    assert "libraryWindow?.isVisiblyOnScreen" in main
+    keys = _code(PANEL / "KeyMonitor.swift")
+    assert "libraryWindow?.owns(event.window) == true" in keys
+    assert "libraryWindow?.isKey == true" in keys
+
+
+def test_settings_still_opens_a_projects_notes_and_rules():
+    main = _code(PANEL / "main.swift")
+    assert "actions.onKnowledge = {" in main and "actions.onHardRules = {" in main
+    assert "openLibrary(.knowledge, root: root" in main
+    assert main.count("openLibrary(.rules, root: root, via: via)") == 2
+
+
+def test_a_sent_address_is_opened_in_one_place():
+    assert "NSWorkspace.shared.open(" not in _code(PANEL / "MagpieLinks.swift")
+    assert "ScoutingPane.sourceLink(" in _code(PANEL / "MagpieLinks.swift")

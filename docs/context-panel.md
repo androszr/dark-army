@@ -185,7 +185,7 @@ the sidebar's **Lead Agents** row (below).
 Empty states are one `Blankslate`; the bar's prompt is the bare path
 `~/board/<scope>`; Increase Contrast swaps `line`/`muted` for
 `control`/`text` (`docs/panel-window-contract.md`, *One empty state*). The Library (`Tab.reports`, `RailLayout.LeftPane.reports`,
-`LibraryView`) is plans and scout reports in one page, the waiting plans on
+`LibraryView`) is plans, scout reports, notes, hard rules and Magpie links in one page, the waiting plans on
 top (`docs/panel-window-contract.md`, *The Library*;
 `docs/sealed-reads-contract.md` holds the report reads). History is the desk-only
 full-width page in the board's place (`RailLayout.LeftPane.history`), and it opens on **what to do next**: the
@@ -311,7 +311,7 @@ watchdog's route and releases `PanelLock` by hand, and sheet-detaching is legal
 `.normal`-level, closing mirrors `hide()` and `windowDidChangeOcclusionState`
 writes the same `visible`/`boardOpen` gate stdin does, both idempotent through
 `didSet`, the covered edge after a grace; `Placement.swift` keeps **a frame per screen** and clamps on every
-show; the Hard rules window (`HardRulesWindow.swift`, opened by Settings rows and `requestHardRules`) is one more auxiliary window, `docs/goal-readiness.md`; `SettingsMenuModel.rows` is the settings window's only inventory,
+show; one Library window (`LibraryWindow.swift`, *Open in New Window*) shows one plan, report, note, project's hard rules or link; `SettingsMenuModel.rows` is the settings window's only inventory,
 placed into nine sidebar sections by `SettingsHomes` (Restart, Quit and
 *Stop everything* under **This Mac**; `docs/settings-window.md`) and a
 preference **key is never renamed**; the keyboard is one `NSEvent` monitor

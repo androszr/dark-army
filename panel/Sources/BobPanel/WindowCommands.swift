@@ -19,7 +19,7 @@ enum WindowCommand: Hashable {
     case closeTerminal
     case minimise, hide, quit
     /// Read the page again, press its one button, copy what is chosen.
-    case refresh, mainPress, copyPath
+    case refresh, mainPress, copyPath, openWindow
 }
 
 /// A chord: a key code for the keys a layout moves (digits, Tab, brackets),
@@ -129,7 +129,8 @@ enum WindowCommands {
 
     /// Keys that a field or a hosted terminal keeps for itself, and that do
     /// nothing outside the page they act on.
-    static let pageKeys: Set<WindowCommand> = [.refresh, .mainPress, .copyPath]
+    static let pageKeys: Set<WindowCommand> = [.refresh, .mainPress, .copyPath,
+                                               .openWindow]
 
     static let table: [Row] = places + projects + agents + going + window
 
@@ -199,6 +200,9 @@ enum WindowCommands {
             analytics: "main_press"),
         Row(command: .copyPath, title: "Copy Path",
             keys: [.command("c", option: true, code: 8)], menu: .none, group: .going,
+            analytics: "other"),
+        Row(command: .openWindow, title: "Open in New Window",
+            keys: [.command("o", option: true, code: 31)], menu: .file, group: .going,
             analytics: "other"),
     ]
 
@@ -305,7 +309,7 @@ struct WindowCommandState: Equatable {
         case .project(let n): return n <= projects.count
         case .newTerminal: return canNewTerminal
         case .refresh: return pageKeys
-        case .copyPath: return pageKeys && !pathless
+        case .copyPath, .openWindow: return pageKeys && !pathless
         case .mainPress: return pageKeys && !pageCovered
         case .closeTerminal: return closableTab
         default: return true

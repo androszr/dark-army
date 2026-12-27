@@ -910,16 +910,20 @@ extension DaemonClient {
         var req = request("/api/knowledge?root=\(encoded)")
         req.timeoutInterval = 15
         guard let (data, response) = try? await URLSession.shared.data(for: req) else {
+            if !Task.isCancelled { PanelUsage.shared.readFailed(.knowledge, code: 0) }
             return nil
         }
         let code = (response as? HTTPURLResponse)?.statusCode ?? 0
         noteAuthRefused(code)
-        guard code == 200 else { return nil }
+        guard code == 200 else {
+            PanelUsage.shared.readFailed(.knowledge, code: code)
+            return nil
+        }
         return try? JSONDecoder().decode(KnowledgeReport.self, from: data)
     }
 
     /// One project's hard rules (`GET /api/hard-rules?root=`, desk token via
-    /// `request(_:)`), the Hard rules window's list. `knowledgeReport`'s
+    /// `request(_:)`), the Library's *Hard rules*. `knowledgeReport`'s
     /// shape: a 403 is noted and anything but 200 is `nil`.
     func hardRulesReport(root: String) async -> HardRulesReport? {
         guard !root.isEmpty,
@@ -929,11 +933,15 @@ extension DaemonClient {
         var req = request("/api/hard-rules?root=\(encoded)")
         req.timeoutInterval = 15
         guard let (data, response) = try? await URLSession.shared.data(for: req) else {
+            if !Task.isCancelled { PanelUsage.shared.readFailed(.hardRules, code: 0) }
             return nil
         }
         let code = (response as? HTTPURLResponse)?.statusCode ?? 0
         noteAuthRefused(code)
-        guard code == 200 else { return nil }
+        guard code == 200 else {
+            PanelUsage.shared.readFailed(.hardRules, code: code)
+            return nil
+        }
         return try? JSONDecoder().decode(HardRulesReport.self, from: data)
     }
 

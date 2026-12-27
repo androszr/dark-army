@@ -27,13 +27,73 @@ struct LibraryActions {
             forKey: ScoutReportsPane.sortKey) ?? "")
     }
 
-    func walk(step: Int, scope: Set<String>) {
-        state.walk(step: step, plans: plans(scope: scope).order,
-                   reports: reportRows.map(\.path))
+    /// The projects of the notes and the rules on show.
+    func projects(scope: Set<String>) -> [LibraryProject] {
+        LibraryProject.shown(client.snapshot, scope: scope, token: state.project)
     }
 
+    /// The names the plans and reports are narrowed by.
+    func narrowed(_ scope: Set<String>) -> Set<String> {
+        state.project.map { [$0.name] } ?? scope
+    }
+
+    func notes(scope: Set<String>) -> [NoteID] {
+        state.noteGroups(projects(scope: scope)).flatMap { group in
+            group.entries.map { NoteID(root: group.project.root, key: $0.key) }
+        }
+    }
+
+    func walk(step: Int, scope: Set<String>) {
+        var others: [String] = []
+        if state.source == .rules {
+            others = LibraryRulesList.shown(projects(scope: scope), query: state.query)
+                .map(\.root)
+        } else if state.source == .magpie {
+            others = MagpieRules.shown(client.snapshot.magpie.sends, query: state.query)
+                .map(\.id)
+        }
+        state.walk(step: step, plans: plans(scope: narrowed(scope)).order,
+                   reports: reportRows.map(\.path),
+                   notes: state.source == .knowledge ? notes(scope: scope) : [],
+                   others: others)
+    }
+
+    /// What the reader is about: another one starts at its top.
+    var chosenID: String {
+        switch state.source {
+        case .approve, .plans: return state.chosenPlan?.path ?? ""
+        case .reports: return state.chosenReport
+        case .knowledge: return state.chosenNote?.id ?? ""
+        case .rules: return state.chosenRules
+        case .magpie: return state.chosenLink
+        }
+    }
+
+    /// The file ⌥⌘C copies; a note and a link have none.
     var chosenPath: String {
-        state.source.showsPlans ? state.chosenPlan?.path ?? "" : state.chosenReport
+        switch state.source {
+        case .approve, .plans, .reports: return chosenID
+        case .rules:
+            return Self.rulesFile(state.rules[state.chosenRules]?.value,
+                                  root: state.chosenRules) ?? ""
+        case .knowledge, .magpie: return ""
+        }
+    }
+
+    /// What *Open in New Window* shows.
+    var chosenItem: LibraryItem? {
+        switch state.source {
+        case .approve, .plans: return state.chosenPlan.map { .plan($0) }
+        case .reports: return state.chosenReport.isEmpty ? nil : .report(state.chosenReport)
+        case .knowledge: return state.chosenNote.map { .note($0) }
+        case .rules: return state.chosenRules.isEmpty ? nil : .rules(state.chosenRules)
+        case .magpie: return state.chosenLink.isEmpty ? nil : .link(state.chosenLink)
+        }
+    }
+
+    /// ⌥⌘O.
+    func openInWindow() {
+        if let item = chosenItem { state.openWindow?(item) }
     }
 
     /// Approve the plan: only for the text on screen, only while its card
@@ -89,9 +149,20 @@ struct LibraryActions {
                         key: outlined ? "⌘↩" : nil) { file([line]) }
     }
 
-    /// The page's one marked button: Approve, or the first unfiled follow-up.
+    /// The page's one marked button: Approve, the first unfiled follow-up,
+    /// Confirm or Ask for a check.
     var mainPress: LookVerb? {
-        if state.source.showsPlans { return approveVerb }
+        switch state.source {
+        case .approve, .plans: return approveVerb
+        case .knowledge:
+            guard state.editing == nil else { return nil }
+            return state.chosenNote.flatMap { noteVerb(.confirm, $0) }
+        case .rules:
+            return state.chosenRules.isEmpty ? nil
+                : askVerb(.named(state.chosenRules, in: client.snapshot))
+        case .magpie: return nil
+        case .reports: break
+        }
         guard let body = state.report.value, body.path == state.chosenReport,
               let first = state.unfiled(body).first else { return nil }
         return followVerb(first, outlined: true)
@@ -116,7 +187,9 @@ struct LibraryView: View {
     @ObservedObject private var presses: LookPresses
     @ObservedObject private var reports: ReportsPageState
     /// The sidebar's chosen projects; empty is all of them.
-    let scope: Set<String>
+    let chosen: Set<String>
+    /// The project in the search field narrows further than the sidebar.
+    private var scope: Set<String> { actions.narrowed(chosen) }
     /// False draws what the state holds and reads nothing (a picture).
     var reads = true
     var now = Date()
@@ -124,6 +197,9 @@ struct LibraryView: View {
     var onShowOnBoard: (BoardCard) -> Void = { _ in }
     var onOpenBoard: () -> Void = {}
     var onScout: () -> Void = {}
+    var onTerminals: () -> Void = {}
+    /// A note's field took the caret, or gave it up.
+    var onEditing: (Bool) -> Void = { _ in }
     /// Escape reads whether a search is on.
     var onSearchChange: () -> Void = {}
 
@@ -135,18 +211,22 @@ struct LibraryView: View {
          onShowOnBoard: @escaping (BoardCard) -> Void = { _ in },
          onOpenBoard: @escaping () -> Void = {},
          onScout: @escaping () -> Void = {},
+         onTerminals: @escaping () -> Void = {},
+         onEditing: @escaping (Bool) -> Void = { _ in },
          onSearchChange: @escaping () -> Void = {}) {
         self.state = state
         self.client = client
         self.presses = state.presses
         self.reports = state.reports
-        self.scope = scope
+        self.chosen = scope
         self.reads = reads
         self.now = now
         self.onOpenCard = onOpenCard
         self.onShowOnBoard = onShowOnBoard
         self.onOpenBoard = onOpenBoard
         self.onScout = onScout
+        self.onTerminals = onTerminals
+        self.onEditing = onEditing
         self.onSearchChange = onSearchChange
     }
 
@@ -159,16 +239,29 @@ struct LibraryView: View {
     }
 
     private var listKey: String {
-        "\(state.source.rawValue)\u{1}\(state.reload)\u{1}\(state.source == .reports ? attached : "")"
+        let more: String
+        switch state.source {
+        case .reports: more = attached
+        case .knowledge: more = projects.map(\.root).joined(separator: "\u{1}")
+        case .rules: more = state.chosenRules
+        default: more = ""
+        }
+        return "\(state.source.rawValue)\u{1}\(state.reload)\u{1}\(more)"
     }
 
+    private var projects: [LibraryProject] { actions.projects(scope: chosen) }
+
     var body: some View {
-        PageSplit(id: "library", sources: 200, list: 330) {
+        PageSplit(id: "library", sources: 200, list: 330,
+                  hidesList: state.source == .rules && projects.count == 1) {
             sourcesColumn
         } list: {
             listColumn
         } reader: {
-            readerColumn
+            LibraryReader(state: state, client: client, reads: reads, now: now,
+                          onOpenCard: onOpenCard, onShowOnBoard: onShowOnBoard,
+                          onEditing: onEditing,
+                          onRules: { state.chosenRules = $0; state.show(.rules) })
         }
         .background(Look.canvas)
         .onGeometryChange(for: Bool.self) { proxy in
@@ -183,6 +276,7 @@ struct LibraryView: View {
             }
         }
         .onChange(of: state.query) { _, _ in onSearchChange() }
+        .onChange(of: state.narrowed) { _, _ in onSearchChange() }
         .onChange(of: client.link) { old, new in
             if old.isSilent, !new.isSilent { state.refresh() }
         }
@@ -191,29 +285,21 @@ struct LibraryView: View {
             guard reads, state.source == .reports else { return }
             await state.loadHits { await client.scoutReportsIndex(query: $0) }
         }
-        .task(id: "\(state.chosenReport)\u{1}\(state.reload)") { await loadReport() }
-        .task(id: "\(state.chosenPlan?.path ?? "")\u{1}\(state.reload)") { await loadPlan() }
     }
 
     // MARK: reads
 
     private func loadList() async {
         guard reads else { return }
-        if state.source.showsPlans {
-            await state.loadPlans { await client.plansIndex() }
-        } else {
-            await state.loadReports { await client.scoutReportsIndex() }
+        switch state.source {
+        case .approve, .plans: await state.loadPlans { await client.plansIndex() }
+        case .reports: await state.loadReports { await client.scoutReportsIndex() }
+        case .knowledge:
+            await state.loadNotes(projects.map(\.root)) { await client.knowledgeReport(root: $0) }
+        case .rules:
+            await state.loadRules(state.chosenRules) { await client.hardRulesReport(root: $0) }
+        case .magpie: break
         }
-    }
-
-    private func loadReport() async {
-        guard reads else { return }
-        await state.loadReport { await client.scoutReportBody(path: $0) }
-    }
-
-    private func loadPlan() async {
-        guard reads else { return }
-        await state.loadPlanDocument()
     }
 
     // MARK: sources
@@ -231,6 +317,19 @@ struct LibraryView: View {
             return state.plans.value.map { $0.rows.filter { scoped($0.project) }.count }
         case .reports:
             return state.reportList.value.map { $0.rows.filter { scoped($0.project) }.count }
+        case .knowledge:
+            // Only once every project on show has answered: a part is no count.
+            let held = projects.map { state.notes[$0.root] }
+            guard !held.isEmpty, held.allSatisfy({ $0?.state == .empty || $0?.value != nil })
+            else { return nil }
+            return held.reduce(0) { $0 + ($1?.value?.entries.count ?? 0) }
+        case .rules:
+            let table = client.snapshot.enrollment.readiness
+            let totals = projects.compactMap { table?.summary(for: $0.root)?.rules?.total }
+            return totals.isEmpty ? nil : totals.reduce(0, +)
+        case .magpie:
+            let magpie = client.snapshot.magpie
+            return magpie.supported && magpie.enabled ? magpie.sends.count : nil
         }
     }
 
@@ -248,6 +347,9 @@ struct LibraryView: View {
                 Rectangle().fill(Look.line).frame(height: 1).padding(.vertical, 6)
                 sourceRow(.plans)
                 sourceRow(.reports)
+                sourceRow(.knowledge)
+                sourceRow(.rules)
+                sourceRow(.magpie)
             }
             .padding(Look.Size.gap)
         }
@@ -284,21 +386,31 @@ struct LibraryView: View {
 
     private var listColumn: some View {
         let list = state.source.showsPlans ? actions.plans(scope: scope) : LibraryPlanList()
-        let reportRows = state.source.showsPlans ? [] : actions.reportRows
+        let reportRows = state.source == .reports ? actions.reportRows : []
         return ScrollViewReader { proxy in
             ScrollView {
                 VStack(alignment: .leading, spacing: Look.Size.gap) {
                     listHead
-                    if state.source.showsPlans {
-                        planLists(list)
-                    } else {
-                        reportLists(reportRows)
+                    switch state.source {
+                    case .approve, .plans: planLists(list)
+                    case .reports: reportLists(reportRows)
+                    case .knowledge:
+                        LibraryNotesList(state: state, link: client.link, projects: projects,
+                                         now: now, noMatch: noMatch, onTerminals: onTerminals,
+                                         retry: { state.refresh() })
+                    case .rules:
+                        LibraryRulesList(state: state, projects: projects,
+                                         readiness: client.snapshot.enrollment.readiness,
+                                         noMatch: noMatch)
+                    case .magpie:
+                        MagpieLinksList(state: state, magpie: client.snapshot.magpie,
+                                        now: now, noMatch: noMatch)
                     }
                 }
                 .padding(Look.Size.gap)
                 .frame(maxWidth: .infinity, alignment: .leading)
             }
-            .onChange(of: actions.chosenPath) { _, path in
+            .onChange(of: actions.chosenID) { _, path in
                 if !path.isEmpty { proxy.scrollTo(path) }
             }
         }
@@ -312,8 +424,45 @@ struct LibraryView: View {
                   initial: true) { _, _ in
             state.chooseFirst(plan: nil, report: reportRows.first?.path)
         }
+        .onChange(of: firstOther, initial: true) { _, _ in chooseFirstOther() }
         .onChange(of: listedChosen(list), initial: true) { _, row in
             if let row { state.keep(row, board: client.snapshot.board) }
+        }
+    }
+
+    /// The first note, project or link of the list on show and what is chosen
+    /// there; a change of either may leave nothing standing chosen.
+    private var firstOther: [String] {
+        switch state.source {
+        case .approve, .plans, .reports: return []
+        case .knowledge:
+            return [state.chosenNote?.id ?? ""] + actions.notes(scope: chosen).map(\.id)
+        case .rules: return [state.chosenRules] + projects.map(\.root)
+        case .magpie: return [state.chosenLink] + client.snapshot.magpie.sends.map(\.id)
+        }
+    }
+
+    /// Nothing is chosen, or what was is not listed any more. A note being
+    /// edited is never let go.
+    private func chooseFirstOther() {
+        switch state.source {
+        case .approve, .plans, .reports: break
+        case .knowledge:
+            let notes = actions.notes(scope: chosen)
+            let kept = state.chosenNote.map { note in
+                notes.contains(note) || state.editing == note
+                    || (projects.contains { $0.root == note.root } && notes.isEmpty)
+            } ?? false
+            if !kept, let first = notes.first { state.choose(note: first) }
+        case .rules:
+            if !projects.contains(where: { $0.root == state.chosenRules }) {
+                state.chosenRules = projects.first?.root ?? ""
+            }
+        case .magpie:
+            let sends = client.snapshot.magpie.sends
+            if !sends.contains(where: { $0.id == state.chosenLink }) {
+                state.chosenLink = sends.first?.id ?? ""
+            }
         }
     }
 
@@ -437,14 +586,7 @@ struct LibraryView: View {
         state.refresh()
     }
 
-    private func groupHead(_ words: String) -> some View {
-        Text(words)
-            .lookFont(.detail, .semibold)
-            .foregroundStyle(Look.muted)
-            .fixedSize(horizontal: false, vertical: true)
-            .padding(.top, 6)
-            .accessibilityAddTraits(.isHeader)
-    }
+    private func groupHead(_ words: String) -> some View { LibraryGroupHead(words: words) }
 
     private func more(_ words: String, _ press: @escaping () -> Void) -> some View {
         LookVerbButton(verb: LookVerb(id: "more", title: words, role: .quiet, action: press),
@@ -477,7 +619,8 @@ struct LibraryView: View {
         .buttonStyle(LookBareStyle(shape: LibraryRowShape.shape))
         .background(LibraryRowShape.shape.fill(chosen ? Look.selected : Look.card))
         .contextMenu {
-            LibraryRowMenu(path: row.path, showOnBoard: showOnBoard(row.cardId))
+            LibraryRowMenu(path: row.path, showOnBoard: showOnBoard(row.cardId),
+                           openWindow: state.openWindow.map { open in { open(.plan(row)) } })
         }
         .id(row.path)
         .accessibilityElement(children: .combine)
@@ -499,7 +642,10 @@ struct LibraryView: View {
             }
         }
         return LibraryRowMenu(path: row.path, fileAll: fileAll,
-                              showOnBoard: showOnBoard(row.cardId))
+                              showOnBoard: showOnBoard(row.cardId),
+                              openWindow: state.openWindow.map { open in
+                                  { open(.report(row.path)) }
+                              })
     }
 
     @ViewBuilder
@@ -560,85 +706,5 @@ struct LibraryView: View {
                       detail: "Scout reports land here as agents write them.",
                       verb: LookVerb(id: "scout", title: "Scout a question",
                                      role: .outlined, action: onScout))
-    }
-
-    // MARK: the reader
-
-    private var readerColumn: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: Look.Size.gap) {
-                if state.source.showsPlans { planReader } else { reportReader }
-            }
-            .padding(Look.Size.edge)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .background(LibraryPager(request: state.scrollRequest))
-        }
-        // Another item starts at its top.
-        .id(actions.chosenPath)
-    }
-
-    private func nothingChosen(_ words: String) -> some View {
-        Text(words)
-            .lookFont(.body)
-            .foregroundStyle(Look.muted)
-            .frame(maxWidth: .infinity)
-            .padding(.vertical, Look.Size.edge)
-    }
-
-    @ViewBuilder
-    private var planReader: some View {
-        if let row = state.chosenPlan {
-            let card = actions.card(row.cardId)
-            FetchedPage(thing: "The plan", reading: "Reading the plan",
-                        state: state.planDocument, link: client.link,
-                        empty: noPlans, retry: {
-                            state.planDocument.retrying()
-                            Task { await loadPlan() }
-                        }) { document in
-                LibraryPlanReader(
-                    state: state, row: row, document: document, card: card,
-                    approve: actions.approveVerb, now: now,
-                    openCard: card.map { card in { onOpenCard(card) } },
-                    showOnBoard: showOnBoard(row.cardId))
-            }
-        } else {
-            nothingChosen("Choose a plan to read it here.")
-        }
-    }
-
-    @ViewBuilder
-    private var reportReader: some View {
-        if !state.chosenReport.isEmpty {
-            FetchedPage(thing: "The report", reading: "Reading the report",
-                        state: state.report, link: client.link,
-                        empty: noReports, retry: {
-                            state.report.retrying()
-                            Task { await loadReport() }
-                        }) { body in
-                let row = actions.reportRows.first { $0.path == body.path }
-                let card = actions.card(row?.cardId ?? "")
-                let actions = actions
-                VStack(alignment: .leading, spacing: Look.Size.gap) {
-                    LibraryReaderHead(
-                        tag: "Scout report",
-                        place: [body.project,
-                                row.map { LibraryRules.dayWords($0.day, now: now) } ?? ""]
-                            .filter { !$0.isEmpty }.joined(separator: " · "),
-                        openCard: card.map { card in { onOpenCard(card) } },
-                        unchecked: (body.checked ?? row?.checked) == false) {
-                        LibraryRowMenu(
-                            path: body.path,
-                            fileAll: actions.state.unfiled(body).isEmpty ? nil
-                                : { actions.file(actions.state.unfiled(body)) },
-                            showOnBoard: showOnBoard(row?.cardId ?? ""))
-                    }
-                    ScoutReportAnswerReader(
-                        state: state, report: body, row: row,
-                        follow: { actions.followVerb($0, outlined: $1) })
-                }
-            }
-        } else {
-            nothingChosen("Choose a report to read it here.")
-        }
     }
 }

@@ -238,7 +238,7 @@ struct AccessLogView: View {
     }
 }
 
-/// One reused access-log window. `KnowledgeWindowController`'s shape, minus
+/// One reused access-log window. `LibraryWindowController`'s shape, minus
 /// the retarget: there is one log.
 @MainActor
 final class AccessLogWindowController: NSObject, NSWindowDelegate {

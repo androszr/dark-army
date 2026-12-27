@@ -263,11 +263,14 @@ struct LookSearchToken: Identifiable, Equatable {
     let id: String
     var words: String
     var needsYou: Bool
+    /// Drawn with a × of its own.
+    var removable: Bool
 
-    init(id: String, words: String, needsYou: Bool = false) {
+    init(id: String, words: String, needsYou: Bool = false, removable: Bool = false) {
         self.id = id
         self.words = words
         self.needsYou = needsYou
+        self.removable = removable
     }
 }
 
@@ -343,7 +346,17 @@ struct LookSearchField: View {
 
     private func chip(_ token: LookSearchToken) -> some View {
         let shape = RoundedRectangle(cornerRadius: 7, style: .continuous)
-        return Text(token.words)
+        return HStack(spacing: 4) {
+            Text(token.words)
+            if token.removable {
+                Button { tokens.removeAll { $0.id == token.id } } label: {
+                    Image(systemName: "xmark").imageScale(.small)
+                        .accessibilityHidden(true)
+                }
+                .buttonStyle(LookBareStyle(shape: Circle()))
+                .accessibilityLabel("Remove \(token.words)")
+            }
+        }
             .lookFont(.detail, .semibold)
             .foregroundStyle(token.needsYou ? Look.needsYou : Look.text)
             .padding(.horizontal, 7)

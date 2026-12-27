@@ -29,6 +29,7 @@ MAX_AGE_MS = 3_600_000
 PANEL_SCREENS = (
     "dashboard", "board", "detail_summary", "detail_card", "detail_terminal",
     "terminals", "terminals_git", "comm", "history", "reports", "library_plans",
+    "library_knowledge", "library_rules", "library_magpie",
     "autopilot", "scouting", "agents", "other",
 )
 RAILS = ("inbox", "agents", "map", "hidden")
@@ -96,7 +97,7 @@ SETTINGS_VIA = ("open", "sidebar", "key", "search", "palette")
 CONTROLS = ("toggle", "pick", "action")
 READ_KINDS = ("state", "events", "card", "reports", "plans", "autopilot",
               "history",
-              "project_git", "scouting")
+              "project_git", "scouting", "knowledge", "hard_rules")
 #: The phone's set, byte for byte (``phone_analytics._REASONS``).
 REASONS = ("refused", "conflict", "too_large", "rate", "server", "no_answer",
            "other")
@@ -134,7 +135,7 @@ COLUMNS = ("prep", "backlog", "queue", "in_progress", "done", "other")
 CARD_SOURCES = ("owner", "workflow", "analytics", "papercut", "unknown")
 #: Where the Hard rules window was opened from.
 HARD_RULES_VIA = ("settings", "goal_card", "card_window", "maintenance",
-                  "start_when_planned", "composer")
+                  "start_when_planned", "composer", "library")
 #: The board filter's facets and the values a choice may name
 #: (`BoardFacets.eventFacet` / `eventValue`); the phone's set, byte for byte.
 FILTER_FACETS = ("source", "kind", "area", "tool", "needs_you", "clear")

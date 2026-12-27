@@ -71,6 +71,7 @@ final class WindowMenus: NSObject, NSMenuDelegate, NSMenuItemValidation {
         let menu = make("File")
         add(.newCard, to: menu)
         add(.newTerminal, to: menu)
+        add(.openWindow, to: menu)
         add(.closeTerminal, to: menu)
         menu.addItem(.separator())
         // Aimed here, not at the first responder: a hosted terminal's view

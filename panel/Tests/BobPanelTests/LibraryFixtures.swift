@@ -91,6 +91,51 @@ enum LibraryFixtures {
         return url.resolvingSymlinksInPath()
     }
 
+    /// One project's notes: key and answer; the first is confirmed.
+    static func notes(_ root: String, _ rows: [(String, String)]) -> KnowledgeReport? {
+        let entries: [[String: Any]] = rows.enumerated().map { index, row in
+            ["key": row.0, "question": "What is \(row.0)?", "answer": row.1,
+             "source": index == 0 ? "person" : "agent",
+             "last_confirmed": index == 0 ? 1_764_770_000 : 0]
+        }
+        return try? decode(["supported": true, "available": true, "root": root,
+                            "entries": entries])
+    }
+
+    static func rules(_ root: String, words: Int, enforced: Int = 0, judgment: Int = 0,
+                      truncated: Bool = false) -> HardRulesReport? {
+        func rows(_ kind: String, _ count: Int, _ how: String) -> [[String: Any]] {
+            (0..<count).map {
+                ["text": "Never do \(kind) thing number \($0 + 1).", "kind": kind, "how": how,
+                 "source": "CLAUDE.md:\($0 + 1)", "line": $0 + 1]
+            }
+        }
+        return try? decode(["available": true, "root": root, "truncated": truncated,
+                            "line": "\(words) rules are only asked for",
+                            "rules": rows("prose", words, "Only asked for")
+                                + rows("deny", enforced, "Blocked by a deny rule")
+                                + rows("judgment", judgment, "Nothing a machine can check")])
+    }
+
+    static func enrollment(_ projects: [(root: String, name: String)],
+                           words: Int = 3) throws -> Enrollment {
+        try decode([
+            "available": true,
+            "enrolled": projects.map { ["root": $0.root, "label": $0.name] },
+            "readiness": ["available": true, "roots": projects.map {
+                ["root": $0.root, "rules": ["total": words + 12, "enforced": 12,
+                                            "prose_only": words,
+                                            "line": "\(words) rules are only asked for · 12 enforced"]]
+            }],
+        ])
+    }
+
+    static func magpie(_ sends: [[String: Any]], enabled: Bool = true,
+                       installed: Bool = true) throws -> MagpieSection {
+        try decode(["supported": true, "enabled": enabled, "installed": installed,
+                    "sends": sends])
+    }
+
     static func presses() -> LookPresses { LookPresses(seconds: 60, count: { _ in }) }
 
     /// Wait for the sends `LastSends` started.
