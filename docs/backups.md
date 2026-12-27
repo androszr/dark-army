@@ -211,10 +211,9 @@ automatically. An older build ignores the file.
 ### Putting the last-good copy back from Settings
 
 Settings ▸ Advanced holds a row, **Restore settings from the last-good
-copy**, drawn only while `preferences.json.prev` exists. Its first press
-arms it: the title then reads "Press again: put back N settings (the file now
-holds M) and restart", with N the copy's top-level key count and M the
-current file's. The second press, at the Mac only (a panel verb on the
+copy**, drawn only while `preferences.json.prev` exists. Its press asks "Put
+back N settings and restart?", naming the current file's key count M, with N
+the copy's top-level key count. **Put back and restart**, at the Mac only (a panel verb on the
 panel's pipe; no phone or relay route, and the Chief Agent's Settings hand-off
 press refuses this row), does this in order:
 re-check the copy against the stamp the row was drawn from (a changed copy
@@ -229,7 +228,7 @@ The consent rule differs from `restore --preferences` on purpose: that
 command keeps every live consent switch because the person's current answer
 outranks a day-old one. After a wipe the live file states no answer, so a
 consent switch the current file still states keeps its value, and one it has
-lost comes back from the copy; the armed row names those in its tooltip.
+lost comes back from the copy; the question and the row's tooltip name those.
 
 To undo it, quit Dark Army, copy the `before-restore` file over
 `preferences.json` and open Dark Army. An older build ignores these files.

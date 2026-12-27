@@ -153,14 +153,14 @@ def test_the_command_line_prefers_the_card_title():
 
 
 def test_a_due_manual_check_is_named_on_both():
-    panel = _read(PANEL_CARD)
-    assert f'Text("{BADGE}")' in panel, (
-        f"panel BoardCardView.swift no longer carries {BADGE!r}")
-    # The phone says it in `CardStateRule`'s words, on the Board and the card.
-    rule = _read(BOARD.parent / "CardStateRule.swift")
-    assert 'say(.check, headline, "Your check"' in rule
-    assert BADGE in panel
-
+    # The card window keeps the heading; tiles and phone say it in
+    # `CardStateRule`'s words.
+    sheet = _read(PANEL_CARD.parent / "BoardCardSheet.swift")
+    assert f'CardSectionTitle("{BADGE}"' in sheet, (
+        f"panel card window no longer carries {BADGE!r}")
+    for folder in (PANEL_CARD.parent, BOARD.parent):
+        rule = _read(folder / "CardStateRule.swift")
+        assert 'say(.check, headline, "Your check"' in rule
 
 
 def test_the_phone_posts_actions_and_never_opens_sse():

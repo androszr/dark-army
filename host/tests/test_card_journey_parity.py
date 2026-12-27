@@ -26,9 +26,9 @@ def test_a_doctored_copy_is_noticed():
     assert _squashed(doctored) != _squashed(panel)
 
 
-def test_the_opened_card_draws_the_rail():
-    view = _read(ROOT / "panel" / "Sources" / "BobPanel" / "BoardCardView.swift")
-    assert "if face == .opened {\n                CardJourneyRail(client: client, card: card)" in view
+def test_the_card_window_draws_the_rail():
+    view = _read(ROOT / "panel" / "Sources" / "BobPanel" / "BoardCardSheet.swift")
+    assert "CardJourneyRail(" in view
 
 
 def test_the_run_rails_ride_inside_the_pinned_rule():

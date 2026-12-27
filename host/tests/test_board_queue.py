@@ -13,6 +13,7 @@ import time
 import pytest
 
 from dark_army_daemon import board_queue
+from dark_army_daemon import daemon_board
 
 
 # --- claims ----------------------------------------------------------------
@@ -2316,3 +2317,214 @@ async def test_rescore_a_lost_race_still_reports_the_score(daemon, monkeypatch):
     got, _ = await d.update_card(c, {"priority": "90"})
     assert got is not None and str(got["priority"]) == "90"
     assert str(store.get(c)["priority"]) == "90"
+
+
+def test_a_card_being_split_is_held_in_both_readers(daemon, project):
+    """The drain's head and the Queue column read one held set: a card being
+    split (`docs/card-size.md`) is never picked, and never stands in the way
+    of the card behind it."""
+    d, store = daemon
+    split = _make(store, root=str(project), title="splitting",
+                  plan_path=_plan(project, "splitting", ["a.py"]))
+    behind = _make(store, root=str(project), title="behind")
+    store.update(split["id"], {"queue_state": "queued", "queued_at": 1.0,
+                               "refine_state": "live"})
+    store.update(behind["id"], {"queue_state": "queued", "queued_at": 2.0})
+    cards = store.cards()
+    held = d._dependency_held_ids(cards, set(), set())
+    assert held == {split["id"]}
+    assert d._queue_decision(cards, active=set()) == [behind["id"]]
+    lines = [dict(c) for c in cards]
+    d._publish_queue_places(lines, [], {})
+    by_id = {c["id"]: c for c in lines}
+    assert by_id[behind["id"]]["queue_place"] == 1
+    assert by_id[split["id"]]["queue_ready"] is False
+    assert by_id[split["id"]]["queue_wait"] == "Being split into stages"
+
+
+# --- attaching a plan adds the waits its Depends on line names ----------------
+#
+# Through `attach_plan_by_session`, on a store on a temp file, with
+# `dispatch.spawn_local` stubbed.
+
+_RECORD = ("\n## Interview record\n\n"
+           "- **Asked:** Which way? **Options:** left | right "
+           "**Chose:** left **By:** assumed **Why:** shorter\n")
+
+
+def _waits_plan(project, name, depends_on, extra=""):
+    path = project / "plans" / f"{name}.md"
+    path.write_text(f"# {name}\n\n- **Stages:** bc-implementer\n"
+                    f"- **Depends on:** {depends_on}\n{extra}")
+    return str(path)
+
+
+async def _attach(d, store, card, plan):
+    store.update(card["id"], {"refine_session_id": "planner-1",
+                              "refine_state": "live"})
+    got, detail = await d.attach_plan_by_session("planner-1", plan)
+    assert got is not None, detail
+    return got
+
+
+def _track(d, monkeypatch):
+    seen: list = []
+    monkeypatch.setattr(d, "track_event", lambda event, props=None, **_kw:
+                        seen.append((event, props)))
+    return lambda: [p for e, p in seen if e == "plan_waits_added"]
+
+
+def _waiting(store, project):
+    """`fences`, `gate` and a Prep card already waiting on `fences`."""
+    fences = _make(store, root=str(project), title="fences")
+    gate = _make(store, root=str(project), title="gate")
+    card = _make(store, root=str(project), title="lane", column_name="prep",
+                 blocked_by=fences["id"])
+    return fences, gate, card
+
+
+def _waits(store, card):
+    return board_mod.parse_ids(store.get(card["id"])["blocked_by"])
+
+
+def _notes(store, card):
+    return [m["text"] for m in store.messages(card["id"])
+            if m["kind"] == "note" and m["author"] == "bob"]
+
+
+@pytest.mark.asyncio
+async def test_attach_adds_the_second_wait_and_notes_only_the_new_one(
+        daemon, project, monkeypatch):
+    d, store = daemon
+    counted = _track(d, monkeypatch)
+    fences, gate, card = _waiting(store, project)
+    await _attach(d, store, card,
+                  _waits_plan(project, "lane", "fences | gate"))
+    assert _waits(store, card) == [fences["id"], gate["id"]]
+    assert _notes(store, card) == [
+        'Added to Waits on from the plan: "gate". If this card should not '
+        "wait for one, take it off here and off the plan's Depends on line."]
+    assert counted() == [{"outcome": "added", "count": 1}]
+
+
+@pytest.mark.asyncio
+async def test_attach_adds_to_a_queued_card_which_waits_for_both(
+        daemon, project, monkeypatch):
+    d, store = daemon
+    opened: list = []
+    _stub_spawn(d, monkeypatch, opened, project)
+    fences, gate, card = _waiting(store, project)
+    store.update(card["id"], {"queue_state": "queued", "queued_at": 1.0})
+    await _attach(d, store, card,
+                  _waits_plan(project, "lane", "fences | gate"))
+    assert store.get(card["id"])["queue_state"] == "queued"
+    assert store.get(card["id"])["queued_at"] == 1.0
+
+    store.update(fences["id"], {"column_name": "done"})
+    d._decide_queue_dispatches(store.cards())
+    assert d._queue_candidates == []
+    await d._flush_queue_dispatches()
+    assert opened == []
+
+    store.update(gate["id"], {"column_name": "done"})
+    d._decide_queue_dispatches(store.cards())
+    assert d._queue_candidates == [card["id"]]
+    d._dispatch_attempts.pop(card["id"], None)
+    await d._flush_queue_dispatches()
+    assert opened == ["lane"]
+
+
+@pytest.mark.asyncio
+async def test_attach_adds_nothing_for_an_unknown_name_and_says_which(
+        daemon, project, monkeypatch):
+    d, store = daemon
+    counted = _track(d, monkeypatch)
+    fences, _gate, card = _waiting(store, project)
+    await _attach(d, store, card,
+                  _waits_plan(project, "lane", "gate | nowhere"))
+    assert _waits(store, card) == [fences["id"]]
+    assert _notes(store, card) == [
+        'The plan\'s waits were not added: no card in this project is '
+        'called "nowhere".']
+    assert counted() == [{"outcome": "refused", "count": 0}]
+
+
+@pytest.mark.asyncio
+async def test_attach_adds_the_new_wait_after_a_reopened_decision(
+        daemon, project, monkeypatch):
+    d, store = daemon
+    fences, gate, card = _waiting(store, project)
+    await _attach(d, store, card,
+                  _waits_plan(project, "first", "fences", _RECORD))
+    decision = store.card_decisions(card["id"])[0]
+    reopened, detail = store.reopen_card_decision(card["id"], decision["id"])
+    assert reopened is not None, detail
+    await _attach(d, store, card,
+                  _waits_plan(project, "second", "fences | gate", _RECORD))
+    assert _waits(store, card) == [fences["id"], gate["id"]]
+
+
+@pytest.mark.asyncio
+async def test_attach_adds_no_wait_to_a_route_step(
+        daemon, project, monkeypatch):
+    d, store = daemon
+    counted = _track(d, monkeypatch)
+    fences, _gate, card = _waiting(store, project)
+    await d._seed_from_plan(store.get(card["id"]),
+                            _waits_plan(project, "lane", "gate"), links=False)
+    assert _waits(store, card) == [fences["id"]]
+    assert _notes(store, card) == []
+    assert counted() == []
+
+
+@pytest.mark.asyncio
+async def test_attach_adds_the_waits_even_when_the_note_fails(
+        daemon, project, monkeypatch):
+    d, store = daemon
+    fences, gate, card = _waiting(store, project)
+
+    def broken(*_args, **_kw):
+        raise RuntimeError("no thread")
+
+    monkeypatch.setattr(store, "add_message", broken)
+    got = await _attach(d, store, card,
+                        _waits_plan(project, "lane", "gate"))
+    assert got["plan_path"]
+    assert _waits(store, card) == [fences["id"], gate["id"]]
+
+
+@pytest.mark.asyncio
+async def test_attach_adds_counts_filled_unchanged_and_started(
+        daemon, project, monkeypatch):
+    d, store = daemon
+    counted = _track(d, monkeypatch)
+    fences = _make(store, root=str(project), title="fences")
+    card = _make(store, root=str(project), title="lane", column_name="prep")
+    plan = _waits_plan(project, "lane", "fences")
+    await _attach(d, store, card, plan)
+    await d._seed_from_plan(store.get(card["id"]), plan)
+    store.update(card["id"], {"column_name": "in_progress"})
+    await d._seed_from_plan(store.get(card["id"]), plan)
+    assert _waits(store, card) == [fences["id"]]
+    assert _notes(store, card) == []
+    assert counted() == [{"outcome": "filled", "count": 1},
+                         {"outcome": "unchanged", "count": 0},
+                         {"outcome": "started", "count": 0}]
+
+
+@pytest.mark.asyncio
+async def test_start_does_not_put_back_a_removed_wait(
+        daemon, project, monkeypatch):
+    d, store = daemon
+    opened: list = []
+    _stub_spawn(d, monkeypatch, opened, project)
+    fences, gate, card = _waiting(store, project)
+    await _attach(d, store, card,
+                  _waits_plan(project, "lane", "fences | gate"))
+    store.update(card["id"], {"blocked_by": fences["id"]})
+    ok, detail = await d.dispatch_card(card["id"])
+    assert not ok
+    assert detail == daemon_board.UNLINKED_DEPENDENCY_REFUSAL.format(
+        title="gate")
+    assert _waits(store, card) == [fences["id"]]
+    assert opened == []

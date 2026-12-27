@@ -63,6 +63,15 @@ final class AskRulesTests: XCTestCase {
         XCTAssertNotEqual(AskRules.emptyPage(offline: false, working: 2).title, silent.title)
     }
 
+    func testASlowAnswerIsSaidAsSlow() {
+        XCTAssertEqual(AskRules.headline(count: 3, offline: true, slow: true),
+                       "Your Mac is slow to answer")
+        XCTAssertEqual(AskRules.emptyPage(offline: true, working: 0, slow: true).title,
+                       "Your Mac is slow to answer")
+        XCTAssertEqual(AskRules.headline(count: 1, offline: false, slow: true),
+                       "One thing needs you")
+    }
+
     func testOnlyAPermissionOrOnePickIsAnsweredOnAHeldCard() {
         XCTAssertTrue(AskRules.answersHere(.pickOne))
         XCTAssertTrue(AskRules.answersHere(.permission))

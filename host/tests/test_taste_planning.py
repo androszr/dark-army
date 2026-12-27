@@ -41,6 +41,7 @@ def _run(tmp_path: Path, plan_text: str, canvas=True) -> tuple[str, int]:
     checklist = tmp_path / "checklist"
     checklist.mkdir(exist_ok=True)
     shutil.copy(CHECKLIST, checklist / "PREFLIGHT-CHECKLIST.md")
+    script = shutil.copy(PREFLIGHT, checklist)
     project = tmp_path / "project"
     project.mkdir(exist_ok=True)
     if canvas == "symlink":
@@ -55,7 +56,7 @@ def _run(tmp_path: Path, plan_text: str, canvas=True) -> tuple[str, int]:
     plan = tmp_path / "plan.md"
     plan.write_text(plan_text)
     result = subprocess.run(
-        ["bash", str(PREFLIGHT), str(plan), str(checklist)],
+        ["bash", script, str(plan)],
         cwd=project, capture_output=True, text=True, timeout=60)
     return result.stdout, result.returncode
 
@@ -186,12 +187,13 @@ def test_preflight_ignores_a_folder_the_daemon_would_refuse(tmp_path):
     checklist = tmp_path / "checklist"
     checklist.mkdir()
     shutil.copy(CHECKLIST, checklist / "PREFLIGHT-CHECKLIST.md")
+    script = shutil.copy(PREFLIGHT, checklist)
     project = tmp_path / "project"
     (project / "taste" / "Foo_Bar").mkdir(parents=True)
     shutil.copy(CANVAS, project / "taste" / "Foo_Bar" / "index.html")
     plan = tmp_path / "plan.md"
     plan.write_text(_plan())
-    out = subprocess.run(["bash", str(PREFLIGHT), str(plan), str(checklist)],
+    out = subprocess.run(["bash", script, str(plan)],
                          cwd=project, capture_output=True, text=True, timeout=60).stdout
     assert WARN1 not in out and WARN2 not in out
 

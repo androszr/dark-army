@@ -35,6 +35,9 @@ final class OverlayRasterTests: XCTestCase {
             .frame(width: size.width, height: size.height)
             .overlay { if let overlay { overlay } }
             .environment(\.displayScale, scale)
+            // The panel draws dark; an off-screen render is light unless told,
+            // and the colour names follow it.
+            .environment(\.colorScheme, .dark)
         let renderer = ImageRenderer(content: content)
         renderer.scale = scale
         let image = try XCTUnwrap(renderer.cgImage, "nothing rendered", file: file, line: line)

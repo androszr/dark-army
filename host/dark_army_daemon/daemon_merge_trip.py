@@ -47,23 +47,46 @@ class MergeTripMixin:
         itself**, or `""`. The one seam every automatic start asks.
 
         Rung one is the merge-conflict trip (`merge_trip.queue_reason`); its
-        words win. `cards` and `unmerged` are for the next rung (finished
-        cards piling up unreviewed) and unused here. Any thread: it reads the
-        one dict reference once, and does no git and no file read.
+        words win. Rung two: more than `merge_trip.WAITING_MOST` finished
+        cards of the project wait to merge. Rung three, for every project: a
+        landing of Dark Army's own checkout is testing, and a new agent would
+        load the Mac under it. The last two end by themselves. `cards` and
+        `unmerged` are unused. Any thread: it reads each dict reference once,
+        and does no git and no file read.
         """
         trips = self.__dict__.get("_merge_trips")
-        if not trips:
-            return ""
         key = dispatch.normalise_root(str(root or ""))
-        if key and merge_trip.held(trips, key):
+        if trips and key and merge_trip.held(trips, key):
             return merge_trip.queue_reason(trips.get(key))
+        if key:
+            waiting = self._waiting_to_merge(key)
+            if waiting > merge_trip.WAITING_MOST:
+                return merge_trip.WAITING_REASON.format(
+                    n=waiting, most=merge_trip.WAITING_MOST)
+        lanes = self.__dict__.get("_lane_roots") or {}
+        for entry in list((self.__dict__.get("_merging") or {}).values()):
+            if isinstance(entry, dict) and lanes.get(
+                    dispatch.normalise_root(str(entry.get("root") or ""))):
+                return merge_trip.LANDING_REASON
         return ""
+
+    def _waiting_to_merge(self, root: str) -> int:
+        """How many pressed cards of `root` wait: in the line, or reviewed
+        and waiting to land."""
+        waiting = {
+            cid for cid, entry in
+            list((self.__dict__.get("_card_press_waiting") or {}).items())
+            if isinstance(entry, dict) and entry.get("verb") == "review_merge"
+            and entry.get("why") == "queued" and entry.get("root") == root}
+        waiting |= {
+            cid for cid, entry in
+            list((self.__dict__.get("_review_merge_pending") or {}).items())
+            if isinstance(entry, dict) and entry.get("root") == root}
+        return len(waiting)
 
     async def _auto_start_hold_for_card(self, card_id: str) -> str:
         """`_auto_start_hold` for a card read now, at the moment of a start.
         Loop."""
-        if not self.__dict__.get("_merge_trips"):
-            return ""
         card = await self._board_call("get", card_id)
         if not isinstance(card, dict):
             return ""

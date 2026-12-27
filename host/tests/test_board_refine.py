@@ -91,6 +91,21 @@ async def test_refine_honours_the_dispatch_preference(daemon, monkeypatch):
 
 
 @pytest.mark.asyncio
+async def test_refines_argv_is_unchanged_by_the_shared_planning_launch(
+        daemon, monkeypatch):
+    """The splitting run borrowed Refine's launch (`docs/card-size.md`);
+    Refine's own argv and tab name stay byte for byte."""
+    d, store = daemon
+    card = _make(store)
+    spawns: list = []
+    _arm_spawn(d, monkeypatch, spawns)
+    ok, detail = await d.refine_card(card["id"])
+    assert ok, detail
+    assert spawns == [{"root": "/tmp", "name": "refine: do the thing",
+                       "argv": _planning_argv(dispatch.refine_prompt(card))}]
+
+
+@pytest.mark.asyncio
 async def test_a_spawned_refine_leaves_the_card_in_prep(daemon, monkeypatch):
     """The whole difference from `dispatch_card`: no column move, no
     `session_id`, no `link_state` — the refinement has its own fields because
@@ -828,43 +843,40 @@ def test_the_panel_matcher_and_the_refusal_agree():
 def test_every_flagless_route_answers_the_gate_with_the_confirmation():
     """Source-level lint (`test_panel_cursor.py`'s pattern): each panel route
     that can send an In-progress move with no `skipPlanGate` flag must route
-    `isPlanGateRefusal` into `pendingUnplanned` — the confirmation dialog —
-    rather than drawing it as words. Counted per file: `BoardView.swift` has four
-    such sends (start, place's dispatch branch, place's launcher-off reorder,
-    move's launcher-off update) and `BoardState.swift` one (`startCard`, the
-    Start button's one copy, pressed by the tile and the card window alike —
-    `plans/2026-09-20-simplify-card-details.md`). A new flagless route added
-    without its fallback shows up here as a count that did not move."""
-    board_src = (PANEL / "BoardView.swift").read_text()
-    card_src = (PANEL / "BoardState.swift").read_text()
-    assert board_src.count("isPlanConfirmable") >= 4, (
-        "a flagless route in BoardView.swift lost its plan-gate fallback")
-    assert card_src.count("isPlanConfirmable") >= 1, (
-        "the Start button lost its plan-gate fallback")
-    # The tile and the card window both press that one copy.
-    for view in ("BoardCardView.swift", "BoardCardSheet.swift"):
-        assert "state.startCard(" in (PANEL / view).read_text(), view
-    # And each fallback actually raises the confirmation, not a refusal line.
-    for src, name in ((board_src, "BoardView.swift"), (card_src, "BoardState.swift")):
-        for i, line in enumerate(src.splitlines()):
-            if "isPlanConfirmable" not in line:
+    `isPlanConfirmable` into the card's question rather than drawing it as
+    words. `BoardCardActions.swift` has the board's two such sends (a start,
+    and a plain move) and `BoardState.swift` one (`startCard`, the card
+    window's Start)."""
+    actions = (PANEL / "BoardCardActions.swift").read_text()
+    state = (PANEL / "BoardState.swift").read_text()
+    assert actions.count("isPlanConfirmable") >= 2
+    assert state.count("isPlanConfirmable") >= 1
+    assert "actions.press(" in (PANEL / "BoardCardView.swift").read_text()
+    assert "state.startCard(" in (PANEL / "BoardCardSheet.swift").read_text()
+    for src, name, raises in ((actions, "BoardCardActions.swift", "ask("),
+                              (state, "BoardState.swift", "askCard(")):
+        lines = src.splitlines()
+        for i, line in enumerate(lines):
+            if "result.isPlanConfirmable" not in line:
                 continue
-            window = "\n".join(src.splitlines()[i:i + 20])
-            assert "pendingUnplanned" in window, (
+            window = "\n".join(lines[i:i + 20])
+            assert raises in window, (
                 f"{name}: an isPlanConfirmable branch does not raise the "
                 "confirmation within 20 lines")
             assert "planChanged:" in window, (
                 f"{name}: a plan-gate fallback does not say which rung "
-                "raised it, so the dialog cannot word itself")
+                "raised it, so the question cannot word itself")
 
 
 def test_the_drag_path_mirrors_the_refining_refusal():
     """Gap 2's panel half: `place` and `drop` refuse a refining card bound for
     In progress in `dispatch.guard`'s own words, so the daemon is never the
     only thing saying so."""
+    words = "this card is being refined — wait for the planner"
+    actions = (PANEL / "BoardCardActions.swift").read_text().replace(
+        "\\u{2014}", "—")
     board_src = (PANEL / "BoardView.swift").read_text()
-    assert board_src.count(
-        "this card is being refined — wait for the planner") >= 2, (
+    assert actions.count(words) + board_src.count(words) >= 2, (
         "the drag paths no longer mirror canStart's !card.isRefining")
 
 

@@ -347,6 +347,17 @@ struct PanelView: View {
     /// The row verbs and their arm-then-confirm gate, shared by mouse and
     /// keyboard. See `RowActions` for why this is not row state.
     @StateObject private var actions = RowActions()
+    /// The terminal tabs' open question, rename and refusal: the agents' row
+    /// and Lead Agents' (`TerminalTabRow`).
+    @StateObject private var sessionDesk = TerminalTabDesk()
+    @StateObject private var leadDesk = TerminalTabDesk()
+    /// The names a person gave terminal tabs on this Mac.
+    @State private var tabNames = PanelPlacement.terminalTabNames()
+    /// `MissionTabChoice`, mirrored so the toolbar and ⌘W follow it.
+    @State private var leadSelected = ""
+    @State private var leadFlipped = false
+    /// Who holds the keyboard among the Dashboard's answer cards.
+    @StateObject private var askBand = AskBandState()
 
     private var snapshot: Snapshot { client.snapshot }
 
@@ -447,9 +458,9 @@ struct PanelView: View {
 
     /// Land the reader on the surface that can answer the entry.
     ///
-    /// The inbox routes and does not answer: a session entry goes to the
-    /// process table, where the permission bar and the question buttons
-    /// already know the burst rules, and a card entry goes to its agent's row
+    /// What can be answered in place is answered on its card (`AskCard`);
+    /// opening goes on: a session entry to the process table, where the
+    /// permission bar and the question buttons stand, and a card entry to its agent's row
     /// while that agent is live, else opens the card window. A target that no
     /// longer resolves is a log line and nothing else.
     private func open(item: InboxItem) {
@@ -746,7 +757,11 @@ struct PanelView: View {
         // The card face's assistant switcher holds the keyboard: the
         // monitor stands aside so the arrows reach the row.
         .onChange(of: boardMirror.switcherFocused) { _, holder in
-            keys.controlFocused = holder != nil
+            keys.controlFocused = holder != nil || askBand.holding
+        }
+        // A card being answered holds it the same way.
+        .onChange(of: askBand.holding) { _, holding in
+            keys.controlFocused = holding || boardMirror.switcherFocused != nil
         }
         // ⌘/'s sheet; a sheet, so the key monitor's sheet guard hands it
         // every key.
@@ -821,7 +836,8 @@ struct PanelView: View {
                         self.open(item: item)
                     },
                     close: { needsShown = false },
-                    dismiss: dismissals.controls(available: client.snapshot.inbox.available)))
+                    dismiss: dismissals.controls(available: client.snapshot.inbox.available),
+                    snapshot: client.snapshot))
             }) }
         .onChange(of: bands) { _, now in nav.bandsChanged(now) }
         // Escape closes the list before it goes anywhere.
@@ -847,6 +863,11 @@ struct PanelView: View {
                     pick: { library.show(LibrarySource.named($0)) })
             }
         default: bar.search = .find
+        }
+        if WindowPlace.agents.contains(place) {
+            bar.segments = [("chat", "Chat"), ("terminal", "Terminal")]
+            bar.segment = Binding(get: { leadShowsChat ? "chat" : "terminal" },
+                                  set: { showLeadChat($0 == "chat") })
         }
         if !shown.isEmpty {
             bar.buttons = [LookBarButton(id: "show_all", symbol: "rectangle.stack",
@@ -979,6 +1000,7 @@ struct PanelView: View {
         // panel opened onto a row that is already blocked must draw it in the
         // attention section, not five seconds later.
         .onAppear {
+            AskPresses.shared.attach(client: client, actions: actions)
             refreshAttentionHold()
             syncKeyFlags()
             selectTopAttentionIfNeeded()
@@ -990,7 +1012,13 @@ struct PanelView: View {
         .onReceive(navigationRequests, perform: receiveNavigation)
         .onAppear { prepareNav() }
         .onChange(of: nav.spot) { old, now in placeChanged(from: old, to: now) }
+        .modifier(TerminalTabSync(
+            closable: closableTab,
+            asking: sessionDesk.question != nil || leadDesk.question != nil,
+            keys: keys, publish: { publishCommandState() }))
+        .onReceive(MissionTabChoice.shared.$flipped) { leadFlipped = $0 }
         .onReceive(MissionTabChoice.shared.$selected) { id in
+            leadSelected = id
             if missionPlace(for: id) == .leads { lastLeadTab = id }
             if terminalsMission { nav.follow(missionPlace(for: id)) }
         }
@@ -998,6 +1026,7 @@ struct PanelView: View {
             // Every frame, not only a changed list: a held Dismiss also
             // leaves on the first frame composed after it was accepted.
             dismissals.settle(published: snapshot.inbox.acks, at: at)
+            AskPresses.shared.prune()
             // After the settle, so a row it just let back keeps its words.
             if !dismissals.refusals.isEmpty { dismissals.keepRefusals(listed: needs.items) }
             publishCommandState()
@@ -1085,6 +1114,7 @@ struct PanelView: View {
                 // resigns the first responder so the row's own `onChange`
                 // clears this; the by-hand clear is the floor underneath.
                 board.switcherFocused = nil
+                askBand.reset()
                 keys.controlFocused = false
                 // Deliberately **not** the checklist's opening: this gate
                 // flips when a terminal covers the panel, which is the
@@ -1102,9 +1132,11 @@ struct PanelView: View {
             onboarding.reset()
             // The floor under `releaseSwitcherFocus`, as above.
             board.switcherFocused = nil
+            askBand.putAway()
             keys.controlFocused = false
         }
         .onChange(of: focus.shown) { _, _ in
+            askBand.comeBack()
             // The snapshot this aims against may be the one frozen at the
             // last hide; the next snapshot gets one more go.
             aimPendingSinceShown = true
@@ -1425,12 +1457,9 @@ struct PanelView: View {
         case .forward:
             nav.forward()
         case .nextWaiting:
-            guard let item = needs.next(after: lastJumped.isEmpty ? nil : lastJumped)
-            else { return }
-            lastJumped = item.id
-            PanelUsage.shared.stamp(.inbox)
-            // `self.`: the security scan reads a bare `open(` line as the access word.
-            self.open(item: item)
+            // On the Dashboard the keyboard moves on to the next card first.
+            if dashboardOpen && askBand.next() { return }
+            jumpNextWaiting()
         case .needsList:
             if needs.count > 0 { needsShown.toggle() }
         case .find:
@@ -1472,6 +1501,8 @@ struct PanelView: View {
             adhocRefusal = ""
             adhocSheetShown = true
             PanelAnalytics.track("new_terminal_opened", ["place": "top_bar"])
+        case .closeTerminal:
+            askToCloseShownTab()
         case .closeWindow:
             mainWindow?.performClose(nil)
         case .minimise:
@@ -1580,7 +1611,8 @@ struct PanelView: View {
         nav.commandState = WindowCommandState(
             needs: needs.count, canBack: nav.canBack, canForward: nav.canForward,
             projects: projects.map(\.name), canNewTerminal: offersAdhocTerminal,
-            pageKeys: nav.spot.place == .library, pageCovered: pageCovered)
+            pageKeys: nav.spot.place == .library, pageCovered: pageCovered,
+            closableTab: closableTab)
     }
 
     /// Everything that follows a move, however it was made.
@@ -1819,6 +1851,17 @@ struct PanelView: View {
                                              : .terminals)
                                   }),
                               scope: boardMirror.projectFilter,
+                              tabDesk: sessionDesk,
+                              tabItem: { tabItem($0) },
+                              daemonRefusal: sessionRefusal,
+                              onNewTerminal: offersAdhocTerminal
+                                  ? { openNewTerminalFromTabs() } : nil,
+                              onTabAction: { tabAction($0, $1) },
+                              onTabRename: { renameTab($0, to: $1) },
+                              onTabConfirm: { confirmTabClose($0) },
+                              onTabRetry: { askClose($0, byKey: false) },
+                              onTabRenaming: { tabRenaming($0) },
+                              onTabKeyboard: { keys.tabRowFocused = $0 },
                               gitRoots: ProjectRailRules.gitRootsInScope(
                                   snapshot.board.openProjectRoots,
                                   selected: boardMirror.projectFilter),
@@ -1833,7 +1876,10 @@ struct PanelView: View {
                                       onInputFocus: { setStripEditing($0) },
                                       onTerminalFocus: { keys.terminalFocused = $0 },
                                       answers: { missionAnswers($0) },
-                                      covered: dashboardOpen)
+                                      covered: dashboardOpen,
+                                      onRenaming: { keys.tabRenaming = $0 },
+                                      onKeyboard: { keys.tabRowFocused = $0 },
+                                      desk: leadDesk)
                                   .frame(maxWidth: .infinity, maxHeight: .infinity)
                               }) { sid in
                     if let row = liveRows.first(where: { $0.agent.sessionId == sid }) {
@@ -1905,6 +1951,175 @@ struct PanelView: View {
     /// (`ProjectRailRules.terminalsInScope`).
     private var scopedTerminalEntries: [TerminalTabs.Entry] {
         ProjectRailRules.terminalsInScope(terminalEntries, selected: boardMirror.projectFilter)
+    }
+
+    // MARK: - Terminal tabs
+
+    private func tabName(_ sessionId: String) -> String { tabNames[sessionId] ?? "" }
+
+    private func tabWho(_ entry: TerminalTabs.Entry) -> String {
+        TerminalTabWords.who(custom: tabName(entry.sessionId), nickname: entry.nickname,
+                             title: entry.title)
+    }
+
+    /// One agent's tab, from the daemon's row and this Mac's name for it.
+    private func tabItem(_ entry: TerminalTabs.Entry) -> TerminalTabItem {
+        let sid = entry.sessionId
+        let agent = liveRows.first { $0.agent.sessionId == sid }?.agent
+        let custom = tabName(sid)
+        let busy = agent.map { actions.isWrappingUp($0) || actions.isStopping($0) } ?? false
+        let card = client.snapshot.board.card(forSession: sid)
+        return TerminalTabItem(
+            id: sid,
+            slug: agent.map(Cast.character(for:))
+                ?? Cast.character(forNickname: entry.nickname),
+            face: entry.state == .waiting ? .needsYou
+                : entry.state == .working ? .working : .quiet,
+            mark: entry.mark,
+            monogram: entry.project.isEmpty ? "" : ProjectRailRules.monogram(entry.project),
+            label: TerminalTabWords.label(custom: custom, nickname: entry.nickname,
+                                          title: entry.title),
+            who: tabWho(entry),
+            spoken: TerminalTabs.spoken(entry, selected: false),
+            busy: busy,
+            menu: TerminalTabMenu.items(hasCard: card != nil, renamed: !custom.isEmpty))
+    }
+
+    /// The row read again by session id: nil once it is gone.
+    private func closeFacts(_ sessionId: String) -> TerminalCloseFacts? {
+        guard let entry = terminalEntries.first(where: { $0.sessionId == sessionId }),
+              let row = liveRows.first(where: { $0.agent.sessionId == sessionId })
+        else { return nil }
+        return TerminalCloseFacts(
+            agent: row.agent,
+            card: client.snapshot.board.card(forSession: sessionId),
+            permissionOpen: client.snapshot.permissions.contains { $0.sessionId == sessionId },
+            name: tabWho(entry),
+            busy: actions.isWrappingUp(row.agent) || actions.isStopping(row.agent))
+    }
+
+    private func askClose(_ sessionId: String, byKey: Bool) {
+        sessionDesk.press(sessionId, byKey: byKey, facts: closeFacts(sessionId))
+    }
+
+    private func confirmTabClose(_ question: TerminalTabQuestion) {
+        let name = closeFacts(question.tabId)?.name ?? question.name
+        sessionDesk.confirm(question, name: name,
+                            read: { closeFacts(question.tabId) }) { agent, ask in
+            if question.byKey { PanelUsage.shared.stamp(.key) }
+            if case .stop = ask {
+                actions.stopNow(agent, client: client)
+            } else {
+                actions.closeTerminal(agent, client: client)
+            }
+        }
+    }
+
+    private func tabAction(_ sessionId: String, _ action: TerminalTabMenu.Action) {
+        switch action {
+        case .openAgent:
+            guard let row = liveRows.first(where: { $0.agent.sessionId == sessionId }) else {
+                return
+            }
+            nav.openAgent(row.agent.id, on: .board)
+        case .openCard:
+            if let card = client.snapshot.board.card(forSession: sessionId) {
+                board.openEditor(card, client: client)
+            }
+        case .close:
+            askClose(sessionId, byKey: false)
+        default:
+            break
+        }
+    }
+
+    private func renameTab(_ sessionId: String, to typed: String) {
+        var names = tabNames
+        let usual = terminalEntries.first { $0.sessionId == sessionId }.map {
+            TerminalTabWords.who(custom: "", nickname: $0.nickname, title: $0.title)
+        } ?? ""
+        let name = TerminalTabNames.chosen(typed, default: usual)
+        if name.isEmpty {
+            names.removeValue(forKey: sessionId)
+        } else {
+            names[sessionId] = name
+        }
+        let link = client.link
+        var live = client.snapshot.generatedAt != 0 && link != .connecting
+        if case .silent = link { live = false }
+        names = TerminalTabNames.pruned(names, listed: Set(terminalEntries.map(\.sessionId)),
+                                        pictureLive: live)
+        tabNames = names
+        PanelPlacement.saveTerminalTabNames(names)
+    }
+
+    private func tabRenaming(_ on: Bool) {
+        keys.tabRenaming = on
+        setStripEditing(on)
+    }
+
+    /// The daemon's refusal of a close or stop this row asked for.
+    private var sessionRefusal: TerminalTabRefusal? {
+        for (id, name) in sessionDesk.closedHere.sorted(by: { $0.key < $1.key }) {
+            guard let words = actions.refusals[id] else { continue }
+            let move = RefusalRecovery.move(verb: "close_terminal",
+                                            refusal: actions.refusalCodes[id] ?? "",
+                                            attempt: 0)
+            return TerminalTabRefusal(id: id, words: "\(name): \(words)",
+                                      retry: move == .offerRetry)
+        }
+        return nil
+    }
+
+    /// The row's +: today's sheet. No `place`: the daemon knows the top
+    /// bar's alone.
+    private func openNewTerminalFromTabs() {
+        guard offersAdhocTerminal else { return }
+        adhocRefusal = ""
+        adhocSheetShown = true
+        PanelAnalytics.track("new_terminal_opened")
+    }
+
+    /// Whether the Terminals view shows a tab ⇧⌘W and ⌘W can ask about.
+    private var closableTab: Bool {
+        guard terminalsOpen, !terminalsShowGit else { return false }
+        if terminalsMission {
+            let mission = client.snapshot.mission
+            let id = MissionTabRules.selection(leadSelected, tabs: mission.tabs)
+            return !id.isEmpty && !mission.tabs.contains { $0.id == id && $0.chief }
+        }
+        guard let sid = shownTerminal, let facts = closeFacts(sid), !facts.busy else {
+            return false
+        }
+        if case .refuse = facts.ask { return false }
+        return true
+    }
+
+    private var shownTerminal: String? {
+        TerminalsScope.session(selected: terminalsSession, in: scopedTerminalEntries)
+    }
+
+    private func askToCloseShownTab() {
+        guard terminalsOpen, !terminalsShowGit,
+              sessionDesk.question == nil, leadDesk.question == nil,
+              // A question over a rename field would not show.
+              sessionDesk.renaming == nil, leadDesk.renaming == nil else { return }
+        if terminalsMission {
+            leadDesk.requestCloseByKey()
+        } else if let sid = shownTerminal {
+            askClose(sid, byKey: true)
+        }
+    }
+
+    private var leadShowsChat: Bool {
+        CommChat.showsChat(preference: client.context.settings.commChat, phone: false,
+                           flipped: leadFlipped)
+    }
+
+    private func showLeadChat(_ chat: Bool) {
+        guard chat != leadShowsChat else { return }
+        CommFocusGesture.arm()
+        MissionTabChoice.shared.flipped.toggle()
     }
 
     /// Show one of Lead, Support or Chief Agent's conversations when `tab`
@@ -3509,7 +3724,7 @@ struct PanelView: View {
             openMissionComm()
         case "model_router":
             NotificationCenter.default.post(name: .panelOpenSettings,
-                                            object: SettingsSectionID.board.rawValue)
+                                            object: SettingsSectionID.models.rawValue)
         case "show_cards":
             history.findingOpen = history.findingOpen == finding.id ? "" : finding.id
         default:
@@ -3560,7 +3775,10 @@ struct PanelView: View {
             onScope: { name in
                 if name.isEmpty { board.clearProjectFilter() } else { board.soloProjectFilter(name) }
             },
-            mapAsked: $nav.mapAsked)
+            mapAsked: $nav.mapAsked,
+            band: askBand,
+            onNextWaiting: { jumpNextWaiting() },
+            onAllWaiting: { needsShown = true })
     }
 
     /// A card verb pressed on the dashboard: the card window opens with the
@@ -3594,6 +3812,17 @@ struct PanelView: View {
         case .scouting: goPlace(.scouting, via: .dashboard)
         default: break
         }
+    }
+
+    /// Opens the next thing waiting, every kind of it: the band's button, the
+    /// needs-you cell, and ⌘J past the band's last card.
+    private func jumpNextWaiting() {
+        guard let item = needs.next(after: lastJumped.isEmpty ? nil : lastJumped)
+        else { return }
+        lastJumped = item.id
+        PanelUsage.shared.stamp(.inbox)
+        // `self.`: the security scan reads a bare `open(` line as the access word.
+        self.open(item: item)
     }
 
     /// The dashboard's needs-you cell and the palette's "Needs you": open the
@@ -3712,5 +3941,20 @@ private final class CaretReturn {
         DispatchQueue.main.async {
             if let window, let responder { window.makeFirstResponder(responder) }
         }
+    }
+}
+
+/// What follows the terminal tabs: the menus' enabling of ⇧⌘W and ⌘W, and
+/// the key monitor's knowing that a question is open.
+private struct TerminalTabSync: ViewModifier {
+    let closable: Bool
+    let asking: Bool
+    let keys: KeyRouter
+    let publish: () -> Void
+
+    func body(content: Content) -> some View {
+        content
+            .onChange(of: closable) { _, _ in publish() }
+            .onChange(of: asking) { _, now in keys.tabQuestionOpen = now }
     }
 }

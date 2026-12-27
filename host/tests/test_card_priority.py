@@ -393,3 +393,21 @@ def test_at_file_mentions_are_neutralised_in_the_scorer_prompt():
     joined = "".join(a)
     assert "@/" not in joined and "@~" not in joined
     assert a[a.index("-p") + 1].startswith(card_priority.PROMPT_HEAD)
+
+
+def test_a_board_bigger_than_the_cap_is_learned_once_and_written_no_more(
+        tmp_path, monkeypatch):
+    """A cap below the board evicted and relearned every card on every pass,
+    one file rewrite each: 42 a second on a board of 844 (26 Dec 2026)."""
+    shop = PriorityShop(path=tmp_path / "card-priority.json", max_cards=3)
+    writes: list = []
+    monkeypatch.setattr(shop, "save", lambda: writes.append(1))
+    board_ids = [f"c{n}" for n in range(10)]
+    for _ in range(3):
+        shop.make_room(len(board_ids))
+        for cid in board_ids:
+            shop.learn(cid, "50")
+    assert len(writes) == len(board_ids)
+    # Room never shrinks: a card deleted today is not a reason to forget.
+    shop.make_room(1)
+    assert shop.max_cards == 20

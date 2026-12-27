@@ -62,9 +62,10 @@ final class DashboardDenseTests: XCTestCase {
 
     func testFoldBudgetFitsAt1440x900() {
         typealias D = DashboardDense
-        let used = D.pagePad + D.headlineHeight + D.rowGap + D.stripHeight + D.rowGap
-            + D.mainRowHeight + D.rowGap + D.bottomRowHeight
-        XCTAssertLessThanOrEqual(used, D.foldBudget)
+        // The band stands first; the counts fit under it and the Map starts
+        // above the fold with more than half of its row in view.
+        let above = D.pagePad + D.bandHeight + D.rowGap + D.stripHeight + D.rowGap
+        XCTAssertLessThanOrEqual(above + D.mainRowHeight / 2, D.foldBudget)
         XCTAssertLessThanOrEqual(D.foldBudget, 900 - PanelMetrics.brandBar)
         XCTAssertEqual(Self.contentWidth, 830)
         XCTAssertLessThanOrEqual(D.mapMinWidth + D.rowGap + D.stackWidth, Self.contentWidth)
@@ -137,10 +138,9 @@ final class DashboardDenseTests: XCTestCase {
             under.append(c)
         }
         let stack = DashboardStack(
-            needs: (0..<9).map { item(.question, "Question number \($0)") },
             underWay: under,
             landed: (0..<9).map { offered("d\($0)") },
-            onOpenItem: { _ in }, onCardVerb: { _, _ in },
+            onCardVerb: { _, _ in },
             limits: AnyView(UsageDialRow(client: try client(accounts: 5), place: .dashboard)),
             limitsTag: "all projects")
         let size = fitting(stack, width: DashboardDense.stackWidth)
@@ -436,18 +436,6 @@ final class DashboardDenseTests: XCTestCase {
         XCTAssertNil(busy[3].tag)
     }
 
-    func testOldestAskIsTheLongestWaitingAsk() {
-        let later = item(.question, "a later", since: 200)
-        let earlier = item(.permission, "b earlier", since: 100)
-        let undated = item(.question, "c undated")
-        let look = item(.manualCheck, "d look", since: 1)
-        XCTAssertEqual(DashboardDense.oldestAsk([later, earlier])?.title, "b earlier")
-        XCTAssertEqual(DashboardDense.oldestAsk([undated, later])?.title, "a later")
-        XCTAssertEqual(DashboardDense.oldestAsk([look, undated])?.title, "c undated")
-        XCTAssertEqual(DashboardDense.oldestAsk([look, item(.waiting, "e")])?.title, "d look")
-        XCTAssertNil(DashboardDense.oldestAsk([]))
-    }
-
     func testNeedsWordForEveryKind() {
         let words: [InboxWireKind: String] = [
             .permission: "Answer", .question: "Answer", .startAsked: "Answer",
@@ -456,7 +444,7 @@ final class DashboardDenseTests: XCTestCase {
             .mergeTrip: "Open"]
         XCTAssertEqual(words.count, 10)
         for (wire, word) in words {
-            XCTAssertEqual(DashboardDense.needsWord(for: wire), word, wire.name)
+            XCTAssertEqual(AskRowVerb.word(for: wire), word, wire.name)
         }
     }
 
@@ -664,8 +652,6 @@ final class DashboardDenseTests: XCTestCase {
         var asked = working("asked", true)
         asked.decisionDue = true
         return [
-            ("needs", try draw(DashNeedsRow(item: item(.question, "Q"), face: nil,
-                                            onOpen: { _ in })), true),
             ("answer", try draw(DashUnderWayRow(card: asked, face: nil,
                                                 onVerb: { _, _ in })), true),
             ("done", try draw(DashUnderWayRow(card: working("over", false), face: nil,
@@ -726,14 +712,14 @@ final class DashboardDenseTests: XCTestCase {
         for wire in [InboxWireKind.permission, .question, .startAsked, .decision,
                      .settingProposed, .endedWork, .reviewPicks, .manualCheck,
                      .waiting, .mergeTrip] {
-            let name = DashboardDense.needsIcon(for: wire)
+            let name = AskRowVerb.symbol(for: wire)
             XCTAssertNotNil(NSImage(systemSymbolName: name, accessibilityDescription: nil),
                             name)
         }
-        XCTAssertEqual(DashboardDense.needsIcon(for: .question),
+        XCTAssertEqual(AskRowVerb.symbol(for: .question),
                        CardActionWeight.icon(.answer))
-        XCTAssertEqual(DashboardDense.needsIcon(for: .endedWork), "eye")
-        XCTAssertEqual(DashboardDense.needsIcon(for: .manualCheck), "checklist")
-        XCTAssertEqual(DashboardDense.needsIcon(for: .waiting), "arrow.up.right")
+        XCTAssertEqual(AskRowVerb.symbol(for: .endedWork), "eye")
+        XCTAssertEqual(AskRowVerb.symbol(for: .manualCheck), "checklist")
+        XCTAssertEqual(AskRowVerb.symbol(for: .waiting), "arrow.up.right")
     }
 }

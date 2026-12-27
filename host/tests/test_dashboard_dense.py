@@ -53,8 +53,11 @@ def test_the_page_has_one_scroll():
 
 
 def test_the_oldest_ask_is_never_force_unwrapped():
-    for name in FILES + ("DashboardDense.swift",):
-        assert not re.search(r"oldestAsk\([^\n]*\)!", _code(name)), name
+    """`AskRules.lead` is nil where nothing can be answered here."""
+    code = _code("AskBand.swift")
+    assert "let lead = AskRules.lead(" in code
+    assert "guard let lead," in code
+    assert not re.search(r"\blead!", code)
 
 
 def test_a_card_verb_opens_the_card_window_then_arms():
@@ -74,5 +77,5 @@ def test_the_compact_map_is_wired():
 
 
 def test_done_clears_has_one_copy():
-    for name in ("BoardCardView.swift", "BoardCardSheet.swift"):
+    for name in ("BoardCardActions.swift", "BoardCardSheet.swift"):
         assert "CardVerbRoute.doneClears" in _code(name), name

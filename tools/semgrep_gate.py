@@ -36,7 +36,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 
 VERSION = "1.190.0"
-SCAN_SECONDS = 120
+SCAN_SECONDS = 300
 REASONS = ("not_installed", "wrong_version", "timed_out", "failed", "incomplete")
 INSTALL_COMMAND = "host/.venv/bin/python tools/semgrep_gate.py install"
 
@@ -248,10 +248,13 @@ def _run_engine(root: Path, targets: list, scratch: Path) -> dict:
     # has no effect, and `~/.semgrep` is never written.
     env = {"PATH": "/usr/bin:/bin", "HOME": str(home), "TMPDIR": str(tmp),
            "LANG": "en_US.UTF-8", "SEMGREP_SEND_METRICS": "off"}
+    # `--timeout 0`: no limit per rule and file. The engine's own clock counts
+    # waiting for a processor, so on a busy Mac it gave up on the largest file
+    # (about a second of work). SCAN_SECONDS is the one deadline.
     argv = [_SANDBOX, "-p", _NO_NETWORK, str(install_dir() / "bin" / "semgrep"),
             "scan", "--quiet", "--metrics=off", "--disable-version-check",
             "--disable-nosem", "--json", "--max-target-bytes", "0",
-            "--timeout", "20", "--config", _RULES, *targets]
+            "--timeout", "0", "--config", _RULES, *targets]
     out, err = scratch / "answer.json", scratch / "errors.txt"
     with open(out, "wb") as stdout, open(err, "wb") as stderr:
         try:

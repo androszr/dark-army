@@ -131,9 +131,7 @@ its submodules, and the session state model. `board.py`, `dispatch.py` and
   hiding place**: `listen()` mints a `secrets.token_urlsafe(32)`,
   `channel_attach` carries it, the daemon replays it on every line down
   (`_send_to_channel`, read from the registry) and `_authentic` checks it
-  with `hmac.compare_digest`; **never written to a file**, never published
-  (a test asserts it absent from `detailed_snapshot()` and
-  `_permission_snapshot()`), and failing **closed** — a server that never
+  with `hmac.compare_digest`; **never in a file or a snapshot** (tested); an ask carries it too (`docs/hook-door-contract.md`, *Who may write an ask*); and failing **closed** — a server that never
   called `listen()` refuses everything. **`_attach_is_displaced` answers the
   claim itself**: `channel_attach` arrives on the hook socket, which
   authenticates nothing, so its port, pid and session id are merely
@@ -864,7 +862,10 @@ A row kept after its tab vanished publishes `tab_gone` (*A Grok turn outlives it
   a Claude session whose usage-limit card is still up once the reset the
   card or the statusline named has passed (plus `MARGIN_SECONDS`), at most
   `MAX_ATTEMPTS` times, and the row carries `limit_resume_at` until it does
-  (`set_limit_resume`, on by default; `test_limit_resume.py`).
+  (`set_limit_resume`, on by default; `test_limit_resume.py`). A Review &
+  merge reviewer it will not carry on in time is closed by its identity check
+  and its card requeued (`daemon_review_limits.py`; `docs/card-worktrees.md`,
+  *Review and merge*).
   An autopilot wake (`_type_goal_wake`, `docs/context-board.md`, *Goals
   and autopilot*) is not an eighth either: it is the goal card's own START at
   work, typed only into the pilot Dark Army started for a running goal, only
@@ -904,8 +905,8 @@ catalogue is `analytics/events.md`.
   choices and a `router_model` row key; its contract is `docs/local-model.md`,
   *The model router*.
   **Split traffic** (`split_proxy.py`, `daemon_split.py`): a loopback proxy on
-  the constant port 19877, started the first time Settings → Board → Local model
-  → *Send some work to the local model* leaves Off and kept until shutdown; `dispatch.split_argv` leads
+  the constant port 19877, started the first time Settings → Models → Local model
+  → *Send some work to the local model* leaves Off, kept until shutdown; `dispatch.split_argv` leads
   a Claude start (after the account lead, never a local or router launch) with
   `ANTHROPIC_BASE_URL`, the Haiku (and helper) model variables and loopback
   added to `NO_PROXY`/`no_proxy`;

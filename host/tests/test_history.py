@@ -516,6 +516,19 @@ async def test_an_api_error_is_labelled(daemon_with_history):
 
 
 @pytest.mark.asyncio
+async def test_a_usage_limit_is_labelled_usage_limit(daemon_with_history):
+    d = daemon_with_history
+    await d._handle_message({"event": "session_start", "session_id": "s1"})
+    await d._handle_message({"event": "add", "hook": "StopFailure",
+                             "session_id": "s1", "project": "p",
+                             "message": "You've hit your limit",
+                             "error_kind": "rate_limit"})
+    await _settle()
+    row = d._history._query("SELECT * FROM state_events WHERE to_state='error'")[0]
+    assert row["reason"] == "usage_limit"
+
+
+@pytest.mark.asyncio
 async def test_session_end_closes_the_story(daemon_with_history):
     d = daemon_with_history
     await d._handle_message({"event": "session_start", "session_id": "s1",

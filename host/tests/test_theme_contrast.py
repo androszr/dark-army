@@ -76,6 +76,44 @@ def test_the_third_text_tier_is_subtle_not_muted():
         assert "static let dim = muted" in theme
 
 
+#: Mac old colour name -> the look's colour it is in light. `docs/design-system.md`,
+#: *The Mac's new look*, is the same table.
+MAC_LIGHT = {
+    "canvas": "canvas", "surface": "card", "card": "card", "raised": "raised",
+    "field": "raised", "text": "text", "muted": "muted", "subtle": "subtle",
+    "accent": "accent", "accentInk": "accentInk", "line": "line",
+    "control": "subtle", "attention": "warning", "danger": "danger",
+    "needsYou": "needsYou", "onNeedsYou": "needsFillInk",
+}
+MAC_TEXT = ("text", "muted", "subtle", "accent", "control", "attention",
+            "danger", "needsYou")
+LOOK = json.loads((ROOT / "design-system/phone-look.json").read_text())["colors"]
+
+
+def _mac_light_in_theme() -> dict[str, str]:
+    import re
+    theme = (ROOT / "panel/Sources/BobPanel/Theme.swift").read_text()
+    return dict(re.findall(
+        r"^    static let (\w+) = SignalTokens\.[^\n]*\.inLight\(Look\.(\w+)\)$",
+        theme, re.M))
+
+
+def test_the_macs_light_table_is_the_one_drawn():
+    assert _mac_light_in_theme() == MAC_LIGHT
+
+
+@pytest.mark.parametrize("name", MAC_TEXT)
+@pytest.mark.parametrize("ground", ("canvas", "card", "raised"))
+def test_every_mac_text_colour_reads_in_light(name: str, ground: str):
+    ratio = contrast(LOOK[MAC_LIGHT[name]]["light"], LOOK[ground]["light"])
+    assert ratio >= 4.5, f"{name} on {ground} is {ratio:.2f}:1"
+
+
+def test_the_macs_filled_inks_read_in_light():
+    assert contrast(LOOK["accentInk"]["light"], LOOK["accent"]["light"]) >= 4.5
+    assert contrast(LOOK["needsFillInk"]["light"], LOOK["needsYou"]["light"]) >= 4.5
+
+
 @pytest.mark.parametrize("background", ("canvas", "surface"))
 def test_a_divider_reads_as_a_line(background: str):
     """A rule, and an unfilled chip's only edge, holds 2:1 on the grounds it

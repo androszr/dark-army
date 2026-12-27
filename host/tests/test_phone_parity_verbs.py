@@ -660,6 +660,7 @@ def test_a_changed_note_or_verb_gets_a_new_request_key():
 def test_the_comm_chat_reads_the_conversation_the_mac_serves():
     chat = _read(PHONE / "CommChatView.swift")
     assert "client.catchUpConversation(own)" in chat
+    assert "client.askConversationAgain(own)" in chat
     assert "PhoneCommHistory" not in _read(PHONE / "ParityVerbs.swift")
     # Nothing new is exposed by the daemon: the kind already exists.
     assert '"conversation"' in _read(API) or "kind == \"conversation\"" in _read(API)
@@ -674,3 +675,43 @@ def test_the_speed_up_stop_is_on_both_phone_tuples_and_the_phones_constant():
     assert set(ApiServer.REMOTE_ACTIONS) <= set(ApiServer.LAN_ACTIONS)
     actions = _read(PHONE / "Actions.swift")
     assert f'static let boardSpeedUpStop = "{verb}"' in actions
+
+
+# --- the answer's Send again -------------------------------------------------
+
+
+def _answering():
+    daemon = _Daemon()
+
+    async def answer_card_decision(card_id, answer, expected, resend=False):
+        daemon.calls.append(("answer", card_id, answer, expected, resend))
+        return True, "answered"
+
+    daemon.answer_card_decision = answer_card_decision
+    return daemon
+
+
+@pytest.mark.parametrize("mark,resend", [
+    ({}, False), ({"resend": "1"}, True), ({"resend": ""}, False),
+    ({"resend": "yes"}, False)])
+def test_the_answer_verb_carries_resend_at_home_and_away(mark, resend):
+    """`plans/2026-12-25-card-answer-reaches-agent.md`: the existing verb,
+    with a mark that tells Send again from a late replay of the first press."""
+    daemon = _answering()
+    srv = _server(daemon)
+    payload = dict(PAYLOADS["board_decision_answer"], **mark)
+    assert _home(srv, dict(payload))[0] == 200
+    _arm_lease()
+    assert _away(srv, dict(payload))[0] == 200
+    assert [c[-1] for c in daemon.calls] == [resend, resend]
+
+
+def test_send_again_is_refused_to_the_bot_and_to_the_session_token():
+    daemon = _answering()
+    srv = _server(daemon)
+    bot = _bot_with_write_on()
+    payload = dict(PAYLOADS["board_decision_answer"], resend="1")
+    assert _home(srv, dict(payload), device_id=bot)[0] == 403
+    assert _away(srv, dict(payload), device_id=bot)[0] == 403
+    assert daemon.calls == []
+    assert "board_decision_answer" not in api_mod.SESSION_ACTIONS

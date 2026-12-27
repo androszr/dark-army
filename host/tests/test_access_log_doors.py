@@ -21,6 +21,7 @@ import json
 import socket
 import urllib.error
 import urllib.request
+from concurrent.futures import ThreadPoolExecutor
 
 import pytest
 import pytest_asyncio
@@ -556,6 +557,10 @@ async def test_a_mailbox_frame_that_does_not_open_records_seal_on_the_relay_door
 
 @pytest_asyncio.fixture
 async def alerting_daemon(tmp_path, monkeypatch):
+    # One worker, so the executor runs in order and `_drain_executor` is a
+    # barrier: the diary line is fire-and-forget (`_log_event`), and with a
+    # second worker the drain's no-op can finish before the line is written.
+    asyncio.get_running_loop().set_default_executor(ThreadPoolExecutor(max_workers=1))
     d = BobDaemon()
     log = access_log.AccessLog(path=tmp_path / "access.jsonl")
     log.open()
@@ -584,6 +589,8 @@ class _Banners:
 
 
 async def _drain_executor():
+    """Every write handed to the executor so far has landed: true because the
+    `alerting_daemon` fixture gives the loop a one-worker, in-order executor."""
     await asyncio.get_running_loop().run_in_executor(None, lambda: None)
     await asyncio.sleep(0)
 

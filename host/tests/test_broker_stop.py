@@ -55,14 +55,33 @@ def _short_dir() -> str:
 
 def _pids_naming(sock: str) -> list:
     found = []
-    for proc in psutil.process_iter(["pid", "cmdline"]):
+    # The argv is read per process, never through `process_iter`'s attrs:
+    # macOS raises a bare SystemError for one that is exiting, and inside the
+    # walk that would end it on a process that has nothing to do with us.
+    for proc in psutil.process_iter():
         try:
-            argv = proc.info.get("cmdline") or []
-        except psutil.Error:  # pragma: no cover - a process that just went
+            argv = proc.cmdline() or []
+        except (psutil.Error, OSError, SystemError):
             continue
         if sock in argv:
-            found.append(proc.info["pid"])
+            found.append(proc.pid)
     return found
+
+
+def test_an_exiting_process_does_not_end_the_walk(monkeypatch):
+    """macOS raises SystemError from cmdline() on a process that is going."""
+    class Proc:
+        def __init__(self, pid, argv):
+            self.pid, self.argv = pid, argv
+
+        def cmdline(self):
+            if self.argv is None:
+                raise SystemError("KERN_PROCARGS2")
+            return self.argv
+
+    table = [Proc(1, None), Proc(2, ["broker", "--sock", "/tmp/x.sock"])]
+    monkeypatch.setattr(psutil, "process_iter", lambda: iter(table))
+    assert _pids_naming("/tmp/x.sock") == [2]
 
 
 def _kill_own_brokers(sock: str) -> None:

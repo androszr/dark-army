@@ -10,6 +10,8 @@ import tempfile
 # run's. `test_run_tmp.py` copies this block into a throwaway project.
 import atexit
 import importlib.util
+import subprocess
+import types
 
 
 def _load_run_tmp():
@@ -28,6 +30,21 @@ def _load_run_tmp():
 
 _run_tmp = _load_run_tmp()
 
+
+def _start_prune(store):
+    """Once a day, beside the run: drop the bytecode of folders that are gone
+    (`tools/pycache_prune.py`). Never the reason a run fails."""
+    try:
+        subprocess.Popen(
+            ["/usr/bin/nice", "-n", "15", sys.executable, "-I", os.path.join(
+                os.path.dirname(os.path.abspath(__file__)), os.pardir, os.pardir,
+                "tools", "pycache_prune.py"), store],
+            stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL, start_new_session=True)
+    except OSError:
+        pass
+
+
 # Bytecode for anything a test imports goes to a temp folder, never beside the
 # source. Tests load the agent pack's shunt wrappers straight from the vendored
 # template (`test_work_record._wrapper_module`), and a `__pycache__` left there
@@ -37,6 +54,8 @@ _run_tmp = _load_run_tmp()
 if not sys.pycache_prefix:
     sys.pycache_prefix = os.path.join(_run_tmp.shared(),
                                       "dark-army-tests-pycache")
+    if not os.environ.get("PYTEST_XDIST_WORKER"):
+        _start_prune(sys.pycache_prefix)
 
 _run_folder = None if _run_tmp.inherited() else _run_tmp.make()
 if _run_folder is not None:
@@ -78,6 +97,8 @@ import dark_army_daemon.grok_billing as grok_billing
 import dark_army_daemon.claude_usage as claude_usage
 import dark_army_daemon.identity as identity
 import dark_army_daemon.codex_rollouts as codex_rollouts
+import dark_army_daemon.machine_vitals as machine_vitals
+import dark_army_daemon.power_source as power_source
 import dark_army_daemon.usage_hold as usage_hold
 import dark_army_daemon.enrollment as enrollment
 import dark_army_daemon.paths as paths
@@ -469,6 +490,19 @@ def _no_live_claude_usage(monkeypatch):
     claude_usage.reset_cache()
     yield
     claude_usage.reset_cache()
+
+
+@pytest.fixture(autouse=True)
+def _no_live_machine_readings(monkeypatch):
+    """A test that pushes a snapshot runs no real `ping`, `ioreg` or `pmset`:
+    about a tenth of a second each time, and longer on a busy Mac. A reader
+    handed its own `run` (the tests about the readers) is untouched, and so is
+    a test that puts its own `subprocess.run` on the module."""
+    def refused(argv, *args, **kwargs):
+        raise OSError("a test reads no live machine figures")
+
+    for module in (machine_vitals, power_source):
+        monkeypatch.setattr(module, "subprocess", types.SimpleNamespace(run=refused))
 
 
 def pytest_configure(config):

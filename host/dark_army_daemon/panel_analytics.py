@@ -45,10 +45,12 @@ CARD_VERBS = (
     "reset", "delete", "move_backlog", "move_in_progress", "undo", "ask",
     "message", "manual_passed", "manual_failed", "manual_clear",
     "start_when_planned", "start_batch", "refine_batch", "start_epic",
-    "review_merge_all", "clear_done", "leave_batch",
+    "review_merge_all", "clear_done", "leave_batch", "move_prep", "move_up",
+    "move_down", "copy_title",
 )
 CARD_VIA = ("tile", "card_window", "menu", "drop", "batch", "row",
-            "library")
+            "library",
+            "context_menu")
 SESSION_VERBS = (
     "jump", "dismiss", "stop", "delete", "close_terminal", "low_priority",
     "switch_local",
@@ -78,9 +80,17 @@ BANNERS = ("not_answering", "cannot_start", "speed_up", "build", "phone_link",
            "not_enrolled")
 BANNER_VERBS = ("fix", "open_log")
 SETTINGS_SECTIONS = (
-    "general", "sessions", "board", "models", "projects", "devices",
-    "security", "pilotLessons", "advanced", "search",
+    "general", "board", "accounts", "models", "projects", "devices",
+    "security", "thisMac", "advanced", "search",
 )
+#: The Settings questions (`SettingsAsk.question`); `delete_flag` is the Flags
+#: window's, sent from a later stage.
+SETTINGS_QUESTIONS = (
+    "unpair", "end_away", "unenrol", "install_pack", "stop_pack",
+    "remove_account", "hand_off", "free_folders", "restore_settings",
+    "copy_desk_key", "stop_everything", "delete_flag",
+)
+SETTINGS_ANSWERS = ("act", "keep")
 SETTINGS_VIA = ("open", "sidebar", "key", "search", "palette")
 CONTROLS = ("toggle", "pick", "action")
 READ_KINDS = ("state", "events", "card", "reports", "plans", "autopilot",
@@ -116,7 +126,8 @@ TALK_OUTCOMES = ("sent", "picked", "other", "empty", "refused")
 COMM_COPIES = ("reply", "markdown", "code")
 CHARS_BUCKETS = ("lt_50", "lt_200", "lt_800", "gte_800")
 #: What a held press taken back was for (`UndoAction`).
-UNDO_ACTIONS = ("answer", "start", "done", "merge", "clear", "follow_up", "other")
+UNDO_ACTIONS = ("answer", "start", "done", "merge", "clear", "follow_up",
+                "plan", "move", "other")
 COLUMNS = ("prep", "backlog", "queue", "in_progress", "done", "other")
 #: Who added a card (`card_source.SOURCES`, plus `unknown` for an older Mac).
 CARD_SOURCES = ("owner", "workflow", "analytics", "papercut", "unknown")
@@ -160,6 +171,13 @@ PANEL_EVENTS: dict = {
                              "verb": _set(BANNER_VERBS)},
     "project_selected": {"waiting": bool, "working": bool},
     "permission_answer_pressed": {"allow": bool},
+    # A held answer from a Needs you card ended (`docs/panel-window-contract.md`,
+    # *Answering in place*).
+    "ask_answered_in_place": {
+        "where": _set(("band", "list", "map", "queue", "agent", "chat", "menu")),
+        "kind": _set(("question", "permission", "choices", "queue")),
+        "via": _set(("key", "click")),
+        "outcome": _set(("sent", "refused", "gone"))},
     "account_handoff_switched": {"on": bool},
     # A person picked the local model somewhere (`docs/local-model.md`).
     "local_model_chosen": {"surface": _set(("card", "terminal", "helpers",
@@ -213,6 +231,8 @@ PANEL_EVENTS: dict = {
                                 "duration_seconds": (0, 3600)},
     "setting_changed": {"setting": IDENTIFIER, "control": _set(CONTROLS),
                         "on": bool},
+    "settings_question_answered": {"question": _set(SETTINGS_QUESTIONS),
+                                   "answer": _set(SETTINGS_ANSWERS)},
     "panel_request_failed": {"kind": IDENTIFIER, "write": bool,
                              "reason": _set(REASONS),
                              "refusal": _set(REFUSAL_CODES)},
@@ -309,13 +329,6 @@ PANEL_EVENTS: dict = {
                             "lead": _set(("text", "thinking", "none"))},
     # One hold of the Chief Agent's chat mic on the Mac.
     "comm_mic_used": {"outcome": _set(("sent", "picked", "other", "kept", "empty", "refused"))},
-    # The Chief Agent's reply read aloud after a spoken line, one per armed
-    # line when it ends (`plans/2026-12-21-chief-replies-read-aloud.md`).
-    "reply_spoken": {"surface": _set(("bubble", "chat")),
-                     "ended": _set(("finished", "stopped", "barged", "dismissed",
-                                    "replaced", "expired", "cancelled")),
-                     "cut": bool, "code": bool, "question": bool,
-                     "duration_seconds": (0, 600)},
     # The dashboard's usage dials and the top bar's rings: which account's
     # details were opened, where, by hover or a pinning click, and how full
     # its rings were.

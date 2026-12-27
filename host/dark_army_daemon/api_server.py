@@ -2054,6 +2054,16 @@ class ApiServer:
                 status, ctype, body = await self._spawn_terminal(*spawn)
                 await self._respond(writer, status, ctype, body)
                 return
+            # Open an ended session again: a terminal and money, so awaited
+            # for its refusal like the spawn above. Desk only, on neither
+            # phone tuple.
+            reopen = self._reopen_request(request)
+            if reopen is not None:
+                ok, detail = await self._daemon.reopen_finished_session(reopen)
+                await self._respond(
+                    writer, 200 if ok else 409, "application/json",
+                    json.dumps({"ok": ok, "detail": detail or ""}).encode())
+                return
             # Test speed: the Mac panel's own button, behind `_authorised`
             # like every panel write and on neither phone tuple. It spends
             # the local model's time, so it is awaited for its refusals.
@@ -3047,6 +3057,18 @@ class ApiServer:
             return None
         return (str(payload.get("root") or ""), str(payload.get("tool") or ""),
                 str(payload.get("model") or ""))
+
+    def _reopen_request(self, request: _Request) -> Optional[str]:
+        """The session id of an authorised `reopen_session`, else None."""
+        if request.path != "/api/action" or request.method != "POST":
+            return None
+        if not self._authorised(request):
+            return None
+        payload = request.json()
+        if payload.get("action") != "reopen_session":
+            return None
+        session_id = payload.get("session_id")
+        return session_id if isinstance(session_id, str) and session_id else None
 
     def _local_speed_test_request(self, request: _Request) -> bool:
         """Whether this is an authorised `local_model_speed_test` (desk token
@@ -8389,7 +8411,10 @@ class ApiServer:
             # question the press drew; the store requires it.
             ok, detail = await self._daemon.answer_card_decision(
                 card_id, str(payload.get("answer") or ""),
-                str(payload.get("expected_decision_question") or ""))
+                str(payload.get("expected_decision_question") or ""),
+                # The card's Send again: without it a late replay of the
+                # first press is refused as before.
+                resend=str(payload.get("resend") or "") == "1")
             body = json.dumps({"ok": ok, "detail": detail}).encode()
             return (200 if ok else 409), "application/json", body
         if action == "board_decision_reopen":

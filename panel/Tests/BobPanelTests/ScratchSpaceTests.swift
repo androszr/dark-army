@@ -16,10 +16,10 @@ final class ScratchSpaceTests: XCTestCase {
     }
 
     private func rows(_ r: ScratchSpaceReport?, measuring: Bool = false,
-                      freeing: Bool = false, armed: Bool = false,
+                      freeing: Bool = false,
                       note: String = "") -> [SettingsRow] {
         SettingsMenuModel.scratchRows(report: r, measuring: measuring,
-                                      freeing: freeing, armed: armed, note: note)
+                                      freeing: freeing, note: note)
     }
 
     func testAnEmptyBodyDecodesToDefaultsAndAFullOneEveryField() throws {
@@ -52,8 +52,7 @@ final class ScratchSpaceTests: XCTestCase {
     func testTheGroupHasTheSixRowsInOrder() {
         let tree = SettingsMenuModel.rows(
             settings: DaemonClient.Settings(), context: DaemonClient.PanelContext(),
-            enrollment: Enrollment(), recordingShortcut: false, unenrolArmed: nil,
-            scratchSpace: report(), scratchFreeNote: "Freed 14.9 GB from 22 folders at 14:07")
+            enrollment: Enrollment(), recordingShortcut: false, scratchSpace: report(), scratchFreeNote: "Freed 14.9 GB from 22 folders at 14:07")
         guard let group = tree.first(where: { $0.id == "submenu:temporary-folders" }),
               case .submenu(_, let nested) = group.kind else {
             return XCTFail("no Temporary folders group")
@@ -82,11 +81,10 @@ final class ScratchSpaceTests: XCTestCase {
         XCTAssertEqual(free(report(), freeing: true).title, "Freeing…")
     }
 
-    func testTheArmedTitleNamesTheAmount() {
-        let armed = rows(report(), armed: true).first { $0.id == "custom:freeScratch" }!
-        XCTAssertEqual(armed.title, "Press again to free 15.1 GB")
+    func testTheFreeRowNamesTheAmount() {
         let idle = rows(report()).first { $0.id == "custom:freeScratch" }!
         XCTAssertEqual(idle.title, "Free 15.1 GB…")
+        XCTAssertTrue(idle.danger)
     }
 
     func testWithoutAReportTheRowsSayWhyInWords() {
@@ -105,12 +103,6 @@ final class ScratchSpaceTests: XCTestCase {
         }
     }
 
-    func testANewFigureDisarmsExactlyWhenTheFreeableAmountMoved() {
-        XCTAssertFalse(ScratchSpaceRules.disarmsOnNewReport(old: report(), new: report()))
-        XCTAssertTrue(ScratchSpaceRules.disarmsOnNewReport(
-            old: report(), new: report(freeable: 1_000_000_000)))
-    }
-
     func testTheFreedLineReportsTheRealFigureOrTheRefusal() {
         var ok = ScratchFreeResult(ok: true)
         ok.freedBytes = 14_900_000_000
@@ -122,15 +114,17 @@ final class ScratchSpaceTests: XCTestCase {
     }
 
     @MainActor
-    func testEveryOtherPressDisarmsFree() {
+    func testAFigureThatMovedClosesTheQuestion() {
         let client = DaemonClient()
+        client.context.settings = DaemonClient.Settings()
         let state = SettingsWindowState()
         let actions = SettingsActions(client: client, state: state)
         state.scratchSpace = report()
         actions.handleCustom(.freeScratch)
-        XCTAssertTrue(state.scratchFreeArmed)
-        actions.handleCustom(.copyDeskToken)
-        XCTAssertFalse(state.scratchFreeArmed)
+        XCTAssertNotNil(state.ask)
+        state.scratchSpace = report(freeable: 1_000_000_000)
+        actions.reconcileAsk()
+        XCTAssertNil(state.ask)
     }
 
     func testAPartialMeasureSaysSo() {

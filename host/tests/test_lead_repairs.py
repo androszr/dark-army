@@ -17,7 +17,6 @@ from dark_army_daemon import daemon as daemon_mod
 from dark_army_daemon import daemon_lead_route, dispatch, session_io, session_stats
 from dark_army_daemon import lead_route as lr, steering
 from dark_army_daemon.api_server import ApiServer
-from dark_army_daemon.daemon_lead_route import PERSONS_ONLY_REFUSAL
 from tests.test_lead_route_daemon import ASK_WORDS, World
 from tests.test_lead_route_daemon import _popup as _routed_popup
 from tests.test_lead_words import Words
@@ -72,7 +71,7 @@ async def test_b1_a_quote_about_one_question_never_picks_in_the_others(
     monkeypatch.setattr(words.d, "answer_questions", pick)
     ok, detail = await words.press(
         "pick", picks=[1, 1], persons_word="Blue please", question=COLOUR)
-    assert not ok and detail == PERSONS_ONLY_REFUSAL
+    assert not ok and detail == lr.refusal_words("quote")
     assert pick.await_count == 0
     ok, detail = await words.press(
         "pick", picks=[1, 1], persons_word="Blue, and yes delete it",
@@ -161,6 +160,8 @@ async def test_w2_a_leads_answer_is_not_pushed_as_the_user(words, monkeypatch):
         return True
 
     monkeypatch.setattr(words.d, "push_channel_event", push)
+    monkeypatch.setattr(words.d, "_channel_for_session",
+                        lambda sid: {"port": 1})
     words.park()
     words.state["state"] = "idle"
     ok, detail = await words.press("answer", text="blue")
@@ -293,7 +294,7 @@ async def test_a2_a_persons_turn_moves_the_route_and_refuses_the_lead(
     words.state["state"] = "idle"
     d._active_notifications.pop("s-card", None)
     ok, detail = await words.press("answer", text="blue")
-    assert not ok and detail == PERSONS_ONLY_REFUSAL
+    assert not ok and detail == lr.refusal_words("person_turn")
 
 
 @pytest.mark.asyncio
@@ -587,6 +588,8 @@ async def test_the_persons_answer_just_after_a_leads_word_is_their_turn(
         words, monkeypatch):
     monkeypatch.setattr(words.d, "push_channel_event",
                         AsyncMock(return_value=True))
+    monkeypatch.setattr(words.d, "_channel_for_session",
+                        lambda sid: {"port": 1})
     words.park()
     words.d._lead_acts["s-card"] = time.time()
     words.d._lead_own_typed("s-card")

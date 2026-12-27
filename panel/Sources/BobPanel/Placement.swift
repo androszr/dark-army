@@ -140,6 +140,25 @@ enum PanelPlacement {
         writeBody(body)
     }
 
+    /// The names a person gave the terminal tabs on this Mac, keyed by
+    /// session id (`TerminalTabNames`). A missing or wrong value reads as
+    /// empty, and an older build ignores the key.
+    static func terminalTabNames() -> [String: String] {
+        TerminalTabNames.decode(readBody()["terminal_tab_names"])
+    }
+
+    /// Merge the names in, removing the key when empty; every other key
+    /// survives.
+    static func saveTerminalTabNames(_ names: [String: String]) {
+        var body = readBody()
+        if names.isEmpty {
+            body.removeValue(forKey: "terminal_tab_names")
+        } else {
+            body["terminal_tab_names"] = names
+        }
+        writeBody(body)
+    }
+
     /// The project root the last successfully filed composer card used, or
     /// nil when none has been saved (or the stored value is garbage).
     static func composerRoot() -> String? {
@@ -354,6 +373,30 @@ enum PanelPlacement {
         } else {
             body.removeValue(forKey: checklistCompletedKey)
         }
+        writeBody(body)
+    }
+
+    // MARK: - The extra windows' frames
+
+    static let windowFramesKey = "window_frames"
+
+    /// An extra window's last frame by its name (`LookWindowStyle`), or nil
+    /// when none was kept or the stored value is garbage.
+    static func windowFrame(_ name: String) -> NSRect? {
+        guard let frames = readBody()[windowFramesKey] as? [String: Any],
+              let raw = frames[name] as? [Any] else { return nil }
+        let nums = raw.compactMap { ($0 as? NSNumber)?.doubleValue }
+        guard raw.count == 4, nums.count == 4, nums.allSatisfy(\.isFinite),
+              nums[2] > 0, nums[3] > 0 else { return nil }
+        return NSRect(x: nums[0], y: nums[1], width: nums[2], height: nums[3])
+    }
+
+    /// Merge the frame in, keeping every other window's and every other key.
+    static func saveWindowFrame(_ rect: NSRect, name: String) {
+        var body = readBody()
+        var frames = body[windowFramesKey] as? [String: Any] ?? [:]
+        frames[name] = [rect.origin.x, rect.origin.y, rect.size.width, rect.size.height]
+        body[windowFramesKey] = frames
         writeBody(body)
     }
 

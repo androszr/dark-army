@@ -88,12 +88,16 @@ GRANT_NAME = "suite-grants.jsonl"
 GRANT_MOST = 5
 GRANT_BY = ("lead", "person")
 GRANT_REASON_MOST = 200
+#: What Dark Army sets on the terminal of a Review & merge helper. Its runs are
+#: the merge's, not the build's: written down, never counted on the card.
+ORIGIN_ENV = "BOB_COMPANION_ORIGIN"
+REVIEW_ORIGIN = "card-review-merge|"
 #: Row endings where nothing ran, so nothing is counted.
 NOT_RUN = ("left", "gave_up", "refused")
 CARD_ID = re.compile(r"/\.worktrees/card-([0-9a-f]{8})(?:/|$)")
 #: The whole-suite commands, as `gate.sh`'s `CANON_*` texts have them.
 HOST_SUITE_ARGS = ["-q", "-n", "8", "-p", "no:cacheprovider"]
-PANEL_SUITE = "swift build --build-tests && swift test --skip-build"
+PANEL_SUITE = "swift build --build-tests && python3 ../tools/panel_tests.py"
 PHONE_SUITE = re.compile(
     r'cd ios && xcodebuild test -project BobPhone\.xcodeproj -scheme BobPhone '
     r'-destination "platform=iOS Simulator,name=iPhone[A-Za-z0-9 ().-]*" '
@@ -155,9 +159,11 @@ PHONE_DESTINATION = re.compile(
     re.escape(DESTINATION)
     + r"(.*?)(?= -| (?:test|test-without-building|build|build-for-testing|clean)(?: |$)"
     r"| \w+(?:\[[^\]]*\])?=|$)")
-#: An app's own program on a simulator. A widget (`PlugIns/…appex/`) is not one.
+#: What Xcode calls the copies it makes of a phone to test on several at once.
+CLONE_NAME = re.compile(r"^Clone \d+ of ")
+#: An app's own program on a simulator, or on such a copy. A widget (`PlugIns/…appex/`) is not one.
 SIMULATOR_APP = re.compile(
-    r"(?P<phone>.*/CoreSimulator/Devices/(?P<udid>[^/]+))"
+    r"(?P<phone>.*/(?:CoreSimulator/Devices|XCTestDevices)/(?P<udid>[^/]+))"
     r"/data/Containers/Bundle/Application/[^/]+/[^/]+\.app/[^/]+$")
 
 #: pid -> (ppid, start time, processor seconds, program)
@@ -565,10 +571,11 @@ class Watch:
         ids, names = phones
         if udid in ids or not (ids or names):
             return True
+        copy = "/XCTestDevices/" in folder
         if not names:
-            return False
+            return copy  # a copy has an id of its own: it may be this phone's
         name = self._phone_name(folder)
-        return name is None or name in names
+        return name is None or (CLONE_NAME.sub("", name) if copy else name) in names
 
     def app_work(self, table: Table, members: "Dict[int, str]") -> float:
         """What the app on the phone under test gained since the last look. A
@@ -761,6 +768,10 @@ def renamed(command: "List[str]", old: str, new: str) -> "List[str]":
 # --- a card's run allowance ------------------------------------------------------
 
 
+def for_review() -> bool:
+    return os.environ.get(ORIGIN_ENV, "").startswith(REVIEW_ORIGIN)
+
+
 def card_of(cwd: str) -> str:
     """The card whose folder `cwd` is in (8 hex), or "". No card, no limit."""
     found = CARD_ID.search(cwd or "")
@@ -883,8 +894,9 @@ def card_tally(folder: Path, card: str, rows: "Optional[List[dict]]" = None) -> 
             past = (tally["runs"] >= CARD_RUNS + tally["added"]
                     or (suite == "phone"
                         and tally["phone"] >= CARD_PHONE_RUNS + tally["added"]))
-            tally["runs"] += 1
-            tally["phone"] += phone
+            if row.get("review") is not True:
+                tally["runs"] += 1
+                tally["phone"] += phone
             ended = sum(_seconds(row.get(key)) for key in ("at", "wait_s", "held_s"))
             if since and ended <= since:
                 continue
@@ -1011,6 +1023,8 @@ def _row(label: str, at: float, wait_s: float, ended: str, code: int, held_s: fl
            "quiet_s": round(quiet_s, 1), "peak_gb": peak_gb}
     if front:
         row["front"] = True
+    if for_review():
+        row["review"] = True
     if build:
         row["build"] = build  # an app build: `lane` or `line`
     # What kind of run it was, never the command itself.
@@ -1214,6 +1228,10 @@ def admitted(path: Path, command: "List[str]", label: str, at: float, waited: fl
     if not card:
         return True
     tally = card_tally(path.parent, card)
+    if for_review():
+        # Only the stuck rule and two reds in a row still stop a review.
+        tally.update(runs=0, phone=0)
+        announce = False
     why = refusal(tally, command)
     if why is None:
         if announce:

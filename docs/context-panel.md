@@ -31,13 +31,13 @@ nothing selects itself on open, arrows walk agents only while one is open,
 
 **The dashboard covers the wide pane only** (`DashboardView.swift`,
 `DashboardModels.swift`; the column stays usable): the sidebar's first
-row draws `LivePulse`, the five-cell strip, the **Map** (`FleetMapPane`,
-**expand**; `fleet_map_portrait_pressed` `where` = `dashboard` /
-`map_full`) beside Needs you / Under way / Recently landed / limits, then machine
+row draws the answer band (`AskBand`, *Answering in place*), the five-cell
+strip, the **Map** (`FleetMapPane`, **expand**; `fleet_map_portrait_pressed`
+`where` = `dashboard` / `map_full`) beside Under way / Recently landed / limits, then machine
 (`GET /api/vitals-history` every 15 s while shown) and using this Mac, and below
 the fold *what is using this Mac* (`GET /api/processes` every 5 s) and the local model. **It follows the project
-rail**: its headline picker (All, or one project) writes the rail's choice, which
-the strip, the Map and the lists keep (`DashboardRules.inScope`); the
+rail**: the rail's choice is what the band, the strip, the Map and the lists keep
+(`DashboardRules.inScope`; the band's "+N elsewhere" goes back to All); the
 prompt reads `~/dashboard/<scope>`; machine, limits, spend stay fleet-wide. Ages ride `DashboardAgeClock` leaf `TimelineView`s gated on
 `client.visible`; stages and the session → card map are cached
 (`DashboardCardCache`). It decides nothing itself (`DashboardRules`): every press goes through `PanelView`'s
@@ -106,7 +106,7 @@ branch`, state, the `card ⌗` / `jump ↗` chips), which stays put on both
 tabs. Under the header, on both tabs, `MessageQueueBand` draws the row's `message_queue` verbatim (`docs/steering-queue.md`). **A session Dark Army started says so on its own row.** `origin.py` stamps
 `BOB_COMPANION_ORIGIN` into the terminal at the spawn, the hook carries it
 beside the enrolment key, and the row publishes `origin_by` / `origin_card` /
-The Accounts tiles under Settings ▸ Board ▸ Accounts and a row's
+The Accounts tiles under Settings ▸ Accounts and a row's
 `handoff_line` are the daemon's words drawn verbatim
 (`docs/launch-accounts.md`). `origin_line` — composed once by `origin.sentence()`, drawn **verbatim**,
 **all three absent** where nobody stamped one. Four kinds (Start, Refine, a
@@ -186,7 +186,7 @@ Autopilot, History and Scouting are segments of the top bar's view switch
 No Review or Worktrees page: a review run's Needs you entry opens its
 terminal row; a card's folder and branch are on its card.
 The view switch, on the bar's left between mask and prompt, decides the left side. Comm is no tab — its door is
-the **Lead Agents** tile at the foot of the project rail (below).
+the sidebar's **Lead Agents** row (below).
 Empty states are one `Blankslate`; the bar's prompt is the bare path
 `~/board/<scope>`; Increase Contrast swaps `line`/`muted` for
 `control`/`text` (`docs/panel-window-contract.md`, *One empty state*). The Library (`Tab.reports`, `RailLayout.LeftPane.reports`,
@@ -200,7 +200,7 @@ previous range, a trend of waiting-for-you against agent-working
 with release lines and shaded rule spans, cards finished per day, **What to do
 next** (each line's one button: Review & merge all arms the Done heading's bulk
 button for the person's confirm, Lead Agents opens the chat, the model router
-opens Settings → Board, *Show the cards* unfolds the line's cards), an average card's time and tokens
+opens Settings → Models, *Show the cards* unfolds the line's cards), an average card's time and tokens
 per finished card (`HistoryInsightsViews.swift`; words verbatim, `Theme`
 colours only). Then the lower panels (By project, By model,
 Helpers, Skills, Rhythm, Limits: `DeskBreakdowns`, folded by `HistoryDesk.prepare`)
@@ -226,7 +226,7 @@ there is more than one project**, and draws **three kinds, named by what
 you do**, which are also their rank: `answer` (a permission ask or a
 question), `look` (a card whose assistant has gone, or a hand-check
 somebody asked for), `stopped` (an agent waiting on somebody).
-`InboxWireKind` (ten names, `permission` to `decision`; a proposed Settings switch routes to Settings, whose strip is in `docs/panel-window-contract.md`, and `decision`, the last, is an Answer for a card parked on a one-way question that opens the card) is the name `inbox_ack` is keyed on and ranks inside a kind. **Nothing FYI is listed**: a ready plan
+`InboxWireKind` (ten names, `permission` to `decision`; a proposed Settings switch routes to Settings, whose strip is in `docs/settings-window.md`, and `decision`, the last, is an Answer for a card parked on a one-way question that opens the card) is the name `inbox_ack` is keyed on and ranks inside a kind. **Nothing FYI is listed**: a ready plan
 is the Backlog tab's, a closed card awaiting review the Done column's, a
 burst of refused knocks the access-log window's. No tag, every edge red,
 and the count is the length of the list on every surface.
@@ -268,11 +268,11 @@ card's summary or steps — say what this is. `Inbox.sentence(for:refusal:
 queueReason:)` is **Dark Army's own words or nothing** (refusal, then queue
 reason), drawn only where non-empty.
 
-**The inbox routes; it does not answer, on both surfaces.** The whole row
-is one press: a session entry calls `show(_ row:)`, a card entry
-`showCard(card:)`; the phone opens the agent or card sheet. Every board
-verb, the answer box and the Mac's permission verdict live on the destination;
-only the phone's row answers a permission ask (`docs/phone-contract.md`). **One verb,
+**What can be answered is answered where it is read, on both surfaces**
+(the Mac: `docs/answering-in-place.md`; the phone:
+`docs/phone-contract.md`). The rest opens: a session entry calls `show(_
+row:)`, a card entry `showCard(card:)`; every board verb and the answer box
+live on the destination. **One verb,
 one meaning: Dismiss.** A row's Dismiss (a 24pt × on the Mac, 5 s Undo; a swipe on
 the phone) and the header's **Dismiss all** (armed then confirmed, disarmed by a changed list; on the Mac in the toolbar's list and the Dashboard's, `NeedsYouDismiss`, whose held rows join `NeedsYou.build`'s `acks`)
 are `inbox_ack` — a daemon-shared hide until the subject changes; **a
@@ -293,7 +293,7 @@ buckets alone (`PhoneInbox.liveBuckets`), the Mac's `Category.live`.
 
 The phone restores the tab, the Menu (over the tab it stood on), its section, sheet trail and drafts after the
 lock and a cold launch, and reopens each agent on the page it was last left on (`docs/phone-contract.md`,
-*The phone comes back where you left it*). The phone's Comm page (behind the Menu), its shared
+*The phone comes back where you left it*). The phone's leads' chat (a row on Agents), its shared
 project choice and project screen: `docs/phone-contract.md`, *The Comm tab talks
 to Lead Agents*, *One project choice across every tab*, *Siri asks Dark Army*.
 An unchanged check-in redraws no phone tab (`docs/phone-contract.md`).
@@ -328,8 +328,8 @@ watchdog's route and releases `PanelLock` by hand, and sheet-detaching is legal
 writes the same `visible`/`boardOpen` gate stdin does, both idempotent through
 `didSet`, the covered edge after a grace; `Placement.swift` keeps **a frame per screen** and clamps on every
 show; the Hard rules window (`HardRulesWindow.swift`, opened by Settings rows and `requestHardRules`) is one more auxiliary window, `docs/goal-readiness.md`; `SettingsMenuModel.rows` is the settings window's only inventory,
-placed into nine sidebar sections by `SettingsSections` (Pilot lessons before **Advanced**; diagnostics under
-**Advanced**; Restart, Quit and the kill switch in the sidebar footer) and a
+placed into nine sidebar sections by `SettingsHomes` (Restart, Quit and
+*Stop everything* under **This Mac**; `docs/settings-window.md`) and a
 preference **key is never renamed**; the keyboard is one `NSEvent` monitor
 (`installKeyMonitor`) asking `KeyRouter.editing`, with Escape climbing
 `RailLayout.escapeRung` and arm-then-confirm in `RowActions` — **a focused
@@ -441,24 +441,17 @@ row a goal card and the cards its pilot filed (`goal_id`) come first, one
 tray per goal headed `Autopilot · <goal>` with the goal's stage bar, folding
 per goal and row (`auto:<goal>:<row>` in `board_epic_folds`), no START, menu
 or drop; the person's own cards follow under `Your cards`, or under their
-epics where the row has any. The column, verbs and drops are unchanged. Prep has **Refine** (dispatches a planning session); the plan that session attaches moves the card to Backlog, and every newly written card lands there. **A card outlines one verb, chosen by its column** (`CardActionWeight`): Answer while a decision waits outside Done, else Refine in Prep, Start in Backlog, Done in In progress once nobody is working it (`being_worked`; until then no verb and a quiet "In progress"), Review & merge in Done where offered; every other verb is dim words, Start in a new tab included, and an absent primary promotes nothing — with one kind-aware exception: a scout in Prep outlines Start, because it has no plan to refine. Verbs, the confirmation rule, headings and the card window: `docs/panel-window-contract.md`, *Card verbs and one confirmation rule*.
+epics where the row has any. The column, verbs and drops are unchanged. Prep has **Refine** (dispatches a planning session); the plan that session attaches moves the card to Backlog, and every newly written card lands there. **A card outlines one verb, chosen by its column** (`CardActionWeight`): Answer while a decision waits outside Done, else Refine in Prep, Start in Backlog, Done in In progress once nobody is working it (`being_worked`; until then no verb), Review & merge in Done where offered; every other verb is in the card's list, Start in a new tab included, and an absent primary promotes nothing — with one kind-aware exception: a scout in Prep outlines Start, because it has no plan to refine. Verbs, the confirmation rule, headings and the card window: `docs/panel-window-contract.md`, *Card verbs and one confirmation rule*.
 
-**The board draws one line per card** (`BoardRowDensity`; the
-phone's is `BoardTile`, with no choice), in the tile rows: importance, title, the summary's start, marks
-(DECISION, MANUAL CHECK, REVIEW, then on a Done card DOCS / ORDINARY / SENSITIVE
-(`change_risk`, a label only), NEEDS YOU, ENDED,
-REFUSED, ATTENTION, STARTING, REFINING,
-WORKING, AUTOPILOT, QUEUED, WAITS; phone: `docs/phone-contract.md`), area, project, assistant, the jump chip to its
-session where one is jumpable, and the column's one
-outlined verb (`CardActionWeight`, behind the tile's own gates and arms;
-"In progress" in its place while `being_worked`).
-A click opens that card in place as the tile (`Face.opened`) across the
-row's width, **one at a time**; a revealed card draws opened; a double
-click still reaches the card window. A compact row has no `rowTileCap` and
-no gap views — a release on a line lands before it. **One choice for the
-whole board**, Settings ▸ Board ▸ Compact cards: `board_compact` (on, never
-renamed, panel-only, off `PHONE_PREFERENCES`), carried to
-`BoardState.compactCards` by `PanelView`.
+**A compact row draws one line per card** (`BoardRowDensity`): face or
+symbol, title, project, the state in words (`CardStateRule`, the phone's
+rule), the one button, with the coral hand where the card waits for the
+person. A tile adds the title whole and a bar where there is an estimate. A
+click opens the card's window. A compact row has no `rowTileCap` and no gap views —
+a release on a line lands before it. **One choice for the whole board**,
+Settings ▸ Board ▸ Compact cards: `board_compact` (on, never renamed,
+panel-only, off `PHONE_PREFERENCES`), carried to `BoardState.compactCards`
+by `PanelView`. The phone's is `BoardTile`, with no choice.
 
 **The phone chooses several cards on a page of its own** (Prep,
 Backlog, Done; `board_refine_batch`, `board_start_batch`,
@@ -474,7 +467,7 @@ search, a project change or a fold keeps select mode and its ticks, the
 batch button counts every ticked card drawn or not, and a tick never
 moves a tile (`BoardTileFacts`, `BoardVisible.rowTileCap`).
 
-**Each card shows who added it, and the board has a Filter beside its search** (13 Dec 2026): a badge on the line and tile, "Added by …" on the card window and `FILTER` with chips on the Mac; `docs/card-sources.md`.
+**Each card shows who added it, and the board has a Filter beside its search** (13 Dec 2026): "Added by …" on the card window and `FILTER` with chips on the Mac; `docs/card-sources.md`.
 
 **Typing and dragging publish nothing on `BoardState`** (14 Nov 2026): `CardEditorState` and `BoardDragState` hold the draft and the hover (`BoardScrollRedrawTests`).
 
@@ -486,10 +479,10 @@ moves the column, never this view. Three releases are no dispatch: **no
 assistant named** refuses in words and does *not* move the card; **Dark Army's
 launcher switched off** and **a card that already has a session** move it
 plainly. A fourth is a dispatch *pending a word*: an **unplanned** card
-dropped into In progress is **held** as `BoardState.pendingUnplanned` —
-nothing is sent — and a `.confirmationDialog` names what is being skipped;
-confirm replays with `skip_plan_gate`. The Start button's arm *is* that
-confirmation on its route: the inline pair asks **"Start without a plan?"**.
+dropped into In progress is **held** as the card's question
+(`BoardState.cardAsk`) — nothing is sent — and confirm replays with
+`skip_plan_gate`. A drop that starts is held five seconds with Undo, like the
+Start button, and every board write goes through `BoardCardActions`.
 
 The detail sheet gains a first-class **Plan** section when `plan_path` is set:
 `PlanDiagram` (the plan's `- **Stages:**` header as tiles, its `## Files to
@@ -500,12 +493,12 @@ containment. A missing plan file is one orange line plus the path.
 **A card leads with its summary.** `summary` is its own field end to end
 (store column, API allow-list, channel tool argument), because every surface
 must show it **without** the instructions; the prompt preview is the fallback.
-The assistant is chosen **on the card** by the mark switcher
-(`ProviderSwitch`: one focusable group, ← / → / Space / Return / Escape,
-one VoiceOver group named Assistant), gone once a session is bound; no
-surface draws an assistant menu. `ProviderChoice` is the shared rule,
-byte-pinned to the phone (`test_provider_switcher.py`); the key monitor
-stands aside on `KeyRouter.controlFocused` (never `keys.editing`).
+The assistant is chosen from the card's list (*Assistant*) and in the card
+window by the mark switcher (`ProviderSwitch`: one focusable group, ← / → /
+Space / Return / Escape, one VoiceOver group named Assistant), gone once a
+session is bound. `ProviderChoice` is the shared rule, byte-pinned to the
+phone (`test_provider_switcher.py`); the key monitor stands aside on
+`KeyRouter.controlFocused` (never `keys.editing`).
 
 **Clearing Done is a bulk destruction, so it is confirmed against an exact
 set.** `BoardStore.clear_done(expected_count, expected_token)` is one `BEGIN
@@ -714,12 +707,14 @@ waiting on picks is one Needs you entry that opens the run's terminal row
 (`docs/review-runs.md`).
 
 **The Terminals view and Lead Agents' tabs**: `docs/panel-window-contract.md`,
-*The Terminals view*.
+*The Terminals view*. Both draw one tab row (`TerminalTabRow`): waiting tabs
+first and held under the pointer (the agents' row only), a × and a right-click
+menu per tab, one close question, ⇧⌘W and ⌘W; Lead Agents' Chat | Terminal
+switch is the toolbar's segments.
 
 **Comm talks to Lead Agents** (`CommRail.swift`, `CommRules.swift`),
-inside the **Terminals view**, opened from the **Lead Agents** tile at
-the foot of the project rail (`ProjectRailRules.missionPress`; a second press
-closes the view, any project choice on the rail leaves it). It is no project
+inside the **Terminals view**, opened from the sidebar's **Lead Agents** row
+(or ⇧⌘L). It is no project
 tab: with `TerminalsPane.missionShown` the strip reads LEAD AGENTS, draws
 no project tabs and no git switch, and the pane draws `MissionTerminalColumn`
 alone, full width. The + may ask Claude or Local, and a local tab wears LOCAL
@@ -733,7 +728,7 @@ a second `TerminalPane` for the mission session drawn **only** there —
 `AgentDetailPane` only on Agents — so one pane states `panel_terminal` for
 that session at a time and the pty's width keeps one owner. **Or a chat**
 (5 Dec 2026, `MissionChatPane.swift`; `CommChat.swift` byte-equal with the
-phone's, `test_comm_chat.py`): Settings ▸ Hosted terminal ▸ *Terminals
+phone's, `test_comm_chat.py`): Settings ▸ General ▸ *Terminals
 as a chat*, `comm_chat`, on by default, panel-only (the `cyber_cursor`
 shape), for Lead Agents and every agent's Terminal tab. The window's
 chrome is Liquid Glass (`Glass.swift`), switched back to the opaque look by
@@ -777,8 +772,8 @@ reads. The launch push usually beats the token's minting, so the daemon
 calls `on_desk_token_ready` the moment `ApiServer.start()` returns and the
 app pushes again (never respawning). A 403 sends `context_refresh`, at most
 once a second, and the app pushes the context again (`docs/transport-contract.md`, *The loopback door
-has two tokens*). Settings → Advanced → **Copy desk key** (armed, then
-confirmed, drawn only while a key is held) puts it on the clipboard for the
+has two tokens*). Settings → Advanced → **Copy desk key** (it asks
+first, drawn only while a key is held) puts it on the clipboard for the
 person's own tools.
 
 ### The chat composer's Stop, counter and cap (13 Dec 2026)
@@ -881,7 +876,7 @@ green in hue and lightness), ended `Theme.faint` with a hollow dot.
 Focus on mount, Escape reaching the composer before `RailLayout.escapeRung`,
 ↑ recall, the "…" menu once a chat has words, `/` and `@` completion and the
 picture tiles: `docs/comm-composer.md`. Event `comm_completion_used {kind}`.
-Question dock, Chief Agent chat mic, replies read aloud: `docs/comm-composer.md`.
+Question dock, Chief Agent chat mic: `docs/comm-composer.md`.
 A sent picture draws above its words and opens large over the
 panel: `SentPictures`, byte-pinned with the phone's from `enum SentPictures {`
 down (`test_sent_pictures.py`); `docs/comm-composer.md`, *A sent picture*.

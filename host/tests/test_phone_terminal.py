@@ -321,6 +321,51 @@ def test_a_stream_that_cannot_open_says_so_and_stops_asking():
     assert "onLink: { linked = $0 }" in view
 
 
+def test_the_away_pane_says_connecting_until_a_frame_has_arrived():
+    """Away, the header said `live` the moment the pane opened, over nothing."""
+    pane = _read(PANE)
+    coordinator = _block(_block(pane, "struct PhoneTerminalHost"), "final class Coordinator")
+    polled = _block(coordinator, "private func openPolled(_ gen: Int)")
+    assert "onLink(true)" not in _code(polled)
+    assert "AwayTerminalFeed(now:" in polled
+    assert "client.onTerminalTrouble = {" in polled
+    assert "every check-in." not in pane
+    view = _block(pane, "struct PhoneTerminalPane")
+    assert 'return "connecting"' in view
+    assert "Connecting to your Mac. Away from home this can take half a minute." in view
+
+
+def test_a_terminal_that_cannot_be_read_says_why_and_offers_try_again():
+    pane = _read(PANE)
+    view = _block(pane, "struct PhoneTerminalPane")
+    assert 'DecryptButton("Try again")' in view
+    assert "PhoneAnalytics.shared.retryPressed()" in view
+    assert "FetchedRule.failedTitle(" in view
+    assert "ReadTrouble.plain(" in view
+    # The centred notice comes after the grid's single accessibility element.
+    assert view.index(".accessibilityElement(children: .ignore)") < view.index("centredTrouble")
+    coordinator = _block(_block(pane, "struct PhoneTerminalHost"), "final class Coordinator")
+    again = _block(coordinator, "func askAgain()")
+    assert "attach(" not in _code(again)
+    assert "setup(isReset" not in again
+    assert "DispatchQueue.main.async" in again
+    assert "openPolled(" in again and "askTerminalAgain(" in again
+    release = _block(coordinator, "private func releaseSink()")
+    assert "client.onTerminalTrouble = nil" in release
+
+
+def test_a_failed_terminal_read_is_reported_and_a_cut_short_one_is_not():
+    src = _read(CLIENT)
+    fetch = _block(src, "func fetchTerminalBytes(")
+    assert "onTerminalTrouble?(" in fetch
+    assert "RelayChannel.Trouble.cutShort" in fetch
+    assert "PhoneTerminalPane.olderMacSentence" in fetch
+    ask = _block(src, "func askTerminalAgain(")
+    assert "terminalUnsupported = false" in ask
+    assert "watchTerminal(session)" in ask
+    assert "await self.fetchTerminalBytes()" in ask
+
+
 def test_the_size_readout_is_observed_state_and_not_a_reference():
     """`size.cols = c` on a class held in `@State` mutates nothing SwiftUI
     watches, and that readout is exactly what the width rule is judged by."""

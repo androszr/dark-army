@@ -82,12 +82,15 @@ GROK_RULES_TEXT = (
     "at your home folder, or at Documents, Desktop, Downloads, Pictures, "
     "Music, Movies or Library inside it. On this Mac such a walk is charged "
     "to Dark Army and raises Photos, Music and Documents privacy prompts "
-    "naming it. Search only inside this project, Dark Army's own folder "
-    "~/.dark-army, this session's own scratch folder, and the folders Dark "
+    "naming it. Search only inside this project, this session's own "
+    "scratch folder, and the folders Dark "
     "Army knows (its checkout and every project onboarded to it, either "
     "direction): they are listed in ~/.dark-army/search-scope.json - read "
     "that one file (it holds folder paths and nothing else); never search "
-    "for it. Reading a file at a known exact path is always fine. A plan or "
+    "for it. The folder ~/.dark-army holds key files, so never search it "
+    "whole: name one file or one subfolder in it, or keep to its logs with "
+    "--include='*.jsonl' (rg: -g '*.jsonl'). "
+    "Reading a file at a known exact path is always fine. A plan or "
     "card file is never something to search for: a session started from a "
     "Dark Army card was handed its plan path, a card's plan_path is on the "
     "board (the dark_army_* board tools or Dark Army's panel), and "
@@ -287,8 +290,11 @@ NOTIFY_SCRIPT = textwrap.dedent('''\
         "Documents, Desktop, Downloads, Pictures, Music, Movies or Library "
         "inside it. On this Mac such a walk is charged to Dark Army and "
         "raises Photos, Music and Documents privacy prompts naming it. "
-        "Search only inside this project, Dark Army's own folder "
-        "~/.dark-army, this session's own scratch folder, and these folders "
+        "The folder ~/.dark-army holds key files, so never search it whole: "
+        "name one file or one subfolder in it, or keep to its logs with "
+        "--include='*.jsonl' (rg: -g '*.jsonl'). "
+        "Search only inside this project, this session's own scratch "
+        "folder, and these folders "
         "Dark Army knows (its checkout and every project onboarded to it, "
         "either direction):\\n{roots}\\n"
         "Reading a file at a known exact path is always fine. A plan or card "
@@ -299,7 +305,7 @@ NOTIFY_SCRIPT = textwrap.dedent('''\
     )
     SEARCH_SCOPE_FALLBACK = (
         "(Dark Army has not written its folder list yet - search only this "
-        "project, ~/.dark-army and your scratch folder)"
+        "project and your scratch folder)"
     )
 
     # The fifth standing instruction, same vehicle: where build output goes.
