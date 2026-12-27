@@ -576,6 +576,7 @@ def test_prepare_and_the_trial_prove_a_new_machine(ground, away, tmp_path, monke
     (home / ".dark-army-tests/.venv/bin/more").write_text("x")
     assert om.trial(folder, folder / "l", ID, []) == 1
     assert "needs Prepare again" in capfd.readouterr().out
+    assert not names.exists(), "the trial before is still told of"
     assert tool is not None
 
 

@@ -24,6 +24,7 @@ Stdlib only and Python 3.9-compatible, like `suite_lock.py`.
 from __future__ import annotations
 
 import argparse
+import contextlib
 import fnmatch
 import hashlib
 import importlib.util
@@ -982,7 +983,7 @@ def trial(folder: Path, lock: Path, machine_id: str, told: list) -> int:
                 tell(percent=percent, words="Testing")
         tell(percent=0, words="Sending the project")
         names = link.key_folder(folder, machine_id) / FAILED_NAME
-        if names.exists():
+        with contextlib.suppress(OSError):
             names.unlink()  # it told of the trial before
         got = test_there(machine, link.read_state(folder).get(machine_id)
                          or link.state_of({}, machine_id), folder, copy, [], True,
