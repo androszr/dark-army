@@ -506,7 +506,7 @@ struct FleetMapPane: View {
         return FleetMap.agentNote(stationLabel: runningStation(sid) ?? "", tool: call.tool)
     }
 
-    /// The note under a Chief, Lead or Support face.
+    /// The note under a Chief, Lead, Support or Delivery face.
     private func tierNote(_ row: SectionRow) -> String {
         FleetMap.tierNote(category: row.category,
                           station: runningStation(row.agent.sessionId) ?? "")

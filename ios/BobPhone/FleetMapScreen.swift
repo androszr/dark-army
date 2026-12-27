@@ -95,7 +95,8 @@ struct FleetMapScreen: View {
     private var stations: [FleetStation] { activity.stations }
 
     /// The rows drawn, by session id so a colour slot holds still: the live
-    /// buckets, and a finished Chief, Lead or Support Agent whose tab is open.
+    /// buckets, and a finished Chief, Lead, Support Agent or Delivery
+    /// Lead whose tab is open.
     static func rows(agents all: Agents, mission: MissionSection) -> [FleetRow] {
         let rows = all.running.map { FleetRow(agent: $0, category: .running) }
             + all.waiting.map { FleetRow(agent: $0, category: .waiting) }
@@ -498,7 +499,7 @@ struct FleetMapScreen: View {
         return FleetMap.agentNote(stationLabel: runningStation(sid) ?? "", tool: call.tool)
     }
 
-    /// The note under a Chief, Lead or Support face.
+    /// The note under a Chief, Lead, Support or Delivery face.
     private func tierNote(_ row: FleetRow) -> String {
         FleetMap.tierNote(category: row.category,
                           station: runningStation(row.agent.sessionId) ?? "")

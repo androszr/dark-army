@@ -214,25 +214,28 @@ enum FleetMap {
             return mission.tabs.filter { $0.chief && $0.alive }.map(\.sessionId)
         case .support:
             return mission.tabs.filter { $0.support && $0.alive }.map(\.sessionId)
+        case .delivery:
+            return mission.tabs.filter { $0.delivery && $0.alive }.map(\.sessionId)
         case .lead:
             let main = mission.alive && !mission.exited ? [mission.sessionId] : []
             return main + mission.tabs
-                .filter { !$0.chief && !$0.support && $0.alive }.map(\.sessionId)
+                .filter { !$0.chief && !$0.support && !$0.delivery && $0.alive }
+                .map(\.sessionId)
         case .agent:
             return []
         }
     }
 
     /// The rows a Map draws. **A Map calls this one, with every live bucket
-    /// and `finished`**: a finished Chief, Lead or Support Agent stays while
-    /// its tab is open (and has no live row under the same id), a finished
-    /// card agent and an abandoned row never do, and the rest goes through the
-    /// four-argument `mapRows`, order kept.
+    /// and `finished`**: a finished Chief, Lead, Support Agent or
+    /// Delivery Lead stays while its tab is open (and has no live row under
+    /// the same id), a finished card agent and an abandoned row never do, and
+    /// the rest goes through the four-argument `mapRows`, order kept.
     static func mapRows<Row>(_ rows: [Row], sessionId: (Row) -> String,
                              originBy: (Row) -> String,
                              category: (Row) -> Category,
                              mission: MissionSection) -> [Row] {
-        let open = Set([FleetRole.chief, .lead, .support]
+        let open = Set([FleetRole.chief, .lead, .support, .delivery]
             .flatMap { openTabs($0, mission: mission) }
             .filter { !$0.isEmpty })
         let live = Set(rows.filter { category($0) != .finished && category($0) != .abandoned }
@@ -250,14 +253,15 @@ enum FleetMap {
     }
 
     /// The words under an empty tier. "Not open" and "none open" only when no
-    /// tab of the tier is open; the Lead row of the chart holds Support too.
+    /// tab of the tier is open; the Lead row of the chart holds Support and the
+    /// Delivery Lead too.
     static func emptyTierWords(_ role: FleetRole, mission: MissionSection) -> String {
         if role == .chief {
             return openTabs(.chief, mission: mission).isEmpty
                 ? "chief agent · not open" : "chief agent · open"
         }
-        let open = openTabs(.lead, mission: mission).count
-            + openTabs(.support, mission: mission).count
+        let open = [FleetRole.lead, .support, .delivery]
+            .reduce(0) { $0 + openTabs($1, mission: mission).count }
         return open == 0 ? "lead agents · none open" : "lead agents · \(open) open"
     }
 
@@ -269,7 +273,7 @@ enum FleetMap {
         return category == .finished ? "finished" : "asleep"
     }
 
-    /// The line under a Chief, Lead or Support face: the station of its
+    /// The line under a Chief, Lead, Support or Delivery face: the station of its
     /// running call, else "finished", else nothing.
     static func tierNote(category: Category, station: String) -> String {
         if !station.isEmpty { return station }

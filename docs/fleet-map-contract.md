@@ -10,7 +10,7 @@ The panel's dashboard (`DashboardView.mapPanel`, with an **expand** that fills
 the wide pane) and the phone's Menu > Map draw it. Inspired by lot-map (MIT); no code or art copied.
 
 **Tiers.** `FleetMap.role` sorts rows in `ProjectRailRules.split`'s order
-(chief, support, `CommRules.isMissionRow`, else card agent), pinned by a test.
+(chief, support, delivery, `CommRules.isMissionRow`, else card agent), pinned by a test.
 `FleetMap.groups`: the board's card (`card(forSession:)`), else `originCard`;
 rows with none form the last group, `no card`.
 
@@ -19,11 +19,11 @@ one reading of "open": the tier's tabs that are `alive`, and for the Lead tier
 the main tab while `mission.alive` and not `mission.exited` (an exited main tab
 keeps its session id). Any Map, on either client, **must** take its rows through
 `FleetMap.mapRows(…, category:, mission:)` with every live bucket and
-`finished`: a finished Chief, Lead or Support Agent stays while its tab is open,
+`finished`: a finished Chief, Lead, Support Agent or Delivery Lead stays while its tab is open,
 a finished card agent and an abandoned row never do. It must take the words of
 an empty tier from `FleetMap.emptyTierWords`: the Chief reads `not open` only
 with no open tab (`open` when his tab has no row yet), the Lead row `none open`
-only with no open Lead or Support tab, else `N open`. The Chief's dashed circle stays wherever his
+only with no open Lead, Support or Delivery Lead tab, else `N open`. The Chief's dashed circle stays wherever his
 face is not drawn. Under a finished face the note reads `finished`
 (`tierNote`) and the spoken word is `stateWord`'s. The four-argument `mapRows`
 keeps every bucket it is given and is for `FleetTiles` alone. The "needs you"
