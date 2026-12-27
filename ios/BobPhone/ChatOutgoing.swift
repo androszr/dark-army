@@ -49,29 +49,23 @@ enum ChatOutgoing {
     /// A sent record the journal never showed is dropped after this.
     static let forgotten: Double = 3600
 
-    /// Whether the person's turns recorded this record. One turn records one
-    /// record, so two equal messages need two turns.
-    private static func landing(_ record: Record, turns: [CommChat.Turn],
-                                used: inout Set<Int>) -> Bool {
-        let want = CommChat.normalised(record.text)
-        let file = record.paths.first.map { ($0 as NSString).lastPathComponent } ?? ""
-        let needle = want.isEmpty ? file : want
-        guard !needle.isEmpty else { return false }
-        // The Mac turned it down: it is not in the chat, whatever reads alike.
-        if record.state == "refused" || record.state == "stuck", !record.replyLost { return false }
-        // Only a press the Mac took may be found inside a longer turn. With
-        // no answer, only the same words are proof. A picture's file name is
-        // its own.
-        let taken = record.state == "accepted" || record.state == "done"
-        for (index, turn) in turns.enumerated() where turn.kind == "user" && !used.contains(index) {
-            if turn.ts > 0, turn.ts < record.createdAt - CommChat.clockSlack { continue }
-            let have = CommChat.normalised(turn.text)
-            if have == needle || ((taken || want.isEmpty) && have.contains(needle)) {
-                used.insert(index)
-                return true
-            }
+    /// The ids of the records the person's turns recorded (`CommChat.heard`:
+    /// one turn records one record, so two equal messages need two turns).
+    private static func landed(_ records: [Record], turns: [CommChat.Turn]) -> Set<String> {
+        let sent = records.map { record -> CommChat.Sent in
+            let want = CommChat.normalised(record.text)
+            let file = record.paths.first.map { ($0 as NSString).lastPathComponent } ?? ""
+            // The Mac turned it down: it is not in the chat, whatever reads alike.
+            let down = (record.state == "refused" || record.state == "stuck") && !record.replyLost
+            // Only a press the Mac took may be found inside a longer turn, or
+            // damaged. With no answer, only the same words are proof. A
+            // picture's file name is its own.
+            let taken = record.state == "accepted" || record.state == "done"
+            return CommChat.Sent(needle: down ? "" : want.isEmpty ? file : want,
+                                 at: record.createdAt, loose: taken || want.isEmpty)
         }
-        return false
+        return Set(zip(records, CommChat.heard(sent, turns: turns))
+            .compactMap { record, found in found == nil ? nil : record.id })
     }
 
     static func shape(of record: Record, macSilent: Bool, now: Double) -> Shape {
@@ -89,28 +83,28 @@ enum ChatOutgoing {
     static func bubbles(records: [Record], turns: [CommChat.Turn],
                         elsewhere: [String: [CommChat.Turn]] = [:], macSilent: Bool,
                         now: Double) -> [Bubble] {
-        var used: Set<Int> = []
-        var usedElsewhere: [String: Set<Int>] = [:]
-        var out: [Bubble] = []
-        for record in records.sorted(by: { $0.createdAt < $1.createdAt }) {
-            // Words that may have landed in a session since replaced are
-            // looked for there, and never offered as plainly unsent.
-            if !record.earlierSession.isEmpty, record.mayHaveArrived {
+        // Words that may have landed in a session since replaced are looked
+        // for there, and never offered as plainly unsent.
+        let moved = { (r: Record) in !r.earlierSession.isEmpty && r.mayHaveArrived }
+        // A transmit whose answer was lost may still have landed.
+        var found = landed(records.filter { !moved($0) && $0.state != "queued" }, turns: turns)
+        for (session, group) in Dictionary(grouping: records.filter(moved), by: \.earlierSession) {
+            let sent = group.map { record -> Record in
                 var sent = record
                 sent.replyLost = true
                 sent.createdAt = record.since ?? record.createdAt
-                if landing(sent, turns: elsewhere[record.earlierSession] ?? [],
-                           used: &usedElsewhere[record.earlierSession, default: []]) { continue }
-                out.append(Bubble(id: record.id, text: record.text, paths: record.paths,
-                                  shape: .mayHaveArrived, at: record.createdAt))
-                continue
+                return sent
             }
+            found.formUnion(landed(sent, turns: elsewhere[session] ?? []))
+        }
+        var out: [Bubble] = []
+        for record in records.sorted(by: { $0.createdAt < $1.createdAt })
+        where !found.contains(record.id) {
             let taken = record.state == "accepted" || record.state == "done"
-            // A transmit whose answer was lost may still have landed.
-            if record.state != "queued", landing(record, turns: turns, used: &used) { continue }
-            if taken, now - record.createdAt >= forgotten { continue }
+            if !moved(record), taken, now - record.createdAt >= forgotten { continue }
             out.append(Bubble(id: record.id, text: record.text, paths: record.paths,
-                              shape: shape(of: record, macSilent: macSilent, now: now),
+                              shape: moved(record) ? .mayHaveArrived
+                                  : shape(of: record, macSilent: macSilent, now: now),
                               at: record.createdAt))
         }
         return out

@@ -108,6 +108,8 @@ final class CommChatFeed: ObservableObject {
                 log.turns = []
                 log.arrived = [:]
                 log.work = nil
+                // Their turns' numbers begin anew.
+                echoes[session]?.removeAll { $0.turn != nil && $0.refusal.isEmpty }
             }
             log.work = WorkInHand.merged(page.work, into: log.work)
             log.key = page.key
@@ -244,7 +246,7 @@ final class CommChatFeed: ObservableObject {
     /// Drop the echoes the journal recorded or that aged out.
     func prune(_ session: String) {
         guard let list = echoes[session] else { return }
-        let kept = CommChat.pending(list, turns: log(session).turns,
+        let kept = CommChat.settled(list, turns: log(session).turns,
                                     now: Date().timeIntervalSince1970)
         if kept != list { echoes[session] = kept }
     }

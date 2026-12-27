@@ -232,6 +232,13 @@ case "landing":
     precondition(shown("sent", longer) == 1 && shown("sent", same) == 0)
     precondition(shown("stuck", longer, lost: true) == 1 && shown("stuck", same, lost: true) == 0)
     precondition(shown("accepted", longer) == 0)
+    // A taken message whose words landed in another order is the same one.
+    let long = "please look at the whole of the release notes, which I pressed"
+    let damaged = [turn(1, "please look at the whole of the release noteshich I pressed, w", 1002)]
+    let sent = [record("a", "done", long), record("b", "done", long, at: 1001)]
+    precondition(O.bubbles(records: sent, turns: damaged, macSilent: false, now: 1003).map(\.id) == ["b"])
+    precondition(O.bubbles(records: [record("a", "sent", long)], turns: damaged,
+                           macSilent: false, now: 1003).count == 1)
 case "session":
     typealias P = ChatPageRules
     precondition(P.activeSession(chief: true, chiefTab: nil, extra: nil, main: "lead") == "")
