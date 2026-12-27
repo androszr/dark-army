@@ -535,7 +535,8 @@ def test_a_calm_mac_gives_no_second_chance(tree, monkeypatch, tmp_path, capsys):
 def test_what_the_card_changed_is_never_run_again(
         tree, monkeypatch, tmp_path, capsys, changed, text):
     if changed.endswith("test_slow.py"):
-        monkeypatch.setattr(lc, "card_changes", lambda root, own=changed: [own])
+        monkeypatch.setattr(lc, "card_changes",
+                            lambda root, _base, own=changed: [own])
         changed = "host/x.py"
     runner = Again(_busy(), RED)
     code, out = _second(tree, monkeypatch, tmp_path, capsys, runner, changed, text)

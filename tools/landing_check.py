@@ -33,6 +33,10 @@ A suite that passed whole on an earlier merge commit of the same branch is not
 run whole again for a small change since (`carried`): an app the change does not
 touch is left out, and the host runs what `tools/touched_tests.py` picks beside
 the tests that were red. Any doubt runs the whole suite.
+
+A merge train (`DARK_ARMY_LANDS_ON`, the main line's tip under several merge
+commits) is checked whole, once, and judged against that tip. When it is red,
+`blame` says which card's commit is at fault.
 Exit 0 is green; 75 means nothing was proved
 (the test queue gave up or ended a stuck run, or another run held the
 simulator) and only those locks can cause it; anything else is red, and red
@@ -94,6 +98,8 @@ CARRY_RED = 20
 _CARRY_NEVER = ("tools/", ".claude/skills/buildidea/", "host/requirements",
                 "host/pyproject", "host/tests/conftest.py", "host/tests/guard_tier.py",
                 "host/tests/slow_tier.py")
+#: How many failed tests a red train is searched with.
+BLAME_MOST = 8
 #: Files that no test's subject is.
 _NOT_CODE = (".md", ".json", ".txt", ".jsonl", ".png", ".html")
 _ID = re.compile(r"^[A-Za-z0-9_./-]+$")
@@ -124,7 +130,7 @@ def environment(env) -> dict:
     out = {k: v for k, v in env.items()
            if k not in ("DARK_ARMY_ROOT", "DARK_ARMY_WORKTREE",
                         "DARK_ARMY_CARD_ID", "DARK_ARMY_BRANCH",
-                        "DARK_ARMY_CHECK_SECONDS",
+                        "DARK_ARMY_CHECK_SECONDS", "DARK_ARMY_LANDS_ON",
                         "GIT_OPTIONAL_LOCKS", "GIT_TERMINAL_PROMPT")}
     path = [p for p in out.get("PATH", "").split(os.pathsep) if p]
     out["PATH"] = os.pathsep.join(
@@ -134,7 +140,14 @@ def environment(env) -> dict:
     return out
 
 
-def differs(root: Path, *paths: str) -> bool:
+def lands_on(env) -> str:
+    """The commit this landing is judged against: a train's main line tip,
+    else the one merge commit's first parent."""
+    told = str(env.get("DARK_ARMY_LANDS_ON") or "")
+    return told if re.match(r"^[0-9a-f]{40,64}$", told) else "HEAD^1"
+
+
+def differs(root: Path, *paths: str, base: str = "HEAD^1") -> bool:
     """Whether the merge changes these folders on the main line. True on any
     doubt, a `HEAD` that is not a merge included."""
     def git(*args):
@@ -144,16 +157,16 @@ def differs(root: Path, *paths: str) -> bool:
     try:
         if git("rev-parse", "-q", "--verify", "HEAD^2") != 0:
             return True
-        return git("diff", "--quiet", "HEAD^1", "HEAD", "--", *paths) != 0
+        return git("diff", "--quiet", base, "HEAD", "--", *paths) != 0
     except (OSError, subprocess.SubprocessError):
         return True
 
 
-def gates(root: Path) -> list:
+def gates(root: Path, base: str = "HEAD^1") -> list:
     keys = ["host_tests"]
-    if differs(root, "panel", "ios"):
+    if differs(root, "panel", "ios", base=base):
         keys.append("panel_tests")
-    if differs(root, "ios"):
+    if differs(root, "ios", base=base):
         keys.append("phone_tests")
     return keys
 
@@ -364,7 +377,8 @@ class Proof:
     """What a run left to judge a failure by: the busiest minute of the Mac
     while it tested, and the lines that name what failed."""
 
-    KEPT = re.compile(r"^(FAILED |ERROR |panel tests: |=* ?\d+ (failed|passed|error))")
+    KEPT = re.compile(r"^(FAILED |ERROR |panel tests: |merge check: at fault: "
+                      r"|=* ?\d+ (failed|passed|error))")
 
     def __init__(self) -> None:
         self.load = 0.0
@@ -413,7 +427,7 @@ def failed_tests(key: str, proof: Proof) -> "list | None":
     return names if names and len(names) == count else None
 
 
-def card_changes(root: Path) -> "list | None":
+def card_changes(root: Path, base: str = "HEAD^1") -> "list | None":
     """What the merge brings to the main line, or None when git cannot say."""
     try:
         if subprocess.run(["git", "-C", str(root), "rev-parse", "-q", "--verify",
@@ -421,7 +435,7 @@ def card_changes(root: Path) -> "list | None":
                           stderr=subprocess.DEVNULL, timeout=120).returncode:
             return None
         done = subprocess.run(
-            ["git", "-C", str(root), "diff", "--name-only", "-z", "HEAD^1", "HEAD"],
+            ["git", "-C", str(root), "diff", "--name-only", "-z", base, "HEAD"],
             stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, timeout=120)
     except (OSError, subprocess.SubprocessError):
         return None
@@ -470,7 +484,8 @@ def the_cards_own(root: Path, changed: list, path: Path) -> str:
     return ""
 
 
-def second_chance(key: str, root: Path, proof: "Proof | None", again) -> bool:
+def second_chance(key: str, root: Path, proof: "Proof | None", again,
+                  base: str = "HEAD^1") -> bool:
     """Whether a red run is green after all: the Mac was overloaded, a few
     tests failed, none of them the card's own, and each passes three times
     alone. `again(names)` runs them once and answers whether all passed. One
@@ -484,7 +499,7 @@ def second_chance(key: str, root: Path, proof: "Proof | None", again) -> bool:
     elif len(names) > RERUN_MOST:
         why = "%d tests failed, too many to be the load" % len(names)
     else:
-        changed = card_changes(root)
+        changed = card_changes(root, base)
         if changed is None:
             why = "the card's changes could not be read"
         for name in names if changed is not None else ():
@@ -716,6 +731,35 @@ def check(key: str, root: Path, main_root: str, env: dict,
         shutil.rmtree(build, ignore_errors=True)
 
 
+def blame(key: str, root: Path, main_root: str, env: dict, runner,
+          left: "tuple[float, float]", base: str,
+          names: "list | None") -> tuple:
+    """Which merge commit of a red train is at fault: `(lines for the log,
+    seconds waited, seconds tested)`. The host's failed tests run again on each
+    of them (`train_blame.py`, one turn in the queue). A red app is its one
+    card's that touches it; of several, each may be. No line blames nobody."""
+    import train_blame
+
+    try:
+        if key != "host_tests":
+            found = train_blame.touching(
+                base, str(root), "ios", *(["panel"] if key == "panel_tests" else []))
+            sure = "at" if len(found) == 1 else "may be at"
+            return ["merge check: %s fault: %s" % (sure, c) for c in found], 0.0, 0.0
+        venv = venv_of(root, main_root)
+        if not names or venv is None or min(left) <= 0:
+            return [], 0.0, 0.0
+        _code, _ended, waited, tested, *proof = runner(queued(
+            root, "train-blame", [
+                sys.executable, str(root / "tools/train_blame.py"), base,
+                str(venv / "bin/pytest"), *names[:BLAME_MOST]], left),
+            root / "host", env)
+        return [line for line in (proof[0].lines if proof else ())
+                if line.startswith("merge check: ")], waited, tested
+    except (OSError, ValueError, subprocess.SubprocessError):
+        return [], 0.0, 0.0
+
+
 def main(root: "Path | None" = None, env=None, runner=run) -> int:
     env = os.environ if env is None else env
     root = Path(root or env.get("DARK_ARMY_WORKTREE") or os.getcwd())
@@ -724,13 +768,16 @@ def main(root: "Path | None" = None, env=None, runner=run) -> int:
     child = environment(env)
     fast = env.get("DARK_ARMY_CHECK_SCOPE") == "fast"
     child.pop("DARK_ARMY_CHECK_SCOPE", None)
-    keys = fast_gates(root) if fast else gates(root)
+    base = lands_on(env)
+    train = base != "HEAD^1"
+    keys = fast_gates(root) if fast else gates(root, base)
     print("merge check: %d gate(s) to check" % len(keys))
     red = untested = False
+    blamed: list = []
     wait_limit = wait_budget(env)
     waited = tested = 0.0
     for key in keys:
-        left = None if fast else carried(root, key, branch)
+        left = None if fast or train else carried(root, key, branch)
         if left == []:
             print("merge check: skipped %s (passed on this branch's last check, "
                   "and nothing it covers changed since)" % key, flush=True)
@@ -759,7 +806,7 @@ def main(root: "Path | None" = None, env=None, runner=run) -> int:
             (wait_limit - waited, TEST_SECONDS - tested), fast, args=left)
         waited += waiting
         tested += testing
-        whole = not fast and not left
+        whole = not fast and not left and not train
         if code == 0:
             if whole:
                 note_whole(root, key, branch, [])
@@ -771,7 +818,7 @@ def main(root: "Path | None" = None, env=None, runner=run) -> int:
             print("merge check: %s not run: the test queue or the simulator's "
                   "lock did not let it finish" % key, flush=True)
         elif not queue_ended and second_chance(
-                key, root, proof[0] if proof else None, again):
+                key, root, proof[0] if proof else None, again, base):
             if whole:
                 note_whole(root, key, branch, [])
             continue
@@ -786,7 +833,18 @@ def main(root: "Path | None" = None, env=None, runner=run) -> int:
             if too_long:
                 print("merge check: the tests ran past %d minutes"
                       % (TEST_SECONDS // 60), flush=True)
+            elif train:
+                told, waiting, testing = blame(
+                    key, root, main_root, child, runner,
+                    (wait_limit - waited, TEST_SECONDS - tested), base,
+                    failed_tests(key, proof[0]) if proof else None)
+                blamed += told
+                waited += waiting
+                tested += testing
     if red:
+        # Last, where the app reads them, below every suite's own output.
+        for line in blamed:
+            print(line, flush=True)
         return EXIT_RED
     if untested:
         return EXIT_TIMEOUT

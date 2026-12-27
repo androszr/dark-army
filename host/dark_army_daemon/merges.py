@@ -224,6 +224,8 @@ _MARKDOWN_LEAD = re.compile(
 
 #: What the card says while a merge runs, and the press's reply.
 MERGING_NOTE = "Merging this card's branch into main…"
+#: Added to it for every card of a merge train.
+TRAIN_SUFFIX = " Landing together with {0} other card{1}."
 #: While the project's merge checks run: `.format(n, total, label)` when the
 #: script said how many it runs (Dark Army's default does), else the second.
 MERGE_CHECKING_NOTE = "Merging: running check {0} of {1}, {2}…"
