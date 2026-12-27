@@ -63,6 +63,20 @@ final class FleetMapPressTests: XCTestCase {
         XCTAssertEqual(target("x", MissionSection(), origin: ""), .row)
     }
 
+    /// A finished face is pressed like a busy one: `PanelView.isMission` asks
+    /// this target, so every tier the Map now keeps must resolve to its tab.
+    func testAFinishedLeadAndChiefResolveToTheirTabs() throws {
+        let m = full
+        let rows = ["m", "b", "c", "p1"]
+        let drawn = FleetMap.mapRows(rows, sessionId: { $0 }, originBy: { _ in "mission" },
+                                     category: { _ in BobPanel.Category.finished }, mission: m)
+        XCTAssertEqual(drawn, ["m", "b", "c"])
+        XCTAssertEqual(target("b", m), .missionTab("t0"))
+        XCTAssertEqual(target("c", m), .missionTab("t-chief"))
+        XCTAssertEqual(target("m", m), .missionTab(""))
+        XCTAssertEqual(target("p1", m, origin: "card-start"), .row)
+    }
+
     func testTabWord() {
         XCTAssertEqual(FleetMapPress.tabWord(.missionTab("")), "main")
         XCTAssertEqual(FleetMapPress.tabWord(.missionTab("t0")), "extra")
