@@ -336,7 +336,8 @@ cd panel && python3 ../tools/suite_lock.py -- sh -c 'swift build --build-tests &
   a line saying so; the lock is never the reason a run cannot happen.
 - **The landing's whole run.** In Dark Army's own checkout the merge check
   (`tools/landing_check.py`, `docs/card-worktrees.md`, *The checks*) runs the
-  whole host suite on every merge commit, at the front of the queue, with its
+  whole host suite on every merge commit (the test tools' own tests only when
+  something they read changed), at the front of the queue, with its
   waiting and its testing timed apart (`docs/card-worktrees.md`, *The checks*,
   has both budgets and what each ending records). A side-by-side review
   therefore runs only what its change touches.

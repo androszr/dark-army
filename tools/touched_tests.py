@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """touched_tests.py: the change goes in, the test files to run come out.
 
-    python3 tools/touched_tests.py --root <checkout> --scratch <run scratch> [--guard]
+    python3 tools/touched_tests.py --root <checkout> --scratch <run scratch> [--guard | --asleep]
 
 Prints `TOUCHED: <n> files + guard` or `TOUCHED: full — <reason>`, one `why:`
 line a changed path, one `unsure:` line a path it could not be sure of, and the
@@ -17,7 +17,9 @@ that walk that app without naming its files.
 
 Every non-full answer holds the guard set (`host/tests/guard_tier.py`) and the
 files of the ids red in the newest red pytest row of `ship-attempts.json`.
-`--guard` answers with the guard set alone. The rules, with their reasons, are
+`--guard` answers with the guard set alone, `--asleep` with the tests of the
+test tools a whole run of this change may leave out
+(`host/tests/tooling_tier.py`; nothing on any doubt). The rules, with their reasons, are
 `docs/ship-efficiency.md`, *One full run per card*; `gate.sh` is the caller.
 
 Stdlib only and Python 3.9-compatible: it runs under whatever `python3` the
@@ -526,8 +528,8 @@ def red_files(scratch: Path, tree: Tree) -> "set[str]":
     return names & set(tree.tests)
 
 
-def guard_entries(root: Path) -> "list[str]":
-    """`guard_tier.guard_entries()` of the checkout, loaded as a package of
+def _registry(root: Path, module: str):
+    """A registry under `host/tests/` of the checkout, loaded in a package of
     its own so no other `tests` package is picked up."""
     sys.dont_write_bytecode = True
     name = "_touched_guard"
@@ -536,7 +538,17 @@ def guard_entries(root: Path) -> "list[str]":
     package = types.ModuleType(name)
     package.__path__ = [str(root / "host/tests")]
     sys.modules[name] = package
-    entries = importlib.import_module(name + ".guard_tier").guard_entries()
+    return importlib.import_module(name + "." + module)
+
+
+def asleep(root: Path, head: str) -> "list[str]":
+    """The test tools' own test files that nothing changed since `head` wakes."""
+    return _registry(root, "tooling_tier").asleep([p for _, p in changes(root, head)])
+
+
+def guard_entries(root: Path) -> "list[str]":
+    """`guard_tier.guard_entries()` of the checkout."""
+    entries = _registry(root, "guard_tier").guard_entries()
     if not entries:
         raise Full("the guard set is empty")
     return list(entries)
@@ -613,8 +625,16 @@ def main(argv: "list[str] | None" = None) -> int:
     parser.add_argument("--root", required=True)
     parser.add_argument("--scratch", required=True)
     parser.add_argument("--guard", action="store_true", help="the guard set alone")
+    parser.add_argument("--asleep", action="store_true",
+                        help="the tests of the test tools this change does not wake")
     args = parser.parse_args(argv)
     root = Path(args.root).resolve()
+    if args.asleep:
+        try:
+            print(" ".join(asleep(root, baseline_head(root, Path(args.scratch)))))
+        except Exception:  # a doubt leaves nothing out
+            print("")
+        return 0
     first, why, run = guard_only(root) if args.guard else pick(root, Path(args.scratch))
     if hasattr(sys.stdout, "reconfigure"):
         sys.stdout.reconfigure(encoding="utf-8", errors="replace")

@@ -1234,6 +1234,30 @@ read whole stands, and each role's own budget in `inventory --check`
 (`ROLE_BUDGETS` since 6 Dec 2026; the 24% aggregate floor before it) is the
 bound on any brief growing.
 
+## Tests of the test tools
+
+*27 Dec 2026.* Seventeen host files test our own build and test machinery (the
+gate helper, the test queue, the simulator lock, the brief evaluation, the build
+check). They were about 40% of the host suite's test time and said nothing about
+the app. `host/tests/tooling_tier.py` lists each with every path that wakes it.
+
+- **They sleep** in a landing's whole run and in a build's closing run while
+  nothing on their list, nor the file itself, changed. The run says how many.
+- **Any doubt runs them all**: no baseline, a commit that is no merge, a change
+  that cannot be read, or one to what every run shares (`ALWAYS`: `conftest.py`,
+  `pytest.ini`, the requirements and the like).
+- **Nothing of the app can hide there.** `test_tooling_tier.py` fails for a file
+  that imports a module, or opens a path from the checkout's root, that it does
+  not list; for a `SAFETY` test; and past 20 files. A test of the shipped daemon
+  (`test_merge_lanes.py`, `test_chief_rebuild_daemon.py`) is no such test. The
+  briefs' wording about the gate is `test_ship_gate_briefs.py`, which never
+  sleeps, so an edited brief does not wake the gate's own tests.
+- **They still run whole** on every push (`.github/workflows/tests.yml`), in a
+  deploy (`docs/deploy.md`: it has no baseline, so nothing sleeps), in a release
+  and in any plain `pytest`. There is no run of its own at night: a maintenance
+  chore is a read-only agent session (`docs/maintenance-runs.md`), and a
+  scheduled test run would need a new kind of job.
+
 ## One full run per card
 
 *22 Dec 2026.* A card ran the whole host suite about twice and queued for each

@@ -94,6 +94,35 @@ def test_the_host_suite_runs_always_in_the_queue_with_eight_workers(
     assert "merge check: 1 gate(s) passed" in out
 
 
+@pytest.mark.parametrize("branch_file, asleep", [
+    ("host/x.py", "test_tool.py"),          # nothing the tool's test reads
+    ("tools/tool.py", None),                # the tool itself
+    ("host/tests/conftest.py", None),       # any run at all
+])
+def test_the_test_tools_own_tests_sleep_until_something_they_read_changes(
+        tree, monkeypatch, capsys, branch_file, asleep):
+    real = (Path(lc.__file__).parents[1] / "host/tests/tooling_tier.py").read_text()
+    head, _, rest = real.partition("TOOLING: dict")
+    _commit(tree, "host/tests/tooling_tier.py", head + 'TOOLING = {"test_tool.py": '
+            '("tools/tool.py",)}\n' + rest[rest.index("\ndef _wakes"):])
+    _merge(tree, branch_file)
+    code, _keys, out, runner = _run(tree, monkeypatch, capsys)
+    assert code == 0
+    assert runner.ran[0][3].get("DARK_ARMY_TOOLING_ASLEEP") == asleep
+    assert ("1 test file(s) of the test tools left out" in out) == bool(asleep)
+    # A merge train is judged against the main line under all of its merges.
+    first = subprocess.run(["git", "-C", str(tree), "rev-list", "--max-parents=0", "HEAD"],
+                           capture_output=True, text=True).stdout.strip()
+    _code, _keys, _out, runner = _run(tree, monkeypatch, capsys,
+                                      env={"PATH": ENV["PATH"],
+                                           "DARK_ARMY_LANDS_ON": first})
+    assert "DARK_ARMY_TOOLING_ASLEEP" not in runner.ran[0][3]
+    # No merge to compare: everything runs.
+    _git(tree, "checkout", "-q", "--detach", "card")
+    _code, _keys, _out, runner = _run(tree, monkeypatch, capsys)
+    assert "DARK_ARMY_TOOLING_ASLEEP" not in runner.ran[0][3]
+
+
 @pytest.mark.parametrize("branch_file, main_file, expected", [
     ("panel/a.swift", "b.txt", ["host_tests", "panel_tests"]),
     ("host/x.py", "panel/b.swift", ["host_tests"]),

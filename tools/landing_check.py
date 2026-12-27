@@ -5,7 +5,8 @@ Dark Army's merge check (`project_scripts.LANDING_TEXT`) runs this in the
 card's folder, detached at the merge commit, before the main line moves
 (`docs/card-worktrees.md`, *The checks*):
 
-- the whole host suite, always;
+- the whole host suite, always, but for the tests of our own test tools that
+  nothing in the change wakes (`host/tests/tooling_tier.py`);
 - the Mac app's suite when the card changed `panel/` or `ios/`, the phone's
   when it changed `ios/`: the merge commit against the main line it lands on
   (`HEAD^1`). The review runs only the affected tests, so this is the whole
@@ -93,6 +94,7 @@ CARRY_RED = 20
 #: A change to these decides what a check proves, so nothing is carried over.
 _CARRY_NEVER = ("tools/", ".claude/skills/buildidea/", "host/requirements",
                 "host/pyproject", "host/tests/conftest.py", "host/tests/guard_tier.py",
+                "host/tests/tooling_tier.py",
                 "host/tests/slow_tier.py")
 #: Files that no test's subject is.
 _NOT_CODE = (".md", ".json", ".txt", ".jsonl", ".png", ".html")
@@ -203,6 +205,25 @@ def touched_args(root: Path) -> list:
         return whole
     finally:
         shutil.rmtree(scratch, ignore_errors=True)
+
+
+def asleep_env(root: Path, env: dict, base: str) -> dict:
+    """`env` for a whole run of the host's tests on a merge commit that lands on
+    `base`. The tests of the test tools sleep while nothing they read changed;
+    any doubt, a `HEAD` that is no merge included, runs them all."""
+    try:
+        import touched_tests
+
+        _git_out(root, "rev-parse", "-q", "--verify", "HEAD^2")
+        names = touched_tests.asleep(root, _git_out(
+            root, "rev-parse", "--verify", base + "^{commit}"))
+    except Exception:
+        return env
+    if not names:
+        return env
+    print("merge check: %d test file(s) of the test tools left out, nothing they "
+          "read changed" % len(names), flush=True)
+    return dict(env, DARK_ARMY_TOOLING_ASLEEP=" ".join(names))
 
 
 def _git_out(root: Path, *args: str) -> str:
@@ -754,8 +775,10 @@ def main(root: "Path | None" = None, env=None, runner=run) -> int:
                     return False
             return True
 
+        tests_env = child if fast or left or key != "host_tests" else asleep_env(
+            root, child, str(env.get("DARK_ARMY_LANDS_ON") or "HEAD^1"))
         code, queue_ended, waiting, testing, *proof = check(
-            key, root, main_root, child, runner,
+            key, root, main_root, tests_env, runner,
             (wait_limit - waited, TEST_SECONDS - tested), fast, args=left)
         waited += waiting
         tested += testing
