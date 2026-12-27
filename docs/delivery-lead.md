@@ -53,10 +53,13 @@ stopping anybody.
   in his own name.
 - **The person may write to it** (27 Dec 2026), from the Mac or their paired
   phone, in the chat or the terminal. It answers there; a turn they started sends
-  the Chief Agent no `↩` line, one that answers his hand-off does. Their word
+  the Chief Agent no `↩` line, one that answers his hand-off does. A second
+  prompt sent before that answer was collected takes the hand-off's place: the
+  answer stays in the chat, and he hands it over again if he still needs it.
+  Their word
   gives it no right it did not have: the switch, the limits, the protected files
   and every card press stay as they are, and `allow`, `refuse` and `resume`
-  still come through the Chief Agent. The iPhone draws no message box yet.
+  still come through the Chief Agent.
 - **Whose words they are is decided by the door, never by the text**, here and
   in the Scout Agent's tab:
 
@@ -78,10 +81,15 @@ stopping anybody.
 The Delivery Agent and the Scout Agent **open by themselves at a start** of
 Dark Army and when a fresh Chief Agent opens (27 Dec 2026,
 `daemon_standing_open.py`): one of each, with a greeting (`QUIET_PROMPT`) and no
-work, no banner and no line to the Chief Agent. One that is open is left alone.
+work, no banner and no line to the Chief Agent. Until the person or the Chief
+Agent has written in it, a Delivery Agent that opened itself also gets neither
+the daily report nor a stuck step (`_delivery_untouched`; the mark `quiet` is on
+the tab's record, so a restart of the app keeps it): a stuck step is told to the
+Chief Agent as when none is open, and the report comes once somebody has
+written. One that is open is left alone.
 They wait while Dark Army may not start sessions, while the terminals are not
 back and while no account has room, and then open. One that is closed, or stops,
-stays closed until the next start. Every setting stays as it was.
+stays closed until the next start or a fresh Chief Agent. Every setting stays as it was.
 
 `AskUserQuestion` and every channel verb but its own, `add_card`,
 `report_papercut` and `knowledge_read` are denied to it.
@@ -143,13 +151,12 @@ The record is `~/.dark-army/factory-fixes.json` (0600, private). A damaged one
 reads as empty: the two weeks start again and nothing more lands from it.
 
 **An older version** reads its tab as one more Lead Agents tab, and an iPhone
-app that was not updated draws it as an extra Lead page whose messages are
-refused. Close the tab before going back to an older version.
+app that was not updated only reads it. Close the tab before going back to an older version.
 
 ## Where it shows
 
-Its row stands under the Chief Agent on the Mac and at the top of Agents on
-the phone; both open `delivery_open`, which reads no field and is refused to
+Its row stands under the Chief Agent on the Mac and last among the
+Leads in Agents on the phone; both open `delivery_open`, which reads no field and is refused to
 the paired bot. Above its conversation: every step with the worst one marked,
 and its last fixes with before and after. After 17:00, once on a day with any
 work in it, it is asked for a six-line report.

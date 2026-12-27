@@ -754,6 +754,10 @@ BOT_NEVER_REFUSAL = ("the bot may not decide an outcome or start a terminal "
                      "with no card — that is a person's press")
 BOT_CHIEF_REFUSAL = ("the bot may not type into the Chief Agent's, the "
                      "Delivery Agent's or the Scout Agent's session")
+BOT_STANDING_CLOSE_REFUSAL = ("the bot may not close the Chief Agent's, the "
+                              "Delivery Agent's or the Scout Agent's tab")
+#: A phone's answer when the Scout Agent did not open; why is in the Mac's log.
+SCOUT_NOT_OPENED = "The Scout Agent did not open. Look at Dark Army on your Mac."
 BOT_CHANGE_REQUEST_REFUSAL = ("the bot may not say what should change on a card "
                               "— those words are a person's")
 
@@ -3337,7 +3341,8 @@ class ApiServer:
             # payload field is read; at most one Chief Agent, found alive or opened.
             ok, detail = await self._daemon.open_mission_tab(chief=True)
         elif action == "scout_open":
-            # The Scout Agent row: found alive or opened, no field read. Desk only.
+            # The Scout Agent row at the desk: found alive or opened, no field
+            # read; the first visit turns his daily reading on.
             ok, detail = await self._daemon.scout_open()
         elif action == "scout_set":
             # The person's three settings for him, from his page. Desk only.
@@ -5137,8 +5142,12 @@ class ApiServer:
         # opens him. No parenthesis in this block.
         "chief_open",
         # The Delivery Agent's row: chief_open's reach, no field read, at most
-        # one alive. What it says is read there, never answered there.
+        # one alive.
         "delivery_open",
+        # The Scout Agent's row: the same reach, no field read, at most one
+        # alive. From a phone it opens his tab and moves no setting, so the
+        # daily reading stays as the desk has it.
+        "scout_open",
         # Answering a queued question from the paired phone: an option, a
         # typed line or a whole group answered with its recommended choice.
         # A person's decision, on the lease like every write and absent from
@@ -5469,8 +5478,11 @@ class ApiServer:
         # one alive. No parenthesis in this block.
         "chief_open",
         # Away as well as at home, and its own decision: the Delivery Agent's
-        # row opens the one conversation the person only reads.
+        # row opens its one conversation, no field read.
         "delivery_open",
+        # Away as well as at home, and its own decision: the Scout Agent's row
+        # opens his one conversation, no field read and no setting moved.
+        "scout_open",
         # Away as well as at home, and its own decision: the answer to a
         # queued question is the one an agent waits on, and the person who
         # answers it on the train expects it to land. One answer by id, the
@@ -5627,6 +5639,8 @@ class ApiServer:
         "chief_open",
         # So is opening the Delivery Agent, who changes Dark Army itself.
         "delivery_open",
+        # And the Scout Agent, who spends their Claude usage on reading.
+        "scout_open",
         # An answer to a queued question is a person's decision.
         "chief_queue_answer",
         # So is putting a blocking question out of sight.
@@ -5720,6 +5734,9 @@ class ApiServer:
             elif (action in self.BOT_NEVER_INTO_CHIEF
                     and self._daemon.chief_input_target(payload)):
                 refused = BOT_CHIEF_REFUSAL
+            elif (action == "mission_tab_close"
+                    and self._daemon.standing_tab(payload.get("tab"))):
+                refused = BOT_STANDING_CLOSE_REFUSAL
             elif "change_request" in payload:
                 # The next run is told these are the person's words and that
                 # they outrank the plan. Refused, never dropped.
@@ -6036,9 +6053,20 @@ class ApiServer:
         if action == "chief_queue_snooze":
             return self._chief_queue_snooze_run(payload, "phone")
         if action in ("mission_tab_open", "mission_tab_close",
-                      "mission_tab_rename", "chief_open", "delivery_open"):
+                      "mission_tab_rename", "chief_open", "delivery_open",
+                      "scout_open"):
             # The panel route's own handler: `tab` is the field read, and
             # `name` for a rename.
+            if action == "scout_open":
+                # Never `scout_open()`: the first visit at the desk turns the
+                # daily reading on, and a phone does not.
+                ok, detail = await self._daemon.open_mission_tab(scout=True)
+                if not ok:
+                    logger.warning("a phone could not open the Scout Agent: "
+                                   "%s", detail)
+                    detail = SCOUT_NOT_OPENED
+                return (200 if ok else 409), "application/json", json.dumps(
+                    {"ok": ok, "detail": detail or ""}).encode()
             if action == "delivery_open":
                 self._daemon.track_event("delivery_opened",
                                          {"surface": "phone"})

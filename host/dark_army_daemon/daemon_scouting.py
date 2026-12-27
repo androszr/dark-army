@@ -7,7 +7,10 @@ refined, one planning session for two or more) and `scouting_delete` (ticked
 ideas are hidden). Every start goes through the verbs that already guard a
 start (`dispatch_card`, `refine_card`, `refine_cards`: the `board_dispatch`
 switch, `_dispatch_lock`, `dispatch.guard`, the parallel limit and the queue).
-Nothing here moves a card's column, types into a session or closes one.
+Nothing here moves a card's column or types into a session.
+
+The pass at the end tidies a finished scouting (`scouting_tidy.decide`): its
+terminal closes, then its card leaves Done, once the report is home.
 
 The three writes run on the daemon loop under `_scouting_lock`; every file
 read and write hops to the executor, and the state file is also guarded by
@@ -29,10 +32,15 @@ from __future__ import annotations
 import asyncio
 import datetime
 import logging
+import time
 
+from . import attachments
 from . import board
+from . import chief
+from . import dispatch
 from . import paths
 from . import scouting
+from . import scouting_tidy as tidy
 
 logger = logging.getLogger("dark-army.scouting")
 
@@ -271,3 +279,230 @@ class ScoutingVerbsMixin:
         return 200, {"ok": True, "created": len(card_ids),
                      "card_ids": card_ids, "refine_ok": bool(ok),
                      "detail": "" if ok else str(why or "")}
+
+    # --- a finished scouting tidies itself -----------------------------------
+
+    def _consider_scoutings_done(self, cards) -> None:
+        """Name the finished scoutings for `_flush_scoutings_done`. Executor,
+        at the end of `_reconcile_board`; columns only, no file read."""
+        self._scoutings_done = [str(c.get("id") or "") for c in cards or ()
+                                if tidy.is_candidate(c)]
+
+    async def _flush_scoutings_done(self) -> None:
+        """Start the pass, detached and one at a time: a close waits for the
+        process to go, and the snapshot push must not. Loop only."""
+        self._typed_settle()
+        task = self.__dict__.get("_scouting_tidy_task")
+        ids = self.__dict__.get("_scoutings_done") or []
+        if (task is not None and not task.done()) or not self._pty.connected:
+            return
+        now = time.monotonic()
+        if now - self.__dict__.get("_scouting_tidied_at", -tidy.PASS_SECONDS) \
+                < tidy.PASS_SECONDS:
+            return
+        if ids or not self.__dict__.get("_scouting_lines_mended"):
+            self._scouting_tidied_at = now
+            self._scouting_tidy_task = asyncio.create_task(
+                self._tidy_scoutings(list(ids)))
+
+    async def _tidy_scoutings(self, ids: list) -> None:
+        try:
+            root = await self._scouting_root()
+            if not root or self._board is None:
+                return
+            if not self.__dict__.get("_scouting_lines_mended"):
+                await self._mend_report_lines(root)
+                self._scouting_lines_mended = True
+        except Exception:
+            logger.warning("mending the ideas' report links failed",
+                           exc_info=True)
+            return
+        for card_id in ids:
+            try:
+                await self._tidy_scouting(root, card_id)
+            except Exception:
+                logger.warning("tidying scouting %s failed", card_id[:8],
+                               exc_info=True)
+
+    async def _tidy_scouting(self, root: str, card_id: str) -> None:
+        """One card, every condition read again under the locks, in
+        `scouting_plan`'s order."""
+        loop = asyncio.get_running_loop()
+        async with self._scouting_lock, self._dispatch_lock:
+            card = await self._board_call("get", card_id)
+            if card is None or dispatch.normalise_root(
+                    str(card.get("root") or "")) != dispatch.normalise_root(root):
+                return
+            words = await self._board_call("has_person_words", card_id)
+            cards = list(await self._board_call("cards") or [])
+            facts = self._scouting_facts(card, cards, bool(words), None)
+            act, reason = tidy.decide(card, facts)
+            if (act, reason) == ("wait", "home"):
+                # The report first, then every other fact once more.
+                home = await loop.run_in_executor(
+                    None, tidy.home_report, root, card.get("report_path"))
+                facts = self._scouting_facts(card, cards, bool(words), home)
+                act, reason = tidy.decide(card, facts)
+            # From the last reading to the close nothing is awaited.
+            quiet = self.__dict__.setdefault("_scouting_quiet", {})
+            if act == "close":
+                now = time.time()
+                since = max(quiet.setdefault(card_id, now),
+                            float(card.get("done_at") or 0.0))
+                act, reason = tidy.decide(card, {**facts, "quiet": now - since})
+            else:
+                quiet.pop(card_id, None)
+            if act == "close":
+                await self._close_scouting_terminal(card)
+            elif act == "clear":
+                await self._mend_report_lines(root)
+                await self._clear_scouting(card)
+            elif act == "keep":
+                self._scouting_kept(card_id, reason)
+
+    def _scouting_open(self, card: dict) -> bool:
+        """Whether its terminal still stands: the board's link, or a hosted
+        terminal that has not exited."""
+        if board.has_live_run(card):
+            return True
+        handle = self._pty.for_session(str(card.get("session_id") or ""))
+        term = self._pty.get(handle) if handle else None
+        return term is not None and not term.exited
+
+    def _scouting_facts(self, card: dict, cards: list, words: bool,
+                        home) -> dict:
+        """`tidy.decide`'s facts, off memory only."""
+        cid = str(card.get("id") or "")
+        sid = str(card.get("session_id") or "")
+        state = self._session_states.get(sid) or {}
+        lead = (self._chief_state().get("coordinating") or {}).get(cid) or {}
+        handle = self._pty_handle_for(sid) if sid else None
+        bucket = self._reconciled_categories().get(sid)
+        side = str(card.get("worktree_path") or "").rstrip("/")
+        return {
+            "person_words": words or bool(
+                attachments.folders_of(card.get("attachments"))),
+            "dependency": any(
+                cid in str(c.get("blocked_by") or "") for c in cards
+                if str(c.get("column_name") or "") != "done"),
+            "coordinated": bool(lead) and time.time() - float(
+                lead.get("at") or 0.0) <= chief.COORDINATE_TTL_SECONDS,
+            "open": self._scouting_open(card),
+            "listed": bucket is not None and sid in self._session_states,
+            "setting": bool(self.board_close_terminal_enabled),
+            "hosted": bool(handle) and self._pty.connected,
+            "typed": bool(state.get("person_typed_at"))
+            or handle in (self.__dict__.get("_typed_handles") or ()),
+            "watched": state.get("typing_watched") is True,
+            "busy": bucket != "sleeping" or bool(state.get("subagents"))
+            or bool(state.get("turn_parked_at")),
+            "permission": sid in self._prompts_by_session(),
+            "question": bool(self._questions.get(sid)
+                             or self._pending_questions.get(sid)),
+            "looking": sid in self._panel_focused_sessions() or bool(
+                (self.__dict__.get("_watched") or {}).get(handle)),
+            # A planner sent to this folder's report still reads it.
+            "planning": bool(side) and any(
+                board.has_live_run(c) and side + "/" in str(c.get("prompt") or "")
+                for c in cards if c.get("id") != cid),
+            "quiet": tidy.SETTLE_SECONDS, "home": home}
+
+    async def _close_scouting_terminal(self, card: dict) -> None:
+        cid, sid = str(card["id"]), str(card.get("session_id") or "")
+        tries = self.__dict__.setdefault("_scouting_close_tries", {})
+        if tries.get(cid, 0) >= tidy.MAX_CLOSE_TRIES:
+            return
+        tries[cid] = tries.get(cid, 0) + 1
+        ok, detail = await self._close_session_terminal(
+            sid, check_stopped=False)
+        # A refused close is asked again only after another quiet spell.
+        self._scouting_quiet.pop(cid, None)
+        if ok:
+            logger.info("closed the terminal of finished scouting %s", cid[:8])
+            self.track_event("scouting_tidied",
+                             {"step": "closed", "reason": "none"})
+        else:
+            logger.warning("the terminal of finished scouting %s stays: %s",
+                           cid[:8], detail)
+
+    async def _clear_scouting(self, card: dict) -> None:
+        cid = str(card["id"])
+        async with self._board_write_lock:
+            ok, why = await self._board_call(
+                "clear_scouted", cid, str(card.get("session_id") or ""),
+                card.get("done_at"), str(card.get("report_path") or ""),
+                card.get("revision"))
+        if not ok:
+            logger.info("finished scouting %s stays: %s", cid[:8], why)
+            return
+        self._forget_deleted_card(cid)
+        await self._publish_board()
+        self._log_event("card_scouting_cleared",
+                        project=str(card.get("project") or ""),
+                        title=str(card.get("title") or ""))
+        self.track_event("scouting_tidied",
+                         {"step": "cleared", "reason": "none"})
+
+    def _scouting_kept(self, card_id: str, reason: str) -> None:
+        """Said once for each card and reason in this process."""
+        said = self.__dict__.setdefault("_scouting_kept_said", set())
+        if (card_id, reason) in said:
+            return
+        said.add((card_id, reason))
+        logger.info("finished scouting %s stays in Done: %s", card_id[:8],
+                    reason)
+        self.track_event("scouting_tidied", {"step": "kept", "reason": reason})
+
+    async def _mend_report_lines(self, root: str) -> None:
+        """Idea cards that name a report in a side folder that is gone name
+        the main checkout's copy instead: Dark Army's own correction, so no
+        revision steps."""
+        loop = asyncio.get_running_loop()
+        mended = 0
+        for card in await self._board_call("cards") or []:
+            old = str(card.get("prompt") or "")
+            if (str(card.get("column_name") or "") == "done"
+                    or not old.startswith(tidy.REPORT_HEAD)):
+                continue
+            new = await loop.run_in_executor(None, tidy.home_line, root, old)
+            if new and await self._board_call(
+                    "repoint_report_line", str(card["id"]), old, new):
+                mended += 1
+        if mended:
+            logger.info("mended the report link of %d idea cards", mended)
+            await self._publish_board()
+
+    # --- what the person typed into a hosted terminal -------------------------
+
+    def _note_typed(self, session_id: str, handle: str) -> None:
+        """The person's keys or message reached a session: its terminal is
+        theirs (`tidy.decide`'s `typed`). Written once; kept in
+        `sessions.json`."""
+        if not session_id and handle:
+            term = self._pty.get(handle)
+            session_id = str(getattr(term, "session_id", "") or "")
+        state = self._session_states.get(session_id or "")
+        if state is None:
+            if handle:
+                self.__dict__.setdefault("_typed_handles", set()).add(handle)
+            return
+        if not state.get("person_typed_at"):
+            state["person_typed_at"] = time.time()
+            self._persist_sessions()
+
+    def _typed_settle(self) -> None:
+        """Keys typed before a terminal had a session go on its session."""
+        waiting = self.__dict__.get("_typed_handles") or set()
+        for handle in list(waiting):
+            term = self._pty.get(handle)
+            if term is None:
+                if self._pty.connected:
+                    waiting.discard(handle)
+                continue
+            state = self._session_states.get(
+                str(getattr(term, "session_id", "") or ""))
+            if state is not None:
+                waiting.discard(handle)
+                if not state.get("person_typed_at"):
+                    state["person_typed_at"] = time.time()
+                    self._persist_sessions()

@@ -54,17 +54,24 @@ struct DeployRemoteSetting: Equatable {
     }
 
     private static let userInfo = #"^((?i:https?)://)[^/?#]*@"#
+    /// Any other address with a password; `ssh://git@host` has none.
+    /// The name before the colon may itself hold an `@`.
+    private static let password = #"^((?i:ssh|git|file)://[^/?#:]*):[^/?#]*@"#
 
-    /// A web address with a name, a password or a token in it. The same rule as
+    /// A web address with a name, a password or a token in it, or any other
+    /// address with a password. The same rule as
     /// the app's `deploys.holds_secret`.
     static func holdsSecret(_ address: String) -> Bool {
-        address.range(of: userInfo, options: .regularExpression) != nil
+        [userInfo, password].contains {
+            address.range(of: $0, options: .regularExpression) != nil
+        }
     }
 
     /// The address as it may be drawn: one an older build kept with a password
     /// goes on working, and is shown without it.
     static func shown(_ address: String) -> String {
         address.replacingOccurrences(of: userInfo, with: "$1", options: .regularExpression)
+            .replacingOccurrences(of: password, with: "$1@", options: .regularExpression)
     }
 
     /// The Remote line on the project's Deploy page.

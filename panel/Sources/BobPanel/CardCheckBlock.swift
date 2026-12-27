@@ -47,29 +47,37 @@ struct CardCheckBlock: View {
     @Binding private var ticked: Set<Int>
     @Binding private var note: String
     private let open: (() -> Void)?
+    private let openTitle: String
+    /// Whether ⌘⏎ is Passed, for a window with one check on show.
+    private let passedKey: Bool
     private let failed: (String) -> Void
     private let passed: () -> Void
     @State private var failing: Bool
     @FocusState private var typing: Bool
+    @Environment(\.isEnabled) private var isEnabled
 
     init(title: String, detail: String, steps: [CardCheckRule.Step],
          ticked: Binding<Set<Int>>, note: Binding<String>,
-         open: (() -> Void)? = nil,
+         open: (() -> Void)? = nil, openTitle: String = "Open in Checks",
+         passedKey: Bool = false,
          failed: @escaping (String) -> Void, passed: @escaping () -> Void) {
         self.init(title: title, detail: detail, steps: steps, ticked: ticked, note: note,
-                  open: open, failing: false, failed: failed, passed: passed)
+                  open: open, openTitle: openTitle, passedKey: passedKey, failing: false,
+                  failed: failed, passed: passed)
     }
 
     /// `failing` opens it on its question, for a picture.
     init(title: String, detail: String, steps: [CardCheckRule.Step],
          ticked: Binding<Set<Int>>, note: Binding<String>, open: (() -> Void)?,
-         failing: Bool, failed: @escaping (String) -> Void, passed: @escaping () -> Void) {
+         openTitle: String = "Open in Checks", passedKey: Bool = false, failing: Bool, failed: @escaping (String) -> Void, passed: @escaping () -> Void) {
         self.title = title
         self.detail = detail
         self.steps = steps
         _ticked = ticked
         _note = note
         self.open = open
+        self.openTitle = openTitle
+        self.passedKey = passedKey
         self.failed = failed
         self.passed = passed
         _failing = State(initialValue: failing)
@@ -78,6 +86,14 @@ struct CardCheckBlock: View {
     /// Whether Failed may be sent with these words.
     static func mayFail(_ note: String) -> Bool {
         !note.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+    }
+
+    /// It goes while Failed asks its question, and a held key answers once.
+    private var chord: some View {
+        LookChord(character: "\r") { _ in
+            if isEnabled, NSApp.currentEvent?.isARepeat != true { passed() }
+            return true
+        }
     }
 
     private var prompt: String { failing ? "What went wrong?" : "What did you see? (optional)" }
@@ -98,7 +114,7 @@ struct CardCheckBlock: View {
                     .fixedSize(horizontal: false, vertical: true)
                     .frame(maxWidth: .infinity, alignment: .leading)
                     if let open {
-                        LookVerbButton(verb: LookVerb(id: "checks", title: "Open in Checks",
+                        LookVerbButton(verb: LookVerb(id: "checks", title: openTitle,
                                                       role: .quiet, action: open))
                     }
                 }
@@ -130,7 +146,9 @@ struct CardCheckBlock: View {
                     if !failing {
                         LookVerbButton(verb: LookVerb(id: "passed", title: "Passed",
                                                       symbol: "checkmark", role: .main,
+                                                      key: passedKey ? "⌘⏎" : nil,
                                                       action: passed))
+                            .background { if passedKey { chord } }
                     }
                 }
             }

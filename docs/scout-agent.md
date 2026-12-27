@@ -50,6 +50,10 @@ Agent's to settle (`_question_owner`).
   lost record holds the card, and a card filed by a reading or planning run he
   caused carries it too (`scout_stamp_for`). The stages of a card split after
   a Start are new plans, so each waits for its own press.
+- **No name a run chose reaches his terminal unless it is plain**: a report's
+  path is typed only when its folder is letters, digits, `-`, `_` and `.`
+  (`PLAIN_FOLDER_RE`), else its date alone, and every line loses its control
+  characters (`typed_line`).
 - **His words reach the Chief Agent marked** as from the web (`FROM_THE_WEB`),
   and a question of his that names spending, deleting or publishing is the
   person's (`chief.names_risk`).
@@ -58,7 +62,10 @@ What is left. A `read` and a planning run are ordinary card sessions that read
 the page themselves, with more tools than the reader has; nothing is built from
 either before the person has seen it. And a page that steers him could have the
 reader fetch an address carrying words from this checkout: his brief forbids it
-and the reader takes one link at a time, but no wall stops it. A papercut card such a run
+and the reader takes one link at a time, but no wall stops it. The person's
+last word there is a right for the conversation, not for one idea: until another
+prompt comes, he may put any idea on the board on it, not only the one they
+meant. A papercut card such a run
 files is not stamped; it has no plan and waits in Prep.
 
 ## His day
@@ -108,9 +115,11 @@ first comes to him on the Mac, open already or not, which turns the daily readin
 The Mac's sidebar has **Scout Agent** under Agents, after the Chief Agent. The place
 holds his conversation and, beside it, the Scouting list with his day, his
 switches and his sources above it. The old Scouting row under More is gone; its
-page is this one. `scout_open` and `scout_set` are desk only. On the phone his
-open tab stands with the other conversations, named Scout Agent, and his ideas are in
-**Ideas to borrow**.
+page is this one. `scout_set` is desk only. On the phone he has a row and a page of his own
+with a message field, his ideas behind the button at the top
+(`docs/phone-contract.md`, *The Scout Agent and the Delivery Agent*).
+`scout_open` from a phone opens his tab or finds it alive
+(`open_mission_tab(scout=True)`) and never turns the daily reading on.
 
 ## Counted
 

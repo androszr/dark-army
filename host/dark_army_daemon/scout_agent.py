@@ -125,6 +125,12 @@ def row_name(request: str) -> str:
 HEAD = "SCOUT from Dark Army"
 
 
+def typed_line(text) -> str:
+    """`text` as it may be typed into his terminal: one line, with a space
+    for every control or invisible character."""
+    return "".join(c if c.isprintable() else " " for c in str(text))
+
+
 def daily_text(folder: str, new: int, looked: int, orders: bool) -> str:
     act = ("A must-steal is ordered as a plan when you file the brief."
            if orders else "Mark a must-steal; ordering plans is off.")
@@ -203,7 +209,7 @@ def read_state(raw) -> dict:
         "ordered": _dicts(raw.get("ordered")),
         "reads": _dicts(raw.get("reads")),
         # Lines waiting to be typed to him, kept over a restart.
-        "lines": [str(x) for x in raw.get("lines") or [] if x][-8:]
+        "lines": [typed_line(x) for x in raw.get("lines") or [] if x][-8:]
         if isinstance(raw.get("lines"), list) else [],
     })
     return out
@@ -383,6 +389,16 @@ def view(state: dict, open_: bool, today: str) -> dict:
             "on": state["on"] is True, "orders": state["orders"],
             "hour": state["hour"], "day": str(day.get("date") or ""),
             "line": line, "sources": rows}
+
+
+def phone_line(state, today: str) -> str:
+    """His row's second line on a phone: the page's own line, except that
+    opening him there does not start the daily reading."""
+    if not isinstance(state, dict):
+        return ""
+    if state["on"] is None:
+        return "Open him once on the Mac to start the daily reading."
+    return view(state, False, today)["line"]
 
 
 _WORD_RE = re.compile(r"\s+")

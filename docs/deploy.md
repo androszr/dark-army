@@ -92,7 +92,7 @@ cleans the value (`deploys.clean_remote`: never `-…`, no whitespace or
 control character, a remote name, an `https/ssh/git/file` URL, an scp-style
 `user@host:path` or an absolute path, at most 512 characters), stores it and
 calls `set_deploy_remote`. A web address with a name, password or token before
-its `@` is refused (`deploys.holds_secret`): Settings shows the address. One
+its `@`, or an `ssh://` one with a password there (plain `git@` stays), is refused (`deploys.holds_secret`): Settings shows the address. One
 kept by an older build still works and is drawn without that part. The startup feed is `set_deploy_remotes`.
 
 Unset, the remote is **only** the remote the branch already tracks; with no

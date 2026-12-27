@@ -8,7 +8,7 @@ import time
 
 import pytest
 
-from dark_army_daemon import (card_source, channel_server, chief, daemon_board,
+from dark_army_daemon import (card_source, channel_server, chief, daemon_board, devices,
                               paths, scout_agent, scout_sources, scouting)
 from dark_army_daemon.api_server import ApiServer
 from tests.test_mission_control import (  # noqa: F401 - fixtures
@@ -653,11 +653,67 @@ async def test_sources_are_added_and_dropped_by_word(scout, monkeypatch):
 
 
 def test_his_settings_are_the_desks_alone():
-    for action in ("scout_open", "scout_set"):
-        assert action not in ApiServer.LAN_ACTIONS
-        assert action not in ApiServer.REMOTE_ACTIONS
+    assert "scout_set" not in ApiServer.LAN_ACTIONS
+    assert "scout_set" not in ApiServer.REMOTE_ACTIONS
     assert paths.SCOUT_AGENT_PATH.name in paths._PRIVATE_FILES
     assert daemon_board.scout_mod is scout_agent
+
+
+@pytest.mark.asyncio
+async def test_a_phone_opens_him_and_starts_no_daily_reading(
+        scout, monkeypatch, caplog):
+    api, d, *_ = scout
+    for door in (ApiServer.LAN_ACTIONS, ApiServer.REMOTE_ACTIONS,
+                 ApiServer.BOT_NEVER_ACTIONS, ApiServer.MISSION_ACTIONS):
+        assert "scout_open" in door
+    d._scout_state()["on"] = None
+    asked: list = []
+
+    async def opened(**kw):
+        asked.append(kw)
+        return True, "t1"
+    monkeypatch.setattr(d, "open_mission_tab", opened)
+    status, _, body = await api._lan_run(
+        "scout_open", {"on": True, "root": "/x"}, device_id="")
+    assert status == 200 and json.loads(body) == {"ok": True, "detail": "t1"}
+    assert asked == [{"scout": True}] and d._scout_state()["on"] is None
+    monkeypatch.setattr(devices, "is_bot", lambda _id: True)
+    status, _, _ = await api._lan_run("scout_open", {}, device_id="bot")
+    assert status == 403 and len(asked) == 1
+    # Nor does the bot close a standing agent's tab; any other as before.
+    closed: list = []
+
+    async def close(tab):
+        closed.append(tab)
+        return True, "closed"
+    monkeypatch.setattr(d, "close_mission_tab", close)
+    monkeypatch.setattr(d, "_mission_extras", lambda: [
+        {"id": "c", "chief": True}, {"id": "s", "scout": True},
+        {"id": "d", "delivery": True}, {"id": "lead"}])
+    got = {tab: (await api._lan_run("mission_tab_close", {"tab": tab},
+                                    device_id="bot"))[0] for tab in "csd"}
+    assert got == {"c": 403, "s": 403, "d": 403} and closed == []
+    assert (await api._lan_run("mission_tab_close", {"tab": "lead"},
+                               device_id="bot"))[0] == 200
+    monkeypatch.setattr(devices, "is_bot", lambda _id: False)
+    assert (await api._lan_run("mission_tab_close", {"tab": "s"},
+                               device_id="p"))[0] == 200
+    assert closed == ["lead", "s"]
+
+    async def failed(**_kw):
+        return False, "OSError: /Users/x/secret"
+    monkeypatch.setattr(d, "open_mission_tab", failed)
+    status, _, body = await api._lan_run("scout_open", {}, device_id="p")
+    assert status == 409 and b"secret" not in body and b"did not open" in body
+    assert "OSError: /Users/x/secret" in caplog.text
+
+
+def test_his_line_on_a_phone_never_says_opening_him_there_starts_the_day():
+    state = scout_agent.read_state(None)
+    assert scout_agent.phone_line(None, "2026-12-27") == ""
+    assert "on the Mac" in scout_agent.phone_line(state, "2026-12-27")
+    state["on"] = False
+    assert scout_agent.phone_line(state, "2026-12-27") == "Daily reading is off."
 
 
 # --- a hostile feed, and what a stranger's words may do ---------------------------------------
@@ -792,6 +848,8 @@ async def test_an_answer_nobody_waits_for_never_keeps_him_busy(
     held["scout-sid"] = {"target": "scout"}
     monkeypatch.setattr(d, "_delegate_free",
                         lambda e, **k: e["session_id"] not in held)
-    d._scout_say(scout_agent.read_empty_text("https://a.example/" + "x" * 1900))
+    d._scout_say(scout_agent.read_empty_text("https://a.example/" + "x" * 1900)
+                 + "\r\x1b[2J\x9b")
+    assert d._scout_state()["lines"][-1].isprintable()
     await d._scout_flush()
     assert len(said) == 1 and len(said[0]) < 700

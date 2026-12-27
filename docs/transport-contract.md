@@ -386,7 +386,7 @@ own line on `LAN_ACTIONS` and on `REMOTE_ACTIONS`, each home and away its own
 decision. The three board verbs also sit in `_LAN_BOARD`; the other three are
 routed by `_lan_run` to the helpers the panel's intercepts call, never the
 `_foo_request` intercepts, which check the loopback token.
-`parity_verbs_writable` on `_pipeline_writable()` is their version marker. **The paired bot is refused three of them**, `board_accept_outcome`, `board_request_revision` and `spawn_terminal` (`ApiServer.BOT_NEVER_ACTIONS`, `BOT_NEVER_REFUSAL`): the bot inherits both tuples and `_sealed_run` asks only its Write grant, so `_lan_run` judges it by the verified sender, the way `set_bot_access` refuses the bot itself, at home and away, Write on or not. A Write grant lets the bot move the board and talk to sessions; deciding an outcome is a person's call, and an agent never starts card-less work. On the Chief Agent's session alone the bot is also refused what types into it or answers its dialog (`BOT_NEVER_INTO_CHIEF`, the stream's `I` frames; `BOT_CHIEF_REFUSAL`), because `/waiting` reads that terminal as the person's own words (`docs/chief-agent.md`, *Typing /waiting*). It is also refused, 403 and never dropped, any payload naming `change_request`: the next run is told those are the person's words and that they outrank the plan.
+`parity_verbs_writable` on `_pipeline_writable()` is their version marker. **The paired bot is refused three of them**, `board_accept_outcome`, `board_request_revision` and `spawn_terminal` (`ApiServer.BOT_NEVER_ACTIONS`, `BOT_NEVER_REFUSAL`): the bot inherits both tuples and `_sealed_run` asks only its Write grant, so `_lan_run` judges it by the verified sender, the way `set_bot_access` refuses the bot itself, at home and away, Write on or not. A Write grant lets the bot move the board and talk to sessions; deciding an outcome is a person's call, and an agent never starts card-less work. On the Chief Agent's, the Delivery Agent's and the Scout Agent's sessions (`BobDaemon.chief_owns`) the bot is also refused what types into them or answers their dialog (`BOT_NEVER_INTO_CHIEF`, the stream's `I` frames; `BOT_CHIEF_REFUSAL`), because what is typed there counts as the person's own words (`docs/chief-agent.md`, *Typing /waiting*). Nor may it close one of those three tabs (`mission_tab_close`, `BobDaemon.standing_tab`, `BOT_STANDING_CLOSE_REFUSAL`); any other tab it may. It is also refused, 403 and never dropped, any payload naming `change_request`: the next run is told those are the person's words and that they outrank the plan.
 `scouting_add`, `scouting_plan` and `scouting_delete` (16 Dec 2026) join both tuples and `BOT_NEVER_ACTIONS` on their own lines, take one string each, re-check every idea at the press, and the phone never replays the first two (`docs/scouting.md`). `autopilot_fix` (13 Dec 2026, **Fix with an agent** on an Autopilot goal's Trouble) joins both tuples and `BOT_NEVER_ACTIONS` and is never replayed by the phone: one field, `goal`, bounded to 80 characters; the Mac composes the prompt and picks the goal's own folder, and the reply is `started` or a refusal in words. `spawn_terminal` runs `open_adhoc_terminal` with every guard it has under
 `_dispatch_lock` (the launcher switch, the cooldown, the launch bounds, the
 enrolment ledger) and answers `started`, never the launcher's detail, which
@@ -1372,7 +1372,10 @@ is the Mac panel's own loopback verb (desk token and Origin through
 
 `delivery_open` opens the Delivery Agent's one conversation or finds it alive.
 It reads no field, is on `LAN_ACTIONS` and `REMOTE_ACTIONS`, and is refused to
-the paired bot. The `factory` section is in `_OMITTABLE_SECTIONS` and rides
+the paired bot. `scout_open` does the same for the Scout Agent, on both tuples
+and in `BOT_NEVER_ACTIONS`; a phone's never moves his settings, one that
+fails answers a fixed sentence (`SCOUT_NOT_OPENED`; why is in the Mac's log), and
+`scout_set` is on neither tuple. The `factory` section is in `_OMITTABLE_SECTIONS` and rides
 both sealed `state` reads: words, counts and fix ids, **no path, commit or
 session id**.
 

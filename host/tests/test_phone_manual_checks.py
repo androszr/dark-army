@@ -143,11 +143,10 @@ def test_the_phone_reader_keeps_its_entry_after_a_reload():
 
 def test_the_mac_window_clears_its_search_when_aimed_at_a_file():
     window = (PANEL / "ManualChecksWindow.swift").read_text()
-    present = window.split("func present(root: String = \"\", path: String = \"\")", 1)[1]
-    present = present.split("\n    }\n", 1)[0]
-    assert 'state.query = ""' in present and 'state.filter = "all"' in present
-    view = (PANEL / "ManualChecksView.swift").read_text()
-    assert "root: query.2" in view
+    opened = window.split("func open(root: String, path: String) {", 1)[1]
+    opened = opened.split("\n    }\n", 1)[0]
+    assert 'query = ""' in opened and "path.isEmpty ? .open : .all" in opened
+    assert 'self.root = path.isEmpty ? root : ""' in opened
 
 
 def test_the_phone_reader_shows_a_verdict_once_the_mac_has_it():

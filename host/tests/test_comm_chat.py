@@ -796,7 +796,9 @@ def test_mac_documents_select_as_one_run():
     assert sheet.count("DocumentProseView(") == 1  # inside `LookProse`
     assert sheet.count("LookProse(") == 6
     assert sheet.count("MarkdownText(") == 1
-    for name in ("ScoutReportsPane.swift", "ManualChecksView.swift"):
+    checks = (PANEL / "ManualChecksView.swift").read_text()
+    assert checks.count("LookProse(") == 1 and "MarkdownText(" not in checks
+    for name in ("ScoutReportsPane.swift",):
         source = (PANEL / name).read_text()
         assert source.count("DocumentProseView(") == 1, name
         assert "MarkdownText(" not in source, name

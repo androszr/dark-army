@@ -93,6 +93,24 @@ final class ChatDraftsTests: XCTestCase {
         XCTAssertEqual(drafts.text(ChatDrafts.leadKey("")), "m")
     }
 
+    func testAStandingAgentsWordsOutliveItsTabAndTheOldPagesMoveOver() {
+        let drafts = store()
+        drafts.setText("for the delivery", for: ChatDrafts.deliveryKey)
+        drafts.setText("old words", for: ChatDrafts.leadKey("t9"))
+        drafts.add(ChatDrafts.Picture(path: "s/p.jpg", name: "p.jpg"), to: ChatDrafts.leadKey("t9"))
+        drafts.move(from: ChatDrafts.leadKey("t9"), to: ChatDrafts.scoutKey)
+        drafts.move(from: ChatDrafts.leadKey("t9"), to: ChatDrafts.scoutKey)
+        drafts.prune(keeping: [], fresh: true)
+        XCTAssertEqual(drafts.text(ChatDrafts.deliveryKey), "for the delivery")
+        XCTAssertEqual(drafts.text(ChatDrafts.leadKey("t9")), "")
+        let again = store()
+        XCTAssertEqual(again.text(ChatDrafts.scoutKey), "old words")
+        XCTAssertEqual(again.draft(ChatDrafts.scoutKey).paths, ["s/p.jpg"])
+        again.setText("more", for: ChatDrafts.leadKey("t9"))
+        again.move(from: ChatDrafts.leadKey("t9"), to: ChatDrafts.scoutKey)
+        XCTAssertEqual(again.text(ChatDrafts.scoutKey), "old words\nmore", "nothing is lost")
+    }
+
     func testEditJoinsTheWordsAndKeepsWhatWasThere() {
         let drafts = store()
         drafts.setText("already", for: ChatDrafts.chiefKey)

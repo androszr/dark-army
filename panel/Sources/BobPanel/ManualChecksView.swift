@@ -1,271 +1,359 @@
 import AppKit
 import SwiftUI
 
-/// A plain text press with the pointing-hand cursor: the area picker's
-/// adapter (`AreaChoiceButton`, `Cursor.swift`) by another name, so the
-/// Checks window and the card window's check file add no cursor call sites
-/// to `test_panel_cursor`'s budget.
-typealias ManualCheckButton<Label: View> = AreaChoiceButton<Label>
-
-/// The Checks section: every enrolled project's manual checks, open first
-/// then newest first, with a search box over title, steps and outcome and
-/// a status filter; the reader draws one check file as a document with
-/// **Open in editor**, the card it was flagged on, and **Passed** /
-/// **Failed** with a note. Fetched on open, on a search or filter change
-/// (debounced) and after a press — never on the stream. Every word the
-/// list draws is `ManualCheckRules`'.
+/// The checks by hand: the list on the left, what is still to check first,
+/// and the chosen one on the right with its steps, its answer and its file.
+/// Read when the window opens, when the search or the project changes and
+/// after an answer; never on the live stream. The words are `ChecksRules`'.
 struct ManualChecksView: View {
     @ObservedObject var client: DaemonClient
     @ObservedObject var state: ManualChecksWindowState
-    var onReveal: ((String) -> Void)?
+    var onReveal: (String) -> Void = { _ in }
+    var reads = true
+    /// The clock the ages are read against; a picture sets its own.
+    var now = Date()
+
+    /// Under this the search is an icon until it is pressed.
+    static let compactWidth: CGFloat = 900
 
     var body: some View {
-        HStack(alignment: .top, spacing: 0) {
-            listPane
-                .frame(width: 330)
-            Rectangle().fill(Theme.hair).frame(width: 1)
-            readerPane
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
+        GeometryReader { space in
+            let compact = space.size.width < Self.compactWidth
+            VStack(spacing: 0) {
+                bar(compact: compact)
+                    .padding(.leading, LookTitleBar.lights)
+                panes(compact: compact)
+                    .padding(.horizontal, Look.Size.gap)
+                    .padding(.bottom, Look.Size.gap)
+            }
         }
-        .background(Theme.bg)
-        .task(id: state.root + "\u{1F}" + state.query + "\u{1F}" + state.filter) {
-            try? await Task.sleep(nanoseconds: 300_000_000)
+        .task(id: state.root + "\u{1F}" + state.query) {
+            guard reads else { return }
+            if state.report != nil { try? await Task.sleep(nanoseconds: 300_000_000) }
             guard !Task.isCancelled else { return }
-            await Self.load(client: client, state: state)
+            await state.load()
         }
         .task(id: state.selected ?? "") {
-            await Self.loadDocument(client: client, state: state)
+            if reads { await state.loadDocument() }
         }
     }
 
-    // MARK: - The list
+    // MARK: - The bar
 
-    private var listPane: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            TextField("search title, steps, outcome", text: $state.query)
-                .textFieldStyle(.plain)
-                .font(Theme.mono(12))
-                .foregroundStyle(Theme.phosphor)
-                .padding(6)
-                .background(Theme.well)
-            HStack(spacing: 10) {
-                ForEach(ManualCheckRules.statusFilters, id: \.self) { filter in
-                    ManualCheckButton(action: { state.filter = filter }) {
-                        Text(ManualCheckRules.filterWord(filter))
-                            .font(Theme.mono(11, weight: state.filter == filter
-                                             ? .semibold : .regular))
-                            .foregroundStyle(state.filter == filter
-                                             ? Theme.phosphorBright : Theme.dim)
+    private var project: String {
+        state.root.isEmpty ? "" : LibraryProject.named(state.root, in: client.snapshot).name
+    }
+
+    private func bar(compact: Bool) -> some View {
+        let open = ChecksRules.openCount(state.entries)
+        let field = !compact || state.searching || !state.query.isEmpty
+        return LookToolbar(title: "Manual checks",
+                           detail: state.report == nil ? (project.isEmpty ? "All projects" : project)
+                               : ChecksRules.detail(project: project, open: open)) {
+            LookSegments(items: ChecksRules.Filter.allCases.map { filter in
+                (id: filter.rawValue, title: filter == .open && open > 0
+                    ? "\(filter.word) \(open)" : filter.word)
+            }, choice: Binding(get: { state.filter.rawValue },
+                               set: { state.filter = ChecksRules.Filter(rawValue: $0) ?? .open }))
+            if field {
+                LookSearchField(prompt: "Search checks", text: $state.query,
+                                tokens: .constant([]), focusRequest: state.searchRequest,
+                                startsTyping: compact)
+                    .frame(width: compact ? 180 : 220)
+            } else {
+                LookBarGroup([LookBarButton(id: "search", symbol: "magnifyingglass",
+                                            label: "Search checks",
+                                            action: { state.searching = true })])
+                .background {
+                    LookChord(character: "f") { _ in
+                        state.searching = true
+                        return true
                     }
                 }
-                Spacer(minLength: 0)
             }
-            if !state.detail.isEmpty {
-                Text(state.detail)
-                    .font(Theme.mono(11))
-                    .foregroundStyle(Theme.amber)
-                    .textSelection(.enabled)
+            if !(compact && field) { projects }
+        }
+    }
+
+    private var projects: some View {
+        let roots = [(id: "", title: "All projects")] + client.snapshot.enrollment.enrolled.map {
+            (id: $0.root, title: LibraryProject.named($0.root, in: client.snapshot).name)
+        }
+        let shape = Capsule(style: .continuous)
+        return Menu {
+            LookChoiceList(label: "Project",
+                           value: Binding(get: { state.root },
+                                          set: { state.choose(project: $0) }),
+                           choices: roots)
+        } label: {
+            HStack(spacing: 5) {
+                Text(project.isEmpty ? "All projects" : project)
+                    .lineLimit(1)
+                    .truncationMode(.middle)
+                Image(systemName: "chevron.up.chevron.down")
+                    .lookFont(.fine, .semibold)
+                    .foregroundStyle(Look.muted)
+                    .accessibilityHidden(true)
             }
-            if state.loading && state.report.checks.isEmpty {
-                LoadingLine(text: "loading…", font: Theme.mono(12), color: Theme.dim)
-            } else if !state.loading && state.report.checks.isEmpty
-                        && state.detail.isEmpty {
-                Text(ManualCheckRules.emptyLine)
-                    .font(Theme.mono(12))
-                    .foregroundStyle(Theme.dim)
-            }
-            ScrollView {
-                LazyVStack(alignment: .leading, spacing: 6) {
-                    ForEach(ManualCheckRules.openFirst(state.report.checks)) { entry in
-                        row(entry)
-                    }
-                }
+            .lookFont(.body, .medium)
+            .foregroundStyle(Look.text)
+            .padding(.horizontal, 11)
+            .frame(maxWidth: 150, minHeight: Look.Size.control)
+            .background(shape.fill(Look.raised))
+            .contentShape(shape)
+        }
+        .menuStyle(.button)
+        .buttonStyle(.plain)
+        .menuIndicator(.hidden)
+        .fixedSize()
+        .clickable()
+        .accessibilityLabel("Project")
+        .accessibilityValue(project.isEmpty ? "All projects" : project)
+    }
+
+    // MARK: - The panes
+
+    @ViewBuilder
+    private func panes(compact: Bool) -> some View {
+        if !state.problem.isEmpty {
+            LookFailed(title: "Could not read the checks", detail: state.problem,
+                       retry: { Task { await state.retry() } })
+                .frame(maxHeight: .infinity)
+        } else if state.report == nil {
+            LookLoading(project.isEmpty ? "Reading the checks" : "Reading \(project)’s checks")
+                .frame(maxHeight: .infinity)
+        } else if let empty = ChecksRules.empty(state.entries, filter: state.filter,
+                                                query: state.query),
+                  !state.isGone, state.selected.flatMap({ state.said[$0] }) == nil {
+            page(empty)
+        } else {
+            HStack(alignment: .top, spacing: Look.Size.gap) {
+                list
+                    .frame(width: compact ? 230 : 290)
+                    .frame(maxHeight: .infinity)
+                    .background(RoundedRectangle(cornerRadius: Look.Radius.card,
+                                                 style: .continuous).fill(Look.card))
+                reader
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
             }
         }
-        .padding(12)
+    }
+
+    @ViewBuilder
+    private func page(_ empty: ChecksRules.Empty) -> some View {
+        switch empty {
+        case .nothing(let earlier):
+            LookEmptyPage(symbol: "checkmark.circle.fill", title: ChecksRules.nothingOpen,
+                          detail: earlier == 0
+                              ? "A check a machine cannot make is listed here when an agent leaves one."
+                              : "What was checked before is under All.",
+                          verb: earlier == 0 ? nil : LookVerb(id: "all", title: "Show all",
+                                                              role: .outlined) {
+                              state.filter = .all
+                          })
+        case .noneOf(let filter):
+            LookEmptyPage(symbol: "tray", title: "No check has \(filter.rawValue) yet.",
+                          detail: "The others are under All.",
+                          verb: LookVerb(id: "all", title: "Show all", role: .outlined) {
+                              state.filter = .all
+                          })
+        case .noMatch(let words):
+            LookEmptyPage(symbol: "magnifyingglass", title: "Nothing matches “\(words)”.",
+                          detail: "The search reads titles, steps and what was recorded.",
+                          verb: LookVerb(id: "clear", title: "Clear search", role: .outlined) {
+                              state.query = ""
+                              state.searching = false
+                          })
+        }
+    }
+
+    private var list: some View {
+        ScrollView {
+            LazyVStack(alignment: .leading, spacing: 2) {
+                ForEach(ChecksRules.groups(state.entries, filter: state.filter)) { group in
+                    Text(group.head)
+                        .lookFont(.detail, .semibold)
+                        .foregroundStyle(Look.muted)
+                        .padding(.horizontal, 10)
+                        .padding(.top, 10)
+                        .padding(.bottom, 4)
+                        .accessibilityAddTraits(.isHeader)
+                    ForEach(group.entries) { row($0) }
+                }
+                if state.report?.truncated == true {
+                    Text("Only the newest checks are listed.")
+                        .lookFont(.fine)
+                        .foregroundStyle(Look.muted)
+                        .padding(10)
+                }
+            }
+            .padding(6)
+        }
     }
 
     private func row(_ entry: ManualCheckEntry) -> some View {
         let chosen = state.selected == entry.path
-        return ManualCheckButton(action: {
-            state.selected = entry.path
-            state.noteDraft = ""
-        }) {
-            VStack(alignment: .leading, spacing: 3) {
-                Text(ManualCheckRules.rowLine(entry))
-                    .font(Theme.mono(10))
-                    .foregroundStyle(entry.malformed ? Theme.amber : Theme.dim)
-                Text(entry.check.isEmpty ? entry.title : entry.check)
-                    .font(Theme.mono(12, weight: .semibold))
-                    .foregroundStyle(Theme.phosphor)
-                    .multilineTextAlignment(.leading)
-                if !ManualCheckRules.isOpen(entry) || entry.malformed {
-                    Text(entry.malformed ? entry.problem
-                         : ManualCheckRules.outcomeLine(entry))
-                        .font(Theme.mono(11))
-                        .foregroundStyle(entry.malformed ? Theme.amber : Theme.dim)
-                        .multilineTextAlignment(.leading)
+        let shape = RoundedRectangle(cornerRadius: Look.Radius.icon, style: .continuous)
+        let under = ChecksRules.under(entry, allProjects: state.root.isEmpty)
+        return DecryptButton { state.choose(entry.path) } label: {
+            HStack(alignment: .firstTextBaseline, spacing: 8) {
+                mark(entry)
+                VStack(alignment: .leading, spacing: 2) {
+                    HStack(alignment: .firstTextBaseline, spacing: 8) {
+                        Text(ChecksRules.title(entry))
+                            .lookFont(.body, .semibold)
+                            .foregroundStyle(Look.text)
+                            .multilineTextAlignment(.leading)
+                            .fixedSize(horizontal: false, vertical: true)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                        Text(ChecksRules.age(entry, now: now))
+                            .lookFont(.fine)
+                            .foregroundStyle(Look.muted)
+                            .fixedSize()
+                    }
+                    if !under.isEmpty {
+                        Text(under)
+                            .lookFont(.detail)
+                            .foregroundStyle(entry.malformed && !chosen ? Look.warning : Look.muted)
+                            .multilineTextAlignment(.leading)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
                 }
             }
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .padding(8)
-            .background(chosen ? Theme.well : Theme.card)
-            .overlay(Rectangle().stroke(chosen ? Theme.phosphor : Theme.hair,
-                                        lineWidth: 1))
+            .padding(.horizontal, 10)
+            .padding(.vertical, 8)
+            .background { if chosen { shape.fill(Look.selected) } }
+            .contentShape(shape)
         }
+        .buttonStyle(LookBareStyle(shape: shape))
+        .accessibilityAddTraits(chosen ? .isSelected : [])
     }
 
-    // MARK: - The reader
+    private func mark(_ entry: ManualCheckEntry) -> some View {
+        let symbol: String
+        let ink: LookColor
+        if entry.malformed {
+            (symbol, ink) = ("exclamationmark.triangle.fill", Look.warning)
+        } else if ManualCheckRules.isOpen(entry) {
+            (symbol, ink) = ("hand.raised.fill", Look.needsYou)
+        } else if entry.status == "passed" {
+            (symbol, ink) = ("checkmark.circle.fill", Look.accent)
+        } else if entry.status == "failed" {
+            (symbol, ink) = ("exclamationmark.circle.fill", Look.danger)
+        } else {
+            (symbol, ink) = ("minus.circle", Look.muted)
+        }
+        return Image(systemName: symbol)
+            .lookFont(.body)
+            .foregroundStyle(ink)
+            .frame(width: 18)
+            .accessibilityLabel(ChecksRules.statusWord(entry))
+    }
+
+    // MARK: - The chosen check
 
     @ViewBuilder
-    private var readerPane: some View {
-        if let entry = state.selectedEntry {
-            VStack(alignment: .leading, spacing: 10) {
-                Text(ManualCheckRules.outcomeLine(entry))
-                    .font(Theme.mono(12, weight: .semibold))
-                    .foregroundStyle(ManualCheckRules.isOpen(entry)
-                                     ? Theme.amber : Theme.phosphor)
-                HStack(spacing: 12) {
-                    ManualCheckButton(action: { Self.openInEditor(entry.path) }) {
-                        Text("Open in editor")
-                            .font(Theme.mono(11))
-                            .foregroundStyle(Theme.phosphor)
-                    }
-                    if !entry.cardId.isEmpty {
-                        ManualCheckButton(action: { onReveal?(entry.cardId) }) {
-                            Text("card ⌗")
-                                .font(Theme.mono(11))
-                                .foregroundStyle(Theme.phosphor)
+    private var reader: some View {
+        if let entry = state.entry {
+            ScrollView {
+                VStack(alignment: .leading, spacing: Look.Size.gap) {
+                    if ManualCheckRules.mayRecord(entry) { answer(entry) } else { recorded(entry) }
+                    if let said = state.said[entry.path] {
+                        if said.refused {
+                            LookRefused(words: said.words)
+                        } else {
+                            CardLine(said.words, ink: Look.text)
                         }
-                        .accessibilityLabel("Show the card on the board")
                     }
-                    Text(entry.path)
-                        .font(Theme.mono(10))
-                        .foregroundStyle(Theme.faint)
-                        .textSelection(.enabled)
-                        .lineLimit(1)
-                        .truncationMode(.middle)
+                    file(entry)
                 }
-                if ManualCheckRules.mayRecord(entry) {
-                    outcomeStrip(entry)
-                }
-                ScrollView {
-                    if let document = state.document, document.available {
-                        DocumentProseView(source: document.text, base: 11, reader: .checksWindow)
-                            .equatable()
-                            .padding(8)
-                            .frame(maxWidth: .infinity, alignment: .leading)
-                    } else if let document = state.document {
-                        Text(document.reason)
-                            .font(Theme.mono(12))
-                            .foregroundStyle(Theme.amber)
-                            .frame(maxWidth: .infinity, alignment: .leading)
-                    }
-                }
-                .overlay(Rectangle().strokeBorder(Theme.hair, lineWidth: 1))
+                .padding(.bottom, 60)
             }
-            .padding(12)
+        } else if state.isGone {
+            LookEmptyPage(symbol: "questionmark.circle", title: ChecksRules.gone,
+                          detail: "Its file was moved or deleted. Choose another check from the list.")
         } else {
-            Text("Choose a check to read it.")
-                .font(Theme.mono(12))
-                .foregroundStyle(Theme.dim)
-                .padding(12)
-                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+            LookEmptyPage(symbol: "checklist", title: "Choose a check",
+                          detail: "Its steps and its file are shown here.")
         }
     }
 
-    /// Unarmed, `clear_manual`'s ceremony rule: the press is made after the
-    /// chore, and the undo is a person editing the file.
-    private func outcomeStrip(_ entry: ManualCheckEntry) -> some View {
-        HStack(spacing: 10) {
-            TextField("note (optional)", text: $state.noteDraft)
-                .textFieldStyle(.plain)
-                .font(Theme.mono(12))
-                .foregroundStyle(Theme.phosphor)
-                .padding(6)
-                .background(Theme.well)
-                .onChange(of: state.noteDraft) { _, value in
-                    if value.count > ManualCheckRules.noteLimit {
-                        state.noteDraft = String(value.prefix(ManualCheckRules.noteLimit))
+    private func answer(_ entry: ManualCheckEntry) -> some View {
+        let path = entry.path
+        let text = state.document?.available == true ? state.document?.text : nil
+        let steps = CardCheckRule.steps(text ?? entry.stepsPreview)
+        return CardCheckBlock(
+            title: ChecksRules.title(entry),
+            detail: state.isHeld(path) ? "Your answer is sent when the time for Undo is over."
+                : text == nil && state.document == nil ? "Reading the check\u{2026}"
+                : ChecksRules.steps(steps.count),
+            steps: steps,
+            ticked: Binding(get: { state.ticked(path) }, set: { state.setTicked(path, $0) }),
+            note: Binding(get: { state.note(path) }, set: { state.setNote(path, $0) }),
+            open: entry.cardId.isEmpty ? nil : { onReveal(entry.cardId) },
+            openTitle: "Open the card", passedKey: true,
+            failed: { _ in state.answer(entry, status: "failed") },
+            passed: { state.answer(entry, status: "passed") })
+            // A question left open on one check is not the next one's.
+            .id(path)
+            .disabled(state.recording.contains(path))
+    }
+
+    /// A check with an answer, or a file that cannot take one.
+    private func recorded(_ entry: ManualCheckEntry) -> some View {
+        let note = entry.malformed ? ChecksRules.under(entry, allProjects: false)
+            : ChecksRules.outcome(entry)
+        let ago = ChecksRules.ago(entry.checkedAt, now: now)
+        return LookCard {
+            VStack(alignment: .leading, spacing: 8) {
+                HStack(alignment: .top, spacing: 10) {
+                    Text(ChecksRules.title(entry))
+                        .lookFont(.strong)
+                        .foregroundStyle(Look.text)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .accessibilityAddTraits(.isHeader)
+                    if !entry.cardId.isEmpty {
+                        LookVerbButton(verb: LookVerb(id: "card", title: "Open the card",
+                                                      role: .quiet) { onReveal(entry.cardId) })
                     }
                 }
-            ManualCheckButton(action: { record(entry, status: "passed") }) {
-                Text("Passed")
-                    .font(Theme.mono(11, weight: .semibold))
-                    .foregroundStyle(Theme.phosphor)
+                HStack(alignment: .firstTextBaseline, spacing: 8) {
+                    mark(entry)
+                    CardLine([ChecksRules.statusWord(entry), ago].filter { !$0.isEmpty }
+                        .joined(separator: " · "), ink: Look.text, style: .body)
+                }
+                if !note.isEmpty {
+                    CardLine(note, ink: entry.malformed ? Look.warning : Look.muted, style: .body)
+                }
             }
-            .disabled(state.recording)
-            ManualCheckButton(action: { record(entry, status: "failed") }) {
-                Text("Failed")
-                    .font(Theme.mono(11, weight: .semibold))
-                    .foregroundStyle(Theme.alarm)
-            }
-            .disabled(state.recording)
         }
     }
 
-    private func record(_ entry: ManualCheckEntry, status: String) {
-        let note = ManualCheckRules.clampedNote(state.noteDraft)
-        state.recording = true
-        Task { @MainActor in
-            let result = await client.boardManualOutcome(
-                path: entry.path, status: status, note: note)
-            state.recording = false
-            state.detail = result.ok ? ManualCheckRules.recordedLine : result.detail
-            if result.ok { state.noteDraft = "" }
-            await Self.load(client: client, state: state, keepDetail: true)
-            await Self.loadDocument(client: client, state: state)
-            await client.refresh()
-        }
-    }
-
-    // MARK: - Loading
-
-    static func load(client: DaemonClient, state: ManualChecksWindowState,
-                     keepDetail: Bool = false) async {
-        let query = await MainActor.run { () -> (String, String, String) in
-            state.loading = true
-            return (state.query, state.filter, state.root)
-        }
-        let fetched = await client.manualChecks(
-            root: query.2, query: query.0,
-            status: query.1 == "all" ? "" : query.1)
-        await MainActor.run {
-            // A stale reply — the person typed on — is dropped.
-            guard state.query == query.0, state.filter == query.1,
-                  state.root == query.2 else { return }
-            state.loading = false
-            guard let fetched else {
-                state.report = ManualChecksReport()
-                state.detail = ManualCheckRules.fetchFailedLine
-                return
+    private func file(_ entry: ManualCheckEntry) -> some View {
+        LookCard {
+            VStack(alignment: .leading, spacing: 10) {
+                HStack(spacing: 10) {
+                    Text("What to look for")
+                        .lookFont(.strong)
+                        .foregroundStyle(Look.text)
+                        .accessibilityAddTraits(.isHeader)
+                    Spacer(minLength: 8)
+                    LookVerbButton(verb: LookVerb(id: "file", title: "Open the check file",
+                                                  symbol: "doc.text", role: .quiet) {
+                        Self.openInEditor(entry.path)
+                    })
+                }
+                if let document = state.document, document.available {
+                    LookProse(document.text, reader: .checksWindow)
+                } else if let document = state.document {
+                    LookRefused(words: document.reason,
+                                retry: { Task { await state.loadDocument() } })
+                } else {
+                    LookLoading("Reading the check")
+                }
+                CardLine(entry.path, style: .fine)
             }
-            if !fetched.available {
-                state.report = ManualChecksReport()
-                state.detail = fetched.reason.isEmpty
-                    ? ManualCheckRules.unavailableLine : fetched.reason
-                return
-            }
-            state.report = fetched
-            if !keepDetail { state.detail = "" }
-        }
-    }
-
-    static func loadDocument(client: DaemonClient,
-                             state: ManualChecksWindowState) async {
-        let path = await MainActor.run { state.selected ?? "" }
-        guard !path.isEmpty else {
-            await MainActor.run { state.document = nil }
-            return
-        }
-        let fetched = await client.manualCheckText(path: path)
-        await MainActor.run {
-            guard state.selected == path else { return }
-            state.document = fetched ?? {
-                var failed = ManualCheckDocument()
-                failed.reason = ManualCheckRules.fetchFailedLine
-                return failed
-            }()
         }
     }
 

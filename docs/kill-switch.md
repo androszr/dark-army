@@ -57,6 +57,10 @@ ordered **children before parents**, by depth computed from the ppid chain
 (a target may itself be another target's child — the broker under the app —
 and would otherwise sort as a root).
 
+The Delivery Agent's and the Scout Agent's tabs end with the rest. At the next
+start of Dark Army both open again by themselves (`docs/delivery-lead.md`, *Open
+at a start*), unless it may not start sessions.
+
 A maintenance run (`docs/maintenance-runs.md`) is a hosted terminal like any
 other and goes with the rest; the daemon's day ledger keeps it from re-firing
 that day.

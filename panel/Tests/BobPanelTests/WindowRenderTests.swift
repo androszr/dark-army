@@ -4,7 +4,7 @@ import XCTest
 @testable import BobPanel
 
 /// The frame drawn to pictures, only when `DARK_ARMY_LOOK_OUT` names a folder:
-/// nine whole windows (dark) and six pieces (dark and light), each in glass
+/// twelve whole windows (dark) and six pieces (dark and light), each in glass
 /// and solid, from made-up data, and an index page with each picture beside
 /// its drawing.
 @MainActor
@@ -42,6 +42,8 @@ final class WindowRenderTests: XCTestCase {
         var agent = false
         var chief = false
         var columnHidden = false
+        /// The place's own docked panel, closed until somebody opens it.
+        var sideOpen = false
     }
 
     func testDrawTheFrame() throws {
@@ -58,7 +60,7 @@ final class WindowRenderTests: XCTestCase {
             + "<style>body{font:13px sans-serif}img{max-width:48%;vertical-align:top}</style>"
         func list(_ name: String, _ drawing: String) {
             var beside = ""
-            if !drawings.isEmpty {
+            if !drawings.isEmpty, !drawing.isEmpty {
                 let path = URL(fileURLWithPath: drawings).appendingPathComponent(drawing)
                 XCTAssertTrue(FileManager.default.fileExists(atPath: path.path), drawing)
                 beside = "<img src=\"\(path.absoluteString)\">"
@@ -84,13 +86,21 @@ final class WindowRenderTests: XCTestCase {
                    situation: .silent),
             Window(name: "welcome", drawing: "shell-first-run", size: wide,
                    situation: .welcome),
+            // The two agents' windows, which have no drawing of their own: the
+            // panel open, closed, and floating over a narrow window.
+            Window(name: "delivery-open", drawing: "", size: wide, place: .delivery,
+                   sideOpen: true),
+            Window(name: "scout-closed", drawing: "", size: wide, place: .scout),
+            Window(name: "scout-narrow", drawing: "", size: floor, place: .scout,
+                   chief: true),
         ]
         for shot in windows {
             for solid in [false, true] {
                 let client = try client(shot.situation)
                 let nav = WindowNav()
                 nav.go(shot.place)
-                nav.column = ChiefColumnState(flips: shot.columnHidden ? [.dashboard] : [])
+                nav.column = ChiefColumnState(flips: shot.columnHidden ? [.dashboard]
+                                                  : shot.sideOpen ? [shot.place] : [])
                 if shot.agent {
                     nav.openAgent(try XCTUnwrap(client.snapshot.agents.running.first?.id))
                 }
@@ -108,7 +118,7 @@ final class WindowRenderTests: XCTestCase {
                 let name = "\(shot.name)-\(solid ? "solid" : "glass").png"
                 try window.write(to: out.appendingPathComponent(name))
                 window.close()
-                list(name, "\(shot.drawing).webp")
+                list(name, shot.drawing.isEmpty ? "" : "\(shot.drawing).webp")
             }
         }
         try drawPieces(out: out, list: list)

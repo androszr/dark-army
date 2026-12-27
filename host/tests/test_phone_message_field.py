@@ -525,7 +525,7 @@ def test_a_talk_link_over_a_question_listens_or_says_why():
     assert "case .bringFieldBack: dismissedAsk =" in armed
     assert "say(why, for: terminalTab)" in armed
     # The first page landing must not wipe the reason.
-    assert 'if !(chief && old.isEmpty) {\n                note = ""' in comm
+    assert 'if !(pinned && old.isEmpty) {\n                note = ""' in comm
 
 
 def test_the_not_listening_line_leaves_with_the_ask():
@@ -555,7 +555,7 @@ def test_the_answers_come_back_after_say_something_else():
     left = comm.split("leftEmpty: {", 1)[1].split("})", 1)[0]
     assert "queueMark(for: activeSessionId) == nil" in left and 'dismissedAsk = ""' in left
     page = comm.split(".onChange(of: terminalTab)", 1)[1].split(".alert(", 1)[0]
-    assert 'dismissedAsk = ""' in page.split("if !(chief && old.isEmpty) {", 1)[1].split("}", 1)[0]
+    assert 'dismissedAsk = ""' in page.split("if !(pinned && old.isEmpty) {", 1)[1].split("}", 1)[0]
 
 
 def test_the_words_are_on_disk_before_the_record_goes_and_after_a_send():

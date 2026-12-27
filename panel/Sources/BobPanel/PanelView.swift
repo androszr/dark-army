@@ -841,6 +841,7 @@ struct PanelView: View {
             onFind: { perform(.find) },
             onShortcuts: { perform(.shortcuts) },
             onFlags: { perform(.flags) },
+            onManualChecks: { perform(.manualChecks) },
             onSettings: { perform(.settings) },
             onSearchFocus: { typing in
                 setStripEditing(typing)
@@ -1652,6 +1653,12 @@ struct PanelView: View {
             mainWindow?.toggleFullScreen(nil)
         case .shortcuts:
             if !paletteShown { keysLegendShown.toggle() }
+        case .manualChecks:
+            NotificationCenter.default.post(
+                name: .panelOpenManualChecks,
+                object: ChecksRules.root(LibraryProject.shown(
+                    snapshot, scope: board.projectFilter, token: nil).map(\.root),
+                    chosen: board.projectFilter))
         case .flags:
             NotificationCenter.default.post(name: .panelOpenFlags, object: nil)
         case .settings:

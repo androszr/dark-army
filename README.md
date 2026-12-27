@@ -316,7 +316,9 @@ Apple developer team; [ios/README.md](ios/README.md) has the build.
   quiet, never repeats an open card, and never starts or moves anything.
   Settings → **General** → *Analytics* → *Review the numbers daily and
   suggest cards* turns it off.
-- **Feature flags.** The **Flags** window (the top bar) holds switches Dark
+- **Checks by hand.** ⇧⌘K opens what is still to check, across your
+  projects or for one; tick the steps and answer Passed or Failed there.
+- **Feature flags.** The **Flags** window (⇧⌘F) holds switches Dark
   Army evaluates for itself and for every project it manages, per project,
   version or device.
 - **Temporary folders.** Settings → **Advanced** → *Temporary folders* shows

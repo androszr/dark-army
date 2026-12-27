@@ -14,7 +14,7 @@ enum ChatPageRules {
         if !session.isEmpty, sentTo == session { return true }
         guard holdsWords, let home else { return false }
         if pages.contains(home) { return home == page }
-        return home != ChatDrafts.chiefKey && page == ChatDrafts.leadKey("")
+        return !ChatDrafts.ownPages.contains(home) && page == ChatDrafts.leadKey("")
     }
 
     /// A chat's state line while the Mac is silent: "Last heard 12 min ago".

@@ -664,7 +664,7 @@ def test_the_two_agents_wear_their_new_names() -> None:
 def test_the_two_agents_check_fires_on_a_doctored_line() -> None:
     rel = "host/dark_army_daemon/delivery.py"
     real = _text(rel)
-    assert "The Delivery Agent only takes" in real
+    assert "only the Delivery Agent may do that" in real
     assert _old_agent_name(rel, "The Delivery Lead only takes messages")
     assert _old_agent_name("docs/scout-agent.md", "Scout reads his sources")
     assert not _old_agent_name("docs/scout-agent.md", "Scout: why X")

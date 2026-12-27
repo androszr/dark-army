@@ -63,9 +63,6 @@ REOPEN_PROMPT = (
     OPENING_INTRO + ", then say in one sentence that you run on the current "
     "rules, and nothing else.")
 
-ONLY_REFUSAL = (
-    "The Delivery Agent only takes messages from the Chief Agent. Ask him, "
-    "and he passes it on.")
 ONLY_REFUSAL = "only the Delivery Agent may do that"
 
 
@@ -117,7 +114,7 @@ WAKE_HEAD = "FACTORY from Dark Army"
 
 def bottleneck_text(line: str) -> str:
     """The wake for a step that stays stuck."""
-    return (f"{WAKE_HEAD}: {line} Find out why. End with a short report for "
+    return (f"{WAKE_HEAD}: {line}{FIND_OUT}End with a short report for "
             "the Chief Agent: what is stuck, the numbers, the cause and one "
             "proposed fix with what it should save. If the fix is small and "
             "your lane is open, start it with dark_army_factory_fix.")
@@ -130,7 +127,19 @@ def measured_text(line: str) -> str:
             "for the Chief Agent.")
 
 
+#: What marks the watch's own two lines (`is_watch_line`).
+FIND_OUT = " Find out why. "
+DAILY = f"{WAKE_HEAD}: daily report. "
+
+
+def is_watch_line(text) -> bool:
+    """A line the watch wrote by itself, asking for work or a report: no tab
+    that opened itself is given one (`daemon_factory._delivery_untouched`)."""
+    text = str(text or "")
+    return text.startswith(DAILY) or FIND_OUT in text
+
+
 def daily_text(line: str) -> str:
-    return (f"{WAKE_HEAD}: daily report. {line} Write at most six short lines "
+    return (f"{DAILY}{line} Write at most six short lines "
             "for the Chief Agent: what flowed, what was stuck, what you "
             "changed and whether that helped.")

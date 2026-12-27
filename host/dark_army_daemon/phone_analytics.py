@@ -41,7 +41,7 @@ PHONE_SCREENS = (
     "usage", "profile", "needs_you",
     "chief_questions", "composer",
     "sheet_agent", "sheet_card", "sheet_catch_up", "sheet_decision",
-    "sheet_work_file", "sheet_notification", "agent_chat", "agent_details",
+    "sheet_work_file", "sheet_notification", "sheet_agent_side", "agent_chat", "agent_details",
     "agent_terminal", "new_terminal", "new_look", "search", "ship",
     "epic", "board_select", "project", "library_reports", "library_notes",
     "quick_decisions", "manual_check", "other",

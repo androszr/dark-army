@@ -50,6 +50,7 @@ def test_every_kind_has_a_sentence_case_here():
         "steer_cancelled", "steer_resent",
         "autopilot_merge_refused", "autopilot_merge_started",
         "autopilot_card_superseded", "autopilot_pilot_woken",
+        "card_scouting_cleared",
         "autopilot_route_filed",
         "session_handed_off", "session_handoff_failed",
         "session_switched_local", "session_switch_local_failed",
@@ -74,6 +75,15 @@ def test_every_kind_has_a_sentence_case_here():
     for kind in KINDS:
         assert sentence(kind, nickname="Vex", title="t", project="bob",
                         tool="Bash", outcome="allow") != ""
+
+
+def test_a_cleared_scouting_says_where_its_ideas_are():
+    # Its event is sent by the pass itself, never a second time from here.
+    from dark_army_daemon import analytics
+    assert analytics.event_from_diary("card_scouting_cleared", {}) is None
+    assert sentence("card_scouting_cleared", title="Scout example.com") == (
+        "Cleared the finished scouting Scout example.com; its ideas are on "
+        "the Scouting page")
 
 
 def test_the_chief_agents_kinds_are_recorded_with_plain_sentences(tmp_path):

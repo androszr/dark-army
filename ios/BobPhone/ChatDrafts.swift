@@ -15,6 +15,10 @@ import Foundation
 @MainActor
 final class ChatDrafts: ObservableObject {
     nonisolated static let chiefKey = "chief"
+    nonisolated static let deliveryKey = "delivery"
+    nonisolated static let scoutKey = "scout"
+    /// The pages with one agent each: their words outlive their tab.
+    nonisolated static let ownPages: Set<String> = [chiefKey, deliveryKey, scoutKey]
     nonisolated static func leadKey(_ tab: String) -> String { "lead:\(tab)" }
     nonisolated static func agentKey(_ session: String) -> String { "agent:\(session)" }
     nonisolated static func ownKey(_ session: String, _ question: String) -> String {
@@ -271,6 +275,25 @@ final class ChatDrafts: ObservableObject {
         change(key) { $0.reason = "" }
     }
 
+    /// The words and pictures of a page that has moved go with it, after
+    /// what already stands on the new one. Once: the old page keeps nothing.
+    func move(from old: String, to new: String) {
+        guard old != new, let held = drafts[old] else { return }
+        drafts[old] = nil
+        guard held.holdsAnything else { return save() }
+        if var there = drafts[new], there.holdsAnything {
+            if !held.text.isEmpty {
+                there.text = there.text.isEmpty ? held.text : there.text + "\n" + held.text
+            }
+            there.pictures += held.pictures
+            there.edited = max(there.edited, held.edited)
+            drafts[new] = there
+        } else {
+            drafts[new] = held
+        }
+        flushNow()
+    }
+
     /// A page the Mac no longer lists loses its draft. Only a fresh picture
     /// may say so, so the caller passes `fresh`.
     func prune(keeping keys: Set<String>, fresh: Bool) {
@@ -278,7 +301,7 @@ final class ChatDrafts: ObservableObject {
         let gone = drafts.keys.filter {
             // An agent's words age out on their own (`maxAge`): the leads'
             // tab list, which prunes, never names an agent.
-            $0 != Self.chiefKey && $0 != Self.leadKey("") && !$0.hasPrefix("agent:")
+            !Self.ownPages.contains($0) && $0 != Self.leadKey("") && !$0.hasPrefix("agent:")
                 && !$0.hasPrefix("own:") && $0 != Self.newTerminalKey
                 && !keys.contains($0)
         }
