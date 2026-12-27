@@ -65,6 +65,15 @@ HELP_SITES = {
     # The queued line's three icon buttons share one builder: the verb and
     # the card's title, spoken the same way. The title itself is the second.
     "BoardQueueRow.swift": 2,
+    # The card window (27 Dec 2026): what typing straight into a terminal
+    # does and how the answer box widens; what a picker's words mean and why
+    # Save waits; the key beside the footer's one verb; a changed file's and a
+    # drawing's whole path, which their rows cut.
+    "CardConversation.swift": 2,
+    "CardEditMode.swift": 5,
+    "CardWindowView.swift": 1,
+    "CardWorkTab.swift": 1,
+    "PlanDiagram.swift": 1,
     "ChiefBanner.swift": 1,
     # One tooltip on the dashboard rows' icon buttons: the action and the
     # card, which an icon cannot say (the person asked for it, 22 Dec 2026).

@@ -20,6 +20,7 @@ NOW = 1_800_000_000.0
 
 USAGE_EVENTS = (
     "panel_screen_viewed", "panel_window_shown", "panel_window_hidden",
+    "strip_menu_opened",
     "card_window_closed", "card_verb_pressed", "session_verb_pressed",
     "panel_shortcut_used", "panel_composer_closed", "settings_section_viewed",
     "setting_changed", "panel_request_failed", "panel_connection_restored",
@@ -72,6 +73,7 @@ VALID = {
         "screen": "board", "previous": "detail_terminal", "rail": "agents",
         "via": "key", "ended": "screen", "duration_seconds": 30,
         "arrow_moves": 4},
+    "strip_menu_opened": {"count": 3, "answerable": 2},
     "panel_window_shown": {"how": "toggle", "cold": True},
     "panel_window_hidden": {"how": "escape", "duration_seconds": 600},
     "card_window_closed": {"column": "done", "duration_seconds": 12, "verbs": 2},

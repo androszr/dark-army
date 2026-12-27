@@ -1013,6 +1013,10 @@ struct PanelView: View {
             advanceChecklist()
         }
         .onReceive(navigationRequests, perform: receiveNavigation)
+        .modifier(NeedAskedSync(live: client.live, asked: { id in
+            needAsked = id
+            syncFocus()
+        }, sync: syncFocus))
         .onAppear { prepareNav() }
         .onChange(of: nav.spot) { old, now in placeChanged(from: old, to: now) }
         .modifier(TerminalTabSync(
@@ -2802,6 +2806,7 @@ struct PanelView: View {
     /// A request naming a session the snapshot does not carry is *kept*: the tap
     /// on a banner routinely beats the snapshot that would have listed the row.
     private func syncFocus() {
+        openNeedAsked()
         guard let request = focus.request, request.seq != appliedFocus else { return }
         guard client.visible else { return }
         guard let row = focusableRow(request.sessionId) else { return }
@@ -2809,6 +2814,20 @@ struct PanelView: View {
         pressMissionRow(row)
         // After the move, which stamps an Inbox press: this one is a banner's.
         PanelUsage.shared.stamp(.banner)
+    }
+
+    /// The entry the strip's menu or the Dock's asked for, on the first live
+    /// picture: an entry that has gone meanwhile is the list.
+    @State private var needAsked: String?
+    private func openNeedAsked() {
+        guard let id = needAsked, client.visible, client.live else { return }
+        needAsked = nil
+        guard let item = needs.items.first(where: { $0.id == id }) else {
+            if selected != nil { deselect() }
+            return nav.go(.dashboard, via: .menu)
+        }
+        PanelUsage.shared.stamp(.menu)
+        open(item: item)
     }
 
     /// Every row a request could name — live, finished or abandoned, and the

@@ -173,6 +173,11 @@ struct WindowToolbar: View {
         .frame(height: Look.Size.toolbar)
         .background(WindowDragArea())
         .onChange(of: compact, initial: true) { _, now in onCompact(now) }
+        // The strip's menu, its rings pressed: a turn later, so the window it
+        // opens over is on screen.
+        .onReceive(NotificationCenter.default.publisher(for: .panelOpenLimits)) { _ in
+            DispatchQueue.main.async { openLimits() }
+        }
         .onGeometryChange(for: Bool.self) { proxy in
             proxy.size.width < WindowLayout.compactToolbarBelow
         } action: { narrow in

@@ -36,7 +36,7 @@ SCREEN_VIA = ("click", "key", "palette", "dashboard", "inbox", "banner",
               "chip", "back", "return", "launch", "menu")
 SCREEN_ENDED = ("screen", "rail", "away")
 WINDOW_SHOWN_HOW = ("toggle", "banner", "dock", "board_request", "launch",
-                    "other")
+                    "strip_menu", "other")
 WINDOW_HIDDEN_HOW = ("escape", "close", "toggle", "jump", "quit", "other")
 CARD_VERBS = (
     "start", "start_here", "start_unplanned", "approve", "refine", "done", "reviewed",
@@ -210,6 +210,8 @@ PANEL_EVENTS: dict = {
         "via": _set(SCREEN_VIA), "ended": _set(SCREEN_ENDED),
         "duration_seconds": (0, 3600), "arrow_moves": (0, 10000)},
     "panel_window_shown": {"how": _set(WINDOW_SHOWN_HOW), "cold": bool},
+    # The strip's right-click menu opened (`docs/menubar-strip-contract.md`).
+    "strip_menu_opened": {"count": (0, 20), "answerable": (0, 20)},
     "panel_window_hidden": {"how": _set(WINDOW_HIDDEN_HOW),
                             "duration_seconds": (0, 86400)},
     "card_window_closed": {"column": _COLUMN, "duration_seconds": (0, 3600),

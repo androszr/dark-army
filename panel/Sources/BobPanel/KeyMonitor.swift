@@ -15,6 +15,11 @@ extension AppDelegate {
     func installKeyMonitor() {
         NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] event in
             guard let self else { return event }
+            // **The strip's menu owns every key it is sent**, before anything
+            // of the window behind it: Escape there closes the menu alone.
+            if self.stripMenu?.owns(event.window) == true || self.stripMenu?.isKey == true {
+                return event
+            }
             // **A sheet owns every key it is sent.** The card sheet is a form of
             // text fields, and none of them publish to `KeyRouter` — only the
             // panel's filter, the reply strip and the board search do — so

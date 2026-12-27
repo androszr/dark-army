@@ -652,59 +652,38 @@ ordinary-width usability and native accessibility still require observation
 
 ## One scale grows the whole window
 
-`PanelScale` / `ScaleHostView` is the single seam: the AppKit host draws
-SwiftUI into a canvas `1 / factor` as many points across, so every
-`PanelMetrics` constant, every `Theme.mono` size, every literal frame and
-every padding grows together. Neither `PanelMetrics` nor `Theme.mono` is
-edited; they stay in logical points. The four named steps (100/125/150/175)
-are `PanelScale.steps`; the settings window's **Window size** row is one pick per step (ticked through
-`PanelScale.resolved`), because the dial was otherwise unreachable — the key
-is never renamed and `set_panel_scale` still rides the stdin/stdout channel
-and no daemon action table.
-The pairing window and the settings window are deliberately unscaled.
-The knowledge window is scaled like the card window (eighty notes need
-room): one reused `NSWindow`, titled `Knowledge — <label>`, closable /
-resizable, `.normal`, `.darkAqua` asserted. `hide()` and `windowWillClose`
-`forceClose` it with card, settings and pairing. Occlusion ORs into
-`publishSeen()`. The key monitor's knowledge-window guard sits beside the
-card-window guard (`owns()` narrow, `isKey` total, below the sheet test).
-
+`PanelScale` / `ScaleHostView` is the single seam: the AppKit host draws SwiftUI into a canvas `1 / factor` as many points across,
+so every `PanelMetrics` constant, every `Theme.mono` size, every literal frame and every padding grows together. Neither
+`PanelMetrics` nor `Theme.mono` is edited; they stay in logical points. The four named steps (100/125/150/175) are
+`PanelScale.steps`; the settings window's **Window size** row is one pick per step (ticked through `PanelScale.resolved`), because
+the dial was otherwise unreachable — the key is never renamed and `set_panel_scale` still rides the stdin/stdout channel and no
+daemon action table. The pairing window and the settings window are deliberately unscaled. The knowledge window is scaled like the
+card window (eighty notes need room): one reused `NSWindow`, titled `Knowledge — <label>`, closable / resizable, `.normal`,
+`.darkAqua` asserted. `hide()` and `windowWillClose` `forceClose` it with card, settings and pairing. Occlusion ORs into
+`publishSeen()`. The key monitor's knowledge-window guard sits beside the card-window guard (`owns()` narrow, `isKey` total, below
+the sheet test).
 ## One empty state, a bare prompt, a contrast swap
 
-Since 6 Dec 2026 (`plans/2026-12-06-ui-audit-pass.md`, B-mac-1; pinned by
-`host/tests/test_mac_rail_bar_and_empty_states.py` and
+Since 6 Dec 2026 (`plans/2026-12-06-ui-audit-pass.md`, B-mac-1; pinned by `host/tests/test_mac_rail_bar_and_empty_states.py` and
 `test_inbox_drawing.py`):
 
-- **One empty state.** Inbox (*All clear — nobody is waiting*, **Open
-  board**), Agents (Overwatch's still and quote, *Nothing running*),
-  Terminals and the board's empty (**+ New card**) and unavailable (**Open
-  log**) states draw `Blankslate`: a portrait or SF Symbol, a heading, one
-  line, at most one `.primary` action; the words are `BlankslateCopy`.
-- **A loading sentence wears a live mark** (`LoadingLine`): the house caret
-  (`AgentChatterView(.caret)`), never a spinner — `ProgressView` stays at
-  zero (`docs/agent-chatter.md`).
-- **The inbox row** lights `raised` under the pointer, draws its press as
-  one `.primary` verb named by kind (`InboxLayout.verb`: Answer for a
-  question, permission ask or start request; Review for finished work or a
-  review report; Check for a manual check; Open otherwise), and Dismiss as
-  a quiet × (`.help("Dismiss")`). **Dismiss all** is `.quiet`, `.danger`
-  once armed. That row left with the Inbox page; the × and Dismiss all are
-  now on the two lists of `NeedsYou` (below, *Needs you lists*).
-- **The top bar's prompt is the path alone**, `~/board/<scope>`
-  (`PromptLine(host: false)`, no `$`); the view switch's segments are 26pt
-  at 12pt (`BrandBarRules.segmentHeight` / `segmentType`) and the settings
-  press is 28×28 (`SettingsButton.hit`).
-- **A rail tile** wears its badge in `onNeedsYou` on `needsYou`, captions
-  at the `micro` role or larger, and a hover naming the whole project and
-  its key, `dark-army — ⌘1` (`ProjectRailRules.tooltip`); ALL, + and
-  Lead Agents name themselves.
-- **The first run, centred**: while no folder of the person's own is
-  enrolled the checklist is the wide pane (`FirstRunChecklist.centred`,
-  `docs/first-run-checklist.md`) and the board is covered (`boardCovered`).
-- **Increase Contrast** (`colorSchemeContrast == .increased`): `Theme.line`
-  draws as `control` and `Theme.muted` as `text`, resolved by the appearance
-  AppKit draws under (`Color.increasedContrast`), so every alias follows.
-
+- **One empty state.** Inbox (*All clear — nobody is waiting*, **Open board**), Agents (Overwatch's still and quote, *Nothing
+  running*), Terminals and the board's empty (**+ New card**) and unavailable (**Open log**) states draw `Blankslate`: a portrait
+  or SF Symbol, a heading, one line, at most one `.primary` action; the words are `BlankslateCopy`.
+- **A loading sentence wears a live mark** (`LoadingLine`): the house caret (`AgentChatterView(.caret)`), never a spinner —
+  `ProgressView` stays at zero (`docs/agent-chatter.md`).
+- **The inbox row** lights `raised` under the pointer, draws its press as one `.primary` verb named by kind (`InboxLayout.verb`:
+  Answer for a question, permission ask or start request; Review for finished work or a review report; Check for a manual check;
+  Open otherwise), and Dismiss as a quiet × (`.help("Dismiss")`). **Dismiss all** is `.quiet`, `.danger` once armed. That row left
+  with the Inbox page; the × and Dismiss all are now on the two lists of `NeedsYou` (below, *Needs you lists*).
+- **The top bar's prompt is the path alone**, `~/board/<scope>` (`PromptLine(host: false)`, no `$`); the view switch's segments
+  are 26pt at 12pt (`BrandBarRules.segmentHeight` / `segmentType`) and the settings press is 28×28 (`SettingsButton.hit`).
+- **A rail tile** wears its badge in `onNeedsYou` on `needsYou`, captions at the `micro` role or larger, and a hover naming the
+  whole project and its key, `dark-army — ⌘1` (`ProjectRailRules.tooltip`); ALL, + and Lead Agents name themselves.
+- **The first run, centred**: while no folder of the person's own is enrolled the checklist is the wide pane
+  (`FirstRunChecklist.centred`, `docs/first-run-checklist.md`) and the board is covered (`boardCovered`).
+- **Increase Contrast** (`colorSchemeContrast == .increased`): `Theme.line` draws as `control` and `Theme.muted` as `text`,
+  resolved by the appearance AppKit draws under (`Color.increasedContrast`), so every alias follows.
 ## The pointer is an affordance too
 
 `Cursor.swift`: `.clickable()` is a transparent overlay owning a
@@ -739,73 +718,64 @@ The phone's list is its Agents tab (`docs/phone-contract.md`, *Five tabs*).
 
 ## The Terminals view
 
-**The Terminals view** (the sidebar's *Terminals*, `RailLayout.LeftPane.terminals`, `TerminalsPane`): every hosted terminal in the board's place, under a title strip
-(**terminals | git**, *‹ board*), one row of tabs, then the chosen session's `AgentDetailPane` on its Terminal tab. **git** draws `ProjectGitPane`: the checkout's branch,
-upstream counts, operation in progress, changed files and one file's diff against `HEAD` (`GET /api/project-git`, sealed kind `project_git`; the phone's Files screen). No
-Lead Agents tab is listed (main, extra or the Chief Agent's, helpers or not: `CommRules.isMissionRow`, in `TerminalTabs.entries`).
+**The Terminals view** (the sidebar's *Terminals*, `RailLayout.LeftPane.terminals`, `TerminalsPane`): every hosted terminal in the
+board's place, under a title strip (**terminals | git**, *‹ board*), one row of tabs, then the chosen session's `AgentDetailPane`
+on its Terminal tab. **git** draws `ProjectGitPane`: the checkout's branch, upstream counts, operation in progress, changed files
+and one file's diff against `HEAD` (`GET /api/project-git`, sealed kind `project_git`; the phone's Files screen). No Lead Agents
+tab is listed (main, extra or the Chief Agent's, helpers or not: `CommRules.isMissionRow`, in `TerminalTabs.entries`).
 
-**The tab row** (`TerminalTabRow`; rules in `TerminalTabRules.swift`) is shared with Lead Agents. A tab is 196 × 32 pt in a 36 pt row, 3 apart, corners 9: face
-(`LookFace` 18), state mark (`Entry.mark`), project's two letters, name, and a 20 pt × always drawn. The row scrolls to the chosen tab; tabs past the right edge stand
-behind *N more* (waiting first); **+** opens New terminal where `AdhocSpawn` offers it. VoiceOver: one button per tab (`TerminalTabs.spoken`), menu as custom actions; on
-the keyboard ← → show the next, Return opens the agent. **Waiting tabs come first** (`TerminalsScope.ordered`, failed and question included, else `entries`' order; the
-phone's is unchanged). `OrderHold` holds the drawn order under the pointer, a scroll, a menu, a rename or a question. A new order never changes the shown terminal
-(written into `terminalsSession` once drawn); closing the shown tab shows the right one, else the left.
+**The tab row** (`TerminalTabRow`; rules in `TerminalTabRules.swift`) is shared with Lead Agents. A tab is 196 × 32 pt in a 36 pt
+row, 3 apart, corners 9: face (`LookFace` 18), state mark (`Entry.mark`), project's two letters, name, and a 20 pt × always drawn.
+The row scrolls to the chosen tab; tabs past the right edge stand behind *N more* (waiting first); **+** opens New terminal where
+`AdhocSpawn` offers it. VoiceOver: one button per tab (`TerminalTabs.spoken`), menu as custom actions; on the keyboard ← → show
+the next, Return opens the agent. **Waiting tabs come first** (`TerminalsScope.ordered`, failed and question included, else
+`entries`' order; the phone's is unchanged). `OrderHold` holds the drawn order under the pointer, a scroll, a menu, a rename or a
+question. A new order never changes the shown terminal (written into `terminalsSession` once drawn); closing the shown tab shows
+the right one, else the left.
 
-**One close question** (`TerminalCloseRule`) for ×, the menu, ⇧⌘W and ⌘W, a `lookAsk` at the tab (*Keep it* filled): with `can_close`, *Close Vex's terminal?* saying what
-happens to the card (In progress: finished, or back to Backlog if nothing was built; a goal stays; any other stays); else with `can_stop`, *Vex is still working*
-(*waiting for your answer* over a permission), *Stop Vex*; else no question and the line under the row says why. The press reads the row again by session id (gone says
-so, a new case asks again; a tab that leaves under its question says so under the row until the next press; one already closing or stopping, or a rename in progress, is
-not asked) and uses `RowActions.closeTerminal` / `stopNow`; no process is signalled. A refusal is `LookRefused` under the row, *Try again* only where `RefusalRecovery`
-offers it. **Menu**: *Open agent*, *Open card*, *Rename…*, *Reset name*, *Close terminal…*; a name is this Mac's, 40 characters at most, the default name never stored
-(`terminal_tab_names`, `panel-position.json`). **Keys**: ⇧⌘W is `WindowCommand.closeTerminal` (`closableTab`); the File menu's ⌘W asks instead of closing with the caret
-in a closable terminal and does nothing over a question (`WindowMenus`); a pop-up of the main window keeps every key (`KeyRouter.popupKeepsKeys`).
+**One close question** (`TerminalCloseRule`) for ×, the menu, ⇧⌘W and ⌘W, a `lookAsk` at the tab (*Keep it* filled): with
+`can_close`, *Close Vex's terminal?* saying what happens to the card (In progress: finished, or back to Backlog if nothing was
+built; a goal stays; any other stays); else with `can_stop`, *Vex is still working* (*waiting for your answer* over a permission),
+*Stop Vex*; else no question and the line under the row says why. The press reads the row again by session id (gone says so, a new
+case asks again; a tab that leaves under its question says so under the row until the next press; one already closing or stopping,
+or a rename in progress, is not asked) and uses `RowActions.closeTerminal` / `stopNow`; no process is signalled. A refusal is
+`LookRefused` under the row, *Try again* only where `RefusalRecovery` offers it. **Menu**: *Open agent*, *Open card*, *Rename…*,
+*Reset name*, *Close terminal…*; a name is this Mac's, 40 characters at most, the default name never stored (`terminal_tab_names`,
+`panel-position.json`). **Keys**: ⇧⌘W is `WindowCommand.closeTerminal` (`closableTab`); the File menu's ⌘W asks instead of closing
+with the caret in a closable terminal and does nothing over a question (`WindowMenus`); a pop-up of the main window keeps every
+key (`KeyRouter.popupKeepsKeys`).
 
-**Lead Agents has up to four terminal tabs** (`MAX_MISSION_TABS`; `mission_tab_open` / `mission_tab_close`, both phone tuples), the same row in the fixed order main, then
-as opened. Its **+** is a menu *New conversation on* where the Mac offers the local model; Support Agents' stops at two, the Chief's has none. **Chat | Terminal** is the
-toolbar's switch (`docs/context-panel.md`, *Comm talks to Lead Agents*). Only an extra tab has a × and *Close terminal…*: `Close this Lead Agents terminal?` / *Its
-conversation ends. This cannot be undone.* (a confirmation dialog on the phone). Its menu: *Rename…*, *Reset name*, *Chat*, *Terminal*, *Close terminal…*. End confirms
-inline, `End Lead Agents? [Cancel] [End]` (`CommRules.endQuestion`, both platforms); `mission_snapshot()["tabs"]` carries id, session, alive and opened-at, never a
-handle; Send goes to the chosen tab.
-**The Delivery Lead** has one tab and its own row under Agents
-(`WindowPlace.delivery`, ⇧⌘D): no +, no × and no message box. Above its
-conversation stand the steps of the work (`DeliveryStrip`, the `factory`
-section), below it **Ask the Chief Agent** (`DeliveryFoot`).
-**A tab can be renamed on the Mac and the name shows on the phone**:
-right-click, *Rename…* turns it into a field (Return or clicking away keeps,
-Escape cancels), *Reset name* goes back to `main` / `#2`. Dark Army keeps the
-name in the Lead Agents record (`rename_mission_tab`, the
-`mission_tab_rename` action — the panel's route, and a paired phone's on both
-sealed doors since 3 Dec 2026;
-`mission.clean_tab_name`, one line, at most 24 characters) and publishes it as
-`mission.tabs[].name` and `mission.main_name`, `""` for the default; a closed
-tab's name goes with it and a fresh main terminal keeps both. Both clients
-draw it through the byte-pinned `MissionTabRules.label(_:tabs:mainName:)`.
-The first build kept names in `panel-position.json` (`mission_tab_names`);
-the panel sends any it finds once and clears the key.
+**Lead Agents has up to four terminal tabs** (`MAX_MISSION_TABS`; `mission_tab_open` / `mission_tab_close`, both phone tuples),
+the same row in the fixed order main, then as opened. Its **+** is a menu *New conversation on* where the Mac offers the local
+model; Support Agents' stops at two, the Chief's has none. **Chat | Terminal** is the toolbar's switch (`docs/context-panel.md`,
+*Comm talks to Lead Agents*). Only an extra tab has a × and *Close terminal…*: `Close this Lead Agents terminal?` / *Its
+conversation ends. This cannot be undone.* (a confirmation dialog on the phone). Its menu: *Rename…*, *Reset name*, *Chat*,
+*Terminal*, *Close terminal…*. End confirms inline, `End Lead Agents? [Cancel] [End]` (`CommRules.endQuestion`, both platforms);
+`mission_snapshot()["tabs"]` carries id, session, alive and opened-at, never a handle; Send goes to the chosen tab. **The Delivery
+Lead** has one tab and its own row under Agents (`WindowPlace.delivery`, ⇧⌘D): no +, no × and no message box. Above its
+conversation stand the steps of the work (`DeliveryStrip`, the `factory` section), below it **Ask the Chief Agent**
+(`DeliveryFoot`). **A tab can be renamed on the Mac and the name shows on the phone**: right-click, *Rename…* turns it into a
+field (Return or clicking away keeps, Escape cancels), *Reset name* goes back to `main` / `#2`. Dark Army keeps the name in the
+Lead Agents record (`rename_mission_tab`, the `mission_tab_rename` action — the panel's route, and a paired phone's on both sealed
+doors since 3 Dec 2026; `mission.clean_tab_name`, one line, at most 24 characters) and publishes it as `mission.tabs[].name` and
+`mission.main_name`, `""` for the default; a closed tab's name goes with it and a fresh main terminal keeps both. Both clients
+draw it through the byte-pinned `MissionTabRules.label(_:tabs:mainName:)`. The first build kept names in `panel-position.json`
+(`mission_tab_names`); the panel sends any it finds once and clears the key.
 
-**The chat stays smooth while typing and scrolling** (6 Dec 2026,
-`plans/2026-12-06-comm-chat-typing-scroll-lag.md`). `MissionChatPane`
-observes `CommRowFeed` — its own session's row, asks, `visible` and the
-dictation flag, published only when one moved — never the client. Drafts
-persist after `CommDrafts.persistDelay` and at once on send, on leaving the
-chat and on `PanelExit`. Both Markdown parses are memoised by source
-(`Markdown.blocks` / `inline`, `NSCache`, both copies). `CommChatRedrawTests`
-pins the counts.
+**The chat stays smooth while typing and scrolling** (6 Dec 2026, `plans/2026-12-06-comm-chat-typing-scroll-lag.md`).
+`MissionChatPane` observes `CommRowFeed` — its own session's row, asks, `visible` and the dictation flag, published only when one
+moved — never the client. Drafts persist after `CommDrafts.persistDelay` and at once on send, on leaving the chat and on
+`PanelExit`. Both Markdown parses are memoised by source (`Markdown.blocks` / `inline`, `NSCache`, both copies).
+`CommChatRedrawTests` pins the counts.
 
-**The answer bars observe no client** (7 Dec 2026,
-`plans/2026-12-07-answer-bars-own-agent-only.md`). `StdoutPane`,
-`MultiQuestionAnswer` and every bar in `RowBars.swift` hold the client for
-presses only (`let client`) and read dictation and rebuild from
-`client.answerBars` (`AnswerBarBox`, fed from `context`'s `didSet`, published
-only when a fact moved). `StdoutPane` is `Equatable` on a `CommAnswers` built
-from its own fields (the row's clocks and meters left out, closures excluded)
-plus `messageHidden`, `chrome`, `barsAbove` and the client's identity, and
-each caller applies `.equatable()`, so a frame about another agent redraws no
-bar. `RowActions.pruneSending` and `pruneAnswered` publish only a real drop,
-as `pruneStopping` and `pruneWrapping` already did. `AnswerBarRedrawTests`
-pins the counts. A view's first frames may redraw until SwiftUI has built its
+**The answer bars observe no client** (7 Dec 2026, `plans/2026-12-07-answer-bars-own-agent-only.md`). `StdoutPane`,
+`MultiQuestionAnswer` and every bar in `RowBars.swift` hold the client for presses only (`let client`) and read dictation and
+rebuild from `client.answerBars` (`AnswerBarBox`, fed from `context`'s `didSet`, published only when a fact moved). `StdoutPane`
+is `Equatable` on a `CommAnswers` built from its own fields (the row's clocks and meters left out, closures excluded) plus
+`messageHidden`, `chrome`, `barsAbove` and the client's identity, and each caller applies `.equatable()`, so a frame about another
+agent redraws no bar. `RowActions.pruneSending` and `pruneAnswered` publish only a real drop, as `pruneStopping` and
+`pruneWrapping` already did. `AnswerBarRedrawTests` pins the counts. A view's first frames may redraw until SwiftUI has built its
 comparison plan; tests build it at once (`docs/machine-load.md`).
-
 ## One state mark
 
 (`plans/2026-12-06-one-state-mark-everywhere.md`.) Every agent wears one
@@ -902,122 +872,81 @@ payload is sealed and carries no card title, so a card is named by its id.
 
 ## The dashboard is live and follows the project rail
 
-`plans/2026-12-06-dashboard-live-control.md`, Phase 1. The dashboard
-(`DashboardView.swift`, `DashboardRules` in `DashboardModels.swift`) is a
-page to keep open: it shows the rail's project choice and keeps time.
+`plans/2026-12-06-dashboard-live-control.md`, Phase 1. The dashboard (`DashboardView.swift`, `DashboardRules` in
+`DashboardModels.swift`) is a page to keep open: it shows the rail's project choice and keeps time.
 
-**The dashboard fills the wide pane only (21 Dec 2026):** `dashboardOpen`
-dims, blocks and hides `widePane` alone, so the Chief column is never covered.
+**The dashboard fills the wide pane only (21 Dec 2026):** `dashboardOpen` dims, blocks and hides `widePane` alone, so the Chief
+column is never covered.
 
-**With a `work_road` section** the page is the answer band, the Map box across
-the page (the road, or **Team**, the org chart: `docs/fleet-map-contract.md`,
-*The road*), three gauges (agents working, this Mac, spend), the limits, and the
-machine boxes. The strip and the stack below are for a daemon without it: the
-road holds their counts.
+**With a `work_road` section** the page is the answer band, the Map box across the page (the road, or **Team**, the org chart:
+`docs/fleet-map-contract.md`, *The road*), three gauges (agents working, this Mac, spend), the limits, and the machine boxes. The
+strip and the stack below are for a daemon without it: the road holds their counts.
 
-**The layout without it.** The answer band (*Answering in place*); a 56pt strip of five
-counts (needs you, working, to review, spend, machine;
-`DashboardDense.cells`); the Map
-(`DashboardView.mapPanel`, `PanelView.dashboardMap`, compact) beside a 408pt
-stack; then machine and the five sessions using this Mac most; below the fold
-the census and the local model. The stack is Under way, Recently
-landed and the limits, drawn in the lists' own box, with a list's "show all" on
-its title line. The bottom row is three equal parts (`DashThirds`): machine
-takes two, one line per reading in two columns of at least 220pt (cpu, gpu,
-ram, chip (hottest) | net, battery, one per fan; `MachineChartRules.columns`),
-else one; under 744pt it sits above using this Mac. The chip and fan figures
-come from `machine_sensors.py` through the vitals history alone, never the
-`vitals` section. The band and the counts stand above the fold of a 1440×900
-window and the Map starts under them (`DashboardDense.bandHeight`,
-`foldBudget`); the rest is the page's one scroll. Under way and Recently
-landed stand beside the Map; the live fleet, Lead
-Agents, the pipeline and the jumps stay gone. Under way lists the In-progress
-cards not queued, with the daemon's `run_estimate`, Recently landed at most
-four cards (finished ones awaiting review, then planned Backlog ones). The
-needs-you cell keeps its number, and its press is ⌘J's (`NeedsYou.next`). Every card verb
-opens the card window and sends nothing
-(`PanelView.dashboardCardVerb`), and the dashboard's only writes are the band's
-answers, through `AskPresses` (its Dismiss is closures the panel hands in). Recently landed offers Start only where the tile would
-(`DashboardDense.canStart`). **A row's verb is an outlined icon** (22 Dec
-2026): a `DashboardDense.verbBox` (24pt) square, a 1pt border, no fill, the
-symbol from `CardActionWeight.icon`,
-the action and the card in the tooltip and the accessible name; amber only on
-Answer, grey otherwise. A worked-on card (`being_worked`)
-draws the words "in progress" and no button. Where the words no longer fit, the strip takes two
-lines. A strip list holds 8 rows, then
-"N more on the board". Presses count `dashboard_item_pressed`. A session row
-in either using-this-Mac box opens the session it names, through
+**The layout without it.** The answer band (*Answering in place*); a 56pt strip of five counts (needs you, working, to review,
+spend, machine; `DashboardDense.cells`); the Map (`DashboardView.mapPanel`, `PanelView.dashboardMap`, compact) beside a 408pt
+stack; then machine and the five sessions using this Mac most; below the fold the census and the local model. The stack is Under
+way, Recently landed and the limits, drawn in the lists' own box, with a list's "show all" on its title line. The bottom row is
+three equal parts (`DashThirds`): machine takes two, one line per reading in two columns of at least 220pt (cpu, gpu, ram, chip
+(hottest) | net, battery, one per fan; `MachineChartRules.columns`), else one; under 744pt it sits above using this Mac. The chip
+and fan figures come from `machine_sensors.py` through the vitals history alone, never the `vitals` section. The band and the
+counts stand above the fold of a 1440×900 window and the Map starts under them (`DashboardDense.bandHeight`, `foldBudget`); the
+rest is the page's one scroll. Under way and Recently landed stand beside the Map; the live fleet, Lead Agents, the pipeline and
+the jumps stay gone. Under way lists the In-progress cards not queued, with the daemon's `run_estimate`, Recently landed at most
+four cards (finished ones awaiting review, then planned Backlog ones). The needs-you cell keeps its number, and its press is ⌘J's
+(`NeedsYou.next`). Every card verb opens the card window and sends nothing (`PanelView.dashboardCardVerb`), and the dashboard's
+only writes are the band's answers, through `AskPresses` (its Dismiss is closures the panel hands in). Recently landed offers
+Start only where the tile would (`DashboardDense.canStart`). **A row's verb is an outlined icon** (22 Dec 2026): a
+`DashboardDense.verbBox` (24pt) square, a 1pt border, no fill, the symbol from `CardActionWeight.icon`, the action and the card in
+the tooltip and the accessible name; amber only on Answer, grey otherwise. A worked-on card (`being_worked`) draws the words "in
+progress" and no button. Where the words no longer fit, the strip takes two lines. A strip list holds 8 rows, then "N more on the
+board". Presses count `dashboard_item_pressed`. A session row in either using-this-Mac box opens the session it names, through
 `PanelView.pressMissionRow` like a face on the Map, never the tab chosen last.
 
-**The scope is the rail's, and nothing else's.** `PanelView.dashboard(inbox:)`
-hands it `boardMirror.projectFilter` and `snapshot.board.projectNames`; the
-call site keeps its pinned spelling. There is no scope control and no
-persisted key of the dashboard's own: the choice survives a relaunch because
-it is the rail's (`board_projects`). `DashboardRules.inScope` is the board's
-sentence — nothing chosen shows everything, so a nameless row shows only
-under All — and `scoped` filters Needs you, the live fleet and the cards,
-order kept. `PanelView`'s `inbox` and `liveRows` stay whole: the bar's count,
-the attention dwell and the rail read them, so the dashboard filters its own
-copy and never the source. The top bar's prompt names the scope as on the
+**The scope is the rail's, and nothing else's.** `PanelView.dashboard(inbox:)` hands it `boardMirror.projectFilter` and
+`snapshot.board.projectNames`; the call site keeps its pinned spelling. There is no scope control and no persisted key of the
+dashboard's own: the choice survives a relaunch because it is the rail's (`board_projects`). `DashboardRules.inScope` is the
+board's sentence — nothing chosen shows everything, so a nameless row shows only under All — and `scoped` filters Needs you, the
+live fleet and the cards, order kept. `PanelView`'s `inbox` and `liveRows` stay whole: the bar's count, the attention dwell and
+the rail read them, so the dashboard filters its own copy and never the source. The top bar's prompt names the scope as on the
 board, `~/dashboard/` + `ProjectScopeLabel`.
 
-**What stays fleet-wide, and says so.** The machine charts, the limits, the
-spend cell and Lead Agents have no project on the wire (spend is priced
-store-wide, limits are per account). While a scope narrows the page
-(`DashboardRules.scopeLabel` is not "All projects") each carries the small
-words "all projects". The working cell counts the scoped rows and their
-helpers (Lead Agents' under All only).
+**What stays fleet-wide, and says so.** The machine charts, the limits, the spend cell and Lead Agents have no project on the wire
+(spend is priced store-wide, limits are per account). While a scope narrows the page (`DashboardRules.scopeLabel` is not "All
+projects") each carries the small words "all projects". The working cell counts the scoped rows and their helpers (Lead Agents'
+under All only).
 
-**The limits are dials, and the top bar carries their rings (21 Dec 2026).**
-The dashboard's limits panel is `UsageDialRow(place: .dashboard)`: one dial per
-account, the reset line short ("resets 22 Dec", the time only today,
-`UsageDialRules.shortReset`) so nothing is cut off. The top bar carries one
-small ring per window (`UsageTopBarRings`, each account's five hours then
-seven days; a 14pt ring with its figure beside it, the elapsed time a dot on
-the ring; the row fits in 136pt for two two-digit accounts and is no taller than
-the status tally capsule) just left of Rebuild & Deploy on every view, at the default
-layout priority. `ViewThatFits` tries all, the busiest four, the busiest two,
-the busiest one, then "+n" (`UsageDialRules.topBarCandidates`; the fullest windows, kept in
-account order). `UsageDialRules` is the only source of colour and thresholds,
-and both places open one `UsageDialDetails(focus:)` through `UsageDialButton`
-(`usage_dial_opened` carries `where`: `dashboard` or `top_bar`).
+**The limits are dials, and the top bar carries their rings (21 Dec 2026).** The dashboard's limits panel is `UsageDialRow(place:
+.dashboard)`: one dial per account, the reset line short ("resets 22 Dec", the time only today, `UsageDialRules.shortReset`) so
+nothing is cut off. The top bar carries one small ring per window (`UsageTopBarRings`, each account's five hours then seven days;
+a 14pt ring with its figure beside it, the elapsed time a dot on the ring; the row fits in 136pt for two two-digit accounts and is
+no taller than the status tally capsule) just left of Rebuild & Deploy on every view, at the default layout priority.
+`ViewThatFits` tries all, the busiest four, the busiest two, the busiest one, then "+n" (`UsageDialRules.topBarCandidates`; the
+fullest windows, kept in account order). `UsageDialRules` is the only source of colour and thresholds, and both places open one
+`UsageDialDetails(focus:)` through `UsageDialButton` (`usage_dial_opened` carries `where`: `dashboard` or `top_bar`).
 
-**"+ Terminal" is a "+" beside the rings.** Right after `UsageTopBarRings`
-(and before Rebuild), on every view, `AdhocTerminalButton` is a 28pt square
-icon (`SettingsButton.hit`) with the hover text `+ Terminal`, spoken as New
-terminal; `.fixedSize()`, so the rings give way first. It is drawn only where
-`AdhocSpawn.shouldOffer` allows (absent, never inert). Its New terminal sheet
-hangs from `PanelView.scaffold`, not the Chief column, so it opens with that
-column hidden, and each open sends `new_terminal_opened` (`place`:
-`top_bar`). A bar too narrow for every view segment folds them
-into one menu (the shown view ticked, the terminals count kept while it
-fits, else one glyph); there the tally shortens, Rebuild becomes a glyph and
-the speed-up pill cuts its line, then keeps only Stop, rather than push ⋯ off
-or run under the window's own buttons.
+**"+ Terminal" is a "+" beside the rings.** Right after `UsageTopBarRings` (and before Rebuild), on every view,
+`AdhocTerminalButton` is a 28pt square icon (`SettingsButton.hit`) with the hover text `+ Terminal`, spoken as New terminal;
+`.fixedSize()`, so the rings give way first. It is drawn only where `AdhocSpawn.shouldOffer` allows (absent, never inert). Its New
+terminal sheet hangs from `PanelView.scaffold`, not the Chief column, so it opens with that column hidden, and each open sends
+`new_terminal_opened` (`place`: `top_bar`). A bar too narrow for every view segment folds them into one menu (the shown view
+ticked, the terminals count kept while it fits, else one glyph); there the tally shortens, Rebuild becomes a glyph and the
+speed-up pill cuts its line, then keeps only Stop, rather than push ⋯ off or run under the window's own buttons.
 
-**Nothing waiting is hidden silently.** The band lists the chosen project's
-asks and says "+2 elsewhere", whose press shows all projects; the needs-you
-cell counts every project and says "2 elsewhere", stays amber while anything
-waits anywhere, and the bar's count stays fleet-wide.
+**Nothing waiting is hidden silently.** The band lists the chosen project's asks and says "+2 elsewhere", whose press shows all
+projects; the needs-you cell counts every project and says "2 elsewhere", stays amber while anything waits anywhere, and the bar's
+count stays fleet-wide.
 
-**The clock is a leaf.** Each wait (a card's age from `InboxItem.since`;
-undated draws nothing), each running age (the fleet, from `Agent.startedAt`;
-undated draws the table's dash) and each held answer's seconds left are one
-`Text` inside its own `TimelineView`; a card's age stands still while the
-window cannot be seen. Never a `ForEach`, a panel or `body`
+**The clock is a leaf.** Each wait (a card's age from `InboxItem.since`; undated draws nothing), each running age (the fleet, from
+`Agent.startedAt`; undated draws the table's dash) and each held answer's seconds left are one `Text` inside its own
+`TimelineView`; a card's age stands still while the window cannot be seen. Never a `ForEach`, a panel or `body`
 (`plans/2026-12-05-panel-redraw-speed.md`).
 
-**Every press leaves a way back.** A press on the dashboard (a tile, a row,
-Lead Agents, a pipeline box, a jump, the elsewhere line) sets
-`PanelView.backToDashboard`, the board and Inbox included, and the top bar
-draws a ‹ at its leading edge, after the traffic lights and before the mask,
-"Back to dashboard" on hover and to VoiceOver
-(`BrandBarRules.showsBackToDashboard`: came from the dashboard and the
-dashboard is not up). Its press is `returnToDashboard()`, the same path as
-Escape and each view's ‹ Dashboard. Any bar press ends the way back, and so
-does the board coming back by its own route — except the pane change the
-press itself made (`dashboardLanding`, `BrandBarRules.keepsBackToDashboard`).
-
+**Every press leaves a way back.** A press on the dashboard (a tile, a row, Lead Agents, a pipeline box, a jump, the elsewhere
+line) sets `PanelView.backToDashboard`, the board and Inbox included, and the top bar draws a ‹ at its leading edge, after the
+traffic lights and before the mask, "Back to dashboard" on hover and to VoiceOver (`BrandBarRules.showsBackToDashboard`: came from
+the dashboard and the dashboard is not up). Its press is `returnToDashboard()`, the same path as Escape and each view's ‹
+Dashboard. Any bar press ends the way back, and so does the board coming back by its own route — except the pane change the press
+itself made (`dashboardLanding`, `BrandBarRules.keepsBackToDashboard`).
 ## The right column draws no Needs you list (21 Dec 2026)
 
 `plans/2026-12-21-remove-chief-column-needs-you.md`. The Chief column's
@@ -1091,6 +1020,35 @@ absent without `queue_writable`.
 ## Answering in place
 
 In full: `docs/answering-in-place.md`.
+
+## The strip's menu
+
+A right- or ⌃-click on the strip opens it (`StripMenuWindowController`; `StripMenuRules` decides, `StripMenuView` draws): 360
+points wide under the item on its own screen, scrolling inside when it is taller than the room. It is a non-activating panel
+that can be key, so the app in front stays in front. The left click is unchanged.
+
+**What stands in it.** "2 need you" or "All clear"; the first three entries of `NeedsYou.waiting(in:)` as `AskCard`s, whole,
+and "Show all 5" for the rest; who works, with the daemon's own estimate where there is one; the toolbar's rings, which open
+the window with the limits; Show Dark Army, Settings…, Quit, and *Stop everything…*, which arms first
+(`docs/kill-switch.md`). It has no text field: "Something else…" and whatever cannot be answered here open that entry in the
+window (`NeedsYouDoor`, kept until the window has its first live picture). **It never says "All clear" from an old
+picture**: until the stream brings one (`DaemonClient.live`) it says "Loading…", and after five seconds why not, with Try
+again.
+
+**Answering** is `AskPresses`' and nothing else: the same wait, the same check before it goes, the same words when it is
+refused. Digits mark, Return sends what is marked, ⌘Z takes back. A permission has the keyboard only when the person gives it.
+Escape closes the menu and never denies.
+
+**Closing never drops an answer.** Escape, a click elsewhere, a Space change, a row that leads away, a second right-click,
+`hide()`, the red button and Quit all go through one `close()`. A click on the strip is not "elsewhere": its own line
+arrives a moment later. A press still held stays held and is told to the menu bar app (`held_press`: an id, the words already
+shown, the session), which posts its Undo; Undo comes back as that id (`undo_press`), and `held_press_ended` takes the
+notification down or, for a refusal, says so in one. Opened again, the menu takes the notification back and shows the Undo
+itself. The words are never logged. A panel that dies with a press held is said to have lost it.
+
+**It is not the window being seen.** `client.stripMenuOpen` keeps the stream open while the menu is up or an answer from it
+waits, and never sets `visible`, so no terminal counts as watched and no notification is held back. `KeyMonitor` stands
+aside for it first of all.
 
 ## The new look's shared parts
 

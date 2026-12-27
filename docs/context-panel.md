@@ -321,7 +321,7 @@ watchdog's route and releases `PanelLock` by hand, and sheet-detaching is legal
 **only** on a path ending in process death; the window is `.regular`, titled and
 `.normal`-level, closing mirrors `hide()` and `windowDidChangeOcclusionState`
 writes the same `visible`/`boardOpen` gate stdin does, both idempotent through
-`didSet`, the covered edge after a grace; `Placement.swift` keeps **a frame per screen** and clamps on every
+`didSet`, the covered edge after a grace; the panel draws *The strip's menu* too; `Placement.swift` keeps **a frame per screen** and clamps on every
 show; the Hard rules window (`HardRulesWindow.swift`, opened by Settings rows and `requestHardRules`) is one more auxiliary window, `docs/goal-readiness.md`; `SettingsMenuModel.rows` is the settings window's only inventory,
 placed into nine sidebar sections by `SettingsHomes` (Restart, Quit and
 *Stop everything* under **This Mac**; `docs/settings-window.md`) and a

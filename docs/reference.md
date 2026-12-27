@@ -117,7 +117,9 @@ sends.
 
 ## The menu-bar strip
 
-Both mouse buttons open the window; there is no dropdown. The strip shows a face
+A click shows or hides the window. A right-click opens a small menu under the
+strip: what needs you, answered there with five seconds to undo, who is
+working, your limits, and Settings, Quit and Stop everything. The strip shows a face
 and a count for the agents working (their helpers counted in), a red count
 for the agents waiting on you, then one usage ring with a lane each for
 Claude, Grok and Codex, amber past 75% and red past 90% — hover the strip to
