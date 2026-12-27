@@ -1224,3 +1224,75 @@ def test_the_call_name_memory_is_bounded(tmp_path):
     for i in range(tool_trail.MAX_PENDING_CALLS + 50):
         ss._fold_line(json.dumps(_call("id%d" % i)), acc)
     assert len(acc.call_names) == tool_trail.MAX_PENDING_CALLS
+
+
+def _standing(tmp_path, *after):
+    from dark_army_daemon import session_stats
+    records = [
+        {"type": "user", "message": {"content": "go"}},
+        {"type": "assistant", "message": {
+            "content": [{"type": "text", "text": "All done."}]}},
+        *after,
+    ]
+    path = tmp_path / "t.jsonl"
+    path.write_text("".join(json.dumps(r) + "\n" for r in records))
+    return session_stats.standing_closing(str(path))
+
+
+_COMPACTED = [
+    {"type": "system", "subtype": "compact_boundary"},
+    {"type": "user", "isCompactSummary": True,
+     "message": {"content": "This session is being continued."}},
+    {"type": "user", "message": {"content":
+        "<command-name>/compact</command-name>"}},
+    {"type": "user", "message": {"content":
+        "<local-command-stdout>Compacted</local-command-stdout>"}},
+]
+
+
+def test_standing_closing_after_a_compact(tmp_path):
+    assert _standing(tmp_path, *_COMPACTED) == "All done."
+
+
+@pytest.mark.parametrize("content", [
+    "carry on",
+    [{"type": "tool_result", "tool_use_id": "t", "content": "ok"}],
+    "<task-notification>done</task-notification>",
+    "<command-name>/review</command-name>",
+])
+def test_standing_closing_still_gives_way_to_a_new_record(tmp_path, content):
+    assert _standing(tmp_path, *_COMPACTED,
+                     {"type": "user", "message": {"content": content}}) is None
+
+
+def test_turn_closings_of_a_whole_conversation(tmp_path):
+    from dark_army_daemon import session_stats
+
+    def say(text):
+        return {"type": "assistant", "message": {
+            "content": [{"type": "text", "text": text}]}}
+
+    person = {"type": "user", "message": {"content": "go"}}
+    path = tmp_path / "t.jsonl"
+    path.write_text("".join(json.dumps(r) + "\n" for r in [
+        person, say("First."), person, say("Looking."),
+        {"type": "assistant", "message": {"content": [
+            {"type": "tool_use", "name": "Bash", "id": "t", "input": {}}]}},
+        {"type": "user", "message": {"content": [
+            {"type": "tool_result", "tool_use_id": "t"}]}},
+        say("Second."), *_COMPACTED]))
+    assert session_stats.turn_closings(str(path)) == ["First.", "Second."]
+    assert session_stats.turn_closings(str(path), 10) is None
+    assert session_stats.turn_closings(str(tmp_path / "none")) is None
+
+
+@pytest.mark.parametrize("content", ["Shall I delete it?", None,
+                                     {"type": "text", "text": "x"}])
+def test_turn_closings_refuses_a_shape_it_cannot_read(tmp_path, content):
+    from dark_army_daemon import session_stats
+    path = tmp_path / "t.jsonl"
+    path.write_text("".join(json.dumps(r) + "\n" for r in [
+        {"type": "assistant", "message": {"content": content}},
+        {"type": "assistant", "message": {
+            "content": [{"type": "text", "text": "Done."}]}}]))
+    assert session_stats.turn_closings(str(path)) is None
