@@ -131,7 +131,7 @@ gates in `panel/`. Their commands below carry no `cd`. Run without
 | Tests, touched (`pytest-touched`) | `gate.sh run pytest-touched <dispatch>`, **no command**: `tools/touched_tests.py` picks the files the change touches and the guard set (`gate.sh touched` prints the pick) | once at the end, after the targeted files and the other gates. The fix loop is `pytest-targeted` on the failing ids, then this once more |
 | Tests, full (`pytest-full`) | `python3 ../tools/suite_lock.py -- .venv/bin/pytest -q -n 8 -p no:cacheprovider` — eight workers (`-n 8`), never one per core; it queues behind another agent's suite (`tools/suite_lock.py`) and a wait is not an attempt | **never of your own.** By hand it is refused (exit 2). It appears only when the picker itself fails (`full`): `run pytest-touched` then becomes this row, so keep it last. Two attempts: after a red run you fixed, at most once more. The card's one full run is the coordinator's, after the reviews |
 | Byte-compile (`compileall`) | `.venv/bin/python -m compileall -q dark_army_daemon dark_army_menubar` | any Python change |
-| Panel, affected (`swift-targeted`) | `gate.sh run swift-targeted <dispatch> -- <Class>…`: it builds the panel and runs those test classes; waited on, **no edits until it returns** | any `panel/` change: the test classes you edited or added, and those naming a type you changed (`grep -rl <Type> panel/Tests`) |
+| Panel, affected (`swift-targeted`) | `gate.sh run swift-targeted <dispatch> -- <Class>…`: it builds the panel and runs those test classes; **no edits until it returns** | any `panel/` change: the test classes you edited or added, and those naming a type you changed (`grep -rl <Type> panel/Tests`) |
 | Panel, whole (`swift`) | `python3 ../tools/suite_lock.py -- sh -c 'swift build --build-tests && python3 ../tools/panel_tests.py'` | **never of your own**: the coordinator's, once, after the reviews |
 | Bundle (`bundle`) | `./build.sh --allow-untagged` | `setup.py`, `build.sh`, `hooks.py`, packaging |
 | Phone, affected (`phone-targeted`) | `gate.sh run phone-targeted <dispatch> -- <Class>…` | when `gate.sh phone` prints `PHONE: run` (`gate.sh phone && gate.sh run phone-targeted …`), in dispatch 1 as soon as the targeted tests are green: the test classes you edited or added, and those naming a type you changed; `skipped — CI's phone job` on a `PHONE: skip` |
@@ -155,8 +155,9 @@ command (*Where a gate runs*, above), writes the log under `$SCRATCH`, appends t
 ledger row with the delta digest, refuses to run a gate whose budget is spent
 (exit 3) and stops on the same ids red twice running (exit 4): report
 `STATUS: partial`, unless *Method* step 5's confirming run applies. Never write a ledger row by hand. `gate.sh run` takes
-the suite lock itself for `pytest-full` and every `swift` and `phone` run; give those calls the tool's
-longest timeout, since a wait counts against it. It runs every gate at low
+the suite lock itself for `pytest-full` and every `swift` and `phone` run. Start
+those and `pytest-touched` with `run_in_background: true` (Claude) and end your
+turn: the exit wakes you. Never sleep or poll for one. It runs every gate at low
 priority through `low-priority.sh`; `SHIP_PRIORITY=normal` is the person's
 switch, never set by an agent.
 
