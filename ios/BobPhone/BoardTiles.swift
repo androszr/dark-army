@@ -78,6 +78,13 @@ struct BoardTileFacts {
     /// The Mac's line for the preparation step, or where it stopped.
     var prepare: WorktreePrepare? = nil
 
+    /// Prep, Backlog, Queue and Done: the project and the card's state.
+    var stageLine: String {
+        let state = reading.short.prefix(1).lowercased() + reading.short.dropFirst()
+        return [project, String(state)].filter { !$0.isEmpty }
+            .joined(separator: " \u{00B7} ")
+    }
+
     var spoken: String {
         var parts = [title.isEmpty ? "untitled" : title]
         if !project.isEmpty { parts.append(project) }
@@ -207,12 +214,8 @@ struct BoardTile: View {
         }
     }
 
-    /// Prep, Backlog, Queue and Done: the project and the card's state.
     private var line: some View {
-        let state = reading.short.prefix(1).lowercased() + reading.short.dropFirst()
-        let text = [facts.project, String(state)].filter { !$0.isEmpty }
-            .joined(separator: " \u{00B7} ")
-        return words(text, ink: calling || reading.tone == .warning
+        words(facts.stageLine, ink: calling || reading.tone == .warning
                      ? reading.tone.ink : Look.muted)
     }
 

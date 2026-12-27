@@ -98,10 +98,10 @@ struct BoardCardView: View {
 
     /// The state as the card says it: the held word, a press just made, else
     /// the rule's reading. A card that calls for the person says the detail
-    /// here, its short words standing above.
-    private func stateWords(at now: Date = Date()) -> String {
+    /// here, its short words standing above. The group's name stands last:
+    /// the end is what a narrow row cuts.
+    func stateWords(at now: Date = Date()) -> String {
         var parts: [String] = []
-        if !facts.epicName.isEmpty { parts.append(facts.epicName) }
         if facts.starting && reading.kind != .starting {
             parts.append("Starting")
         } else if facts.refiningPressed && reading.kind != .planning {
@@ -113,6 +113,7 @@ struct BoardCardView: View {
             parts.append(reading.short)
         }
         if !reading.timeLeft.isEmpty { parts.append(reading.timeLeft) }
+        if !facts.epicName.isEmpty { parts.append(facts.epicName) }
         return parts.joined(separator: " \u{00B7} ")
     }
 

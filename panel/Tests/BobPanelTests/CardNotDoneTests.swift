@@ -19,7 +19,8 @@ final class CardNotDoneTests: XCTestCase {
         XCTAssertEqual(why(state: "checks_failed"), ["The merge stopped: checks failed"])
         XCTAssertEqual(why(state: "conflict", fix: true), ["The merge is being fixed"])
         XCTAssertEqual(why(rm: true), ["Being reviewed"])
-        XCTAssertEqual(why(place: 2), ["Waiting in the Review & merge line"])
+        // A waiting card carries the running flag too.
+        XCTAssertEqual(why(rm: true, place: 2), ["Waiting in the Review & merge line"])
         XCTAssertEqual(why(verdict: "stop"), ["The review said STOP"])
         XCTAssertEqual(why(manual: true), ["A manual check is still open", "Not merged into main yet"])
     }

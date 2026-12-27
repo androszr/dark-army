@@ -1,3 +1,5 @@
+import AppKit
+import SwiftUI
 import XCTest
 @testable import BobPanel
 
@@ -93,6 +95,49 @@ final class BoardTileFactsTests: XCTestCase {
         XCTAssertTrue(state.answer(second))
         XCTAssertFalse(state.answer(second))
         XCTAssertFalse(state.answer(first))
+    }
+
+    /// A card waiting for its review says its place, before its group's name,
+    /// so a narrow line still shows it.
+    func testAFinishedLineShowsItsReviewPlace() throws {
+        _ = NSApplication.shared
+        func finished(place: Int) -> BoardCard {
+            BoardTileTests.card("t", "done") {
+                $0.title = String(repeating: "Mend the sample fence ", count: 6)
+                $0.worktreeBranch = "card/a"
+                $0.reviewMergeRunning = true
+                $0.reviewMergePlace = place
+                $0.reviewMergePhase = place > 0 ? "waiting" : "reviewing"
+                $0.reviewRunning = place == 0
+            }
+        }
+        func view(_ card: BoardCard) -> BoardCardView {
+            let chrome = BoardTileTests.chrome()
+            var facts = BoardTileFacts(card: card, state: openState(), chrome: chrome)
+            facts.epicName = "Papercut badges, mirroring, and face"
+            return BoardCardView(client: DaemonClient(), state: BoardState(), facts: facts,
+                                 card: card, chrome: chrome, face: .line)
+        }
+        func drawn(_ view: BoardCardView, width: CGFloat) throws -> Data {
+            let host = NSHostingView(rootView: view.frame(width: width))
+            host.frame = NSRect(x: 0, y: 0, width: width, height: 120)
+            host.layoutSubtreeIfNeeded()
+            let map = try XCTUnwrap(host.bitmapImageRepForCachingDisplay(in: host.bounds))
+            host.cacheDisplay(in: host.bounds, to: map)
+            return try XCTUnwrap(map.representation(using: .png, properties: [:]))
+        }
+        let second = view(finished(place: 2))
+        XCTAssertEqual(second.stateWords(),
+                       "Second in line for review \u{00B7} Papercut badges, mirroring, and face")
+        XCTAssertTrue(second.spoken.contains("Second in line for review"), second.spoken)
+        XCTAssertFalse(second.spoken.contains("In review"), second.spoken)
+        XCTAssertEqual(view(finished(place: 0)).stateWords(),
+                       "In review \u{00B7} Papercut badges, mirroring, and face")
+        for width in [CGFloat(420), 700, 1000] {
+            let places = try (0...4).map { try drawn(view(finished(place: $0)), width: width) }
+            XCTAssertEqual(try drawn(view(finished(place: 1)), width: width), places[1])
+            XCTAssertEqual(Set(places).count, 5, "\(width)")
+        }
     }
 
     func testSelectModeReachesOnlyItsOwnRow() {
