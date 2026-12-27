@@ -24,8 +24,11 @@ struct TestMachineReading: Decodable, Equatable {
     var lidClosed: Bool?
     /// When the last reading came, once the readings have stopped.
     var oldSince: Double?
+    /// The Mac went silent, though too lately for `oldSince` to say so.
+    var silent = false
 
     var heat: Heat? { Heat(rawValue: thermal) }
+    var isOld: Bool { silent || oldSince != nil }
     var isEmpty: Bool {
         cpu == nil && chipC == nil && memory == nil && heat == nil && charging == nil
             && battery == nil && diskGb == nil && lidClosed == nil
@@ -147,6 +150,7 @@ struct TestMachine: Decodable, Equatable, Identifiable {
         state = State(rawValue: c.value(.state, "")) ?? .unknown
         why = c.value(.why, "")
         reading = c.value(.reading, TestMachineReading())
+        reading.silent = state == .offline
         runs = c.value(.runs, [])
         last = c.maybe(.last)
         trust = c.value(.trust, Trust())
@@ -419,7 +423,9 @@ struct TestMachinesAnswer: Decodable, Equatable {
                 return detail
             }
         }
-        runs = c.rows(.runs)
+        // The daemon sends the oldest first; the newest is read first.
+        let rows: [TestMachineRow] = c.rows(.runs)
+        runs = rows.sorted { $0.at > $1.at }
         leftovers = c.rows(.leftovers)
         if leftovers.isEmpty, let one: TestMachineLeftover = c.maybe(.leftovers) {
             leftovers = [one]
@@ -561,6 +567,23 @@ enum TestMachineWords {
         }
     }
 
+    /// Under a trial that has ended: what happens with this Mac from now on.
+    static func ready(_ name: String, good: Bool, on: Bool, when: String) -> String {
+        guard good else {
+            return "\(name) is set up, but its last trial did not pass. Run it again before you rely on it."
+        }
+        guard on else {
+            return "\(name) is ready, but switched off here, so it gets no tests. The switch is on its card."
+        }
+        let times: String
+        switch when {
+        case "busy": times = "only when this Mac is busy"
+        case "night": times = "only at night, 22:00 to 7:00"
+        default: times = "whenever it is free"
+        }
+        return "\(name) is ready. It gets test runs \(times), and you can change that on its card."
+    }
+
     static let whens = ["free", "busy", "night"]
     static let kinds = ["cards", "merges", "panel", "phone"]
 
@@ -641,7 +664,7 @@ struct TestMachineChange {
     static func runsAtOnce(_ value: Int) -> Self { Self(wire: ["runs_at_once": value]) }
     static func sideBySide(_ value: Int) -> Self { Self(wire: ["side_by_side": value]) }
     static func when(_ value: String) -> Self { Self(wire: ["when": value]) }
-    /// All four kinds at once, so nothing is left to guess.
+    /// Only the kinds named here change.
     static func kinds(_ value: [String: Bool]) -> Self { Self(wire: ["kinds": value]) }
 
     func and(_ other: Self) -> Self {

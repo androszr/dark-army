@@ -85,7 +85,7 @@ struct TestMachineCopyLine: View {
 
 struct TestMachineAddSheet: View {
     @ObservedObject var state: TestMachinesState
-    let name: (String) -> String?
+    let machine: (String) -> TestMachine?
     let close: () -> Void
 
     @State private var id: String
@@ -94,25 +94,26 @@ struct TestMachineAddSheet: View {
     @State private var address = ""
     @State private var adviceRead = false
     @State private var differs = false
+    @State private var ask: LookAsk?
     @FocusState private var nameHolds: Bool
 
-    init(state: TestMachinesState, machine: String, asked: TestMachineAddStep? = nil,
-         differs: Bool = false, name: @escaping (String) -> String?,
+    init(state: TestMachinesState, id: String, asked: TestMachineAddStep? = nil,
+         differs: Bool = false, machine: @escaping (String) -> TestMachine?,
          close: @escaping () -> Void) {
         self.state = state
-        self.name = name
+        self.machine = machine
         self.close = close
-        _id = State(initialValue: machine)
+        _id = State(initialValue: id)
         _asked = State(initialValue: asked)
         _differs = State(initialValue: differs)
-        _newName = State(initialValue: name(machine) ?? "")
-        _address = State(initialValue: state.answer?.detail(machine)?.address ?? "")
+        _newName = State(initialValue: machine(id)?.name ?? "")
+        _address = State(initialValue: state.answer?.detail(id)?.address ?? "")
     }
 
     private var detail: TestMachineDetail? { state.answer?.detail(id) }
     private var finished: Bool { detail?.step == .done }
     private var called: String {
-        let known = name(id) ?? newName
+        let known = machine(id)?.name ?? newName
         return known.isEmpty ? "the other Mac" : known
     }
 
@@ -134,14 +135,28 @@ struct TestMachineAddSheet: View {
                 Spacer(minLength: 0)
             }
             .padding(.horizontal, 20).padding(.top, 18).padding(.bottom, 10)
-            ScrollView {
-                VStack(alignment: .leading, spacing: 4) {
-                    ForEach(TestMachineAddStep.allCases, id: \.self) { step in
-                        row(step, open: step == open, done: finished || step < current,
-                            reached: step <= current)
+            // Where a Mac stands is known only from the answer.
+            if !id.isEmpty, detail == nil {
+                Group {
+                    if state.failed {
+                        LookFailed(title: "Its set-up did not load",
+                                   detail: "Dark Army did not answer.",
+                                   retry: { Task { await state.load() } })
+                    } else {
+                        LookLoading("Reading how far it is")
                     }
                 }
-                .padding(.horizontal, 12)
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+            } else {
+                ScrollView {
+                    VStack(alignment: .leading, spacing: 4) {
+                        ForEach(TestMachineAddStep.allCases, id: \.self) { step in
+                            row(step, open: step == open, done: finished || step < current,
+                                reached: step <= current)
+                        }
+                    }
+                    .padding(.horizontal, 12)
+                }
             }
             HStack {
                 Text(finished ? "" : (id.isEmpty ? "No password is ever typed into Dark Army."
@@ -157,11 +172,22 @@ struct TestMachineAddSheet: View {
         .frame(width: 580, height: 560)
         .background(Look.canvas)
         .onAppear {
+            state.leaveSteps()
             if id.isEmpty { nameHolds = true }
             if asked == .ready { press(.ready, .check(id)) }
         }
         // Another step is the daemon's news: what was opened by hand closes.
-        .onChange(of: current) { _, _ in asked = nil }
+        // The first answer is no such news: the step the menu asked for stays.
+        .onChange(of: detail == nil ? nil : current) { before, _ in
+            if before != nil { asked = nil }
+        }
+        .onChange(of: open) { _, open in
+            state.leaveSteps(but: open == .other ? [slot(.other), slot(.same)] : [slot(open)])
+        }
+        // The sheet can be open before the answer is in.
+        .onChange(of: detail?.address) { _, known in
+            if address.isEmpty, let known { address = known }
+        }
     }
 
     // MARK: - one step
@@ -298,7 +324,7 @@ struct TestMachineAddSheet: View {
             return
         }
         var changes: [TestMachineChange] = []
-        if typedName != name(id) { changes.append(.name(typedName)) }
+        if typedName != machine(id)?.name { changes.append(.name(typedName)) }
         let moved = typedAddress != detail?.address
         if moved { changes.append(.address(typedAddress)) }
         guard let first = changes.first else { return finishRename(moved: false) }
@@ -325,7 +351,8 @@ struct TestMachineAddSheet: View {
             LookVerbButton(verb: LookVerb(id: "look", title: busy(.other) ? "Looking for it…"
                                           : "That's done, find it", role: .main) {
                 differs = false
-                press(.other, .look(id)) { _ in asked = nil }
+                // Also on a Mac trusted before: the new code is to be seen.
+                press(.other, .look(id)) { _ in asked = .same }
             })
                 .keyboardShortcut(.defaultAction)
                 .disabled(busy(.other))
@@ -355,14 +382,28 @@ struct TestMachineAddSheet: View {
             HStack(spacing: Look.Size.gap) {
                 LookVerbButton(verb: LookVerb(id: "again", title: busy(.same) ? "Looking…"
                                               : "Look again", role: .main) {
-                    press(.same, .look(id)) { _ in differs = false }
+                    press(.same, .look(id)) { _ in
+                        differs = false
+                        asked = .same
+                    }
                 })
                 LookVerbButton(verb: LookVerb(id: "remove", title: "Remove it",
                                               role: .destructive) {
-                    press(.same, .remove(id)) { _ in close() }
+                    ask = TestMachineCard.removal(id, called) {
+                        press(.same, .remove(id)) { _ in close() }
+                    }
                 })
+                    .lookAsk($ask)
             }
             .disabled(busy(.same))
+        } else if detail?.fingerprintSeen.isEmpty != false {
+            words("Dark Army asks that Mac for its code, and you compare it with the one Terminal showed there.")
+            LookVerbButton(verb: LookVerb(id: "look", title: busy(.same) ? "Looking…" : "Look",
+                                          role: .main) {
+                press(.same, .look(id)) { _ in asked = .same }
+            })
+                .keyboardShortcut(.defaultAction)
+                .disabled(busy(.same))
         } else {
             words("After you pasted the line, Terminal there showed a code. Is it the same as this one?")
             Text(detail?.fingerprintSeen ?? "")
@@ -382,7 +423,7 @@ struct TestMachineAddSheet: View {
                                               : "They match", role: .main) {
                     let seen = detail?.fingerprintSeen ?? ""
                     press(.same, .trust(id, fingerprint: seen)) { _ in
-                        asked = nil
+                        asked = .ready
                         press(.ready, .check(id))
                     }
                 })
@@ -493,15 +534,16 @@ struct TestMachineAddSheet: View {
     @ViewBuilder
     private var trial: some View {
         if finished, detail?.job == nil {
+            let good = detail?.trouble("trial") == nil
+                && (state.answer?.trial(id).map { $0.result == "passed" } ?? true)
             HStack(spacing: 8) {
-                let good = detail?.trouble("trial") == nil
-                    && (state.answer?.trial(id).map { $0.result == "passed" } ?? true)
                 Image(systemName: good ? "checkmark.circle.fill" : "exclamationmark.triangle.fill")
                     .foregroundStyle(good ? Look.accent : Look.warning)
                     .accessibilityHidden(true)
                 Text(trialWords ?? "Passed").lookFont(.strong).foregroundStyle(Look.text)
             }
-            words("\(called) is ready. It gets test runs whenever it is free, and you can change that on its card.")
+            words(TestMachineWords.ready(called, good: good, on: machine(id)?.on ?? true,
+                                         when: detail?.when ?? "free"))
             HStack(spacing: Look.Size.gap) {
                 LookVerbButton(verb: LookVerb(id: "done", title: "Done", role: .main,
                                               action: close))

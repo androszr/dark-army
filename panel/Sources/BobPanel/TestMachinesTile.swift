@@ -37,7 +37,7 @@ extension TestMachine.State {
 extension TestMachineReading {
     /// From the system's own state alone. An old reading claims nothing.
     var heatInk: LookColor {
-        guard oldSince == nil else { return Look.muted }
+        guard !isOld else { return Look.muted }
         switch heat {
         case .warm: return Look.warning
         case .hot, .critical: return Look.danger
@@ -48,7 +48,7 @@ extension TestMachineReading {
     /// "91°", or "94° hot" where the colour has something to say; nil where
     /// nothing is known.
     var heatShort: String? {
-        let word = heat.flatMap { $0 == .normal ? nil : TestMachineWords.heat($0) }
+        let word = isOld ? nil : heat.flatMap { $0 == .normal ? nil : TestMachineWords.heat($0) }
         let parts = [chipC.map { "\($0)°" }, word].compactMap { $0 }
         return parts.isEmpty ? nil : parts.joined(separator: " ")
     }
@@ -126,9 +126,12 @@ struct TestMachinesTile: View {
 
     static func spoken(_ line: Line) -> String {
         var parts = ["\(line.name), \(TestMachineWords.state(line.state))"]
+        if line.reading.isOld, line.reading.cpu != nil || line.reading.chipC != nil {
+            parts.append("last known")
+        }
         if let cpu = line.reading.cpu { parts.append("processor \(cpu) percent") }
         if let chip = line.reading.chipC { parts.append("chip \(chip) degrees") }
-        if let heat = line.reading.heat { parts.append(TestMachineWords.heat(heat)) }
+        if let heat = line.reading.heat, !line.reading.isOld { parts.append(TestMachineWords.heat(heat)) }
         if let run = line.run {
             parts.append(TestMachineWords.title(run.title, kind: run.kind, trial: run.trial))
             if let percent = run.percent { parts.append("\(percent) percent done") }
@@ -237,7 +240,7 @@ private struct TestMachineTileLine: View {
     private var cpu: some View {
         Text(line.reading.cpu.map { "CPU \($0)%" } ?? "")
             .lookFont(.body).monospacedDigit()
-            .foregroundStyle(line.reading.oldSince == nil ? Look.text : Look.muted)
+            .foregroundStyle(!line.reading.isOld ? Look.text : Look.muted)
             .fixedSize()
     }
 

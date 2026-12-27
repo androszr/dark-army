@@ -25,6 +25,8 @@ final class TestMachinesState: ObservableObject {
     private let read: () async -> TestMachinesRead
     private let send: (TestMachineAction) async -> (result: ActionResult, id: String)
     private var asked = 0
+    /// Which read the answer on screen came from.
+    private var landed = 0
     /// When a first check was started. It goes on after the press, and the
     /// answer has nothing to show for it until it ends.
     private var checkedAt: [String: Date] = [:]
@@ -58,11 +60,16 @@ final class TestMachinesState: ObservableObject {
         guard mine == asked, !Task.isCancelled else { return }
         switch result {
         case .answer(let fresh):
+            landed = mine
             if answer != fresh { answer = fresh }
             failed = false
             tooOld = false
-        case .tooOld: tooOld = true
-        case .failed: failed = true
+        case .tooOld:
+            tooOld = true
+            failed = false
+        case .failed:
+            failed = true
+            tooOld = false
         }
     }
 
@@ -88,12 +95,25 @@ final class TestMachinesState: ObservableObject {
         } else if case .check(let id) = action {
             checkedAt[id] = Date()
         }
+        // Busy until an answer asked for after the press is on screen, or for
+        // a quarter of a minute at most.
+        let pressed = asked
+        let limit = Date().addingTimeInterval(15)
         await load()
+        while landed <= pressed, !failed, !tooOld, Date() < limit {
+            try? await Task.sleep(nanoseconds: 200_000_000)
+            if landed <= pressed { await load() }
+        }
         busy.remove(slot)
         return (result.ok, id)
     }
 
-    func forget(_ slot: String) { refusals[slot] = nil }
+    /// The sheet was opened or stands on another step: what was refused
+    /// elsewhere in it is over.
+    func leaveSteps(but kept: Set<String> = []) {
+        let left = refusals.filter { !$0.key.contains(":step") || kept.contains($0.key) }
+        if left != refusals { refusals = left }
+    }
 }
 
 struct TestMachinesPage: View {
@@ -104,6 +124,18 @@ struct TestMachinesPage: View {
         self.client = client
         _state = StateObject(wrappedValue: state ?? TestMachinesState(client: client))
     }
+
+    enum Standing { case page, loading, failed, tooOld }
+
+    /// Only an answer from Dark Army can say that it is too old.
+    static func standing(available: Bool, pictured: Bool, silent: Bool, failed: Bool,
+                         tooOld: Bool) -> Standing {
+        if available, !tooOld { return .page }
+        if silent || failed { return .failed }
+        return tooOld || pictured ? .tooOld : .loading
+    }
+
+    private var pictured: Bool { client.snapshot.generatedAt > 0 }
 
     private var section: TestMachinesSection { client.snapshot.testMachines }
 
@@ -119,16 +151,16 @@ struct TestMachinesPage: View {
             .background(Look.canvas)
             // On opening, on every change the daemon counts, and every half
             // minute while the page can be seen.
-            .task(id: "\(client.visible)|\(section.available)|\(section.serial)") {
-                guard client.visible, section.available else { return }
+            .task(id: "\(client.visible)|\(pictured)|\(section.available)|\(section.serial)") {
+                guard client.visible else { return }
                 while !Task.isCancelled {
                     await state.reload()
                     try? await Task.sleep(nanoseconds: 30_000_000_000)
                 }
             }
             .sheet(item: $state.sheet) { sheet in
-                TestMachineAddSheet(state: state, machine: sheet.id, asked: sheet.step,
-                                    name: { id in section.machines.first { $0.id == id }?.name }) {
+                TestMachineAddSheet(state: state, id: sheet.id, asked: sheet.step,
+                                    machine: { id in section.machines.first { $0.id == id } }) {
                     state.sheet = nil
                 }
                 .environment(\.agentChatterRunning, client.visible)
@@ -137,11 +169,25 @@ struct TestMachinesPage: View {
 
     @ViewBuilder
     private var content: some View {
-        if !section.available || state.tooOld {
+        switch Self.standing(available: section.available, pictured: pictured,
+                             silent: client.link.isSilent, failed: state.failed,
+                             tooOld: state.tooOld) {
+        case .loading: LookLoading("Reading the testing machines")
+        case .failed:
+            LookFailed(title: "Testing Machines did not load",
+                       detail: "Dark Army does not answer. This page fills in once it does.",
+                       retry: { Task { await state.load() } })
+        case .tooOld:
             LookEmptyPage(symbol: WindowPlace.testMachines.symbol,
                           title: "Restart Dark Army to use this page",
                           detail: "The part that runs in the background is older than this window.")
-        } else if section.machines.isEmpty {
+        case .page: listed
+        }
+    }
+
+    @ViewBuilder
+    private var listed: some View {
+        if section.machines.isEmpty {
             VStack(spacing: 0) {
                 leftovers.padding(Look.Size.edge)
                 if section.usable {

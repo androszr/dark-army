@@ -20,7 +20,7 @@ struct TestMachineFacts: View {
     static func facts(_ reading: TestMachineReading, short: Bool = false) -> [Fact] {
         var facts: [Fact] = []
         if let cpu = reading.cpu { facts.append(Fact(id: "cpu", label: "CPU", value: "\(cpu)%")) }
-        let heat = [reading.chipC.map { "\($0)°" }, reading.heat.map(TestMachineWords.heat)]
+        let heat = [reading.chipC.map { "\($0)°" }, reading.isOld ? nil : reading.heat.map(TestMachineWords.heat)]
             .compactMap { $0 }.joined(separator: ", ")
         if !heat.isEmpty { facts.append(Fact(id: "chip", label: "Chip", value: heat, hot: true)) }
         if let memory = reading.memory {
@@ -51,7 +51,7 @@ struct TestMachineFacts: View {
                 HStack(spacing: 5) {
                     Text(fact.label).foregroundStyle(Look.muted)
                     Text(fact.value).monospacedDigit()
-                        .foregroundStyle(reading.oldSince != nil ? Look.muted
+                        .foregroundStyle(reading.isOld ? Look.muted
                                          : (fact.hot ? reading.heatInk : Look.text))
                 }
                 .lookFont(.body)
@@ -106,19 +106,26 @@ struct TestMachineRunLine: View {
 struct TestMachineHour: View {
     let hour: [(at: Double, cpu: Double?)]
 
-    private var known: [Double] { hour.compactMap(\.cpu) }
+    /// The right edge is now, so a Mac that went silent leaves a gap there.
+    static func bars(_ hour: [(at: Double, cpu: Double?)],
+                     now: Double) -> [(minutesAgo: Double, cpu: Double)] {
+        hour.compactMap { row in
+            let ago = max(0, now - row.at) / 60
+            return ago < 60 ? row.cpu.map { (ago, $0) } : nil
+        }
+    }
 
     var body: some View {
-        if known.count > 1, let end = hour.map(\.at).max() {
+        let bars = Self.bars(hour, now: Date().timeIntervalSince1970)
+        let known = bars.map(\.cpu)
+        if known.count > 1 {
             HStack(spacing: 8) {
                 Text("Last hour").lookFont(.detail).foregroundStyle(Look.muted).fixedSize()
                 Canvas { context, size in
                     let step = size.width / 60
-                    for row in hour {
-                        guard let cpu = row.cpu else { continue }
-                        let x = size.width - CGFloat((end - row.at) / 60 + 1) * step
-                        guard x > -step else { continue }
-                        let height = max(1, size.height * CGFloat(min(max(cpu, 0), 100) / 100))
+                    for bar in bars {
+                        let x = size.width - CGFloat(bar.minutesAgo + 1) * step
+                        let height = max(1, size.height * CGFloat(min(max(bar.cpu, 0), 100) / 100))
                         context.fill(Path(CGRect(x: x, y: size.height - height,
                                                  width: max(1, step - 0.6), height: height)),
                                      with: .style(Look.accent))
@@ -248,11 +255,17 @@ struct TestMachineCard: View {
     }
 
     private func askRemove() {
-        ask = LookAsk(
-            id: machine.id, title: "Remove \(machine.name)?",
+        ask = Self.removal(machine.id, machine.name) {
+            Task { await state.press(slot("remove"), .remove(machine.id)) }
+        }
+    }
+
+    /// The one question before a Mac is taken off the list, here and in the sheet.
+    static func removal(_ id: String, _ name: String, perform: @escaping () -> Void) -> LookAsk {
+        LookAsk(
+            id: id, title: "Remove \(name)?",
             detail: "It gets no more tests. Three things stay on that Mac: the test login, its folder of tests, and one line in its list of keys. You then get a line to paste there that clears the last two.",
-            act: "Remove", keep: "Keep it",
-            perform: { Task { await state.press(slot("remove"), .remove(machine.id)) } })
+            act: "Remove", keep: "Keep it", perform: perform)
     }
 
     @ViewBuilder
@@ -263,10 +276,11 @@ struct TestMachineCard: View {
     // MARK: - not finished yet
 
     private var setUp: some View {
-        let step = TestMachineAddStep.current(detail)
+        let step = detail.map { TestMachineAddStep.current($0) }
         return HStack(spacing: Look.Size.gap) {
             VStack(alignment: .leading, spacing: 2) {
-                Text("Step \(step.rawValue) of \(TestMachineAddStep.allCases.count): \(step.title)")
+                Text(step.map { "Step \($0.rawValue) of \(TestMachineAddStep.allCases.count): \($0.title)" }
+                     ?? (state.failed ? "How far it is did not load" : "Reading how far it is…"))
                     .lookFont(.body).foregroundStyle(Look.text)
                 if let job = detail?.job {
                     HStack(spacing: 8) {
@@ -307,6 +321,9 @@ struct TestMachineCard: View {
                 TestMachineFacts(reading: machine.reading)
                 if let old = machine.reading.oldSince {
                     Text("These figures are from \(TestMachineWords.time(old)), the last time it answered.")
+                        .lookFont(.detail).foregroundStyle(Look.muted)
+                } else if machine.reading.isOld {
+                    Text("These figures are from the last time it answered.")
                         .lookFont(.detail).foregroundStyle(Look.muted)
                 }
             }
@@ -430,14 +447,11 @@ struct TestMachineCard: View {
 
     private func kindRow(_ kind: String, _ detail: TestMachineDetail) -> some View {
         let setting = detail.kinds[kind] ?? TestMachineDetail.Kind()
-        let now = { (kind: String) -> Bool in
-            state.wanted[slot(kind)].map { $0 == "on" } ?? detail.kinds[kind]?.on ?? false
-        }
-        let on = Binding(get: { now(kind) }, set: { (on: Bool) in
-            var all: [String: Bool] = [:]
-            for name in TestMachineWords.kinds { all[name] = name == kind ? on : now(name) }
+        let on = Binding(get: {
+            state.wanted[slot(kind)].map { $0 == "on" } ?? setting.on
+        }, set: { (on: Bool) in
             Task {
-                await state.press(slot(kind), .set(machine.id, .kinds(all)),
+                await state.press(slot(kind), .set(machine.id, .kinds([kind: on])),
                                   wanted: on ? "on" : "off")
             }
         })

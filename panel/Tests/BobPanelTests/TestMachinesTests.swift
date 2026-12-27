@@ -72,7 +72,9 @@ final class TestMachinesTests: XCTestCase {
         XCTAssertEqual(detail.checks.count, 11)
         XCTAssertEqual(detail.hourCPU.count, 60)
         XCTAssertNil(detail.hourCPU[20].cpu)
-        XCTAssertEqual(page.runs.count, 5)
+        XCTAssertEqual(page.runs.map(\.title), ["Retry button on failed links", "Wider machine box",
+                                                "Names for codes in the chat", "", ""],
+                       "sent oldest first, read newest first")
 
         for broken in [nil, NSNull(), ["odd": [1]]] as [Any?] {
             for key in try fixture("section").keys where key != "machines" {
@@ -135,6 +137,18 @@ final class TestMachinesTests: XCTestCase {
         XCTAssertEqual(try reading("critical", 40).heatShort, "40° far too hot")
         XCTAssertEqual(try reading("", 104).heatInk.dark, Look.text.dark)
         XCTAssertEqual(try reading("hot", 104, old: true).heatInk.dark, Look.muted.dark)
+        // Offline is old at once, before any stamp says so.
+        let away = try section { wire in
+            Self.edit(&wire) { $0["state"] = "offline"; $0["why"] = "unreachable"; $0["runs"] = [Wire]() }
+        }.machines[0].reading
+        XCTAssertNil(away.oldSince)
+        XCTAssertEqual(away.heatInk.dark, Look.muted.dark)
+        XCTAssertEqual(away.heatShort, "92°")
+        XCTAssertEqual(TestMachineFacts.facts(away).first { $0.id == "chip" }?.value, "92°")
+        // The hour ends now: a sample ten minutes old stands ten minutes in.
+        let bars = TestMachineHour.bars([(at: 1000, cpu: 5), (at: 6400, cpu: 7), (at: 6500, cpu: nil)],
+                                        now: 7000)
+        XCTAssertEqual(bars.map(\.minutesAgo), [10])
     }
 
     // MARK: - the presses
@@ -148,6 +162,7 @@ final class TestMachinesTests: XCTestCase {
         }
         let refused = await state.press("a1b2c3d4:panel",
                                         .set("a1b2c3d4", .kinds(["panel": true])), wanted: "on")
+        try await pressOutlastsAnOlderRead()
         XCTAssertFalse(refused.ok)
         XCTAssertEqual(state.refusals, ["a1b2c3d4:panel": "Not tried on this Mac yet."])
         XCTAssertEqual(state.wanted, [:])
@@ -157,6 +172,44 @@ final class TestMachinesTests: XCTestCase {
                        ["panel": true])
         let both = TestMachineChange.name("Air").and(.address("t@air.local")).wire
         XCTAssertEqual(both as? [String: String], ["name": "Air", "address": "t@air.local"])
+
+        // Another step of the sheet is a fresh start; the card keeps its own.
+        await state.press("a1b2c3d4:step3", .look("a1b2c3d4"))
+        state.leaveSteps(but: ["a1b2c3d4:step3"])
+        XCTAssertEqual(state.refusals.count, 2)
+        state.leaveSteps()
+        XCTAssertEqual(Array(state.refusals.keys), ["a1b2c3d4:panel"])
+
+        // Only an answer can say that Dark Army is too old for the page.
+        func standing(_ available: Bool = false, pictured: Bool = false, silent: Bool = false,
+                      failed: Bool = false, tooOld: Bool = false) -> TestMachinesPage.Standing {
+            TestMachinesPage.standing(available: available, pictured: pictured, silent: silent,
+                                      failed: failed, tooOld: tooOld)
+        }
+        XCTAssertEqual(standing(), .loading)
+        XCTAssertEqual(standing(failed: true), .failed)
+        XCTAssertEqual(standing(pictured: true, silent: true), .failed)
+        XCTAssertEqual(standing(pictured: true), .tooOld)
+        XCTAssertEqual(standing(tooOld: true), .tooOld)
+        XCTAssertEqual(standing(true, pictured: true, silent: true, failed: true), .page)
+    }
+
+    /// A press stays busy until an answer asked for after it is on screen,
+    /// even where a read begun before it overtakes its own.
+    private func pressOutlastsAnOlderRead() async throws {
+        let answer = try answer()
+        var reads = 0
+        var state: TestMachinesState!
+        state = TestMachinesState(read: {
+            reads += 1
+            // The first read after the press is overtaken by the page's own.
+            if reads == 1 { Task { await state.load() }; try? await Task.sleep(nanoseconds: 50_000_000) }
+            return .answer(answer)
+        }, send: { _ in (ActionResult(ok: true, detail: ""), "") })
+        await state.press("a:on", .set("a", .on(true)))
+        XCTAssertEqual(state.busy, [])
+        XCTAssertNotNil(state.answer)
+        XCTAssertGreaterThan(reads, 1)
     }
 
     /// Closed and opened again, the sheet stands on the step the daemon waits
@@ -188,6 +241,14 @@ final class TestMachinesTests: XCTestCase {
         XCTAssertEqual(try open("trial", good), .trial)
         XCTAssertEqual(try open("done", asked: .which), .which)
         XCTAssertEqual(try open("trust", asked: .trial), .same, "not reached yet")
+        // Looked for again after it was trusted: the code is shown.
+        XCTAssertEqual(try open("done", asked: .same), .same)
+        let ready = [(true, true, "free"), (true, true, "night"), (true, false, "free"),
+                     (false, true, "free")].map {
+            TestMachineWords.ready("Air", good: $0.0, on: $0.1, when: $0.2)
+        }
+        XCTAssertEqual(Set(ready).count, 4)
+        XCTAssertTrue(ready[2].contains("switched off") && ready[3].contains("did not pass"))
     }
 
     // MARK: - drawn
@@ -245,6 +306,12 @@ final class TestMachinesTests: XCTestCase {
                 $0["state"] = "setting_up"; $0["on"] = false; $0["runs"] = [Wire]()
                 $0["reading"] = Wire(); $0["last"] = NSNull()
             }, try answer { Self.edit(&$0) { $0["step"] = "trust" }; $0["runs"] = [Wire]() }),
+            // Silent a moment ago: the last figures are there, and are old.
+            ("one-just-offline", try one {
+                $0["state"] = "offline"; $0["why"] = "unreachable"; $0["runs"] = [Wire]()
+            }, try answer { wire in
+                Self.edit(&wire) { $0["hour"] = Array(($0["hour"] as? [Any] ?? []).dropLast(9)) }
+            }),
             ("one-offline", try one {
                 $0["state"] = "offline"; $0["why"] = "unreachable"; $0["runs"] = [Wire]()
                 $0["reading"] = ["old_since": Date().timeIntervalSince1970 - 5400]
@@ -303,6 +370,7 @@ final class TestMachinesTests: XCTestCase {
             ("1-which", nil, false, [:], "Continue"),
             ("2-other", nil, false, ["step": "trust", "fingerprint_seen": ""], "Copy the line"),
             ("3-same", nil, false, ["step": "trust"], "They match"),
+            ("3-look", .same, false, ["step": "done", "fingerprint_seen": ""], "Look"),
             ("3-differ", nil, true, ["step": "trust"], "Look again"),
             ("4-ready", nil, false, ["step": "checks"], "Check again"),
             ("5-prepare", nil, false, ["step": "prepare", "checks": good], "Prepare"),
@@ -312,8 +380,16 @@ final class TestMachinesTests: XCTestCase {
              "Prepare"),
             ("5-preparing", nil, false, ["step": "prepare", "checks": good, "job": job], "Stop"),
             ("6-trial", nil, false, ["step": "trial", "checks": good], "Start the trial"),
+            ("6-failed", nil, false,
+             ["step": "done", "checks": good + [["id": "trial", "state": "warn",
+                                                 "words": "Some tests failed there"]]], "Run it again"),
             ("6-done", nil, false, ["step": "done", "checks": good], "Done"),
         ]
+        let air = try section().machines[0]
+        shots.append(Shot(
+            name: "sheet-0-loading", size: NSSize(width: 580, height: 560), says: ["Close"],
+            view: AnyView(TestMachineAddSheet(state: state(nil), id: air.id, machine: { _ in air },
+                                              close: {}))))
         for (name, asked, differs, change, says) in steps {
             let answer = try answer { wire in
                 Self.edit(&wire) { $0.merge(change) { $1 } }
@@ -322,8 +398,8 @@ final class TestMachinesTests: XCTestCase {
             shots.append(Shot(
                 name: "sheet-\(name)", size: NSSize(width: 580, height: 560), says: [says, "Close"],
                 view: AnyView(TestMachineAddSheet(
-                    state: state(answer), machine: change.isEmpty ? "" : "a1b2c3d4", asked: asked,
-                    differs: differs, name: { $0.isEmpty ? nil : "MacBook Air" }, close: {}))))
+                    state: state(answer), id: change.isEmpty ? "" : air.id, asked: asked,
+                    differs: differs, machine: { $0.isEmpty ? nil : air }, close: {}))))
         }
         return shots
     }
