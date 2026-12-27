@@ -59,16 +59,21 @@ HELP_SITES = {
     "AgentDetailPane.swift": 1,
     # The answer card's one icon button, "Open this agent".
     "AskCards.swift": 1,
+    # A card's title, which its row may cut, whole on hover (27 Dec 2026).
+    "BoardCardView.swift": 1,
     "BoardProjectControls.swift": 2,
     # The queued line's three icon buttons share one builder: the verb and
-    # the card's title, spoken the same way.
-    "BoardQueueRow.swift": 1,
+    # the card's title, spoken the same way. The title itself is the second.
+    "BoardQueueRow.swift": 2,
     "ChiefBanner.swift": 1,
     # One tooltip on the dashboard rows' icon buttons: the action and the
     # card, which an icon cannot say (the person asked for it, 22 Dec 2026).
     "DashboardStack.swift": 1,
     "DashboardView.swift": 1,
     "DependencyEditor.swift": 1,
+    # A branch's line in the Deploy group: what it cuts, the hash and the
+    # folder (27 Dec 2026).
+    "DeployGroupView.swift": 1,
     "DraftsSheet.swift": 2,
     # One tooltip per fleet tile beside the Chief Agent: the full title and
     # line, the project, the provider and the quiet time the tile cuts.
@@ -135,7 +140,11 @@ HELP_SITES = {
 #: pages became parts of Your Mac, which draws no typed line.
 #: Phone 22 to 21 (26 Dec 2026, step 8b): Checks for you pulls with the
 #: system's spinner, as the other redesigned pages do.
-CHATTER_CALL_SITES = {"panel": 10, "phone": 17}
+#: Then to 18 (27 Dec 2026, step 4b): the agent's pages do the same.
+#: Then to 17 (step 10c): History is one redesigned page, no typed line.
+#: Then to 13 (27 Dec 2026, step 4d): Catch up, Recently and both reports
+#: draw no typed line.
+CHATTER_CALL_SITES = {"panel": 10, "phone": 13}
 
 #: How many `.lineLimit(` caps each phone file may carry
 #: (`test_phone_text_in_full.py`, which pairs each with its reason). A file
@@ -146,10 +155,9 @@ PHONE_LINE_LIMIT_CEILING = {
     "Theme.swift": 1,
     "BrandBar.swift": 2,
     "ComposerView.swift": 2,
-    "AnswerBox.swift": 1,
     "CommView.swift": 1,
     "ChatHeader.swift": 2,
-    "AgentDetailView.swift": 1,
+    "AgentFactsView.swift": 1,
     "Markdown.swift": 3,
     "FleetMapScreen.swift": 13,
 }
@@ -161,14 +169,15 @@ PHONE_FIXED_SIZE_FLOOR = {
     "ProfileView.swift": 3,
     "UsageView.swift": 2,
     "ComposerView.swift": 2,
-    "AgentDetailView.swift": 5,
+    "AgentFactsView.swift": 5,
+    "AgentSheetViews.swift": 5,
 }
 
 #: Every `.navigationTitle` argument on the phone, as written
 #: (`test_phone_text_in_full.py`); a new screen adds its title here.
 PHONE_NAVIGATION_TITLES = {
-    '"profile"', '"agents"', '"timing"',
-    '"access log"', '"usage"', '"ideas"', '"Checks for you"',
+    '"agents"', '"timing"',
+    '"usage"', '"ideas"', '"Checks for you"',
     '"Design system"', '"history"', '"changes"',
     '"magpie"', '"Decide"', '"library"', '"project"', '"goals"', '"comm"', '"map"'}
 

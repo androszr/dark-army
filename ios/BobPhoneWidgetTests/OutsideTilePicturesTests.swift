@@ -3,8 +3,9 @@ import UIKit
 import XCTest
 
 /// Pictures of the tiles and the Lock Screen card, skipped unless
-/// `DARK_ARMY_LOOK_OUT` is set (`tools/phone_look_pictures.py`). Dark only:
-/// a tile is dark in both appearances. Drawn in a window, because glass is
+/// `DARK_ARMY_LOOK_OUT` is set (`tools/phone_look_pictures.py`). Each on a
+/// dark and on a light iPhone: a tile is dark in both appearances
+/// (`WidgetTileTests` compares them). Drawn in a window, because glass is
 /// missing from an offscreen render. Made-up data throughout.
 @MainActor
 final class OutsideTilePicturesTests: XCTestCase {
@@ -88,18 +89,21 @@ final class OutsideTilePicturesTests: XCTestCase {
                 .frame(width: size.width, height: size.height)
                 .background(shot.hasPrefix("island") ? Color.black : WidgetTheme.bg)
                 .clipShape(RoundedRectangle(cornerRadius: 24, style: .continuous))
-            try picture(framed, size: size)
-                .write(to: out.appendingPathComponent("\(shot)--dark--glass.png"))
+            for (scheme, style) in [("dark", UIUserInterfaceStyle.dark), ("light", .light)] {
+                try picture(framed, size: size, style: style)
+                    .write(to: out.appendingPathComponent("\(shot)--\(scheme)--glass.png"))
+            }
         }
     }
 
-    private func picture(_ view: some View, size: CGSize) throws -> Data {
+    private func picture(_ view: some View, size: CGSize,
+                         style: UIUserInterfaceStyle) throws -> Data {
         let scene = try XCTUnwrap(UIApplication.shared.connectedScenes
             .compactMap { $0 as? UIWindowScene }.first)
         let window = UIWindow(windowScene: scene)
         window.frame = CGRect(origin: .zero, size: size)
         window.windowLevel = .alert + 1
-        window.overrideUserInterfaceStyle = .dark
+        window.overrideUserInterfaceStyle = style
         let host = UIHostingController(rootView: view.ignoresSafeArea())
         window.rootViewController = host
         window.makeKeyAndVisible()

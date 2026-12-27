@@ -107,7 +107,7 @@ def test_dock_the_phone_ask_is_drawn_outside_the_message_scroll():
     scroll = chat.split("ScrollView {", 1)[1].split(".scrollDismissesKeyboard", 1)[0]
     assert "askBlock" not in scroll
     assert "askDock" in chat
-    assert "AnswerBox(agent: agent, stopped: stopped, client: client, part: .choices)" in chat
+    assert "AnswerBox(agent: agent, stopped: stopped, client: client, part: .sheet)" in chat
 
 
 def test_dock_the_mac_has_one_dock_always_in_the_layout():

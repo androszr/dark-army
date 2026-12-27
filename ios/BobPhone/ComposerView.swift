@@ -13,10 +13,6 @@ struct ComposerView: View {
     /// The tab hosting this composer, stamped onto every stash so a resumed
     /// draft reopens where it was last written.
     let tab: PhoneTab
-    /// What the profile screen needs, handed through from the tab root so
-    /// the "Add a key" link can push it.
-    let pairing: PairingStore?
-    let onForget: (() -> Void)?
     @Environment(\.dismiss) var dismiss
     @State var title = ""
     @State var summary = ""
@@ -122,13 +118,10 @@ struct ComposerView: View {
     /// One slot for the whole phone, so the + button on **any** tab resumes
     /// the banked draft rather than opening a blank form; the draft's own
     /// `tab` is simply rewritten by the next stash.
-    init(client: PhoneClient, outbox: OutboxStore, tab: PhoneTab,
-         pairing: PairingStore? = nil, onForget: (() -> Void)? = nil) {
+    init(client: PhoneClient, outbox: OutboxStore, tab: PhoneTab) {
         self.client = client
         self.outbox = outbox
         self.tab = tab
-        self.pairing = pairing
-        self.onForget = onForget
         let d = outbox.draft
         _title = State(initialValue: d?.title ?? "")
         _summary = State(initialValue: d?.summary ?? "")
@@ -299,17 +292,16 @@ struct ComposerView: View {
                     .foregroundStyle(status.warning ? Look.warning : Look.muted)
                     .multilineTextAlignment(.center)
                     .fixedSize(horizontal: false, vertical: true)
-                if status.addKey, let pairing, let onForget {
+                if status.addKey {
                     NavigationLink {
-                        ProfileView(client: client, pairing: pairing,
-                                    receipts: client.receipts, onForget: onForget)
+                        KeyPage()
                     } label: {
                         Text("Add a key")
                             .lookFont(.detail, .semibold)
                             .foregroundStyle(Look.accent)
                             .frame(minHeight: Look.Size.target)
                     }
-                    .accessibilityLabel("Add an Anthropic key under Profile")
+                    .accessibilityLabel("Add an Anthropic key on this phone")
                 }
             }
             .frame(maxWidth: .infinity)

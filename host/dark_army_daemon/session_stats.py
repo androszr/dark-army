@@ -193,7 +193,7 @@ def _ends_on_left_open(text: str) -> bool:
 # leads with its point, and anything past the cap is the one-sentence
 # instruction being ignored, not content worth chasing.
 MAX_SUMMARY_CHARS = 200
-_TLDR_RE = re.compile(r"<!--\s*bob-tldr:\s*(.*?)\s*-->", re.IGNORECASE | re.DOTALL)
+_TLDR_RE = re.compile(r"<!--\s*bob-tldr:\s*((?:(?!<!--).)*?)\s*-->", re.IGNORECASE | re.DOTALL)
 
 # The choices the agent is actually offering, when it is offering any:
 # `<!-- bob-actions: Accept | Iterate | Ship it -->`. Same shape as the summary
@@ -211,7 +211,7 @@ _TLDR_RE = re.compile(r"<!--\s*bob-tldr:\s*(.*?)\s*-->", re.IGNORECASE | re.DOTA
 # answer: the reply field and a Send button can say anything a button can.
 MAX_ACTIONS = 3           # a row is 460pt wide, and a fourth choice is a menu
 MAX_ACTION_CHARS = 24     # a button label, not a sentence
-_ACTIONS_RE = re.compile(r"<!--\s*bob-actions:\s*(.*?)\s*-->",
+_ACTIONS_RE = re.compile(r"<!--\s*bob-actions:\s*((?:(?!<!--).)*?)\s*-->",
                          re.IGNORECASE | re.DOTALL)
 
 
@@ -1381,7 +1381,9 @@ def closing_words(transcript_path: str) -> str:
 def standing_closing(transcript_path: str) -> Optional[str]:
     """The closing message of the stop standing **now**, or `None` when it
     cannot be told: unreadable, cut, or followed by anything the turn did
-    since (a tool call, a prompt). `closing_words` walks past all of those."""
+    since (a tool call, a prompt). `closing_words` walks past all of those.
+    The records a compaction or a local command writes are walked past here
+    too: they ask the agent nothing."""
     if not transcript_path:
         return None
     tail = _read_tail_bytes(transcript_path, CLOSING_TAIL_BYTES)
@@ -1401,6 +1403,8 @@ def standing_closing(transcript_path: str) -> Optional[str]:
         if obj.get("isMeta") or obj.get("isSidechain"):
             continue
         if kind == "user":
+            if _is_local_record(obj):
+                continue
             return None
         if kind != "assistant":
             continue
@@ -1416,6 +1420,87 @@ def standing_closing(transcript_path: str) -> Optional[str]:
         if text:
             return text
     return None
+
+
+def _is_local_record(obj: dict) -> bool:
+    """A `user` record that sends the agent nothing: a compaction's summary,
+    a built-in command's echo or its output."""
+    if obj.get("isCompactSummary"):
+        return True
+    msg = obj.get("message")
+    content = msg.get("content") if isinstance(msg, dict) else None
+    text = content if isinstance(content, str) else ""
+    if isinstance(content, list):
+        text = next((str(i.get("text") or "") for i in content
+                     if isinstance(i, dict) and i.get("type") == "text"), "")
+    lead = text.lstrip()
+    if lead.startswith("<local-command-"):
+        return True
+    if lead.startswith(_COMMAND_ECHO_PREFIXES):
+        name = _COMMAND_NAME_RE.search(lead)
+        return bool(name) and name.group(1).lower() in _LOCAL_COMMANDS
+    return False
+
+
+#: The longest transcript `turn_closings` reads whole.
+TURN_CLOSINGS_BYTES = 32 * 1024 * 1024
+
+
+def turn_closings(transcript_path: str,
+                  limit: int = TURN_CLOSINGS_BYTES) -> Optional[list]:
+    """The closing message of every ended turn of the whole transcript, by
+    `standing_closing`'s record rules, or `None` when that cannot prove what
+    was asked: the file is missing, longer than `limit`, holds a line that
+    does not parse or an assistant record whose content is not a list, or
+    holds an `AskUserQuestion` call or one that parks a card's question."""
+    if not transcript_path:
+        return None
+    data = _read_tail_bytes(transcript_path, limit + 1)
+    if not data or len(data) > limit:
+        return None
+    closings: list = []
+    current = ""
+
+    def end_turn() -> None:
+        if current.strip():
+            closings.append(current)
+
+    for line in data.decode("utf-8", errors="replace").split("\n"):
+        if not line.strip():
+            continue
+        try:
+            obj = json.loads(line)
+        except ValueError:
+            return None
+        if not isinstance(obj, dict):
+            return None
+        msg = obj.get("message")
+        content = msg.get("content") if isinstance(msg, dict) else None
+        blocks = ([i for i in content if isinstance(i, dict)]
+                  if isinstance(content, list) else [])
+        if obj.get("type") == "assistant" and not isinstance(content, list):
+            return None
+        tools = [i for i in blocks if i.get("type") == "tool_use"]
+        if any(i.get("name") in _QUESTION_TOOLS
+               or str(i.get("name") or "").endswith("_needs_decision")
+               for i in tools):
+            return None
+        if obj.get("isSidechain"):
+            continue
+        if obj.get("type") == "user":
+            # Any of them ends a turn here, a channel message included:
+            # reading one closing too many only keeps a mark.
+            end_turn()
+            current = ""
+        elif obj.get("type") == "assistant" and not obj.get("isMeta"):
+            text = "\n".join(str(i.get("text") or "") for i in blocks
+                             if i.get("type") == "text")
+            if tools:
+                current = ""
+            elif text:
+                current = text
+    end_turn()
+    return closings
 
 
 #: The four-letter words a finished row may wear, and nothing else: the
@@ -1483,6 +1568,96 @@ def quiet_report(text) -> bool:
     if _TLDR_RE.search(text) or _ACTIONS_RE.search(text):
         return False
     return True
+
+
+#: What a closing message says when it wants something of the person. It
+#: never makes a turn quiet: anything it cannot tell reads as not asking.
+_ASK_RE = re.compile(
+    r"[?\uff1f]"
+    r"|\b(?:shall|should|may|can|could) (?:i|we)\b|\b(?:do|would) you\b"
+    r"|\bwant me to\b|\blet me know\b|\btell me\b|\bplease\b"
+    r"|\bsay (?:the word|yes|so|go)\b|\b(?:up|over) to you\b|\bunless you\b"
+    r"|\byour (?:call|decision|choice|word|ok|okay|approval|go-ahead|answer"
+    r"|reply|permission|confirmation|input)\b"
+    r"|\bneeds? you|(?<!\bnothing )\byou(?:['\u2019]ll| will)? (?:need to|have to|must)\b"
+    r"|\bi(?: still| now| only)? (?:need|require)\b"
+    r"|\bawait(?:s|ing)?\b|\bwait(?:s|ing)? (?:for|on) (?:you|approval|the person"
+    r"|an? (?:yes|answer|reply|decision|go))"
+    r"|\bi(?:['\u2019]ll| will) wait (?:for you|here|until you)\b|\bstanding by\b"
+    r"|\b(?:when|once|until|before|after|if) you(?:['\u2019]ve| have)?"
+    r" (?:decide|choose|confirm|approve|answer|reply|say|pick|tell|send|give|paste"
+    r"|sign|log|allow|grant)\w*"
+    r"|\b(?:when|once) you(?:['\u2019]re| are)(?: ready)?\b"
+    r"|\b(?:confirm|approve|choose|decide)\b|\b(?:checks?|steps?|left) for you\b"
+    r"|\bfor you to\b"
+    r"|\bi(?:['\u2019]m| am) (?:not sure|unsure)\b", re.I)
+#: An order to the reader opening a line, a list item, a sentence or a clause.
+#: A word that is also a noun ("Test results") counts only before its object;
+#: a backtick stands for inline code ("Reply `go`").
+_ORDER_RE = re.compile(
+    r"(?:^[ \t>*_#+-]{0,12}(?:\d{1,3}[.)] {1,3})?[*_]{0,2}"
+    r"|[.!:;)*\u2014\u2013-] {1,3}[*_]{0,2}"
+    r"|\b(?:when|once|if|after|before|to) [^.,;:!\n]{1,80}, )"
+    r"(?:(?:then|now|first|next|finally|just|so),? )?"
+    r"(?:(?:reply|answer|give|send|paste|click|tap|provide|grant|pick|visit"
+    r"|unlock|sign in|log in|make sure|go to|try) (?=[\w`(])"
+    r"|(?:press|select|open|enter|type|hit|quit) (?=[*_]{0,2}(?-i:[A-Z`])"
+    r"|(?:the|an?|it|this|that|these|your|one|yes|no|go|ok|any|both|in|on|up)\b)"
+    r"|(?:run|check|test|review|read|look|restart|reload|install|allow|connect"
+    r"|scan|turn|switch|copy|verify|start|stop|close|use|put|say|ask|set|fill"
+    r"|rerun|retry|refresh|upload|download|delete|update|decide|plug|pair|wait) "
+    r"(?=`|(?:the|an?|it|this|that|these|those|them|your|one|each|both|me|us|on|off"
+    r"|in|at|to|into|out|up|again|for|whether|if|how|which|what|with|yes|no|any"
+    r"|all)\b))", re.I | re.M)
+#: A Lead's question to the Chief Agent (`chief.ASK_MARKER`) is not the person's.
+_FOR_CHIEF_RE = re.compile(
+    r"^[ \t>*_#]{0,12}question for the chief agent\b", re.I | re.M)
+_CODE_RE = re.compile(r"`[^`]+`")
+_ADDRESS_RE = re.compile(r"https?://\S+")
+_QUOTED_RE = re.compile(r"\u201c[^\u201c\u201d]*\u201d")
+
+
+def _plain_words(text):
+    """The message's lines less closed code fences, link addresses and words
+    in double quotation marks; inline code becomes one backtick. Whatever is
+    not surely closed stays, and so does a blank line."""
+    out, held, fenced = [], [], False
+    for line in text.splitlines():
+        bare = line.strip()
+        if fenced:
+            held.append(line)
+            if bare == "```":
+                held, fenced = [], False
+        elif bare.startswith("```"):
+            held, fenced = [line], True
+        else:
+            out.append(line)
+    said = []
+    for line in out + held:
+        if line.count("`") % 2 == 0:
+            line = _CODE_RE.sub(" ` ", line)
+        line = _ADDRESS_RE.sub(
+            lambda m: " ?" if m.group(0).rstrip(")].,;:!*_>'\"").endswith("?")
+            else " ", line)
+        parts = line.split('"')
+        if len(parts) % 2:
+            line = " ".join(parts[::2])
+        said.append(" ".join(_QUOTED_RE.sub(" ", line).split()))
+    return "\n".join(said).strip()
+
+
+def _wants(said) -> bool:
+    return bool(_ASK_RE.search(" ".join(said.split())) or _ORDER_RE.search(said))
+
+
+def asks_person(text) -> bool:
+    """Whether the message clearly asks the person: a marker, a question mark,
+    an asking phrase or an order, and no question to the Chief Agent. Doubt is
+    False. `NOTIFY_SCRIPT` holds a copy, pinned by `test_stop_quiet_verdict.py`."""
+    if not isinstance(text, str) or _FOR_CHIEF_RE.search(text):
+        return False
+    return bool(_TLDR_RE.search(text) or _ACTIONS_RE.search(text)
+                or _wants(_plain_words(text)))
 
 
 def quiet_close_out(text: str) -> bool:

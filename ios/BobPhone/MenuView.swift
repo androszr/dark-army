@@ -170,7 +170,7 @@ enum MenuSection: String, CaseIterable, Hashable, Identifiable {
 
 /// The Menu: the page behind the mask, pushed on the tab in front. A plain
 /// headline over a short list of places in three groups, each row with a line
-/// about its state; Your Mac, Settings and the Classic look switch last
+/// about its state; Your Mac and Settings last
 /// (`MenuRules`). A row this Mac does not light is absent, never dimmed. A row
 /// pushes its section onto the same stack; the mask closes the Menu.
 struct MenuView: View {
@@ -190,8 +190,6 @@ struct MenuView: View {
     var part: Binding<String?> = .constant(nil)
 
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
-    @AppStorage("look.classic") private var classicLook = false
-
     private func lit(_ section: MenuSection) -> Bool {
         section.lit(
             scoutReports: client.snapshot.board.scoutReportsSupported,
@@ -234,6 +232,8 @@ struct MenuView: View {
         f.mapLine = MenuSection.map.detail
         f.comm = lit(.comm)
         f.commLine = MenuSection.comm.detail
+        f.openAlerts = client.snapshot.security.available
+            ? client.snapshot.security.alerts.count : 0
         return f
     }
 
@@ -284,10 +284,6 @@ struct MenuView: View {
                             if item.id != items.first?.id { MacDivider() }
                             row(item)
                         }
-                        if items.contains(where: { $0.id == "settings" }) {
-                            MacDivider()
-                            classicLookRow
-                        }
                     }
                 }
             }
@@ -300,26 +296,6 @@ struct MenuView: View {
                        detail: item.line) {
             if let section { open = section } else { settings = true }
         }
-    }
-
-    /// The phone's own look switch (`look.classic`, off by default): on, every
-    /// glass call draws the opaque look from before Liquid Glass.
-    private var classicLookRow: some View {
-        Toggle(isOn: $classicLook) {
-            VStack(alignment: .leading, spacing: 2) {
-                Text("Classic look")
-                    .lookFont(.strong)
-                    .foregroundStyle(Look.text)
-                    .fixedSize(horizontal: false, vertical: true)
-                Text("The opaque look from before Liquid Glass. Older iOS always uses it.")
-                    .lookFont(.detail)
-                    .foregroundStyle(Look.muted)
-                    .fixedSize(horizontal: false, vertical: true)
-            }
-        }
-        .tint(Look.accent)
-        .padding(.vertical, 8)
-        .accessibilityHint("Switches off Liquid Glass")
     }
 }
 
@@ -339,7 +315,7 @@ struct MenuSectionScreen: View {
         switch section {
         case .plans, .scouting, .autopilot, .files: return true
         case .yourMac, .accounts, .rebuild, .maintenance, .flags: return true
-        case .history: return !client.snapshot.board.historyWeekSupported
+        case .history, .magpie: return true
         case .checks: return !client.snapshot.board.manualChecksSupported
         case .map: return !client.snapshot.fleetActivity.available
         default: return false
@@ -377,7 +353,6 @@ struct MenuSectionScreen: View {
             // the page that says so rather than an empty screen.
             if client.snapshot.board.historyWeekSupported {
                 HistoryWeekView(client: client)
-                    .navigationTitle("history")
             } else {
                 FetchedNotYet(title: "History's figures", page: "History",
                               client: client)

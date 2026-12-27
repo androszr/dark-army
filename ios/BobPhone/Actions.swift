@@ -586,6 +586,10 @@ struct PhoneActionResult {
     /// The kind of refusal the Mac named (`RefusalRecovery.codes`), `""` from
     /// an older Mac that sends none.
     var refusalCode = ""
+    /// The Mac did not open a terminal and put the card in line instead
+    /// (`queued` on a Start's 409): the press worked. False from an older
+    /// Mac, where the board's own row says it (`ReceiptLedger.goalMet`).
+    var queued = false
 
     init(ok: Bool, detail: String, revision: Int? = nil,
          current: CardStated? = nil, refusalCode: String = "") {
@@ -629,9 +633,11 @@ struct PhoneActionResult {
                                      detail: (obj?["detail"] as? String) ?? "",
                                      revision: revision, current: current)
         }
-        return PhoneActionResult(ok: false, detail: detail, revision: revision,
-                                 current: current,
-                                 refusalCode: obj?["refusal_code"] as? String ?? "")
+        var refused = PhoneActionResult(ok: false, detail: detail, revision: revision,
+                                        current: current,
+                                        refusalCode: obj?["refusal_code"] as? String ?? "")
+        refused.queued = obj?["queued"] as? Bool ?? false
+        return refused
     }
 }
 

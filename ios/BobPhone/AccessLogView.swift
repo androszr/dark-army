@@ -1,28 +1,32 @@
 import SwiftUI
 
-/// The Mac's access log, read once on open through `Client.accessLogReport`:
-/// every refused knock on the phone doors, newest first — when, which door,
-/// where from and why — with the open burst alerts on top. Read-only: the
-/// acknowledgement lives on the Needs you swipe.
+/// The Mac's access log (`docs/phone-contract.md`, *Access log*): the open
+/// alerts on top, each answered with **That was me**, then every refusal by
+/// day, newest first. Read through `Client.accessLogReport`; the link timing
+/// that once stood here is on Connection details.
 ///
-/// Above the refusals, the link's timing: the phone's own samples
-/// (`LinkTimingStore`, one line per route × kind, then the newest trips
-/// one per row with their legs) and — where the Mac sent any — the Mac's
-/// ten-minute `timing` rollups, their sentences verbatim. A Mac too old to
-/// know them sends none, and the phone draws its own side alone.
+/// An answer is held for five seconds with Undo, one hold per alert so two can
+/// wait side by side, then leaves through `enqueueHeld`. The card stays until
+/// the Mac drops the alert and says what the press's own record says.
 struct AccessLogView: View {
     @ObservedObject var client: PhoneClient
-    @ObservedObject var timing: LinkTimingStore
-    @State private var report = AccessLogReport()
-    @State private var loading = false
-    @State private var detail = ""
+    /// A page handed its state, for a picture: nothing is read.
+    var seed: Fetched<AccessLogReport>? = nil
+    @State private var fetched = Fetched<AccessLogReport>()
+    /// The report's own alerts, for a Mac whose frame states no section.
+    @State private var reportAlerts: [AccessAlert] = []
+
+    init(client: PhoneClient, seed: Fetched<AccessLogReport>? = nil) {
+        self.client = client
+        self.seed = seed
+    }
 
     static let fetchFailedLine = "Dark Army could not read the access log."
     static let unavailableLine = "Dark Army could not open its access log."
 
     private static let timeFormatter: DateFormatter = {
         let formatter = DateFormatter()
-        formatter.dateStyle = .medium
+        formatter.dateStyle = .none
         formatter.timeStyle = .short
         return formatter
     }()
@@ -44,206 +48,186 @@ struct AccessLogView: View {
     }
 
     /// Open alerts come from the live snapshot where the Mac states the
-    /// section, so a swipe's acknowledgement lands here on the next poll;
-    /// the fetched copy is the fallback for a screen opened first.
+    /// section, so an answer takes the card away on the next check-in.
     private var openAlerts: [AccessAlert] {
         if client.snapshot.security.available {
             return client.snapshot.security.alerts
         }
-        return report.openAlerts
+        return reportAlerts
     }
 
-    /// The phone's newest trips, newest first, capped for the screen.
-    private var shownSamples: [LinkTimingSample] {
-        Array(timing.samples.suffix(LinkTimingView.shownSamples).reversed())
-    }
-
-    /// The Mac's own ten-minute rollups, where the report carried any.
-    private var macFigures: [AccessLogEntry] {
-        report.entries.filter { $0.kind == "timing" }
-    }
-
-    /// The refusals and alert lines, without the rollups.
-    private var refusals: [AccessLogEntry] {
+    private static func refusals(_ report: AccessLogReport) -> [AccessLogEntry] {
         report.entries.filter { $0.kind != "timing" }
     }
 
     var body: some View {
-        List {
-            if !detail.isEmpty {
-                Text(detail)
-                    .font(Theme.mono(12))
-                    .foregroundStyle(Theme.amber)
-                    .fixedSize(horizontal: false, vertical: true)
-                    .listRowInsets(EdgeInsets(top: 6, leading: 14, bottom: 6, trailing: 14))
-                    .listRowSeparator(.hidden)
-                    .listRowBackground(Theme.bg)
+        Group {
+            if client.snapshot.board.accessLogSupported {
+                page
+                    .settingsPage("Access log")
+            } else {
+                FetchedNotYet(title: "Refused attempts", page: "Access log", client: client)
+                    .background(SwipeBackKeeper())
+                    .onAppear { PhoneAnalytics.shared.pushOverlay("profile") }
+                    .onDisappear { PhoneAnalytics.shared.popOverlay("profile") }
             }
-
-            PhoneSectionHeader(title: "LINK TIMING")
-                .listRowInsets(EdgeInsets())
-                .listRowSeparator(.hidden)
-                .listRowBackground(Theme.bg)
-
-            if timing.samples.isEmpty {
-                Text("No trips recorded yet.")
-                    .font(Theme.mono(12))
-                    .foregroundStyle(Theme.faint)
-                    .fixedSize(horizontal: false, vertical: true)
-                    .listRowInsets(EdgeInsets(top: 6, leading: 14, bottom: 6, trailing: 14))
-                    .listRowSeparator(.hidden)
-                    .listRowBackground(Theme.bg)
-            }
-
-            ForEach(LinkTimingSummary.lines(timing.samples), id: \.self) { line in
-                Text(line)
-                    .font(Theme.mono(12))
-                    .foregroundStyle(Theme.phosphorBright)
-                    .fixedSize(horizontal: false, vertical: true)
-                    .padding(.horizontal, 14)
-                    .padding(.vertical, 4)
-                    .listRowInsets(EdgeInsets())
-                    .listRowSeparator(.hidden)
-                    .listRowBackground(Theme.bg)
-            }
-
-            ForEach(Array(shownSamples.enumerated()), id: \.offset) { _, sample in
-                Text(LinkTimingSummary.format(sample))
-                    .font(Theme.mono(11))
-                    .foregroundStyle(Theme.dim)
-                    .fixedSize(horizontal: false, vertical: true)
-                    .padding(.horizontal, 14)
-                    .padding(.vertical, 3)
-                    .listRowInsets(EdgeInsets())
-                    .listRowSeparator(.hidden)
-                    .listRowBackground(Theme.bg)
-            }
-
-            if !macFigures.isEmpty {
-                PhoneSectionHeader(title: "MAC'S OWN FIGURES")
-                    .listRowInsets(EdgeInsets())
-                    .listRowSeparator(.hidden)
-                    .listRowBackground(Theme.bg)
-
-                ForEach(macFigures) { entry in
-                    VStack(alignment: .leading, spacing: 4) {
-                        Text(Self.timeText(entry.ts))
-                            .font(Theme.mono(11))
-                            .foregroundStyle(Theme.faint)
-                        Text(entry.text)
-                            .font(Theme.mono(12))
-                            .foregroundStyle(Theme.phosphor)
-                            .fixedSize(horizontal: false, vertical: true)
-                    }
-                    .padding(.horizontal, 14)
-                    .padding(.vertical, 8)
-                    .accessibilityElement(children: .combine)
-                    .listRowInsets(EdgeInsets())
-                    .listRowSeparator(.hidden)
-                    .listRowBackground(Theme.bg)
-                }
-            }
-
-            PhoneSectionHeader(title: openAlerts.isEmpty ? "NO OPEN ALERTS" : "OPEN ALERTS")
-                .listRowInsets(EdgeInsets())
-                .listRowSeparator(.hidden)
-                .listRowBackground(Theme.bg)
-
-            ForEach(openAlerts) { alert in
-                VStack(alignment: .leading, spacing: 4) {
-                    HStack(spacing: 8) {
-                        Text(Self.timeText(alert.ts))
-                            .font(Theme.mono(11))
-                            .foregroundStyle(Theme.faint)
-                        Text(Self.doorWord(alert.door))
-                            .font(Theme.mono(11))
-                            .foregroundStyle(Theme.dim)
-                    }
-                    Text(alert.text)
-                        .font(Theme.mono(12))
-                        .foregroundStyle(Theme.phosphorBright)
-                        .fixedSize(horizontal: false, vertical: true)
-                    Text("Acknowledge it from Needs you.")
-                        .font(Theme.mono(11))
-                        .foregroundStyle(Theme.faint)
-                        .fixedSize(horizontal: false, vertical: true)
-                }
-                .padding(.horizontal, 14)
-                .padding(.vertical, 8)
-                .accessibilityElement(children: .combine)
-                .listRowInsets(EdgeInsets())
-                .listRowSeparator(.hidden)
-                .listRowBackground(Theme.bg)
-            }
-
-            PhoneSectionHeader(title: "EVERY REFUSAL, NEWEST FIRST")
-                .listRowInsets(EdgeInsets())
-                .listRowSeparator(.hidden)
-                .listRowBackground(Theme.bg)
-
-            if refusals.isEmpty {
-                Text(report.available
-                     ? "Nothing has been refused."
-                     : (loading ? "Loading…" : Self.unavailableLine))
-                    .font(Theme.mono(12))
-                    .foregroundStyle(Theme.faint)
-                    .fixedSize(horizontal: false, vertical: true)
-                    .listRowInsets(EdgeInsets(top: 6, leading: 14, bottom: 6, trailing: 14))
-                    .listRowSeparator(.hidden)
-                    .listRowBackground(Theme.bg)
-            }
-
-            ForEach(refusals) { entry in
-                VStack(alignment: .leading, spacing: 4) {
-                    HStack(spacing: 8) {
-                        Text(Self.timeText(entry.ts))
-                            .font(Theme.mono(11))
-                            .foregroundStyle(Theme.faint)
-                        Text(Self.doorWord(entry.door))
-                            .font(Theme.mono(11))
-                            .foregroundStyle(Theme.dim)
-                    }
-                    Text(entry.text)
-                        .font(Theme.mono(12))
-                        .foregroundStyle(entry.kind == "burst" ? Theme.amber : Theme.phosphor)
-                        .fixedSize(horizontal: false, vertical: true)
-                    if !entry.deviceId.isEmpty {
-                        Text("phone \(entry.deviceId)")
-                            .font(Theme.mono(11))
-                            .foregroundStyle(Theme.faint)
-                            .fixedSize(horizontal: false, vertical: true)
-                    }
-                }
-                .padding(.horizontal, 14)
-                .padding(.vertical, 8)
-                .accessibilityElement(children: .combine)
-                .listRowInsets(EdgeInsets())
-                .listRowSeparator(.hidden)
-                .listRowBackground(Theme.bg)
-            }
-        }
-        .listStyle(.plain)
-        .scrollContentBackground(.hidden)
-        .background(Theme.bg)
-        .navigationTitle("access log")
-        .decryptSurface("AccessLogView")
-        .navigationBarTitleDisplayMode(.inline)
-        .toolbarBackground(Theme.bar, for: .navigationBar)
-        .toolbarBackground(.visible, for: .navigationBar)
-        .task {
-            timing.loadIfNeeded()
-            await load()
         }
     }
 
+    private var page: some View {
+        SettingsScroll(lazy: true) {
+            ForEach(openAlerts) { alert in
+                AlertCard(client: client, receipts: client.receipts, alert: alert)
+            }
+            FetchedPage(
+                thing: "The access log", state: seed ?? fetched,
+                empty: LookEmptyPage(symbol: "checkmark.shield",
+                                     title: "Nobody was refused.",
+                                     detail: "Refused attempts at your Mac are listed here."),
+                retry: {
+                    fetched.retrying()
+                    Task { await load() }
+                }) { report in
+                    days(Self.refusals(report))
+                }
+        }
+        .refreshable {
+            PhoneAnalytics.shared.pulled()
+            await client.refreshNow()
+            await load()
+        }
+        .task { if seed == nil { await load() } }
+    }
+
+    @ViewBuilder
+    private func days(_ entries: [AccessLogEntry]) -> some View {
+        let groups = SettingsRules.days(entries, at: \.ts,
+                                        now: Date().timeIntervalSince1970)
+        LazyVStack(alignment: .leading, spacing: Look.Size.gap) {
+            ForEach(groups, id: \.id) { day in
+                MacHeading(words: day.title)
+                LookCard {
+                    LazyVStack(alignment: .leading, spacing: 0) {
+                        ForEach(Array(day.items.enumerated()), id: \.offset) { index, entry in
+                            if index > 0 { MacDivider() }
+                            row(entry)
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    private func row(_ entry: AccessLogEntry) -> some View {
+        let burst = entry.kind == "burst"
+        let phone = entry.deviceId.isEmpty ? "" : "\nphone \(entry.deviceId)"
+        return LookRow(symbol: burst ? "exclamationmark.triangle" : "shield",
+                       title: SettingsRules.unbroken(
+                           "\(Self.doorWord(entry.door)) · \(Self.timeText(entry.ts))"),
+                       detail: SettingsRules.unbroken(entry.text) + phone,
+                       tone: burst ? .warning : .plain)
+    }
+
     private func load() async {
-        loading = true
-        defer { loading = false }
-        guard let fetched = await client.accessLogReport() else {
-            detail = Self.fetchFailedLine
+        guard let reply = await client.accessLogReport() else {
+            fetched.take(nil, reason: Self.fetchFailedLine) { Self.refusals($0).isEmpty }
             return
         }
-        report = fetched
-        detail = fetched.available ? "" : Self.unavailableLine
+        guard reply.available else {
+            fetched.take(nil, reason: Self.unavailableLine) { Self.refusals($0).isEmpty }
+            return
+        }
+        reportAlerts = reply.openAlerts
+        fetched.take(reply) { Self.refusals($0).isEmpty }
+    }
+}
+
+/// One open alert and its answer.
+private struct AlertCard: View {
+    let client: PhoneClient
+    @ObservedObject var receipts: ReceiptLedger
+    let alert: AccessAlert
+    /// The held answers: its own ids, flushed when the app leaves.
+    @ObservedObject private var holds = VerdictHold.answers
+
+    private var scope: String { SettingsRules.alertScope(alert.id) }
+
+    /// The Mac's words about the last refused press, or why the phone stopped.
+    private var words: String? {
+        if let note = client.queueNote(for: scope) { return note.text }
+        guard let last = receipts.receipts.last(where: { $0.scope == scope }),
+              last.state == .stuck else { return nil }
+        return last.line
+    }
+
+    private var stamp: String {
+        let door = alert.doorWord.isEmpty ? AccessLogView.doorWord(alert.door) : alert.doorWord
+        let day = SettingsRules.dayTitle(alert.ts, now: Date().timeIntervalSince1970)
+        return "\(day) \(AccessLogView.timeText(alert.ts)) · \(door)"
+    }
+
+    var body: some View {
+        let stand = SettingsRules.alertStand(held: holds.behavior(for: scope) != nil,
+                                             mark: client.queueMark(for: scope),
+                                             words: words)
+        LookCard(needsYou: true) {
+            VStack(alignment: .leading, spacing: Look.Size.gap) {
+                LookRow(symbol: "shield.fill",
+                        title: SettingsRules.unbroken(alert.text),
+                        detail: SettingsRules.unbroken(stamp), tone: .needsYou)
+                switch stand {
+                case .idle:
+                    answer
+                case .held:
+                    LookUndoBar(words: "Marking it as yours",
+                                since: holds.since(for: scope) ?? Date(),
+                                undo: undo)
+                case .underWay(let line):
+                    Text(line)
+                        .lookFont(.detail)
+                        .foregroundStyle(Look.muted)
+                        .fixedSize(horizontal: false, vertical: true)
+                case .refused(let line):
+                    Text(line)
+                        .lookFont(.detail)
+                        .foregroundStyle(Look.warning)
+                        .fixedSize(horizontal: false, vertical: true)
+                    answer
+                }
+            }
+        }
+        .onAppear { client.readQueueNote(for: scope) }
+        .onChange(of: client.queueNote(for: scope)?.text) { _, _ in
+            client.readQueueNote(for: scope)
+        }
+    }
+
+    private var answer: some View {
+        DecryptButton("That was me", action: thatWasMe)
+            .buttonStyle(.look(.plain, wide: true))
+            .accessibilityHint("Takes this alert off the list; the log keeps it")
+    }
+
+    /// Face ID at the tap when away, then five seconds with Undo.
+    private func thatWasMe() {
+        let client = client
+        let id = alert.id
+        let scope = scope
+        let holds = holds
+        Task { @MainActor in
+            if CardPress.isAway(client) {
+                guard await CardPress.authorise() else { return }
+            }
+            holds.hold(requestId: scope, behavior: "send") {
+                client.enqueueHeld(action: PhoneActions.accessAlertAck,
+                                   fields: ["id": id], scope: scope)
+            }
+        }
+    }
+
+    private func undo() {
+        guard holds.behavior(for: scope) != nil else { return }
+        PhoneAnalytics.shared.undoPressed("access_alert")
+        holds.undo(requestId: scope)
     }
 }

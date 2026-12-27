@@ -293,7 +293,10 @@ def test_fleet_age_anchor_matches_the_panel_and_both_rows_read_it():
     assert _func(phone, _ANCHOR_NEEDLE) == _func(panel, _ANCHOR_NEEDLE)
     assert phone.count(_ANCHOR_NEEDLE) == 1 and panel.count(_ANCHOR_NEEDLE) == 1
     assert "FleetAge.anchor(" in _struct(panel, "ProcessRow")
-    assert "FleetAge.anchor(" in _read(PHONE / "AgentDetailView.swift")
+    # The agent sheet's head says how long it has waited or worked and no
+    # age from the start, so a finished row is never aged from it there.
+    head = _read(PHONE / "AgentDetailView.swift").split("private func head(", 1)[1]
+    assert "startedAt" not in head.split("private var menu: AgentMenu", 1)[0]
 
 
 def test_the_panel_sorts_by_start_and_the_phone_by_its_own_rule():

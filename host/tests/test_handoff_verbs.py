@@ -1100,3 +1100,44 @@ def test_chief_message_target_is_on_the_schema_and_forwarded(monkeypatch):
     server._call_handoff_action({"action": "message", "card_id": "c1",
                                  "target": "review"})
     assert seen[0]["args"]["target"] == "review"
+
+
+# --- a goal's pilot that finished with nothing open ----------------------------
+
+
+from tests.test_lead_words import _CLOSINGS  # noqa: E402
+
+_PILOT_WORDS = _CLOSINGS["real"][0]["text"]
+
+
+def _pilot_stops(w, closing):
+    w.d._board_state["cards"][0]["kind"] = "goal"
+    w.stopped()
+    w.says(closing)
+    w.d._lead_note_stop("s-card")
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("sender", ["bob", "lead-main"])
+async def test_goal_pilot_is_reached(chief_words, sender):
+    w = chief_words
+    _pilot_stops(w, _PILOT_WORDS)
+    ok, detail, _ = await w.d.handoff_action(sender, "message", {
+        "card_id": "c1", "text": "Put the new look first.",
+        "persons_word": "new look first"})
+    assert ok, detail
+    assert "Put the new look first." in w.typed[0]
+    assert w.d._session_states["s-card"]["turn_by"] == "lead"
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("sender", ["bob", "lead-main"])
+async def test_goal_pilot_with_a_question_is_left_alone(chief_words, sender):
+    w = chief_words
+    for row in _CLOSINGS["merging"]:
+        _pilot_stops(w, row["text"])
+        ok, detail, _ = await w.d.handoff_action(sender, "message", {
+            "card_id": "c1", "text": "Put the new look first.",
+            "persons_word": "new look first"})
+        assert not ok and "It matched:" in detail, row["text"]
+    assert not w.typed

@@ -1,32 +1,54 @@
 import SwiftUI
 import UIKit
 
+extension UIColor {
+    /// This colour in dark, and `look`'s own in light: the old dark palette's
+    /// light partner (`docs/design-system.md`, *The phone's new look*). Only
+    /// `.light` is light, so an unspecified look stays dark. Dark is resolved
+    /// against the traits, because a colour may be dynamic itself.
+    func inLight(_ look: LookColor) -> UIColor {
+        let dark = self
+        let light = look.uiColor
+        return UIColor { traits in
+            (traits.userInterfaceStyle == .light ? light : dark).resolvedColor(with: traits)
+        }
+    }
+}
+
+extension Color {
+    /// This colour in dark, more contrast included; the look's own in light.
+    func inLight(_ look: LookColor) -> Color {
+        Color(uiColor: UIColor(self).inLight(look))
+    }
+}
+
 /// Signal's semantic palette, generated from the same source as the Mac.
+/// Every colour has a light partner from the new look (`inLight`).
 enum Theme {
-    static let canvas = SignalTokens.canvas
-    static let surface = SignalTokens.surface
-    static let raised = SignalTokens.raised
-    static let field = SignalTokens.well
-    static let text = SignalTokens.text
+    static let canvas = SignalTokens.canvas.inLight(Look.canvas)
+    static let surface = SignalTokens.surface.inLight(Look.card)
+    static let raised = SignalTokens.raised.inLight(Look.raised)
+    static let field = SignalTokens.well.inLight(Look.raised)
+    static let text = SignalTokens.text.inLight(Look.text)
     /// Second text tier; under Increase Contrast it becomes `text` (B7).
-    static let muted = SignalTokens.muted.increasedContrast(SignalTokens.text)
+    static let muted = SignalTokens.muted.increasedContrast(SignalTokens.text).inLight(Look.muted)
     /// The third text tier (F2): quieter than `muted`, still 4.5:1 on the
     /// canvas. `faint` maps here; `dim` stays `muted`.
-    static let subtle = SignalTokens.subtle
-    static let accent = SignalTokens.accent
-    static let accentInk = SignalTokens.accentInk
+    static let subtle = SignalTokens.subtle.inLight(Look.subtle)
+    static let accent = SignalTokens.accent.inLight(Look.accent)
+    static let accentInk = SignalTokens.accentInk.inLight(Look.accentInk)
     /// Dividers; under Increase Contrast they take the stronger `control`
     /// edge (B7), so every `hair` and `rule` follows too.
-    static let line = SignalTokens.line.increasedContrast(SignalTokens.control)
-    static let control = SignalTokens.control
-    static let attention = SignalTokens.attention
-    static let danger = SignalTokens.danger
+    static let line = SignalTokens.line.increasedContrast(SignalTokens.control).inLight(Look.line)
+    static let control = SignalTokens.control.inLight(Look.subtle)
+    static let attention = SignalTokens.attention.inLight(Look.warning)
+    static let danger = SignalTokens.danger.inLight(Look.danger)
     /// The one alarm colour (F1): a person is waiting. Never a destructive
     /// verb (`danger`) and never a warning (`attention`); raw `Color.red`
     /// is refused by `test_no_raw_system_colours.py`.
-    static let needsYou = SignalTokens.needsYou
+    static let needsYou = SignalTokens.needsYou.inLight(Look.needsYou)
     /// Ink drawn on a `needsYou` fill — a badge count, a pill.
-    static let onNeedsYou = SignalTokens.onNeedsYou
+    static let onNeedsYou = SignalTokens.onNeedsYou.inLight(Look.needsFillInk)
     static let controlRadius = SignalTokens.Radii.control
     static let cardRadius = SignalTokens.Radii.card
 
@@ -41,8 +63,19 @@ enum Theme {
     static let rule = line
     static let alarm = danger
     static let amber = attention
-    static let card = raised
+    static let card = SignalTokens.raised.inLight(Look.card)
     static let corner: CGFloat = 6
+
+    /// A helper monitor's ground: black at 55% in dark; on a light page the
+    /// look's dark canvas, so it stays a small dark monitor its neon reads on.
+    static let screen = Color.black.opacity(0.55).inLight(
+        LookColor(dark: Look.canvas.dark, light: Look.canvas.dark,
+                  darkContrast: Look.canvas.darkContrast,
+                  lightContrast: Look.canvas.darkContrast))
+
+    /// Words on the page that wear a monitor's `tint`: the tint itself in
+    /// dark, the look's ink on a light page.
+    static func page(_ tint: Color) -> Color { tint.inLight(Look.text) }
 
     /// One colour that swaps when the person turns on Settings ›
     /// Accessibility › Display & Text Size › Increase Contrast (UI audit

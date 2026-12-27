@@ -935,3 +935,15 @@ async def test_a_waiting_question_climbs_when_its_card_changes_hands(
     assert not state["queued"].get(tab)
     assert world.route().stage == lr.STAGE_CHIEF
     assert world.names("lead_route_climbed")[-1]["why"] == "undelivered"
+
+
+@pytest.mark.asyncio
+async def test_after_compact_the_persons_own_words_are_the_persons(world):
+    """A compaction used to read as a launch, so the person's typed turn on a
+    card's run sent its question to a Lead."""
+    d, sid = world.d, "s-card"
+    for msg in ({"event": "session_start", "source": "compact"},
+                {"event": "dismiss", "hook": "UserPromptSubmit"}):
+        await d._handle_message({"session_id": sid, "hook": "SessionStart",
+                                 **msg})
+    assert d._session_states[sid]["turn_by"] == "person"

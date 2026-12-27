@@ -44,11 +44,14 @@ enum CatchUpPress {
 }
 
 extension PastQuestion {
-    /// The one writer of "Change my answer": the field the agent's chat
-    /// reads, only while it is empty. Nothing is sent.
+    /// The one writer of "Change my answer": the draft the agent's chat
+    /// field reads, only while it is empty. Nothing is sent.
     @MainActor
-    static func write(into draft: PhoneReplyDraft, question: String) {
-        if let text = fill(current: draft.text, question: question) { draft.text = text }
+    static func write(into drafts: ChatDrafts, session: String, question: String) {
+        let key = ChatDrafts.agentKey(session)
+        if let text = fill(current: drafts.text(key), question: question) {
+            drafts.setText(text, for: key)
+        }
     }
 }
 
@@ -810,11 +813,11 @@ struct DecisionDetailView: View {
     private func changeAnswer() {
         guard let (agent, category) = PhoneInbox.uniqueAgent(
             session: item.sessionId, agents: client.snapshot.agents) else { return }
+        // The kept draft is read first: written words are left alone.
+        client.openChatDrafts()
+        PastQuestion.write(into: client.chatDrafts, session: agent.sessionId, question: question)
         sheets.terminalRequest = agent.sessionId
         sheets.show(.agent(agent, category))
-        if let entry = sheets.topState {
-            PastQuestion.write(into: entry.replyDraft(for: agent.sessionId), question: question)
-        }
     }
 
     @ViewBuilder private var choices: some View {

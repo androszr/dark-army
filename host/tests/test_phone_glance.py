@@ -168,8 +168,12 @@ def test_the_widget_face_links_to_its_agent_by_one_builder():
     assert "bobphone://fleet" not in widget  # composed, never spelled
     router = _read("Router.swift")
     assert 'first { $0.name == "session" }' in router
-    assert "func takeSession() -> String" in router
+    assert "func takeSession<Found>(" in router
     app = _read("BobPhoneApp.swift")
     pending = _block(app, "private func applyPendingTab()")
-    assert "router.takeSession()" in pending
-    assert "PhoneInbox.uniqueAgent(" in pending
+    assert "openPendingAgent(front: asked ?? selectedTab)" in pending
+    # A cold start's picture may not list the agent yet: asked again at each.
+    assert (".onChange(of: client.snapshot.generatedAt) "
+            "{ openPendingAgent(front: selectedTab) }") in app
+    opens = _block(app, "private func openPendingAgent(front: PhoneTab)")
+    assert "router.takeSession(" in opens and "PhoneInbox.uniqueAgent(" in opens

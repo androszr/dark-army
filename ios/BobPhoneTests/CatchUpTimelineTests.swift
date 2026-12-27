@@ -372,12 +372,19 @@ final class CatchUpTimelineTests: XCTestCase {
         XCTAssertFalse(shows("question", "open"))
     }
 
-    func testChangeMyAnswerLeavesAWrittenFieldAlone() {
-        let draft = PhoneReplyDraft()
-        PastQuestion.write(into: draft, question: "Which colour?")
-        XCTAssertEqual(draft.text, "About your question \"Which colour?\": ")
-        draft.text = "my own words"
-        PastQuestion.write(into: draft, question: "Which colour?")
-        XCTAssertEqual(draft.text, "my own words")
+    func testChangeMyAnswerLeavesAWrittenFieldAlone() throws {
+        // The store the agent's chat field reads.
+        let folder = FileManager.default.temporaryDirectory
+            .appendingPathComponent("catch-up-" + UUID().uuidString)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let drafts = ChatDrafts(directory: folder)
+        drafts.open(pairingToken: "one")
+        let key = ChatDrafts.agentKey("s1")
+        PastQuestion.write(into: drafts, session: "s1", question: "Which colour?")
+        XCTAssertEqual(drafts.text(key), "About your question \"Which colour?\": ")
+        drafts.setText("my own words", for: key)
+        PastQuestion.write(into: drafts, session: "s1", question: "Which colour?")
+        XCTAssertEqual(drafts.text(key), "my own words")
     }
 }

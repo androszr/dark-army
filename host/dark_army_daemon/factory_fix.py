@@ -130,7 +130,8 @@ _NEVER_WORDS = ("ptyhost", "pty_broker", "ptybroker", "pairing", "sealed",
                 "landing_check", "enrol", "crypto", "kill_switch")
 
 #: Allowed with a recorded yes: a mistake here slows or misleads every agent.
-_ASK_FIRST = ("tools/suite_lock.py", "tools/run_tmp.py", "tools/panel_tests.py",
+_ASK_FIRST = ("tools/suite_lock.py", "tools/run_tmp.py", "tools/quiet_mac.py",
+              "tools/panel_tests.py",
               "tools/suite_line_report.py", ".claude/skills/",
               ".claude/agents/", ".agents/", ".codex/", ".grok/",
               "host/dark_army_daemon/board_queue.py",

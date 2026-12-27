@@ -249,7 +249,9 @@ clear replaces him (*New rules at a clear*).
   checkout (`docs/card-worktrees.md`, *Review and merge*). Diary `chief_card_reviewed`, whoever pressed.
   Its second form, `card_ids` (two to four) with a `reason`, joins finished
   cards into one review and one landing (`review_merge_batch`; each card is
-  followed and logged as a single press is). Exactly one of `card_id` and
+  followed and logged as a single press is). It is for cards that change the
+  same code: unrelated cards pressed one by one are reviewed side by side and
+  land together by themselves (*The merge train* there). Exactly one of `card_id` and
   `card_ids` (`docs/card-worktrees.md`, *Several cards as one review*).
 - **`dark_army_done_card`** (`chief_done_request`) is the person's own Done
   press on a named card, lent to Lead Agents for the Chief Agent's
@@ -565,7 +567,7 @@ that tab through its delegate line (`_delegate_queue`, the text
 | `finished` | the card moved to Done, not yet merged; the tab presses Review & merge at once, unless it was told to hold it |
 | `stopped` | In progress with the run `ended`, or a new `dispatch_error`, unchanged for `STOP_SETTLE_SECONDS` (15) |
 | `merged` | the card's branch merged; told once, then the record is dropped (no `⇢` line: Bob gets `⤴`) |
-| `merge_stopped` | `merge_state` conflict, checks_failed or blocked, or a STOP verdict (no `⇢` line: Bob gets `⛔`). A review that ended with no verdict is named (a usage limit, or no verdict) in place of "blocked" |
+| `merge_stopped` | `merge_state` conflict, checks_failed or blocked, or a STOP verdict (no `⇢` line: Bob gets `⛔`). A review that ended with no verdict is named (a usage limit, no verdict, or a slow test line) in place of "blocked" |
 | `cancelled` | the Chief Agent cancelled the card; told once, first in the line (no `⇢` line) |
 | `taken_back` | the Chief Agent took the card back from a tab other than the one he addressed; told once, first in the line (no `⇢` line). It gives that tab no right to the card, whoever holds it by then; a new hand-off of the card to that tab drops it, and a hand-off to another tab drops the milestones still waiting for the old one |
 
@@ -714,9 +716,9 @@ counts a routed tab, so no unnamed hand-off takes it meanwhile.
 One function, `_lead_may_deliver`, judges every `pick`, `answer` and `message`,
 for a routed turn, a coordinator and the Chief Agent alike. A permission prompt
 refuses all of them. Each refusal answers with the one sentence of its reason
-(`lead_route.REFUSAL_WORDS`), writes one log line (act, card, target, row,
-reason, never the words) and, for a message refused at the press, counts
-`lead_message_refused`.
+(`lead_route.REFUSAL_WORDS`) and, where words were matched, quotes them; it
+writes one log line (act, card, target, row, reason and rule, never the words)
+and, for a message refused at the press, counts `lead_message_refused`.
 
 | Act | Allowed only when |
 |---|---|
@@ -746,16 +748,51 @@ when a new turn started since the press.
 
 **Work for a stopped agent** is refused on: a prompt, pop-up or parked
 question; a closing message that cannot be read, was cut or is not the
-standing stop's (`session_stats.standing_closing`); a `bob-tldr` or
-`bob-actions` marker; a question anywhere in it; a last 900 characters that
-speak of a decision, choice, permission or being held, or trip the word
-screen, unless it is a finished report; a usage limit or service error; and an
-earlier question still open (`state["open_ask"]`: set by a stop whose closing
-words pass `closing_asks`, which asking and topic words such as *security*
-both do, or, for a parked stop, `asks_person`, which reads only a marker or a
-real question; also by a pop-up the turn ended over. Cleared only by the
-person's own turn, Dark Army's launch or their answer handed on; unknown
-counts as open). A card's review keeps it like a card's own session.
+standing stop's (`session_stats.standing_closing`, which walks past what a
+compaction or a local command writes); a closing that leaves something open
+(`lead_route.closing_match`); a usage limit or service error; and an earlier
+question still open (`state["open_ask"]`).
+
+**What leaves something open** is a sentence that asks the person or says it
+is held for them, never a topic word: a report that says work was *merged into
+main* asks nothing. In order: a `bob-tldr` or `bob-actions` marker or a
+closing question block (`mark`); a question mark, or words that ask, an offer
+("if you want") and a "please" included (`asks`); and, in the last 900
+characters, words that say something is held for the person (`held`: theirs,
+up to or for the person, needs them or an approval, "unless told otherwise",
+"if so" or "if approved" beside an offer to act, a recommendation between
+choices, a choice named and left standing ("the decision between A and B is
+open", "approve or reject"), a "nothing is waiting" taken back by *except* or *apart from*, or by
+a *but* whose remainder is about money, deleting, publishing or security), or
+that a step about one of those four is left (`risky`, the word screen
+`screen_text` over the sentences there: something *is needed*, or an "I'll
+push" or "I'll remove", or a step named as next, remaining or not done yet). A finished report is read for all of that; one that
+is not finished is also risky where the agent stopped before such a step, or
+says something is still blocked, pending, missing or waited for (a wait on a
+test run or a review does not count). The report's `**Asked:**` line, "nothing
+is waiting on you" and a condition such as "if a step fails" are not read; a
+condition that names the person or an approval is. A parked turn is judged by
+the marker and the question alone (`person_match`). `asks_anything` and
+`screen_text`, which decide whether a Lead may *answer*, are unchanged.
+
+`open_ask` is set by a stop that leaves something open, with the sentence in
+`open_ask_words` and its kind in `open_ask_rule`; also by a pop-up the turn
+ended over (its question), and by a stop whose words could not be read (no
+sentence; read again after 2, 10 and 30 seconds, for the same turn, and only
+while the mark is still as the stop left it). It is cleared only by the person's own turn, Dark
+Army's launch or their answer handed on; unknown counts as open. A card's
+review keeps it like a card's own session. **A mark without its sentence is
+rechecked once at start-up** (`_lead_recheck_open_asks`, after the board is
+read, and not at all without one): the whole transcript is read, and the mark is cleared only when no ended turn ever asked anything.
+It stays, now naming the last one that did; a file that is missing, cut, over
+32 MiB, holds a pop-up call, a call that parked a card's question or an unreadable record, or whose last turn's words
+cannot be read is left alone.
+
+**A refusal quotes its match** as *It matched: “…”*, one line of at most 120
+characters with angle brackets made `‹ ›`, in two places only: the reply to a refused press and the line
+pushed to the Lead or Chief Agent whose words were dropped. It is never written
+to the card's thread, a log, the diary, analytics, the steering journal or a
+lane's returned text.
 
 **The words Dark Army types** are its own first: *A note from <Lead>, not an
 answer…* before a fact, *Work from <Lead>, not an answer…* before work, *The
@@ -1103,8 +1140,8 @@ helper could not repair in its three rounds, and a card they asked to see first.
 press such a card again by itself.
 
 **A review that ended without a verdict** and will not repeat reaches him
-once, as the same `⛔ Merge stopped on …` line, saying a usage limit or a
-review with no verdict (`merges.unjudged_cause`, position 10 of
+once, as the same `⛔ Merge stopped on …` line, saying a usage limit, a
+review with no verdict or a slow test line, nothing wrong with the change (`merges.unjudged_cause`, position 10 of
 `chief.card_marks`; the Lead's `merge_stopped` line says the same). A review
 that is requeued or waiting for room sends no stop line.
 
@@ -1334,10 +1371,11 @@ prompt keeps its name.
     tile. An In progress card whose agent has gone is an amber tile with
     **Restart** (armed, a second press within four seconds confirms; it is
     `BoardState.startCard`, guards and all).
-  - **One press opens the agent**: a Lead or Support tab as its mission tab,
-    any other in the middle. `⌗` opens its card; `↗` (every tile whose row is
+  - **One press opens the agent**: a Lead, Support, Scout or Delivery Lead tab
+    as its mission tab, any other in the middle. `⌗` opens its card; `↗` (every tile whose row is
     `isJumpable`) is the process table's own jump, and on a Lead or Support
-    tab it lands on that tab's terminal view.
+    tab it lands on that tab's terminal view. A refused jump says why on the
+    tile (`FleetTile.refusal`, the table row's own words).
   - **Show his chat here** pins his chat to the right and puts his terminal in
     the middle until the person leaves his tab or presses **Show the fleet
     here**. His own state words say `starting` then `idle, not reporting
@@ -1765,7 +1803,12 @@ for you: 2 merges, 1 design. Type /waiting to answer."; `ready` names the
 kind, the rest are questions) is put in **the head** of every briefing, full
 and short, as a line to open the update with, so neither app's fold counts it
 as a change; a changed number alone sends no briefing. The Bearings text
-carries it under the Tally. He never states a number himself.
+carries it under the Tally. Permission prompts and questions open on screen
+are not in the queue, so the sentence names them beside it ("Also 1 question on
+screen: answer it on the Mac or phone.", `open_asks_for_person`). He never
+states a number himself. One wait is told once: a session still waiting is a
+new `⏳ NEEDS YOU` line only when what it is stopped on changed
+(`chief.ask_ids`).
 `chief_queue_file` refuses a question whose folded words are already open
 (`chief.ALREADY_OPEN_REFUSAL`; two named cards or links are two decisions; a
 risky second filing raises the open item's lane to `risky` first),

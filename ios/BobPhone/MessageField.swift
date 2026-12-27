@@ -55,6 +55,10 @@ struct MessageField: View {
     let retry: (ChatDrafts.Picture) -> Void
     /// The caret left and nothing is written.
     var leftEmpty: () -> Void = {}
+    /// False where no picture can go (an agent's chat): no plus is drawn.
+    var pictures: Bool = true
+    /// This field's own dictation slot.
+    var dictationSlot: String = MessageField.dictationField
 
     @ObservedObject private var voice = DictationEngine.shared
     @State private var width: CGFloat = 0
@@ -103,7 +107,7 @@ struct MessageField: View {
     private var text: Binding<String> {
         Binding(get: { drafts.text(key) }, set: { drafts.setText($0, for: key) })
     }
-    private var listening: Bool { voice.isListening(Self.dictationField) }
+    private var listening: Bool { voice.isListening(dictationSlot) }
     private var hasWords: Bool { !CommRules.line(from: draft.text).isEmpty }
     private var length: Int { CommRules.length(of: draft.text) }
     private var button: MessageFieldRules.Round {
@@ -116,7 +120,8 @@ struct MessageField: View {
     }
 
     private var plusWidth: CGFloat {
-        dynamicTypeSize.isAccessibilitySize ? Self.largeSide : Self.plusSide
+        guard pictures else { return 0 }
+        return dynamicTypeSize.isAccessibilitySize ? Self.largeSide : Self.plusSide
     }
     private var roundWidth: CGFloat {
         dynamicTypeSize.isAccessibilitySize ? Self.largeSide : Self.roundSide
@@ -182,15 +187,15 @@ struct MessageField: View {
             pressedAt = nil
             holding = false
             cancelling = false
-            if voice.isListening(Self.dictationField) { voice.stop(.system) }
+            if voice.isListening(dictationSlot) { voice.stop(.system) }
         }
-        .onChange(of: draft.text) { _, _ in if voice.noteField == Self.dictationField { voice.clearNote() } }
+        .onChange(of: draft.text) { _, _ in if voice.noteField == dictationSlot { voice.clearNote() } }
         .onChange(of: focused) { _, isFocused in
             guard !isFocused else { return }
             full = false
             // A picker or the microphone still has this field to come back to.
             if !picking, !shooting, !askingCamera, !drafts.draft(key).holdsAnything,
-               !voice.isListening(Self.dictationField) {
+               !voice.isListening(dictationSlot) {
                 leftEmpty()
             }
         }
@@ -216,7 +221,7 @@ struct MessageField: View {
     private var shell: some View {
         let shape = RoundedRectangle(cornerRadius: Look.Radius.card, style: .continuous)
         return VStack(alignment: .leading, spacing: 6) {
-            pictures
+            pictureStrip
             if let reason {
                 Text(reason)
                     .lookFont(.fine)
@@ -227,7 +232,7 @@ struct MessageField: View {
             // rebuilt and keeps its caret.
             FieldShape(under: under) {
                 words
-                plus
+                if pictures { plus } else { Color.clear.frame(width: 0, height: 0) }
                 trailing
             }
         }
@@ -370,8 +375,8 @@ struct MessageField: View {
     private func toggleDictation() {
         let presence = presence
         Task {
-            await voice.toggle(field: Self.dictationField, text: text)
-            if !presence.here, voice.isListening(Self.dictationField) { voice.stop(.system) }
+            await voice.toggle(field: dictationSlot, text: text)
+            if !presence.here, voice.isListening(dictationSlot) { voice.stop(.system) }
         }
     }
 
@@ -383,7 +388,7 @@ struct MessageField: View {
         talkStart = nil
         holding = false
         cancelling = false
-        if voice.isListening(Self.dictationField) { voice.stop(.system) }
+        if voice.isListening(dictationSlot) { voice.stop(.system) }
     }
 
     private func talkChanged(_ move: CGSize, after wait: TimeInterval) {
@@ -398,10 +403,10 @@ struct MessageField: View {
                 guard !Task.isCancelled, pressedAt != nil else { return }
                 holding = true
                 Haptics.light()
-                await voice.start(field: Self.dictationField, text: text)
+                await voice.start(field: dictationSlot, text: text)
                 // The touch or the field went while the start was still coming.
                 if !presence.here || Task.isCancelled,
-                   voice.isListening(Self.dictationField) { voice.stop(.system) }
+                   voice.isListening(dictationSlot) { voice.stop(.system) }
             }
         }
         cancelling = hypot(move.width, move.height) > Self.slideAway
@@ -422,7 +427,7 @@ struct MessageField: View {
         Task { @MainActor in
             await started?.value
             // A cap or a recogniser's end mid-hold already reported itself.
-            let stillListening = voice.isListening(Self.dictationField)
+            let stillListening = voice.isListening(dictationSlot)
             if away {
                 cancelled()
                 voice.stop(.cancelled)
@@ -441,10 +446,17 @@ struct MessageField: View {
         cancelled()
     }
 
+    /// Which chat the field stands in, as the usage notes name it.
+    static func surface(chief: Bool, key: String) -> String {
+        if chief { return "chief" }
+        return key.hasPrefix(ChatDrafts.agentKey("")) ? "agent" : "lead"
+    }
+
     private func grow() {
         full = true
         focused = true
-        PhoneAnalytics.shared.fieldFullHeight(surface: chief ? "chief" : "lead")
+        PhoneAnalytics.shared.fieldFullHeight(
+            surface: MessageField.surface(chief: chief, key: key))
     }
 
     // MARK: the plus
@@ -535,7 +547,7 @@ struct MessageField: View {
             // Only the camera's refusal is answered in Settings.
             MicNotice(kind: cameraNote == MicNotice.cameraLine ? .consent : nil,
                       sentence: cameraNote) { cameraNote = "" }
-        } else if voice.noteField == Self.dictationField, !voice.note.isEmpty {
+        } else if voice.noteField == dictationSlot, !voice.note.isEmpty {
             MicNotice(kind: voice.noteKind, sentence: voice.note) { voice.clearNote() }
         }
     }
@@ -543,7 +555,7 @@ struct MessageField: View {
     // MARK: pictures
 
     @ViewBuilder
-    private var pictures: some View {
+    private var pictureStrip: some View {
         if !draft.pictures.isEmpty {
             ScrollView(.horizontal, showsIndicators: false) {
                 HStack(spacing: 8) {

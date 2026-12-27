@@ -72,6 +72,20 @@ enum TerminalSwitcher {
         if replacing { sheets.replaceTop(entry) } else { sheets.show(entry) }
     }
 
+    /// Another agent's sheet in place of the top one, on the sheet itself:
+    /// the terminal's *Answer*, which must not land on a remembered page.
+    @MainActor
+    @discardableResult
+    static func answer(_ sessionId: String, client: PhoneClient,
+                      sheets: PhoneSheetRouter) -> Bool {
+        guard let (agent, bucket) = client.snapshot.agents.row(session: sessionId) else { return false }
+        sheets.terminalRequest = nil
+        sheets.replaceTop(.agent(agent, Category(rawValue: bucket) ?? .waiting))
+        sheets.topState?.opensFromMemory = false
+        sheets.topState?.agentScreen = .main
+        return true
+    }
+
     static func colour(_ state: TerminalTabs.State) -> Color {
         switch state {
         case .waiting: return Theme.needsYou
@@ -81,17 +95,18 @@ enum TerminalSwitcher {
     }
 }
 
-/// The band above the full-screen terminal: the lead (the agent's face and
-/// name), then the shown terminal's state dot and name, then one dot per open
-/// terminal (a count past `TerminalPages.dotCap`). A tap on a dot, a sideways
-/// swipe anywhere on the band and VoiceOver's step all call `pick`; the
-/// terminal screen below is a sibling and keeps its own scrolling and
-/// selection.
-struct TerminalPagesHeader<Lead: View>: View {
+/// The one slim bar over a live terminal: Close, the face with the shown
+/// terminal's name and place ("2 of 4"), and the menu. A sideways swipe on
+/// the bar, or VoiceOver's up and down, pages to another terminal in place.
+struct TerminalPagesHeader: View {
     let entries: [TerminalTabs.Entry]
     let current: String
     let fallbackTitle: String
-    @ViewBuilder let lead: () -> Lead
+    let slug: String
+    let face: LookFace.State
+    let words: String
+    let close: () -> Void
+    let menu: [LookVerb]
     let pick: (String) -> Void
 
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
@@ -101,56 +116,41 @@ struct TerminalPagesHeader<Lead: View>: View {
         let shown = entries.first { $0.sessionId == current }
         let position = TerminalPages.position(of: current, in: ids)
         let title = shown?.title ?? fallbackTitle
-        VStack(spacing: 0) {
-            lead()
-            AdaptiveStack(stacked: dynamicTypeSize.isAccessibilitySize, spacing: 4) {
-                HStack(spacing: 6) {
-                    Circle().fill(TerminalSwitcher.colour(shown?.state ?? .idle))
-                        .frame(width: 7, height: 7)
-                        .accessibilityHidden(true)
+        let place = entries.count > 1
+            ? TerminalPages.mark(position, count: entries.count) : ""
+        let state = [words, place].filter { !$0.isEmpty }.joined(separator: " \u{00B7} ")
+        HStack(spacing: Look.Size.gap) {
+            LookRoundButton(symbol: "xmark", label: "Close", action: close)
+            AdaptiveStack(stacked: dynamicTypeSize.isAccessibilitySize, spacing: 8) {
+                LookFace(slug: slug, state: face, size: 32)
+                    .accessibilityHidden(true)
+                VStack(alignment: .leading, spacing: 0) {
                     Text(title)
-                        .font(Theme.mono(13, weight: .semibold))
-                        .foregroundStyle(Theme.phosphorBright)
+                        .lookFont(.strong)
+                        .foregroundStyle(Look.text)
                         .fixedSize(horizontal: false, vertical: true)
-                }
-                .frame(minHeight: 44)
-                .accessibilityElement(children: .combine)
-                .accessibilityLabel(TerminalPages.spoken(title: title, position: position))
-                .accessibilityAdjustableAction { direction in
-                    switch direction {
-                    case .increment:
-                        step(forward: true, in: ids)
-                    case .decrement:
-                        step(forward: false, in: ids)
-                    @unknown default:
-                        break
+                    if !state.isEmpty {
+                        Text(state)
+                            .lookFont(.fine)
+                            .foregroundStyle(Look.muted)
+                            .fixedSize(horizontal: false, vertical: true)
                     }
-                }
-                if !dynamicTypeSize.isAccessibilitySize { Spacer(minLength: 0) }
-                if TerminalPages.showsDots(count: entries.count) {
-                    HStack(spacing: 0) {
-                        ForEach(entries) { entry in
-                            let on = entry.sessionId == current
-                            DecryptButton(action: { if !on { pick(entry.sessionId) } }) {
-                                Circle()
-                                    .fill(on ? Theme.phosphorBright : Theme.faint)
-                                    .frame(width: 7, height: 7)
-                                    .frame(minWidth: 44, minHeight: 44)
-                                    .contentShape(Rectangle())
-                            }
-                            .buttonStyle(.plain)
-                            // The name's adjustable action covers the dots.
-                            .accessibilityHidden(true)
-                        }
-                    }
-                } else if TerminalPages.showsCount(count: entries.count) {
-                    Text(TerminalPages.mark(position, count: entries.count))
-                        .font(Theme.mono(11))
-                        .foregroundStyle(Theme.dim)
-                        .frame(minHeight: 44)
-                        .accessibilityHidden(true)
                 }
             }
+            .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+            .accessibilityElement(children: .combine)
+            .accessibilityLabel(TerminalPages.spoken(title: title, position: position))
+            .accessibilityAdjustableAction { direction in
+                switch direction {
+                case .increment:
+                    step(forward: true, in: ids)
+                case .decrement:
+                    step(forward: false, in: ids)
+                @unknown default:
+                    break
+                }
+            }
+            LookMoreMenu(more: menu, round: true)
         }
         .contentShape(Rectangle())
         .simultaneousGesture(DragGesture(minimumDistance: 24, coordinateSpace: .local)

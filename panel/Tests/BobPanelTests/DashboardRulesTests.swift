@@ -21,6 +21,30 @@ final class DashboardRulesTests: XCTestCase {
                         .map(\.sessionId), ["a1", "b1"])
     }
 
+    private func mapRow(_ id: String, started: Double) throws -> Agent {
+        try JSONDecoder().decode(Agent.self, from: Data(
+            #"{"session_id":"\#(id)","started_at":\#(started),"origin_by":"mission"}"#.utf8))
+    }
+
+    func testTheMapKeepsAFinishedLeadInItsPlace() throws {
+        let mission = try JSONDecoder().decode(MissionSection.self, from: Data(
+            (#"{"available":true,"alive":true,"session_id":"a","tabs":["#
+             + #"{"id":"t1","session_id":"b","alive":true},"#
+             + #"{"id":"t2","session_id":"c","alive":true},"#
+             + #"{"id":"tc","session_id":"k","alive":true,"chief":true}]}"#).utf8))
+        let a = try mapRow("a", started: 1), b = try mapRow("b", started: 2)
+        let c = try mapRow("c", started: 3), k = try mapRow("k", started: 4)
+        let gone = try mapRow("gone", started: 0)
+        let row = { SectionRow(agent: $0, category: BobPanel.Category.running) }
+        let before = DashboardRules.mapRows(project: [], missions: [a, b, c].map(row),
+                                            finished: [], mission: mission)
+        let after = DashboardRules.mapRows(project: [], missions: [a, c].map(row),
+                                           finished: [gone, b, k], mission: mission)
+        XCTAssertEqual(before.map(\.agent.sessionId), ["a", "b", "c"])
+        XCTAssertEqual(after.map(\.agent.sessionId), ["a", "b", "c", "k"])
+        XCTAssertEqual(after.map(\.category), [.running, .finished, .running, .finished])
+    }
+
     func testAnOlderDaemonDrawsNoGauges() {
         XCTAssertEqual(DashboardRules.gauges(vitals: VitalsSection(), power: PowerSection()), [])
     }
@@ -378,98 +402,63 @@ final class DashboardRulesTests: XCTestCase {
     }
 
     func testFewerThanTwoSamplesIsCollecting() {
-        XCTAssertTrue(MachineChartRules.collecting(VitalsHistory()))
-        XCTAssertTrue(MachineChartRules.collecting(VitalsHistory(samples: [sample(0)])))
-        XCTAssertFalse(MachineChartRules.collecting(VitalsHistory(samples: [sample(0), sample(15)])))
-        XCTAssertEqual(MachineChartRules.series(VitalsHistory()), [])
+        XCTAssertTrue(HeatHourRules.collecting(VitalsHistory()))
+        XCTAssertTrue(HeatHourRules.collecting(VitalsHistory(samples: [sample(0)])))
+        XCTAssertFalse(HeatHourRules.collecting(VitalsHistory(samples: [sample(0), sample(15)])))
     }
 
-    func testSeriesNotesPeakLowAndOffline() {
-        let samples = [
-            sample(0, cpu: 46, ram: 58, ping: 6, bat: 96, source: "battery"),
-            sample(15, cpu: 92, ram: 60, ping: 41, bat: 81, source: "battery"),
-            sample(30, online: false, bat: 82, source: "ac"),
-            sample(45, online: false, bat: 83, source: "ac"),
-            sample(60, cpu: 70, ram: 68, ping: 5, bat: 95, source: "ac"),
-        ]
-        let series = MachineChartRules.series(VitalsHistory(samples: samples))
-        XCTAssertEqual(series.map(\.label), ["cpu", "gpu", "ram", "net round trip", "battery",
-                                                "chip (hottest)"])
-        XCTAssertEqual(series.map(\.now), ["70%", "—", "68%", "5 ms", "95%", "—"])
-        XCTAssertEqual(series[0].note, "peak 92%")
-        XCTAssertEqual(series[1].note, "—")
-        XCTAssertEqual(series[2].note, "peak 68%")
-        XCTAssertEqual(series[3].note, "peak 41 ms · offline 1m")
-        XCTAssertEqual(series[4].note, "low 81% · on power")
-        XCTAssertEqual(series[0].threshold, 85)
-        XCTAssertNil(series[3].threshold)
-        // The offline stretch is a gap in the net line and nowhere else.
-        XCTAssertEqual(series[3].runs.count, 2)
-        XCTAssertEqual(series[3].gaps.count, 1)
-        XCTAssertEqual(series[0].gaps, [])
+    func testABlockIsTheHighestReadingOfItsMinute() {
+        let hour = HeatHourRules.hour(VitalsHistory(samples: [
+            sample(0, cpu: 5),                      // an hour back: past the first block
+            sample(15, cpu: 20), sample(45, cpu: 92), // the oldest minute
+            sample(3585, cpu: nil, ram: 84), sample(3600, cpu: 46, ram: 68)]))
+        XCTAssertEqual(hour.rows.map(\.label),
+                       ["Processor", "Memory", "Graphics", "Chip heat", "Internet"])
+        let cpu = hour.rows[0]
+        XCTAssertEqual(cpu.cells.count, 60)
+        XCTAssertEqual(cpu.cells[0], .init(level: 5, words: "92%"))
+        XCTAssertEqual(cpu.cells[1], .init(), "nothing measured is no block, never a zero")
+        XCTAssertEqual(cpu.cells[59], .init(level: 2, words: "46%"))
+        XCTAssertEqual([cpu.now, cpu.peak], ["46%", "92%"])
+        XCTAssertEqual(hour.rows[1].cells[59].words, "84%")
+        XCTAssertEqual(hour.rows[1].now, "68%", "off the blocks it is the newest reading")
+        XCTAssertEqual(hour.rows[2].now, "—")
     }
 
-    func testOfflineNowAndNoBattery() {
-        let series = MachineChartRules.series(VitalsHistory(samples: [
-            sample(0), sample(15, online: false)]))
-        XCTAssertEqual(series[3].now, "offline")
-        XCTAssertEqual(series[3].note, "peak 10 ms · offline 1m")
-        XCTAssertEqual(series[4].now, "—")
-        XCTAssertEqual(series[4].note, "no battery")
-        XCTAssertEqual(series[4].runs, [])
+    func testThePointerFindsItsMinuteAndTime() {
+        XCTAssertEqual(HeatHourRules.minute(at: 0, width: 600), 0)
+        XCTAssertEqual(HeatHourRules.minute(at: 305, width: 600), 30)
+        XCTAssertEqual(HeatHourRules.minute(at: 600, width: 600), 59)
+        XCTAssertNil(HeatHourRules.minute(at: -1, width: 600))
+        XCTAssertNil(HeatHourRules.minute(at: 1, width: 0))
+        XCTAssertEqual(HeatHourRules.time(59, end: 3600).timeIntervalSince1970, 3600)
+        XCTAssertEqual(HeatHourRules.time(29, end: 3600).timeIntervalSince1970, 1800)
     }
 
-    func testTheGpuChartReadsTheGpuSamples() {
-        let series = MachineChartRules.series(VitalsHistory(samples: [
-            VitalsHistory.Sample(ts: 0, cpuPct: 10, gpuPct: 30, ramPct: 50, pingMs: 10),
-            VitalsHistory.Sample(ts: 15, cpuPct: 10, gpuPct: 60, ramPct: 50, pingMs: 10)]))
-        XCTAssertEqual(series[1].label, "gpu")
-        XCTAssertEqual(series[1].now, "60%")
-        XCTAssertEqual(series[1].note, "peak 60%")
-        XCTAssertEqual(series[1].runs.flatMap { $0 }.map(\.y), [30, 60])
+    func testOfflineFansAndBatterySayTheirWords() {
+        let hour = HeatHourRules.hour(VitalsHistory(samples: [
+            VitalsHistory.Sample(ts: 0, pingMs: 41, percent: 81, source: "battery",
+                                 chipC: 98, fanRpm: [4950, 5350]),
+            VitalsHistory.Sample(ts: 60, online: false, percent: 95, source: "ac",
+                                 fanRpm: [0, nil])]))
+        XCTAssertEqual(hour.rows.map(\.now), ["—", "—", "—", "—", "off", "offline"])
+        XCTAssertEqual(hour.rows.map { $0.cells[58].words },
+                       ["—", "—", "—", "98 °C", "5350 rpm", "41 ms"])
+        XCTAssertTrue(hour.rows[5].cells[59].offline)
+        XCTAssertEqual(hour.battery[58], "battery 81% · on battery")
+        XCTAssertEqual(hour.batteryNow, "battery 95% · on power")
+        XCTAssertEqual(HeatHourRules.battery(sample(0)), "", "no battery on a desktop")
     }
 
-    private func sensors(_ ts: Double, chip: Int?, fans: [Int?]) -> VitalsHistory.Sample {
-        VitalsHistory.Sample(ts: ts, chipC: chip, fanRpm: fans)
-    }
-
-    func testTheChipAndFanRowsSayTheirWords() {
-        let series = MachineChartRules.series(VitalsHistory(samples: [
-            sensors(0, chip: 68, fans: [1200, 900]), sensors(15, chip: 98, fans: [0, nil])]))
-        XCTAssertEqual(series.map(\.label).suffix(3), ["chip (hottest)", "fan 1", "fan 2"])
-        XCTAssertEqual(series.map(\.now).suffix(3), ["98 °C", "off", "—"])
-        XCTAssertEqual(series[5].spoken, "hottest chip sensor")
-        XCTAssertEqual(series[5].top, 110)
-        XCTAssertNil(series[5].threshold)
-        XCTAssertNil(series[6].threshold)
-        XCTAssertEqual(series[6].spoken, "fan 1")
-        XCTAssertEqual(series[6].top, 1320, accuracy: 0.001)
-        XCTAssertEqual(series[7].top, 1000)
-        XCTAssertEqual(series[5].note, "peak 98 °C")
-        let running = MachineChartRules.series(VitalsHistory(samples: [
-            sensors(0, chip: 1, fans: [4950]), sensors(15, chip: 1, fans: [4950])]))
-        XCTAssertEqual(running.last?.now, "4950 rpm")
-    }
-
-    func testNoFanRowsWithoutFans() {
-        let series = MachineChartRules.series(VitalsHistory(samples: [
-            sensors(0, chip: 50, fans: []), sensors(15, chip: 50, fans: [])]))
-        XCTAssertFalse(series.contains { $0.label.hasPrefix("fan") })
-    }
-
-    func testAMissedNewestFanReadingIsADash() {
-        let series = MachineChartRules.series(VitalsHistory(samples: [
-            sensors(0, chip: 50, fans: [3000, 3100]), sensors(15, chip: nil, fans: [])]))
-        XCTAssertEqual(series.map(\.now).suffix(3), ["—", "—", "—"])
-        XCTAssertEqual(series.last?.label, "fan 2")
-    }
-
-    func testTheTwoColumnsAreFixed() {
-        let series = MachineChartRules.series(VitalsHistory(samples: [
-            sensors(0, chip: 50, fans: [1, 2]), sensors(15, chip: 50, fans: [1, 2])]))
-        let split = MachineChartRules.columns(series)
-        XCTAssertEqual(split.left.map(\.label), ["cpu", "gpu", "ram", "chip (hottest)"])
-        XCTAssertEqual(split.right.map(\.label), ["net round trip", "battery", "fan 1", "fan 2"])
+    func testTheSentenceSaysWhetherThereIsRoom() {
+        func hour(_ cpu: Int, ram: Int = 50) -> HeatHourRules.Hour {
+            HeatHourRules.hour(VitalsHistory(
+                intervalS: 15, samples: (0...240).map { sample(Double($0) * 15, cpu: cpu, ram: ram) }))
+        }
+        XCTAssertEqual([hour(49), hour(50), hour(90), hour(10, ram: 90)].map(\.verdict),
+                       [.room, .hard, .full, .full])
+        XCTAssertEqual(hour(80).detail, "processor never over 80%")
+        XCTAssertEqual(hour(81).detail, "processor over 80% for 60 of the last 60 min")
     }
 
     func testTheSensorKeysDecodeTolerantly() throws {
@@ -486,35 +475,6 @@ final class DashboardRulesTests: XCTestCase {
             XCTAssertEqual(sample.fanRpm, [], json)
             XCTAssertEqual(sample.ts, 1, json)
         }
-    }
-
-    func testRunsBreakOnNilAndOnALongSilence() {
-        let x = { (t: Double) in t }
-        let runs = MachineChartRules.runs([1, 2, nil, 4, 5, 6], ts: [0, 15, 30, 45, 60, 600],
-                                          x: x, breakAfter: 45)
-        XCTAssertEqual(runs.map { $0.map(\.y) }, [[1, 2], [4, 5], [6]])
-    }
-
-    func testOfflineGapsWidenByHalfAnInterval() {
-        let samples = [sample(0), sample(15, online: false), sample(30, online: false),
-                       sample(45)]
-        let gaps = MachineChartRules.offlineGaps(samples, x: { $0 }, interval: 15)
-        XCTAssertEqual(gaps, [7.5...37.5])
-    }
-
-    func testAboveSplitsAtTheThresholdCrossings() {
-        typealias P = MachineChartRules.Point
-        let run = [P(x: 0, y: 80), P(x: 1, y: 90), P(x: 2, y: 90), P(x: 3, y: 80)]
-        let hot = MachineChartRules.above(run, threshold: 85)
-        XCTAssertEqual(hot, [[P(x: 0.5, y: 85), P(x: 1, y: 90), P(x: 2, y: 90), P(x: 2.5, y: 85)]])
-        XCTAssertEqual(MachineChartRules.above([P(x: 0, y: 10), P(x: 1, y: 20)], threshold: 85), [])
-        // Starts above and stays: the whole run.
-        XCTAssertEqual(MachineChartRules.above([P(x: 0, y: 90), P(x: 1, y: 95)], threshold: 85).count, 1)
-    }
-
-    func testTheChartReachesBackOneHourFromTheNewest() {
-        let series = MachineChartRules.series(VitalsHistory(samples: [sample(1000), sample(4600)]))
-        XCTAssertEqual(series[0].runs.flatMap { $0 }.map(\.x), [0, 1])
     }
 
     // MARK: - the limits row

@@ -41,9 +41,30 @@ _QUESTION_REASONS = ("question_open", "asked_earlier", "unmarked",
 #: The stamped origins of a card's review sessions.
 _REVIEW_ORIGINS = ("card-review", "card-review-merge")
 
-#: How long after a stop whose words could not be read they are read again.
-STOP_REREAD_SECONDS = 2.0
+#: How long after a stop whose words could not be read they are read again,
+#: one wait after the other.
+STOP_REREAD_SECONDS = (2.0, 10.0, 30.0)
 _LIVE_STATES = ("working", "thinking")
+
+
+#: What one stop's reading sets, kept together so a reread undoes all of it.
+_STOP_KEYS = ("open_ask", "asked_since", "open_ask_words", "open_ask_rule")
+
+
+def _recheck_read(path: str):
+    """The last closing of the transcript that asks, `Match()` when none ever
+    did, `None` when that cannot be told: the last turn's words unreadable
+    included."""
+    if session_stats.standing_closing(path) is None:
+        return None
+    closings = session_stats.turn_closings(path)
+    if not closings:
+        return None
+    for words in reversed(closings):
+        match = lr.closing_match(words)
+        if match.rule:
+            return match
+    return lr.Match()
 
 
 class LeadRouteMixin:
@@ -401,6 +422,60 @@ class LeadRouteMixin:
                            == "StopFailure"),
                 "open_ask": state.get("open_ask")}, parked=parked)
 
+    def _lead_refusal_match(self, act, why: str, card=None) -> lr.Match:
+        """What the refusal `why` found, for the one reading it: the reply of
+        a refused press and the line pushed to a Lead. Never raises, and never
+        logged, counted or stored."""
+        try:
+            act = act if isinstance(act, dict) else {}
+            sid = str(act.get("session") or "")
+            state = self._session_states.get(sid) or {}
+            if why == "asked_earlier":
+                words = str(state.get("open_ask_words") or "")
+                if not words:
+                    return lr.Match()
+                return lr.Match(str(state.get("open_ask_rule") or ""),
+                                lr.clip_match(words))
+            if why not in ("question_open", "unmarked"):
+                return lr.Match()
+            cards = self._lead_session_cards(sid)
+            if card is None:
+                card = next((c for c in (getattr(
+                    self, "_board_state", None) or {}).get("cards") or ()
+                    if isinstance(c, dict)
+                    and str(c.get("id")) == act.get("card_id")), None)
+            cards = cards + ([card] if card else [])
+            parked = [c for c in cards if board_queue.decision_pending(c)]
+            if why == "unmarked":
+                parked = [c for c in parked
+                          if not board_queue.decision_marked(c)
+                          or lr.screen_decision(
+                              str(c.get("decision_question") or ""),
+                              MAX_DECISION_CHARS)]
+            else:
+                for held in (getattr(self, "_pending_questions", None),
+                             self.__dict__.get("_questions")):
+                    reading = (held or {}).get(sid)
+                    if reading:
+                        item = (reading.get("questions") or [reading])[0]
+                        return lr.Match("asks", lr.clip_match(
+                            item.get("text")))
+            if parked:
+                return lr.Match("asks", lr.clip_match(
+                    parked[0].get("decision_question")))
+            if why == "unmarked":
+                return lr.Match()
+            route = next(iter(self._lead_session_routes(sid)), None)
+            if route is not None and route.ask:
+                return lr.Match("asks", lr.clip_match(route.ask))
+            words = standing_closing(str(state.get("transcript_path") or ""))
+            read = (lr.person_match if state.get("turn_parked_at")
+                    else lr.closing_match)
+            return read(words)
+        except Exception:
+            logger.debug("a refusal's match could not be read", exc_info=True)
+            return lr.Match()
+
     def _lead_word_reason(self, act: dict, card: dict, state: dict) -> str:
         """R3: the person's quoted answer goes only to the question they
         answered, as the agent is asking it now."""
@@ -458,7 +533,10 @@ class LeadRouteMixin:
         if act.get("row") == "word":
             if state is not None:
                 state["open_ask"] = False
+                state.pop("open_ask_words", None)
+                state.pop("open_ask_rule", None)
                 state["asked_since"] = False
+                self._lead_stops.pop(sid, None)    # no reread undoes this
             tail = f" (picks: {picks})" if picks else ""
             note = (f"{act.get('label')} handed on the person's answer: "
                     f"\u201c{lr.squash(act.get('quote'))}\u201d{tail}")
@@ -474,13 +552,15 @@ class LeadRouteMixin:
         held or typed later, and the Lead is told."""
         act = act if isinstance(act, dict) else {}
         kind = str(act.get("act") or "message")
+        match = self._lead_refusal_match(act, why)
         self._lead_route_count("lead_words_dropped", {
-            "act": kind, "why": why})
-        self._lead_log_refusal(act, why)
+            "act": kind, "why": why, "rule": match.rule or "none"})
+        self._lead_log_refusal(act, why, match.rule)
         fate = "typed but not sent" if left else "not typed"
         sentence = lr.refusal_words(why)
         told = (f"Your {kind} on card {act.get('card_id') or '?'} was "
-                f"{fate}. {sentence} It will not be sent later")
+                f"{fate}. {lr.refusal_words(why, match.words)} It will not be "
+                "sent later")
         # A note or work may have had no question behind it at all.
         told += ("; the question stays the person's."
                  if kind in ("pick", "answer") or why in _QUESTION_REASONS
@@ -498,22 +578,23 @@ class LeadRouteMixin:
             logger.debug("could not say a Lead's words were dropped",
                          exc_info=True)
 
-    def _lead_log_refusal(self, act: dict, why: str) -> None:
+    def _lead_log_refusal(self, act: dict, why: str, rule: str = "") -> None:
         """One line a refusal, so the next case can be looked up. Never the
         words."""
         logger.info("Lead words refused: act=%s card=%s target=%s row=%s "
-                    "why=%s", act.get("act") or "-",
+                    "why=%s rule=%s", act.get("act") or "-",
                     str(act.get("card_id") or "")[:8],
                     act.get("target") or lr.TARGETS[0],
-                    act.get("row") or "-", why)
+                    act.get("row") or "-", why, rule or "none")
 
     # --- what the agent has asked -------------------------------------------
 
     def _lead_note_stop(self, session_id: str) -> None:
-        """A turn ended. A stop that asks leaves an earlier question open
-        until the person's own turn (`open_ask`, saved with the session); one
-        that asks something besides the parked question ends a Lead's right to
-        answer that one (`asked_since`)."""
+        """A turn ended. A stop that asks or says something is held leaves a
+        question open until the person's own turn (`open_ask`, saved with the
+        session, with the sentence in `open_ask_words`); one that asks
+        something besides the parked question ends a Lead's right to answer
+        that one (`asked_since`)."""
         state = self._session_states.get(session_id)
         if state is None:
             return
@@ -523,20 +604,29 @@ class LeadRouteMixin:
             "by") in _REVIEW_ORIGINS
         if not cards and not reviewing:
             state.pop("open_ask", None)           # unknown counts as open
+            state.pop("open_ask_words", None)
+            state.pop("open_ask_rule", None)
             return
         pending = [str(c.get("decision_question") or "") for c in cards
                    if board_queue.decision_pending(c)]
-        before = (state.get("open_ask"), state.get("asked_since"))
+        before = tuple(state.get(key) for key in _STOP_KEYS)
         self._lead_stops[session_id] = (state.get("turn_no"), before, pending)
         if self._lead_read_stop(state, pending):
             return
         state["open_ask"], state["asked_since"] = True, True
+        state.pop("open_ask_words", None)     # these words were never read
+        state.pop("open_ask_rule", None)
+        self._lead_reread_later(session_id, state.get("turn_no"), before,
+                                pending, 0)
+
+    def _lead_reread_later(self, session_id: str, turn, before: tuple,
+                           pending: list, nth: int) -> None:
         try:
             loop = asyncio.get_running_loop()
         except RuntimeError:
             return
-        loop.call_later(STOP_REREAD_SECONDS, self._lead_reread_stop,
-                        session_id, state.get("turn_no"), before, pending)
+        loop.call_later(STOP_REREAD_SECONDS[nth], self._lead_reread_stop,
+                        session_id, turn, before, pending, nth)
 
     @property
     def _lead_stops(self) -> dict:
@@ -557,10 +647,12 @@ class LeadRouteMixin:
             return False
         # A turn parked on background work says its progress; only a real
         # question in it leaves one open.
-        asks = (lr.asks_person if state.get("turn_parked_at")
-                else lr.closing_asks)
-        if asks(words):
+        parked = state.get("turn_parked_at")
+        if (lr.asks_person if parked else lr.closing_asks)(words):
             state["open_ask"] = True
+            match = (lr.person_match if parked else lr.closing_match)(words)
+            state["open_ask_words"] = match.words
+            state["open_ask_rule"] = match.rule
         rest = words
         for question in pending:
             rest = rest.replace(question, "")
@@ -569,19 +661,76 @@ class LeadRouteMixin:
         return True
 
     def _lead_reread_stop(self, session_id: str, turn, before: tuple,
-                          pending: list) -> None:
-        """The transcript was not written yet at the stop: read it once more,
-        for the same turn only."""
+                          pending: list, nth=None) -> None:
+        """The transcript was not written yet at the stop: read it again, for
+        the same turn only. `nth` is which of the waits this was, `None` for
+        a reading nothing follows."""
         state = self._session_states.get(session_id)
         if state is None or state.get("turn_no") != turn:
             return
-        fresh = dict(state, open_ask=before[0], asked_since=before[1])
-        if self._lead_read_stop(fresh, pending):
-            for key in ("open_ask", "asked_since"):
-                if fresh[key] is None:
-                    state.pop(key, None)
+        # A later wait writes only over the mark the stop itself left: a
+        # handed-on answer or a pop-up since then stands.
+        if nth is not None and (
+                state.get("open_ask") is not True
+                or state.get("asked_since") is not True
+                or "open_ask_words" in state):
+            return
+        fresh = dict(state, **dict(zip(_STOP_KEYS, before)))
+        if not self._lead_read_stop(fresh, pending):
+            if nth is not None and nth + 1 < len(STOP_REREAD_SECONDS):
+                self._lead_reread_later(session_id, turn, before, pending,
+                                        nth + 1)
+            return
+        for key in _STOP_KEYS:
+            if fresh.get(key) is None:
+                state.pop(key, None)
+            else:
+                state[key] = fresh[key]
+
+    # --- an old mark, rechecked once ----------------------------------------
+
+    def _lead_recheck_due(self, session_id: str, state: dict) -> bool:
+        return (state.get("open_ask") is True
+                and "open_ask_words" not in state
+                and not self._lead_dialog_open(session_id)
+                and not any(board_queue.decision_pending(c)
+                            for c in self._lead_session_cards(session_id)))
+
+    async def _lead_recheck_open_asks(self) -> None:
+        """A mark left without its words (set before they were kept) is
+        cleared only when the whole conversation shows nothing was ever asked.
+        Read on the executor, decided on the loop, one session at a time."""
+        loop = asyncio.get_running_loop()
+        changed = False
+        for sid, state in list(self._session_states.items()):
+            try:
+                if not self._lead_recheck_due(sid, state):
+                    continue
+                turn = state.get("turn_no")
+                found = await loop.run_in_executor(
+                    None, _recheck_read,
+                    str(state.get("transcript_path") or ""))
+                if (self._session_states.get(sid) is not state
+                        or state.get("turn_no") != turn
+                        or not self._lead_recheck_due(sid, state)):
+                    continue
+                if found is None:
+                    logger.info("open question recheck: %s unreadable",
+                                sid[:12])
+                    continue
+                if found.rule:
+                    state["open_ask_words"] = found.words
+                    state["open_ask_rule"] = found.rule
                 else:
-                    state[key] = fresh[key]
+                    state["open_ask"] = False
+                changed = True
+                logger.info("open question recheck: %s %s", sid[:12],
+                            "kept" if found.rule else "cleared")
+            except Exception:
+                logger.warning("an open question could not be rechecked",
+                               exc_info=True)
+        if changed:
+            self._persist_sessions()
 
     def _lead_note_started(self, session_id: str, who: str) -> None:
         """A prompt started a turn: the turn stamp moves, and only the
@@ -593,6 +742,8 @@ class LeadRouteMixin:
         state["turn_no"] = int(state.get("turn_no") or 0) + 1
         if who in ("person", "launch"):
             state["open_ask"] = False
+            state.pop("open_ask_words", None)
+            state.pop("open_ask_rule", None)
         if who == "person":
             self._lead_routes_to_person(session_id)
 

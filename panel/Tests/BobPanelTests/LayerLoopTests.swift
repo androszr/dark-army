@@ -62,11 +62,13 @@ final class LayerLoopTests: XCTestCase {
         let window = window(host)
         defer { window.close() }
         window.orderFront(nil)
+        // The caret rests where Reduce Motion is on, as on the CI runner.
+        let moves = !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
         XCTAssertTrue(PumpWait.until {
             func find(_ v: NSView) -> LayerLoopView? {
                 (v as? LayerLoopView) ?? v.subviews.lazy.compactMap(find).first
             }
-            return find(host)?.isLooping == true
+            return find(host)?.isLooping == moves
         })
         let before = count.bodies
         RunLoop.main.run(until: Date().addingTimeInterval(0.5))

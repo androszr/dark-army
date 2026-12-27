@@ -96,6 +96,15 @@ final class DetailMemory: ObservableObject {
         store(DetailPlaces.setting(places, session: session, to: place))
     }
 
+    /// The Terminal tab, as the chat or as the raw screen, whichever a card's
+    /// button named.
+    func showTerminalTab(chat: Bool, for session: String) {
+        var place = place(for: session)
+        place.tab = .terminal
+        place.chat = chat
+        store(DetailPlaces.setting(places, session: session, to: place))
+    }
+
     /// Forget every session `keep` refuses.
     func prune(keeping keep: (String) -> Bool) {
         store(DetailPlaces.pruned(places, keeping: keep))

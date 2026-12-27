@@ -37,10 +37,12 @@ PHONE_SCREENS = (
     "menu_history",
     "menu_scouting", "menu_checks", "menu_plans", "menu_rebuild",
     "menu_design_system", "menu_terminals", "menu_files", "menu_flags",
-    "menu_autopilot", "menu_map", "menu_your_mac", "road_stage", "usage", "profile", "needs_you",
+    "menu_autopilot", "menu_map", "menu_your_mac", "road_stage", "menu_magpie",
+    "usage", "profile", "needs_you",
     "chief_questions", "composer",
     "sheet_agent", "sheet_card", "sheet_catch_up", "sheet_decision",
-    "sheet_work_file", "sheet_notification", "new_look", "search", "ship",
+    "sheet_work_file", "sheet_notification", "agent_chat", "agent_details",
+    "agent_terminal", "new_terminal", "new_look", "search", "ship",
     "epic", "board_select", "project", "library_reports", "library_notes",
     "quick_decisions", "manual_check", "report_agents", "report_timing",
     "other",
@@ -107,6 +109,8 @@ PHONE_EVENTS: dict = {
     "phone_refreshed": {"screen": _SCREENS},
     "phone_retry_pressed": {"screen": _SCREENS,
                             "refusal": frozenset(REFUSAL_CODES)},
+    "phone_presses_discarded": {
+        "how": frozenset({"one", "all", "undo"}), "count": (0, 500)},
     "phone_opening_ended": {
         "outcome": frozenset({"connected", "left", "gave_up"}),
         "route": frozenset({"home", "away", "socket", "none"}),
@@ -140,11 +144,11 @@ PHONE_EVENTS: dict = {
         "action": frozenset({"allow", "deny", "dismiss", "start", "startHere", "refine", "approve", "approveStart",
                        "done", "reviewMerge", "merge", "fix", "passed",
                        "failed", "markChecked", "markRead", "promote", "answer",
-                       "reviewRun", "takeOut", "moveUp", "moveDown", "startUnplanned",
+                       "reviewRun", "access_alert", "takeOut", "moveUp", "moveDown", "startUnplanned",
                        "startChanged", "remove", "pause", "follow_up", "plan_ideas",
                        "hide_project", "merge_all", "merge_batch", "caught_up",
                        "start_batch", "plan_batch", "start_epic", "hide",
-                       "low_priority", "other"})},
+                       "low_priority", "new_terminal", "other"})},
     # A filter on the Agents list changed. Never a project's name.
     "phone_agents_filter_changed": {
         "kind": frozenset({"project", "terminal", "cleared"}), "on": bool},

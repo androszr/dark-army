@@ -184,6 +184,8 @@ struct FleetView: View {
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @State private var ask: LookAsk?
     @State private var startingTerminal = false
+    /// The new agent to open once the New terminal sheet has gone.
+    @State private var startedSession = ""
     /// The Agents row's line; no number before the first read.
     @State private var catchUpLine = AgentsFoot.unread
     /// Why a row is held in place (`menu`, `ask`, `undo`), and where.
@@ -218,11 +220,16 @@ struct FleetView: View {
             // "I am caught up" left the bar, written or taken back.
             if old == CatchUpPress.id { Task { await countCatchUp() } }
         }
-        // Pushed, never a sheet: the phone keeps exactly one.
-        .navigationDestination(isPresented: $startingTerminal) {
+        // A half sheet that is not a route; the router keeps its one.
+        .sheet(isPresented: $startingTerminal, onDismiss: {
+            guard !startedSession.isEmpty else { return }
+            TerminalSwitcher.open(startedSession, client: client, sheets: sheets)
+            startedSession = ""
+        }) {
             NewTerminalSheet(client: client, sheets: sheets,
-                             activeProject: activeProject)
-                .toolbar(.visible, for: .navigationBar)
+                             activeProject: activeProject,
+                             open: { startedSession = $0 })
+                .lookSheet()
         }
         .navigationDestination(isPresented: catchUpOpen) {
             CatchUpView(client: client)

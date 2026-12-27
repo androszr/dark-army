@@ -44,6 +44,10 @@ final class MessageFieldHarness {
         window.traitOverrides.preferredContentSizeCategory = size
         window.rootViewController = UIHostingController(rootView: Host(box: box, drafts: drafts))
         window.makeKeyAndVisible()
+        // `width` is what the field may use. The iPhone Duo keeps 84 points
+        // of its right side for itself, in a window of any width.
+        let kept = window.safeAreaInsets
+        window.frame.size.width = width + kept.left + kept.right
         settle()
     }
 

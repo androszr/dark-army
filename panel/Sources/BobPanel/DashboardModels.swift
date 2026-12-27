@@ -309,6 +309,21 @@ struct VitalsHistory: Decodable, Equatable {
 /// The dashboard's rules, Foundation-only so a test can table them. The
 /// view draws these and decides none of them.
 enum DashboardRules {
+    /// The dashboard Map's rows: the project's live agents, then Lead Agents'
+    /// live rows and every finished one, sorted together by start so a Lead
+    /// keeps its place when it finishes. `FleetMap.mapRows` keeps a finished
+    /// row only while its tab is open.
+    static func mapRows(project: [SectionRow], missions: [SectionRow],
+                        finished: [Agent], mission: MissionSection) -> [SectionRow] {
+        let upper = FleetFold.byStart(
+            missions + finished.map { SectionRow(agent: $0, category: .finished) })
+        return FleetMap.mapRows(project + upper,
+                                sessionId: { $0.agent.sessionId },
+                                originBy: { $0.agent.originBy },
+                                category: { $0.category },
+                                mission: mission)
+    }
+
     /// One meter on the machine strip.
     struct Gauge: Equatable {
         let label: String
@@ -644,221 +659,6 @@ enum DashboardRules {
         let line = section.counting ? "still counting"
             : "API-priced · " + turns(section.todayTurns)
         return Spend(value: money(today), line: line, bars: bars)
-    }
-}
-
-/// The machine panel's rules ("machine · last hour"): the series out of
-/// `VitalsHistory`, their notes, the threshold split and the offline gaps.
-/// Foundation-only, tabled in `DashboardRulesTests`; `MachineChart` draws
-/// them and decides none.
-enum MachineChartRules {
-    /// CPU and memory above this are drawn amber, under a dashed line.
-    static let threshold: Double = 85
-    /// How far back the charts reach, in seconds.
-    static let window: Double = 3600
-
-    /// A point in chart space: `x` 0…1 across the hour, `y` the reading.
-    struct Point: Equatable {
-        let x: Double
-        let y: Double
-    }
-
-    /// One small chart.
-    struct Series: Equatable {
-        let label: String
-        /// The newest reading in words; "—" when unmeasured.
-        let now: String
-        /// The dim note on the right: "peak 92%", "low 81% · on power".
-        let note: String
-        /// The unbroken stretches of the line, oldest first.
-        let runs: [[Point]]
-        /// The y value at the top of the chart.
-        let top: Double
-        /// The dashed line, or nil for none.
-        let threshold: Double?
-        /// The offline stretches as x ranges, drawn as gaps.
-        let gaps: [ClosedRange<Double>]
-        /// What VoiceOver calls it, where the label alone is not enough.
-        var spokenName: String? = nil
-        var spoken: String { spokenName ?? label }
-    }
-
-    static let chipLabel = "chip (hottest)"
-
-    /// The two columns: the chip's side and the rest. Fixed, so a row never
-    /// changes sides.
-    static func columns(_ series: [Series]) -> (left: [Series], right: [Series]) {
-        let chipSide: Set<String> = ["cpu", "gpu", "ram", chipLabel]
-        return (series.filter { chipSide.contains($0.label) },
-                series.filter { !chipSide.contains($0.label) })
-    }
-
-    /// Fewer than two samples: the panel says it is collecting instead.
-    static func collecting(_ history: VitalsHistory) -> Bool {
-        history.samples.count < 2
-    }
-
-    /// CPU, GPU, memory, the internet round trip, the battery, the hottest
-    /// chip sensor and then one per fan, in that order.
-    static func series(_ history: VitalsHistory) -> [Series] {
-        let samples = history.samples
-        guard let last = samples.last?.ts else { return [] }
-        let start = last - window
-        let x = { (ts: Double) in max(0, min(1, (ts - start) / window)) }
-        // A missed reading longer than this breaks the line (the Mac slept).
-        let breakAfter = max(history.intervalS, 1) * 3
-        let cpu = samples.map { $0.cpuPct.map(Double.init) }
-        let gpu = samples.map { $0.gpuPct.map(Double.init) }
-        let ram = samples.map { $0.ramPct.map(Double.init) }
-        let net = samples.map { $0.online ? $0.pingMs.map(Double.init) : nil }
-        let bat = samples.map { $0.percent.map(Double.init) }
-        let ts = samples.map(\.ts)
-        let offlineCount = samples.filter { !$0.online }.count
-        let offlineMinutes = Int((Double(offlineCount) * history.intervalS / 60).rounded())
-        let netPeak = net.compactMap { $0 }.max()
-        var netNote = netPeak.map { "peak \(Int($0)) ms" } ?? "no answer"
-        if offlineCount > 0 {
-            netNote += " · offline \(max(1, offlineMinutes))m"
-        }
-        let newest = samples[samples.count - 1]
-        var out = [
-            Series(label: "cpu", now: percent(newest.cpuPct), note: peakNote(cpu, unit: "%"),
-                   runs: runs(cpu, ts: ts, x: x, breakAfter: breakAfter), top: 100,
-                   threshold: threshold, gaps: []),
-            Series(label: "gpu", now: percent(newest.gpuPct), note: peakNote(gpu, unit: "%"),
-                   runs: runs(gpu, ts: ts, x: x, breakAfter: breakAfter), top: 100,
-                   threshold: threshold, gaps: []),
-            Series(label: "ram", now: percent(newest.ramPct), note: peakNote(ram, unit: "%"),
-                   runs: runs(ram, ts: ts, x: x, breakAfter: breakAfter), top: 100,
-                   threshold: threshold, gaps: []),
-            Series(label: "net round trip",
-                   now: newest.online ? newest.pingMs.map { "\($0) ms" } ?? "—" : "offline",
-                   note: netNote,
-                   runs: runs(net, ts: ts, x: x, breakAfter: breakAfter),
-                   top: max(50, (netPeak ?? 0) * 1.1), threshold: nil,
-                   gaps: offlineGaps(samples, x: x, interval: history.intervalS)),
-            Series(label: "battery", now: percent(newest.percent),
-                   note: batteryNote(samples),
-                   runs: runs(bat, ts: ts, x: x, breakAfter: breakAfter), top: 100,
-                   threshold: nil, gaps: []),
-        ]
-        let chip = samples.map { $0.chipC.map(Double.init) }
-        out.append(Series(
-            label: chipLabel, now: newest.chipC.map { "\($0) °C" } ?? "—",
-            note: peakNote(chip, unit: " °C"),
-            runs: runs(chip, ts: ts, x: x, breakAfter: breakAfter), top: 110,
-            threshold: nil, gaps: [], spokenName: "hottest chip sensor"))
-        // As many rows as the most fans any sample reported, so a missed
-        // reading is a dash and a Mac without fans has no row.
-        for fan in 0..<(samples.map(\.fanRpm.count).max() ?? 0) {
-            let speeds = samples.map { sample in
-                fan < sample.fanRpm.count ? sample.fanRpm[fan].map(Double.init) : nil
-            }
-            let peak = speeds.compactMap { $0 }.max() ?? 0
-            let now = speeds[speeds.count - 1].map { $0 == 0 ? "off" : "\(Int($0)) rpm" } ?? "—"
-            out.append(Series(
-                label: "fan \(fan + 1)", now: now, note: peakNote(speeds, unit: " rpm"),
-                runs: runs(speeds, ts: ts, x: x, breakAfter: breakAfter),
-                top: max(1000, peak * 1.1), threshold: nil, gaps: []))
-        }
-        return out
-    }
-
-    private static func percent(_ value: Int?) -> String {
-        value.map { "\($0)%" } ?? "—"
-    }
-
-    /// "peak 92%" — the highest reading of the hour; "—" when there is none.
-    static func peakNote(_ values: [Double?], unit: String) -> String {
-        guard let peak = values.compactMap({ $0 }).max() else { return "—" }
-        return "peak \(Int(peak))\(unit)"
-    }
-
-    /// "low 81% · on power" / "low 40% · on battery"; "no battery" on a
-    /// desktop. The source is the newest sample's.
-    static func batteryNote(_ samples: [VitalsHistory.Sample]) -> String {
-        guard let low = samples.compactMap(\.percent).min() else { return "no battery" }
-        let source = samples.last?.source ?? ""
-        let word = source == "ac" ? " · on power" : source == "battery" ? " · on battery" : ""
-        return "low \(low)%" + word
-    }
-
-    /// The unbroken stretches of a series: a `nil` reading (offline, or
-    /// unmeasured) or a missed stretch longer than `breakAfter` seconds
-    /// ends one.
-    static func runs(_ values: [Double?], ts: [Double], x: (Double) -> Double,
-                     breakAfter: Double) -> [[Point]] {
-        var out: [[Point]] = []
-        var current: [Point] = []
-        var lastTs: Double? = nil
-        for (i, value) in values.enumerated() {
-            let t = i < ts.count ? ts[i] : 0
-            if let lastTs, t - lastTs > breakAfter, !current.isEmpty {
-                out.append(current)
-                current = []
-            }
-            if let value {
-                current.append(Point(x: x(t), y: value))
-                lastTs = t
-            } else {
-                if !current.isEmpty { out.append(current) }
-                current = []
-                lastTs = nil
-            }
-        }
-        if !current.isEmpty { out.append(current) }
-        return out
-    }
-
-    /// The stretches with no answer, as x ranges: each run of offline
-    /// samples, widened by half an interval either side so one missed echo
-    /// still shows.
-    static func offlineGaps(_ samples: [VitalsHistory.Sample], x: (Double) -> Double,
-                            interval: Double) -> [ClosedRange<Double>] {
-        var out: [ClosedRange<Double>] = []
-        var from: Double? = nil
-        var to: Double = 0
-        for sample in samples {
-            if !sample.online {
-                if from == nil { from = sample.ts }
-                to = sample.ts
-            } else if let start = from {
-                out.append(x(start - interval / 2)...x(to + interval / 2))
-                from = nil
-            }
-        }
-        if let start = from {
-            out.append(x(start - interval / 2)...x(to))
-        }
-        return out
-    }
-
-    /// The parts of one run above `threshold`, each a polyline that starts
-    /// and ends on the threshold where the line crosses it — drawn amber
-    /// over the green line.
-    static func above(_ run: [Point], threshold: Double) -> [[Point]] {
-        var out: [[Point]] = []
-        var current: [Point] = []
-        for (i, point) in run.enumerated() {
-            if i > 0 {
-                let prev = run[i - 1]
-                let crosses = (prev.y - threshold) * (point.y - threshold) < 0
-                if crosses {
-                    let t = (threshold - prev.y) / (point.y - prev.y)
-                    let cross = Point(x: prev.x + t * (point.x - prev.x), y: threshold)
-                    if prev.y > threshold {
-                        current.append(cross)
-                        if current.count > 1 { out.append(current) }
-                        current = []
-                    } else {
-                        current = [cross]
-                    }
-                }
-            }
-            if point.y >= threshold { current.append(point) }
-        }
-        if current.count > 1 { out.append(current) }
-        return out
     }
 }
 

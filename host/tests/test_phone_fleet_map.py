@@ -61,8 +61,27 @@ def test_both_maps_draw_one_portrait_per_session_and_one_lead_per_tab():
     """A /clear leaves the predecessor's row stamped `mission`; both maps
     route their rows through `FleetMap.mapRows`, which drops it and any
     session listed twice (`FleetMapRulesTests`)."""
-    assert "FleetMap.mapRows(" in (PANEL / "PanelView.swift").read_text()
-    assert "FleetMap.mapRows(" in (PHONE / "FleetMapScreen.swift").read_text()
+    assert "DashboardRules.mapRows(" in (PANEL / "PanelView.swift").read_text()
+    for path in (PANEL / "DashboardModels.swift", PHONE / "FleetMapScreen.swift"):
+        calls = re.findall(r"FleetMap\.mapRows\(.*?mission: mission\)",
+                           path.read_text(), re.S)
+        assert calls, path.name
+        # The `category:` form: the four-argument one would drop (or keep)
+        # finished rows without asking whether their tab is open.
+        assert all("category:" in call for call in calls), path.name
+
+
+def test_the_not_open_words_are_written_once():
+    """Both captions come from `FleetMap.emptyTierWords`, which asks the open
+    tabs, so neither screen can say "not open" about somebody who is."""
+    for path in (PANEL / "FleetMapView.swift", PHONE / "FleetMapScreen.swift"):
+        text = path.read_text()
+        assert "FleetMap.emptyTierWords(.chief" in text, path.name
+        assert "FleetMap.emptyTierWords(.lead" in text, path.name
+        for root in (PANEL, PHONE):
+            for words in ('"chief agent · not open"', '"lead agents · none open"'):
+                holders = [p.name for p in root.glob("*.swift") if words in p.read_text()]
+                assert holders == ["FleetMap.swift"], (root.name, words, holders)
 
 
 def test_the_ring_view_is_byte_equal():

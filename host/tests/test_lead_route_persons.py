@@ -181,9 +181,9 @@ async def test_no_act_answers_it(world, monkeypatch, case, who):
         ok, detail = await _press(world, sid, action)
         assert not ok, action
         if who != "chief":
-            assert detail == lr.refusal_words((WHY.get(case, "unmarked")
+            assert detail.startswith(lr.refusal_words((WHY.get(case, "unmarked")
                                               if (case, action) != ("plain_stop", "message")
-                                              else "asked_earlier"))
+                                              else "asked_earlier")))
     assert all(mock.await_count == 0 for mock in acts.values())
 
 
@@ -335,7 +335,7 @@ async def test_no_lead_picks_in_a_popup_that_is_the_persons(
     acts = _hand(world, monkeypatch, who)
     ok, detail, _ = await world.d.handoff_action(
         "lead-main", "pick", {"card_id": "c1", "picks": [1]})
-    assert not ok and detail == lr.refusal_words("question_open")
+    assert not ok and detail.startswith(lr.refusal_words("question_open"))
     assert acts["answer_questions"].await_count == 0
 
 
@@ -385,7 +385,7 @@ async def test_no_lead_acts_on_a_finished_report_with_a_question(
     _report(world)
     acts = _hand(world, monkeypatch, who)
     ok, detail = await _press(world, "lead-main", "message")
-    assert not ok and detail == lr.refusal_words("question_open")
+    assert not ok and detail.startswith(lr.refusal_words("question_open"))
     assert not (await _press(world, "lead-main", "answer"))[0]
     ok, _, _ = await world.d.handoff_action(
         "lead-main", "pick", {"card_id": "c1", "picks": [1]})

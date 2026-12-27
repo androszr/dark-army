@@ -583,12 +583,13 @@ def test_the_phone_drafts_hold_sets_and_toggle_on_multi():
 def test_the_answer_box_draws_boxes_and_sends_plus_joined_groups():
     source = _phone("AnswerBox.swift")
     assert "questions.count > 1 || agent.question.multiSelect" in source
-    assert '"☑"' in source and '"☐"' in source
+    # A ticked row wears the look's check mark and the selected trait.
+    assert "look: ticked ? .chosen : .plain" in source
+    assert "checked: ticked" in source
     assert "pick any that apply" in source
     assert source.count('joined(separator: "+")') == 1
     assert ".disabled(!complete)" in source
-    assert '"send this answer?"' in source
-    assert "send these \\(questions.count) answers?" in source
+    assert 'DecryptButton("Send answers")' in source
     assert "drafts.pick(" in source
 
 
@@ -599,7 +600,7 @@ def test_the_needs_you_list_draws_no_question_of_its_own():
     source = _phone("NeedsYouView.swift")
     assert "q.multiSelect" not in source
     assert "AnswerBox(" not in source
-    assert "AnswerBox(agent:" in _phone("AgentDetailView.swift")
+    assert "AnswerBox(agent:" in _phone("AgentSheetViews.swift")
 
 
 def test_no_new_action_name_on_either_door():

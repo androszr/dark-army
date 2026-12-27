@@ -122,6 +122,313 @@ final class WindowFlowTests: XCTestCase {
         }
     }
 
+    // MARK: - every press opens the session it names
+
+    /// One session a press can name, and where the window must then be.
+    private struct Named {
+        let name: String
+        let session: String
+        /// The conversation's tab, `""` for the main one; nil for a plain row.
+        let tab: String?
+        let place: WindowPlace
+    }
+
+    private static let named = [
+        Named(name: "Mainlead", session: "s-main", tab: "", place: .leads),
+        Named(name: "Charlie", session: "s-charlie", tab: "charlie", place: .leads),
+        Named(name: "Chiefly", session: "s-chief", tab: "chief", place: .chief),
+        Named(name: "Helpdesk", session: "s-support", tab: "support", place: .support),
+        Named(name: "Scoutly", session: "s-scout", tab: "scout", place: .scout),
+        Named(name: "Postie", session: "s-delivery", tab: "delivery", place: .delivery),
+        Named(name: "Cardy", session: "s-card", tab: nil, place: .board),
+    ]
+
+    private func mountEveryKind() throws {
+        try mount(width: 1_440, height: 1_800)
+        client.snapshot.fleetActivity = FleetActivitySection(
+            available: true, stations: [FleetStation(id: "files", label: "files")])
+        client.snapshot.mission.available = true
+        client.snapshot.mission.alive = true
+        client.snapshot.mission.sessionId = "s-main"
+        client.snapshot.mission.tabs = [
+            MissionTab(id: "chief", sessionId: "s-chief", alive: true, chief: true),
+            MissionTab(id: "charlie", sessionId: "s-charlie", alive: true),
+            MissionTab(id: "support", sessionId: "s-support", alive: true, support: true),
+            MissionTab(id: "scout", sessionId: "s-scout", alive: true, scout: true),
+            MissionTab(id: "delivery", sessionId: "s-delivery", alive: true, delivery: true),
+        ]
+        let project = client.snapshot.board.projects[0].name
+        client.snapshot.agents.running += try Self.named.map { one in
+            try DemoShotsTests.decode([
+                "session_id": one.session, "nickname": one.name, "project": project,
+                "origin_by": one.tab == nil ? "card-start" : "mission", "provider": "claude",
+                // Charlie has a helper, so he is on the fleet's lists too.
+                "subagents": one.name == "Charlie" ? 1 : 0, "alive": true,
+            ], as: Agent.self)
+        }
+        window.settle(0.3)
+    }
+
+    /// Where an element is, measured from the window's top-left corner.
+    private func place(_ element: AnyObject) -> CGRect? {
+        guard let frame: NSRect = element.accessibilityFrame?() else { return nil }
+        let outer = window.window.frame
+        return CGRect(x: frame.minX - outer.minX, y: outer.maxY - frame.maxY,
+                      width: frame.width, height: frame.height)
+    }
+
+    /// `open ↗` on a processes row, as a person opens it: clicked, or by the
+    /// row's own action, as VoiceOver does. The row reads as one element, so
+    /// the small button is looked for along its first line. The Map's faces
+    /// carry the same names, so the row is known by its figures.
+    private func openRow(_ name: String, spoken: Bool) -> Bool {
+        var row: AnyObject?
+        PumpWait.until(timeout: 5, step: 0.05) {
+            row = window.elements().first {
+                let label = ($0.accessibilityLabel?() ?? nil) ?? ""
+                return label.hasPrefix("\(name), ") && label.contains("of one core")
+            }
+            return row != nil
+        }
+        guard let row, let frame = place(row) else { return missed("no row") }
+        if spoken {
+            let actions = (row.accessibilityCustomActions?() ?? nil) ?? []
+            guard let open = actions.first(where: { $0.name == "open ↗" }) else {
+                return missed("no open action")
+            }
+            if let handler = open.handler { return handler() }
+            guard let target = open.target, let selector = open.selector else {
+                return missed("an open action that does nothing")
+            }
+            _ = target.perform(selector, with: open)
+            return true
+        }
+        for x in stride(from: 140.0, through: 300, by: 14) {
+            window.click(atTopLeft: CGPoint(x: frame.minX + x, y: frame.minY + 13))
+            if nav.spot != WindowSpot(.dashboard) { return true }
+        }
+        return missed("the row at \(frame) opened nothing")
+    }
+
+    /// Why the last press found nothing, said in the failure.
+    private var why = ""
+
+    /// Notes what the processes box drew, and where.
+    private func missed(_ reason: String) -> Bool {
+        let rows = window.elements().compactMap { element -> String? in
+            guard let label = element.accessibilityLabel?() ?? nil, label.contains("of one core")
+            else { return nil }
+            let actions = (element.accessibilityCustomActions?() ?? nil) ?? []
+            return "\(label) \(place(element) ?? .zero) \(actions.map(\.name))"
+        }
+        why = "\(reason); drawn: \(rows)"
+        return false
+    }
+
+    /// Press the first element that matches, as soon as it is drawn.
+    private func pressSoon(_ matches: (String) -> Bool) -> Bool {
+        PumpWait.until(timeout: 5, step: 0.05) { window.press(matches) }
+    }
+
+    /// Wait for the window to be at the session named, then say where it is.
+    private func expect(_ one: Named, _ what: String) {
+        PumpWait.until(timeout: 3) {
+            one.tab.map { nav.spot == WindowSpot(one.place) && MissionTabChoice.shared.selected == $0 }
+                ?? (nav.spot.agent == one.session)
+        }
+        if let tab = one.tab {
+            XCTAssertEqual(nav.spot, WindowSpot(one.place), what)
+            XCTAssertEqual(MissionTabChoice.shared.selected, tab, what)
+        } else {
+            XCTAssertEqual(nav.spot.agent, one.session, what)
+        }
+    }
+
+    /// The middle of a box's title, whose words are its accessibility value.
+    private func heading(_ words: String) -> CGPoint? {
+        for element in window.elements() {
+            let value: (() -> Any?)? = element.accessibilityValue
+            let said = value?() ?? nil
+            guard ((said as? NSAttributedString)?.string ?? said as? String)?.contains(words) == true,
+                  let frame = place(element) else { continue }
+            return CGPoint(x: frame.midX, y: frame.midY)
+        }
+        return nil
+    }
+
+    /// With the Delivery Lead's tab chosen last, every kind of row and link
+    /// opens the session it names, whichever page it is pressed from.
+    func testEveryPressOpensTheSessionItNames() throws {
+        XCTAssertTrue(URLProtocol.registerClass(CensusProtocol.self))
+        defer { URLProtocol.unregisterClass(CensusProtocol.self) }
+        CensusProtocol.sessions = []
+        try mountEveryKind()
+
+        func post(_ name: Foundation.Notification.Name, _ object: Any?,
+                  _ info: [String: Any]? = nil) {
+            NotificationCenter.default.post(name: name, object: object, userInfo: info)
+        }
+        // A Lead in an extra tab, a standing agent and a card agent: the kinds
+        // a press tells apart. `a link` alone walks every place.
+        let some = Self.named.filter { ["Charlie", "Chiefly", "Cardy"].contains($0.name) }
+        let ways: [(way: String, from: WindowPlace, who: [Named], press: (Named) throws -> Bool)] = [
+            ("using this Mac", .dashboard, some, { one in
+                self.client.snapshot.vitals = try DemoShotsTests.decode([
+                    "available": true,
+                    "top": [["session_id": one.session, "cpu_pct": 9, "cpu_core_pct": 90,
+                             "ram_mb": 400, "processes": 3]],
+                ], as: VitalsSection.self)
+                defer { self.client.snapshot.vitals = VitalsSection() }
+                return self.pressSoon { $0.hasPrefix("\(one.name), ") && $0.contains("of one core") }
+            }),
+            ("what is using this Mac", .dashboard, some, { one in
+                var title: CGPoint?
+                PumpWait.until(timeout: 5, step: 0.05) {
+                    title = self.heading("what is using this Mac")
+                    return title != nil
+                }
+                self.window.click(atTopLeft: try XCTUnwrap(title))
+                return self.openRow(one.name, spoken: one.name == "Chiefly")
+            }),
+            // Its row alone is on the fleet, stopped at a prompt.
+            ("the waiting list", .library, [Self.named[0]] + some, { one in
+                let kept = self.client.snapshot
+                var asking = kept
+                asking.board.cards = []
+                asking.board.mergeTrips = []
+                asking.notifications = []
+                asking.agents.waiting = []
+                asking.agents.sleeping = []
+                asking.agents.running = kept.agents.running.filter { $0.sessionId == one.session }
+                asking.permissions = [try DemoShotsTests.decode([
+                    "request_id": "ask-\(one.session)", "session_id": one.session,
+                    "tool_name": "Bash",
+                ], as: PermissionPrompt.self)]
+                // A new stamp, so the panel says how many wait once it has
+                // this picture; the old one stays away until the press landed.
+                asking.generatedAt += 1
+                self.client.snapshot = asking
+                defer {
+                    self.client.snapshot = kept
+                    PumpWait.until(timeout: 3) { self.nav.commandState.needs != 1 }
+                }
+                guard PumpWait.until(timeout: 5, { self.nav.commandState.needs == 1 })
+                else { return false }
+                self.keys.send(.window(.nextWaiting))
+                PumpWait.until(timeout: 3) { self.nav.spot != WindowSpot(.library) }
+                return true
+            }),
+            ("the Map", .dashboard, some, { one in
+                self.pressSoon { $0.contains("\(one.name), ") && !$0.contains("of one core") }
+            }),
+            ("a banner", .library, some, { one in self.focus.send(one.session); return true }),
+            ("a link", .library, Self.named, { one in requestShowSession(one.session); return true }),
+            ("a jump to its terminal", .history, some, { one in
+                post(.panelShowSession, one.session, ["terminal": true]); return true
+            }),
+            ("the collaboration map", .board, some, { one in
+                post(.panelShowSession, one.session, ["provider": "claude", "helper": ""]); return true
+            }),
+            ("Find anything", .library, some, { one in
+                self.keys.send(.window(.find))
+                guard PumpWait.until(timeout: 5, {
+                    self.window.window.firstResponder is NSTextView
+                }), let field = self.window.window.firstResponder as? NSTextView else { return false }
+                field.insertText(one.name, replacementRange: NSRange(location: 0, length: 0))
+                self.window.settle(0.1)
+                CommandPaletteKeys.perform(.choose)
+                self.window.settle(0)
+                // Nothing found leaves the list open: shut it, or the next
+                // Find would.
+                if CommandPaletteKeys.isOpen { CommandPaletteKeys.perform(.close) }
+                return true
+            }),
+        ]
+        for (way, from, who, act) in ways {
+            // The large box stands in for the small one once it is answered.
+            CensusProtocol.sessions = way == "what is using this Mac" ? who.map(\.session) : []
+            for one in who {
+                // Off the page first, so each press meets it freshly opened.
+                nav.go(from == .library ? .history : .library)
+                PumpWait.turn(0.05)
+                nav.go(from)
+                PumpWait.turn(0.05)
+                MissionTabChoice.shared.selected = "delivery"
+                let what = "\(way): \(one.name)"
+                why = ""
+                let pressed = try act(one)
+                XCTAssertTrue(pressed, "\(what) could not be pressed. \(why)")
+                expect(one, what)
+            }
+        }
+        CensusProtocol.sessions = []
+
+        // The tiles beside the Chief Agent: everybody but himself.
+        if !nav.column.isOpen(.chief) { nav.column.toggle(.chief, overlay: false) }
+        ChiefTeamChoice.shared.openBands = Set(FleetTileBand.allCases)
+        defer { ChiefTeamChoice.shared.openBands = [] }
+        // A tile tells a Lead, a Support Agent and any other session apart.
+        for one in Self.named where ["Charlie", "Helpdesk", "Scoutly", "Cardy"].contains(one.name) {
+            nav.go(.chief)
+            MissionTabChoice.shared.selected = "chief"
+            PumpWait.turn(0.05)
+            XCTAssertTrue(pressSoon { $0.hasPrefix("\(one.name), ") }, "tile: \(one.name)")
+            expect(one, "tile: \(one.name)")
+        }
+
+        // The talk bubble: the words went to the main Lead, or to the Chief.
+        for (whom, tab, place) in [(nil, "", WindowPlace.leads), ("chief", "chief", .chief)] {
+            nav.go(.library)
+            MissionTabChoice.shared.selected = "delivery"
+            post(.panelOpenComm, whom)
+            PumpWait.until(timeout: 3) { nav.spot == WindowSpot(place) }
+            XCTAssertEqual(MissionTabChoice.shared.selected, tab)
+            XCTAssertEqual(nav.spot, WindowSpot(place))
+        }
+
+        // A session nothing lists leaves the window where it was.
+        nav.go(.library)
+        requestShowSession("s-gone")
+        post(.panelShowSession, "s-gone", ["terminal": true])
+        window.settle(0.3)
+        XCTAssertEqual(nav.spot, WindowSpot(.library))
+
+        let closed = "This conversation has closed."
+        // A conversation closed meanwhile: Back skips its place…
+        func close(_ tab: String) {
+            client.snapshot.mission.tabs.removeAll { $0.id == tab }
+            PumpWait.turn(0.1)
+        }
+        func show(_ session: String, at place: WindowPlace) {
+            requestShowSession(session)
+            PumpWait.until(timeout: 3) { nav.spot == WindowSpot(place) }
+            PumpWait.turn(0.1)
+        }
+        func saysClosed() -> Bool {
+            PumpWait.until(timeout: 5, step: 0.05) { window.words().contains(closed) }
+        }
+        show("s-delivery", at: .delivery)
+        nav.go(.history)
+        close("delivery")
+        press(.window(.back))
+        XCTAssertEqual(nav.spot, WindowSpot(.library))
+        // …or, on Lead Agents, says so and offers no other Lead's composer…
+        show("s-charlie", at: .leads)
+        XCTAssertTrue(PumpWait.until(timeout: 3) { nav.commandState.closableTab })
+        XCTAssertFalse(window.words().contains(closed))
+        nav.go(.history)
+        close("charlie")
+        press(.window(.back))
+        XCTAssertEqual(nav.spot, WindowSpot(.leads))
+        XCTAssertTrue(saysClosed())
+        XCTAssertFalse(nav.commandState.closableTab, "⌘W aims at no other Lead")
+        // …and so does one that closes while it is on show.
+        show("s-support", at: .support)
+        close("support")
+        XCTAssertTrue(saysClosed())
+        XCTAssertEqual(nav.spot, WindowSpot(.support))
+    }
+
     func testAMoveAskedForWhileAwayBeatsTheOpeningRule() throws {
         try mount()
         nav.noteAway()
@@ -391,4 +698,30 @@ final class WindowFixRuleTests: XCTestCase {
         FullScreenToolbar.set(window, fullScreen: false)
         XCTAssertEqual(window.toolbar?.isVisible, true)
     }
+}
+
+/// Answers `GET /api/processes` with one group per session asked for, and
+/// everything else with 503, so nothing leaves the test.
+private final class CensusProtocol: URLProtocol {
+    nonisolated(unsafe) static var sessions: [String] = []
+
+    override class func canInit(with request: URLRequest) -> Bool { true }
+    override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
+
+    override func startLoading() {
+        let sessions = Self.sessions
+        let served = request.url?.path == "/api/processes" && !sessions.isEmpty
+        let groups = sessions.map { ["kind": "session", "key": $0, "cpu": 80, "ram_mb": 300,
+                                     "count": 1] as [String: Any] }
+        let body = served ? (try? JSONSerialization.data(
+            withJSONObject: ["available": true, "cores": 8, "groups": groups])) ?? Data() : Data()
+        let response = HTTPURLResponse(url: request.url ?? URL(fileURLWithPath: "/"),
+                                       statusCode: served ? 200 : 503, httpVersion: "HTTP/1.1",
+                                       headerFields: ["Content-Type": "application/json"])!
+        client?.urlProtocol(self, didReceive: response, cacheStoragePolicy: .notAllowed)
+        client?.urlProtocol(self, didLoad: body)
+        client?.urlProtocolDidFinishLoading(self)
+    }
+
+    override func stopLoading() {}
 }

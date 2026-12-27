@@ -311,7 +311,7 @@ COPY_DESELECT = (
     "tests/test_board_workflow.py::test_from_report_guidance_parity",
     "tests/test_board_workflow.py::test_objective_guidance_parity",
     "tests/test_board_workflow.py::test_door_guidance_parity",
-    "tests/test_ship_gate.py::test_the_briefs_name_the_helper_and_the_three_classes",
+    "tests/test_ship_gate_briefs.py::test_the_briefs_name_the_helper_and_the_three_classes",
     "tests/test_docs_current.py::test_every_cited_repo_path_exists",
     "tests/test_machine_load_probe.py::test_snapshot_and_compare_run_end_to_end_through_the_cli",
 )

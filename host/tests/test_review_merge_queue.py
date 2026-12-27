@@ -10,8 +10,10 @@ are imported here.
 
 from __future__ import annotations
 
+import importlib.util
 import os
 import time
+from pathlib import Path
 
 import pytest
 
@@ -20,6 +22,8 @@ from tests.test_merge_card import (  # noqa: F401  (fixtures and helpers)
     _done_card, _git, _settle, _stub_spawn, _template_repo, daemon, repo)
 from tests.test_review_merge import (  # noqa: F401  (fixtures and helpers)
     _armed, _gone, _open_check_card, _ship_round, _sitting, _snap, _stub_close)
+
+TOOL = Path(__file__).resolve().parents[2] / "tools" / "suite_lock.py"
 
 
 # -- The card's own assistant finished but still sits in its terminal --
@@ -471,12 +475,52 @@ def test_both_rounds_say_when_to_test():
         assert (prompt.index("`git merge main`")
                 < prompt.index("Commit the fixes on the card branch")
                 < prompt.index(dispatch.REVIEW_TEST_ORDERS))
-        assert "A test you could not run is a STOP, never a SHIP" in prompt
+        assert ("A test you could not run for any other reason is a STOP, "
+                "never a SHIP") in prompt
     orders = dispatch.REVIEW_TEST_ORDERS
     for words in ("CLAUDE.md", "run each of those suites whole, once",
                   "one after another", "on that last commit",
-                  "makes that run stale", "STOP if a third wait"):
+                  "makes that run stale", "never answer STOP for it"):
         assert words in orders
+
+
+@pytest.mark.parametrize("kw", [{}, {"retry_note": "Merge needs you: moved."},
+                                {"red_note": "the check failed."}],
+                         ids=["first", "retry", "red"])
+@pytest.mark.parametrize("landing", [False, True], ids=["review", "landing"])
+def test_slow_line_orders_are_in_every_round(kw, landing):
+    prompt = _orders(landing_runs_all=landing, **kw)
+    assert dispatch.SLOW_LINE_ORDERS in prompt
+    assert "third wait" not in prompt
+    assert "`VERDICT: WAIT — the test queue is slow`" in prompt
+
+
+def test_slow_line_three_hours_is_the_tools_own_bound():
+    spec = importlib.util.spec_from_file_location("suite_lock_orders", TOOL)
+    tool = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(tool)
+    assert tool.WAIT_MOST == 3 * 3600
+    assert "three hours" in dispatch.SLOW_LINE_ORDERS
+    for orders in (dispatch.REVIEW_TEST_ORDERS, dispatch.LANDING_TEST_ORDERS):
+        assert orders.rstrip().endswith(dispatch.SLOW_LINE_ORDERS)
+    for words in ("pytest", "suite_lock", "host/", "-n 8", "gate.sh"):
+        assert words not in dispatch.SLOW_LINE_ORDERS
+
+
+def test_slow_line_is_not_excused_by_the_landing_orders():
+    orders = dispatch.LANDING_TEST_ORDERS
+    assert "A test the queue" not in orders
+    assert ("A run still waiting for its turn is not that: follow the next "
+            "rule. " + dispatch.SLOW_LINE_ORDERS) in orders
+
+
+def test_slow_line_orders_are_in_a_joined_review_too():
+    prompt = dispatch.review_batch_prompt(
+        [{"id8": "aaaaaaaa", "title": "t", "tip": "c" * 40, "rubric": "r"}],
+        branch="review-batch/x", trunk="main", worktree="/w",
+        waited_note="WAITED-NOTE")
+    assert dispatch.SLOW_LINE_ORDERS in prompt and "WAITED-NOTE" in prompt
+    assert "`VERDICT: WAIT — the test queue is slow`" in prompt
 
 
 def test_a_goal_cards_review_gets_the_same_test_orders():

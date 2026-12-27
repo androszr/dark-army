@@ -207,7 +207,6 @@ struct SettingsRowShell<Control: View>: View {
     let control: Control
 
     static var textMinWidth: CGFloat { 150 }
-    @Environment(\.settingsStacked) private var stacked
 
     init(title: String = "", description: String = "", tooltip: String = "",
          indent: Bool = false, dimmed: Bool = false, highlighted: Bool = false,
@@ -224,11 +223,7 @@ struct SettingsRowShell<Control: View>: View {
     }
 
     var body: some View {
-        // In a narrow pane (a project's detail) the control sits under its
-        // words, so neither is squeezed out of the window.
-        let layout = stacked ? AnyLayout(VStackLayout(alignment: .leading, spacing: 8))
-                             : AnyLayout(HStackLayout(alignment: .center, spacing: 16))
-        layout {
+        HStack(alignment: .center, spacing: 16) {
             if title.isEmpty && description.isEmpty {
                 // A verb with nothing to explain: the button alone, leading.
                 control
@@ -250,8 +245,7 @@ struct SettingsRowShell<Control: View>: View {
                 }
                 // The explanation keeps a readable column whatever the
                 // control beside it asks for.
-                .frame(minWidth: stacked ? nil : Self.textMinWidth, maxWidth: .infinity,
-                       alignment: .leading)
+                .frame(minWidth: Self.textMinWidth, maxWidth: .infinity, alignment: .leading)
                 control
             }
         }
@@ -472,6 +466,8 @@ struct SettingsSegmented: View {
 struct SettingsPopUp: View {
     let cell: SettingsModelsTable.Cell
     let actions: SettingsActions
+    /// In the Models table the pop-up takes its whole column.
+    var fills = false
 
     private var spoken: String { cell.choices.first?.row.tooltip ?? "" }
 
@@ -499,10 +495,26 @@ struct SettingsPopUp: View {
         .labelsHidden()
         .pickerStyle(.menu)
         .clickable()
+        .modifier(FlexiblePopUp(on: fills))
         .frame(minWidth: SettingsModelsGridMetrics.cellMinWidth,
-               maxWidth: SettingsModelsGridMetrics.cellMaxWidth)
+               maxWidth: fills ? .infinity : SettingsModelsGridMetrics.cellMaxWidth,
+               alignment: fills ? .leading : .center)
         .help(spoken)
         .accessibilityLabel(spoken)
+    }
+}
+
+/// A menu pop-up hugs its words unless told otherwise; before macOS 26 there is
+/// no telling it, and it starts under its heading at its own width.
+private struct FlexiblePopUp: ViewModifier {
+    let on: Bool
+
+    func body(content: Content) -> some View {
+        if on, #available(macOS 26.0, *) {
+            content.buttonSizing(.flexible)
+        } else {
+            content
+        }
     }
 }
 
@@ -516,8 +528,6 @@ struct SettingsBorderedButton: View {
     var fullWidth = false
     var alignment: Alignment = .trailing
     let press: () -> Void
-    /// Under its words (a narrow pane) the button lines up with them.
-    @Environment(\.settingsStacked) private var stacked
 
     /// The widest a row's button draws before its title wraps.
     static let maxWidth: CGFloat = 240
@@ -532,8 +542,7 @@ struct SettingsBorderedButton: View {
         }
         .buttonStyle(.look(danger ? .destructive : (checked ? .outlined : .plain),
                            wide: fullWidth))
-        .frame(maxWidth: fullWidth ? .infinity : Self.maxWidth,
-               alignment: stacked ? .leading : alignment)
+        .frame(maxWidth: fullWidth ? .infinity : Self.maxWidth, alignment: alignment)
         .fixedSize(horizontal: false, vertical: true)
         .disabled(disabled)
         .accessibilityAddTraits(checked ? .isSelected : [])
@@ -817,17 +826,5 @@ extension EnvironmentValues {
     var settingsLink: WindowLink {
         get { self[SettingsLinkKey.self] }
         set { self[SettingsLinkKey.self] = newValue }
-    }
-}
-
-/// Rows in a narrow pane put their control under their words.
-private struct SettingsStackedKey: EnvironmentKey {
-    static let defaultValue = false
-}
-
-extension EnvironmentValues {
-    var settingsStacked: Bool {
-        get { self[SettingsStackedKey.self] }
-        set { self[SettingsStackedKey.self] = newValue }
     }
 }

@@ -9,7 +9,8 @@
 
 Reads the line's record (`suite-runs.jsonl`, written by `tools/suite_lock.py`)
 and, read-only, the board's finished cards of one project. Prints one line a
-build, the medians, the longest hold, the ended runs and a verdict: `test line:
+build, the medians, the longest hold, the ended runs, how many waits ran out
+and how many runs came back to their place, and a verdict: `test line:
 MET` (exit 0), `NOT MET` (1) or `TOO FEW` (2). No title and no command is
 printed.
 
@@ -185,6 +186,29 @@ def merges_of(rows: List[dict], since: float) -> List[List[dict]]:
     return found
 
 
+def _report_quiet(merges: List[List[dict]]) -> None:
+    """Testing time and red runs of the merges tested without and with the other
+    cards held back (a row with `calm_s`). It changes no verdict."""
+    for name, group_has in (("without the quiet", False), ("with the quiet", True)):
+        chosen = [g for g in merges if any("calm_s" in r for r in g) is group_has]
+        if not chosen:
+            continue
+        ran = [[r for r in g if r.get("ended") not in suite_lock.NOT_RUN] for g in chosen]
+        testing = [sum(_number(r.get("held_s")) for r in g) / 60.0 for g in ran]
+        red = sum(any(r.get("ended") == "own" and r.get("code") not in (0, 75, 76)
+                      for r in g) for g in ran)
+        kinds: dict = {}
+        for g in ran:
+            for r in g:
+                if r.get("kind") in suite_lock.KINDS:
+                    kinds.setdefault(r["kind"], []).append(_number(r.get("held_s")))
+        each = ", ".join("%s %.0f s" % (k, statistics.median(kinds[k]))
+                         for k in suite_lock.KINDS if k in kinds)
+        print("%s: %d merges, testing %.1f min median, %d with a red run%s"
+              % (name, len(chosen), statistics.median(testing), red,
+                 " (%s)" % each if each else ""))
+
+
 def report_merges(rows: List[dict], since: float, wanted: int) -> int:
     merges = merges_of(rows, since)[:wanted]
     waits = []
@@ -205,6 +229,7 @@ def report_merges(rows: List[dict], since: float, wanted: int) -> int:
     print("merges counted: %d of %d  gave up: %d" % (len(merges), wanted, gave_up))
     if waits:
         print("median wait: %.1f min" % statistics.median(waits))
+    _report_quiet(merges)
     enough = len(merges) >= wanted and before and after
     if before and after:
         was = statistics.median(before)
@@ -400,6 +425,9 @@ def main(argv: Optional[List[str]] = None) -> int:
     print("longest hold: %.0f min  (ended or retried: %.0f min)" % (longest, long_ended))
     print("runs ended: %s; retries that passed: %d"
           % (", ".join("%s %d" % (k, ended[k]) for k in ENDED), passed))
+    print("waits that ran out: %d, back in their place: %d"
+          % (sum(r.get("ended") == "gave_up" for r in window),
+             sum(r.get("kept") is True for r in window)))
 
     if len(minutes) < wanted:
         verdict = "TOO FEW"

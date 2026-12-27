@@ -799,7 +799,7 @@ final class OfflineCacheTests: XCTestCase {
                        "SENDING…")
         XCTAssertEqual(ReceiptLedger.mark(for: "s", in: [queued("q", scope: "s",
                                                                 state: .sent, at: 1)]),
-                       "SENT")
+                       "QUEUED", "a RETRY that has not gone out yet")
         XCTAssertEqual(ReceiptLedger.mark(for: "s", in: [queued("q", scope: "s",
                                                                 state: .accepted, at: 1)]),
                        "SENT")
@@ -975,7 +975,12 @@ final class OfflineCacheTests: XCTestCase {
     func testStatusWordsTellARefusalFromAPhoneSideStop() {
         XCTAssertEqual(queued("q", scope: "s", at: 1).statusWord, "QUEUED")
         XCTAssertEqual(queued("q", scope: "s", state: .sending, at: 1).statusWord, "SENDING…")
-        XCTAssertEqual(queued("q", scope: "s", state: .sent, at: 1).statusWord, "SENT")
+        var out = queued("q", scope: "s", state: .sent, at: 1)
+        XCTAssertEqual(out.statusWord, "QUEUED", "a RETRY that has not gone out yet")
+        out.attempts = 1
+        XCTAssertEqual(out.statusWord, "SENDING…")
+        out.retryDelay = 10
+        XCTAssertEqual(out.statusWord, "NO ANSWER", "it went, and nothing came back")
         XCTAssertEqual(queued("q", scope: "s", state: .accepted, at: 1).statusWord, "LANDING")
         XCTAssertEqual(queued("q", scope: "s", state: .done, at: 1).statusWord, "DONE")
         XCTAssertEqual(queued("q", scope: "s", state: .refused, at: 1).statusWord, "REFUSED")

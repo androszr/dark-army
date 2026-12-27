@@ -34,6 +34,8 @@ def test_the_menu_has_a_history_tile_lit_by_the_marker():
     assert 'case .history: return "History"' in menu
     assert 'case .history: return "calendar"' in menu
     assert "case .history: return historyWeek" in menu
+    # History and Magpie draw their own bar.
+    assert "case .history, .magpie: return true" in menu
     assert "historyWeek: client.snapshot.board.historyWeekSupported" in menu
     assert "HistoryWeekView(client: client)" in menu
     assert 'FetchedNotYet(title: "History\'s figures"' in menu
@@ -79,16 +81,15 @@ def test_the_screen_keeps_the_phone_rules():
     assert ".dynamicTypeSize(" not in view
     assert "dynamicTypeSize.isAccessibilitySize" in view
     assert ".privacySensitive()" in view
-    assert re.search(r"Text\(picture\.total\)[^\n]*\n(?:[^\n]*\n){0,4}[^\n]*\.privacySensitive\(\)",
-                     view), "the total is not marked private"
+    assert re.search(r"Text\(HistoryRules\.weekSentence\((?:[^\n]*\n){1,9}?\s*\.privacySensitive\(\)",
+                     view), "the week's dollars are not marked private"
     for word in ("Claude", "Grok", "Codex"):
         assert word in view or word in _read(MODEL), word
     assert "LedgerWeek.notPriced" in view
     assert re.search(r"Theme\.(amber|alarm|attention|danger)", view) is None
-    assert 'AgentChatterView(.line, wait: .refreshing, seed: "history"' in view
-    assert ".task { await load() }" in view
-    # A pull re-reads the week, with the talking line shown while it does.
-    assert re.search(r"\.refreshable \{\s*PhoneAnalytics\.shared\.pulled\(\)\s*pulling = true\s*await load\(\)\s*pulling = false\s*\}", view)
+    assert re.search(r"\.task \{[\s\S]{0,200}?await load\(\)\n\s*\}", view)
+    # A pull re-reads the week under the system's own spinner.
+    assert re.search(r"\.refreshable \{\s*PhoneAnalytics\.shared\.pulled\(\)\s*await load\(asked: true\)\s*\}", view)
     assert "LedgerWeek.picture(" in view
     assert ".pressure()" in view
 
@@ -104,34 +105,23 @@ def test_the_model_keeps_absent_money_absent():
     assert '"not priced"' in _read(PHONE / "LedgerWeek.swift")
 
 
-def test_the_screen_is_a_rebuilt_layout_on_the_same_sealed_read():
-    """5 Dec 2026: a large title that scrolls away, a two-by-two tile grid,
-    the seven-day chart with an axis and an average line, a bottom panel for
-    a tapped day, the costliest cards, then the limit pressure — and still
-    the sealed `history_week` payload, read-only, asked on appear and pull."""
-    view = _read(VIEW)
-    assert ".navigationBarTitleDisplayMode(.large)" in view
-    assert "LazyVGrid(columns: columns" in view
-    for tile in ('"cards worked"', '"busiest day"', '"usual day"', '"token cost"'):
-        assert tile in view, tile
-    # The axis (zero, half, the round maximum) and the dashed average.
-    assert "HistoryWeekCards.niceMax(" in view
-    assert "ForEach([0.0, 0.5, 1.0]" in view
-    assert "private func averageLine(" in view and '"avg \\(' in view
-    # A tapped day opens its cards in a panel from the bottom. It is drawn
-    # in the view, not a second `.sheet(` (`test_phone_sheets.py` allows two).
-    assert "private func dayPanel(" in view
-    assert ".sheet(" not in _code(view)
-    assert ".accessibilityAddTraits(.isModal)" in view
-    assert "HistoryWeekCards.onDay(lines, key)" in view
-    assert "HistoryWeekCards.costliest(lines)" in view
-    # Reduce Motion: no slide.
-    assert "accessibilityReduceMotion" in view
-    # Accessibility sizes keep the stacked rows, and a tile is one column.
+def test_the_screen_is_one_page_on_the_same_sealed_read():
+    """10c: one choice of time, the week in one sentence and seven bars, the
+    day's cards by name, a half sheet for a pressed day — still the sealed
+    `history_week` payload, read-only, with titles looked up by id."""
+    view = _code(_read(VIEW))
+    assert "LookSegments(items: Insights.ranges.map" in view
+    assert "HistoryRules.opening(insights: true)" in view
+    assert "HistoryRules.keeps(asked: asked, chosen: range)" in view
+    assert "historyRangeChanged(range: next)" in view
+    assert "HistoryRules.names(" in view and "client.boardCard(id: id)" in view
+    assert view.count(".sheet(") == 1 and ".sheet(item: $openDay" in view
+    assert ".lookSheet()" in view
+    assert "HistoryWeekCards.onDay(fold.lines" in view
+    assert "HistoryWeekCards.costliest(fold.lines)" in view
+    assert "HistoryWeekWords.spoken(column)" in view
     assert view.count("dynamicTypeSize.isAccessibilitySize") >= 3
-    assert "private func row(" in view
-    # Nothing the payload does not carry: no title, column or token count.
-    assert "tokensOut" not in view and ".title" not in view
+    assert "tokensOut" not in view
 
 
 def test_the_day_cards_are_folded_from_the_shared_money_only():
@@ -154,8 +144,8 @@ def test_the_insights_section_rides_the_weeks_own_load_and_pull():
     view = _code(_read(VIEW))
     assert "HistoryInsightsSection(" in view
     assert "client.snapshot.board.historyInsightsSupported" in view
-    load = view.split("private func load() async {", 1)[1].split("\n    }\n", 1)[0]
-    assert "client.historyWeek()" in load and "loadInsights()" in load
+    load = view.split("private func load(asked: Bool = false) async {", 1)[1].split("\n    }\n", 1)[0]
+    assert "client.historyWeek()" in load and "loadFigures()" in load
     assert view.count(".refreshable") == 1
     assert "client.historyInsights(range:" in view
     section = _code(_read(PHONE / "HistoryInsightsSection.swift"))

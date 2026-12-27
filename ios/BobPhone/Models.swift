@@ -38,6 +38,8 @@ struct Snapshot: Decodable {
     var stateDigest = ""
     /// Needs you acknowledgements. Older Macs send none; Acknowledge is absent.
     var inbox = InboxAcks()
+    /// The one need-you number (`needs_you`). Older Macs send none.
+    var needsYou = NeedsYouSection()
     /// Open burst alerts off the phone doors' access log. Older Macs send
     /// none, which decodes `available == false` and lists nothing.
     var security = SecuritySection()
@@ -100,9 +102,13 @@ struct Snapshot: Decodable {
     /// Live decision subjects, one per agent and one per card.
     var decisionItems: [PhoneInboxItem] { PhoneInbox.items(from: self) }
 
-    /// Every decision subject counts: nothing FYI is listed any more, so
-    /// the badge is the length of the list and nothing else.
-    var needsYouCount: Int { decisionItems.count }
+    /// The one need-you number, counted by the Mac; the length of the list
+    /// on an older Mac.
+    var needsYouCount: Int { needsYou.available ? needsYou.count : decisionItems.count }
+
+    /// The same number where only the counts were read before: the Lock
+    /// Screen card and the home tile, on the older Mac's own terms.
+    var glanceNeedsYou: Int { needsYou.available ? needsYou.count : counts.attention }
 
     enum CodingKeys: String, CodingKey {
         case generatedAt = "generated_at"
@@ -110,6 +116,7 @@ struct Snapshot: Decodable {
         case fleetFigures = "fleet_figures"
         case enrollment, inbox, security, mission, power, vitals, rebuild, review, flags, accounts
         case maintenance, magpie, factory
+        case needsYou = "needs_you"
         case localModel = "local_model"
         case fleetActivity = "fleet_activity"
         case workRoad = "work_road"
@@ -130,6 +137,7 @@ struct Snapshot: Decodable {
         devices = c.value(.devices, PhoneDevices())
         enrollment = c.value(.enrollment, Enrollment())
         inbox = c.value(.inbox, InboxAcks())
+        needsYou = c.value(.needsYou, NeedsYouSection())
         security = c.value(.security, SecuritySection())
         mission = c.value(.mission, MissionSection())
         power = c.value(.power, PowerSection())
@@ -162,6 +170,7 @@ struct Snapshot: Decodable {
         case magpie
         case factory
         case local_model
+        case needs_you
         case fleet_activity
         case work_road
     }
@@ -184,6 +193,7 @@ struct Snapshot: Decodable {
         case .enrollment: enrollment = held.enrollment
         case .devices: devices = held.devices
         case .inbox: inbox = held.inbox
+        case .needs_you: needsYou = held.needsYou
         case .security: security = held.security
         case .mission: mission = held.mission
         case .power: power = held.power
@@ -1446,6 +1456,35 @@ struct InboxAcks: Decodable, Equatable {
     }
 }
 
+/// The one need-you number, counted by the Mac. `macOnly` is how many of
+/// them only the Mac can show. `available` is stated, never inferred.
+struct NeedsYouSection: Decodable, Equatable {
+    var available = false
+    var count = 0
+    var macOnly = 0
+
+    enum CodingKeys: String, CodingKey {
+        case available, count
+        case macOnly = "mac_only"
+    }
+
+    init() {}
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        available = c.value(.available, false)
+        count = c.value(.count, 0)
+        macOnly = c.value(.macOnly, 0)
+    }
+
+    /// The line that says so, `""` where there is none.
+    var macLine: String {
+        guard available, macOnly > 0 else { return "" }
+        return macOnly == 1 ? "1 more waits on your Mac"
+            : "\(macOnly) more wait on your Mac"
+    }
+}
+
 struct InboxAckRecord: Decodable, Equatable, Hashable {
     var key = ""
     var kind = ""
@@ -2039,6 +2078,9 @@ struct Agent: Decodable, Identifiable {
     /// Lead's name, or "Chief" (`with_who`, published only on a quiet row).
     /// Drawn verbatim; empty on an older daemon.
     var withWho = ""
+    /// Why a waiting row waits (`question`, `failure`, `turn`), read for a
+    /// staff row (`Agent.asked`).
+    var waitingReason = ""
     var branch = ""
     var question = AgentQuestion()
     /// Every question of that same dialog, in order — the flat `question` is
@@ -2057,6 +2099,8 @@ struct Agent: Decodable, Identifiable {
     /// A finished agent a person may clear off Fleet (`dismiss_finished`);
     /// the daemon decides, the client only offers it.
     var canDismiss = false
+    /// A finished row whose session still runs says so; absent reads as not.
+    var alive = false
     /// When a finished row finished (`finished_at`); 0 when the daemon did
     /// not send it, and the age then counts from `startedAt` as before.
     var finishedAt: Double = 0
@@ -2139,12 +2183,14 @@ struct Agent: Decodable, Identifiable {
         case messageQueue = "message_queue"
         case finishWord = "finish_word"
         case withWho = "with_who"
+        case waitingReason = "waiting_reason"
         case interactionNote = "interaction_note"
         case askNote = "ask_note"
         case canType = "can_type"
         case canHide = "can_hide"
         case canDismiss = "can_dismiss"
         case finishedAt = "finished_at"
+        case alive
         case goalPilot = "goal_pilot"
         case canStop = "can_stop"
         case canClose = "can_close"
@@ -2196,6 +2242,7 @@ struct Agent: Decodable, Identifiable {
         messageQueue = c.maybe(.messageQueue)
         finishWord = c.value(.finishWord, "")
         withWho = c.value(.withWho, "")
+        waitingReason = c.value(.waitingReason, "")
         branch = c.value(.branch, "")
         question = c.value(.question, AgentQuestion())
         questions = c.value(.questions, [])
@@ -2208,6 +2255,7 @@ struct Agent: Decodable, Identifiable {
         canType = c.value(.canType, false)
         canHide = c.value(.canHide, false)
         canDismiss = c.value(.canDismiss, false)
+        alive = c.value(.alive, false)
         finishedAt = c.value(.finishedAt, 0)
         goalPilot = c.value(.goalPilot, false)
         canStop = c.value(.canStop, false)
@@ -2448,6 +2496,123 @@ struct BoardEpic: Decodable, Identifiable {
             epic = try? BoardEpic(from: decoder)
             if epic?.id.isEmpty == true { epic = nil }
         }
+    }
+}
+
+/// How many cards of one stage the Mac holds and this phone does not.
+enum CardsMissing: Equatable {
+    case none
+    case cards(Int)
+    /// Some are missing and an older Mac cannot say how many are this
+    /// project's.
+    case unknown
+
+    var count: Int {
+        if case .cards(let count) = self { return count }
+        return 0
+    }
+}
+
+extension Board {
+    /// The cards of one stored column the Mac holds and this phone does not,
+    /// `project` "" for all of them. Queue and In progress always arrive.
+    func missing(in column: String, project: String) -> CardsMissing {
+        func short(_ count: Int) -> CardsMissing { count > 0 ? .cards(count) : .none }
+        let all = (counts[column] ?? 0) - cards(in: column).count
+        switch column {
+        case "done":
+            if project.isEmpty { return short(all) }
+            guard !doneScopes.isEmpty else { return all > 0 ? .unknown : .none }
+            let held = cards.filter { $0.column == column && $0.project == project }.count
+            let there = doneScopes.filter { $0.project == project }
+                .reduce(0) { $0 + $1.count }
+            return short(min(all, there - held))
+        case "prep", "backlog":
+            guard cardsWithheld > 0 else { return .none }
+            guard !leftOut.token.isEmpty else {
+                // An older Mac says only how many are missing in all.
+                return project.isEmpty ? short(all) : (all > 0 ? .unknown : .none)
+            }
+            return short(leftOut.counts.reduce(0) { sum, one in
+                guard project.isEmpty || one.key == project else { return sum }
+                let here = leftOutHere[one.key]?[column] ?? 0
+                return sum + max(0, (one.value[column] ?? 0) - here)
+            })
+        default:
+            return .none
+        }
+    }
+
+    /// Whether any card of the board has not reached this phone.
+    var isMissingCards: Bool {
+        ["prep", "backlog", "done"].contains { missing(in: $0, project: "") != .none }
+    }
+
+    /// The same, without the finished cards past the Mac's own limit once
+    /// the read of Done has ended: those never come.
+    var isStillArriving: Bool {
+        ["prep", "backlog", "done"].contains {
+            !($0 == "done" && doneReadEnded) && missing(in: $0, project: "") != .none
+        }
+    }
+
+    /// The project of every open card not here yet, once per card, for the
+    /// project row's numbers.
+    var missingOpenProjects: [String] {
+        guard cardsWithheld > 0 else { return [] }
+        return leftOut.counts.keys.flatMap { name in
+            Array(repeating: name, count: missing(in: "prep", project: name).count
+                    + missing(in: "backlog", project: name).count)
+        }
+    }
+}
+
+/// The open cards the Mac kept back: how many, and what this phone's fetched
+/// copy of them can go stale against. Empty when everything arrived, and from
+/// an older Mac.
+struct CardsLeftOut: Decodable, Equatable {
+    var token = ""
+    /// Project, then the daemon's column id.
+    var counts: [String: [String: Int]] = [:]
+    /// For each of them, in `open_cards` order, how many of the cards that
+    /// did arrive stand before it in the Mac's order.
+    var places: [Int] = []
+
+    enum CodingKeys: String, CodingKey { case token, counts, places }
+
+    init() {}
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        token = c.value(.token, "")
+        counts = c.value(.counts, [:])
+        places = c.value(.places, [])
+    }
+
+    /// `rows` put among the cards that arrived, each where the Mac has it. A
+    /// row with no known place goes last.
+    static func placed(_ rows: [BoardCard], among cards: [BoardCard],
+                       places: [String: Int]) -> [BoardCard] {
+        var before: [Int: [BoardCard]] = [:]
+        for row in rows {
+            let place = min(max(0, places[row.id] ?? cards.count), cards.count)
+            before[place, default: []].append(row)
+        }
+        var out: [BoardCard] = []
+        out.reserveCapacity(cards.count + rows.count)
+        for (index, card) in cards.enumerated() {
+            out += before[index] ?? []
+            out.append(card)
+        }
+        return out + (before[cards.count] ?? [])
+    }
+
+    static func tally(_ cards: [BoardCard]) -> [String: [String: Int]] {
+        var out: [String: [String: Int]] = [:]
+        for card in cards {
+            out[card.project, default: [:]][card.column, default: 0] += 1
+        }
+        return out
     }
 }
 
@@ -2920,6 +3085,16 @@ struct Board: Decodable {
     /// so no screen ever sees a partial list.
     var cardsDelta = false
     var cardOrder: [String] = []
+    /// How many cards the Mac kept back to fit this check-in, finished ones
+    /// included, and which open ones (`ShortRow.swift`).
+    var cardsWithheld = 0
+    var leftOut = CardsLeftOut()
+    /// How many of those this phone has fetched and folded into `cards`.
+    /// Never on the wire.
+    var leftOutHere: [String: [String: Int]] = [:]
+    /// The phone's read of Done has ended, so a finished card still missing
+    /// is past the Mac's limit. Never on the wire.
+    var doneReadEnded = false
 
     /// Store-wide, unlike the bounded Done preview in `cards`.
     var doneCount: Int { max(0, counts["done"] ?? 0) }
@@ -3057,6 +3232,8 @@ struct Board: Decodable {
         case doneViewToken = "done_view_token"
         case cardsDelta = "cards_delta"
         case cardOrder = "card_order"
+        case cardsWithheld = "cards_withheld"
+        case leftOut = "cards_left_out"
     }
 
     init(from decoder: Decoder) throws {
@@ -3162,6 +3339,8 @@ struct Board: Decodable {
         doneViewToken = c.value(.doneViewToken, "")
         cardsDelta = c.value(.cardsDelta, false)
         cardOrder = c.value(.cardOrder, [])
+        cardsWithheld = c.value(.cardsWithheld, 0)
+        leftOut = c.value(.leftOut, CardsLeftOut())
     }
 
     init() {}
@@ -5275,6 +5454,9 @@ struct LogPage: Decodable {
 struct CardFull: Decodable {
     var available = false
     var card: BoardCard?
+    /// The board's own row for this card, whole: what a short row on the list
+    /// is completed from. Nil from an older Mac.
+    var listed: BoardCard?
     var plan = CardPlan()
     /// A scout's written report (`report_path`), `plan`'s twin on the
     /// on-open read: the same shape, `digest` empty. Nil from an older Mac.
@@ -5299,7 +5481,7 @@ struct CardFull: Decodable {
     var thread: GoalThread?
 
     enum CodingKeys: String, CodingKey {
-        case available, cards, plan, report, timeline, decisions, evidence, thread
+        case available, cards, listed, plan, report, timeline, decisions, evidence, thread
         case manualCheck = "manual_check"
     }
 
@@ -5308,6 +5490,7 @@ struct CardFull: Decodable {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         available = c.value(.available, false)
         card = c.value(.cards, [BoardCard]()).first
+        listed = c.maybe(.listed)
         plan = c.value(.plan, CardPlan())
         report = c.maybe(.report)
         timeline = c.maybe(.timeline)
@@ -5677,11 +5860,14 @@ struct DoneArchivePage: Decodable {
     /// Cards the Mac's 300 KB budget did not reach. The page says so rather
     /// than pretending the column is shorter than it is.
     var more = false
+    /// Where the next page starts, when this one was cut.
+    var nextOffset: Int?
     var doneClearToken = ""
     var doneViewToken = ""
 
     enum CodingKeys: String, CodingKey {
         case available, cards, count, more
+        case nextOffset = "next_offset"
         case generatedAt = "generated_at"
         case doneClearToken = "done_clear_token"
         case doneViewToken = "done_view_token"
@@ -5695,6 +5881,7 @@ struct DoneArchivePage: Decodable {
         cards = c.value(.cards, [])
         count = c.value(.count, 0)
         more = c.value(.more, false)
+        nextOffset = c.maybe(.nextOffset)
         doneClearToken = c.value(.doneClearToken, "")
         doneViewToken = c.value(.doneViewToken, "")
     }

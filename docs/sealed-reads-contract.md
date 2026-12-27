@@ -47,9 +47,8 @@ a *read* beside `state` and `usage`, so `LAN_ACTIONS` and
 `REMOTE_ACTIONS` did not grow; plaintext `GET /api/log` on LAN is 426
 like the other three. `since` (float ≥ 0, strictly newer) and `limit`
 (1..`MAX_ENTRIES`), 400 otherwise; `available` is stated, never inferred.
-Not on `/api/state`, not on SSE. The phone's Recently page, off Agents, draws it as
-**RECENTLY (n)** (`RecentlyView.swift`, fold
-remembered in `fleet.recently.collapsed`), fetched by `fetchLog` behind a
+Not on `/api/state`, not on SSE. The phone draws it in Catch up, joined with the decision
+history (`CatchUpTimeline.swift`), fetched by `fetchLog` behind a
 state 200 every 30 s on whichever leg the poll used and on tab open; the
 widget and `backgroundRefresh` never fetch it (`backgroundRun`). Pinned
 by `test_event_log.py`, `test_event_log_hooks.py` and
@@ -184,6 +183,24 @@ project.
 any revised column, a review, merge work and a Done card's `lead_label`
 (`_done_view_now`). `BoardStore.done_tokens()` reads both
 under one lock, so they can never disagree about which cards exist.
+
+**The phone reads every page** (`PhoneClient.readFinished`, shared by the
+Board and History): the first is drawn at once where nothing is held, the
+stamps kept are the first page's, and a read that stops half way keeps what
+is held and says Done did not load.
+
+## `open_cards` is a sealed read
+
+`log`'s sibling and `log`'s rule: no lease, no `remote_activity`, on both
+sealed doors. It serves the open cards the check-in had no room for
+(`docs/transport-contract.md`, *A board too big for one check-in*), in the
+row shape that check-in uses: `available`, `token`, `cards`, `more`,
+`next_offset`, one page inside `CARD_SYNC_MAX_BYTES`. The payload is an integer
+`offset`; anything else is a 400. `token` equals the board's
+`cards_left_out.token`; a phone that sees it move between two pages starts
+again. An older Mac answers 404 and is never asked, because it publishes no
+`cards_left_out`. **The `card` read carries `listed`** beside `cards`: the
+board's own row for that card, whole.
 
 ## `bearings` is a sealed read
 
