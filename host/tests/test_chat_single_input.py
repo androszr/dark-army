@@ -20,7 +20,10 @@ def _read(name: str) -> str:
 def test_the_chat_draws_no_second_field():
     src = _read("MissionChatPane.swift")
     bars = src.split("private func answerBars(_ a: CommAnswers)", 1)[1].split("\n    }\n", 1)[0]
-    assert "AgentAskView(" in bars and "ownWords: .hidden" in bars
+    # Own words are written in the chat's one field, which the question
+    # gives the caret to.
+    assert "ChatAskQuestion(handle: handle," in bars
+    assert "ownWords: ownWords ? .host {" in _read("ChatAskBar.swift")
     assert src.count("MessageField(") == 1
     for name in ("AgentVerbBars.swift", "AgentSummary.swift", "RowBars.swift"):
         assert "ReplyBar" not in _read(name), name

@@ -30,7 +30,7 @@ final class WorkInHandCardTests: XCTestCase {
                      entries: [CommChat.QueueEntry] = []) -> ChatCardEnv {
         ChatCardEnv(session: "s", speaker: "Chief Agent", entries: entries,
                     selection: CommTranscriptSelection(), openCard: { _ in },
-                    live: { [] }, answer: { _, _ in "" },
+                    ask: { _ in nil },
                     work: work, linkDown: linkDown, visible: true)
     }
 

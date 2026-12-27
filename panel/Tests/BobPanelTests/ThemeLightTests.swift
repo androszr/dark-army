@@ -184,7 +184,6 @@ final class ThemeLightTests: XCTestCase {
             ("accent", GlassTint.accent.color!, Look.accentSoft),
             ("needsYou", GlassTint.needsYou.color!, Look.needsSoft),
             ("cyber", CommChatLook.cyber, Look.accent),
-            ("turn", CommChatLook.turn, Look.text),
         ] {
             assertSame(rgba(colour, .aqua), want(look.light), "\(name) in light")
         }
@@ -192,7 +191,6 @@ final class ThemeLightTests: XCTestCase {
         assertSame(rgba(Glass.smoke, .darkAqua),
                    rgba(NSColor(SignalTokens.canvas.opacity(0.55)), .darkAqua), "smoke in dark")
         assertSame(rgba(CommChatLook.cyber, .darkAqua), [0x50, 0xE0, 0x80, 255], "cyber in dark")
-        assertSame(rgba(CommChatLook.turn, .darkAqua), [0x7C, 0xB4, 0xFF, 255], "turn in dark")
     }
 
     // MARK: - what stays dark
@@ -301,16 +299,5 @@ final class ThemeLightTests: XCTestCase {
             }
         }
         return best
-    }
-
-    func testTheFallingLettersKeepTheirDarkColoursInDark() throws {
-        prepare()
-        let atlas = CommMatrixRain.atlas(font: Theme.mono(CommMatrixRain.glyphSize),
-                                         head: Theme.text, trail: CommChatLook.cyber,
-                                         scheme: .dark)
-        let head = try ink(atlas.bright[0])
-        let text = rgba(Theme.text, .darkAqua)
-        XCTAssertGreaterThan(head[3], 150, "the letter drew nothing")
-        XCTAssertGreaterThan(luminance(head), 0.6, "the brightest letter is \(head), not \(text)")
     }
 }

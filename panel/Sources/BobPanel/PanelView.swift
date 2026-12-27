@@ -1020,11 +1020,15 @@ struct PanelView: View {
 
     private func watchOpening<V: View>(_ base: V) -> some View {
         base
+        .onReceive(ChatNewest.shared.changed) {
+            if nav.commandState.newestMessage != ChatNewest.shared.can { publishCommandState() }
+        }
         // The dwell is re-stamped from every snapshot, including the first: a
         // panel opened onto a row that is already blocked must draw it in the
         // attention section, not five seconds later.
         .onAppear {
             AskPresses.shared.attach(client: client, actions: actions)
+            ChatMerge.shared.attach(board: board, client: client)
             refreshAttentionHold()
             syncKeyFlags()
             selectTopAttentionIfNeeded()
@@ -1520,6 +1524,8 @@ struct PanelView: View {
             MessageFieldFocus.shared.expand()
         case .attachFile:
             MessageFieldFocus.shared.attach()
+        case .newestMessage:
+            ChatNewest.shared.press()
         case .newCard:
             board.openComposer(defaultProject: boardMirror.projectFilter.count == 1
                                    ? boardMirror.projectFilter.first ?? "" : "",
@@ -1653,6 +1659,7 @@ struct PanelView: View {
             client: client,
             onInputFocus: { setStripEditing($0) },
             onTerminalFocus: { keys.terminalFocused = $0 },
+            onAskHold: { keys.askHeld = $0 },
             answers: { missionAnswers($0) },
             covered: dashboardOpen,
             onChief: { openChiefFromBanner(surface: "column") },
@@ -1742,7 +1749,8 @@ struct PanelView: View {
             needs: needs.count, canBack: nav.canBack, canForward: nav.canForward,
             projects: projects.map(\.name), canNewTerminal: offersAdhocTerminal,
             pageKeys: nav.spot.place == .library, pageCovered: pageCovered,
-            closableTab: closableTab, messageField: MessageFieldFocus.shared.active)
+            closableTab: closableTab, messageField: MessageFieldFocus.shared.active,
+            newestMessage: ChatNewest.shared.can)
     }
 
     /// Everything that follows a move, however it was made.
@@ -3344,7 +3352,8 @@ struct PanelView: View {
                             },
                             name: ChiefAgent.title,
                             chief: true,
-                            answers: missionAnswers(tab.sessionId))
+                            answers: missionAnswers(tab.sessionId),
+                            onAskHold: { keys.askHeld = $0 })
                 .equatable()
                 .id(tab.sessionId)
                 .frame(maxWidth: .infinity, maxHeight: .infinity)

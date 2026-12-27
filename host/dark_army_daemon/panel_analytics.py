@@ -50,7 +50,7 @@ CARD_VERBS = (
 )
 CARD_VIA = ("tile", "card_window", "menu", "drop", "batch", "row",
             "library",
-            "context_menu")
+            "context_menu", "chat")
 SESSION_VERBS = (
     "jump", "dismiss", "stop", "delete", "close_terminal", "low_priority",
     "switch_local",
@@ -74,6 +74,7 @@ SHORTCUTS = (
     "text_bigger", "text_smaller", "text_actual", "full_screen", "flags",
     "settings", "new_card", "new_terminal", "close_window", "minimise",
     "hide", "quit", "refresh", "main_press", "expand_field", "attach_file",
+    "newest_message",
 )
 #: A banner of the window's frame and what was pressed on it
 #: (`WindowBanners`).
@@ -115,7 +116,8 @@ COMM_FOLD_KINDS = ("briefing", "handoff", "milestone", "review", "wake", "nudge"
 COMM_CARD_KINDS = ("briefing", "question", "answer", "handoff", "milestone", "report",
                    "work", "message")
 COMM_CARD_ACTIONS = ("option", "undo", "open_card", "open_name", "copy_hash",
-                     "show_all", "raw", "answer", "open_board", "open_agent")
+                     "show_all", "raw", "answer", "open_board", "open_agent",
+                     "merge")
 COMM_TARGETS = ("mission", "agent", "unknown")
 COMM_COMPLETIONS = ("slash", "file")
 #: Which Mac document reader a copy came from, in the order of the panel's
@@ -251,7 +253,9 @@ PANEL_EVENTS: dict = {
     "new_terminal_opened": {"place": _set(("top_bar",))},
     # The button over a chat scrolled up (`plans/2026-12-22-chat-holds-still.md`).
     "comm_newest_pressed": {"surface": _set(("mac",)),
-                            "kind": _set(("plain", "new", "needs_ok"))},
+                            "kind": _set(("plain", "new", "needs_ok")),
+                            "distance": _set(("near", "far")),
+                            "via": _set(("button", "key"))},
     # The Chief Agent's door pressed open (`plans/2026-12-20-chief-agent.md`).
     "chief_opened": {"surface": _set(("rail", "banner", "column", "palette", "talk"))},
     # The Delivery Lead's row pressed open (`docs/delivery-lead.md`).

@@ -51,11 +51,14 @@ final class MessageFieldTests: XCTestCase {
         var body: some View {
             VStack(spacing: 0) {
                 Color.clear
-                MessageField(session: session, name: "Vex", chat: chat, route: stage.route,
-                             working: stage.working, asking: stage.asking, placeholder: "Message Vex",
-                             pane: 700, handle: handle, onInputFocus: { _ in },
-                             press: press, send: send)
-                    .equatable()
+                ChatFoot(handle: handle, onHeight: {}, above: { EmptyView() },
+                         line: { EmptyView() }, question: { EmptyView() }) {
+                    MessageField(session: session, name: "Vex", chat: chat, route: stage.route,
+                                 working: stage.working, asking: stage.asking, placeholder: "Message Vex",
+                                 pane: 700, handle: handle, onInputFocus: { _ in },
+                                 press: press, send: send)
+                        .equatable()
+                }
             }
             .frame(width: stage.width, height: 700)
         }
@@ -140,8 +143,24 @@ final class MessageFieldTests: XCTestCase {
         stage.width = 300
         settle(field)
         same("narrow")
-        XCTAssertEqual(field.frame.width, 300 - 36 - 2 * MessageShape.side, accuracy: 1)
+        XCTAssertEqual(field.frame.width, 300 - 2 * ChatColumn.side - 2 * MessageShape.side, accuracy: 1)
         XCTAssertTrue(view.undoManager?.canUndo == true, "the undo history is kept")
+    }
+
+    /// What a chat puts in the field never costs a word already there.
+    func testAPhraseAndAQuoteKeepTheDraft() throws {
+        let (_, handle, field) = try open(chat: .lead)
+        field.textView.insertText("My words", replacementRange: field.textView.selectedRange())
+        settle(field)
+        handle.phrase("continue")
+        settle(field)
+        XCTAssertEqual(sent.count, 1)
+        XCTAssertEqual(field.textView.string, "My words")
+        handle.quote("his words")
+        settle(field)
+        XCTAssertEqual(field.textView.string, "My words\n> his words\n\n")
+        XCTAssertFalse(handle.empty)
+        XCTAssertFalse(handle.wordsAfterCaret)
     }
 
     /// Escape: the list or the large field first, one thing a press, and a

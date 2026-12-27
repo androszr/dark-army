@@ -22,6 +22,8 @@ enum WindowCommand: Hashable {
     case refresh, mainPress, copyPath
     /// The message field with the caret: large or small, and a file for it.
     case expandField, attachFile
+    /// To the end of the chat on screen.
+    case newestMessage
 }
 
 /// A chord: a key code for the keys a layout moves (digits, Tab, brackets),
@@ -44,6 +46,7 @@ struct WindowKey: Hashable {
         switch character {
         case "\t": out += "⇥"
         case "\r": out += "↩"
+        case Self.down: out += "↓"
         default: out += character.uppercased()
         }
         return out
@@ -66,6 +69,9 @@ struct WindowKey: Hashable {
         if !typed.isEmpty, typed.unicodeScalars.allSatisfy(\.isASCII) { return false }
         return Self.ansi[character.lowercased()] == pressed
     }
+
+    /// The ↓ key as a menu wants it.
+    static let down = "\u{F701}"
 
     static let ansi: [String: UInt16] = [
         "k": 40, "f": 3, "n": 45, "j": 38, "m": 46, "c": 8, "l": 37, "u": 32,
@@ -133,9 +139,9 @@ enum WindowCommands {
     /// nothing outside the page they act on.
     static let pageKeys: Set<WindowCommand> = [.refresh, .mainPress, .copyPath]
 
-    /// Keys a message field with the caret has; anywhere else they are the
-    /// press's own.
-    static let fieldKeys: Set<WindowCommand> = [.expandField, .attachFile]
+    /// Keys of a chat and its message field: where they can do nothing, and
+    /// in a hosted terminal, they are the press's own.
+    static let fieldKeys: Set<WindowCommand> = [.expandField, .attachFile, .newestMessage]
 
     static let table: [Row] = places + projects + agents + going + window
 
@@ -196,6 +202,9 @@ enum WindowCommands {
         Row(command: .needsList, title: "Needs You List",
             keys: [.command("n", shift: true)], menu: .go, group: .going,
             analytics: "needs_list"),
+        Row(command: .newestMessage, title: "Newest Message",
+            keys: [.command(WindowKey.down, code: 125)], menu: .go, group: .going,
+            analytics: "newest_message"),
         Row(command: .find, title: "Find Anything…", keys: [.command("k")],
             menu: .go, group: .going, analytics: "open_palette"),
         Row(command: .searchView, title: "Search This View", keys: [.command("f")],
@@ -307,6 +316,8 @@ struct WindowCommandState: Equatable {
     var closableTab = false
     /// A message field has the caret.
     var messageField = false
+    /// A chat on screen is scrolled up, and no words stand after its caret.
+    var newestMessage = false
 
     /// Whether a command can do anything now.
     func enabled(_ command: WindowCommand) -> Bool {
@@ -320,6 +331,7 @@ struct WindowCommandState: Equatable {
         case .mainPress: return pageKeys && !pageCovered
         case .closeTerminal: return closableTab
         case .expandField, .attachFile: return messageField
+        case .newestMessage: return newestMessage
         default: return true
         }
     }

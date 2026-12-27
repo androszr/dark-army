@@ -609,9 +609,12 @@ final class ChatHoldsStillTests: XCTestCase {
         XCTAssertNil(button(chat), "no button at the bottom")
         let height = chat.scroll.frame.height
         scrollUp(chat)
+        let read = anchor(chat)
         XCTAssertTrue(PumpWait.until { self.label(chat) == "Go to the newest messages" },
                       "no plain button: \(label(chat))")
         XCTAssertEqual(chat.scroll.frame.height, height, "the button took height from the chat")
+        XCTAssertEqual(place(read.tag, chat) ?? -10_000, read.y, accuracy: 1,
+                       "the button moved the words")
         adopt(plus(turns(45), 2))
         XCTAssertTrue(PumpWait.until { self.label(chat) == "2 new messages, go to them" },
                       "the count: \(label(chat))")
@@ -620,6 +623,57 @@ final class ChatHoldsStillTests: XCTestCase {
         settle(chat.host, 40)
         atNewest(chat.scroll, "one press takes them there")
         XCTAssertTrue(PumpWait.until { self.button(chat) == nil }, "the button clears")
+    }
+
+    /// From the first of 400 messages and from two screens up, by the button
+    /// and by the key: the same short glide, exactly to the end, and words on
+    /// screen in every frame of it. Also in an older Mac's lazy column.
+    func testTheJumpIsAsQuickFromTheTopAsFromNearby() {
+        defer { ChatStackKind.lazyForTests = false }
+        for lazy in [false, true] {
+            ChatStackKind.lazyForTests = lazy
+            let chat = open(400)
+            var took: [Double] = []
+            for far in [true, false] {
+                for key in [false, true] {
+                    if far {
+                        _ = PumpWait.until(timeout: 90) {
+                            self.wheel(chat, 6_000)
+                            self.settle(chat.host, 3)
+                            return self.place("M0.", chat).map { $0 >= 0 } == true
+                        }
+                        XCTAssertNotNil(place("M0.", chat), "the first message was never reached")
+                    } else {
+                        scrollUp(chat, 2 * chat.scroll.contentView.bounds.height)
+                    }
+                    let what = "lazy \(lazy), far \(far), key \(key)"
+                    XCTAssertTrue(ChatNewest.shared.can, what)
+                    let began = Date()
+                    if key {
+                        ChatNewest.shared.press()
+                    } else {
+                        ChatNewest.shared.target?.press(via: "button")
+                    }
+                    var blank = 0
+                    let there = PumpWait.until(timeout: 5, step: 0.004) {
+                        let seen = chat.scroll.contentView.bounds
+                        let words = self.texts(chat).contains {
+                            $0.convert($0.bounds, to: chat.scroll.contentView).intersects(seen)
+                        }
+                        if !words { blank += 1 }
+                        return self.gap(chat.scroll) <= 1
+                    }
+                    took.append(Date().timeIntervalSince(began))
+                    XCTAssertTrue(there, "\(what): \(gap(chat.scroll)) pt short of the end")
+                    XCTAssertEqual(blank, 0, "\(what): a frame with no words")
+                    settle(chat.host, 30)
+                    XCTAssertLessThanOrEqual(gap(chat.scroll), 1, "\(what): it did not stay")
+                }
+            }
+            print("JUMP lazy \(lazy): \(took)")
+            let far = min(took[0], took[1]), near = min(took[2], took[3])
+            XCTAssertLessThan(far, near + 0.5, "slower from far up than from near")
+        }
     }
 
     // MARK: - At the end, whatever was heard on the way there

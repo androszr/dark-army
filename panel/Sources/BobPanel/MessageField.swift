@@ -3,12 +3,25 @@ import Combine
 import SwiftUI
 import UniformTypeIdentifiers
 
-/// What the window's two keys and the chat's drop reach in a message field.
-/// The pane holds it, the field fills it in.
+/// What the window's keys, the chat's drop and what stands around the field
+/// reach in it, and what they read of it. The pane holds it unobserved, the
+/// field fills it in; only the line and the bar round the field watch it.
 @MainActor
-final class FieldHandle {
+final class FieldHandle: ObservableObject {
+    @Published var empty = true
+    @Published var focused = false
+    /// Words stand after the caret: ⌘↓ goes to their end first.
+    @Published var wordsAfterCaret = false
+    /// A line about the last spoken hold ("pick an answer above").
+    @Published var note = ""
     var expand: () -> Void = {}
     var attach: () -> Void = {}
+    /// Give the field the caret: an answer in the person's own words.
+    var focus: () -> Void = {}
+    /// Send a phrase by its key; a draft in the field stays.
+    var phrase: (String) -> Void = { _ in }
+    /// Put quoted words after what is typed, never over it.
+    var quote: (String) -> Void = { _ in }
     /// Nil where nothing can be written.
     var drop: (([NSItemProvider]) -> Void)?
 }
@@ -62,8 +75,6 @@ struct MessageField: View, Equatable {
     var column = false
     /// The chat's height, for the number of lines and the large field.
     var pane: Double = 0
-    /// The agent's named answers (`Agent.replyOptions`).
-    var options: [String] = []
     /// `DictateButton.available`, worked out by `CommRowFeed`.
     var dictation = false
     let handle: FieldHandle
@@ -83,7 +94,7 @@ struct MessageField: View, Equatable {
         a.session == b.session && a.name == b.name && a.chat == b.chat && a.route == b.route
             && a.folder == b.folder && a.working == b.working && a.asking == b.asking
             && a.placeholder == b.placeholder && a.column == b.column && a.pane == b.pane
-            && a.options == b.options && a.dictation == b.dictation && a.handle === b.handle
+            && a.dictation == b.dictation && a.handle === b.handle
     }
 
     @State private var draft: String
@@ -97,8 +108,6 @@ struct MessageField: View, Equatable {
     @State private var awaiting = false
     @State private var focused = false
     @StateObject private var completion = CommCompletionModel()
-    /// A line about the last spoken hold ("pick an answer above").
-    @State private var voiceNote = ""
     /// 60 % of the pane. The view's alone: never saved.
     @State private var large = false
     @State private var width: CGFloat = 0
@@ -112,7 +121,7 @@ struct MessageField: View, Equatable {
 
     init(session: String, name: String, chat: MessageFieldDesk.Chat, route: MessageRoute,
          folder: String = "", working: Bool, asking: Bool = false, placeholder: String,
-         column: Bool = false, pane: Double = 0, options: [String] = [],
+         column: Bool = false, pane: Double = 0,
          dictation: Bool = false, handle: FieldHandle,
          onInputFocus: @escaping (Bool) -> Void,
          press: @escaping (String) -> Void, send: @escaping (String) -> Bool,
@@ -129,7 +138,6 @@ struct MessageField: View, Equatable {
         self.placeholder = placeholder
         self.column = column
         self.pane = pane
-        self.options = options
         self.dictation = dictation
         self.handle = handle
         self.onInputFocus = onInputFocus
@@ -188,8 +196,7 @@ struct MessageField: View, Equatable {
         let under = large || FieldLines.controlsUnder(
             linesAtOneRowWidth: rows(oneRow), accessibility: typeSize.isAccessibilitySize)
         let scrolls = under && rows(width - 2 * MessageShape.side) > limit
-        VStack(alignment: .leading, spacing: 8) {
-            aboveField
+        VStack(alignment: .leading, spacing: 2) {
             MessageShape(under: under) {
                 if !pictures.isEmpty {
                     CommImageStrip(session: session, numbers: pictures) { number in
@@ -213,6 +220,7 @@ struct MessageField: View, Equatable {
                                   onCaret: { [caret] at in
                                       caret.at = at
                                       refreshCompletion()
+                                      tellCaret()
                                   },
                                   onAttach: { Self.attached($0) })
                     .layoutValue(key: FieldPartKey.self, value: .words)
@@ -253,14 +261,6 @@ struct MessageField: View, Equatable {
                 focused = true
             }
             .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
-            .lookGlass(in: RoundedRectangle(cornerRadius: 20, style: .continuous))
-            .overlay {
-                if focused {
-                    RoundedRectangle(cornerRadius: 20, style: .continuous)
-                        .strokeBorder(Look.accent.opacity(0.7), lineWidth: 1)
-                        .allowsHitTesting(false)
-                }
-            }
             .background(OutsidePress(on: large) { large = false })
             .overlay(alignment: .topLeading) { list }
             .accessibilityElement(children: .contain)
@@ -270,14 +270,11 @@ struct MessageField: View, Equatable {
                     .foregroundStyle(Look.warning)
                     .fixedSize(horizontal: false, vertical: true)
                     .padding(.horizontal, 12)
+                    .padding(.bottom, 10)
             }
         }
-        .padding(.horizontal, column ? 12 : 18)
-        .padding(.top, 8)
-        .padding(.bottom, 12)
-        .frame(maxWidth: 860)
-        .frame(maxWidth: .infinity)
         .onChange(of: focused) { _, now in
+            self.handle.focused = now
             if now { MessageFieldFocus.shared.take(self.handle) }
             else { MessageFieldFocus.shared.release(self.handle) }
             onInputFocus(now)
@@ -314,6 +311,8 @@ struct MessageField: View, Equatable {
         .onChange(of: folder) { _, _ in wire() }
         .onChange(of: draft) { _, text in
             refreshCompletion()
+            tellCaret()
+            self.handle.empty = text.isEmpty
             CommDrafts.set(session, text)
             // Emptied by hand: the next picture is `[image-1]` again.
             if text.isEmpty { CommImageRefs.forget(session) }
@@ -321,6 +320,7 @@ struct MessageField: View, Equatable {
         .onDisappear {
             CommDrafts.flush()
             MessageFieldFocus.shared.release(self.handle)
+            self.handle.focused = false
             onInputFocus(false)
         }
         .onReceive(NotificationCenter.default.publisher(for: CommDrafts.restored)) { note in
@@ -330,38 +330,6 @@ struct MessageField: View, Equatable {
     }
 
     // MARK: its parts
-
-    /// What stands over an empty field: the last hold's line, the agent's
-    /// named answers, and the Chief Agent's one visible phrase.
-    @ViewBuilder
-    private var aboveField: some View {
-        if !voiceNote.isEmpty {
-            Text(voiceNote)
-                .lookFont(.detail)
-                .foregroundStyle(Look.muted)
-                .fixedSize(horizontal: false, vertical: true)
-                .padding(.horizontal, 12)
-        }
-        if draft.isEmpty, !options.isEmpty {
-            AdaptiveRow {
-                ForEach(options, id: \.self) { option in
-                    LookVerbButton(verb: LookVerb(id: option, title: option, role: .outlined,
-                                                  action: { _ = send(option) }), size: .small)
-                }
-            }
-        }
-        if MessageFieldDesk.showsStatus(chat: chat, empty: draft.isEmpty, asking: asking,
-                                        route: route) {
-            AdaptiveRow {
-                LookVerbButton(verb: LookVerb(id: "status", title: CommRules.chiefStatus.label,
-                                              symbol: "sparkles", role: .plain,
-                                              action: { pressPhrase("status") }), size: .small)
-                Text("or type / for every phrase")
-                    .lookFont(.detail)
-                    .foregroundStyle(Look.muted)
-            }
-        }
-    }
 
     private var briefcase: some View {
         Button { openBriefcase() } label: {
@@ -385,7 +353,9 @@ struct MessageField: View, Equatable {
                 })
             }
             if let chiefRelease {
-                ChiefTalkButton(draft: $draft, note: $voiceNote, canAsk: route.sends,
+                ChiefTalkButton(draft: $draft, note: Binding(get: { handle.note },
+                                                             set: { handle.note = $0 }),
+                                canAsk: route.sends,
                                 release: chiefRelease, submit: { submit() })
             }
         }
@@ -475,12 +445,43 @@ struct MessageField: View, Equatable {
     private func wire() {
         handle.expand = { setLarge(!large) }
         handle.attach = { pickFiles(pictures: false) }
+        handle.empty = draft.isEmpty
+        handle.focus = {
+            guard route.writes else { return }
+            engagement.engaged = true
+            focused = true
+        }
+        handle.phrase = { key in
+            guard route.sends,
+                  let phrase = MessageFieldDesk.phrases(chat: chat).first(where: { $0.key == key })
+            else { return }
+            sendPhrase(phrase)
+        }
+        handle.quote = { words in
+            guard route.writes else { return }
+            draft = MessageFieldDesk.quoting(words, after: draft)
+            caret.at = (draft as NSString).length
+            engagement.engaged = true
+            focused = true
+        }
         handle.drop = route.writes ? { providers in
             Task { @MainActor in
                 let text = await CommDrop.text(from: providers, folder: folder, scope: session)
                 insert(text, how: "drop")
             }
         } : nil
+    }
+
+    /// Whether words stand after the caret. Never inside a view update: the
+    /// caret reports from AppKit, which may be mid-update.
+    private func tellCaret() {
+        let text = draft as NSString
+        let at = min(caret.at ?? text.length, text.length)
+        let after = !text.substring(from: at)
+            .trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        DispatchQueue.main.async { [handle] in
+            if handle.wordsAfterCaret != after { handle.wordsAfterCaret = after }
+        }
     }
 
     /// Paths or a picture's token at the caret the field last had.
@@ -904,20 +905,115 @@ private struct OutsidePress: NSViewRepresentable {
     static func dismantleNSView(_ view: Watch, coordinator: ()) { view.listen(false) }
 }
 
-/// What stands under a chat, in one block: the question or the agent's
-/// buttons, then the message field. Its height is told once, so a reader at
-/// the end keeps the last message in view whatever in it grew.
-struct ChatFoot<Above: View, Field: View>: View {
+/// The conversation's column: its words, and the bar under them.
+enum ChatColumn {
+    static let width: CGFloat = 640
+    static let side: CGFloat = 16
+    static let sideInColumn: CGFloat = 12
+    /// The line above the bar, kept whether anything is on it or not.
+    static let line: CGFloat = 28
+    static let barRadius: CGFloat = 20
+}
+
+/// What stands under a chat, in one block: the agent's buttons, one line for
+/// *Status & next* and the way to the newest message, then the glass bar with
+/// the open question above the message field. Its height is told once, so a
+/// reader at the end keeps the last message in view whatever in it grew.
+struct ChatFoot<Above: View, Line: View, Question: View, Field: View>: View {
+    @ObservedObject var handle: FieldHandle
+    /// The Chief Agent's own column.
+    var column = false
     let onHeight: () -> Void
     @ViewBuilder let above: Above
+    @ViewBuilder let line: Line
+    @ViewBuilder let question: Question
     @ViewBuilder let field: Field
 
     var body: some View {
+        let shape = RoundedRectangle(cornerRadius: ChatColumn.barRadius, style: .continuous)
+        let side = column ? ChatColumn.sideInColumn : ChatColumn.side
         VStack(spacing: 0) {
             above
-            field
+            line
+                .padding(.bottom, 6)
+                .padding(.horizontal, side)
+            VStack(spacing: 0) {
+                question
+                field
+            }
+            .environment(\.signalOnGlass, true)
+            // Behind the words, so the "/" list may stand out over the bar.
+            .background { Color.clear.lookGlass(in: shape) }
+            .overlay {
+                if handle.focused {
+                    shape.strokeBorder(Look.accent.opacity(0.7), lineWidth: 1)
+                        .allowsHitTesting(false)
+                }
+            }
+            .padding(.horizontal, side)
         }
+        .padding(.top, 6)
+        .padding(.bottom, 12)
+        .frame(maxWidth: ChatColumn.width + 2 * side)
+        .frame(maxWidth: .infinity)
         .onGeometryChange(for: CGFloat.self) { $0.size.height.rounded() } action: { _ in onHeight() }
+    }
+}
+
+/// The line above the bar: the Chief Agent's one visible phrase at the left,
+/// the way to the newest message at the right. Its height is always kept, so
+/// neither moves the words above it.
+struct ChatFootLine: View {
+    @ObservedObject var handle: FieldHandle
+    @ObservedObject var reader: CommReader
+    /// *Status & next* may be offered (`MessageFieldDesk.showsStatus`).
+    var status = false
+    /// The agent's named answers (`Agent.replyOptions`).
+    var options: [String] = []
+    var send: (String) -> Void = { _ in }
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            if !handle.note.isEmpty {
+                Text(handle.note)
+                    .lookFont(.detail)
+                    .foregroundStyle(Look.muted)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            if handle.empty, !options.isEmpty {
+                AdaptiveRow {
+                    ForEach(options, id: \.self) { option in
+                        LookVerbButton(verb: LookVerb(id: option, title: option, role: .outlined,
+                                                      action: { send(option) }), size: .small)
+                    }
+                }
+            }
+            HStack(spacing: 8) {
+                if status, handle.empty {
+                    LookVerbButton(verb: LookVerb(id: "status", title: CommRules.chiefStatus.label,
+                                                  symbol: "sparkles", role: .plain,
+                                                  action: { handle.phrase("status") }), size: .small)
+                    if reader.atBottom {
+                        // Steps aside for the button, and where it has no room.
+                        ViewThatFits(in: .horizontal) {
+                            Text("or type / for every phrase")
+                                .lookFont(.detail)
+                                .foregroundStyle(Look.muted)
+                                .fixedSize()
+                            Color.clear.frame(width: 0, height: 0)
+                        }
+                    }
+                }
+                Spacer(minLength: 0)
+                if !reader.atBottom {
+                    ChatNewestButton(reader: reader).transition(.opacity)
+                }
+            }
+            .frame(minHeight: ChatColumn.line)
+        }
+        .animation(Motion.animation(.easeOut(duration: 0.12), reduced: reduceMotion),
+                   value: reader.atBottom)
     }
 }
 

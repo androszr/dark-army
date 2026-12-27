@@ -29,6 +29,11 @@ final class CommTranscriptSelection: ObservableObject {
     var titles: () -> [String: String] = { [:] }
     /// Where a copy goes (a test seam).
     var write: (String) -> Void = CommClipboard.copy
+    /// A message's right-click rows, what one does, and a copy's word to the
+    /// person. Set by the pane.
+    var rows: (Int) -> [ChatMenuRow] = { _ in [] }
+    var act: (ChatMenuRow, Int) -> Void = { _, _ in }
+    var copied: () -> Void = {}
 
     private struct Held { weak var view: NSView? }
     /// Every run of every message: a message split by a chart or a banner
@@ -117,8 +122,9 @@ final class CommTranscriptSelection: ObservableObject {
         return nearest?.id
     }
 
-    /// Copy the held range as plain text and count it. Nothing without one.
-    func copy() {
+    /// Copy the held range, as plain text or as it was written, and count it.
+    /// Nothing without one.
+    func copy(markdown: Bool = false) {
         guard let range else { return }
         let held = source()
         let count = held.bubbles.filter {
@@ -126,7 +132,8 @@ final class CommTranscriptSelection: ObservableObject {
         }.count
         guard count > 0 else { return }
         write(CommTranscript.copyText(held.bubbles, in: range, name: held.name,
-                                      titles: titles()))
+                                      titles: titles(), markdown: markdown))
+        copied()
         PanelAnalytics.track("comm_selection_copied",
                              ["surface": "mac", "messages": count, "via": via.rawValue])
     }
@@ -140,28 +147,61 @@ enum CommTranscript {
     /// or shortened message is copied from its full text, and the steps and
     /// notes between messages are left out.
     static func copyText(_ bubbles: [CommChat.Bubble], in range: ClosedRange<Int>,
-                         name: String, titles: [String: String] = [:]) -> String {
+                         name: String, titles: [String: String] = [:],
+                         markdown: Bool = false) -> String {
         var parts: [String] = []
         var speaker: CommChat.Role?
         for bubble in bubbles.sorted(by: { $0.id < $1.id }) where range.contains(bubble.id) {
             guard bubble.role == .person || bubble.role == .agent else { continue }
-            // The person's own words are what is on screen: a picture they
-            // sent is drawn, so its path is not copied.
-            let typed = bubble.role == .person && bubble.shape == nil && bubble.fold == nil
-                ? SentPictures.split(bubble.text).words : bubble.text
-            if bubble.role == .person && typed.isEmpty { continue }
+            let words = Self.words(bubble, titles: titles)
+            if bubble.role == .person && words.isEmpty { continue }
             if speaker != bubble.role {
                 speaker = bubble.role
                 let who = bubble.role == .person ? "You" : name
                 let at = CommChat.clock(bubble.ts)
                 parts.append(at.isEmpty ? who : "\(who) · \(at)")
             }
-            // What is on screen: the names, whole (`CommChat.named`).
-            let words = CommChat.named(typed, names: bubble.names,
-                                       titles: titles, full: true)
-            parts.append(bubble.role == .person ? words : CommChat.plainText(words))
+            parts.append(markdown || bubble.role == .person ? words : CommChat.plainText(words))
         }
         return parts.joined(separator: "\n\n")
+    }
+
+    /// One message's words as they stand on screen, marks and all: the names
+    /// whole (`CommChat.named`), and no path for a picture the person sent,
+    /// which is drawn.
+    static func words(_ bubble: CommChat.Bubble, titles: [String: String] = [:]) -> String {
+        let typed = bubble.role == .person && bubble.shape == nil && bubble.fold == nil
+            ? SentPictures.split(bubble.text).words : bubble.text
+        return CommChat.named(typed, names: bubble.names, titles: titles, full: true)
+    }
+}
+
+/// The rows a right-click on a message offers.
+enum ChatMenuRow: Hashable {
+    case copy, copyMarkdown, quote, received, hideReceived
+
+    var title: String {
+        switch self {
+        case .copy: return "Copy"
+        case .copyMarkdown: return "Copy as Markdown"
+        case .quote: return "Quote in reply"
+        case .received: return "Show what was received"
+        case .hideReceived: return "Hide what was received"
+        }
+    }
+
+    /// The character, or "" for none, and whether ⌥ goes with ⌘.
+    var key: (character: String, option: Bool) {
+        switch self {
+        case .copy: return ("c", false)
+        case .copyMarkdown: return ("c", true)
+        default: return ("", false)
+        }
+    }
+
+    static func rows(quotes: Bool, received: Bool) -> [ChatMenuRow] {
+        [.copy, .copyMarkdown] + (quotes ? [.quote] : [])
+            + [received ? .hideReceived : .received]
     }
 }
 

@@ -23,7 +23,7 @@ chat (`CommRecall`, kept for the panel's run, images expanded to their
 paths), ↓ on that same text empties it; both only when nothing else wants
 the key (`CyberKey`, `CyberTextFieldMac.onKey`).
 
-**Clear chat.** The Mac's `···` in the phase bar holds *Clear chat…*, which
+**Clear chat.** The Mac's `···` on the chat's top line (`ChatStatusLine`) holds *Clear chat…*, which
 asks (`CommRules.clearQuestion`) and then types `/clear`. The phone's is
 behind the plus of its message field (`docs/phone-contract.md`, *The Comm tab
 talks to Lead Agents*). Stop is the send button.
@@ -99,14 +99,48 @@ chat takes words. What it offers, says and leaves out is `MessageFieldDesk`
   the limit; over it, Send waits and the field points at the briefcase.
 - Events `comm_field_expanded {surface}` and `comm_attach_used {how}`.
 
+**What stands round the field** is one block, `ChatFoot`: the agent's verbs, a
+line that is always 28 pt high (`ChatFootLine`: *Status & next* at the left,
+the way to the newest at the right), then one glass bar with the open question
+above the field (*The question above the field*). The column is 640 pt wide,
+and the bar ends where the words do (`ChatColumn`). The field tells the rest
+through `FieldHandle`, which the pane never observes.
+
+**What the chat shows** (`MessageFieldDesk.showing`): loading; "This chat did
+not load" with *Try again*; an empty chat with the agent's face and up to three
+phrases to start with (his and a lead's, never an agent's, none where the chat
+cannot be written to); or the conversation. Its first line says that the
+session starts there.
+
+## Jump to the newest (27 Dec 2026)
+
+A chat scrolled up shows *↓ Newest*, or *↓ 2 new*, on the line above the bar;
+⌘↓ does the same (`WindowCommand.newestMessage`). The numbers are `ChatJump`'s,
+byte for byte the phone's: from any distance the chat glides at most three
+quarters of a screen in 0.25 s, or stands at the end at once with Reduce
+Motion. `ChatJumper` sets the scroll view's own offset on every frame and reads
+the end again each time, so a message arriving on the way is reached. A wheel
+still running from before the press is swallowed; the reader's own turn of the
+wheel ends the glide. While it runs `CommReader.jumping` is true and nothing
+the geometry says is taken for the reader's.
+
+⌘↓ is for the chat whose field has the caret, else the main pane's chat, else
+the Chief Agent's column (`ChatNewest`). While words stand after the caret the
+key goes to the end of the words, as in any text. The person's own message
+sent from further up jumps the same way. Event `comm_newest_pressed
+{surface, kind, distance, via}`.
+
 ## Reading and history (13 Dec 2026)
 
-**Copy, Mac** (`CommReading.swift`). Hovering an agent run reveals under its
-last paragraph `copy · copy markdown · HH:mm` (mono 10 muted; the row's height
-is always kept, so it moves nothing). *copy* is the run's plain text
-(`CommChat.plainText`), *copy markdown* its raw markdown
-(`CommChat.runMarkdown`, the run's replies joined by a blank line); the word
-becomes mint "copied" for `CommChat.copiedHold` (1 s). A **run** is the
+**Copy, Mac** (`CommReading.swift`). Hovering an agent run reveals a copy
+button and `HH:mm` under its last paragraph (the row's height is always kept,
+so it moves nothing), and hovering a person's message the same beside it. It
+copies the plain text (`CommChat.plainText`) and says "Copied" for a moment
+over the chat's lower edge (`ChatCopied`). A **right-click on a message**
+offers *Copy* (⌘C), *Copy as Markdown* (⌥⌘C), *Quote in reply* where the chat
+can be written to, and *Show what was received*, the words exactly as Dark Army
+got them (`ChatMenuRow`), then the system's own rows; with words or messages
+selected the first two copy the selection. A **run** is the
 agent's consecutive replies (`CommChat.endsRun`); the pane holds the hovered
 run in `CommHover`, which it never observes. Every rendered code block
 (`MarkdownCodeBlock` in the byte-pinned `Markdown.swift`, drawn by every
@@ -160,7 +194,7 @@ offset is not reported). The 400-turn tail is unchanged.
 
 **Day dividers.** `CommChat.startsDay` / `dayLabel` (pure, byte-equal on both
 clients, `test_comm_chat.py`): a centred mono 10 subtle label between hairlines
-above the first bubble of a new calendar day — "Today", "Yesterday", else "Fri
+above the first bubble of a new calendar day (on the Mac no hairlines) — "Today", "Yesterday", else "Fri
 11 Dec" — judged against the nearest earlier bubble that has a time.
 
 **Files an agent sends are drawn** (19 Dec 2026). The chat folds every tool
@@ -345,7 +379,7 @@ closure; never the words, the reply, the locale or the key. Pinned by
 `test_mac_talk.py`, `TalkRulesTests`, `TalkShortcutTests` and
 `TalkControllerTests`.
 
-## The question dock (21 Dec 2026)
+## The question above the field (21 Dec 2026)
 
 His questions and permissions no longer insert and remove a card between the
 messages and the composer (the Mac) or sit inside the scroll's last rows (the
@@ -364,6 +398,12 @@ matches the question's own turn only (its first line ends with the question's
 first line); a status that merely quotes the question draws in full. The Mac counts `comm_ask_dock_shown {surface, kind, chief, lead}`
 once per question id. Pinned by `test_chief_voice.py` (`-k dock`) and
 `ChiefTalkTests`. What no test sees: whether the motion feels steady.
+
+On the Mac the question is a solid card inside the glass bar, above the field
+(`ChatAskBar`, `ChatAskBarTests`), and is the one question view
+(`AgentAskView`, `docs/panel-window-contract.md`). Its keys rest while the
+field has the caret, and *Something else…* gives the field the caret. A new
+question is spoken once.
 
 **The Chief Agent raises no dialogs** (21 Dec 2026): `AskUserQuestion` is denied
 to him at launch, so his dock shows only permissions. A decision he needs from
@@ -485,11 +525,12 @@ The words an agent receives do not change.
   question the name its tab has in the queue, served as the shape's `who`;
   once the asker asks again, only the later card has buttons
   (`CommChat.openEntries`); two matches are none; a several-part item is answered on the queue).
-  A press is `chief_queue_answer` and nothing else, held with Undo (three
-  seconds on the Mac, five on the phone, which asks Face ID at the tap when away
-  and writes the answer down without a task) (`CommChat.AnswerHold`, one shared `ChatAnswerHold` per client, so
-  hiding the panel or changing tabs cancels nothing; quitting inside the hold
-  sends nothing, and the phone sends at once when it leaves the foreground).
+  A press is `chief_queue_answer` and nothing else, held five seconds with
+  Undo. On the Mac the card draws the one question view and its press is
+  `AskPresses`', so an answer held anywhere shows as held here; once the item
+  leaves the queue the card says what was answered (`ChatGiven`). The phone
+  holds it in `ChatAnswerHold`, asks Face ID at the tap when away and sends at
+  once when it leaves the foreground.
   A button and a plain option draw the name over its explanation, whole; only
   the first option, which wears the tag, drops "(recommended)" or a leading
   "Recommended:" from its words (`CommChat.optionLabel`). A briefing row the
@@ -513,11 +554,14 @@ The words an agent receives do not change.
   several commits each comma part speaks for its own. SHIP and STOP come
   from a `VERDICT:` line alone, conflict and failed check from `Merge stopped
   on …`. The ticked checks end at the Verified list. A chip copies the
-  hash; no chip merges, pushes or starts. The phone adds one verb under the
+  hash; no chip merges, pushes or starts. The Mac adds **Review & merge** when
+  the report names exactly one card that offers it (`ChatMerge`, the card's own
+  press with its Undo). The phone adds one verb under the
   report: **Merge** when it names exactly one card the Mac offers Review &
   merge for (held five seconds with Undo), else **Open card**.
 
-**Raw** on every card shows the verbatim words. A card chip is drawn when
+**Raw** (on the Mac a quiet `{}` under the pointer, or the message's
+right-click) shows the verbatim words. A card chip is drawn when
 exactly one board card has that title and project, or the row names the card's
 code (*Names instead of codes*). Presses are
 `comm_card_action` / `phone_comm_card_action`. Pinned by `test_chat_cards.py`,

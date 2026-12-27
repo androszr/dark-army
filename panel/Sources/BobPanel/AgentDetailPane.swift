@@ -183,7 +183,8 @@ struct AgentDetailPane: View {
                             checkKey: manualCheckCard.map {
                                 $0.id + "|" + $0.manualCheckPath } ?? "",
                             onReplyFocus: onReplyFocus,
-                            onOpenCheck: onOpenManualCheck))
+                            onOpenCheck: onOpenManualCheck),
+                        onAskHold: onAskHold)
             .equatable()
     }
 

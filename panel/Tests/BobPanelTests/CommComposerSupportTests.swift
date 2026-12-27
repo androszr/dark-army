@@ -236,8 +236,8 @@ final class CommComposerSupportTests: XCTestCase {
     }
 
     func testTheWorkingRowsClockAndVerb() {
-        XCTAssertEqual(CommWorkingRow.clock(9.7), "9s")
-        XCTAssertEqual(CommWorkingRow.clock(125), "2m 05s")
+        XCTAssertEqual(CommWorkingRow.clock(9.7), "9 s")
+        XCTAssertEqual(CommWorkingRow.clock(125), "2 min 5 s")
         XCTAssertEqual(CommWorkingRow.verb(at: 0), CommWorkingRow.verbs[0])
         XCTAssertNotEqual(CommWorkingRow.verb(at: 4.1), CommWorkingRow.verb(at: 0))
         XCTAssertEqual(CommWorkingRow.dots(at: 1.6), "...")

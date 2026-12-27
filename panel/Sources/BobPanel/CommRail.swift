@@ -44,6 +44,8 @@ struct MissionTerminalColumn: View {
     @ObservedObject var client: DaemonClient
     var onInputFocus: (Bool) -> Void = { _ in }
     var onTerminalFocus: (Bool) -> Void = { _ in }
+    /// A question above the message field has the keyboard.
+    var onAskHold: (Bool) -> Void = { _ in }
     /// What a session's answer bars (permission, questions, reply) are built
     /// from, handed in by the panel that owns `RowActions`; nil draws the
     /// chat's own card.
@@ -458,7 +460,8 @@ struct MissionTerminalColumn: View {
                                             : extra?.scout == true ? "Scout" : CommChat.title,
                                         chief: extra?.chief == true,
                                         onAskChief: deliveryShowing ? onChief : nil,
-                                        answers: deliveryShowing ? nil : answers(activeSession))
+                                        answers: deliveryShowing ? nil : answers(activeSession),
+                                        onAskHold: onAskHold)
                             .equatable()
                             .id(activeSession)
                             .frame(maxWidth: .infinity, maxHeight: .infinity)

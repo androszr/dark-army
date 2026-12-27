@@ -118,6 +118,7 @@ enum CardVia: String {
     case row = "row"
     case library = "library"
     case contextMenu = "context_menu"
+    case chat = "chat"
 }
 
 enum SessionVerb: String {

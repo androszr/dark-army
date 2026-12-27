@@ -56,6 +56,30 @@ final class MessageFieldDeskTests: XCTestCase {
         XCTAssertEqual(Desk.count(length: 1840, scrolls: true), "1,840 / 2,000")
     }
 
+    func testWhereTheChatStands() {
+        XCTAssertEqual(Desk.status(.working, steps: 12, elapsed: 102), "Working · step 12 · 1 min 42 s")
+        XCTAssertEqual(Desk.status(.working), "Working")
+        XCTAssertEqual(Desk.status(.needsYou, permission: true), "Waiting for you · a command")
+        XCTAssertEqual(Desk.status(.needsYou), "Waiting for you · a question")
+        XCTAssertEqual(Desk.status(.ended), "Ended · terminal closed")
+        XCTAssertFalse(Desk.saysStatus(chat: .agent, phase: .working), "its page says it")
+        XCTAssertFalse(Desk.saysStatus(chat: .chief, phase: .needsYou), "his question says it")
+        XCTAssertTrue(Desk.saysStatus(chat: .lead, phase: .needsYou))
+        XCTAssertEqual(Desk.showing(loaded: false, linkDown: false, empty: true), .loading)
+        XCTAssertEqual(Desk.showing(loaded: false, linkDown: true, empty: true), .failed)
+        XCTAssertEqual(Desk.showing(loaded: true, linkDown: true, empty: false), .talk)
+        XCTAssertEqual(Desk.showing(loaded: true, linkDown: false, empty: true), .empty)
+        XCTAssertEqual(Desk.starters(chat: .chief, route: .terminal).map(\.key),
+                       ["status", "leads", "lineup"])
+        XCTAssertTrue(Desk.starters(chat: .chief, route: .none(reason: "why")).isEmpty)
+        XCTAssertTrue(Desk.starters(chat: .agent, route: .terminal).isEmpty)
+    }
+
+    func testAQuoteGoesAfterWhatIsWritten() {
+        XCTAssertEqual(Desk.quoting("one\ntwo", after: ""), "> one\n> two\n\n")
+        XCTAssertEqual(Desk.quoting("one", after: "My words"), "My words\n> one\n\n")
+    }
+
     func testHowManyLines() {
         XCTAssertEqual(Desk.lines(column: true, pane: 900, line: 17, asking: false), 12)
         XCTAssertEqual(Desk.lines(column: false, pane: 900, line: 17, asking: false), 14)
@@ -77,6 +101,8 @@ final class MessageFieldDeskTests: XCTestCase {
     func testWhatStandsAboveAnEmptyField() {
         XCTAssertTrue(Desk.showsStatus(chat: .chief, empty: true, asking: false, route: .terminal))
         XCTAssertFalse(Desk.showsStatus(chat: .chief, empty: false, asking: false, route: .terminal))
+        XCTAssertFalse(Desk.showsStatus(chat: .chief, empty: true, asking: false, route: .terminal,
+                                        silent: true), "an empty chat offers it as a starter")
         XCTAssertFalse(Desk.showsStatus(chat: .lead, empty: true, asking: false, route: .terminal))
         let four = ["Accept", "Iterate", "Stop", "Later"]
         XCTAssertEqual(Desk.answers(four, empty: true, asking: false, stopped: true,

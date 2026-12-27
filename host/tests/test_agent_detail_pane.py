@@ -64,7 +64,8 @@ def test_the_page_draws_the_one_question_view_and_the_one_verb_view():
     view = _read(PANEL_VIEW)
     detail = _read(DETAIL)
     summary = _read(PANEL / "AgentSummary.swift")
-    chat = _read(PANEL / "MissionChatPane.swift")
+    # The chat's stands above the message field (`ChatAskBar`).
+    chat = _read(PANEL / "MissionChatPane.swift") + _read(PANEL / "ChatAskBar.swift")
     for name in ("AgentAskView(", "AgentVerbBars("):
         assert view.count(name) == 0
         for host in (summary, detail, chat):

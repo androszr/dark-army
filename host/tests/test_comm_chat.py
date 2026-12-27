@@ -433,7 +433,7 @@ def test_both_chats_draw_the_state_the_step_and_the_receipts():
     for name, text in (("mac", mac), ("phone", phone)):
         assert "CommChat.liveStep(" in text, name
         assert "CommChat.receipts(" in text or "receipts(" in text, name
-    assert "CommPhaseBar(" in mac
+    assert "ChatStatusLine(" in mac
     assert "CommChat.phase(" in mac and "CommChat.phase(" in header
     # The phone's bar says the state in words (`ChatPageRules.stateWords`).
     assert "ChatPageRules.stateWords(" in (PHONE / "ChatHeader.swift").read_text()
@@ -524,7 +524,7 @@ def test_both_chats_window_and_open_on_the_newest():
     # conversation is drawn at once, no veil (13 Dec 2026).
     assert "if log.loaded {" in mac
     assert "CommChatVeil" not in mac and "decrypting the conversation" not in mac
-    assert "loading the conversation…" in mac
+    assert "MessageFieldDesk.showing(loaded: log.loaded" in mac
     assert ".onChange(of: log.loaded)" in mac
     # The phone jumps, unanimated, while it is still catching up.
     assert "if old == nil || (baseline < 0 && atBottom) {" in phone
@@ -581,7 +581,9 @@ def test_the_chat_stack_is_eager_so_a_typed_reply_never_blanks_it():
     assert "CommChatStack {" in body
     stack = src.split("private struct CommChatStack", 1)[1].split("// MARK:", 1)[0]
     eager, _, older = stack.partition("} else {")
-    assert "if #available(macOS 15, *) {" in eager
+    assert "if !ChatStackKind.lazy {" in eager
+    kind = src.split("enum ChatStackKind", 1)[1].split("private struct CommChatStack", 1)[0]
+    assert "if #available(macOS 15, *) { return false }" in kind
     assert "VStack(alignment: .leading, spacing: 10) { content }" in eager
     assert "LazyVStack" not in eager
     assert "LazyVStack" in older

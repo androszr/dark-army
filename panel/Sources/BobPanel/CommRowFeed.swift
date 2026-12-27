@@ -25,7 +25,7 @@ struct CommRowFacts: Equatable {
     var asks: [ChiefAsk] = []
 
     /// A row carrying only what the chat draws: the working folder, the
-    /// helpers, the dialog and whether a line may be typed. A field the pane
+    /// helpers, the dialog, when it started and whether a line may be typed. A field the pane
     /// starts reading must be copied here too, or it reads the stub default.
     static func slim(_ agent: Agent) -> Agent {
         var row = Agent.stub(sessionId: agent.sessionId)
@@ -35,6 +35,7 @@ struct CommRowFacts: Equatable {
         row.questions = agent.questions
         row.canTerminalInput = agent.canTerminalInput
         row.nickname = agent.nickname
+        row.startedAt = agent.startedAt
         return row
     }
 

@@ -68,7 +68,8 @@ hand, never a number.
 analytics word: ⌘1 to ⌘7 the seven views (Agents is ⌘7: it came last and moved no key), ⌃1 to ⌃9 the projects, ⌘[ ⌘] back
 and forward, ⌘J the next waiting, ⇧⌘N the list, ⌘K and ⌘F, ⌥⌘0 the column,
 ⌃⌘S the sidebar, ⌘/ the shortcut sheet, and, only while a message field has
-the caret, ⌥⌘E larger or smaller and ⇧⌘A a file (`docs/comm-composer.md`). The key monitor, the File, View and
+the caret, ⌥⌘E larger or smaller and ⇧⌘A a file, and, only while a chat is
+scrolled up, ⌘↓ its newest message (`docs/comm-composer.md`). The key monitor, the File, View and
 Go menus (`WindowMenus`), the sheet and the finder read it. A hosted terminal
 lets every ⌘ chord through except the line-editing keys, copy, paste and
 select all; ⌃ digits stay the terminal's. So **⌘K no longer clears a
@@ -1045,8 +1046,8 @@ rests within reach of the end, or whose own last move reached it
 (`CommChat.reachedEnd`, `CommChat.restsAtEnd`, `CommPlaceKeeper.confirmRest`),
 counts as at the bottom, so the button and its count go and, where the end has
 moved on since, the chat follows. macOS 14 keeps the foot row's signal.
-A button over the
-lower edge (`↓ Newest` / `↓ n new`, `comm_newest_pressed`) takes them to the
+A button on the
+line above the message field (`↓ Newest` / `↓ n new`, `comm_newest_pressed`) or ⌘↓ takes them to the
 newest; their own send and a session change go there too
 (`ChatHoldsStillTests`).
 

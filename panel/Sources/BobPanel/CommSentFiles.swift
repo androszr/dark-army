@@ -184,16 +184,16 @@ struct CommSentPicture: View {
                         .frame(width: fitted.width, height: fitted.height)
                         .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
                         .overlay(RoundedRectangle(cornerRadius: 8, style: .continuous)
-                            .stroke(Theme.rule, lineWidth: 1))
+                            .stroke(Look.line, lineWidth: 1))
                 } else if missing {
                     Text(CommPictureSlot.goneWords)
-                        .font(Theme.prose(12))
-                        .foregroundStyle(Theme.faint)
+                        .lookFont(.detail)
+                        .foregroundStyle(Look.muted)
                         .multilineTextAlignment(.center)
                         .padding(12)
                 } else {
                     RoundedRectangle(cornerRadius: 8, style: .continuous)
-                        .stroke(Theme.rule, lineWidth: 1)
+                        .stroke(Look.line, lineWidth: 1)
                 }
             }
             .frame(width: missing ? CommPictureSlot.goneWidth
@@ -203,6 +203,16 @@ struct CommSentPicture: View {
         }
         .buttonStyle(.plain)
         .clickable(shown != nil)
+        // Tab reaches it, Space opens it large; a drag takes the file out.
+        .focusable(shown != nil)
+        .onKeyPress(.space) {
+            open()
+            return .handled
+        }
+        .onDrag {
+            Self.admissible(path, guarded: guarded)
+                .flatMap { NSItemProvider(contentsOf: URL(fileURLWithPath: $0)) } ?? NSItemProvider()
+        }
         .accessibilityLabel(missing ? CommPictureSlot.goneWords
                             : from == "person" ? "Picture you sent"
                             : "Picture: \((path as NSString).lastPathComponent)")
@@ -272,8 +282,8 @@ private struct CommSentFileRow: View {
                     .lineLimit(1)
                     .truncationMode(.middle)
             }
-            .font(Theme.mono(11))
-            .foregroundStyle(gone ? Theme.faint : Theme.dim)
+            .lookFont(.detail)
+            .foregroundStyle(gone ? Look.muted : Look.text)
         }
         .buttonStyle(.plain)
         .clickable(!gone)

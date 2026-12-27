@@ -110,11 +110,10 @@ final class CommMeasuredOnceTests: XCTestCase {
     }
 
     func testTheWorkingRowsRoomFitsTheWidestVerbAndALongClock() {
-        let font = NSFont.monospacedSystemFont(ofSize: 11, weight: .regular)
+        let font = NSFont.monospacedSystemFont(ofSize: LookType.detail.size, weight: .regular)
         let verb = ("\(CommWorkingRow.widestVerb)..." as NSString).size(withAttributes: [.font: font]).width
-        let clockFont = NSFont.monospacedSystemFont(ofSize: 10, weight: .regular)
-        let clock = (CommWorkingRow.clock(59 * 60 + 59) as NSString).size(withAttributes: [.font: clockFont]).width
-        XCTAssertLessThanOrEqual(verb + 10 + clock, CommWorkingRow.wordsWidth)
+        let clock = (CommWorkingRow.clock(59 * 60 + 59) as NSString).size(withAttributes: [.font: font]).width
+        XCTAssertLessThanOrEqual(verb + 10 + clock + 12, CommWorkingRow.wordsWidth)
         XCTAssertEqual(CommWorkingRow.widestVerb, "reading the board")
     }
 }

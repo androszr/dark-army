@@ -29,7 +29,7 @@ final class WindowMenus: NSObject, NSMenuDelegate, NSMenuItemValidation {
             .receive(on: RunLoop.main)
             .sink { [weak self] _ in self?.refresh() }
             .store(in: &watching)
-        MessageFieldFocus.shared.changed
+        MessageFieldFocus.shared.changed.merge(with: ChatNewest.shared.changed)
             .receive(on: RunLoop.main)
             .sink { [weak self] _ in self?.refresh() }
             .store(in: &watching)
@@ -104,7 +104,7 @@ final class WindowMenus: NSObject, NSMenuDelegate, NSMenuItemValidation {
 
     func goMenu() -> NSMenu {
         let menu = make("Go")
-        for command in [WindowCommand.back, .forward, .nextWaiting, .needsList] {
+        for command in [WindowCommand.back, .forward, .nextWaiting, .needsList, .newestMessage] {
             add(command, to: menu)
         }
         menu.addItem(.separator())

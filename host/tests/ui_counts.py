@@ -64,6 +64,10 @@ HELP_SITES = {
     # The queued line's three icon buttons share one builder: the verb and
     # the card's title, spoken the same way.
     "BoardQueueRow.swift": 1,
+    # A chat card's quiet `{}` shows what was received, and the button to the
+    # newest message names its key (27 Dec 2026).
+    "ChatCardView.swift": 1,
+    "ChatNewest.swift": 1,
     "ChiefBanner.swift": 1,
     # One tooltip on the dashboard rows' icon buttons: the action and the
     # card, which an icon cannot say (the person asked for it, 22 Dec 2026).

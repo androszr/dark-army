@@ -65,3 +65,21 @@ def test_the_new_files_name_no_stream():
         assert "panel_terminal" not in SOURCES[name], name
     desk = (PANEL / "MessageFieldDesk.swift").read_text()
     assert re.findall(r"^import (\w+)", desk, flags=re.M) == ["Foundation"]
+
+
+def test_the_jump_is_the_phones():
+    assert (PANEL / "ChatJump.swift").read_bytes() == (PHONE / "ChatJump.swift").read_bytes()
+    # The key is the table's alone, and the glide is moved in one place.
+    assert SOURCES["WindowCommands.swift"].count('"newest_message"') == 1
+    assert _users("ChatJump.position(") == ["ChatNewest.swift"]
+
+
+def test_a_chat_that_did_not_load_says_so_in_the_phones_words():
+    title = re.search(r'failedTitle = "([^"]+)"', SOURCES["MessageFieldDesk.swift"]).group(1)
+    assert f'"{title}"' in (PHONE / "CommChatView.swift").read_text()
+
+
+def test_the_old_chat_parts_are_gone():
+    for gone in ("ChatAnswerHold", "CommMatrixRain", "CommPhaseBar", "CommNewPill",
+                 "CommAskDock", "CommChatClock"):
+        assert _users(gone) == [], gone

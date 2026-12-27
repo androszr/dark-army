@@ -725,7 +725,8 @@ else every four, only while shown, and sends on `terminal_input`. A dialog is an
 Terminal tab. The field is
 `MessageField`, one in every chat (`docs/comm-composer.md`, *One message
 field*); its line rule `FieldLines.swift` is byte-equal with the phone's
-(`test_mac_message_field.py`). Source of truth is
+(`test_mac_message_field.py`), and so are the jump's numbers, `ChatJump.swift`
+(*Jump to the newest* there). Source of truth is
 `snapshot.mission` (`MissionSection`, `TerminalModels.swift`; absent carries,
 present-but-undecodable throws, `Snapshot.Section.mission`)
 and `snapshot.agents.row(session:)`; `Agent.stub(sessionId:)` is what the
@@ -799,11 +800,9 @@ Both copies move together.
 
 **No veil.** The pane remounts per session (`.id(activeSession)`); a
 conversation already in `CommChatFeed`'s per-session memory is drawn at once
-at its newest message. A cold read is one centred row 20 px from the top, a
-breathing green caret and "loading the conversation…" (mono 11, muted), and
-the bubbles appear in place, unfaded. The matrix-rain veil (`CommChatVeil`,
-its 0.35 s settle and 0.22 s fade) is gone; the rain remains behind the empty
-welcome only.
+at its newest message. A cold read is one quiet loading line; a chat that
+never loaded says so with *Try again* (`docs/comm-composer.md`, *One message
+field*).
 
 **A reply arrives whole.** No typed reveal: the finished markdown fades in
 over `CommChat.fadeIn` (150 ms, `CommArrival`), selectable from the first
@@ -816,11 +815,10 @@ phone's (`test_comm_chat.py`).
 **The chat holds still under a reader:** `docs/panel-window-contract.md`.
 
 **The connection strip.** Two reads of `/api/conversation` in a row that fail
-(`CommChat.missesBeforeLost`) set `CommChatLog.linkDown` and lift the loading
-row; `CommLinkStrip` draws between the tab strip and the conversation a 26 px
-strip, amber at 8% with a 1 px amber 50% bottom border: "● Dark Army is not
-answering · last update HH:mm" (mono 10) and an outlined **Retry** (re-pulls).
-The next good read turns it mint for 1 s reading "back", then collapses. While
+(`CommChat.missesBeforeLost`) set `CommChatLog.linkDown`; above a conversation
+already loaded `CommLinkStrip` draws an amber strip, "Dark Army is not
+answering · last update HH:mm" and **Try again** (re-pulls). The next good read
+says "Back · up to date" for 1 s, then it goes. While
 it shows the composer's placeholder reads "Dark Army is not answering" —
 a sentence only (nothing queues): a send still goes out at once and is
 refused in words if the Mac does not take it. Event `comm_link_lost_shown {surface}`
@@ -831,25 +829,24 @@ refused in words if the Mac does not take it. Event `comm_link_lost_shown {surfa
 One phase, the same words on the Mac and the phone (`CommChat.phase`, in the
 byte-equal `CommChat.swift`): **WORKING**, **NEEDS YOU** (a permission or a
 question waits, outranking work), **YOUR TURN**, **ENDED**, and **STARTING**
-before a new session has its id. Colours: working `CommChatLook.cyber`, needs
-you `Theme.needsYou`, your turn `CommChatLook.turn` (#7cb4ff, apart from the
-green in hue and lightness), ended `Theme.faint` with a hollow dot.
+before a new session has its id. Colours on the phone: working `cyber`, needs
+you coral, your turn blue, ended faint with a hollow dot.
 
-- **The pill.** On the Mac, `CommPhaseBar` tops every chat pane (Comm and an
-  agent's Terminal tab): dot, word and a detail — the step count while
-  working, "permission" or "question" while waiting, "finished HH:mm" on
-  your turn. Under it 2 px: a painted sweep while working (static under
-  Reduce Motion or a hidden panel), solid alarm colour while waiting, the
-  hairline otherwise. On the phone the header's dot and word became
-  `CommPhonePhasePill`, the line under it `CommPhoneSweep`, and the pager's
-  tab dots take the phase colour.
+- **The top line, Mac.** `ChatStatusLine` says it in words
+  (`MessageFieldDesk.status`: "Working · step 12 · 1 min 42 s", "Waiting for
+  you · a question", "Your turn · finished 14:32"), muted, coral only while it
+  waits for the person. An agent's page says its state in its own bar, so there
+  only the `···` is drawn, and the Chief Agent's chat leaves it out while he
+  asks. On the phone the header's dot and word are `CommPhonePhasePill`, the
+  line under it `CommPhoneSweep`, and the pager's tab dots take the phase
+  colour.
 - **The working line names the step** (`CommChat.liveStep`): the newest tool
   call since the person's last words ("Read · CommChat.swift", cut at 64),
-  then "step N · 1m 42s" counted from the person's message. On the Mac
+  then "step N · 1m 42s" (the Mac: "1 min 42 s") counted from the person's message. On the Mac
   `CommWorkingRow` keeps its verb only before the first call and paints the
   clock alone; the phone draws `ChatWorkingLine` while the row runs.
 - **A receipt ends each exchange** (`CommChat.receipts`): "✓ Finished 14:32 ·
-  3m 05s · 12 steps" under the exchange's last reply, in the turn blue; the
+  3m 05s · 12 steps" under the exchange's last reply, quiet; the
   newest exchange has none while the agent runs. The Mac caches receipts and
   the live step in `CommChatFeed` beside the bubbles.
 - **The composer says what typing does** (`CommChat.phaseHint`): "Working —
@@ -861,7 +858,7 @@ green in hue and lightness), ended `Theme.faint` with a hollow dot.
 Focus on mount, Escape reaching the composer before `RailLayout.escapeRung`,
 ↑ recall, the "…" menu once a chat has words, `/` and `@` completion and the
 picture tiles: `docs/comm-composer.md`. Event `comm_completion_used {kind}`.
-Question dock, Chief Agent chat mic: `docs/comm-composer.md`.
+The question above the field, Chief Agent chat mic: `docs/comm-composer.md`.
 A sent picture draws above its words and opens large over the
 panel: `SentPictures`, byte-pinned with the phone's from `enum SentPictures {`
 down (`test_sent_pictures.py`); `docs/comm-composer.md`, *A sent picture*.

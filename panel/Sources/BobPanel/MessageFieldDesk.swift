@@ -117,6 +117,94 @@ enum MessageFieldDesk {
         return near.isEmpty && scrolls ? "\(length)" : near
     }
 
+    /// `words` quoted under what is already written, which stays as it is.
+    static func quoting(_ words: String, after draft: String) -> String {
+        let lines = words.trimmingCharacters(in: .whitespacesAndNewlines)
+            .components(separatedBy: "\n").map { $0.isEmpty ? ">" : "> " + $0 }
+            .joined(separator: "\n")
+        return (draft.isEmpty ? "" : draft + "\n") + lines + "\n\n"
+    }
+
+    // MARK: where the chat stands
+
+    /// The line on top of a chat. `steps` and `elapsed` are the running
+    /// turn's, `permission` what it waits for, `at` its last word's time.
+    static func status(_ phase: CommChat.Phase, steps: Int = 0, elapsed: Double? = nil,
+                       permission: Bool = false, at: Double = 0) -> String {
+        switch phase {
+        case .starting: return "Starting…"
+        case .working:
+            return (["Working"] + (steps > 0 ? ["step \(steps)"] : [])
+                + (elapsed.map { [spell($0)] } ?? [])).joined(separator: " · ")
+        case .needsYou:
+            return "Waiting for you · " + (permission ? "a command" : "a question")
+        case .yourTurn:
+            return at > 0 ? "Your turn · finished \(CommChat.clock(at))" : "Your turn"
+        case .ended:
+            return (at > 0 ? "Ended \(CommChat.clock(at))" : "Ended") + " · terminal closed"
+        }
+    }
+
+    /// "42 s", "1 min 42 s".
+    static func spell(_ seconds: Double) -> String {
+        let s = max(0, Int(seconds))
+        return s < 60 ? "\(s) s" : "\(s / 60) min \(s % 60) s"
+    }
+
+    /// Whether the chat says its state: an agent's page says it in its own
+    /// bar, and the Chief Agent's question says it below.
+    static func saysStatus(chat: Chat, phase: CommChat.Phase) -> Bool {
+        chat != .agent && (chat != .chief || phase != .needsYou)
+    }
+
+    // MARK: what the chat shows
+
+    enum Showing: Equatable { case loading, failed, empty, talk }
+
+    /// The conversation's place, before the first words and after them. A
+    /// lost link with words held is `.talk` under the strip.
+    static func showing(loaded: Bool, linkDown: Bool, empty: Bool) -> Showing {
+        guard loaded else { return linkDown ? .failed : .loading }
+        return empty ? .empty : .talk
+    }
+
+    static let loadingWords = "Loading the conversation"
+    static let failedTitle = "This chat did not load"
+    static let failedReason = "Dark Army on this Mac is not answering."
+    static let linkBack = "Back · up to date"
+    static let startWords =
+        "This is the start of the session. Anything earlier is in the terminal."
+
+    static func emptyTitle(chat: Chat, name: String) -> String {
+        switch chat {
+        case .chief: return "Ask the Chief Agent anything"
+        case .lead: return "Ask \(short(name)) anything"
+        case .agent: return "Nothing said here yet"
+        }
+    }
+
+    static func emptyWords(chat: Chat, name: String, started: Double, starters: Bool) -> String {
+        guard chat == .agent else {
+            return starters ? "Type a message, or start with one of these." : "Nothing said here yet."
+        }
+        return started > 0
+            ? "\(short(name)) started at \(CommChat.clock(started)) and hasn’t written yet."
+            : "\(short(name)) hasn’t written yet."
+    }
+
+    /// The phrases an empty chat offers to begin with.
+    static func starters(chat: Chat, route: MessageRoute) -> [Phrase] {
+        guard route.sends else { return [] }
+        let keys: [String]
+        switch chat {
+        case .chief: keys = ["status", "leads", "lineup"]
+        case .lead: keys = ["needs_me", "continue"]
+        case .agent: keys = []
+        }
+        let all = phrases(chat: chat)
+        return keys.compactMap { key in all.first { $0.key == key } }
+    }
+
     // MARK: how high
 
     static let linesInColumn = 12
@@ -132,8 +220,9 @@ enum MessageFieldDesk {
         let most = column ? linesInColumn : linesElsewhere
         guard pane > 0, line > 0 else { return most }
         let question = asking ? pane * CommChat.askDockMaxFraction : 0
-        // The top line, two lines of the chat, and the field's own edges.
-        let free = pane - question - 40 - 2 * line - 60
+        // The top line, two lines of the chat, the line above the bar, and
+        // the field's own edges.
+        let free = pane - question - 40 - 2 * line - 34 - 60
         return min(most, max(fewestLines, Int(free / line)))
     }
 
@@ -188,8 +277,10 @@ enum MessageFieldDesk {
     }
 
     /// The one phrase on show above the Chief's field.
-    static func showsStatus(chat: Chat, empty: Bool, asking: Bool, route: MessageRoute) -> Bool {
-        chat == .chief && empty && !asking && route.sends
+    /// An empty chat offers it as its first starter instead.
+    static func showsStatus(chat: Chat, empty: Bool, asking: Bool, route: MessageRoute,
+                            silent: Bool = false) -> Bool {
+        chat == .chief && empty && !asking && !silent && route.sends
     }
 
     /// The agent's named answers above an empty field, where the question

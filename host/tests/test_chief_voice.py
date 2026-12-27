@@ -112,7 +112,7 @@ def test_dock_the_phone_ask_is_drawn_outside_the_message_scroll():
 
 def test_dock_the_mac_has_one_dock_always_in_the_layout():
     pane = (PANEL / "MissionChatPane.swift").read_text(encoding="utf-8")
-    assert "CommAskDock(" in pane
+    assert "ChatAskBar(" in pane
     assert "answerCard(" not in pane and "private var askCard" not in pane
 
 
