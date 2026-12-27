@@ -134,9 +134,9 @@ final class SettingsSearchTests: XCTestCase {
             if case .picks = $0 { return true }
             return false
         }
-        // The dial, the launcher choice, the load ceiling, the deploy
-        // re-runs and the default assistant: five runs, each its own action.
-        XCTAssertEqual(runs.count, 5)
+        // The dial, the launcher choice, the load ceiling, the test runs, the
+        // deploy re-runs and the default assistant: six runs, each its own action.
+        XCTAssertEqual(runs.count, 6)
         if case .picks(let action, let entries) = runs[0] {
             XCTAssertEqual(action, "set_board_parallel")
             XCTAssertEqual(entries.count, SettingsMenuModel.parallelOptions().count)
@@ -150,10 +150,14 @@ final class SettingsSearchTests: XCTestCase {
             XCTAssertEqual(entries.count, SettingsMenuModel.loadCeilingOptions.count)
         }
         if case .picks(let action, let entries) = runs[3] {
+            XCTAssertEqual(action, "set_suite_parallel")
+            XCTAssertEqual(entries.count, SettingsMenuModel.suiteParallelOptions.count)
+        }
+        if case .picks(let action, let entries) = runs[4] {
             XCTAssertEqual(action, "set_deploy_ci_reruns")
             XCTAssertEqual(entries.count, SettingsMenuModel.ciRerunOptions.count)
         }
-        if case .picks(let action, let entries) = runs[4] {
+        if case .picks(let action, let entries) = runs[5] {
             XCTAssertEqual(action, "set_default_tool")
             XCTAssertEqual(entries.count, SettingsMenuModel.defaultToolOptions.count)
         }
@@ -227,7 +231,7 @@ final class SettingsSearchTests: XCTestCase {
         let dial = pipeline.entries.compactMap(SettingsSearch.runKey)
         XCTAssertEqual(Set(dial), ["set_board_parallel", "set_board_launcher",
                                    "set_board_load_ceiling", "set_default_tool",
-                                   "set_deploy_ci_reruns"])
+                                   "set_deploy_ci_reruns", "set_suite_parallel"])
     }
 
     // MARK: - Folding

@@ -273,8 +273,8 @@ _NEW_DAEMON = {"PATH": "/usr/bin:/bin", "DARK_ARMY_CHECK_SECONDS": "6000"}
 
 
 @pytest.mark.parametrize("told, wait", [
-    (None, "900"), ("5399", "900"), ("junk", "900"), ("5400", "3600"),
-    ("6000", "3600"),
+    (None, "900"), ("5399", "900"), ("junk", "900"), ("5400", "3000"),
+    ("6000", "3000"),
 ], ids=["old-app", "too-short-a-limit", "nonsense-limit", "just-enough-wait",
         "this-app"])
 def test_the_wait_is_long_only_under_a_long_enough_daemon_limit(
@@ -297,9 +297,9 @@ def test_the_wait_and_testing_budgets_shrink_from_suite_to_suite(
         codes={"host_tests": (0, False, 100.0, 1000.0),
                "panel_tests": (0, False, 50.0, 790.0)})
     assert [_flags(r[1]) for r in runner.ran] == [
-        {"--timeout": "3600", "--run-limit": "1800"},
-        {"--timeout": "3500", "--run-limit": "800"},
-        {"--timeout": "3450", "--run-limit": "10"}]
+        {"--timeout": "3000", "--run-limit": "1800"},
+        {"--timeout": "2900", "--run-limit": "1200"},
+        {"--timeout": "2850", "--run-limit": "610"}]
 
 
 def test_a_long_wait_and_then_passing_tests_is_a_pass(tree, monkeypatch, capsys):
@@ -313,14 +313,14 @@ def test_a_long_wait_and_then_passing_tests_is_a_pass(tree, monkeypatch, capsys)
 def test_the_wait_ceiling_is_nothing_tested(tree, monkeypatch, capsys):
     code, keys, _out, runner = _run(
         tree, monkeypatch, capsys, env=_NEW_DAEMON,
-        codes={"host_tests": (75, True, 3600.0, 0.0),
+        codes={"host_tests": (75, True, 3000.0, 0.0),
                "panel_tests": (75, True, 1.0, 0.0),
                "phone_tests": (75, True, 1.0, 0.0)})
     assert code == 75 and len(keys) == 3
-    assert [_flags(r[1])["--timeout"] for r in runner.ran] == ["3600", "1", "1"]
+    assert [_flags(r[1])["--timeout"] for r in runner.ran] == ["3000", "1", "1"]
 
 
-@pytest.mark.parametrize("tested, expected", [(1800.0, 1), (300.0, 75)],
+@pytest.mark.parametrize("tested, expected", [(2400.0, 1), (300.0, 75)],
                          ids=["over-long-tests", "stuck-early"])
 def test_tests_past_their_testing_timeout_are_red(
         tree, monkeypatch, capsys, tested, expected):
@@ -330,7 +330,7 @@ def test_tests_past_their_testing_timeout_are_red(
         codes={"host_tests": (76, True, 40.0, tested)})
     assert code == expected
     assert ("merge check: host_tests failed (exit 76)" in out) == (expected == 1)
-    assert ("the tests ran past 30 minutes" in out) == (expected == 1)
+    assert ("the tests ran past 40 minutes" in out) == (expected == 1)
 
 
 def _split(tmp_path, script):
