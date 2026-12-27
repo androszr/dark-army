@@ -570,7 +570,10 @@ enum CommChat {
         let want = normalised(echo.text)
         guard received.contains(where: { $0.at >= echo.sentAt && normalised($0.text) == want })
         else { return false }
-        return want.hasPrefix("/") || turns.contains { $0.kind == "user" && $0.ts >= echo.sentAt }
+        // A picture's path starts with a slash too; a command holds only one.
+        let first = want.prefix { $0 != " " }
+        let command = first.hasPrefix("/") && !first.dropFirst().contains("/")
+        return command || turns.contains { $0.kind == "user" && $0.ts >= echo.sentAt }
     }
 
     /// The echoes still to draw: not landed or arrived, and not older than
