@@ -849,6 +849,8 @@ class _LandJob:
     put_back: object
     recheck: object
     land: object
+    #: The cards merged on top of this one (`daemon_merge_train`).
+    riders: list = dataclasses.field(default_factory=list)
 
 
 class BoardVerbsMixin:
@@ -20524,13 +20526,23 @@ class BoardVerbsMixin:
                 unchecked=unchecked, branch_tip=branch_tip,
                 merge_tip=merge_tip)
 
-        await self._merge_commit_and_move(_LandJob(
+        job = _LandJob(
             cid=cid, card=card, root=root, path=path, branch=branch,
             tip=branch_tip, trunk=trunk, base_tip=base_tip,
             subject=merges.merge_subject(card),
             body=merges.merge_body(card, branch_tip), lanes=lanes,
             check_landing=check_landing, abandon=abandon, put_back=put_back,
-            recheck=recheck, land=land))
+            recheck=recheck, land=land)
+        try:
+            await self._merge_commit_and_move(job)
+        except asyncio.CancelledError:
+            # A quit: every SHIP aboard stays on record for the restart.
+            for rider in job.riders:
+                self._pop_merging(rider.cid, rider.token)
+            job.riders = []
+            raise
+        finally:
+            await self._train_done(job)
 
     async def _merge_commit_and_move(self, job: "_LandJob") -> None:
         """The second half of a merge: the merge commit on the trunk's tip,
@@ -20591,6 +20603,11 @@ class BoardVerbsMixin:
                 self._lane_landing_set(cid, ("related", title))
                 await job.put_back()
                 return
+        # Other SHIPs waiting to land are merged on top and share the check.
+        head_commit = merge_tip
+        await self._train_couple(job)
+        if job.riders:
+            merge_tip = job.riders[-1].commit
         # The project's own checks, in the folder, at the merge commit.
         unchecked = False
         # A card whose reviewer left the whole suite to the landing moves
@@ -20626,10 +20643,14 @@ class BoardVerbsMixin:
             if check_landing:
                 limit = merges.LANDING_CHECK_TIMEOUT_SECONDS
                 extra = {"DARK_ARMY_CHECK_SECONDS": str(int(limit))}
+            if job.riders:
+                # Several merge commits: what they are judged against.
+                extra["DARK_ARMY_LANDS_ON"] = base_tip
             try:
                 refusal, failure, log = await loop.run_in_executor(
                     None, functools.partial(
-                        self._exec_setup_script, root, path, cid, branch,
+                        self._exec_setup_script, root, path, cid,
+                        "" if job.riders else branch,
                         rel=merges.MERGE_CHECK_SCRIPT, log_path=log_path,
                         timeout=limit, extra_env=extra))
             finally:
@@ -20658,7 +20679,8 @@ class BoardVerbsMixin:
                 duration_seconds=seconds, rerun_tests=len(reruns),
                 carried_suites=await loop.run_in_executor(
                     None, self._lane_carried_sync, log)
-                if check_landing and log else 0)
+                if check_landing and log else 0,
+                train=len(job.riders) + 1)
             await self._lane_note_reruns(card, reruns, needs_card)
             if busy:
                 if lanes:
@@ -20677,6 +20699,10 @@ class BoardVerbsMixin:
                 # A folder git would not put back stands as that stop.
                 if lanes and await self._folder_on_branch(path, branch):
                     self._lane_landing_set(cid, ("timed_out",))
+                return
+            if failure and job.riders and not await self._train_red(
+                    job, head_commit, failure, log):
+                await job.put_back()
                 return
             if failure:
                 await job.abandon(
@@ -20715,6 +20741,10 @@ class BoardVerbsMixin:
         if refusal:
             await job.abandon("blocked", refusal)
             return
+        if job.riders and not await self._train_recheck(job):
+            self._lane_landing_set(cid, ("again", {}))
+            await job.put_back()
+            return
         carried: list = []
         refusal = await self._merge_checkout_gate(root, trunk, base_tip,
                                                   merge_tip, carried)
@@ -20727,7 +20757,8 @@ class BoardVerbsMixin:
         if refusal:
             await job.abandon("blocked", refusal)
             return
-        await job.land(merge_tip, "".join(carried), unchecked)
+        await job.land(head_commit, "".join(carried), unchecked)
+        await self._train_land(job)
 
     def _merge_recheck_sync(self, card, branch_tip: str) -> str:
         """The refusal words, or `""`: the gate's card-side rungs read afresh
@@ -20963,7 +20994,10 @@ class BoardVerbsMixin:
             self._lane_suite_skipped_set(cid, False)
             self._lane_drop_kept(cid)
             self._log_card_event(done, "card_merged", trunk=trunk,
-                                 batch=int(batch), **merged_extra, **figures)
+                                 batch=int(batch), train=int(
+                                     ((self._merging or {}).get(cid) or {})
+                                     .get("train") or 1),
+                                 **merged_extra, **figures)
             self._standing_merge_landed()
             await self._note_merge_outcome(done, "merged")
         logger.info("card %s: merged %s into %s", cid[:8], branch, trunk)
@@ -22758,6 +22792,8 @@ class BoardVerbsMixin:
                 continue
             if now_tip != tip:
                 refusal = merges.TIP_CHANGED_REFUSAL
+            if lanes and refusal == merges.MERGE_RUNNING_REFUSAL:
+                continue  # aboard a train: its end says what becomes of it
             if refusal in self._REVIEW_MERGE_QUIET_REFUSALS:
                 # Settled, or the person's own merge is under way: nothing
                 # to write.
@@ -23088,9 +23124,14 @@ class BoardVerbsMixin:
             others = merges.REVIEW_BATCH_LINE_SUFFIX.format(
                 self._batch_others(group, cid))
             return (line + others).strip() if line else ""
-        if cid in (getattr(self, "_merging", None) or {}):
-            return ((getattr(self, "_merge_check_notes", None) or {}).get(cid)
-                    or merges.MERGING_NOTE)
+        merging = (getattr(self, "_merging", None) or {}).get(cid)
+        if merging is not None:
+            # A card on a train draws its first card's running check.
+            line = ((getattr(self, "_merge_check_notes", None) or {}).get(
+                merging.get("head") or cid) or merges.MERGING_NOTE)
+            others = int(merging.get("train") or 1) - 1
+            return line + (merges.TRAIN_SUFFIX.format(
+                others, "" if others == 1 else "s") if others > 0 else "")
         batch = getattr(self, "_merge_batch", None) or {}
         queue = list(batch.get("queue") or [])
         if cid in queue:

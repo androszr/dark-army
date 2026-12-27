@@ -151,7 +151,9 @@ waits on, at their word (`daemon_chief_waits.py`), which starts nothing.
 re-checked as it fires, per card (`docs/chief-agent.md`, *What a hand-off may do*).
 
 A Lead may also join two to four finished cards into one review and one
-landing (`docs/card-worktrees.md`, *Several cards as one review*).
+landing (`docs/card-worktrees.md`, *Several cards as one review*), for cards
+that change the same code; unrelated ones land together by themselves
+(*The merge train*).
 
 **Goals and autopilot** (5 Dec 2026,
 `plans/2026-12-05-autopilot-goals.md`, `goals.py`). A card of kind `goal`

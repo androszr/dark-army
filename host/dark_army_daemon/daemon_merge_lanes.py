@@ -976,6 +976,13 @@ class MergeLanesMixin:
         if card is None or str(card.get("column_name") or "") != "done":
             return
         kind = result[0]
+        if kind == "again":
+            # A train it was on did not land, and not because of this card:
+            # back to its place, with what the train said about it.
+            self._review_merge_pending = {
+                **(self._review_merge_pending or {}),
+                cid: {**landing, **result[1]}}
+            return
         if kind == "timed_out":
             # Its stop is recorded, and it is not retried.
             await self._lane_keep_review(cid, kind, landing.get("tip"))
