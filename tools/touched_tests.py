@@ -548,7 +548,10 @@ def _registry(root: Path, module: str):
 
 
 def asleep(root: Path, head: str) -> "list[str]":
-    """The test tools' own test files that nothing changed since `head` wakes."""
+    """The test tools' own test files that nothing changed since `head` wakes;
+    none in a checkout older than the list."""
+    if not (root / "host/tests/tooling_tier.py").is_file():
+        return []
     return _registry(root, "tooling_tier").asleep([p for _, p in changes(root, head)])
 
 
@@ -589,6 +592,8 @@ def affected_guard(tree: Tree, changed: "list[tuple[str, str]]", files: "set[str
     file is picked or reaches a changed module."""
     registry = _registry(tree.root, "guard_tier")
     entries = guard_entries(tree.root)
+    if not (hasattr(registry, "REPO_WIDE") and hasattr(registry, "SAFETY")):
+        return entries  # a list of another shape: all of it
     always = registry.REPO_WIDE - getattr(registry, "NARROW", frozenset())
     apps = any(path.startswith(tuple(APP_TREES)) for _, path in changed)
     modules = {m.groups() for _, p in changed

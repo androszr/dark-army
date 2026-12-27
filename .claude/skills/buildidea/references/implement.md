@@ -350,7 +350,7 @@ on the last code; the closing verifier gets `repaired: yes`.
 
 Run gates reached by the final delta:
 
-- While fixing: `pytest-targeted` on the failing ids, then `gate.sh run pytest-touched <dispatch>` (no command: the touched tests and the guards the change can affect; `full` means the picker failed and becomes `pytest-full`)
+- While fixing: `pytest-targeted` on the failing ids, then `gate.sh run pytest-touched <dispatch>` (no command: the touched tests and guards; `full`: the picker failed, run `pytest-full`)
 - While building or fixing `panel/` or `ios/`: `gate.sh run swift-targeted|phone-targeted <dispatch> -- <Class>…`, the test classes the change edits and those naming a type it changes
 - Off a card branch, once (Phase 6.10): `cd host && python3 ../tools/suite_lock.py -- .venv/bin/pytest -q -n 8 -p no:cacheprovider` — eight workers, never one per core
 - Python: `cd host && .venv/bin/python -m compileall -q -x agent_pack dark_army_daemon dark_army_menubar`
