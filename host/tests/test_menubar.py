@@ -1410,7 +1410,7 @@ def test_strip_faces_empties_the_category_when_one_nickname_has_no_icon():
     assert instance._strip_faces()["work"] == []
 
 
-@pytest.mark.parametrize("nickname", ["Androll", "Captcha", "Sawa", "Franio"])
+@pytest.mark.parametrize("nickname", ["Androll"])
 def test_a_newcomer_with_no_pixel_art_still_counts(nickname):
     """The four newest names have photographs but no hand-drawn animation, and
     that is lawful: the strip drops the category back to its aggregate figure

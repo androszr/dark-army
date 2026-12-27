@@ -151,6 +151,19 @@ class Copy:
         self.git("update-ref", "refs/heads/run", commit)
         return self
 
+    def no_secrets(self, head: str, more=()) -> None:
+        """`Nothing` when a name that looks like a secret is among `more` or
+        among all that `head` would carry beyond main: its commits travel too, so
+        a file that a later one deleted counts."""
+        since = self.git("merge-base", head, _main_commit(self.root))
+        old = _names(self.git("ls-tree", "-r", "-t", "-z", "--name-only", "--full-tree",
+                              since))
+        sent = {line.partition(" ")[2] for line in self.git(
+            "rev-list", "--objects", head, "^" + since).splitlines()}
+        if any(fnmatch.fnmatchcase(part, glob) for name in {*sent, *more} - old
+               for part in name.lower().split("/") for glob in SECRET_GLOBS):
+            raise Nothing("secret_file")
+
     def freeze(self) -> "Copy":
         """The folder as it stands, new files included, as one commit: `HEAD`
         itself when nothing differs. The same files give the same id."""
@@ -167,13 +180,7 @@ class Copy:
         real = _names(_git("-C", str(self.root), "ls-files", "-z"))
         if any(os.path.lexists(str(self.root / name)) for name in real - there):
             raise Nothing("unclear")  # added by force: the copy would lack it
-        # What this branch has added since main, committed or not.
-        since = self.git("merge-base", head, _main_commit(self.root))
-        new = _names(self.git("diff", "--cached", "--name-only", "--no-renames",
-                              "--diff-filter=A", "-z", since))
-        if any(fnmatch.fnmatchcase(part, glob) for name in new
-               for part in name.lower().split("/") for glob in SECRET_GLOBS):
-            raise Nothing("secret_file")
+        self.no_secrets(head, there)
         tree = self.git("write-tree")
         if tree == self.git("rev-parse", head + "^{tree}"):
             return self.take(head)
@@ -392,8 +399,9 @@ def send(folder: Path, lock: Path, kind: str, copy_of, line: dict, asleep=(),
          ) -> "tuple[dict, dict]":
     """`(machine, result)` of a run somewhere else, or `Nothing`."""
     states, why, asked = link.read_state(folder), "off", 0
-    now = time.time()
-    for machine in link.in_order(link.read_list(folder), states):
+    now, listed = time.time(), link.read_list(folder)
+    who = {m["id"]: _who(folder, m) for m in listed}
+    for machine in link.in_order(listed, states):
         state = states.get(machine["id"]) or link.state_of({}, machine["id"])
         no = link.not_now(machine, state, kind, now, would_wait)
         if no:
@@ -407,6 +415,12 @@ def send(folder: Path, lock: Path, kind: str, copy_of, line: dict, asleep=(),
         fd = link.take_slot(lock, machine, slot)
         if fd is None:
             why = "busy"
+            continue
+        # While the place is held, its address and identity cannot change.
+        if who[machine["id"]] not in [_who(folder, m) for m in link.read_list(folder)
+                                      if m["on"]]:
+            os.close(fd)
+            why = "off"
             continue
         asked += 1
 
@@ -445,6 +459,15 @@ def send(folder: Path, lock: Path, kind: str, copy_of, line: dict, asleep=(),
         link.change_state(folder, machine["id"], passed)
         return machine, got
     raise Nothing(why)
+
+
+def _who(folder: Path, machine: dict) -> tuple:
+    """Which Mac an entry of the list stands for."""
+    try:
+        known = (link.key_folder(folder, machine["id"]) / "known_hosts").read_bytes()
+    except OSError:
+        known = b""
+    return machine["id"], machine["address"], known
 
 
 def _asks_other_tools(copy: Copy, state: dict) -> bool:
@@ -557,6 +580,10 @@ def go(tool, command: list, label: str, args, path: Path, at: float) -> "Went | 
                 raise _unclear()
             code = confirm(tool, command, args, root, copy, got, told)
             only = 0 if code else got["failed"]
+        over = _over_budget(root)
+        if told:
+            raise Told()
+        code = code or int(bool(over))
         if only:
             _say("%d failed only on the other Mac and pass here" % only)
             more["there_only"] = only
@@ -569,7 +596,9 @@ def go(tool, command: list, label: str, args, path: Path, at: float) -> "Went | 
                                          time.monotonic() - began, command=command), **more))
         print("suite lock: tested on the other Mac: commit %s, tree %s"
               % (copy.commit, copy.tree), flush=True)
-        if not code:
+        if over:
+            print(over, flush=True)
+        if not code or over and only == got["failed"]:
             skipped = ", %d skipped" % got["skipped"] if got["skipped"] else ""
             print("%d passed%s in %.2fs" % (got["passed"] + only, skipped, got["seconds"]),
                   flush=True)
@@ -589,6 +618,10 @@ def go(tool, command: list, label: str, args, path: Path, at: float) -> "Went | 
             _say("the other Mac proved nothing (%s); running here" % words)
         elif went.why not in QUIET:
             _say("other Mac not used (%s); running here as usual" % words)
+    except Exception:
+        if not told:
+            raise
+        left()
     finally:
         for copy in copies:
             copy.close()
@@ -597,6 +630,20 @@ def go(tool, command: list, label: str, args, path: Path, at: float) -> "Went | 
     if told and went.code is None:
         left()
     return went
+
+
+def _over_budget(root: Path) -> str:
+    """What the limit on tests says against this folder, or "". A whole run
+    judges itself by it (`host/tests/budget_watch.py`), but not there: main, the
+    limits and the person's yes are on this Mac."""
+    rule = root / "tools/suite_budget.py"
+    if not rule.is_file():
+        return ""
+    done = subprocess.run([sys.executable, str(rule), "card"], cwd=str(root),
+                          stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
+                          stderr=subprocess.STDOUT, timeout=300)
+    return done.stdout.decode("utf-8", "replace") + "test budget: red" \
+        if done.returncode else ""
 
 
 def _unclear() -> Nothing:
@@ -683,7 +730,7 @@ def follow(tool, lock: Path, commit: str, root: Path, verdict: Path) -> int:
     def copy_of() -> Copy:
         if not copies:
             copies.append(Copy(root))
-            copies[0].take(commit)
+            copies[0].take(commit).no_secrets(commit)
         return copies[0]
     try:
         for old in verdict.parent.glob("verdict-*"):  # of a check that was killed

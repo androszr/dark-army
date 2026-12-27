@@ -483,7 +483,8 @@ def test_only_a_whole_run_is_judged():
     assert budget_watch.whole_run(config(), {})
     for narrowed in (config("ARGS"), config(keyword="x"), config(maxfail=1)):
         assert not budget_watch.whole_run(narrowed, {})
-    assert not budget_watch.whole_run(config(), {"DARK_ARMY_LINE_RECORD": "/x"})
+    for name in ("DARK_ARMY_LINE_RECORD", "DARK_ARMY_BUDGET_ELSEWHERE"):
+        assert not budget_watch.whole_run(config(), {name: "/x"})
 
 
 def test_no_protected_test_is_gone():

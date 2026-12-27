@@ -746,6 +746,8 @@ def leave_verdict(path: "Path | None", root: Path, green: bool,
         spare = path.with_suffix(".tmp")
         counts = {word: int(n) for n, word in re.findall(
             r"(\d+) (passed|failed|error|skipped|xfailed|xpassed)", end)}
+        if not green and not counts.keys() & {"failed", "error"}:
+            return  # red on the test budget alone, which is judged only here
         # A green with a red in it passed at its second chance.
         spare.write_text(json.dumps({
             "commit": commit, "tree": tree, "green": green,

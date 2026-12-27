@@ -568,7 +568,8 @@ class MachineDesk:
         """New fields of one machine. Executor."""
         with self._files:
             self.machines = link.write_list(self.folder, lambda machines: [
-                link.clean({**m, **fields}) if m["id"] == key else m for m in machines])
+                link.clean({**m, **fields}) if m["id"] == key else m for m in machines],
+                named=tuple(fields))
 
     def _named(self, address, but: str = "") -> str:
         if not link.valid_address(address):

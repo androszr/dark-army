@@ -42,7 +42,9 @@ review's, a run with limits of its own and every other command stay here.
    first. Two are asked at most, 20 s each.
 2. What is sent is one commit made in a throwaway repository: the folder as it
    stands, new files included, ignored ones not. A file the branch has added
-   since `main` with a secret's name anywhere in its path keeps the run here. Nothing is written in the real repository.
+   since `main` with a secret's name anywhere in its path keeps the run here,
+   also when a later commit deleted it: the commits travel too. The same holds
+   for the merge below. Nothing is written in the real repository.
 3. There the code is checked out anew, its ids are compared before and after,
    and the folder is removed. Closing the connection ends everything there.
 4. **Only a clear answer counts**: these ids, whole numbers, at least one test
@@ -51,6 +53,10 @@ review's, a run with limits of its own and every other command stay here.
 5. **Red there is never red.** Up to 25 failed tests run again here, and only
    this Mac's answer counts. More than that runs whole here and leaves the machine
    alone for a while; so does, without the rest, a folder that has changed since.
+
+The limit on tests (`docs/test-budget.md`) is judged on this Mac, after the
+answer: main, the limits and the person's yes are here, and the run there does
+not judge itself.
 
 The last two lines are `suite lock: tested on the other Mac: commit …, tree …`
 and pytest's own shape of summary. `tools/suite_line_report.py --elsewhere` says
@@ -65,7 +71,9 @@ follower has its own session and its own log, shares no pipe with the check, is
 never waited for, and everything slow (the bundle too) is its own. When this
 Mac's verdict is final the check leaves one small file with the commit, the tree,
 the verdict and the numbers of tests; the follower compares. Its run there ends
-within 32 minutes, and it waits for the verdict as long as the check lives.
+within 32 minutes, and it waits for the verdict as long as the check lives. The
+limit on tests comes before all this: a merge over it starts no suite and no
+comparison, and a host run red on it alone leaves no verdict.
 
 | There | Here | `trust.matching` |
 |---|---|---|
@@ -111,7 +119,7 @@ or proposal reaches them (`setting_asks.HANDS_ONLY`).
 | This Mac's ssh settings weaken it | `-F /dev/null`; one key, no agent, no forwarding, four environment names |
 | The key is stolen | It opens a plain login that runs tests, with no terminal and no forwarding (`restrict`) |
 | An agent adds a Mac | It has no desk token. **Not a wall**: a program running as the person can edit the file |
-| Secrets travel | No ignored file, no new file named like a secret, four environment names |
+| Secrets travel | No ignored file, no commit that added a file named like a secret, four environment names |
 | A test poisons a later run there | The runner's words come from here each time and run under the system's Python; the code is new each time; the test tools' digest is kept here; no compiled file is read. A hostile program left running under that login is **not** stopped by this: switch *Checks before a merge* off for such a Mac |
 
 ## Setting one up

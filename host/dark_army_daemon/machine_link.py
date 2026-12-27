@@ -192,9 +192,10 @@ def read_list(folder: Path) -> list:
     return list(found.values())[:MOST_MACHINES]
 
 
-def write_list(folder: Path, change) -> list:
+def write_list(folder: Path, change, named=()) -> list:
     """`change(machines)` applied to a fresh reading and written whole. The
-    daemon alone calls this, on a person's press."""
+    daemon alone calls this, on a person's press; `named` are the fields it set,
+    written even where this copy reads them so already."""
     path = folder / LIST_NAME
     doc, damaged = read_doc(path)
     rows = doc.get("machines", [])
@@ -206,16 +207,17 @@ def write_list(folder: Path, change) -> list:
     strange = []  # an entry this copy cannot read stays as it is
     for raw in rows:
         machine = clean(raw)
-        if machine is None or machine["id"] in raws or machine["id"] not in before:
+        if machine is None or machine["id"] not in before:
             strange.append(raw)
-        else:
+        elif machine["id"] not in raws:  # a second one of the same id goes
             raws[machine["id"]] = raw
     machines = change(list(before.values()))
     # Only what the press changed is written: a step or a word of a newer build
     # is not turned into this one's.
     kept = [{**m, **raws.get(m["id"], {}), **{
         k: v for k, v in m.items() if k not in before.get(m["id"], {})
-        or before[m["id"]][k] != v}} for m in machines]
+        or before[m["id"]][k] != v or k in named and before[m["id"]] is not m}}
+        for m in machines]
     write_private(path, json.dumps({**doc, "v": 1, "machines": kept + strange}, indent=1))
     return machines
 

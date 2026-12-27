@@ -26,6 +26,8 @@ def whole_run(config, env):
     opt = config.option
     return (getattr(config.args_source, "name", "") == "TESTPATHS"
             and not env.get("DARK_ARMY_LINE_RECORD")
+            # On another Mac (`docs/testing-machines.md`): judged on this one.
+            and not env.get("DARK_ARMY_BUDGET_ELSEWHERE")
             and not any(getattr(opt, name, None) for name in (
                 "keyword", "markexpr", "deselect", "ignore", "ignore_glob",
                 "collectonly", "lf", "maxfail")))

@@ -834,6 +834,10 @@ def test_never_late_a_shadow_that_hangs_holds_and_turns_nothing(
     os.kill(int(pid.read_text()), signal.SIGKILL)
     assert "'follow'" in (folder / "test-machines/follow.log").read_text()
     verdict.unlink()
+    alone = lc.Proof()  # red on the test budget alone: nothing to compare
+    alone.lines = ["test budget: red", "=== 7 passed in 1.00s ==="]
+    lc.leave_verdict(verdict, tree, False, alone)
+    assert not verdict.exists()
     (tree / "tools/other_mac.py").unlink()  # missing: nothing differs
     assert land() == quiet
 

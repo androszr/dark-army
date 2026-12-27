@@ -127,7 +127,10 @@ one by its class. Any other is printed as a warning and priced at the ratchet.
   printed.
 - A whole host run (`tests/budget_watch.py`): the count, and the time outside
   GitHub, where time is printed only. A run of chosen files is not judged. A
-  run red on the budget is not turned green by running flaky tests again.
+  run red on the budget is not turned green by running flaky tests again. A card's
+  run that went to another Mac is not judged there: `tools/other_mac.py` asks
+  `suite_budget.py card` here once the answer is in
+  (`docs/testing-machines.md`).
 - Every small run holds two cheap checks (`test_suite_budget.py`): no protected
   test is gone, and the Swift suites are inside their budget.
 

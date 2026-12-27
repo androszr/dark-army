@@ -299,6 +299,7 @@ def testing(tree: Path, folder: Path, head: dict) -> tuple:
                    PYTHONPYCACHEPREFIX=str(folder / "pycache"), DARK_ARMY_ANALYTICS="0")
     if head["asleep"]:
         env["DARK_ARMY_TOOLING_ASLEEP"] = " ".join(head["asleep"])
+    env["DARK_ARMY_BUDGET_ELSEWHERE"] = "1"  # judged where main and the limits are
     (folder / "line").mkdir()
     return (["/usr/bin/caffeinate", "-i", "/usr/bin/nice", "-n", "10",
              "/usr/bin/python3", str(tree / "tools/suite_lock.py"), "--",

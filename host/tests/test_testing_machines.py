@@ -13,6 +13,7 @@ import shutil
 import stat
 import subprocess
 import time
+import types
 
 import pytest
 
@@ -94,6 +95,11 @@ async def test_list_empty_is_quiet_and_a_damaged_one_is_put_aside(desk):
     link.write_list(desk.folder, lambda machines: [{**m, "name": "Den"} for m in machines])
     assert json.loads(path.read_text())["machines"] == [
         {**doc["machines"][0], "name": "Den"}, odd]
+    path.write_text(json.dumps({**doc, "machines": doc["machines"] * 2}))
+    assert (await desk.act("test_machine_set", {
+        "id": doc["machines"][0]["id"], "changes": {"on": False}}))[0]
+    [row] = json.loads(path.read_text())["machines"]  # Off sticks in a newer build
+    assert (row["on"], row["step"]) == (False, "later")
     kept = [n for n in os.listdir(desk.folder) if n.startswith(link.LIST_NAME + ".")]
     assert [(desk.folder / n).read_text() for n in kept] == ["{not json"]
 
@@ -330,23 +336,23 @@ async def test_hang_a_machine_that_floods_is_dropped_and_ends_at_once(desk, monk
 # --- the doors -----------------------------------------------------------------------
 
 
-class _Daemon:
-    _agents_poller = None
+def _daemon():
+    """No class: `tools/suite_budget.py` would count its methods as tests."""
+    asked: list = []
 
-    def __init__(self):
-        self.asked: list = []
-
-    async def test_machine_action(self, action, payload):
-        self.asked.append(action)
+    async def act(action, payload):
+        asked.append(action)
         return False, "No", ""
 
-    async def test_machines_page(self):
+    async def page():
         return {"machines": []}
+    return types.SimpleNamespace(_agents_poller=None, asked=asked,
+                                 test_machine_action=act, test_machines_page=page)
 
 
 @pytest.mark.asyncio
 async def test_person_only_every_verb_and_the_page():
-    daemon = _Daemon()
+    daemon = _daemon()
     server = ApiServer(daemon)
     server.token, server.session_token = "desk", "session"
 
@@ -372,7 +378,7 @@ async def test_person_only_every_verb_and_the_page():
 
 @pytest.mark.asyncio
 async def test_person_only_the_page_over_a_real_connection():
-    server = ApiServer(_Daemon())
+    server = ApiServer(_daemon())
     server.token, server.session_token = "desk", "session"
     listening = await asyncio.start_server(server._handle_client, "127.0.0.1", 0)
     port = listening.sockets[0].getsockname()[1]

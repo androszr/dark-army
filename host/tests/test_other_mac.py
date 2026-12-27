@@ -328,6 +328,13 @@ def test_red_there_only_this_macs_red_counts(ground, away, said, capfd, here, co
     row, out = _rows(folder)[-1], capfd.readouterr().out.splitlines()
     assert row["code"] == code and row["elsewhere"] is True
     assert row.get("there_only") == (None if code else 1)
+    if not code:  # the limit on tests is judged here, whatever ran there
+        rule = ground[0] / "tools/suite_budget.py"
+        rule.write_text("print('test budget: host is over')\nraise SystemExit(1)\n")
+        said({"ready": True, "have": ""}, _done())
+        assert _run(tool, ground[0]) == 1
+        assert capfd.readouterr().out.splitlines()[-3:] == [
+            "test budget: host is over", "test budget: red", "5 passed in 9.00s"]
     if code:
         assert "FAILED tests/test_a.py::test_x - boom" in out
     else:
@@ -344,10 +351,11 @@ def test_red_a_stop_while_they_run_here_or_while_copying_starts_no_whole_run(
 
     def freeze(self):
         os.kill(os.getpid(), 15)
-        raise om.Nothing("unclear")
+        raise fault
     monkeypatch.setattr(om.Copy, "freeze", freeze)
-    assert _run(tool, ground[0]) == tool.EXIT_TIMEOUT
-    assert [(r["ended"], r["code"]) for r in _rows(folder)] == [("left", tool.EXIT_TIMEOUT)] * 2
+    for fault in (om.Nothing("unclear"), OSError()):
+        assert _run(tool, ground[0]) == tool.EXIT_TIMEOUT
+    assert [(r["ended"], r["code"]) for r in _rows(folder)] == [("left", tool.EXIT_TIMEOUT)] * 3
     assert om.link.read_state(folder)[ID]["rest_until"] == 0
 
 
@@ -384,10 +392,13 @@ def test_frozen_a_new_file_like_a_key_keeps_the_run_here(ground, away):
     _git(root, "checkout", "-q", "-b", "side")
     _git(root, "add", "a.pem")
     _git(root, "commit", "-q", "-m", "a key, committed on the branch")
+    _git(root, "rm", "-q", "a.pem")
+    _git(root, "commit", "-q", "-m", "and taken out: its commit would still travel")
     copy = om.Copy(root)
     try:
-        with pytest.raises(om.Nothing, match="secret_file"):
-            copy.freeze()
+        for sent in (copy.freeze, lambda: copy.no_secrets(_git(root, "rev-parse", "HEAD"))):
+            with pytest.raises(om.Nothing, match="secret_file"):
+                sent()
     finally:
         copy.close()
         _git(root, "checkout", "-q", "main")
@@ -458,6 +469,14 @@ def test_choose_the_fastest_that_may_and_two_at_most(away, monkeypatch):
     held = link.take_slot(folder / "l", link.clean(_machine(keys[3])), {})
     assert order()[0] == [4, 5]
     os.close(held)
+    # Switched off, or another Mac, between the look and the place.
+    listed()
+    for change in ({"on": False}, {"address": "t@other"}):
+        with monkeypatch.context() as patch:
+            patch.setattr(link, "take_slot", lambda *args, real=link.take_slot: (
+                listed(m3=change), real(*args))[1])
+            assert order()[0] == [4, 0]
+        listed()
     night = link.clean(_machine(when="night"))
     noon = time.mktime((2026, 12, 27, 12, 0, 0, 0, 0, -1))
     assert link.not_now(night, link.state_of({}, ID), "cards", noon, True) == "not_now"

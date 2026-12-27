@@ -21,26 +21,6 @@
 "why": "runs the same lines and takes the same jumps as tests/test_lead_fresh_daemon.py::test_two_jobs_in_a_row_each_ask_for_their_own_note[None]"
 },
 {
-"id": "tests/test_unchanged_state.py::test_a_digest_that_is_not_one_gets_the_whole_picture[None]",
-"seconds": 0.064,
-"why": "runs the same lines and takes the same jumps as tests/test_unchanged_state.py::test_a_digest_that_is_not_one_gets_the_whole_picture[17]"
-},
-{
-"id": "tests/test_unchanged_state.py::test_a_digest_that_is_not_one_gets_the_whole_picture[bad5]",
-"seconds": 0.064,
-"why": "runs the same lines and takes the same jumps as tests/test_unchanged_state.py::test_a_digest_that_is_not_one_gets_the_whole_picture[17]"
-},
-{
-"id": "tests/test_unchanged_state.py::test_a_digest_that_is_not_one_gets_the_whole_picture[bad7]",
-"seconds": 0.064,
-"why": "runs the same lines and takes the same jumps as tests/test_unchanged_state.py::test_a_digest_that_is_not_one_gets_the_whole_picture[17]"
-},
-{
-"id": "tests/test_unchanged_state.py::test_a_digest_that_is_not_one_gets_the_whole_picture[aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa]",
-"seconds": 0.064,
-"why": "runs the same lines and takes the same jumps as tests/test_unchanged_state.py::test_a_digest_that_is_not_one_gets_the_whole_picture[]"
-},
-{
 "id": "tests/test_unchanged_state.py::test_a_digest_that_is_not_one_gets_the_whole_picture[zzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzz]",
 "seconds": 0.064,
 "why": "runs the same lines and takes the same jumps as tests/test_unchanged_state.py::test_a_digest_that_is_not_one_gets_the_whole_picture[AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA]"
@@ -56,29 +36,9 @@
 "why": "runs the same lines and takes the same jumps as tests/test_launch_accounts.py::test_a_new_mission_tab_opens_on_the_least_used_account[20-60-False]"
 },
 {
-"id": "tests/test_unchanged_state.py::test_a_section_quote_that_is_wrong_or_unknown_is_ignored[None]",
-"seconds": 0.0531,
-"why": "runs the same lines and takes the same jumps as tests/test_unchanged_state.py::test_a_section_quote_that_is_wrong_or_unknown_is_ignored[17]"
-},
-{
-"id": "tests/test_unchanged_state.py::test_a_section_quote_that_is_wrong_or_unknown_is_ignored[not a dict]",
-"seconds": 0.0531,
-"why": "runs the same lines and takes the same jumps as tests/test_unchanged_state.py::test_a_section_quote_that_is_wrong_or_unknown_is_ignored[17]"
-},
-{
 "id": "tests/test_unchanged_state.py::test_a_section_quote_that_is_wrong_or_unknown_is_ignored[sections1]",
 "seconds": 0.0531,
 "why": "runs the same lines and takes the same jumps as tests/test_unchanged_state.py::test_a_section_quote_that_is_wrong_or_unknown_is_ignored[17]"
-},
-{
-"id": "tests/test_unchanged_state.py::test_a_section_quote_that_is_wrong_or_unknown_is_ignored[sections6]",
-"seconds": 0.0531,
-"why": "runs the same lines and takes the same jumps as tests/test_unchanged_state.py::test_a_section_quote_that_is_wrong_or_unknown_is_ignored[sections5]"
-},
-{
-"id": "tests/test_unchanged_state.py::test_a_section_quote_that_is_wrong_or_unknown_is_ignored[sections7]",
-"seconds": 0.0531,
-"why": "runs the same lines and takes the same jumps as tests/test_unchanged_state.py::test_a_section_quote_that_is_wrong_or_unknown_is_ignored[sections5]"
 },
 {
 "id": "tests/test_daemon.py::test_create_card_resolves_standard_workflow_for_each_project[dark-army]",
@@ -261,129 +221,14 @@
 "why": "runs the same lines and takes the same jumps as tests/test_shunt_script.py::test_an_instruction_file_is_read_whole_whatever_its_length[AGENTS.md]"
 },
 {
-"id": "tests/test_magpie_phone.py::test_a_saved_age_that_is_no_finite_number_reads_as_zero[Infinity]",
-"seconds": 0.013,
-"why": "runs the same lines and takes the same jumps as tests/test_magpie_phone.py::test_a_saved_age_that_is_no_finite_number_reads_as_zero[1e999]"
-},
-{
 "id": "tests/test_magpie_phone.py::test_a_saved_age_that_is_no_finite_number_reads_as_zero[NaN]",
 "seconds": 0.013,
 "why": "runs the same lines and takes the same jumps as tests/test_magpie_phone.py::test_a_saved_age_that_is_no_finite_number_reads_as_zero[1e999]"
 },
 {
-"id": "tests/test_multi_select_question.py::test_a_non_bool_multiselect_is_false[None]",
-"seconds": 0.012,
-"why": "runs the same lines and takes the same jumps as tests/test_multi_select_question.py::test_a_non_bool_multiselect_is_false[1]"
-},
-{
 "id": "tests/test_multi_select_question.py::test_a_non_bool_multiselect_is_false[true]",
 "seconds": 0.012,
 "why": "runs the same lines and takes the same jumps as tests/test_multi_select_question.py::test_a_non_bool_multiselect_is_false[1]"
-},
-{
-"id": "tests/test_multi_select_question.py::test_a_non_bool_multiselect_is_false[value4]",
-"seconds": 0.012,
-"why": "runs the same lines and takes the same jumps as tests/test_multi_select_question.py::test_a_non_bool_multiselect_is_false[1]"
-},
-{
-"id": "tests/test_multi_select_question.py::test_a_non_bool_multiselect_is_false[yes]",
-"seconds": 0.012,
-"why": "runs the same lines and takes the same jumps as tests/test_multi_select_question.py::test_a_non_bool_multiselect_is_false[1]"
-},
-{
-"id": "tests/test_phone_fleet_and_board_legibility.py::test_pin_files_exist[path10]",
-"seconds": 0.0097,
-"why": "runs the same lines and takes the same jumps as tests/test_phone_fleet_and_board_legibility.py::test_pin_files_exist[path0]"
-},
-{
-"id": "tests/test_phone_fleet_and_board_legibility.py::test_pin_files_exist[path1]",
-"seconds": 0.0097,
-"why": "runs the same lines and takes the same jumps as tests/test_phone_fleet_and_board_legibility.py::test_pin_files_exist[path0]"
-},
-{
-"id": "tests/test_phone_fleet_and_board_legibility.py::test_pin_files_exist[path2]",
-"seconds": 0.0097,
-"why": "runs the same lines and takes the same jumps as tests/test_phone_fleet_and_board_legibility.py::test_pin_files_exist[path0]"
-},
-{
-"id": "tests/test_phone_fleet_and_board_legibility.py::test_pin_files_exist[path3]",
-"seconds": 0.0097,
-"why": "runs the same lines and takes the same jumps as tests/test_phone_fleet_and_board_legibility.py::test_pin_files_exist[path0]"
-},
-{
-"id": "tests/test_phone_fleet_and_board_legibility.py::test_pin_files_exist[path4]",
-"seconds": 0.0097,
-"why": "runs the same lines and takes the same jumps as tests/test_phone_fleet_and_board_legibility.py::test_pin_files_exist[path0]"
-},
-{
-"id": "tests/test_phone_fleet_and_board_legibility.py::test_pin_files_exist[path5]",
-"seconds": 0.0097,
-"why": "runs the same lines and takes the same jumps as tests/test_phone_fleet_and_board_legibility.py::test_pin_files_exist[path0]"
-},
-{
-"id": "tests/test_phone_fleet_and_board_legibility.py::test_pin_files_exist[path6]",
-"seconds": 0.0097,
-"why": "runs the same lines and takes the same jumps as tests/test_phone_fleet_and_board_legibility.py::test_pin_files_exist[path0]"
-},
-{
-"id": "tests/test_phone_fleet_and_board_legibility.py::test_pin_files_exist[path7]",
-"seconds": 0.0097,
-"why": "runs the same lines and takes the same jumps as tests/test_phone_fleet_and_board_legibility.py::test_pin_files_exist[path0]"
-},
-{
-"id": "tests/test_phone_fleet_and_board_legibility.py::test_pin_files_exist[path8]",
-"seconds": 0.0097,
-"why": "runs the same lines and takes the same jumps as tests/test_phone_fleet_and_board_legibility.py::test_pin_files_exist[path0]"
-},
-{
-"id": "tests/test_phone_fleet_and_board_legibility.py::test_pin_files_exist[path9]",
-"seconds": 0.0097,
-"why": "runs the same lines and takes the same jumps as tests/test_phone_fleet_and_board_legibility.py::test_pin_files_exist[path0]"
-},
-{
-"id": "tests/test_phone_needs_you.py::test_pin_files_exist[path1]",
-"seconds": 0.0097,
-"why": "runs the same lines and takes the same jumps as tests/test_phone_needs_you.py::test_pin_files_exist[path0]"
-},
-{
-"id": "tests/test_phone_needs_you.py::test_pin_files_exist[path2]",
-"seconds": 0.0097,
-"why": "runs the same lines and takes the same jumps as tests/test_phone_needs_you.py::test_pin_files_exist[path0]"
-},
-{
-"id": "tests/test_phone_needs_you.py::test_pin_files_exist[path3]",
-"seconds": 0.0097,
-"why": "runs the same lines and takes the same jumps as tests/test_phone_needs_you.py::test_pin_files_exist[path0]"
-},
-{
-"id": "tests/test_phone_needs_you.py::test_pin_files_exist[path4]",
-"seconds": 0.0097,
-"why": "runs the same lines and takes the same jumps as tests/test_phone_needs_you.py::test_pin_files_exist[path0]"
-},
-{
-"id": "tests/test_phone_needs_you.py::test_pin_files_exist[path5]",
-"seconds": 0.0097,
-"why": "runs the same lines and takes the same jumps as tests/test_phone_needs_you.py::test_pin_files_exist[path0]"
-},
-{
-"id": "tests/test_phone_needs_you.py::test_pin_files_exist[path6]",
-"seconds": 0.0097,
-"why": "runs the same lines and takes the same jumps as tests/test_phone_needs_you.py::test_pin_files_exist[path0]"
-},
-{
-"id": "tests/test_phone_needs_you.py::test_pin_files_exist[path7]",
-"seconds": 0.0097,
-"why": "runs the same lines and takes the same jumps as tests/test_phone_needs_you.py::test_pin_files_exist[path0]"
-},
-{
-"id": "tests/test_phone_needs_you.py::test_pin_files_exist[path8]",
-"seconds": 0.0097,
-"why": "runs the same lines and takes the same jumps as tests/test_phone_needs_you.py::test_pin_files_exist[path0]"
-},
-{
-"id": "tests/test_phone_needs_you.py::test_pin_files_exist[path9]",
-"seconds": 0.0097,
-"why": "runs the same lines and takes the same jumps as tests/test_phone_needs_you.py::test_pin_files_exist[path0]"
 },
 {
 "id": "tests/test_session_origin.py::test_a_stamp_round_trips_for_every_kind[card-consult]",
@@ -561,11 +406,6 @@
 "why": "runs the same lines and takes the same jumps as tests/test_brief_packet.py::test_reading_or_a_covering_file_is_not_counted[.venv/bin/pytest -q $T::test_one]"
 },
 {
-"id": "tests/test_brief_packet.py::test_reading_or_a_covering_file_is_not_counted[cat tools/suite_lock.py]",
-"seconds": 0.0097,
-"why": "runs the same lines and takes the same jumps as tests/test_brief_packet.py::test_reading_or_a_covering_file_is_not_counted[.venv/bin/pytest -q $T::test_one]"
-},
-{
 "id": "tests/test_brief_packet.py::test_reading_or_a_covering_file_is_not_counted[cd host && .venv/bin/pytest --version]",
 "seconds": 0.0097,
 "why": "runs the same lines and takes the same jumps as tests/test_brief_packet.py::test_reading_or_a_covering_file_is_not_counted[.venv/bin/pytest -q $T::test_one]"
@@ -586,11 +426,6 @@
 "why": "runs the same lines and takes the same jumps as tests/test_card_prepare.py::test_helper_tool_is_the_assistant_where_known_else_claude[--codex-claude]"
 },
 {
-"id": "tests/test_card_prepare.py::test_helper_tool_is_the_assistant_where_known_else_claude[None-claude]",
-"seconds": 0.0097,
-"why": "runs the same lines and takes the same jumps as tests/test_card_prepare.py::test_helper_tool_is_the_assistant_where_known_else_claude[--codex-claude]"
-},
-{
 "id": "tests/test_card_prepare.py::test_helper_tool_is_the_assistant_where_known_else_claude[claude-claude]",
 "seconds": 0.0097,
 "why": "runs the same lines and takes the same jumps as tests/test_card_prepare.py::test_helper_tool_is_the_assistant_where_known_else_claude[--codex-claude]"
@@ -601,42 +436,12 @@
 "why": "runs the same lines and takes the same jumps as tests/test_card_prepare.py::test_helper_tool_is_the_assistant_where_known_else_claude[--codex-claude]"
 },
 {
-"id": "tests/test_card_prepare.py::test_helper_tool_is_the_assistant_where_known_else_claude[cursor-claude]",
-"seconds": 0.0097,
-"why": "runs the same lines and takes the same jumps as tests/test_card_prepare.py::test_helper_tool_is_the_assistant_where_known_else_claude[--codex-claude]"
-},
-{
 "id": "tests/test_card_prepare.py::test_helper_tool_is_the_assistant_where_known_else_claude[grok-grok]",
 "seconds": 0.0097,
 "why": "runs the same lines and takes the same jumps as tests/test_card_prepare.py::test_helper_tool_is_the_assistant_where_known_else_claude[--codex-claude]"
 },
 {
 "id": "tests/test_areas.py::test_normalise[Conductor-conductor]",
-"seconds": 0.0097,
-"why": "runs the same lines and takes the same jumps as tests/test_areas.py::test_normalise[ DESK -desk]"
-},
-{
-"id": "tests/test_areas.py::test_normalise[Ledger-ledger]",
-"seconds": 0.0097,
-"why": "runs the same lines and takes the same jumps as tests/test_areas.py::test_normalise[ DESK -desk]"
-},
-{
-"id": "tests/test_areas.py::test_normalise[PLAY-play]",
-"seconds": 0.0097,
-"why": "runs the same lines and takes the same jumps as tests/test_areas.py::test_normalise[ DESK -desk]"
-},
-{
-"id": "tests/test_areas.py::test_normalise[Universal-universal]",
-"seconds": 0.0097,
-"why": "runs the same lines and takes the same jumps as tests/test_areas.py::test_normalise[ DESK -desk]"
-},
-{
-"id": "tests/test_areas.py::test_normalise[gate-gate]",
-"seconds": 0.0097,
-"why": "runs the same lines and takes the same jumps as tests/test_areas.py::test_normalise[ DESK -desk]"
-},
-{
-"id": "tests/test_areas.py::test_normalise[pocket-pocket]",
 "seconds": 0.0097,
 "why": "runs the same lines and takes the same jumps as tests/test_areas.py::test_normalise[ DESK -desk]"
 },
@@ -721,11 +526,6 @@
 "why": "runs the same lines and takes the same jumps as tests/test_machine_vitals.py::test_cpu_rounds_to_five[-3-0]"
 },
 {
-"id": "tests/test_machine_vitals.py::test_cpu_rounds_to_five[52.0-50]",
-"seconds": 0.0097,
-"why": "runs the same lines and takes the same jumps as tests/test_machine_vitals.py::test_cpu_rounds_to_five[-3-0]"
-},
-{
 "id": "tests/test_machine_vitals.py::test_cpu_rounds_to_five[99.9-100]",
 "seconds": 0.0097,
 "why": "runs the same lines and takes the same jumps as tests/test_machine_vitals.py::test_cpu_rounds_to_five[-3-0]"
@@ -752,11 +552,6 @@
 },
 {
 "id": "tests/test_machine_vitals.py::test_ping_steps_five_then_ten[3.0-5]",
-"seconds": 0.0097,
-"why": "runs the same lines and takes the same jumps as tests/test_machine_vitals.py::test_ping_steps_five_then_ten[0.4-1]"
-},
-{
-"id": "tests/test_machine_vitals.py::test_ping_steps_five_then_ten[98-100]",
 "seconds": 0.0097,
 "why": "runs the same lines and takes the same jumps as tests/test_machine_vitals.py::test_ping_steps_five_then_ten[0.4-1]"
 },
@@ -971,26 +766,6 @@
 "why": "runs the same lines and takes the same jumps as tests/test_swift_pin_audit.py::test_the_target_is_seventy_percent_of_the_readers_floored[0]"
 },
 {
-"id": "tests/test_alert_delivery.py::test_the_need_line_says_what_to_do[alert3-Which database?]",
-"seconds": 0.0097,
-"why": "runs the same lines and takes the same jumps as tests/test_alert_delivery.py::test_the_need_line_says_what_to_do[alert12-Which one please?]"
-},
-{
-"id": "tests/test_alert_delivery.py::test_the_need_line_says_what_to_do[alert4-Answer the question it asked]",
-"seconds": 0.0097,
-"why": "runs the same lines and takes the same jumps as tests/test_alert_delivery.py::test_the_need_line_says_what_to_do[alert12-Which one please?]"
-},
-{
-"id": "tests/test_alert_delivery.py::test_the_need_line_says_what_to_do[alert5-Ship it or iterate?]",
-"seconds": 0.0097,
-"why": "runs the same lines and takes the same jumps as tests/test_alert_delivery.py::test_the_need_line_says_what_to_do[alert12-Which one please?]"
-},
-{
-"id": "tests/test_alert_delivery.py::test_the_need_line_says_what_to_do[alert6-Answer the question it asked]",
-"seconds": 0.0097,
-"why": "runs the same lines and takes the same jumps as tests/test_alert_delivery.py::test_the_need_line_says_what_to_do[alert12-Which one please?]"
-},
-{
 "id": "tests/test_brief_packet.py::test_a_missing_pair_wrong_model_or_mixed_digests_is_incomplete[<lambda>1]",
 "seconds": 0.0097,
 "why": "runs the same lines and takes the same jumps as tests/test_brief_packet.py::test_a_missing_pair_wrong_model_or_mixed_digests_is_incomplete[<lambda>0]"
@@ -1022,11 +797,6 @@
 },
 {
 "id": "tests/test_brief_packet.py::test_reading_or_a_covering_file_is_not_counted[command5]",
-"seconds": 0.0097,
-"why": "runs the same lines and takes the same jumps as tests/test_brief_packet.py::test_reading_or_a_covering_file_is_not_counted[PY=.venv/bin/python; $PY -m pytest -q tests/test_lan_access.py]"
-},
-{
-"id": "tests/test_brief_packet.py::test_reading_or_a_covering_file_is_not_counted[command6]",
 "seconds": 0.0097,
 "why": "runs the same lines and takes the same jumps as tests/test_brief_packet.py::test_reading_or_a_covering_file_is_not_counted[PY=.venv/bin/python; $PY -m pytest -q tests/test_lan_access.py]"
 },
@@ -1271,16 +1041,6 @@
 "why": "runs the same lines and takes the same jumps as tests/test_router_models.py::test_the_name_shape_accepts[a]"
 },
 {
-"id": "tests/test_session_stats.py::test_a_built_in_local_command_echo_is_not_a_prompt[compact]",
-"seconds": 0.0097,
-"why": "runs the same lines and takes the same jumps as tests/test_session_stats.py::test_a_built_in_local_command_echo_is_not_a_prompt[Status]"
-},
-{
-"id": "tests/test_session_stats.py::test_a_built_in_local_command_echo_is_not_a_prompt[context]",
-"seconds": 0.0097,
-"why": "runs the same lines and takes the same jumps as tests/test_session_stats.py::test_a_built_in_local_command_echo_is_not_a_prompt[Status]"
-},
-{
 "id": "tests/test_session_stats.py::test_a_built_in_local_command_echo_is_not_a_prompt[cost]",
 "seconds": 0.0097,
 "why": "runs the same lines and takes the same jumps as tests/test_session_stats.py::test_a_built_in_local_command_echo_is_not_a_prompt[Status]"
@@ -1289,16 +1049,6 @@
 "id": "tests/test_session_stats.py::test_a_built_in_local_command_echo_is_not_a_prompt[model]",
 "seconds": 0.0097,
 "why": "runs the same lines and takes the same jumps as tests/test_session_stats.py::test_a_built_in_local_command_echo_is_not_a_prompt[Status]"
-},
-{
-"id": "tests/test_session_stats.py::test_a_snag_with_no_card_sleeps_at_any_age[100.0]",
-"seconds": 0.0097,
-"why": "runs the same lines and takes the same jumps as tests/test_session_stats.py::test_a_snag_with_no_card_sleeps_at_any_age[0.0]"
-},
-{
-"id": "tests/test_session_stats.py::test_a_snag_with_no_card_sleeps_at_any_age[2.9]",
-"seconds": 0.0097,
-"why": "runs the same lines and takes the same jumps as tests/test_session_stats.py::test_a_snag_with_no_card_sleeps_at_any_age[0.0]"
 },
 {
 "id": "tests/test_session_stats.py::test_a_snag_with_no_card_sleeps_at_any_age[3.1]",
@@ -1401,21 +1151,6 @@
 "why": "runs the same lines and takes the same jumps as tests/test_alert_delivery.py::test_the_most_urgent_kind_present_wins[kinds0-permission]"
 },
 {
-"id": "tests/test_alert_delivery.py::test_the_need_line_says_what_to_do[alert7-Ready for review.]",
-"seconds": 0.0097,
-"why": "runs the same lines and takes the same jumps as tests/test_alert_delivery.py::test_the_need_line_says_what_to_do[alert10-Done with the strip.]"
-},
-{
-"id": "tests/test_alert_delivery.py::test_the_need_line_says_what_to_do[alert8-]",
-"seconds": 0.0097,
-"why": "runs the same lines and takes the same jumps as tests/test_alert_delivery.py::test_the_need_line_says_what_to_do[alert10-Done with the strip.]"
-},
-{
-"id": "tests/test_alert_delivery.py::test_the_need_line_says_what_to_do[alert9-]",
-"seconds": 0.0097,
-"why": "runs the same lines and takes the same jumps as tests/test_alert_delivery.py::test_the_need_line_says_what_to_do[alert10-Done with the strip.]"
-},
-{
 "id": "tests/test_alerts.py::test_offered_reply_needs_current_named_choices[entry4-False]",
 "seconds": 0.0097,
 "why": "runs the same lines and takes the same jumps as tests/test_alerts.py::test_offered_reply_needs_current_named_choices[entry3-False]"
@@ -1506,17 +1241,7 @@
 "why": "runs the same lines and takes the same jumps as tests/test_chat_names.py::test_each_chat_element_carries_the_name[turn0]"
 },
 {
-"id": "tests/test_claude_usage.py::test_a_shapeless_live_snapshot_is_harmless[live0]",
-"seconds": 0.0097,
-"why": "runs the same lines and takes the same jumps as tests/test_claude_usage.py::test_a_shapeless_live_snapshot_is_harmless[None]"
-},
-{
 "id": "tests/test_claude_usage.py::test_a_shapeless_live_snapshot_is_harmless[live2]",
-"seconds": 0.0097,
-"why": "runs the same lines and takes the same jumps as tests/test_claude_usage.py::test_a_shapeless_live_snapshot_is_harmless[None]"
-},
-{
-"id": "tests/test_claude_usage.py::test_a_shapeless_live_snapshot_is_harmless[text]",
 "seconds": 0.0097,
 "why": "runs the same lines and takes the same jumps as tests/test_claude_usage.py::test_a_shapeless_live_snapshot_is_harmless[None]"
 },
@@ -1534,21 +1259,6 @@
 "id": "tests/test_collaboration.py::test_retained_silence_is_not_ended[quiet]",
 "seconds": 0.0097,
 "why": "runs the same lines and takes the same jumps as tests/test_collaboration.py::test_retained_silence_is_not_ended[]"
-},
-{
-"id": "tests/test_crew_check.py::test_a_ledger_whose_lists_are_not_lists_reads_as_empty_lists[True]",
-"seconds": 0.0097,
-"why": "runs the same lines and takes the same jumps as tests/test_crew_check.py::test_a_ledger_whose_lists_are_not_lists_reads_as_empty_lists[5]"
-},
-{
-"id": "tests/test_crew_check.py::test_a_ledger_whose_lists_are_not_lists_reads_as_empty_lists[bad2]",
-"seconds": 0.0097,
-"why": "runs the same lines and takes the same jumps as tests/test_crew_check.py::test_a_ledger_whose_lists_are_not_lists_reads_as_empty_lists[5]"
-},
-{
-"id": "tests/test_crew_check.py::test_a_ledger_whose_lists_are_not_lists_reads_as_empty_lists[text]",
-"seconds": 0.0097,
-"why": "runs the same lines and takes the same jumps as tests/test_crew_check.py::test_a_ledger_whose_lists_are_not_lists_reads_as_empty_lists[5]"
 },
 {
 "id": "tests/test_goals.py::test_budget_words[half-50]",
@@ -1791,16 +1501,6 @@
 "why": "runs the same lines and takes the same jumps as tests/test_alert_delivery.py::test_the_face_names_one_agent_of_the_three_kinds[finished-ptys-extra2-ptys]"
 },
 {
-"id": "tests/test_alert_delivery.py::test_the_face_names_one_agent_of_the_three_kinds[question-../x-extra7-]",
-"seconds": 0.0097,
-"why": "runs the same lines and takes the same jumps as tests/test_alert_delivery.py::test_the_face_names_one_agent_of_the_three_kinds[question--extra5-]"
-},
-{
-"id": "tests/test_alert_delivery.py::test_the_face_names_one_agent_of_the_three_kinds[question-mrrobot-extra6-]",
-"seconds": 0.0097,
-"why": "runs the same lines and takes the same jumps as tests/test_alert_delivery.py::test_the_face_names_one_agent_of_the_three_kinds[question--extra5-]"
-},
-{
 "id": "tests/test_alert_delivery.py::test_the_face_names_one_agent_of_the_three_kinds[question-vex-extra0-vex]",
 "seconds": 0.0097,
 "why": "runs the same lines and takes the same jumps as tests/test_alert_delivery.py::test_the_face_names_one_agent_of_the_three_kinds[finished-ptys-extra2-ptys]"
@@ -1811,24 +1511,9 @@
 "why": "runs the same lines and takes the same jumps as tests/test_alert_delivery.py::test_the_most_urgent_kind_present_wins[kinds4-attention]"
 },
 {
-"id": "tests/test_alert_delivery.py::test_the_most_urgent_kind_present_wins[kinds6-attention]",
-"seconds": 0.0097,
-"why": "runs the same lines and takes the same jumps as tests/test_alert_delivery.py::test_the_most_urgent_kind_present_wins[kinds4-attention]"
-},
-{
 "id": "tests/test_alert_delivery.py::test_the_need_line_says_what_to_do[alert1-Approve a tool call]",
 "seconds": 0.0097,
 "why": "runs the same lines and takes the same jumps as tests/test_alert_delivery.py::test_the_need_line_says_what_to_do[alert0-Approve running Bash]"
-},
-{
-"id": "tests/test_alert_delivery.py::test_the_need_line_says_what_to_do[alert2-Approve a tool call]",
-"seconds": 0.0097,
-"why": "runs the same lines and takes the same jumps as tests/test_alert_delivery.py::test_the_need_line_says_what_to_do[alert0-Approve running Bash]"
-},
-{
-"id": "tests/test_alert_delivery.py::test_the_title_says_which_kind[None-Vex needs you]",
-"seconds": 0.0097,
-"why": "runs the same lines and takes the same jumps as tests/test_alert_delivery.py::test_the_title_says_which_kind[-Vex needs you]"
 },
 {
 "id": "tests/test_alert_delivery.py::test_the_title_says_which_kind[attention-Vex needs you]",
@@ -2006,16 +1691,6 @@
 "why": "runs the same lines and takes the same jumps as tests/test_claude_usage.py::test_the_fallback_units_at_both_ends[0.0-0.0]"
 },
 {
-"id": "tests/test_codex_rollouts.py::test_codex_malformed_question_is_not_a_wait[None]",
-"seconds": 0.0097,
-"why": "runs the same lines and takes the same jumps as tests/test_codex_rollouts.py::test_codex_malformed_question_is_not_a_wait[42]"
-},
-{
-"id": "tests/test_codex_rollouts.py::test_codex_malformed_question_is_not_a_wait[value2]",
-"seconds": 0.0097,
-"why": "runs the same lines and takes the same jumps as tests/test_codex_rollouts.py::test_codex_malformed_question_is_not_a_wait[42]"
-},
-{
 "id": "tests/test_codex_session_parity.py::test_P13_malformed_async_is_not_a_fabricated_question[payload1]",
 "seconds": 0.0097,
 "why": "runs the same lines and takes the same jumps as tests/test_codex_session_parity.py::test_P13_malformed_async_is_not_a_fabricated_question[None]"
@@ -2071,11 +1746,6 @@
 "why": "runs the same lines and takes the same jumps as tests/test_create_project.py::test_names_normalise_to_a_slug[  store_sim  -store-sim]"
 },
 {
-"id": "tests/test_create_project.py::test_names_normalise_to_a_slug[model-trains-2-model-trains-2]",
-"seconds": 0.0097,
-"why": "runs the same lines and takes the same jumps as tests/test_create_project.py::test_names_normalise_to_a_slug[  store_sim  -store-sim]"
-},
-{
 "id": "tests/test_crew_check.py::test_the_procedure_band_is_the_deterministic_mapping[reading2-0.4]",
 "seconds": 0.0097,
 "why": "runs the same lines and takes the same jumps as tests/test_crew_check.py::test_the_procedure_band_is_the_deterministic_mapping[reading1-0.8]"
@@ -2094,21 +1764,6 @@
 "id": "tests/test_fault_check.py::test_no_option_goes_on_without_the_seal[args2]",
 "seconds": 0.0097,
 "why": "runs the same lines and takes the same jumps as tests/test_fault_check.py::test_no_option_goes_on_without_the_seal[args0]"
-},
-{
-"id": "tests/test_fleet_map.py::test_other_events_change_nothing[session_start]",
-"seconds": 0.0097,
-"why": "runs the same lines and takes the same jumps as tests/test_fleet_map.py::test_other_events_change_nothing[compact]"
-},
-{
-"id": "tests/test_fleet_map.py::test_other_events_change_nothing[subagent_start]",
-"seconds": 0.0097,
-"why": "runs the same lines and takes the same jumps as tests/test_fleet_map.py::test_other_events_change_nothing[compact]"
-},
-{
-"id": "tests/test_free_ports.py::test_the_walk_stays_in_its_own_blocks_wherever_it_starts[490]",
-"seconds": 0.0097,
-"why": "runs the same lines and takes the same jumps as tests/test_free_ports.py::test_the_walk_stays_in_its_own_blocks_wherever_it_starts[0]"
 },
 {
 "id": "tests/test_free_ports.py::test_the_walk_stays_in_its_own_blocks_wherever_it_starts[499]",
@@ -2146,16 +1801,6 @@
 "why": "runs the same lines and takes the same jumps as tests/test_lead_route.py::test_card_session[card2-expected2]"
 },
 {
-"id": "tests/test_lead_route.py::test_card_session[card8-expected8]",
-"seconds": 0.0097,
-"why": "runs the same lines and takes the same jumps as tests/test_lead_route.py::test_card_session[card5-expected5]"
-},
-{
-"id": "tests/test_lead_route.py::test_card_session[card9-expected9]",
-"seconds": 0.0097,
-"why": "runs the same lines and takes the same jumps as tests/test_lead_route.py::test_card_session[card5-expected5]"
-},
-{
 "id": "tests/test_lead_words.py::test_the_closing_fixture_is_read_both_ways[3]",
 "seconds": 0.0097,
 "why": "runs the same lines and takes the same jumps as tests/test_lead_words.py::test_the_closing_fixture_is_read_both_ways[2]"
@@ -2171,11 +1816,6 @@
 "why": "runs the same lines and takes the same jumps as tests/test_machine_sensors.py::test_fan_speeds_are_to_the_nearest_ten[-1.0-None]"
 },
 {
-"id": "tests/test_machine_sensors.py::test_fan_speeds_are_to_the_nearest_ten[2317.4-2320]",
-"seconds": 0.0097,
-"why": "runs the same lines and takes the same jumps as tests/test_machine_sensors.py::test_fan_speeds_are_to_the_nearest_ten[0.0-0]"
-},
-{
 "id": "tests/test_machine_sensors.py::test_fan_speeds_are_to_the_nearest_ten[4949.0-4950]",
 "seconds": 0.0097,
 "why": "runs the same lines and takes the same jumps as tests/test_machine_sensors.py::test_fan_speeds_are_to_the_nearest_ten[0.0-0]"
@@ -2187,11 +1827,6 @@
 },
 {
 "id": "tests/test_machine_vitals.py::test_parse_ping_garbage_is_none[]",
-"seconds": 0.0097,
-"why": "runs the same lines and takes the same jumps as tests/test_machine_vitals.py::test_parse_ping_garbage_is_none[Request timeout for icmp_seq 0]"
-},
-{
-"id": "tests/test_machine_vitals.py::test_parse_ping_garbage_is_none[garbage]",
 "seconds": 0.0097,
 "why": "runs the same lines and takes the same jumps as tests/test_machine_vitals.py::test_parse_ping_garbage_is_none[Request timeout for icmp_seq 0]"
 },
