@@ -268,7 +268,9 @@ An outside push-to-talk shortcut set to ⌥⌘ and a digit would fire here too.
   only while an agent is selected, so Stop and Delete still arm first);
   the seven views (⌘1…⌘7), the waiting list and the five agent places;
   the Map, the column, the sidebar and the sheet; the projects (⌃1…⌃9,
-  All, More projects… ⇧⌘O); every agent row; every card (opened in
+  All, More projects… ⇧⌘O); every agent row; the Lead Agents, the Chief
+  Agent, the Delivery Lead, Support Agents and Scout by name, each opening
+  its own conversation (`Action.conversation`); every card (opened in
   the card window, `openEditor`); and Settings and its nine sections (the
   `.panelOpenSettings` post carries the section). Every word of the query
   must match; a title starting with the query sorts first. The monitor's
@@ -907,7 +909,9 @@ the action and the card in the tooltip and the accessible name; amber only on
 Answer, grey otherwise. A worked-on card (`being_worked`)
 draws the words "in progress" and no button. Where the words no longer fit, the strip takes two
 lines. A strip list holds 8 rows, then
-"N more on the board". Presses count `dashboard_item_pressed`.
+"N more on the board". Presses count `dashboard_item_pressed`. A session row
+in either using-this-Mac box opens the session it names, through
+`PanelView.pressMissionRow` like a face on the Map, never the tab chosen last.
 
 **The scope is the rail's, and nothing else's.** `PanelView.dashboard(inbox:)`
 hands it `boardMirror.projectFilter` and `snapshot.board.projectNames`; the
