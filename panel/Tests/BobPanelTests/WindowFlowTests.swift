@@ -144,7 +144,7 @@ final class WindowFlowTests: XCTestCase {
     ]
 
     private func mountEveryKind() throws {
-        try mount(width: 1_440, height: 2_600)
+        try mount(width: 1_440, height: 1_800)
         client.snapshot.fleetActivity = FleetActivitySection(
             available: true, stations: [FleetStation(id: "files", label: "files")])
         client.snapshot.mission.available = true
@@ -177,18 +177,33 @@ final class WindowFlowTests: XCTestCase {
                       width: frame.width, height: frame.height)
     }
 
-    /// `open ↗` on a processes row, clicked as a person would: the row reads
-    /// as one element, so the small button is looked for along its first line.
-    private func clickOpen(_ name: String) -> Bool {
-        var found: CGRect?
+    /// `open ↗` on a processes row, as a person opens it: clicked, or by the
+    /// row's own action, as VoiceOver does. The row reads as one element, so
+    /// the small button is looked for along its first line. The Map's faces
+    /// carry the same names, so the row is known by its figures.
+    private func openRow(_ name: String, spoken: Bool) -> Bool {
+        var row: AnyObject?
         PumpWait.until(timeout: 5, step: 0.05) {
-            found = window.elements().first {
-                (($0.accessibilityLabel?() ?? nil) ?? "").hasPrefix("\(name), ")
-            }.flatMap(place)
-            return found != nil
+            row = window.elements().first {
+                let label = ($0.accessibilityLabel?() ?? nil) ?? ""
+                return label.hasPrefix("\(name), ") && label.contains("of one core")
+            }
+            return row != nil
         }
-        guard let frame = found else { return missed("no row") }
-        for x in stride(from: 120.0, through: 300, by: 16) {
+        guard let row, let frame = place(row) else { return missed("no row") }
+        if spoken {
+            let actions = (row.accessibilityCustomActions?() ?? nil) ?? []
+            guard let open = actions.first(where: { $0.name == "open ↗" }) else {
+                return missed("no open action")
+            }
+            if let handler = open.handler { return handler() }
+            guard let target = open.target, let selector = open.selector else {
+                return missed("an open action that does nothing")
+            }
+            _ = target.perform(selector, with: open)
+            return true
+        }
+        for x in stride(from: 140.0, through: 300, by: 14) {
             window.click(atTopLeft: CGPoint(x: frame.minX + x, y: frame.minY + 13))
             if nav.spot != WindowSpot(.dashboard) { return true }
         }
@@ -273,7 +288,7 @@ final class WindowFlowTests: XCTestCase {
                     return title != nil
                 }
                 self.window.click(atTopLeft: try XCTUnwrap(title))
-                return self.clickOpen(one.name)
+                return self.openRow(one.name, spoken: one.name == "Chiefly")
             }),
             // Its row alone is on the fleet, stopped at a prompt.
             ("the waiting list", .library, [Self.named[0]] + some, { one in
@@ -289,10 +304,18 @@ final class WindowFlowTests: XCTestCase {
                     "request_id": "ask-\(one.session)", "session_id": one.session,
                     "tool_name": "Bash",
                 ], as: PermissionPrompt.self)]
+                // A new stamp, so the panel says how many wait once it has
+                // this picture; the old one stays away until the press landed.
+                asking.generatedAt += 1
                 self.client.snapshot = asking
-                PumpWait.turn(0.1)
+                defer {
+                    self.client.snapshot = kept
+                    PumpWait.until(timeout: 3) { self.nav.commandState.needs != 1 }
+                }
+                guard PumpWait.until(timeout: 5, { self.nav.commandState.needs == 1 })
+                else { return false }
                 self.keys.send(.window(.nextWaiting))
-                self.client.snapshot = kept
+                PumpWait.until(timeout: 3) { self.nav.spot != WindowSpot(.library) }
                 return true
             }),
             ("the Map", .dashboard, some, { one in
@@ -370,35 +393,40 @@ final class WindowFlowTests: XCTestCase {
         window.settle(0.3)
         XCTAssertEqual(nav.spot, WindowSpot(.library))
 
+        let closed = "This conversation has closed."
         // A conversation closed meanwhile: Back skips its place…
         func close(_ tab: String) {
             client.snapshot.mission.tabs.removeAll { $0.id == tab }
-            window.settle(0.3)
+            PumpWait.turn(0.1)
         }
-        let closed = "This conversation has closed."
-        requestShowSession("s-delivery")
-        window.settle(0.3)
+        func show(_ session: String, at place: WindowPlace) {
+            requestShowSession(session)
+            PumpWait.until(timeout: 3) { nav.spot == WindowSpot(place) }
+            PumpWait.turn(0.1)
+        }
+        func saysClosed() -> Bool {
+            PumpWait.until(timeout: 5, step: 0.05) { window.words().contains(closed) }
+        }
+        show("s-delivery", at: .delivery)
         nav.go(.history)
         close("delivery")
         press(.window(.back))
         XCTAssertEqual(nav.spot, WindowSpot(.library))
         // …or, on Lead Agents, says so and offers no other Lead's composer…
-        requestShowSession("s-charlie")
-        window.settle(0.3)
+        show("s-charlie", at: .leads)
+        XCTAssertTrue(PumpWait.until(timeout: 3) { nav.commandState.closableTab })
         XCTAssertFalse(window.words().contains(closed))
-        XCTAssertTrue(nav.commandState.closableTab)
         nav.go(.history)
         close("charlie")
         press(.window(.back))
         XCTAssertEqual(nav.spot, WindowSpot(.leads))
-        XCTAssertTrue(window.words().contains(closed))
+        XCTAssertTrue(saysClosed())
         XCTAssertFalse(nav.commandState.closableTab, "⌘W aims at no other Lead")
         // …and so does one that closes while it is on show.
-        requestShowSession("s-support")
-        window.settle(0.3)
+        show("s-support", at: .support)
         close("support")
+        XCTAssertTrue(saysClosed())
         XCTAssertEqual(nav.spot, WindowSpot(.support))
-        XCTAssertTrue(window.words().contains(closed))
     }
 
     func testAMoveAskedForWhileAwayBeatsTheOpeningRule() throws {
