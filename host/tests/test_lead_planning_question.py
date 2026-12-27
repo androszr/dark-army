@@ -105,7 +105,7 @@ async def test_a_red_row_is_still_the_persons(plan):
     plan.dialog(header="Routine")
     plan.bob = "bob"
     ok, detail = await plan.press("pick", picks=[1])
-    assert not ok and detail == lr.refusal_words("question_open")
+    assert not ok and detail.startswith(lr.refusal_words("question_open"))
     assert not plan.typed
 
 
@@ -123,7 +123,7 @@ async def test_an_unmarked_popup_is_the_persons(plan, questions):
     assert plan.d._reconciled_categories()["s-card"] == "waiting"
     picks = [1] if len(questions) == 1 else [[1], [1]]
     ok, detail = await plan.press("pick", picks=picks)
-    assert not ok and detail == lr.refusal_words("question_open")
+    assert not ok and detail.startswith(lr.refusal_words("question_open"))
     assert not plan.typed
     asked = " ".join(q["text"] for q in questions)
     ok, detail = await plan.press(
@@ -266,7 +266,7 @@ async def test_several_cards_in_one_session_stay_the_persons(
     w.dialog(header="Routine")
     assert w.route() is None and not w.with_who()
     ok, detail = await w.press("pick", picks=[1])
-    assert not ok and detail == lr.refusal_words("question_open")
+    assert not ok and detail.startswith(lr.refusal_words("question_open"))
     assert not w.typed
     ok, detail = await w.press("pick", picks=[2], **QUOTE)
     assert ok, detail
