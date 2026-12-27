@@ -5058,16 +5058,9 @@ struct StateFrame: @unchecked Sendable {
 
     /// `decode`, on a background task. The caller awaits it straight after
     /// the transport's own await, so the screen sees nothing new in between.
-    @MainActor
     static func offMain(_ body: Data) async -> StateFrame {
-        reading += 1
-        defer { reading -= 1 }
-        return await Task.detached(priority: .userInitiated) { decode(body) }.value
+        await Task.detached(priority: .userInitiated) { decode(body) }.value
     }
-
-    /// Reads under way. The tests' clock waits for them: the work is real
-    /// time, which a clock moved by hand cannot otherwise see.
-    @MainActor private(set) static var reading = 0
 
     private struct Whole: Decodable {
         var frame = StateFrame()

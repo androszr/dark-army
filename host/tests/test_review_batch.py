@@ -240,6 +240,44 @@ async def test_an_answer_with_no_verdict_repeats_once_then_splits(side):
 
 
 @pytest.mark.asyncio
+async def test_a_group_that_answers_wait_stays_a_group_then_stops(side):
+    cards = await _three(side)
+    await _press(side, cards)
+    wait = "VERDICT: WAIT — the test queue is slow"
+    for n in (2, 3):
+        await _answer_batch(side, cards[0], wait)
+        head = _head(side, cards[0])
+        assert not head["merge_state"] and not head["review_verdict"]
+        await _next_round(side)
+        assert len(side.opened) == n
+        assert "Review again only what is new" in side.opened[-1]["argv"][-1]
+    await _answer_batch(side, cards[0], wait)
+    assert side.d._review_batches == {}
+    for card in cards:
+        row = side.row(card)
+        assert row["merge_note"] == merges.REVIEW_SLOW_LINE_NOTE
+        assert not row["review_verdict"]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("how", ["a-card-leaves", "split"])
+async def test_a_regrouped_wait_is_reviewed_whole_again(side, how):
+    cards = await _three(side)
+    await _press(side, cards)
+    await _answer_batch(side, cards[0], "VERDICT: WAIT")
+    head = _head(side, cards[0])["id"]
+    assert side.d._lane_meta(head).get("waited_tip")
+    if how == "split":
+        await side.d._batch_split(side.d._batch_of(head), "x")
+    else:
+        assert await side.d._batch_take_out(head, "x")
+    assert not side.d._lane_meta(head).get("waited_tip")
+    await _next_round(side)
+    assert len(side.opened) == 2
+    assert "Review again only what is new" not in side.opened[-1]["argv"][-1]
+
+
+@pytest.mark.asyncio
 async def test_a_ship_missing_one_cards_form_merges_nothing(side):
     cards = await _three(side)
     before = _rev(side.repo)
@@ -950,3 +988,31 @@ async def test_a_message_for_any_joined_cards_review_finds_its_reviewer(side):
     side.d._session_states["rm-batch"] = {"state": "working"}
     assert [side.d._lead_review_session(c["id"]) for c in cards] \
         == ["rm-batch"] * 3
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("cause", ["lock", "timed_out"])
+async def test_kept_review_is_not_for_a_group(side, monkeypatch, cause):
+    """The review judged the joined work, so no single card keeps it."""
+    cards = await _three(side)
+    await _press(side, cards)
+    await _answer_batch(side, cards[0], _answer(cards))
+    if cause == "lock":
+        side.set("exit", 75)
+        for _try in range(merges.LANDING_RETRIES):
+            await side.flush()
+    else:
+        side.set("sleep", "20")
+        monkeypatch.setattr(merges, "LANDING_CHECK_TIMEOUT_SECONDS", 6.0)
+        await side.flush()
+    note = (merges.LANDING_BUSY_NOTE if cause == "lock"
+            else merges.LANDING_TIMED_OUT_NOTE)
+    assert side.d._review_batches == {}
+    assert side.d._review_merge_kept == {}
+    for card in cards:
+        assert side.row(card)["merge_state"] == "blocked"
+        assert side.line(card) == note
+    side.d._review_attempts.clear()
+    await side.press(cards[1])
+    assert side.reviewing(cards[1])
+    assert side.d._review_merge_pending == {}

@@ -249,7 +249,9 @@ clear replaces him (*New rules at a clear*).
   checkout (`docs/card-worktrees.md`, *Review and merge*). Diary `chief_card_reviewed`, whoever pressed.
   Its second form, `card_ids` (two to four) with a `reason`, joins finished
   cards into one review and one landing (`review_merge_batch`; each card is
-  followed and logged as a single press is). Exactly one of `card_id` and
+  followed and logged as a single press is). It is for cards that change the
+  same code: unrelated cards pressed one by one are reviewed side by side and
+  land together by themselves (*The merge train* there). Exactly one of `card_id` and
   `card_ids` (`docs/card-worktrees.md`, *Several cards as one review*).
 - **`dark_army_done_card`** (`chief_done_request`) is the person's own Done
   press on a named card, lent to Lead Agents for the Chief Agent's
@@ -565,7 +567,7 @@ that tab through its delegate line (`_delegate_queue`, the text
 | `finished` | the card moved to Done, not yet merged; the tab presses Review & merge at once, unless it was told to hold it |
 | `stopped` | In progress with the run `ended`, or a new `dispatch_error`, unchanged for `STOP_SETTLE_SECONDS` (15) |
 | `merged` | the card's branch merged; told once, then the record is dropped (no `⇢` line: Bob gets `⤴`) |
-| `merge_stopped` | `merge_state` conflict, checks_failed or blocked, or a STOP verdict (no `⇢` line: Bob gets `⛔`). A review that ended with no verdict is named (a usage limit, or no verdict) in place of "blocked" |
+| `merge_stopped` | `merge_state` conflict, checks_failed or blocked, or a STOP verdict (no `⇢` line: Bob gets `⛔`). A review that ended with no verdict is named (a usage limit, no verdict, or a slow test line) in place of "blocked" |
 | `cancelled` | the Chief Agent cancelled the card; told once, first in the line (no `⇢` line) |
 | `taken_back` | the Chief Agent took the card back from a tab other than the one he addressed; told once, first in the line (no `⇢` line). It gives that tab no right to the card, whoever holds it by then; a new hand-off of the card to that tab drops it, and a hand-off to another tab drops the milestones still waiting for the old one |
 
@@ -1103,8 +1105,8 @@ helper could not repair in its three rounds, and a card they asked to see first.
 press such a card again by itself.
 
 **A review that ended without a verdict** and will not repeat reaches him
-once, as the same `⛔ Merge stopped on …` line, saying a usage limit or a
-review with no verdict (`merges.unjudged_cause`, position 10 of
+once, as the same `⛔ Merge stopped on …` line, saying a usage limit, a
+review with no verdict or a slow test line, nothing wrong with the change (`merges.unjudged_cause`, position 10 of
 `chief.card_marks`; the Lead's `merge_stopped` line says the same). A review
 that is requeued or waiting for room sends no stop line.
 

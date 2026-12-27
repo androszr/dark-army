@@ -28,6 +28,7 @@ from . import (board, board_queue, dispatch, feature_flags, goals, merges,
                trust_marks, work_record, worktrees)
 from .daemon_board import (_LandJob, _bring_crew_output_home,
                            _crew_output_is_copied)
+from .daemon_review_limits import MAX_SLOW_LINE_REPEATS
 
 logger = logging.getLogger("dark-army.review-batch")
 
@@ -587,12 +588,15 @@ class ReviewBatchMixin:
                 "rubric": dispatch.rubric_orders(rubric)})
         meta = self._lane_meta(head)
         resumed = bool(meta.get("resumed"))
+        waited = str(meta.get("waited_tip") or "")
         prompt = dispatch.review_batch_prompt(
             items, branch=branch, trunk=trunk, worktree=path,
             round_=int(batch.get("round") or 0),
             retry_note=str(batch.get("again") or ""),
             red_note=str(batch.get("red") or ""), kept=batch.get("kept") or (),
-            resumed_note=(merges.REVIEW_RESUMED_ORDERS if resumed else ""))
+            resumed_note=(merges.REVIEW_RESUMED_ORDERS if resumed else ""),
+            waited_note=(merges.REVIEW_WAITED_ORDERS.format(waited)
+                         if waited else ""))
         ok, detail = await self._launch_reviewer(
             card, prompt=prompt, path=path, root=root,
             round_=int(batch.get("round") or 0), tip=tip,
@@ -602,6 +606,8 @@ class ReviewBatchMixin:
             return False, detail
         if resumed:
             self._lane_meta_set(head, resumed=False)
+        if waited:
+            self._lane_meta_set(head, waited_tip="")
         self._batch_put({**batch, "started": True})
         for one in batch["cards"]:
             self._lane_suite_skipped_set(one, True)
@@ -798,6 +804,8 @@ class ReviewBatchMixin:
         Dark Army's own next round, at the front. A group already combined is
         combined again under a new token."""
         old = batch
+        # A regrouped branch is not the one an earlier "wait" reviewed.
+        self._lane_meta_set(old["head"], waited_tip="")
         kept = self._batch_without(old, gone)
         kept_branch, repaired = await self._batch_own_work(old)
         stays = {worktrees.short_id(c) for c in kept["cards"]}
@@ -869,6 +877,7 @@ class ReviewBatchMixin:
     async def _batch_split(self, batch: dict, why: str) -> None:
         """Take the group apart: each card back to the line with its own
         place, judged alone."""
+        self._lane_meta_set(batch["head"], waited_tip="")
         kept_branch, _repaired = await self._batch_own_work(batch)
         self._batch_clear_stages(batch["cards"])
         self._batch_retire(batch)
@@ -1001,6 +1010,10 @@ class ReviewBatchMixin:
 
     async def _batch_judge(self, batch: dict, card_id: str, entry: dict,
                            text: str) -> None:
+        if merges.asked_to_wait(text):
+            await self._batch_waiting(batch, entry)
+            return
+        self._lane_meta_set(batch["head"], slow_line=0)
         by_short = {worktrees.short_id(c): c for c in batch["cards"]}
         answer = merges.parse_batch_answer(text, list(by_short))
         verdict = answer["verdict"]
@@ -1162,6 +1175,31 @@ class ReviewBatchMixin:
             head, batch["root"],
             float(batch["since"] if since is None else since),
             batch=batch["token"], repeat=True)
+        await self._save_review_merge_state()
+        await self._publish_board()
+        self._schedule_agents_push()
+
+    async def _batch_waiting(self, batch: dict, entry: dict) -> None:
+        """The group's reviewer answered `VERDICT: WAIT`: the group keeps its
+        folder and its place, inside a single card's bound."""
+        head = batch["head"]
+        repeats = int(self._lane_meta(head).get("slow_line") or 0) + 1
+        self._lane_meta_set(head, slow_line=repeats)
+        if repeats > MAX_SLOW_LINE_REPEATS:
+            self._track_review_unjudged("slow_line", "stopped", repeats)
+            await self._batch_stop_all(batch, "blocked",
+                                       merges.REVIEW_SLOW_LINE_NOTE)
+            return
+        since = entry.get("line_since")
+        self._batch_line_entry(
+            head, batch["root"],
+            float(batch["since"] if since is None else since),
+            batch=batch["token"], repeat=True)
+        tip = await self._merge_tip(batch["root"],
+                                    f"refs/heads/{batch['branch']}")
+        self._lane_meta_set(head, waited_tip=tip)
+        await self._batch_note(head, merges.REVIEW_SLOW_LINE_REQUEUED_NOTE)
+        self._track_review_unjudged("slow_line", "requeued", repeats)
         await self._save_review_merge_state()
         await self._publish_board()
         self._schedule_agents_push()

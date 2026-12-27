@@ -59,7 +59,8 @@
 # gets one confirming run (never pytest-full). Green pytest-targeted/-touched runs
 # and runs red only on PRE-EXISTING ids (two a gate) are not counted. `pytest-full`,
 # `pytest-fast`, `swift`, `swift-targeted`, `phone` and `phone-targeted` queue on the machine-wide suite lock
-# (tools/suite_lock.py); exit 75 is that wait running out, exit 76 the lock ending
+# (tools/suite_lock.py); exit 75 is that wait running out (start it again, it keeps
+# its place; `STILL WAITING` after three hours), exit 76 the lock ending
 # a stuck run: neither is an attempt, and two 76s for a gate end the dispatch (3).
 # Exit 77 is tools/suite_lock.py turning a command away, never an attempt, told
 # apart by what it prints: `suite lock: not queued: …` (it cannot start) is
@@ -1175,7 +1176,7 @@ PHONE_PATHS='^ios/'
 # The canonical inner commands of the two reusable gates, exactly the `argv:`
 # text `cmd_run` records once the suite-lock wrapper is stripped (`$*` drops the
 # quotes around `sh -c`'s script). The briefs name the same commands; the pin
-# test in host/tests/test_ship_gate.py fails the moment they drift apart.
+# test in host/tests/test_ship_gate_briefs.py fails the moment they drift apart.
 CANON_PYTEST_FULL='.venv/bin/pytest -q -n 8 -p no:cacheprovider'
 CANON_SWIFT="sh -c swift build --build-tests && python3 ../tools/panel_tests.py"
 # The phone's, run from the checkout's root; only the iPhone's name is free.
@@ -1980,6 +1981,13 @@ cmd_run() {
             fi
             ;;
     esac
+    # A closing run leaves out the tests of our own test tools that nothing in
+    # this change wakes. No baseline (a deploy has none) or any doubt: all run.
+    if [ -n "$closing" ] && [ -f "$TOOLS_ROOT/tools/touched_tests.py" ]; then
+        DARK_ARMY_TOOLING_ASLEEP="$(python3 "$TOOLS_ROOT/tools/touched_tests.py" --root "$REPO" --scratch "$SCRATCH" --asleep 2>/dev/null || true)"
+        export DARK_ARMY_TOOLING_ASLEEP
+        [ -z "$DARK_ARMY_TOOLING_ASLEEP" ] || echo "left out, nothing they read changed: $DARK_ARMY_TOOLING_ASLEEP"
+    fi
     # A borrowed venv: the words that begin `.venv/bin/` point at the main
     # checkout's folder. The log keeps the command as given (`reuse` compares
     # it with the canonical text). Words inside an `sh -c` string are not
@@ -2142,7 +2150,11 @@ cmd_run() {
         exit "$code"
     fi
     if [ "$count" -eq 0 ] && [ "$code" = "75" ] && { [[ "$gate" == pytest* ]] || [[ "$gate" == swift* ]] || [[ "$gate" == phone* ]]; }; then
-        echo "LOCK TIMEOUT: another suite held the machine's suite lock; nothing ran — not an attempt; run it once more, never in a loop"
+        if grep -q '^suite lock: STILL WAITING' "$log"; then
+            echo "STILL WAITING: the test line never gave this run its turn; nothing is wrong with the change — not an attempt, never a failure; a build stops and reports STATUS: partial, a review answers VERDICT: WAIT"
+        else
+            echo "LOCK TIMEOUT: another suite held the machine's suite lock; nothing ran — not an attempt; start it again, it keeps its place"
+        fi
         exit 75
     fi
     local previous
@@ -2463,7 +2475,7 @@ candidate_paths() {
             ;;
     esac
     case "$file" in
-        tests/test_agent_briefs.py|tests/test_card_preparer_brief.py|tests/test_ship_context.py|tests/test_crew.py|tests/test_objective_carried.py|tests/test_review_skill.py|tests/test_ship_follow_up_filing.py|tests/test_board_workflow.py|tests/test_ship_gate.py)
+        tests/test_agent_briefs.py|tests/test_card_preparer_brief.py|tests/test_ship_context.py|tests/test_crew.py|tests/test_objective_carried.py|tests/test_review_skill.py|tests/test_ship_follow_up_filing.py|tests/test_board_workflow.py|tests/test_ship_gate.py|tests/test_ship_gate_briefs.py)
             echo ".claude/agents/"
             ;;
     esac
@@ -2478,7 +2490,7 @@ candidate_paths() {
             ;;
     esac
     case "$file" in
-        tests/test_ship_follow_up_filing.py|tests/test_ship_gate.py)
+        tests/test_ship_follow_up_filing.py|tests/test_ship_gate.py|tests/test_ship_gate_briefs.py)
             echo ".claude/skills/buildidea/"
             ;;
     esac
