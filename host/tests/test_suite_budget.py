@@ -385,7 +385,8 @@ def test_a_test_made_slower_in_place_is_added_time(repo, tmp_path_factory, monke
             assert _red(repo, ids=ids, measured=measured) is (red and took > 1)
     was[ids[0]] = 1.9  # it took that long before the change
     together[0] = False  # one of them red there: each by itself
-    assert not _red(repo, ids=ids, measured=measured)
+    red, lines = sb.judge(repo, ids=ids, measured=measured)
+    assert not red and "not timed" not in "\n".join(lines)
     monkeypatch.delenv("GIT_DIR")
     assert subprocess.run(["git", "-C", str(real), "log", "--format=%s"],
                           capture_output=True, text=True).stdout == "c\n"
