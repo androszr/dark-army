@@ -22,8 +22,7 @@ from pathlib import Path
 import pytest
 
 from dark_army_daemon import daemon as daemon_mod
-from dark_army_daemon import (background_watch, chief, goals, origin,
-                              subagent_watch)
+from dark_army_daemon import background_watch, goals, origin, subagent_watch
 from dark_army_daemon.daemon import BobDaemon
 
 GRACE = 0.02
@@ -427,6 +426,8 @@ def test_a_released_turn_still_passes_the_quiet_rungs(world, monkeypatch, who):
     assert d._session_states["s"]["state"] == "idle"
     assert "turn_parked_at" not in d._session_states["s"]
     if who == "lead tab":
+        from dark_army_daemon import chief
+
         # A question in words raises no card either, but it is counted, and
         # not forgotten, until somebody types.
         assert d._reconciled_categories()["s"] == "sleeping"
