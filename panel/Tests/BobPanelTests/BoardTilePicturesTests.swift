@@ -21,6 +21,7 @@ final class BoardTilePicturesTests: XCTestCase {
                         _ change: (inout BoardCard) -> Void = { _ in }) -> Sample {
         let card = BoardTileTests.card("p\(n)", column) {
             $0.title = title
+            $0.priority = n % 5 == 0 ? "" : "\(101 - n * 4)"
             $0.project = n % 2 == 0 ? "garden-planner" : "library-shelf"
             change(&$0)
         }
@@ -199,14 +200,18 @@ final class BoardTilePicturesTests: XCTestCase {
         }
     }
 
-    private func extras() -> [Shot] {
-        let all = states()
-        let lines = VStack(alignment: .leading, spacing: 0) {
+    private func column(_ all: [Sample]) -> some View {
+        VStack(alignment: .leading, spacing: 0) {
             ForEach(all.indices, id: \.self) { at in
                 self.tile(all[at], self.facts(all[at]), face: .line)
             }
         }
         .padding(16)
+    }
+
+    private func extras() -> [Shot] {
+        let all = states()
+        let lines = column(all)
         let largest = PanelScale.factor(PanelScale.steps.last?.percent ?? 100)
         let big = grid([all[0], all[3], all[11]].map { AnyView(tile($0, facts($0))) },
                        columns: 1)
@@ -216,6 +221,10 @@ final class BoardTilePicturesTests: XCTestCase {
                  drawing: "board-line", view: AnyView(lines)),
             Shot(name: "lines-floor", size: NSSize(width: 960, height: 600),
                  drawing: "board-line--narrow", view: AnyView(lines)),
+            Shot(name: "lines-long", size: NSSize(width: 1100, height: 700),
+                 drawing: "board-line", view: AnyView(column(longNamed(all)))),
+            Shot(name: "lines-long-narrow", size: NSSize(width: 452, height: 700),
+                 drawing: "board-line--narrow", view: AnyView(column(longNamed(all)))),
             Shot(name: "tiles-window", size: NSSize(width: 1440, height: 900),
                  drawing: "board-pane",
                  view: AnyView(grid(longNamed(all).map { AnyView(tile($0, facts($0))) },

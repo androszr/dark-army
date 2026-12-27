@@ -20,6 +20,7 @@ final class BoardQueueRowTests: XCTestCase {
         card.id = String(format: "%@%030x", project == "alpha" ? "a1" : "b2", n)
         card.title = "\(Self.titles[n % Self.titles.count]) \(n)"
         card.project = project
+        card.priority = "\(max(0, 97 - n))"
         card.column = "backlog"
         if let place {
             card.queueState = "queued"
@@ -56,7 +57,8 @@ final class BoardQueueRowTests: XCTestCase {
     private final class Frames { var values: [String: CGRect] = [:] }
 
     @MainActor
-    private func mount(_ board: Board, compact: Bool = true, project: String? = nil)
+    private func mount(_ board: Board, compact: Bool = true, project: String? = nil,
+                       width: CGFloat = 1000)
     -> (NSWindow, NSView, Frames, DaemonClient, BoardState) {
         _ = NSApplication.shared
         let client = DaemonClient()
@@ -69,7 +71,7 @@ final class BoardQueueRowTests: XCTestCase {
         let view = BoardView(client: client, state: state)
             .environment(\.boardFrameReport) { key, frame in frames.values[key] = frame }
         let host = NSHostingView(rootView: view)
-        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 1000, height: 650),
+        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: width, height: 650),
                               styleMask: [.borderless], backing: .buffered, defer: false)
         window.isReleasedWhenClosed = false
         window.contentView = host
@@ -128,14 +130,18 @@ final class BoardQueueRowTests: XCTestCase {
     }
 
     @MainActor
-    func testTilesOnOrOffIsOneCardPerLine() throws {
+    func testTilesOnOrOffIsOneCardPerLineAndItsTitleTakesTheFreeRoom() throws {
         for compact in [true, false] {
-            let cards = queue(3)
+            var cards = queue(3)
+            cards[1].title = String(repeating: "Count the demo marbles again ", count: 6)
+            cards[1].priority = "97"
             let (window, _, frames, _, _) = mount(board(cards), compact: compact)
             defer { window.close() }
             let drawn = try cards.map { try XCTUnwrap(frames.values[$0.id]) }
             XCTAssertEqual(Set(drawn.map { Int($0.minX) }).count, 1)
             XCTAssertEqual(Set(drawn.map { Int($0.minY) }).count, 3)
+            let title = try XCTUnwrap(frames.values["title:\(cards[1].id)"])
+            XCTAssertGreaterThan(title.width, drawn[1].width * 0.6)
         }
     }
 
@@ -234,13 +240,19 @@ final class BoardQueueRowTests: XCTestCase {
             card($0, place: $0, wait: "Waits for \"Build the pretend bridge\"")
         }
         let two = queue(4) + queue(3, project: "beta")
+        var long = queue(4)
+        long.append(card(5, place: 5, wait: "Waits for \"Build the pretend bridge\""))
+        for at in long.indices {
+            long[at].title += " and then check every made-up corner of it twice over"
+        }
         let shots: [(String, [BoardCard], String?)] = [
-            ("few", queue(3), nil), ("twenty", queue(20), nil),
+            ("long", long, nil), ("long-narrow", long, nil), ("few", queue(3), nil), ("twenty", queue(20), nil),
             ("all-waiting", waiting, nil), ("two-projects", two, nil),
             ("one-project", two, "beta"),
         ]
         for (name, cards, project) in shots {
-            let (window, host, _, _, _) = mount(board(cards), project: project)
+            let (window, host, _, _, _) = mount(
+                board(cards), project: project, width: name.hasSuffix("narrow") ? 420 : 1000)
             defer { window.close() }
             let bitmap = try XCTUnwrap(
                 host.bitmapImageRepForCachingDisplay(in: host.bounds))

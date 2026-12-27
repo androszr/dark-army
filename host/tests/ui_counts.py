@@ -59,10 +59,12 @@ HELP_SITES = {
     "AgentDetailPane.swift": 1,
     # The answer card's one icon button, "Open this agent".
     "AskCards.swift": 1,
+    # A card's title, which its row may cut, whole on hover (27 Dec 2026).
+    "BoardCardView.swift": 1,
     "BoardProjectControls.swift": 2,
     # The queued line's three icon buttons share one builder: the verb and
-    # the card's title, spoken the same way.
-    "BoardQueueRow.swift": 1,
+    # the card's title, spoken the same way. The title itself is the second.
+    "BoardQueueRow.swift": 2,
     "ChiefBanner.swift": 1,
     # One tooltip on the dashboard rows' icon buttons: the action and the
     # card, which an icon cannot say (the person asked for it, 22 Dec 2026).

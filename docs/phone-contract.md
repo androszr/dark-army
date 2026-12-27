@@ -260,7 +260,7 @@ wins:
 | starting, being planned | "Starting", "Being planned" |
 | in progress and worked on | "Building" or "Checking the work", the time left |
 | in progress, nobody | "Nobody is working on it", or "The agent stopped before closing the card" |
-| Done | fixing, being reviewed, merging, the merge stopped and why, merged and live, merged, report ready, ready to merge, done |
+| Done | fixing, its place in the review line, being reviewed, merging, the merge stopped and why, merged and live, merged, report ready, ready to merge, done |
 | otherwise | waits for another card, planned and ready, an idea |
 
 **The verbs** (`CardVerbWords`) are Start, Start in a new tab, Plan it,
@@ -339,7 +339,8 @@ the row opens the epic's page: how much is done, its cards in order and
 
 **One card** (`BoardTile`) is the card screen's own pieces: the state words
 of `CardStateRule`, the chip, the progress bar, the face (in Active the
-area's lead stands in where no agent is bound). A tap opens the card. A held
+area's lead stands in where no agent is bound), and its score after its small
+words ("P 97"; nothing where nobody scored it), in the Queue's lines too. A tap opens the card. A held
 press, a queue mark, `Deleting…` and every refusal are on the card.
 
 **Swipe right for the next step, left for the rest** (`BoardSwipeRow`; the
