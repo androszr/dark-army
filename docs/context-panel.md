@@ -159,10 +159,10 @@ or ends; an undated row sorts last, and the session id breaks ties.
 
 **One state mark** (`AgentStateMark`, `StateMarkView`, byte-equal with the phone, `test_agent_state_mark.py`): `docs/panel-window-contract.md`, *One state mark*.
 
-**"Needs you" is a property carried on the row, not a place above it.**
+**"Needs you" is a property carried on the row, not a place above it.** The one coral count is the daemon's (`NeedsYou.count`; `docs/session-state-contract.md`, *The need-you number*).
 `attentionRows` — the `waiting` bucket plus any row carrying a notification
 card or an open permission prompt — is ranked prompts → cards → plain waiting
-→ held-by-dwell, and drives the one coral count (`NeedsYou`), the tab's `!` mark and, on a row that is not `waiting` but holds an open ask,
+→ held-by-dwell, and drives the tab's `!` mark and, on a row that is not `waiting` but holds an open ask,
 the red edge on `ProcessRow` (STATE keeps telling the truth — `run` stays `run`
 on a prompt-blocked row), and `selectTopAttentionIfNeeded` on open. It does
 not *move* the row: a waiter is listed where it lives, once (`visibleRows`

@@ -1460,28 +1460,30 @@ class BobCompanionApp(rumps.App, DaemonObserver):
         self._notifications = notifications
 
     def on_activity_change(
-        self, working_count: int, idle_count: int, attention_count: int,
+        self, working_count: int, idle_count: int, _attention_count: int,
         subagent_count: int,
     ) -> None:
-        changed = (working_count, idle_count, attention_count,
-                   subagent_count) != (
+        """The session buckets. The waiting one is not read: the red number
+        is what needs the person (`on_needs_you_change`)."""
+        changed = (working_count, idle_count, subagent_count) != (
             getattr(self, "_working_count", 0), getattr(self, "_idle_count", 0),
-            getattr(self, "_attention_count", 0),
             getattr(self, "_subagent_count", 0))
-        previous_attention = getattr(self, "_attention_count", 0)
         self._working_count = working_count
         self._idle_count = idle_count
-        self._attention_count = attention_count
         self._subagent_count = subagent_count
         # A count change pokes the strip on the main thread: it is redrawn at
         # once and its clock put back on ICON_TICK if somebody started working,
         # rather than waiting out the resting tick. No timer is touched here.
         if changed:
             callAfter(self._strip_wake)
-        # The same figure rides to the panel's Dock icon, on the same hop:
-        # `_badge_wake` only queues a line, never blocks and never spawns.
-        if attention_count != previous_attention:
-            callAfter(self._badge_wake)
+
+    def on_needs_you_change(self, count: int) -> None:
+        """The one need-you number (`BobDaemon.needs_you_snapshot`), on the
+        strip and on the panel's Dock icon. `_badge_wake` only queues a line,
+        never blocks and never spawns."""
+        self._attention_count = count
+        callAfter(self._strip_wake)
+        callAfter(self._badge_wake)
 
     def on_agents_change(self, snapshot: dict) -> None:
         """Latest rich agent snapshot from the daemon (called off the main
@@ -2291,7 +2293,7 @@ class BobCompanionApp(rumps.App, DaemonObserver):
 
     def _badge_wake(self) -> None:
         """Put the strip's Needs you count on the panel's Dock icon. Main
-        thread, reached from `on_activity_change` through `callAfter`.
+        thread, reached from `on_needs_you_change` through `callAfter`.
         `PanelProcess.set_badge` skips a dead panel rather than spawning one
         and only queues the line, so this never waits on the panel."""
         panel = getattr(self, "_panel", None)

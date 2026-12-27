@@ -1,8 +1,7 @@
 import AppKit
 
-/// The number on Dark Army's Dock icon: how many agents need you, the same
-/// figure the menu-bar strip spells as "N needs you" (`_activity_counts()`'s
-/// `attention`). The menu bar pushes it over stdin (`badge`, and the context
+/// The number on Dark Army's Dock icon: how many things need you, the
+/// menu-bar strip's own figure (the daemon's `needs_you_snapshot()`). The menu bar pushes it over stdin (`badge`, and the context
 /// push's `dock_badge`), so it stays current while the window is hidden and
 /// the SSE client is stopped; it is never read off `snapshot`. Pure apart from
 /// `apply`, the **only** writer of the Dock tile's badge in the panel.

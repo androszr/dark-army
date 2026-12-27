@@ -59,7 +59,10 @@ Board, Agents, Terminals, Library, the projects, the five agents, then Autopilot
 and History. The window opens on the Dashboard at launch and
 whenever something waits, else where it was (`WindowOpening`).
 
-**One coral count.** `NeedsYou` is the only caller of `Inbox.items`; the
+**One coral count.** `NeedsYou` is the only caller of `Inbox.items`, and its
+`count` is the daemon's number (`docs/session-state-contract.md`, *The
+need-you number*), the list's length only on an older daemon; a staff entry
+opens its own conversation; the
 toolbar label and its list, the Dashboard's sidebar badge, the project rows
 and the Dashboard's cell all read it. Lead, Support and Chief rows show a
 hand, never a number.
@@ -148,11 +151,10 @@ both writers idempotent through `didSet`. The occluded edge closes the gate afte
 recomputing the union; hide, close and quit stay immediate. Appearance stays `.darkAqua`.
 
 **The Dock icon carries the Needs you number** (`DockBadge.swift`, the only
-writer of `NSApp.dockTile.badgeLabel`): the strip's own figure,
-`_activity_counts()["attention"]`, never `snapshot` and never the brand
-bar's inbox length (which also lists ended work and hand-checks, and freezes
-while `hide()` has stopped the SSE client). The menu bar sends it over stdin
-as `badge` from `on_activity_change`'s `callAfter` hop
+writer of `NSApp.dockTile.badgeLabel`): the strip's own figure, the one
+need-you number, never `snapshot` (which freezes while `hide()` has stopped
+the SSE client). The menu bar sends it over stdin
+as `badge` from `on_needs_you_change`'s `callAfter` hop
 (`PanelProcess.set_badge`: `alive()` + `_enqueue`, never `_send`, so a dead
 panel is skipped, not respawned) and as `dock_badge` on every context push,
 so it stays current with the window closed; blank at zero, `99+` above 99.

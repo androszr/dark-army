@@ -57,6 +57,7 @@ from . import account_handoff
 from . import limit_resume
 from . import board
 from . import merge_trip
+from . import needs_you
 from . import buzz_ledger
 from . import board_workflow
 from . import board_queue
@@ -1934,6 +1935,9 @@ class DaemonObserver(Protocol):
     # expandable menu: {"running": [...], "sleeping": [...], "waiting": [...]}.
     # Pushed (throttled) on structural state changes. Optional.
     def on_agents_change(self, snapshot: dict) -> None: ...
+    # Receives the one need-you number (BobDaemon.needs_you_snapshot) when it
+    # changes. Optional.
+    def on_needs_you_change(self, count: int) -> None: ...
     # Receives alerts that have earned an interruption (see alerts.AlertPolicy),
     # as dicts, for an observer that can actually post them. Delivered once and
     # then forgotten — unlike every other callback here, which re-sends current
@@ -3245,6 +3249,111 @@ class BobDaemon(BoardVerbsMixin, CardSizeMixin, IssueVerbsMixin,
                 cb(*args)
             except Exception:
                 logger.warning("%s observer failed", method, exc_info=True)
+        if method in self._NEEDS_YOU_METHODS:
+            self._needs_you_moved()
+
+    #: The pushes that can move the need-you number: prompts, dismissals,
+    #: review runs and proposed settings all end in one of these.
+    _NEEDS_YOU_METHODS = frozenset({
+        "on_agents_change", "on_notification_change", "on_board_change",
+        "on_activity_change"})
+
+    def needs_you_snapshot(self) -> dict:
+        """The `needs_you` section of `/api/state`: the one need-you number
+        every surface shows (`docs/session-state-contract.md`, *The need-you
+        number*). Loop only, no I/O. `available` is false until the first
+        agents push; a fault answers the last good section."""
+        return self._needs_you_reading()[0]
+
+    def _needs_you_reading(self) -> "tuple[dict, list]":
+        """`(section, entries)`."""
+        if "_agents_snapshot_cache" not in self.__dict__:
+            return {"available": False}, []
+        try:
+            shown = getattr(self, "_board_state", None) or {}
+            listed = needs_you.entries(
+                agents=self._agents_snapshot_cache,
+                # Never `_active_notifications`: it still holds a wait that
+                # no surface shows yet.
+                notified=[n.get("session_id")
+                          for n in self._notification_snapshot()],
+                prompts=self._permission_snapshot(),
+                cards=shown.get("cards"),
+                trips=shown.get("merge_trips"),
+                proposals=self.setting_asks_snapshot().get("proposals"),
+                review_runs=self._published_review_runs(),
+                staff=self._staff_ids(),
+                acks=self._inbox_ack_records())
+            self._needs_you_good = (needs_you.compose(listed), listed)
+            self._needs_you_fault = False
+        except Exception:
+            if not getattr(self, "_needs_you_fault", False):
+                self._needs_you_fault = True
+                logger.warning("could not count what needs you", exc_info=True)
+        return getattr(self, "_needs_you_good", ({"available": False}, []))
+
+    def _staff_ids(self) -> set:
+        """Every Lead tab's session id; the Chief Agent and Support carry
+        their stamp on the row."""
+        if getattr(self, "_mission", None) is None:
+            return set()
+        return self._lead_tab_session_ids()
+
+    def _needs_you_count(self) -> int:
+        """The number for a badge or the Lock Screen card; before it can be
+        counted, the waiting agents."""
+        section = self.needs_you_snapshot()
+        if section.get("available"):
+            return int(section["count"])
+        return len((getattr(self, "_agents_snapshot_cache", None) or {})
+                   .get("waiting") or [])
+
+    def _needs_you_moved(self) -> None:
+        """Book one count for a burst of pushes. Silent when nobody asks."""
+        if (getattr(self, "_needs_you_booked", False)
+                or not self._observers_implementing("on_needs_you_change")):
+            return
+        try:
+            loop = asyncio.get_running_loop()
+        except RuntimeError:
+            self._needs_you_tell()
+            return
+        self._needs_you_booked = True
+        loop.call_soon(self._needs_you_tell)
+
+    def _needs_you_tell(self) -> None:
+        self._needs_you_booked = False
+        section, listed = self._needs_you_reading()
+        if not section.get("available"):
+            return
+        count = section["count"]
+        self._measure_needs_you(count, listed)
+        if count == getattr(self, "_needs_you_sent", None):
+            return
+        self._needs_you_sent = count
+        self._notify_observers("on_needs_you_change", count)
+
+    def _measure_needs_you(self, count: int, listed: list) -> None:
+        """`needs_you_cleared`: one event when the number is back at zero."""
+        stretch = getattr(self, "_needs_you_stretch", None)
+        if count:
+            if stretch is None:
+                stretch = self._needs_you_stretch = {
+                    "at": time.monotonic(), "peak": 0, "held": set()}
+            stretch["peak"] = max(stretch["peak"], count)
+            stretch["held"].add(needs_you.held_by(listed))
+            return
+        if stretch is None:
+            return
+        self._needs_you_stretch = None
+        held = stretch["held"]
+        try:
+            self.analytics().track("needs_you_cleared", {
+                "seconds": max(0, int(time.monotonic() - stretch["at"])),
+                "peak": min(99, stretch["peak"]),
+                "held_by": held.pop() if len(held) == 1 else "both"})
+        except Exception:  # counting must never cost a push
+            logger.debug("needs_you_cleared not counted", exc_info=True)
 
     def _observers_implementing(self, method: str) -> list:
         return [o for o in self._observers if getattr(o, method, None) is not None]
@@ -16777,7 +16886,7 @@ class BobDaemon(BoardVerbsMixin, CardSizeMixin, IssueVerbsMixin,
 
         Runs where `_deliver_alerts` runs — the loop, or plain sync code in
         a test — and does dict work only there: the alert's own row, the
-        `_buzz_evidence` the decision attached, the waiting count the push
+        `_buzz_evidence` the decision attached, the need-you number the push
         carried as its badge, and the loop-owned presence reading
         `_alert_suppressed` reads (`_panel_on_screen()`). The `Quartz` idle probe and the file write
         run inside the executor callable, `_log_event`'s split: off the loop
@@ -16803,8 +16912,7 @@ class BobDaemon(BoardVerbsMixin, CardSizeMixin, IssueVerbsMixin,
             except ValueError:
                 devices = 0
         drain = secrets.token_hex(4)
-        waiting = len((getattr(self, "_agents_snapshot_cache", None) or {})
-                      .get("waiting") or [])
+        waiting = self._needs_you_count()
         push_kind = self._compose_push_kind(pending)
         try:
             held = max(0.0, float(held_seconds or 0.0))
@@ -17066,9 +17174,8 @@ class BobDaemon(BoardVerbsMixin, CardSizeMixin, IssueVerbsMixin,
         Gated three ways, all read at the moment of use: the `phone_push`
         preference, the away consent (`remote_access` — the push travels the
         internet, so it answers to the internet switch), and a built
-        connector. The badge is the waiting bucket of the same snapshot the
-        alerts were decided against, so the corner number and the banner
-        never disagree, and the kind word comes from the same drain — the
+        connector. The badge is the one need-you number
+        (`_needs_you_count`), and the kind word comes from the same drain — the
         most urgent kind among the alerts collapsed into this one buzz.
         Composition is cheap dict work on the loop; the
         blocking POST runs on the connector's own executor inside
@@ -17086,10 +17193,9 @@ class BobDaemon(BoardVerbsMixin, CardSizeMixin, IssueVerbsMixin,
         connector = getattr(self, "_relay_connector", None)
         if connector is None:
             return "no_connector"
-        waiting = (self._agents_snapshot_cache or {}).get("waiting") or []
         body = {
             "title": self._compose_push_title(pending),
-            "badge": len(waiting),
+            "badge": self._needs_you_count(),
             "kind": self._compose_push_kind(pending),
         }
         # Absent, never empty: `push.js` would render `subtitle: ""` as a blank
@@ -17242,7 +17348,8 @@ class BobDaemon(BoardVerbsMixin, CardSizeMixin, IssueVerbsMixin,
             snapshot or {}, self._prompts_by_session(),
             notified=notified, cards=cards,
             review_runs=self._published_review_runs(),
-            acks=self._inbox_ack_records())
+            acks=self._inbox_ack_records(),
+            staff=self._staff_ids())
 
     def _activity_content(self, subject: dict) -> dict:
         """The wire dict for one subject, `work` on `_compose_push_work`'s
@@ -17255,8 +17362,8 @@ class BobDaemon(BoardVerbsMixin, CardSizeMixin, IssueVerbsMixin,
     def _activity_fleet_state(self, snapshot: dict) -> dict | None:
         """The shape-2 card, or None when the fleet is not up.
 
-        Counts are `_activity_counts()` — the strip's own, not a second
-        reading of the snapshot. Figures are `fleet_figures.compose` over
+        "Need you" is the one number (`_needs_you_count`); the other counts
+        are `_activity_counts()`, never a second reading of the snapshot. Figures are `fleet_figures.compose` over
         the same published rows. The face is the subject's content state,
         or `empty_face` when nobody is waiting. Loop thread only, beside
         `_activity_subject`.
@@ -17273,7 +17380,8 @@ class BobDaemon(BoardVerbsMixin, CardSizeMixin, IssueVerbsMixin,
             snapshot or {}, self._prompts_by_session(),
             notified=notified, cards=cards,
             review_runs=self._published_review_runs(),
-            acks=self._inbox_ack_records())
+            acks=self._inbox_ack_records(),
+            staff=self._staff_ids())
         face = (self._activity_content(subject) if subject
                 else live_activity.empty_face(time.time()))
         # The question queue's closed summary (count, the first blocking
@@ -17289,7 +17397,7 @@ class BobDaemon(BoardVerbsMixin, CardSizeMixin, IssueVerbsMixin,
             counts,
             fleet_figures.compose(snapshot, getattr(self, "_burn_meter", None),
                                   time.time()),
-            face, queue)
+            face, queue, needs_you=self._needs_you_count())
 
     def _push_live_activity(self, snapshot: dict) -> None:
         """Keep every phone's Live Activity in step with the top of Needs you.

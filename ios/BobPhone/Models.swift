@@ -38,6 +38,8 @@ struct Snapshot: Decodable {
     var stateDigest = ""
     /// Needs you acknowledgements. Older Macs send none; Acknowledge is absent.
     var inbox = InboxAcks()
+    /// The one need-you number (`needs_you`). Older Macs send none.
+    var needsYou = NeedsYouSection()
     /// Open burst alerts off the phone doors' access log. Older Macs send
     /// none, which decodes `available == false` and lists nothing.
     var security = SecuritySection()
@@ -100,9 +102,13 @@ struct Snapshot: Decodable {
     /// Live decision subjects, one per agent and one per card.
     var decisionItems: [PhoneInboxItem] { PhoneInbox.items(from: self) }
 
-    /// Every decision subject counts: nothing FYI is listed any more, so
-    /// the badge is the length of the list and nothing else.
-    var needsYouCount: Int { decisionItems.count }
+    /// The one need-you number, counted by the Mac; the length of the list
+    /// on an older Mac.
+    var needsYouCount: Int { needsYou.available ? needsYou.count : decisionItems.count }
+
+    /// The same number where only the counts were read before: the Lock
+    /// Screen card and the home tile, on the older Mac's own terms.
+    var glanceNeedsYou: Int { needsYou.available ? needsYou.count : counts.attention }
 
     enum CodingKeys: String, CodingKey {
         case generatedAt = "generated_at"
@@ -110,6 +116,7 @@ struct Snapshot: Decodable {
         case fleetFigures = "fleet_figures"
         case enrollment, inbox, security, mission, power, vitals, rebuild, review, flags, accounts
         case maintenance, magpie, factory
+        case needsYou = "needs_you"
         case localModel = "local_model"
         case fleetActivity = "fleet_activity"
         case workRoad = "work_road"
@@ -130,6 +137,7 @@ struct Snapshot: Decodable {
         devices = c.value(.devices, PhoneDevices())
         enrollment = c.value(.enrollment, Enrollment())
         inbox = c.value(.inbox, InboxAcks())
+        needsYou = c.value(.needsYou, NeedsYouSection())
         security = c.value(.security, SecuritySection())
         mission = c.value(.mission, MissionSection())
         power = c.value(.power, PowerSection())
@@ -162,6 +170,7 @@ struct Snapshot: Decodable {
         case magpie
         case factory
         case local_model
+        case needs_you
         case fleet_activity
         case work_road
     }
@@ -184,6 +193,7 @@ struct Snapshot: Decodable {
         case .enrollment: enrollment = held.enrollment
         case .devices: devices = held.devices
         case .inbox: inbox = held.inbox
+        case .needs_you: needsYou = held.needsYou
         case .security: security = held.security
         case .mission: mission = held.mission
         case .power: power = held.power
@@ -1446,6 +1456,35 @@ struct InboxAcks: Decodable, Equatable {
     }
 }
 
+/// The one need-you number, counted by the Mac. `macOnly` is how many of
+/// them only the Mac can show. `available` is stated, never inferred.
+struct NeedsYouSection: Decodable, Equatable {
+    var available = false
+    var count = 0
+    var macOnly = 0
+
+    enum CodingKeys: String, CodingKey {
+        case available, count
+        case macOnly = "mac_only"
+    }
+
+    init() {}
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        available = c.value(.available, false)
+        count = c.value(.count, 0)
+        macOnly = c.value(.macOnly, 0)
+    }
+
+    /// The line that says so, `""` where there is none.
+    var macLine: String {
+        guard available, macOnly > 0 else { return "" }
+        return macOnly == 1 ? "1 more waits on your Mac"
+            : "\(macOnly) more wait on your Mac"
+    }
+}
+
 struct InboxAckRecord: Decodable, Equatable, Hashable {
     var key = ""
     var kind = ""
@@ -2042,6 +2081,9 @@ struct Agent: Decodable, Identifiable {
     /// Its last turn asked nothing: a quiet row says "your turn" and is no
     /// alarm (`your_turn`, published only there). False on an older daemon.
     var yourTurn = false
+    /// Why a waiting row waits (`question`, `failure`, `turn`), read for a
+    /// staff row (`Agent.asked`).
+    var waitingReason = ""
     var branch = ""
     var question = AgentQuestion()
     /// Every question of that same dialog, in order — the flat `question` is
@@ -2143,6 +2185,7 @@ struct Agent: Decodable, Identifiable {
         case finishWord = "finish_word"
         case withWho = "with_who"
         case yourTurn = "your_turn"
+        case waitingReason = "waiting_reason"
         case interactionNote = "interaction_note"
         case askNote = "ask_note"
         case canType = "can_type"
@@ -2201,6 +2244,7 @@ struct Agent: Decodable, Identifiable {
         finishWord = c.value(.finishWord, "")
         withWho = c.value(.withWho, "")
         yourTurn = c.value(.yourTurn, false)
+        waitingReason = c.value(.waitingReason, "")
         branch = c.value(.branch, "")
         question = c.value(.question, AgentQuestion())
         questions = c.value(.questions, [])

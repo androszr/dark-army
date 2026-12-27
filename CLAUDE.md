@@ -137,9 +137,9 @@ Each is stated in full where named. Standing no's: `docs/decisions/`.
 - **macOS only.** No `sys.platform` branches in `host/` without an explicit
   decision.
 - **One source of truth for the buckets.** `BobDaemon._activity_counts()` /
-  `session_stats.categorize()` sort every session; the strip and the panel
-  read it and neither re-derives (`docs/context-host.md`, *Session State
-  Model*).
+  `session_stats.categorize()` sort every session and `needs_you.py` counts what
+  needs the person; no surface re-derives (`docs/context-host.md`, *Session
+  State Model*).
 - **AppKit on the AppKit thread.** Daemon-thread code reaching the menu bar
   goes through `rumps.Timer` or `callAfter`; menu-bar code reaching the daemon
   through `run_coroutine_threadsafe`; nothing blocks the AppKit thread on the

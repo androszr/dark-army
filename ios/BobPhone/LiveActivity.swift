@@ -11,9 +11,7 @@ import UIKit
 /// ask, a question, an agent waiting on somebody. Card entries (a card whose
 /// assistant has gone, a hand-check) carry no face and are skipped; the Mac
 /// restates the same rule in `live_activity.py` so the two ends agree on
-/// who is at the top. The one accepted drift is stated in
-/// `docs/phone-contract.md`: the phone removes acknowledged items and the Mac
-/// composer does not read the acks.
+/// who is at the top.
 enum NeedsYouActivityRule {
     /// The Mac's `relay_client.PUSH_WORK_CHARS`: the card title's clamp,
     /// restated so a locally started card reads exactly what the Mac's
@@ -138,7 +136,7 @@ enum NeedsYouActivityRule {
         var state = subject(from: snapshot) ?? waitingFace(from: snapshot)
             ?? NeedsYouAttributes.ContentState()
         state.working = snapshot.counts.workingWithHelpers
-        state.needsYou = snapshot.counts.attention
+        state.needsYou = snapshot.glanceNeedsYou
         state.standingBy = snapshot.counts.idle
         state.costUsd = snapshot.fleetFigures.costUsd
         state.tokensK = snapshot.fleetFigures.tokensK
@@ -174,13 +172,18 @@ enum NeedsYouActivityRule {
     }
 
     /// The fleet card's fallback face: the head of the waiting bucket as an
-    /// "attention" face. "Need you" counts every waiting row, but `subject`
-    /// skips a waiter whose entry is a board card (a hand-check due), so the
-    /// card read "1 need you" with no portrait. The Mac's
+    /// "attention" face. "Need you" counts a board card's entry too, but
+    /// `subject` skips a waiter whose entry is that card (a hand-check due),
+    /// so the card read "1 need you" with no portrait. A staff row that asked
+    /// nothing is not counted and lends no face. The Mac's
     /// `live_activity.fleet_face` states the same rule; the nickname is the
     /// row's own, as the Mac sends it.
     static func waitingFace(from snapshot: Snapshot) -> NeedsYouAttributes.ContentState? {
-        guard let agent = snapshot.agents.waiting.first(where: { !$0.sessionId.isEmpty })
+        let staff = [snapshot.mission.sessionId] + snapshot.mission.tabs.map(\.sessionId)
+        guard let agent = snapshot.agents.waiting.first(where: {
+            !$0.sessionId.isEmpty && ($0.asked
+                || !($0.originBy == "mission" || staff.contains($0.sessionId)))
+        })
         else { return nil }
         let since: Double
         if agent.quietSince > 0 {

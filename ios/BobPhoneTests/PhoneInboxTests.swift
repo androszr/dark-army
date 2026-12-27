@@ -213,6 +213,14 @@ final class PhoneInboxTests: XCTestCase {
         let empty = try snapshot("{}")
         XCTAssertTrue(empty.decisionItems.isEmpty)
         XCTAssertEqual(empty.needsYouCount, 0)
+        XCTAssertEqual(empty.needsYou.macLine, "")
+        // What only the Mac can show is counted, and named in one line.
+        let onMac = try snapshot(
+            #"{"needs_you":{"available":true,"count":1,"mac_only":1},"counts":{"attention":0}}"#)
+        XCTAssertTrue(onMac.decisionItems.isEmpty)
+        XCTAssertEqual(onMac.needsYouCount, 1)
+        XCTAssertEqual(onMac.glanceNeedsYou, 1)
+        XCTAssertEqual(onMac.needsYou.macLine, "1 more waits on your Mac")
     }
 
     func testAdmissionUsesSignalsAndKeepsActualCategories() throws {

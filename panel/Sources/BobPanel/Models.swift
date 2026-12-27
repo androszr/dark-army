@@ -84,6 +84,8 @@ struct Snapshot: Decodable {
     /// Inbox dismissals. `available` is stated; an older daemon sends no
     /// section, which leaves this empty and Dismiss absent.
     var inbox = InboxAcks()
+    /// The one need-you number, the menu bar's and the Dock's too.
+    var needsYou = NeedsYouSection()
     /// Open burst alerts off the phone doors' access log. `available` is
     /// stated; an older daemon sends no section, which leaves this empty
     /// and the Security group's Acknowledge absent.
@@ -163,6 +165,7 @@ struct Snapshot: Decodable {
         case counts, notifications, agents, signals, collaboration, permissions
         case board, enrollment, devices
         case inbox
+        case needsYou
         case security
         case mission
         case power
@@ -186,6 +189,7 @@ struct Snapshot: Decodable {
         case counts, agents, notifications, signals, collaboration, permissions, board
         case enrollment, devices, inbox, security, mission, review
         case power, vitals
+        case needsYou = "needs_you"
         case fleetActivity = "fleet_activity"
         case spend, flags, accounts, maintenance, factory
         case localModel = "local_model"
@@ -249,6 +253,9 @@ struct Snapshot: Decodable {
         if c.contains(.inbox) {
             inbox = try c.decode(InboxAcks.self, forKey: .inbox)
         } else { carried.insert(.inbox) }
+        if c.contains(.needsYou) {
+            needsYou = try c.decode(NeedsYouSection.self, forKey: .needsYou)
+        } else { carried.insert(.needsYou) }
         if c.contains(.security) {
             security = try c.decode(SecuritySection.self, forKey: .security)
         } else { carried.insert(.security) }

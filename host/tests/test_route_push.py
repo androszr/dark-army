@@ -18,7 +18,7 @@ ROOT = Path(__file__).resolve().parents[2]
 
 def _daemon(**over):
     base = dict(phone_push_enabled=True, remote_access_enabled=True,
-                _agents_snapshot_cache={"waiting": [1, 2]},
+                _needs_you_count=lambda: 2,
                 _relay_connector=SimpleNamespace(calls=[]))
 
     async def push_alert(device_id, body):

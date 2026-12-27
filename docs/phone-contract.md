@@ -528,12 +528,16 @@ project's screen on the Dashboard tab (`PhoneInboxRoute.open`,
 publishes the trip. **Nothing FYI is listed**: a ready plan is the Board's, a closed card
 awaiting review is its Done column's, a burst alert is the Profile screen's
 Access log (gated on `board.accessLogSupported`). A session is admitted on
-the Mac's own rule (`needsHuman`): it is a **live** row — running, waiting
+the shared rule (`Inbox.admits`, byte-equal; the count is the Mac's,
+`docs/session-state-contract.md`, *The need-you number*): it is a **live** row — running, waiting
 or sleeping, `PhoneInbox.liveBuckets`, the Mac's `Category.live` — that is
 in the published waiting bucket, has a published permission, or has a
 notification row; a nonempty question decides the *kind* and admits nothing
 by itself, and a finished or abandoned row is never an entry whatever it
-still carries — there is no phone-side dwell. A permission whose session
+still carries — there is no phone-side dwell. A Lead's, the Chief Agent's or
+Support's row needs a prompt, a question or a failed turn, and is listed under
+no project. What only the Mac can show is counted and named in a last line,
+"1 more waits on your Mac", and the page is never "All clear" while it is. A permission whose session
 has no agent row is still one read-only item; a later matching row upgrades
 that same key. A card is never merged with the session that worked it.
 A card entry opens its live session's agent sheet, else the card
@@ -2755,15 +2759,15 @@ a live-card leg*. Pinned by `LiveActivityRuleTests`,
 counts, read on the phone as `snapshot.counts` — the home-screen tile's
 own numbers, never re-derived) and ends when that sum is 0, so a fleet of
 only standing-by agents leaves the Lock Screen clean. The counts, the cost
-and the tokens are `fleetState`: `working`, `needsYou` (`counts.attention`)
+and the tokens are `fleetState`: `working`, `needsYou` (`glanceNeedsYou`)
 and `standingBy` (`counts.idle`), plus `snapshot.fleetFigures` read
 verbatim (`costUsd`, `tokensK`, and the last hour's `costUsdHour` /
 `tokensKHour` — the Mac composed them in `fleet_figures`,
 and the phone sums nothing). The top waiter's face and kind word, the same
 `subject`, are drawn above that summary while `sessionId` is non-empty and
-are simply absent when it is not. `needsYou` can read 0 under a permission
-face: the count is the waiting bucket and the face is the inbox's head,
-and both clients already draw that pair. The Mac states
+are simply absent when it is not. `needsYou` is the one need-you number, so
+it may be above 0 with no face (a check by hand has none); a check alone
+never puts the card up. The Mac states
 `live_activity_fleet` on the board; absent decodes false and `fleetState`
 is today's `subject`, so a new phone against an older Mac keeps the
 face-only card. The phone posts `shape` 2 with its activity token (the

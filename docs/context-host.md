@@ -762,7 +762,9 @@ hold:
 - **One source of truth for the buckets.** `BobDaemon._activity_counts()` sorts
   every session into working / idle / attention through
   `session_stats.categorize()`, and both the strip
-  (`on_activity_change`) and the panel read it — neither re-derives.
+  (`on_activity_change`) and the panel read it — neither re-derives. What
+  needs the person is counted once beside it, by `needs_you.py`
+  (`docs/session-state-contract.md`, *The need-you number*).
   States run `registered` → `thinking` → `working` → `idle` → `confused` /
   `error`; a `StopFailure`'s `error` is a **machine token** never shown
   raw (`stop_failure_message`, riding on as `error_kind`); `confused`
