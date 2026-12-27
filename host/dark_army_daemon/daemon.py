@@ -176,6 +176,7 @@ from .daemon_review_limits import ReviewLimitsMixin
 from .daemon_review_batch import ReviewBatchMixin
 from .daemon_merge_train import MergeTrainMixin
 from .daemon_merge_trip import MergeTripMixin
+from .daemon_test_machines import MachineDeskMixin
 from .daemon_work_road import WorkRoadMixin
 from .daemon_pilot_lessons import PilotLessonsMixin
 from .daemon_fast_track import FastTrackMixin
@@ -2168,7 +2169,7 @@ class BobDaemon(BoardVerbsMixin, CardSizeMixin, IssueVerbsMixin,
                 StandingRebuildMixin, RulesMixin, FastTrackMixin,
                 FactoryMixin, FactoryFixMixin,
                 ChiefWaitsMixin, BrokerStopMixin, ReviewLimitsMixin,
-                ReviewBatchMixin, WorkRoadMixin,
+                ReviewBatchMixin, WorkRoadMixin, MachineDeskMixin,
                 MergeTrainMixin):
     def __init__(
         self,
@@ -13170,6 +13171,8 @@ class BobDaemon(BoardVerbsMixin, CardSizeMixin, IssueVerbsMixin,
         # CPU, memory and the internet round trip, on the same hop and
         # the same side-effect shape (`vitals_snapshot`).
         self._vitals_refresh()
+        # The other Macs that run tests: held slots and new rows.
+        self._test_machines_refresh()
         # Today's spend at API prices, memoised (`spend_snapshot`).
         self._spend_refresh()
         # Ollama's reading, memoised (`local_model_snapshot`).
@@ -19454,6 +19457,7 @@ class BobDaemon(BoardVerbsMixin, CardSizeMixin, IssueVerbsMixin,
             await self._cancel_and_wait(getattr(self, name, None))
         for task in list(self.__dict__.get("_decision_watches") or ()):
             await self._cancel_and_wait(task)
+        await self._test_machines_stop()
         try:
             await self._magpie_stop()
         except Exception:
@@ -19671,6 +19675,7 @@ class BobDaemon(BoardVerbsMixin, CardSizeMixin, IssueVerbsMixin,
             self._maintenance_scheduler())
         self._scout_task = asyncio.create_task(self._scout_watch())
         self._factory_task = asyncio.create_task(self._factory_watch())
+        self._test_machines_start()
         # Magpie's first look (installed or not), so the first state a phone
         # reads already says; never blocks start-up.
         self._magpie_start()

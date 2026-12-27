@@ -405,3 +405,18 @@ def test_merges_with_no_quiet_yet_print_only_the_before_line(tmp_path):
     done = _merge_report(tmp_path, _merges(3, 4))
     assert "without the quiet: 3 merges" in done.stdout
     assert "with the quiet" not in done.stdout
+
+
+def test_elsewhere_is_told_by_machine_and_left_out_of_the_line(tmp_path):
+    record = tmp_path / "suite-runs.jsonl"
+    row = {"at": BASE, "label": "host", "suite": "host", "ended": "own", "code": 0,
+           "held_s": 120.0, "waited_s": 0.0}
+    rows = [{**row, "elsewhere": True, "machine": "0a1b2c3d", "there_only": 2},
+            {**row, "elsewhere": True, "machine": "0a1b2c3d", "code": 1},
+            {**row, "elsewhere_why": "resting"}, row]
+    record.write_text("".join(json.dumps(r) + "\n" for r in rows))
+    done = subprocess.run([sys.executable, str(TOOL), "--elsewhere", "--record", str(record),
+                           "--since", "2001-01-01T00:00:00"], capture_output=True, text=True)
+    assert done.stdout.splitlines() == [
+        "0a1b2c3d  2 runs  4 min  red 1  failed only there 2", "ran here: resting 1",
+        "other Mac: 2 runs"], done.stderr

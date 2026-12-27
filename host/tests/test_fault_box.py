@@ -408,7 +408,7 @@ def _lsof(monkeypatch, returncode=0, stdout="", stderr="", error=None):
 @pytest.mark.parametrize("said", [
     {"error": OSError("no lsof")},
     {"error": subprocess.TimeoutExpired("lsof", 20)},
-    {"returncode": 1, "stderr": "lsof: cannot read the kernel"},
+    {"returncode": 1, "stderr": "lsof: WARNING: a disk\nlsof: cannot read the kernel"},
     {"returncode": 2},
 ])
 def test_ports_that_cannot_be_listed_stop_the_run(monkeypatch, said):
@@ -419,6 +419,10 @@ def test_ports_that_cannot_be_listed_stop_the_run(monkeypatch, said):
 
 def test_nothing_listening_is_an_empty_list(monkeypatch):
     _lsof(monkeypatch, returncode=1)
+    assert fault_box.listening_ports() == []
+    _lsof(monkeypatch, returncode=1, stderr=(  # a warning alone is no error
+        "lsof: WARNING: can't stat() smbfs file system /Volumes/x\n"
+        "      Output information may be incomplete.\n"))
     assert fault_box.listening_ports() == []
     _lsof(monkeypatch, stdout="p1\nn127.0.0.1:8080\nn*:60000\n")
     assert fault_box.listening_ports() == [8080]

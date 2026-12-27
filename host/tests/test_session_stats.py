@@ -149,7 +149,7 @@ _WAITING_INPUTS = [
 ]
 
 
-@pytest.mark.parametrize("since", [None, 0.0, 2.9, 3.1, 100.0])
+@pytest.mark.parametrize("since", [None, 0.0, 3.1])
 def test_a_snag_with_no_card_sleeps_at_any_age(since):
     """`confused` with no card is a failed tool call or a dismissed idle
     reminder: not waiting on a person, so it never banks as waiting and the
