@@ -73,4 +73,63 @@ final class AdhocTerminalTests: XCTestCase {
         XCTAssertFalse(AdhocSpawn.canStart(root: "", tool: ""))
     }
 
+    // MARK: - the new terminal's tab
+
+    private func entry(_ id: String, _ project: String) -> TerminalTabs.Entry {
+        TerminalTabs.Entry(sessionId: id, project: project, cardTitle: "", nickname: id,
+                           bucket: "running", startedAt: 1)
+    }
+
+    func testTheFirstNewTerminalOfTheProjectIsTheOneAskedFor() {
+        let asked = AdhocArrival(project: "bob", known: ["old"])
+        XCTAssertNil(asked.arrived(in: [entry("old", "bob"), entry("x", "other")]))
+        XCTAssertEqual(asked.arrived(in: [entry("old", "bob"), entry("new", "bob")]), "new")
+        XCTAssertEqual(AdhocArrival.project(root: "/a/bob", roots: ["bob-2": "/a/bob"],
+                                            enrolled: enrolledTwo), "bob-2")
+        XCTAssertEqual(AdhocArrival.project(root: "/a/other", roots: [:],
+                                            enrolled: enrolledTwo), "other")
+    }
+
+    private final class Shown: ObservableObject {
+        @Published var entries: [TerminalTabs.Entry] = []
+        @Published var session: String?
+        @Published var git = true
+        @Published var arrival: AdhocArrival?
+    }
+
+    private struct Host: View {
+        @ObservedObject var shown: Shown
+        let client = DaemonClient()
+        var body: some View {
+            TerminalsPane(entries: shown.entries, session: $shown.session, showGit: $shown.git,
+                          missionShown: false, tabDesk: TerminalTabDesk(),
+                          tabItem: { TerminalTabItem(id: $0.sessionId, slug: "vex",
+                                                     face: .working, mark: .working,
+                                                     label: $0.nickname, who: $0.nickname,
+                                                     spoken: $0.nickname) },
+                          arrival: $shown.arrival, gitRoots: [:], client: client,
+                          mission: { EmptyView() }) { Text($0) }
+        }
+    }
+
+    /// Its tab is shown when its row comes, and not where another tab was
+    /// chosen meanwhile (a choice clears `arrival`).
+    @MainActor
+    func testTheNewTabIsShownWhenItArrives() {
+        _ = NSApplication.shared
+        for chosen in [false, true] {
+            let shown = Shown()
+            shown.entries = [entry("a", "bob")]
+            shown.session = "a"
+            shown.arrival = chosen ? nil : AdhocArrival(project: "bob", known: ["a"])
+            let window = DemoWindow(size: NSSize(width: 700, height: 300)) { Host(shown: shown) }
+            defer { window.close() }
+            window.settle(0.3)
+            shown.entries.append(entry("b", "bob"))
+            window.settle(0.3)
+            XCTAssertEqual(shown.session, chosen ? "a" : "b")
+            XCTAssertEqual(shown.git, chosen, "a new terminal ends the look at git")
+            XCTAssertNil(shown.arrival)
+        }
+    }
 }

@@ -54,12 +54,13 @@ def test_the_rail_draws_no_state_mark_of_its_own():
 # --- Q9: one empty state, a mark beside every loading sentence ---------------
 
 
-def test_one_blankslate_is_drawn_by_the_terminals():
+def test_one_blankslate_is_drawn_by_the_flags():
     slate = _code(_read("Blankslate.swift"))
     assert "struct Blankslate<Caption: View>: View {" in slate
     assert "case portrait(String)" in slate and "case symbol(String)" in slate
     assert ".buttonStyle(AlarmOutline(variant: .primary))" in slate
-    assert "Blankslate(" in _code(_read("TerminalsPane.swift"))
+    assert "Blankslate(" in _code(_read("FlagsView.swift"))
+    assert "LookEmptyPage(" in _code(_read("TerminalsPane.swift"))
 
 
 def test_the_empty_states_say_the_plan_s_words():
@@ -79,8 +80,8 @@ def test_every_loading_sentence_wears_the_mark_and_nothing_spins():
     assert ".id(text)" in line
     for name, words in (
         ("ManualChecksView.swift", 'LoadingLine(text: "loading…"'),
-        ("ProjectGitPane.swift", 'LoadingLine(text: "Reading the project\'s git…"'),
-        ("ProjectGitPane.swift", 'LoadingLine(text: "Reading the diff…"'),
+        ("ProjectGitPane.swift", 'LookLoading("Reading the project\'s git")'),
+        ("ProjectGitPane.swift", 'LookLoading("Reading the changes")'),
         ("BoardView.swift", 'LookLoading("Reading the board")'),
         ("BoardView.swift", "BoardDoneTail.readingWords(missing)"),
         ("CardWorkTab.swift", "LookLoading(CardWorkWords.reading)"),

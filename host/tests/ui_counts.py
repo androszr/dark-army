@@ -98,6 +98,8 @@ HELP_SITES = {
     "ProviderSwitch.swift": 2,
     "RowBars.swift": 4,
     "SettingsRows.swift": 4,
+    # The slim line over a terminal: its size and title, never drawn (27 Dec 2026).
+    "TerminalFrame.swift": 1,
     # A terminal tab's whole name on hover, and its × says which terminal it
     # closes (25 Dec 2026: these two moved from `TerminalsPane` and
     # `CommRail`).

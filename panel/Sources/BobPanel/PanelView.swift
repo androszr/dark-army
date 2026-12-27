@@ -129,23 +129,21 @@ struct PanelView: View {
     /// The views on the Terminals frame: the Terminals place and the three
     /// agent places.
     private var terminalsOpen: Bool { nav.spot.place.isTerminalPlace }
-    /// The project and session the Terminals view shows (`TerminalTabs`
-    /// resolves both).
-    @State private var terminalsProject: String?
+    /// The session the Terminals view shows (`TerminalsScope` resolves it).
     @State private var terminalsSession: String?
-    /// The Terminals view's git switch (`ProjectGitPane`).
+    /// A terminal asked for with New terminal, until its row comes.
+    @State private var adhocArrival: AdhocArrival?
+    /// The terminals that stand in windows of their own.
+    @ObservedObject private var terminalWindows = TerminalWindows.shared
+    /// The toolbar's Git button on Terminals (`ProjectGitPane`).
     @State private var terminalsShowGit = false
     /// The Terminals view's **Lead Agents** group: an agent place is showing
     /// Dark Army's own conversations instead of the projects' sessions.
     private var terminalsMission: Bool { WindowPlace.agents.contains(nav.spot.place) }
-    /// Where each agent's detail was left — its tab and its Terminal view —
-    /// one memory for the Agents detail and one for the Terminals view,
-    /// which puts every session it shows on Terminal and would otherwise
-    /// rewrite what the Agents detail remembers. References held, **not
+    /// Where each agent's page was left. A reference held, **not
     /// observed**: a tab press redraws the pane that observes it, never this
     /// view. Panel memory only, pruned with the snapshot (`DetailMemory`).
     @State private var detailMemory = DetailMemory()
-    @State private var terminalsMemory = DetailMemory()
     /// Reduce Motion, read once here and handed to every `Motion` call.
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     /// History's own lenses. They do not refetch: the report is already
@@ -911,6 +909,10 @@ struct PanelView: View {
             } else {
                 bar.freshness = autopilot.freshness
             }
+        case .terminals:
+            bar.detail = TerminalsPage.detail(
+                scopedTerminalEntries, windowed: windowedTerminals, place: bar.detail,
+                heard: snapshot.generatedAt != 0)
         default: bar.search = .find
         }
         if WindowPlace.agents.contains(place) {
@@ -922,6 +924,11 @@ struct PanelView: View {
             bar.buttons = [LookBarButton(id: "show_all", symbol: "rectangle.stack",
                                          label: "Show all projects — \(WindowCommands.glyph(.allProjects))",
                                          action: { perform(.allProjects) })]
+        }
+        if place == .terminals {
+            bar.buttons.append(LookBarButton(
+                id: "git", symbol: "arrow.triangle.branch", label: "Git: the project's changes",
+                isOn: terminalsShowGit, action: { terminalsShowGit.toggle() }))
         }
         if Self.keyedPages.contains(place) {
             bar.buttons.insert(
@@ -1215,14 +1222,13 @@ struct PanelView: View {
             // gone from the snapshot entirely.
             let live = Set(liveRows.filter { $0.agent.alive != false }.map(\.agent.id))
             actions.pruneStopping(live)
-            // A session the snapshot no longer lists is forgotten by both
-            // detail memories — against the whole snapshot, never
+            // A session the snapshot no longer lists is forgotten by the
+            // detail memory — against the whole snapshot, never
             // `processRows`, which is one project tab's slice. Each assigns
             // only on a change, so a snapshot that prunes nothing publishes
             // nothing.
             let agents = client.snapshot.agents
             detailMemory.prune(keeping: { agents.row(session: $0) != nil })
-            terminalsMemory.prune(keeping: { agents.row(session: $0) != nil })
             // A row that gained or lost its terminal or its card gains or
             // loses the tabs the chords switch.
             keys.detailTabsShown = shownTabs
@@ -2066,19 +2072,11 @@ struct PanelView: View {
         shownDetail()?.tabs.map(AgentPaneBar.intent) ?? []
     }
 
-    /// The agent on show, its tabs and the memory it reads: the Terminals
-    /// view's session while that view shows a project's terminals, else the
-    /// Agents detail's row, else nil — where ⌥⌘1 to ⌥⌘4 have nothing to
-    /// switch.
+    /// The agent whose page is on show, its tabs and the memory it reads, else
+    /// nil — where ⌥⌘1 to ⌥⌘4 have nothing to switch. The Terminals view
+    /// draws terminals, not pages.
     private func shownDetail() -> (session: String, memory: DetailMemory, tabs: [DetailTab])? {
-        if terminalsOpen {
-            guard !terminalsMission, !terminalsShowGit else { return nil }
-            guard let sid = TerminalsScope.session(selected: terminalsSession,
-                                                   in: scopedTerminalEntries),
-                  let row = liveRows.first(where: { $0.agent.sessionId == sid }),
-                  row.agent.ownTerminal else { return nil }
-            return (sid, terminalsMemory, tabs(of: row.agent))
-        }
+        guard !terminalsOpen else { return nil }
         guard let row = detailRow else { return nil }
         return (row.agent.sessionId, detailMemory, tabs(of: row.agent))
     }
@@ -2223,17 +2221,9 @@ struct PanelView: View {
             }
             if case .terminals = workspacePane {
                 TerminalsPane(entries: scopedTerminalEntries,
-                              project: $terminalsProject,
                               session: $terminalsSession,
                               showGit: $terminalsShowGit,
-                              missionShown: Binding(
-                                  get: { terminalsMission },
-                                  set: { shown in
-                                      guard shown != terminalsMission else { return }
-                                      nav.go(shown
-                                             ? missionPlace(for: MissionTabChoice.shared.selected)
-                                             : .terminals)
-                                  }),
+                              missionShown: terminalsMission,
                               scope: boardMirror.projectFilter,
                               tabDesk: sessionDesk,
                               tabItem: { tabItem($0) },
@@ -2246,11 +2236,17 @@ struct PanelView: View {
                               onTabRetry: { askClose($0, byKey: false) },
                               onTabRenaming: { tabRenaming($0) },
                               onTabKeyboard: { keys.tabRowFocused = $0 },
+                              arrival: $adhocArrival,
                               gitRoots: ProjectRailRules.gitRootsInScope(
                                   snapshot.board.openProjectRoots,
                                   selected: boardMirror.projectFilter),
                               client: client,
-                              onClose: { goBack() },
+                              windowed: windowedTerminals,
+                              onShowProject: {
+                                  NotificationCenter.default.post(
+                                      name: .panelOpenSettings,
+                                      object: SettingsSectionID.projects.rawValue)
+                              },
                               mission: {
                                   if let side = AgentSide(nav.spot.place) {
                                       standingPlace(side)
@@ -2261,7 +2257,7 @@ struct PanelView: View {
                                   }
                               }) { sid in
                     if let row = liveRows.first(where: { $0.agent.sessionId == sid }) {
-                        agentDetail(row, terminal: true)
+                        hostedTerminal(row.agent)
                     }
                 }
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -2269,13 +2265,17 @@ struct PanelView: View {
                 // group and its git switch draw no agent detail.
                 .onChange(of: terminalsMission) { _, _ in syncKeyFlags() }
                 .onChange(of: terminalsShowGit) { _, _ in syncKeyFlags() }
+                // A closed terminal window puts its tab back and shows it.
+                .onChange(of: terminalWindows.returned) { _, now in
+                    if let now { terminalsSession = now }
+                }
                 // A row picked in the rail while the view is up is a request
                 // for that row's terminal, when Dark Army hosts it; a row it
                 // does not host closes the view so the row's detail shows.
                 .onChange(of: selected) { _, now in routeTerminals(to: now) }
             }
             if let row = detailRow {
-                agentDetail(row, terminal: false)
+                agentDetail(row)
                     .besideSlot(.agent)
             }
             if agentBesideBoard {
@@ -2329,6 +2329,26 @@ struct PanelView: View {
     /// (`ProjectRailRules.terminalsInScope`).
     private var scopedTerminalEntries: [TerminalTabs.Entry] {
         ProjectRailRules.terminalsInScope(terminalEntries, selected: boardMirror.projectFilter)
+            .filter { !terminalWindows.sessions.contains($0.sessionId) }
+    }
+
+    /// How many of them stand in windows of their own.
+    private var windowedTerminals: Int {
+        guard !terminalWindows.sessions.isEmpty else { return 0 }
+        return ProjectRailRules.terminalsInScope(terminalEntries,
+                                                 selected: boardMirror.projectFilter)
+            .filter { terminalWindows.sessions.contains($0.sessionId) }.count
+    }
+
+    /// One session's terminal, right under the tabs.
+    private func hostedTerminal(_ agent: Agent) -> some View {
+        TerminalPane(agent: agent, client: client, name: tabName(agent.sessionId), asks: true,
+                     onInputFocus: setStripEditing,
+                     onTerminalFocus: { keys.terminalFocused = $0 },
+                     onAskHold: { keys.askHeld = $0 },
+                     onEnded: { sessionDesk.note(agent.sessionId, ended: $0) },
+                     onClose: { askClose(agent.sessionId, byKey: false) },
+                     onReport: { nav.openAgent(agent.id, on: .board) })
     }
 
     // MARK: - Terminal tabs
@@ -2373,11 +2393,14 @@ struct PanelView: View {
             card: client.snapshot.board.card(forSession: sessionId),
             permissionOpen: client.snapshot.permissions.contains { $0.sessionId == sessionId },
             name: tabWho(entry),
-            busy: actions.isWrappingUp(row.agent) || actions.isStopping(row.agent))
+            busy: actions.isWrappingUp(row.agent) || actions.isStopping(row.agent),
+            ended: sessionDesk.ended.contains(sessionId))
     }
 
     private func askClose(_ sessionId: String, byKey: Bool) {
-        sessionDesk.press(sessionId, byKey: byKey, facts: closeFacts(sessionId))
+        sessionDesk.press(sessionId, byKey: byKey, facts: closeFacts(sessionId)) {
+            actions.closeTerminal($0, client: client)
+        }
     }
 
     private func confirmTabClose(_ question: TerminalTabQuestion) {
@@ -2403,6 +2426,10 @@ struct PanelView: View {
         case .openCard:
             if let card = client.snapshot.board.card(forSession: sessionId) {
                 board.openEditor(card, client: client)
+            }
+        case .newWindow:
+            if let refused = terminalWindows.open(sessionId, client: client) {
+                sessionDesk.refusal = TerminalTabRefusal(id: sessionId, words: refused)
             }
         case .close:
             askClose(sessionId, byKey: false)
@@ -2669,9 +2696,6 @@ struct PanelView: View {
         // Any project choice leaves Lead Agents' terminals for the
         // projects' own.
         if terminalsMission { nav.go(.terminals) }
-        if let name = follow.terminalsProject, name != terminalsProject {
-            terminalsProject = name
-        }
         if let root = follow.historyRoot, root != client.historyRoot {
             client.historyRoot = root
             history.findingOpen = ""
@@ -2724,14 +2748,17 @@ struct PanelView: View {
     private func aimTerminals(at id: String?) {
         guard let id, let entry = terminalEntries.first(where: { $0.sessionId == id })
         else { return }
-        terminalsProject = entry.project
-        terminalsSession = entry.sessionId
+        adhocArrival = nil
+        if terminalWindows.holds(entry.sessionId) {
+            terminalWindows.show(entry.sessionId)
+        } else {
+            terminalsSession = entry.sessionId
+        }
     }
 
-    /// One agent's pane in the board's place: the selected row's detail, or
-    /// the Terminals view's session opened on its Terminal tab.
+    /// One agent's page in the board's place: the selected row's.
     @ViewBuilder
-    private func agentDetail(_ row: SectionRow, terminal: Bool) -> some View {
+    private func agentDetail(_ row: SectionRow) -> some View {
                 let bound = client.snapshot.board
                     .card(forSession: row.agent.sessionId)
                 let flaggedCard = client.snapshot.board
@@ -2743,7 +2770,7 @@ struct PanelView: View {
                     prompt: prompt(for: row.agent),
                     actions: actions,
                     client: client,
-                    memory: terminal ? terminalsMemory : detailMemory,
+                    memory: detailMemory,
                     onJump: {
                         followProject(of: row.agent)
                         actions.jump(row.agent, client: client)
@@ -2764,10 +2791,10 @@ struct PanelView: View {
                     },
                     onBack: {
                         PanelUsage.shared.stamp(.back)
-                        if terminal { goBack() } else { deselect() }
+                        deselect()
                     },
                     backTitle: backTitle,
-                    toolbarOwned: !terminal && !agentBesideBoard,
+                    toolbarOwned: !agentBesideBoard,
                     collaborationHelper: collaborationHelper,
                     onCollaborationSession: { provider, sid, helper in
                         showCollaboration(provider: provider, session: sid, helper: helper)
@@ -2777,10 +2804,8 @@ struct PanelView: View {
                     onInputFocus: setStripEditing,
                     onTerminalFocus: { keys.terminalFocused = $0 },
                     onAskHold: { keys.askHeld = $0 },
-                    // The Terminals view always lands on the live screen.
-                    terminalRequest: terminal ? 1
-                        : (terminalRequest?.agentId == row.agent.id
-                           ? terminalRequest?.seq : nil))
+                    terminalRequest: terminalRequest?.agentId == row.agent.id
+                        ? terminalRequest?.seq : nil)
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
 
@@ -3694,6 +3719,11 @@ struct PanelView: View {
               !adhocWorking else { return }
         adhocWorking = true
         adhocRefusal = ""
+        adhocArrival = AdhocArrival(
+            project: AdhocArrival.project(root: adhocRoot,
+                                          roots: snapshot.board.openProjectRoots,
+                                          enrolled: snapshot.enrollment.enrolled),
+            known: Set(terminalEntries.map(\.sessionId)))
         Task { @MainActor in
             // Only a local choice, only on Claude, and only one the daemon
             // still lists: anything else opens on Claude's servers.
@@ -3714,6 +3744,7 @@ struct PanelView: View {
                 adhocSheetShown = false
                 await client.refresh()
             } else {
+                adhocArrival = nil
                 adhocRefusal = result.detail
             }
         }
@@ -3759,7 +3790,6 @@ struct PanelView: View {
             } else if let row = focusableRow(sid) {
                 if let tab = CardSessionDoors.tab(note.userInfo) {
                     detailMemory.setTab(tab, for: sid)
-                    terminalsMemory.setTab(tab, for: sid)
                 }
                 show(row)
                 if note.userInfo?["terminal"] as? Bool == true, row.agent.ownTerminal {

@@ -78,6 +78,27 @@ enum AdhocSpawn {
     }
 }
 
+/// A terminal asked for whose row has not come: `spawn_terminal` answers with
+/// no session id, so it is the first new row of that project.
+struct AdhocArrival: Equatable {
+    /// The project's name, as its rows carry it.
+    let project: String
+    /// Every terminal listed when Start was pressed.
+    let known: Set<String>
+
+    /// The new terminal, once it is listed.
+    func arrived(in entries: [TerminalTabs.Entry]) -> String? {
+        entries.first { $0.project == project && !known.contains($0.sessionId) }?.sessionId
+    }
+
+    /// The name a folder's rows carry: the open project's, else the ledger's.
+    static func project(root: String, roots: [String: String],
+                        enrolled: [EnrolledProject]) -> String {
+        roots.first { $0.value == root }?.key
+            ?? enrolled.first { $0.root == root }?.label ?? ""
+    }
+}
+
 /// Pick a folder, pick an assistant, press Start.
 ///
 /// A sheet on the panel window rather than a popover: this app draws no popovers, and `PanelExit.requested` already
@@ -103,45 +124,54 @@ struct AdhocTerminalSheet: View {
     let start: () -> Void
     @Environment(\.dismiss) private var dismiss
 
+    private var canStart: Bool {
+        !working && AdhocSpawn.canStart(root: root, tool: tool)
+    }
+
+    /// Why Start waits, said beside it.
+    static func waits(root: String, tool: String, working: Bool) -> String {
+        if working { return "Starting\u{2026}" }
+        if root.isEmpty { return "Choose a project first." }
+        return tool.isEmpty ? "Choose an assistant first." : ""
+    }
+
     var body: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            Text("New terminal")
-                .font(Theme.mono(13, weight: .medium))
-                .foregroundStyle(Theme.phosphorBright)
-            Text("An assistant in one of your projects, with no card behind it.")
-                .font(Theme.mono(10))
-                .foregroundStyle(Theme.dim)
-                .fixedSize(horizontal: false, vertical: true)
-
-            Picker("Project", selection: $root) {
-                if root.isEmpty {
-                    // A placeholder only while nothing is chosen, so the menu
-                    // never offers "no project" as an answer.
-                    Text("Choose a project…").tag("")
-                }
-                ForEach(AdhocSpawn.candidates(projects)) { project in
-                    Text(project.label.isEmpty ? project.root : project.label)
-                        .tag(project.root)
-                }
+        VStack(alignment: .leading, spacing: 14) {
+            VStack(alignment: .leading, spacing: 4) {
+                Text("New terminal")
+                    .lookFont(.lead)
+                    .foregroundStyle(Look.text)
+                    .accessibilityAddTraits(.isHeader)
+                Text("An assistant in a project, with no card behind it.")
+                    .lookFont(.detail)
+                    .foregroundStyle(Look.muted)
+                    .fixedSize(horizontal: false, vertical: true)
             }
-            .clickable()
-            .font(Theme.mono(12))
 
-            HStack(spacing: 8) {
-                Text("Assistant")
-                    .font(Theme.mono(11))
-                    .foregroundStyle(Theme.dim)
+            field("Project") {
+                Picker("Project", selection: $root) {
+                    if root.isEmpty {
+                        // A placeholder only while nothing is chosen, so the menu
+                        // never offers "no project" as an answer.
+                        Text("Choose a project…").tag("")
+                    }
+                    ForEach(AdhocSpawn.candidates(projects)) { project in
+                        Text(project.label.isEmpty ? project.root : project.label)
+                            .tag(project.root)
+                    }
+                }
+                .labelsHidden()
+                .clickable()
+                .lookFont(.body)
+            }
+
+            field("Assistant") {
                 if ProviderChoice.wordChipOnly(tools: tools, selected: tool) {
                     // Never a menu: nothing offered, or a chosen assistant
                     // no longer offered, is an inert word chip that says so.
-                    // The "Assistant" text beside this is a sibling rather
-                    // than its label, so the chip names itself for VoiceOver.
                     Text(tool.isEmpty ? "—" : tool)
-                        .font(Theme.mono(10))
-                        .foregroundStyle(Theme.faint)
-                        .padding(.horizontal, 4)
-                        .padding(.vertical, 2)
-                        .overlay(Rectangle().strokeBorder(Theme.hair, lineWidth: 1))
+                        .lookFont(.detail)
+                        .foregroundStyle(Look.muted)
                         .accessibilityLabel(ProviderChoice.groupLabel)
                         .accessibilityValue(ProviderChoice.value(
                             selected: tool, name: ProviderMark.displayName))
@@ -150,14 +180,10 @@ struct AdhocTerminalSheet: View {
                                    interactive: true, showsNobody: false,
                                    pick: { tool = $0 })
                 }
-                Spacer(minLength: 0)
             }
 
             if !localChoices.isEmpty {
-                HStack(spacing: 8) {
-                    Text("Run on")
-                        .font(Theme.mono(11))
-                        .foregroundStyle(Theme.dim)
+                field("Runs on") {
                     // A Menu, not a Picker: the sheet's one Picker is the
                     // project's (`test_the_adhoc_sheet_keeps_only_the_project_picker`).
                     Menu {
@@ -168,45 +194,56 @@ struct AdhocTerminalSheet: View {
                     } label: {
                         Text(localModel.isEmpty ? "Claude's servers"
                                                 : Board.modelLabel(localModel))
-                            .font(Theme.mono(11))
+                            .lookFont(.body)
                     }
                     .menuStyle(.borderlessButton)
                     .fixedSize()
                     .clickable()
-                    .accessibilityLabel("Run on")
-                }
-                if !AdhocSpawn.note(picked: localModel, localNote: localNote,
-                                    routerNote: routerNote).isEmpty {
-                    Text(AdhocSpawn.note(picked: localModel, localNote: localNote,
-                                         routerNote: routerNote))
-                        .font(Theme.mono(10))
-                        .foregroundStyle(Theme.dim)
-                        .fixedSize(horizontal: false, vertical: true)
+                    .accessibilityLabel("Runs on")
+                    if !AdhocSpawn.note(picked: localModel, localNote: localNote,
+                                        routerNote: routerNote).isEmpty {
+                        Text(AdhocSpawn.note(picked: localModel, localNote: localNote,
+                                             routerNote: routerNote))
+                            .lookFont(.detail)
+                            .foregroundStyle(Look.muted)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
                 }
             }
 
             if !refusal.isEmpty {
-                Text(refusal)
-                    .font(Theme.mono(10))
-                    .foregroundStyle(Theme.amber)
-                    .fixedSize(horizontal: false, vertical: true)
+                LookRefused(words: refusal, retry: canStart ? start : nil)
             }
 
-            HStack {
-                Spacer()
-                Button("Cancel") { dismiss() }
-                    .clickable()
+            HStack(spacing: 8) {
+                Text(Self.waits(root: root, tool: tool, working: working))
+                    .lookFont(.detail)
+                    .foregroundStyle(Look.muted)
+                    .fixedSize(horizontal: false, vertical: true)
+                Spacer(minLength: 8)
+                LookVerbButton(verb: LookVerb(id: "cancel", title: "Cancel", role: .quiet,
+                                              key: "esc", action: { dismiss() }))
                     .keyboardShortcut(.cancelAction)
-                Button("Start", action: start)
-                    .clickable()
-                    .keyboardShortcut(.defaultAction)
-                    .disabled(working
-                              || !AdhocSpawn.canStart(root: root, tool: tool))
+                LookVerbButton(verb: LookVerb(id: "start", title: "Start", role: .main,
+                                              key: "\u{2318}\u{21A9}", action: start))
+                    .keyboardShortcut(.return, modifiers: .command)
+                    .disabled(!canStart)
             }
         }
-        .padding(16)
-        .frame(width: 340)
-        .background(Theme.bg)
+        .padding(20)
+        .frame(width: 400)
+        .background(Look.canvas)
         .preferredColorScheme(.dark)
+    }
+
+    private func field<Control: View>(_ name: String,
+                                      @ViewBuilder _ control: () -> Control) -> some View {
+        VStack(alignment: .leading, spacing: 5) {
+            Text(name)
+                .lookFont(.detail, .semibold)
+                .foregroundStyle(Look.muted)
+                .accessibilityHidden(true)
+            control()
+        }
     }
 }

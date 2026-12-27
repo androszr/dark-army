@@ -61,18 +61,21 @@ def _code(text: str) -> str:
 
 
 def test_the_page_draws_the_one_question_view_and_the_one_verb_view():
-    """Summary, Chat and Terminal draw the same two parts; the panel's root
-    draws neither."""
+    """Summary, Chat and Terminal draw the same two parts, a terminal's
+    question over its foot (`TerminalAskBar`); the panel's root draws neither."""
     view = _read(PANEL_VIEW)
     detail = _read(DETAIL)
     summary = _read(PANEL / "AgentSummary.swift")
     # The chat's stands above the message field (`ChatAskBar`).
     chat = _read(PANEL / "MissionChatPane.swift") + _read(PANEL / "ChatAskBar.swift")
-    for name in ("AgentAskView(", "AgentVerbBars("):
+    terminal = _read(PANEL / "TerminalFrame.swift")
+    for name, hosts in (("AgentAskView(", (summary, terminal, chat)),
+                        ("AgentVerbBars(", (summary, detail, chat))):
         assert view.count(name) == 0
-        for host in (summary, detail, chat):
+        for host in hosts:
             assert host.count(name) == 1, name
-    assert view.count("TerminalPane(") == 0
+    # The Terminals view draws the terminal itself, the page draws its own.
+    assert view.count("TerminalPane(") == 1
     assert detail.count("TerminalPane(") == 1
     assert "AgentDetailPane(" in view
 
@@ -128,7 +131,8 @@ def test_left_pane_is_decided_by_rail_layout():
 def test_both_focus_callbacks_gate_the_letter_verbs():
     view = _read(PANEL_VIEW)
     assert view.count("onReplyFocus: setStripEditing") == 1
-    assert view.count("onInputFocus: setStripEditing") == 1
+    # The page's, and the Terminals view's own terminal.
+    assert view.count("onInputFocus: setStripEditing") == 2
 
 
 def test_escape_ladder_reads_rail_layout_in_order():
@@ -278,7 +282,7 @@ def test_board_stays_mounted_under_the_detail():
     assert ".accessibilityHidden(boardCovered)" in body
     # The detail is drawn inside the ZStack, through the one builder the
     # Terminals view shares (`agentDetail`), which builds the pane.
-    assert "agentDetail(row, terminal: false)" in body
+    assert "agentDetail(row)" in body
     assert "AgentDetailPane(" in _block(view, "private func agentDetail(")
 
 

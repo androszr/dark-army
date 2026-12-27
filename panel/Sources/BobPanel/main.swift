@@ -157,6 +157,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     /// The one reused Flags window (feature flags), opened by the top bar's
     /// Flags button through `.panelOpenFlags`.
     var flagsWindow: FlagsWindowController!
+    let terminalWindows = TerminalWindows.shared
     /// The one reused Checks window, following Settings → Projects → Checks
     /// and a card window's Open in Checks.
     var manualChecksWindow: ManualChecksWindowController!
@@ -336,6 +337,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         flagsWindow = FlagsWindowController(client: client)
         flagsWindow.screenHint = { [weak self] in self?.panel?.screen }
         flagsWindow.onOcclusionChange = { [weak self] in self?.publishSeen() }
+        terminalWindows.screenHint = { [weak self] in self?.panel?.screen }
+        terminalWindows.onOcclusionChange = { [weak self] in self?.publishSeen() }
+        terminalWindows.onShowMain = { [weak self] in self?.panel?.makeKeyAndOrderFront(nil) }
         settingsInventoryPublisher = SettingsInventoryPublisher(
             client: client, actions: settingsWindow.actions)
         settingsOpenWatcher = SettingsOpenWatcher(client: client)
@@ -795,6 +799,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         cardWindows?.applyScale(percent)
         libraryWindow?.applyScale(percent)
         flagsWindow?.applyScale(percent)
+        terminalWindows.applyScale(percent)
         manualChecksWindow?.applyScale(percent)
         newLookWindow?.applyScale(percent)
     }
@@ -840,6 +845,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         PairingWindowController.current?.forceClose()
         libraryWindow?.forceClose()
         flagsWindow?.forceClose()
+        terminalWindows.forceClose()
         manualChecksWindow?.forceClose()
         newLookWindow?.forceClose()
         // Never the app-wide hide here: on a `.regular` app it takes every
@@ -906,6 +912,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
 
     // MARK: - The red button, the yellow button, and being covered
 
+    /// The main window has the keys: what it shows is what is read.
+    func windowDidBecomeKey(_ notification: System.Notification) {
+        _ = notification
+        TerminalBeat.shared.key("")
+    }
+
     /// The red button closes the window; it never ends the process.
     /// `panel_process.py` expects to reopen it with the next `show`, and
     /// `isReleasedWhenClosed` being false is what keeps the object alive for it.
@@ -934,6 +946,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         PairingWindowController.current?.forceClose()
         libraryWindow?.forceClose()
         flagsWindow?.forceClose()
+        terminalWindows.forceClose()
         manualChecksWindow?.forceClose()
         newLookWindow?.forceClose()
         client.visible = false
@@ -1028,6 +1041,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
             || (settingsWindow?.isVisiblyOnScreen ?? false)
             || (libraryWindow?.isVisiblyOnScreen ?? false)
             || (flagsWindow?.isVisiblyOnScreen ?? false)
+            || terminalWindows.isVisiblyOnScreen
             || (manualChecksWindow?.isVisiblyOnScreen ?? false)
     }
 

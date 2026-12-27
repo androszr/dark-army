@@ -56,10 +56,11 @@ struct TerminalCloseFacts {
     var name: String
     /// A close or a stop is already on its way: nothing more is asked.
     var busy = false
+    var ended = false
 
     var ask: TerminalCloseRule.Ask {
         TerminalCloseRule.ask(agent: agent, card: card,
-                              permissionOpen: permissionOpen, name: name)
+                              permissionOpen: permissionOpen, name: name, ended: ended)
     }
 }
 
@@ -77,6 +78,12 @@ final class TerminalTabDesk: ObservableObject {
     private(set) var closedHere: [String: String] = [:]
     /// The order the row draws right now.
     var drawn: [String] = []
+    /// Sessions whose terminal said it ended; read at the press.
+    private(set) var ended: Set<String> = []
+
+    func note(_ id: String, ended on: Bool) {
+        if on { ended.insert(id) } else { ended.remove(id) }
+    }
     private var generation = 0
     /// A tab to scroll into view, stepped so a second pick scrolls again.
     struct Reveal: Equatable {
@@ -103,7 +110,7 @@ final class TerminalTabDesk: ObservableObject {
         let words: TerminalCloseRule.Words
         switch ask {
         case .close(let it), .stop(let it): words = it
-        case .refuse: return
+        case .refuse, .now: return
         }
         generation += 1
         question = TerminalTabQuestion(tabId: tabId, generation: generation,
@@ -116,14 +123,23 @@ final class TerminalTabDesk: ObservableObject {
         closedHere.removeValue(forKey: id)
     }
 
-    /// × (or the menu, or a key) on a session's tab.
-    func press(_ id: String, byKey: Bool, facts: TerminalCloseFacts?) {
+    /// × (or the menu, or a key) on a session's tab. `close` closes one that
+    /// is not asked about.
+    func press(_ id: String, byKey: Bool, facts: TerminalCloseFacts?,
+               close: (Agent) -> Void = { _ in }) {
         forgetRefusal(id)
         guard let facts, !facts.busy else { return }
         let ask = facts.ask
         if case .refuse(let words) = ask {
             question = nil
             refusal = TerminalTabRefusal(id: id, words: "\(facts.name): \(words)")
+            return
+        }
+        if ask == .now {
+            question = nil
+            closedHere[id] = facts.name
+            if byKey { PanelUsage.shared.stamp(.key) }
+            close(facts.agent)
             return
         }
         put(id, ask: ask, byKey: byKey, name: facts.name)
@@ -148,7 +164,8 @@ final class TerminalTabDesk: ObservableObject {
             refusal = TerminalTabRefusal(id: asked.tabId, words: "\(facts.name): \(words)")
             return
         }
-        guard now == asked.ask else {
+        // It ended while the question stood: the press already said yes.
+        guard now == asked.ask || now == .now else {
             // After the old pop-up has gone, so this one waits for a press.
             Task { @MainActor [weak self] in
                 self?.put(asked.tabId, ask: now, byKey: asked.byKey, name: facts.name)
