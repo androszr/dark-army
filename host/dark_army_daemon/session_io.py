@@ -60,14 +60,14 @@ PTY_ENTER_GAP_SECONDS = 0.12
 #: (`daemon.TERMINAL_DRAIN_SECONDS` aliases it).
 PTY_DRAIN_SECONDS = 3.0
 
-#: The pty took only part of the line within `PTY_DRAIN_SECONDS`. Its
-#: own sentence and never an "exited" one: Darwin's pty input queue is ~1 KB,
-#: so a long line to a CLI mid-redraw is a wait, not a death.
 #: A line goes in pieces this long, this far apart where the box cannot be
 #: read (`daemon.TERMINAL_WRITE_CHUNK` aliases them).
 PTY_WRITE_CHUNK = 256
 PTY_WRITE_GAP_SECONDS = 0.03
 
+#: The pty took only part of the line within `PTY_DRAIN_SECONDS`. Its
+#: own sentence and never an "exited" one: Darwin's pty input queue is ~1 KB,
+#: so a long line to a CLI mid-redraw is a wait, not a death.
 PTY_BUSY_REFUSAL = ("The terminal is not taking input right now — part of "
                     "that line may have landed, unsent; check the screen "
                     "before typing it again.")
@@ -80,13 +80,13 @@ PTY_TYPED_NOT_SENT_REFUSAL = ("A permission prompt came up, or a key was "
                               "terminal's input box but were not sent. Check "
                               "it, then press Enter there or clear the line.")
 
-#: Somebody's words sit unsent on the input line, so nothing was typed
-#: (`docs/pty-broker-contract.md`, *A draft keeps apart*).
 #: The screen wants an answer first (`input_draft.ANSWER_HINT`): nothing was
 #: typed.
 PTY_ASKING_REFUSAL = ("That terminal is asking for an answer first — answer it "
                       "there. Nothing was typed.")
 
+#: Somebody's words sit unsent on the input line, so nothing was typed
+#: (`docs/pty-broker-contract.md`, *A draft keeps apart*).
 PTY_DRAFT_REFUSAL = ("There are unsent words in that terminal's input box. "
                      "Send them or clear them there first; nothing was typed.")
 

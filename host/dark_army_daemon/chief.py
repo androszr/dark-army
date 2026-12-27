@@ -744,14 +744,14 @@ _LOST_WHAT = {"handoff": ("your hand-off", "hand it over again"),
                             "matters")}
 
 
-def lost_line(label: str, gist: str, kind: str = "handoff",
+def lost_line(target: str, label: str, gist: str, kind: str = "handoff",
               cleared: bool = True) -> str:
     """A line for a delegate, typed, never taken and cleared (or left)."""
     what, again = _LOST_WHAT.get(kind, _LOST_WHAT["handoff"])
     said = f": \u201c{gist}\u201d" if gist else ""
     end = ("Dark Army cleared it" if cleared
            else "Dark Army could not clear it, so it is still in the box")
-    return (f"\u26a0 {who_of('mission', label)} did not get {what}{said}. It "
+    return (f"\u26a0 {who_of(target, label)} did not get {what}{said}. It "
             f"was typed there and never sent, and {end}; {again}.")
 
 

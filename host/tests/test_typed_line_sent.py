@@ -321,6 +321,23 @@ async def test_never_twice_a_line_told_lost_is_not_typed_again(
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize("target,who", [
+    ("support", "Support Agents (Echo)"), ("delivery", "the Delivery Lead"),
+    ("scout", "Scout")])
+async def test_a_lost_line_names_the_agent_it_was_for(
+        daemon, monkeypatch, target, who):
+    d, pty = _fake(daemon, monkeypatch)
+    monkeypatch.setattr(typed_line, "MAX_ENTERS", 1)
+    monkeypatch.setattr(d, "_delegate_pool", lambda t: [
+        {"tab": "t9", "session_id": "l1", "label": "Echo"}]
+        if t == target else [])
+    assert (await d._delegate_send("bob", "l1", target, "do the thing", "Echo",
+                                   kind="handoff"))[0]
+    await _until(lambda: d.notes)
+    assert f"{who} did not get your hand-off" in d.notes[0]
+
+
+@pytest.mark.asyncio
 async def test_never_twice_a_reload_retypes_an_entered_line_once(
         daemon, monkeypatch):
     d, pty = _fake(daemon, monkeypatch)
@@ -416,6 +433,51 @@ async def test_a_picker_gets_nothing_more(daemon, monkeypatch):
     assert ok and "cannot read" in note
     await asyncio.sleep(0.8)
     assert len(pty.keys("l1", "\r")) == 1 and not pty.keys("l1", "\x15")
+
+
+# --- the screen is read again right before every repeated Enter -----------------
+
+
+def _change_before_the_press(pty, monkeypatch, box):
+    """The box becomes `box` after the last look said "swallowed" and before
+    the repeated Enter is decided. No key is recorded: only the screen can
+    tell."""
+    real, changed = typed_line.press, []
+
+    def press(port, line):
+        if not changed:
+            changed.append(line.enters)
+            pty.boxes["l1"] = box
+            pty._draw("l1")
+        return real(port, line)
+
+    monkeypatch.setattr(typed_line, "press", press)
+    return changed
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("route", ["right after typing", "the later watch"])
+@pytest.mark.parametrize("box", [
+    "a person's own words", "a hand-off and mine", ""],
+    ids=["their words", "words added", "empty"])
+async def test_the_screen_is_read_again_before_a_repeated_enter(
+        daemon, monkeypatch, route, box):
+    d, pty = _fake(daemon, monkeypatch)
+    monkeypatch.setattr(typed_line, "STUCK_SECONDS", 30)
+    if route == "right after typing":            # `typed_line._look`
+        changed = _change_before_the_press(pty, monkeypatch, box)
+        assert (await _composed(d, "a hand-off"))[0]
+    else:                                        # `daemon._finish_line_now`
+        with monkeypatch.context() as m:
+            m.setattr(typed_line, "MAX_ENTERS", 1)
+            assert (await _composed(d, "a hand-off"))[0]
+        assert typed_line.RECORDS["h-l1"].state == typed_line.ENTERED
+        changed = _change_before_the_press(pty, monkeypatch, box)
+        await _until(lambda: changed)
+    await asyncio.sleep(0.5)
+    assert changed == [1]                        # it did come to a repeat
+    assert len(pty.keys("l1", "\r")) == 1
+    assert pty.boxes["l1"] == box and pty.submitted == []
 
 
 # --- never a person's draft -----------------------------------------------------

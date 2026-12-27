@@ -14980,10 +14980,13 @@ class BobDaemon(BoardVerbsMixin, CardSizeMixin, IssueVerbsMixin,
             gist = " ".join((line.words or "").split())
             if len(gist) > 80:
                 gist = gist[:79] + "\u2026"
-            label = next((p["label"] for p in self._delegate_pool("mission")
-                          if p["session_id"] == line.session_id), "that tab")
+            target, label = next(
+                ((t, p["label"]) for t in chief.DELEGATES
+                 for p in self._delegate_pool(t)
+                 if p["session_id"] == line.session_id),
+                ("mission", "that tab"))
             self._chief_note(chief.lost_line(
-                label, gist, line.delegate_kind, cleared=cleared))
+                target, label, gist, line.delegate_kind, cleared=cleared))
         except Exception:
             logger.warning("could not tell the Chief Agent of a lost line",
                            exc_info=True)

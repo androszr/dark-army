@@ -140,7 +140,7 @@ absent key means no button.
   being typed reads "being typed now", the rest "waiting its turn". A lane is
   listed only when two or more listable entries are in it, or one waits out a
   restart's settle pause (`steering.listable`), so an ordinary reply typed at
-  once never appears and the page never flickers on it. `raw` and
+  once never appears and the page never flickers on it. `raw`,
   `permission_key` and `line_finish` are never listed.
 - **Not delivered** entries are remembered **in memory only** for
   `UNDELIVERED_SECONDS` (the store's retention, 900): one the body refused or
