@@ -96,6 +96,9 @@ def test_a_fix_that_did_not_land_says_a_fixed_sentence():
 
 
 def test_a_guard_test_is_never_edited():
+    for name in ("tools/suite_budget.py", "host/tests/budget/budget.json",
+                 "host/tests/budget_watch.py"):
+        assert ff.never(name), name
     guard = ff.guard_tests(REPO)
     assert "test_claude_md_size.py" in guard
     change = [Change("host/tests/test_claude_md_size.py", added=("x",))]

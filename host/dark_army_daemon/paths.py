@@ -237,6 +237,10 @@ FAST_TRACKS_PATH = STATE_DIR / 'fast-tracks.json'
 # it is in _PRIVATE_FILES. A missing or damaged file reads as none, which asks
 # the person again and lands nothing more.
 FACTORY_FIXES_PATH = STATE_DIR / 'factory-fixes.json'
+# The raises of the test limits the person was asked for and said yes to
+# (daemon_test_limits.py): card ids and branches, so private. A missing or
+# damaged file reads as no yes.
+TEST_LIMITS_PATH = STATE_DIR / 'test-limits.json'
 # Review & merge in flight (daemon_board.py, `_save_review_merge_state`): the
 # bound reviewer per card, a SHIP waiting to merge and a press waiting its
 # turn, so a restart picks them up instead of offering the card again. Card
@@ -460,7 +464,7 @@ DASHBOARD_MEMORY_NAME = "dashboard-memory.json"
 #: matter. It holds every project path and the full text of every instruction
 #: anybody queued on the board.
 _PRIVATE_FILES = (MAINTENANCE_PATH.name, FAST_TRACKS_PATH.name,
-                  FACTORY_FIXES_PATH.name,
+                  FACTORY_FIXES_PATH.name, TEST_LIMITS_PATH.name,
                   PTY_STOPS_PATH.name,
                   OFFSITE_ENV_PATH.name, OFFSITE_STATE_PATH.name,
                   SPEND_LAST_PATH.name,

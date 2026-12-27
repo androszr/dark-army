@@ -181,6 +181,7 @@ from .daemon_pilot_lessons import PilotLessonsMixin
 from .daemon_fast_track import FastTrackMixin
 from .daemon_factory import FactoryMixin
 from .daemon_factory_fix import FactoryFixMixin
+from .daemon_test_limits import TestLimitsMixin
 from .daemon_goal_thread import GoalThreadMixin
 from .daemon_setting_asks import SettingAsksMixin
 from .daemon_handoff_verbs import HandoffVerbsMixin
@@ -2166,7 +2167,7 @@ class BobDaemon(BoardVerbsMixin, CardSizeMixin, IssueVerbsMixin,
                 LeadFreshMixin,
                 HandoffVerbsMixin, SpeedUpMixin, WorkMixin, LeadRouteMixin,
                 StandingRebuildMixin, RulesMixin, FastTrackMixin,
-                FactoryMixin, FactoryFixMixin,
+                FactoryMixin, FactoryFixMixin, TestLimitsMixin,
                 ChiefWaitsMixin, BrokerStopMixin, ReviewLimitsMixin,
                 ReviewBatchMixin, WorkRoadMixin,
                 MergeTrainMixin):
@@ -19624,6 +19625,7 @@ class BobDaemon(BoardVerbsMixin, CardSizeMixin, IssueVerbsMixin,
 
         # Before any door opens: a save made first would write over it.
         await self._factory_load()
+        await self._limits_load()
         await self._socket.start()
         self._hand_terminals_the_hook_door()
         # Before the attach, which starts a broker that overwrites the pid
