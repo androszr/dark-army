@@ -275,9 +275,16 @@ or an idea's key (`docs/scouting.md`).
 
 | Event | When it fires | Properties | Question it answers | Status |
 |---|---|---|---|---|
-| `scouting_page_added` | a link is accepted on the Scouting page | `ok`, `started`, `surface` (`desk` / `phone`), `source` (`page` / `github` / `youtube`) | Is the Scouting page used, and do starts get refused? | live |
-| `scouting_plans_created` | Create plans is confirmed | `ideas`, `refine_ok`, `surface` | How many scouted ideas become planned work? | live |
-| `scouting_ideas_deleted` | Delete is confirmed | `ideas`, `surface` | How many scouted ideas are unwanted? | live |
+| `scouting_page_added` | a link is accepted on the Scouting page | `ok`, `started`, `surface` (`desk` / `phone` / `scout`), `source` (`page` / `github` / `youtube`) | Is the Scouting page used, and do starts get refused? | live |
+| `scouting_plans_created` | Create plans is confirmed, an idea's own **Write the plan** is pressed, or Scout orders one | `ideas`, `refine_ok`, `surface` (`desk` / `phone` / `scout`) | How many scouted ideas become planned work? | live |
+| `scouting_ideas_deleted` | Delete is confirmed, or an idea's **Not for us** is pressed | `ideas`, `surface` | How many scouted ideas are unwanted? | live |
+| `scout_brief_written` | Scout files his day's brief, once a day (`daemon_scout.py`) | `items` (new pieces handed over), `read` (read in full), `must`, `nice` | Does the daily reading find anything, and how much is a must-steal? | live |
+| `scout_find_planned` | an idea of a daily brief becomes a card to plan | `bar` (`must` / `nice`), `by` (`person` on the list / `scout`, his own order or one asked for in his chat) | Do his must-steals and nice ones become plans? | live |
+| `scout_find_dismissed` | an idea of a daily brief is dropped with **Not for us** or Delete | `bar` (`must` / `nice`) | How often is he wrong? | live |
+| `scout_plan_start_pressed` | the person presses Start on cards Scout ordered | `count` | Do his plans get built? | live |
+| `scout_source_failed` | a source could not be read on a day | `kind` (`feed` / `page`), `days` (in a row) | Do sources go silent? | live |
+| `scout_source_changed` | Scout adds or drops a source at the person's word | `change` (`added` / `dropped`), `kind` (`feed` / `page`) | Is the source list kept alive? | live |
+| `scout_setting_changed` | the daily reading or ordering plans is switched on his page | `setting` (`on` / `orders`), `on` (bool) | Is Scout trusted to order plans? | live |
 
 ### Magpie on the phone
 
@@ -353,7 +360,7 @@ An enum, a count and a duration only; never a link, a question or an answer
 | `local_split_changed` | the person changes split traffic's mode (diary `local_split_changed`) | `mode` (`off` / `background` / `helpers`) | Do people send some of a Claude session's work to the local model, and how much? No model name or address. | mapped |
 | `local_speed_tested` | Test speed finishes (diary `local_speed_tested`) | `status` (`ok` / `failed`), `tok_s`, `ttft_ms` | How fast is the local model on the machines that use it? | mapped |
 | `mission_tab_reopened` | a clear lands on a Chief, Lead or Support chat opened with older rules (daemon) | `kind` (`chief` / `lead` / `support`), `outcome` (`reopened` / `typed` / `refused` / `close_unconfirmed`) | Do clears deliver new rules, and how often does a replacement fail? | live |
-| `mission_tab_opened` | Comm's + opens a Lead Agents conversation on either client, the rail's Support Agents tile opens its local one, or the Chief Agent's tile or tab opens him (diary `mission_tab_opened`) | `kind` (`claude` / `local` / `support` / `chief`) | Do people open Lead Agents conversations on the local model, from the + or from Support Agents? | mapped |
+| `mission_tab_opened` | Comm's + opens a Lead Agents conversation on either client, the rail's Support Agents tile opens its local one, or the Chief Agent's tile or tab opens him (diary `mission_tab_opened`) | `kind` (`claude` / `local` / `support` / `chief` / `scout`) | Do people open Lead Agents conversations on the local model, from the + or from Support Agents? | mapped |
 | `chief_card_started` | the Chief Agent starts a card with `dark_army_start_card` (diary `chief_card_started`) | — | How much work does the person run through the Chief Agent rather than pressing Start? | mapped |
 | `chief_card_reviewed` | the Chief Agent or a Lead presses Review & merge on a finished card with `dark_army_review_merge` (diary `chief_card_reviewed`) | `kind` (`chief` / `lead`), `duration_seconds` (whole seconds from Done to the press, left out when unknown) | How many finished cards does the person get merged through the Chief Agent rather than pressing Review & merge? | mapped |
 | `chief_card_done` | Lead Agents, working on a hand-off from the Chief Agent, moves a named card to Done with `dark_army_done_card` (diary `chief_card_done`) | `manual_check` (bool: a check by hand was left on the card) | How many cards does the person close through the Chief Agent rather than pressing Done, and how often is a hand check still left? | mapped |

@@ -10,7 +10,7 @@ and lives in `account_handoff.py`; this module is where it meets the daemon:
   through the steering lane; the launch, the bind and the close run as one
   detached task per episode, the spawn under `_dispatch_lock`.
 
-This is one of the daemon's seven places that acts on a session
+This is one of the daemon's eight places that acts on a session
 (`docs/session-state-contract.md`, *Account handoff*). It starts no card and
 moves no column: it continues a session a person already started, under its
 own switch, and re-runs `account_handoff.launch_guard` plus
@@ -813,9 +813,11 @@ class HandoffMixin:
                       and f"tab:{e.get('id')}" == ep.lineage), {})
         is_chief = bool(entry.get("chief"))
         is_delivery = bool(entry.get("delivery"))
+        is_scout = bool(entry.get("scout"))
         ok, detail, spawned = await self._spawn_mission_terminal(
             account=account, reason="hand-off", prompt=prompt,
-            chief=is_chief, **({"delivery": True} if is_delivery else {}))
+            chief=is_chief, **({"delivery": True} if is_delivery else
+                               {"scout": True} if is_scout else {}))
         if not ok:
             return str(detail or "refused")
         handle, canonical, _label, digest, minted = spawned
@@ -827,6 +829,7 @@ class HandoffMixin:
                 "brief_digest": digest,
                 "rules_digest": self._rules_digest_for(
                     "chief" if is_chief else "delivery" if is_delivery
+                    else "scout" if is_scout
                     else "lead", digest, canonical)}
 
     def _handoff_observed_model(self, sid: str) -> str:

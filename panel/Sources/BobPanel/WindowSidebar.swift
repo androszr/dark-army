@@ -20,7 +20,7 @@ struct WindowSidebar: View {
     /// The room left above the first row for the window's three buttons, in
     /// logical points.
     let topInset: CGFloat
-    /// Go to one of the eight views.
+    /// Go to one of the seven views.
     let onPlace: (WindowPlace) -> Void
     /// Show a Lead, Support or Chief conversation (a tab id, `""` main).
     let onAgent: (WindowPlace, String) -> Void
@@ -107,7 +107,7 @@ struct WindowSidebar: View {
             }
             VStack(alignment: .leading, spacing: rowGap) {
                 heading("More")
-                ForEach([WindowPlace.autopilot, .scouting, .history], id: \.self) {
+                ForEach([WindowPlace.autopilot, .history], id: \.self) {
                     placeRow($0)
                 }
             }
@@ -360,7 +360,11 @@ struct WindowSidebar: View {
             return (waiting.delivery > 0, working.delivery > 0, 0)
         case .leads:
             return (waiting.mission > 0, working.mission > 0,
-                    tabs.filter { !$0.support && !$0.chief && !$0.delivery && $0.alive }.count)
+                    tabs.filter {
+                        !$0.support && !$0.chief && !$0.delivery && !$0.scout && $0.alive
+                    }.count)
+        case .scout:
+            return (waiting.scout > 0, working.scout > 0, 0)
         default:
             return (waiting.support > 0, working.support > 0,
                     tabs.filter { $0.support && $0.alive }.count)
@@ -439,6 +443,7 @@ struct WindowSidebar: View {
             let chosen = MissionTabChoice.shared.selected
             let keeps = !ProjectRailRules.isChief(chosen, mission: mission)
                 && !ProjectRailRules.isSupport(chosen, mission: mission)
+                && !ProjectRailRules.isScout(chosen, mission: mission)
                 && !ProjectRailRules.isDelivery(chosen, mission: mission)
             onAgent(.leads, keeps ? chosen : "")
         case .chief:
@@ -449,6 +454,9 @@ struct WindowSidebar: View {
             }
             open(.chief, flag: $chiefOpening,
                  refused: ChiefAgent.refusedNote) { await client.chiefOpen() }
+        case .scout:
+            // The place shows at once: his list needs no open conversation.
+            onPlace(.scout)
         case .delivery:
             notes[.delivery] = nil
             if let tab = ProjectRailRules.deliveryTab(in: mission) {

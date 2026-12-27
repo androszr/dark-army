@@ -1210,7 +1210,7 @@ def test_the_tool_has_one_field_and_is_the_chiefs_on_claude_only():
         "action"]
     claude = [t["name"] for t in channel_server.tools_for_host(
         channel_server.HOST_CLAUDE)]
-    assert claude[-1] == "dark_army_waiting"
+    assert claude[-2:] == ["dark_army_waiting", "dark_army_scout"]
     assert "dark_army_waiting" not in [
         t["name"] for t in channel_server.tools_for_host(
             channel_server.HOST_CODEX)]

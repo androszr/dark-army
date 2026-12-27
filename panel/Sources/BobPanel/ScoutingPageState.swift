@@ -31,6 +31,8 @@ final class ScoutingPageState: ObservableObject {
     /// Scouted pages whose ideas are shown. Every page starts folded each
     /// time the page is entered and opens on a click on its heading.
     @Published var openSources: Set<String> = []
+    /// Scout's newest day was unfolded once since the page was entered.
+    var dayShown = false
     @Published var readAt: Date?
     @Published var loading = false
     /// The list has been read at least once, so "no pages" is an answer.
@@ -46,6 +48,14 @@ final class ScoutingPageState: ObservableObject {
         selection = ScoutingRules.pruned(selection, open: Set(fetched.openKeys))
         armed = nil
         armedSource = nil
+    }
+
+    /// Unfold Scout's newest day once per visit.
+    func showNewestDay() {
+        guard !dayShown, let day = list.sources.first(where: { $0.id.hasSuffix("-scouting-daily") })
+        else { return }
+        dayShown = true
+        openSources.insert(day.id)
     }
 
     func toggle(_ key: String) {

@@ -844,7 +844,9 @@ def test_tools_list_names_exactly_the_thirty_eight_verbs():
         # The Chief Agent's cancel (`daemon_chief_cancel.py`).
         "dark_army_cancel_card",
         # The Chief Agent's /waiting (`daemon_chief_waiting.py`).
-        "dark_army_waiting"]
+        "dark_army_waiting",
+        # Scout's one verb (`daemon_scout.py`).
+        "dark_army_scout"]
 
 
 def test_host_argument_defaults_to_claude_and_accepts_codex():

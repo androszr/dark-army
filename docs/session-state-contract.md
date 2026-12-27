@@ -284,6 +284,13 @@ nothing from the menu bar, spawns nothing, reads no file); the daemon half is
   `action_interrupted` and recovery never repeats a step; the person may see
   two rows and closes one (`test_crash_points.py`).
 
+## Scout's lines
+
+The eighth place: at most one line a day naming what Dark Army collected, and
+one for each reading he asked for that has finished, typed into his own tab
+while it is idle with an empty input line (`_scout_flush`,
+`docs/scout-agent.md`). Behind the same kill switch as a start.
+
 ## The Lead lines of the Chief Agent's place
 
 The seventh place (the Chief Agent's briefing) covers, beside the briefing
