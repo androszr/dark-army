@@ -121,6 +121,10 @@ final class AgentSheetTests: XCTestCase {
         window.traitOverrides.preferredContentSizeCategory = size
         window.rootViewController = UIHostingController(rootView: view)
         window.makeKeyAndVisible()
+        // 402 points are the sheet's own. The iPhone Duo keeps some of its
+        // right side for itself, in a window of any width.
+        let kept = window.safeAreaInsets
+        window.frame.size.width = 402 + kept.left + kept.right
         windows.append(window)
         turn(1.5)
         return window
