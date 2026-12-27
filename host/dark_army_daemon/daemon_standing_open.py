@@ -5,10 +5,11 @@ marks both agents as **owed** one opening (`_standing_owe`). A start of Dark
 Army marks nothing, and neither does a Chief Agent found again, renewed on new
 rules, cleared or moved to another account. The watch then opens the ones that
 are not there, one at a time, through the one door every standing tab has
-(`open_mission_tab`), with a greeting and no work (`QUIET_PROMPT`). A mark is spent by one opening, by the
-agent being found alive, by its Close or by the Chief Agent's end; nothing else
-ever makes one, so an agent the person closed, or one that stopped, stays closed
-until the Chief Agent is next started or somebody opens it.
+(`open_mission_tab`), with a greeting and no work (`QUIET_PROMPT`). A mark is
+spent by one opening, by the agent being found alive, by its Close or by the
+Chief Agent's end; nothing else ever makes one, so an agent the person closed,
+or one that stopped, stays closed until the Chief Agent is next started or
+somebody opens it.
 
 Memory only, and it changes no setting: the Scout Agent's daily reading is
 switched on by the person's own first visit (`docs/scout-agent.md`), never here.

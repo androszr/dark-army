@@ -77,8 +77,7 @@ async def test_a_chief_start_opens_one_of_each_quietly_and_moves_no_setting(
         world):
     d = world.d
     await _chief(world)
-    for on in (None, True, False):
-        d._scout_state()["on"] = on
+    assert d._scout_state()["on"] is None, "nobody has chosen yet"
     before = copy.deepcopy(d._scout_state())
     d._standing_owe("chief")
     await _looks(d)
@@ -121,8 +120,8 @@ async def test_a_new_chief_start_asks_for_both_and_a_found_one_does_not(world):
     d._mission_attempt = 0.0
     await _looks(d)
     assert _kinds(d) == ["delivery", "scout"] and len(world.opened) == 3
-    for kind in ("delivery", "scout"):
-        assert (await d.close_mission_tab(_entry(d, kind)["id"]))[0]
+    assert (await d.close_mission_tab(_entry(d, "delivery")["id"]))[0]
+    assert (await d.close_mission_tab(_entry(d, "scout")["id"]))[0]
     # A press on his row, the record read back after a restart of Dark Army,
     # and his tab renewed on new rules (a move takes the same door).
     assert (await d.open_mission_tab(chief=True))[0]
@@ -135,17 +134,6 @@ async def test_a_new_chief_start_asks_for_both_and_a_found_one_does_not(world):
     await _looks(d)
     assert not d._standing_owed and _kinds(d) == []
     assert "lead_tab_refused" not in [n for n, _ in world.events]
-
-
-async def test_a_press_between_two_looks_still_leaves_one_of_each(world):
-    d = world.d
-    await _chief(world)
-    await d._standing_look()
-    d._mission_attempt = 0.0
-    assert (await d.open_mission_tab(scout=True))[0]
-    d._mission_attempt = 0.0
-    await _looks(d)
-    assert _kinds(d) == ["delivery", "scout"] and len(world.opened) == 2
 
 
 async def test_one_open_or_coming_back_is_left_alone(world, monkeypatch):
@@ -233,15 +221,24 @@ async def test_a_close_while_it_is_still_owed_spends_the_mark(world):
     assert _kinds(d) == ["delivery"]
 
 
-async def test_the_persons_first_visit_still_switches_the_day_on(world):
+async def test_a_first_visit_between_two_looks_switches_the_day_on(world):
     d = world.d
     await _chief(world)
-    await _looks(d)
+    await d._standing_look()
+    d._mission_attempt = 0.0
     assert d._scout_state()["on"] is None
     assert (await d.scout_open())[0]
-    assert d._scout_state()["on"] is True and len(world.opened) == 2
+    assert d._scout_state()["on"] is True
+    d._mission_attempt = 0.0
+    await _looks(d)
+    assert _kinds(d) == ["delivery", "scout"] and len(world.opened) == 2
+    # Off is the person's choice: neither a visit nor an opening undoes it.
     d._scout_state()["on"] = False
-    await d.scout_open()
+    assert (await d.scout_open())[0]
+    assert (await d.close_mission_tab(_entry(d, "scout")["id"]))[0]
+    await _chief(world)
+    await _looks(d)
+    assert _kinds(d) == ["delivery", "scout"]
     assert d._scout_state()["on"] is False
 
 

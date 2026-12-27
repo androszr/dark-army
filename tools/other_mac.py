@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
-"""other_mac.py: whole host test runs on another Mac of the person's.
+"""other_mac.py: test runs on another Mac of the person's.
 
     python3 tools/other_mac.py check --id ID
     python3 tools/other_mac.py prepare --id ID
-    python3 tools/other_mac.py trial --id ID
+    python3 tools/other_mac.py trial --id ID [--kind host|panel|phone]
     python3 tools/other_mac.py follow --commit SHA --root FOLDER --verdict FILE
 
 `tools/suite_lock.py` asks `go` before it stands in the line: a run from a work
@@ -24,6 +24,7 @@ Stdlib only and Python 3.9-compatible, like `suite_lock.py`.
 from __future__ import annotations
 
 import argparse
+import atexit
 import contextlib
 import fnmatch
 import hashlib
@@ -33,6 +34,7 @@ import os
 import queue
 import re
 import secrets
+import shlex
 import shutil
 import signal
 import subprocess
@@ -61,6 +63,8 @@ link = _load("dark_army_machine_link", SOURCES / "machine_link.py")
 
 #: Reaching and asking together; sending; silence; one run in all.
 ASK, SEND, SILENT, MOST = 20.0, 300.0, 30.0, 1920.0
+#: Asking about Xcode and its simulators takes longer the first time.
+ASK_XCODE = 60.0
 #: How long the shadow waits for this Mac's verdict, its wait in the line
 #: included. It holds no place there meanwhile and ends with the check.
 VERDICT = 4 * 3600.0
@@ -73,6 +77,8 @@ GRACE = 5.0
 ASKED = 2
 #: A few red tests are run again here; more than this is a whole run here.
 RED_MOST = 25
+#: Test classes of the Mac app or the iPhone that run again here at most.
+CLASSES_MOST = 6
 KNOWN = 200
 PREPARE_MOST = 1800.0
 #: New files with such a name never leave this Mac (`enrollment._SECRET_GLOBS`
@@ -82,17 +88,51 @@ SECRET_GLOBS = (".env", ".env.*", "*.pem", "*.key", "id_rsa*", "id_ed25519*",
                 "credentials*.json")
 #: The names of a trial's failed tests, in the machine's own private folder.
 FAILED_NAME = "trial-failed.txt"
+#: `name.Class/test`, as both Swift tools name a test.
+SWIFT_NAME = re.compile(r"^[A-Za-z_]\w*\.([A-Za-z_]\w*)/([A-Za-z_]\w*)$", re.ASCII)
+HOST_NAME = re.compile(r"^tests/[A-Za-z0-9_/]+\.py(::|$)")
+#: A panel run as `gate.sh` and `CLAUDE.md` write it, with its classes if any.
+PANEL_RUN = re.compile(r"(cd panel && )?swift build --build-tests && "
+                       r"python3 \.\./tools/panel_tests\.py(?: --only((?: [A-Za-z_]\w*)+))?",
+                       re.ASCII)
+#: The iPhone whose runs may go. Always the same one: it may still be on after a
+#: run that was cut off, and then it is used again, never a second beside it.
+PHONE = "iPhone Air"
+#: Options of an iPhone run that change nothing about what is tested, with
+#: their number of values. Any other option keeps the run here.
+PHONE_PLAIN = {"-skipPackagePluginValidation": 0, "-derivedDataPath": 1,
+               "-parallel-testing-enabled": 1}
+#: What says here that a test ran: Xcode's line, and the panel tool's for a class.
+RAN = re.compile(r"^Test Case '-\[(\S+) (\S+)\]' (?:passed|failed|skipped)")
+RAN_CLASS = re.compile(r"^panel class: (\w+) ")
+SKIPPED = re.compile(r"-\[(\S+) (\S+)\](?:' skipped| : Test skipped)")
+PHONE_ONLY = re.compile(r"-only-testing:([A-Za-z_]\w*(?:/[A-Za-z_]\w*){0,2})", re.ASCII)
+#: Where the test classes of each kind are.
+CLASSES = {"panel": "panel/Tests/%s/**/*.swift", "phone": "ios/%s/**/*.swift"}
+#: A run told where to write its pictures writes them on this Mac.
+ASKS_PICTURES = re.compile(
+    r"^(?:DARK_ARMY_(?:LOOK_|LOCK_LOOK|QUEUE_OUT|SHOW_TEST_|FAST_TESTS)|CHAT_PICTURE_"
+    r"|BOB_(?:COLLABORATION_MANUAL|DEMO_|LOCKSCREEN_)|SIGNAL_BOARD_|TEST_RUNNER_)")
 REQUIREMENTS = ("host/requirements.txt", "host/requirements-dev.txt")
 #: Reasons nobody needs to read again for each run.
 QUIET = ("off", "kind_off", "not_now", "resting")
 WORDS = {
     "not_ready": "it needs Prepare again", "unreachable": "it does not answer",
     "untrusted": "it does not know this Mac, or is not the one it was",
-    "unplugged": "it is not on its charger", "hot": "it is too warm",
+    "battery": "its battery is under %d %%" % link.BATTERY_LEAST,
+    "would_sleep": "off its charger with the lid closed it would fall asleep",
+    "unplugged": "it is off its charger and does not say how full its battery is",
+    "hot": "it is too warm",
     "disk": "its disk is nearly full", "asleep": "it is asleep",
     "signed_out": "nobody is signed in on its screen", "busy": "it is busy",
     "secret_file": "a new file here looks like a key or a password",
-    "lost": "the connection was lost", "unclear": "its answer was not clear"}
+    "lost": "the connection was lost",
+    "not_built": "the code did not compile there",
+    "not_started": "its tests did not start there", "unclear": "its answer was not clear"}
+
+
+#: Words of a Swift run only; on record and on the page both are `unclear`.
+SWIFT_ONLY = ("not_built", "not_started")
 
 
 class Nothing(Exception):
@@ -238,7 +278,8 @@ class Talk:
             start_new_session=True)
         for work in (self._write, self._read, self._listen):
             threading.Thread(target=work, daemon=True).start()
-        self.send(link.program(SOURCES, "machine_sensors", "machine_watch", "machine_runner"))
+        self.send(link.program(SOURCES, "machine_sensors", "machine_watch", "machine_link",
+                               "machine_runner"))
         self.send((json.dumps(head) + "\n").encode())
 
     def send(self, data) -> None:
@@ -304,13 +345,13 @@ class Talk:
                 raise Nothing("lost")
             if "no" in got:
                 why = got["no"]
-                raise Nothing(why if why in link.WHY_HERE or why == "tools" else "unclear")
+                raise Nothing(why if why in (*link.WHY_HERE, *SWIFT_ONLY, "tools") else "unclear")
             return got
 
-    def first(self, told=None) -> dict:
+    def first(self, told=None, wait=None) -> dict:
         """The first answer; a connection that failed has its own word."""
         try:
-            return self.hear(ASK, told)
+            return self.hear(ASK if wait is None else wait, told)
         except Nothing as nothing:
             if str(nothing) != "lost":
                 raise
@@ -338,43 +379,47 @@ def _count(value) -> int:
     return value
 
 
-def result_of(line: dict, copy: Copy, exists) -> dict:
+def result_of(line: dict, copy: Copy, exists, kind: str = "cards") -> dict:
     """The last line of a run as checked values, or `Nothing`."""
+    swift = kind in link.SWIFT_KINDS
     if line.get("done") is not True or line.get("ids") != [copy.commit, copy.tree]:
         raise Nothing("unclear")
     out = {k: _count(line.get(k)) for k in ("code", "seconds", "passed", "failed",
                                             "skipped", "other")}
-    names = line.get("names")
-    if not isinstance(names, list) or not all(
+    names, unrun = line.get("names"), line.get("unrun", [])
+    if not isinstance(names, list) or not isinstance(unrun, list) or not all(
             isinstance(n, str) and len(n) <= 500 and n.isprintable()
-            and re.match(r"^tests/[A-Za-z0-9_/]+\.py(::|$)", n) for n in names):
+            and (SWIFT_NAME if swift else HOST_NAME).match(n) for n in names + unrun):
         raise Nothing("unclear")
-    out["names"] = names
+    out["names"], out["unrun"] = names, unrun
     out["green"] = out["code"] == 0 and not out["failed"] and out["passed"] > 0
     named = len(names) == min(out["failed"], len(names)) and len(set(names)) == len(names)
     if not out["green"] and not (out["code"] == 1 and out["failed"] and named):
         raise Nothing("unclear")
-    if not all(exists(n.split("::", 1)[0]) for n in names):
+    if not all(exists(n.split("/", 1)[0] if swift else n.split("::", 1)[0])
+               for n in names + unrun):
         raise Nothing("unclear")
     out["total"] = sum(out[k] for k in ("passed", "failed", "skipped", "other"))
     return out
 
 
 def test_there(machine: dict, state: dict, folder: Path, copy: Copy, asleep: list,
-               check_tools: bool, exists, tell, told=None) -> dict:
-    """One whole host run of `copy` on this machine. `Nothing` says why there
-    is no answer; it carries `started` once the tests were on their way."""
-    if state.get("venv_stamp") not in (None, copy.stamp()):
+               check_tools: bool, exists, tell, told=None, swift=None) -> dict:
+    """One run of `copy` on this machine: the whole host suite, or what `swift`
+    says. `Nothing` says why there is no answer; it carries `started` once the
+    tests were on their way."""
+    if not swift and state.get("venv_stamp") not in (None, copy.stamp()):
         raise Nothing("not_ready")
     started, known = time.monotonic(), copy.known()
     talk = Talk(machine, folder, {
         "do": "run", "id": secrets.token_hex(8), "commit": copy.commit,
         "tree": copy.tree, "known": known, "stamp": copy.stamp(),
         "asleep": asleep, "workers": link.workers(machine),
-        "most": machine["runs_at_once"], "digest": bool(check_tools)})
+        "most": 1 if swift else machine["runs_at_once"], "digest": bool(check_tools),
+        **(swift or {"kind": "host", "only": []})})
     sent = False
     try:
-        answer = talk.first(told)
+        answer = talk.first(told, ASK_XCODE if swift else ASK)
         if answer.get("ready") is not True:
             raise Nothing("unclear")
         if check_tools and (not state["venv_digest"]
@@ -392,7 +437,7 @@ def test_there(machine: dict, state: dict, folder: Path, copy: Copy, asleep: lis
             line = talk.hear(wait, told)
             wait = SILENT
             if line.get("beat") is not True:
-                return result_of(line, copy, exists)
+                return result_of(line, copy, exists, swift["kind"] if swift else "cards")
             percent = line.get("percent")
             tell(percent if type(percent) is int and 0 <= percent <= 100 else None)
     except Nothing as nothing:
@@ -407,12 +452,12 @@ def test_there(machine: dict, state: dict, folder: Path, copy: Copy, asleep: lis
 
 def send(folder: Path, lock: Path, kind: str, copy_of, line: dict, asleep=(),
          would_wait: bool = False, exists=lambda name: True, told=None, note=None,
-         ) -> "tuple[dict, dict]":
+         swift=None) -> "tuple[dict, dict]":
     """`(machine, result)` of a run somewhere else, or `Nothing`."""
     states, why, asked = link.read_state(folder), "off", 0
     now, listed = time.time(), link.read_list(folder)
     who = {m["id"]: _who(folder, m) for m in listed}
-    for machine in link.in_order(listed, states):
+    for machine in link.in_order(listed, states, kind):
         state = states.get(machine["id"]) or link.state_of({}, machine["id"])
         no = link.not_now(machine, state, kind, now, would_wait)
         if no:
@@ -423,19 +468,19 @@ def send(folder: Path, lock: Path, kind: str, copy_of, line: dict, asleep=(),
         copy = copy_of()
         slot = dict(line, v=1, pid=os.getpid(), machine=machine["id"], kind=kind,
                     since=round(time.time(), 1), percent=None, commit=copy.commit)
-        fd = link.take_slot(lock, machine, slot)
-        if fd is None:
+        held = _places(lock, machine, slot)
+        if not held:
             why = "busy"
             continue
         # While the place is held, its address and identity cannot change.
         if who[machine["id"]] not in [_who(folder, m) for m in link.read_list(folder)
                                       if m["on"]]:
-            os.close(fd)
+            _free(held)
             why = "off"
             continue
         asked += 1
 
-        def tell(percent, fd=fd, slot=slot) -> None:
+        def tell(percent, fd=held[0], slot=slot) -> None:
             if percent != slot["percent"]:
                 slot["percent"] = percent
                 link.write_slot(fd, slot)
@@ -443,33 +488,62 @@ def send(folder: Path, lock: Path, kind: str, copy_of, line: dict, asleep=(),
                 note()
         try:
             got = test_there(machine, state, folder, copy, list(asleep),
-                             kind == "merges", exists, tell, told)
+                             kind == "merges", exists, tell, told, swift)
             usual = state.get("here_total")
-            if kind == "cards" and type(usual) is int and usual > 0 \
+            if swift:  # the tests this very folder holds
+                usual = 0 if swift["only"] else _written(copy.root, kind)
+            if kind != "merges" and type(usual) is int and usual > 0 \
                     and not FEWEST * usual <= got["total"] <= MOST_TESTS * usual:
                 raise _unclear()
         except Nothing as nothing:
             if told:  # a stop also ends what this program was waiting for
                 raise Told() from None
             why = str(nothing)
-            if why != "not_ready" or not _asks_other_tools(copy, state):
-                link.rest(folder, machine["id"], why)
+            # Code that does not compile says nothing about the machine.
+            if why != "not_built" and (swift or why != "not_ready"
+                                       or not _asks_other_tools(copy, state)):
+                link.rest(folder, machine["id"], "unclear" if why in SWIFT_ONLY else why, kind)
             if nothing.started:
                 link.add_row(folder, machine=machine["id"], kind=kind,
                              card=line.get("card", ""), commit=copy.commit,
-                             seconds=int(time.time() - slot["since"]), why_here=why)
+                             seconds=int(time.time() - slot["since"]),
+                             why_here="unclear" if why in SWIFT_ONLY else why)
                 raise
             continue
         finally:
-            os.close(fd)
+            _free(held)
 
         def passed(state: dict, got=got) -> None:
             state["rest_until"], state["rest_why"] = 0.0, ""
-            if got["green"]:
-                state["times"] = (state["times"] + [got["seconds"]])[-5:]
+            state["swift_rest"].pop(kind, None)
+            if got["green"] and not (swift and swift["only"]):
+                link.add_time(state, kind, got["seconds"])
         link.change_state(folder, machine["id"], passed)
         return machine, got
     raise Nothing(why)
+
+
+def _places(lock: Path, machine: dict, slot: dict) -> list:
+    """What a run holds there: a place, or for a Swift one every place."""
+    if slot["kind"] in link.SWIFT_KINDS:
+        return link.take_all(lock, machine["id"], slot)
+    fd = link.take_slot(lock, machine, slot)
+    return [] if fd is None else [fd]
+
+
+def _free(held: list) -> None:
+    for fd in held:
+        os.close(fd)
+
+
+def _sources(root: Path, kind: str, module: str = "*Tests") -> str:
+    return "\n".join(p.read_text(encoding="utf-8", errors="replace")
+                     for p in sorted(root.glob(CLASSES[kind] % module)))
+
+
+def _written(root: Path, kind: str) -> int:
+    """How many tests the folder's own files hold, near enough for a check."""
+    return len(re.findall(r"^\s*(?:@\w+ )*func test\w*\(\)", _sources(root, kind), re.M))
 
 
 def _who(folder: Path, machine: dict) -> tuple:
@@ -494,23 +568,108 @@ def _asks_other_tools(copy: Copy, state: dict) -> bool:
 # --- a run of a card being built --------------------------------------------------------------
 
 
-def wanted(tool, command: list, args) -> "Path | None":
-    """The work folder of an ordinary whole host run, or None."""
+def wanted(tool, command: list, args, label: str = "") -> "dict | None":
+    """`{kind, only}` of a run that may go to another Mac, or None: a
+    whole host run, or a run of the Mac app's or the iPhone's tests, whole or by
+    class, that somebody started in a work folder."""
     cwd = os.path.realpath(tool._cwd() or "/")
     folder = tool._card_folder(cwd)
-    if (tool.suite_of(command) != "host" or args.front or tool.for_review()
-            or folder == cwd or os.path.realpath(folder) != str(ROOT)
+    if (args.front or tool.for_review() or not tool.CARD_FOLDER.match(cwd)
+            or os.path.realpath(folder) != str(ROOT)
             or os.environ.get("PYTEST_ADDOPTS")
             or os.environ.get("DARK_ARMY_TOOLING_ASLEEP") or args.run_limit is not None
             or args.idle_limit != tool.IDLE_LIMIT or args.memory_limit != tool.MEMORY_LIMIT):
         return None
-    return ROOT
+    if tool.suite_of(command) == "host":
+        return {"kind": "cards", "only": []} if folder != cwd else None
+    words = tool._unwrapped(command)
+    if len(words) != 3 or words[1] != "-c" or os.path.basename(words[0]) not in ("sh", "bash") \
+            or "picture" in label.lower() or any(map(ASKS_PICTURES.match, os.environ)):
+        return None
+    panel = PANEL_RUN.fullmatch(words[2])
+    if panel:
+        here = cwd == str(ROOT) if panel.group(1) else cwd == str(ROOT / "panel")
+        only = (panel.group(2) or "").split()
+        # A folder from before this has no line for a test that left itself out.
+        speaks = "panel skip: " in (ROOT / "tools/panel_tests.py").read_text(encoding="utf-8")
+        return {"kind": "panel", "only": only} if here and speaks else None
+    return _phone_run(tool, words)
 
 
-def would_wait(tool, path: Path) -> bool:
-    """Whether a host run would stand in the line here now."""
+def _phone_run(tool, words: list) -> "dict | None":
+    """An iPhone run as its own shell would expand it, so `$IPHONE` is a name:
+    this project, this scheme, the usual iPhone, and nothing that is not known."""
+    check = tool._run_check()
+    found = check.expanded(words) if check else None
+    if found is None or os.path.realpath(found[0]) not in (str(ROOT), str(ROOT / "ios")):
+        return None
+    folder, rest, only, seen, build = found[0], list(found[1]), [], [], ""
+    while rest:
+        word = rest.pop(0)
+        one = PHONE_ONLY.fullmatch(word)
+        if one:
+            only.append(one.group(1))
+        elif word == "test":
+            seen.append(word)
+        elif word in ("-project", "-scheme", "-destination") and rest:
+            value = rest.pop(0)
+            if word == "-project":
+                value = os.path.relpath(os.path.realpath(os.path.join(folder, value)), str(ROOT))
+            seen.append(value)
+        elif word in PHONE_PLAIN and len(rest) >= PHONE_PLAIN[word]:
+            value = rest.pop(0) if PHONE_PLAIN[word] else ""
+            build = os.path.join(folder, value) if word == "-derivedDataPath" else build
+        else:
+            return None
+    if sorted(seen) != sorted(["test", "ios/BobPhone.xcodeproj", "BobPhone",
+                               tool.DESTINATION + "name=" + PHONE]):
+        return None
+    return {"kind": "phone", "only": only, "build": build}
+
+
+def _swift_head(run: dict) -> dict:
+    """What a Swift run needs there: this Mac's Xcode, and the iPhone by its
+    name on the newest iOS this Mac has, which is what Xcode takes here."""
+    head = {"kind": run["kind"], "only": run["only"], "xcode": _xcode_here()[1]}
+    if run["kind"] == "phone":
+        head["phone"] = [PHONE, _runtime_here()]
+    return head
+
+
+def _ask_xcode(*argv: str) -> str:
+    try:
+        return subprocess.run(argv, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
+                              stderr=subprocess.DEVNULL, timeout=30).stdout.decode()
+    except (OSError, subprocess.SubprocessError, UnicodeDecodeError):
+        return ""
+
+
+def _xcode_here() -> tuple:
+    found = re.search(r"^Xcode (\S+)\s+Build version (\S+)",
+                      _ask_xcode("/usr/bin/xcodebuild", "-version"))
+    return found.groups() if found else ("", "")
+
+
+def _runtime_here() -> str:
+    """The newest plain iOS a simulator here can have, by its long name. One made
+    for a single model (`…iOS-27-2-iPhone19-4`) holds no other iPhone."""
+    try:
+        found = json.loads(_ask_xcode("/usr/bin/xcrun", "simctl", "list", "runtimes", "-j"))
+        return max((tuple(int(n) for n in r["version"].split(".")), r["identifier"])
+                   for r in found["runtimes"]
+                   if r["isAvailable"] and re.search(r"\.iOS-[0-9-]+$", r["identifier"]))[1]
+    except (ValueError, KeyError, TypeError):
+        return ""
+
+
+def would_wait(tool, path: Path, kind: str = "cards") -> bool:
+    """Whether a run of this kind would stand in the line here now. An iPhone run
+    never goes beside another."""
+    mine = kind if kind in link.SWIFT_KINDS else "host"
     going = tool.going_places(path)
-    if len(going) > 1 or any(tool.holder_kind(i) in ("host", "") for i in going.values()):
+    if len(going) > 1 or going and kind == "phone" or any(
+            tool.holder_kind(i) in (mine, "", *(["phone"] if kind == "panel" else []))
+            for i in going.values()):
         return True
     try:
         return bool(os.listdir(str(path) + ".queue"))
@@ -522,16 +681,20 @@ class Went:
     """What `go` answers: `code` when the run is over, else None and why it is
     this Mac's after all."""
 
-    def __init__(self, folder: Path, card: str) -> None:
-        self.folder, self.card = folder, card
+    def __init__(self, folder: Path, card: str, kind: str = "cards") -> None:
+        self.folder, self.card, self.kind = folder, card, kind
         self.code: "int | None" = None
         self.why = ""
         self.tried = False
+        #: The few that failed there, as a command for this Mac's line; `settle`
+        #: says at its end what both runs together mean.
+        self.instead: "list | None" = None
+        self.settle = lambda code: code
 
     def ran_here(self, code: int, seconds: float) -> None:
         """The run a machine did not take has ended here."""
         if self.why and self.why not in ("off", "kind_off", "not_now"):
-            link.add_row(self.folder, card=self.card, why_here=self.why,
+            link.add_row(self.folder, kind=self.kind, card=self.card, why_here=self.why,
                          seconds=int(seconds),
                          result={0: "passed", 1: "failed"}.get(code, "nothing"))
 
@@ -543,11 +706,22 @@ def _say(words: str) -> None:
 def go(tool, command: list, label: str, args, path: Path, at: float) -> "Went | None":
     """The run on another Mac, or the word for why it happens here."""
     folder = path.parent
-    root = wanted(tool, command, args)
-    if root is None or not any(m["on"] for m in link.read_list(folder)):
+    run, root = wanted(tool, command, args, label), ROOT
+    if run is None or not any(m["on"] for m in link.read_list(folder)):
         return None
+    kind, swift = run["kind"], None
+    if kind in link.SWIFT_KINDS:  # nothing is asked of Xcode for a kind that is off
+        if not any(m["on"] and m["kinds"][kind] for m in link.read_list(folder)):
+            return None
+        known = _known(root, kind)  # a misspelled class is told here, at once
+        if not all(known("*Tests." + o if kind == "panel" else o.replace("/", ".", 1).split("/")[0])
+                   for o in run["only"] if kind == "panel" or "/" in o):
+            return None
+        swift = _swift_head(run)
+        if not swift["xcode"] or not all(swift.get("phone", ["-"])):
+            return None
     card = tool.card_of(tool._cwd())
-    went = Went(folder, card)
+    went = Went(folder, card, kind)
     told: list = []
     previous = {}
     for name in tool.LEAVE_SIGNALS:
@@ -578,13 +752,34 @@ def go(tool, command: list, label: str, args, path: Path, at: float) -> "Went | 
             _say("other Mac: testing, %s" % tool._span(said[0] - began))
     more = {"elsewhere": True}
     try:
-        machine, got = send(folder, path, "cards", copy_of, {
+        machine, got = send(folder, path, kind, copy_of, {
             "card": card, "label": label, "compare": False, "trial": False},
-            would_wait=would_wait(tool, path), told=told, note=note,
-            exists=lambda name: (root / "host" / name).is_file())
+            would_wait=would_wait(tool, path, kind), told=told, note=note,
+            exists=_known(root, kind), swift=swift)
         copy, only = copies[0], 0
         more.update(machine=machine["id"], commit=copy.commit, tree=copy.tree)
         code = 0
+        if swift:
+            row = {"machine": machine["id"], "kind": kind, "card": card,
+                   "commit": copy.commit, "seconds": got["seconds"]}
+            if not got["green"] or got["unrun"]:
+                went.instead = _few(command, run, got)
+                if not went.instead:
+                    link.rest(folder, machine["id"], "unclear", kind)
+                    raise _unclear()
+                if told:
+                    raise Told()
+                went.tried = True
+                went.settle = lambda code: _settle(
+                    tool, folder, root, copy, got, row, run["log"], code)
+                _say("%d failed on the other Mac and %d could not run there; "
+                     "running those classes here" % (got["failed"], len(got["unrun"])))
+                return went
+            went.code = 0
+            tool.record(path, dict(tool._row(label, at, 0.0, "own", 0,
+                                             time.monotonic() - began, command=command), **more))
+            _passed(folder, copy, got, row)
+            return went
         if not got["green"]:
             if got["failed"] > RED_MOST or len(got["names"]) != got["failed"]:
                 link.rest(folder, machine["id"], "unclear")
@@ -619,12 +814,12 @@ def go(tool, command: list, label: str, args, path: Path, at: float) -> "Went | 
         if told:
             left()
             return went
-        went.why = str(nothing)
+        words = WORDS.get(str(nothing), str(nothing))
+        went.why = "unclear" if str(nothing) in SWIFT_ONLY else str(nothing)
         went.tried = nothing.started
         if "machine" in more:  # it answered, and its answer settled nothing
-            link.add_row(folder, machine=more["machine"], card=card,
+            link.add_row(folder, machine=more["machine"], kind=kind, card=card,
                          commit=more["commit"], why_here=went.why)
-        words = WORDS.get(went.why, went.why)
         if went.tried:
             _say("the other Mac proved nothing (%s); running here" % words)
         elif went.why not in QUIET:
@@ -641,6 +836,117 @@ def go(tool, command: list, label: str, args, path: Path, at: float) -> "Went | 
     if told and went.code is None:
         left()
     return went
+
+
+def _known(root: Path, kind: str):
+    """Whether this folder has the test file of a name, or the class of a
+    `Module.Class` among that module's own files."""
+    if kind not in link.SWIFT_KINDS:
+        return lambda name: (root / "host" / name).is_file()
+    found: dict = {}
+
+    def known(name: str) -> bool:
+        module, _, wanted = name.partition(".")
+        if module not in found:
+            found[module] = set(re.findall(r"\bclass (\w+)", _sources(root, kind, module)))
+        return wanted in found[module]
+    return known
+
+
+def _few(command: list, run: dict, got: dict) -> "list | None":
+    """The run's own command for just the classes that were red there, or could
+    not run there: a few. None when they are many, or not all named."""
+    names = got["names"] + got["unrun"]
+    classes = sorted({n.rsplit("/", 1)[0].replace(".", "/") for n in names})
+    if len(names) > RED_MOST or len(classes) > CLASSES_MOST \
+            or len(got["names"]) != got["failed"]:
+        return None
+    text = command[-1]
+    if run["kind"] == "panel":
+        text = text.split(" --only ")[0] + " --only " + " ".join(
+            c.split("/")[1] for c in classes)
+    else:
+        text = "cd %s && xcodebuild test -project BobPhone.xcodeproj -scheme BobPhone " \
+            '-destination "platform=iOS Simulator,name=%s" -skipPackagePluginValidation%s ' \
+            "-parallel-testing-enabled NO%s" % (
+                shlex.quote(str(ROOT / "ios")), PHONE,
+                " -derivedDataPath " + shlex.quote(run["build"]) if run["build"] else "",
+                "".join(" -only-testing:" + c for c in classes))
+    # Both are read at the end (`_ran_here`): Xcode is content with a class it
+    # does not find, and a test may leave itself out here too.
+    folder = tempfile.mkdtemp(prefix="other-mac-")
+    atexit.register(shutil.rmtree, folder, ignore_errors=True)
+    run["log"] = os.path.join(folder, "here.log")
+    text = "set -o pipefail; { %s; } 2>&1 | tee %s" % (text, shlex.quote(run["log"]))
+    return [*command[:-1], text]
+
+
+def _ran_here(log: str, kind: str, names: list) -> "int | None":
+    """How many of these left themselves out here too; None when one of them
+    did not run here at all."""
+    ran, skipped = set(), set()
+    with open(log, encoding="utf-8", errors="replace") as lines:
+        for line in lines:
+            found = (RAN_CLASS if kind == "panel" else RAN).match(line)
+            if found:
+                ran.add("/".join(found.groups()))
+            found = SKIPPED.search(line)
+            if found:
+                skipped.add("/".join(found.groups()))
+    wanted = {n.split("/")[0].split(".")[1] for n in names} if kind == "panel" else set(names)
+    return len(skipped.intersection(names)) if wanted <= ran else None
+
+
+def _settle(tool, folder: Path, root: Path, copy: Copy, got: dict, row: dict,
+            log: str, code: int) -> int:
+    """The few have run here, in their turn: only this Mac's red counts, and
+    only for the code that was tested there."""
+    if code not in (0, 1, 65):
+        return code
+    again = None
+    try:
+        again = Copy(root)
+        same = again.freeze().tree == copy.tree
+    except (Nothing, OSError):
+        same = False
+    finally:
+        if again is not None:
+            again.close()
+    if not same:
+        link.add_row(folder, **row, why_here="unclear")
+        _say("the folder has changed since the other Mac tested it: nothing was "
+             "proved; start this run again")
+        return tool.EXIT_STUCK
+    if code:
+        link.add_row(folder, **row, result="failed", passed=got["passed"],
+                     skipped=got["skipped"])
+        return code
+    again = got["names"] + got["unrun"]
+    out = _ran_here(log, row["kind"], again)
+    if out is None:
+        link.add_row(folder, **row, why_here="unclear")
+        _say("not every test that failed on the other Mac ran here: nothing was "
+             "proved; start this run again")
+        return tool.EXIT_STUCK
+    if got["failed"]:
+        _say("%d failed only on the other Mac and pass here" % got["failed"])
+    _passed(folder, copy, dict(got, passed=got["passed"] + len(again) - out,
+                               skipped=max(0, got["skipped"] - len(got["unrun"])) + out), row)
+    return 0
+
+
+def _passed(folder: Path, copy: Copy, got: dict, row: dict) -> None:
+    """A Swift run that is over and green: its row, and the last lines in the
+    words its own tool ends with, for whoever reads the log."""
+    link.add_row(folder, **row, result="passed", passed=got["passed"], skipped=got["skipped"])
+    lines = ["suite lock: tested on the other Mac: commit %s, tree %s"
+             % (copy.commit, copy.tree),
+             "Executed %d tests, with %d tests skipped and 0 failures in %.1f seconds"
+             % (got["passed"] + got["skipped"], got["skipped"], got["seconds"])]
+    if row["kind"] == "phone":
+        lines[1:1] = ["Test Suite 'All tests' passed on the other Mac"]
+        lines.append("** TEST SUCCEEDED **")
+    print("\n".join(lines), flush=True)
 
 
 def _over_budget(root: Path) -> str:
@@ -819,7 +1125,30 @@ NETWORK = ("Is it on and awake? If so, open System Settings, Privacy & Security,
            "Local Network on this Mac, and switch Dark Army on there.")
 
 
-def looks(facts: "dict | None", why: str = "") -> list:
+def swift_looks(facts: dict, here: tuple) -> list:
+    """What the Mac app's and the iPhone's tests need there, never in the way of
+    the Python ones: `(id, fine, good words, words for not, fix, line to paste)`.
+    `here` is this Mac's Xcode version, its build and its newest iOS."""
+    version, build, runtime = here
+    said = facts.get("xcode_version")
+    said = said if isinstance(said, str) and re.match(r"^[0-9.]{1,12}$", said) else "?"
+    ios = runtime.rsplit("iOS-", 1)[-1].replace("-", ".")
+    phones = facts.get("iphones")
+    return [
+        ("xcode_same", bool(build) and facts.get("xcode_build") == build,
+         "The same Xcode as here, %s" % version,
+         "Xcode %s there, %s here" % (said, version or "?"),
+         "The Mac app's and the iPhone's tests go there with the same Xcode only.", ""),
+        ("metal", facts.get("metal") is True, "Metal Toolchain", "No Metal Toolchain",
+         "The Mac app's and the iPhone's tests need it. In Xcode there: Settings, "
+         "Components, Metal Toolchain. Or paste this line in Terminal there.",
+         "xcodebuild -downloadComponent MetalToolchain"),
+        ("simulator", bool(runtime) and isinstance(phones, list) and runtime in phones,
+         "iPhone simulator, iOS %s" % ios, "No iPhone simulator with iOS %s" % (ios or "?"),
+         "The iPhone's tests need it. In Xcode there: Settings, Components.", "")]
+
+
+def looks(facts: "dict | None", why: str = "", here: tuple = ("", "", "")) -> list:
     """The marks of the set-up sheet from what the machine said about itself."""
     def mark(key: str, state: str, words: str, fix: str = "", copy: str = "") -> dict:
         return {"id": key, "state": state, "words": words, "fix": fix, "copy": copy}
@@ -834,7 +1163,7 @@ def looks(facts: "dict | None", why: str = "") -> list:
         return out + [mark(key, "waiting", words) for key, words in (
             ("login", "Separate login"), *((l[0], l[2]) for l in LOOKS),
             ("disk", "Room on the disk"), ("sleep", "Stays awake"),
-            ("charger", "On charger"))]
+            ("battery", "Battery"))]
     out = [mark("reachable", "ok", "Reachable"), mark("trusted", "ok", "Trusted"),
            mark("login", "warn", "This login is an administrator",
                 "A separate, ordinary login for tests is safer.")
@@ -842,17 +1171,29 @@ def looks(facts: "dict | None", why: str = "") -> list:
     for key, word, good, bad, fix in LOOKS:
         out.append(mark(key, "ok", good) if facts.get(word) is True
                    else mark(key, "bad", bad, fix))
+    out += [mark(key, "ok", good) if fine else mark(key, "warn", bad, fix, copy)
+            for key, fine, good, bad, fix, copy in swift_looks(facts, here)]
     room = facts.get("disk_gb")
     out.append(mark("disk", "ok", "Room on the disk")
                if type(room) is int and room >= 20 else
                mark("disk", "bad", "Too little room on the disk", "It needs 20 GB free."))
-    out.append(mark("sleep", "ok", "Stays awake") if facts.get("awake") is True else
-               mark("sleep", "warn", "May fall asleep",
+    out.append(mark("sleep", "ok", "Stays awake") if facts.get("stays_awake") is True else
+               mark("sleep", "warn", "Stays awake on its charger only"
+                    if facts.get("awake") is True else "May fall asleep",
+                    "Off its charger with the lid closed it sleeps, and gets no tests. "
                     "Paste this line in Terminal there, signed in as an administrator. "
                     "A closed Mac must then lie open to the air.", SLEEP_LINE))
-    out.append(mark("charger", "ok", "On charger") if facts.get("charging") is True else
-               mark("charger", "warn", "Not on its charger",
-                    "Tests are sent there only while it charges."))
+    level = facts.get("battery")
+    known = type(level) is int and 0 <= level <= 100
+    if known and level < link.BATTERY_LEAST:
+        out.append(mark("battery", "warn", "Battery at %d %%" % level,
+                        "Tests go there again from %d %%." % link.BATTERY_LEAST))
+    elif known:
+        out.append(mark("battery", "ok", "Battery at %d %%" % level))
+    else:
+        out.append(mark("battery", "ok", "On charger") if facts.get("charging") is True else
+                   mark("battery", "warn", "Not on its charger", "It does not say how full "
+                        "its battery is, so tests go there only while it charges."))
     return out
 
 
@@ -860,11 +1201,11 @@ def check(folder: Path, machine_id: str) -> int:
     try:
         talk = Talk(_machine(folder, machine_id), folder, {"do": "check"})
         try:
-            facts = talk.first().get("facts")
+            facts = talk.first(wait=ASK_XCODE).get("facts")
         finally:
             talk.close()
         facts = facts if isinstance(facts, dict) else {}
-        found = looks(facts)
+        found = looks(facts, "", (*_xcode_here(), _runtime_here()))
     except Nothing as nothing:
         facts, found = {}, looks(None, str(nothing))
     tell(checks=found, ok=all(c["state"] in ("ok", "warn") for c in found),
@@ -945,7 +1286,8 @@ def failed_words(got: dict, commit: str, path: Path) -> str:
     letters, digits and `_` only: a parameter is the other Mac's own text."""
     names, short = got["names"], []
     for name in names:
-        found = re.match(r"^tests/([A-Za-z0-9_/]+\.py(?:::[A-Za-z0-9_]+)*)", name)
+        found = re.match(r"^(?:tests/|[A-Za-z_]\w*\.(?=\w+/))"
+                         r"([A-Za-z0-9_/]+(?:\.py(?:::[A-Za-z0-9_]+)*)?)", name)
         if found and found.group(1)[:120] not in short:
             short.append(found.group(1)[:120])
     if not short:
@@ -964,41 +1306,46 @@ def failed_words(got: dict, commit: str, path: Path) -> str:
                                 else "All names", shown)
 
 
-def trial(folder: Path, lock: Path, machine_id: str, told: list) -> int:
-    """One whole run of `main` there. Passed, it proves the kinds a host run
-    stands for."""
-    copy, fd, began = None, None, time.time()
-    row = {"machine": machine_id, "kind": "cards", "trial": True}
+def trial(folder: Path, lock: Path, machine_id: str, told: list, suite: str = "host") -> int:
+    """One whole run of `main` there. Passed, it proves its own kind, or the
+    kinds a host run stands for."""
+    copy, held, began = None, [], time.time()
+    kind = suite if suite in link.SWIFT_KINDS else "cards"
+    row = {"machine": machine_id, "kind": kind, "trial": True}
     try:
         machine = _machine(folder, machine_id)
         copy = Copy(ROOT).take(_main_commit(ROOT))
-        slot = {"v": 1, "pid": os.getpid(), "machine": machine_id, "kind": "cards",
+        swift = _swift_head({"kind": kind, "only": []}) \
+            if kind in link.SWIFT_KINDS else None
+        slot = {"v": 1, "pid": os.getpid(), "machine": machine_id, "kind": kind,
                 "card": "", "label": "trial", "since": round(began, 1), "percent": None,
                 "commit": copy.commit, "compare": False, "trial": True}
-        fd = link.take_slot(lock, machine, slot)
-        if fd is None:
+        held = _places(lock, machine, slot)
+        if not held:
             raise Nothing("busy")
         row["commit"] = copy.commit
 
         def heard(percent) -> None:
             if percent != slot["percent"]:
                 slot["percent"] = percent
-                link.write_slot(fd, slot)
+                link.write_slot(held[0], slot)
                 tell(percent=percent, words="Testing")
         tell(percent=0, words="Sending the project")
         names = link.key_folder(folder, machine_id) / FAILED_NAME
         with contextlib.suppress(OSError):
             names.unlink()  # it told of the trial before
         got = test_there(machine, link.read_state(folder).get(machine_id)
-                         or link.state_of({}, machine_id), folder, copy, [], True,
-                         lambda name: True, heard, told)
+                         or link.state_of({}, machine_id), folder, copy, [],
+                         swift is None, lambda name: True, heard, told, swift)
         row.update(seconds=got["seconds"], passed=got["passed"], skipped=got["skipped"],
                    result="passed" if got["green"] else "failed")
         if got["green"]:
             def proved(state: dict) -> None:
-                state["proved"] = sorted({*state["proved"], *link.HOST_KINDS})
-                state["times"] = (state["times"] + [got["seconds"]])[-5:]
+                state["proved"] = sorted({*state["proved"], *(
+                    [kind] if swift else link.HOST_KINDS)})
+                link.add_time(state, kind, got["seconds"])
                 state.update(rest_until=0.0, rest_why="")
+                state["swift_rest"].pop(kind, None)
             link.change_state(folder, machine_id, proved)
         link.add_row(folder, **row)
         spent = "%d min %d s" % divmod(got["seconds"], 60)
@@ -1015,8 +1362,7 @@ def trial(folder: Path, lock: Path, machine_id: str, told: list) -> int:
                          why_here=str(nothing), **row)
         return _failed(str(nothing))
     finally:
-        if fd is not None:
-            os.close(fd)
+        _free(held)
         if copy is not None:
             copy.close()
 
@@ -1025,6 +1371,7 @@ def main(argv=None) -> int:
     parser = argparse.ArgumentParser(prog="other_mac.py", description=__doc__.split("\n")[0])
     parser.add_argument("do", choices=("check", "prepare", "trial", "follow"))
     parser.add_argument("--id", default="")
+    parser.add_argument("--kind", choices=("host", *link.SWIFT_KINDS), default="host")
     parser.add_argument("--commit", default="")
     parser.add_argument("--root", type=Path)
     parser.add_argument("--verdict", type=Path)
@@ -1041,7 +1388,7 @@ def main(argv=None) -> int:
         return check(lock.parent, args.id)
     if args.do == "prepare":
         return prepare(lock.parent, lock, args.id, told)
-    return trial(lock.parent, lock, args.id, told)
+    return trial(lock.parent, lock, args.id, told, args.kind)
 
 
 if __name__ == "__main__":

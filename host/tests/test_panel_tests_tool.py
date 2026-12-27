@@ -59,6 +59,8 @@ def test_a_failure_a_lost_test_a_double_and_a_crash_each_fail_the_run():
         == [f"ran 2 times: {TESTS[0]}"]
     assert tool.verdict(TESTS, _passed(TESTS), [0, 1, None]) \
         == ["process 2 ended with code 1", "process 3 ended with code None"]
+    assert tool.verdict(TESTS, _passed(TESTS[1:]), [5, 6], [TESTS[:1], TESTS[1:]])[1:] \
+        == ["process 1 ended with code 5 before its last test", "process 2 ended with code 6"]
     assert tool.verdict([], [], [])
 
 
