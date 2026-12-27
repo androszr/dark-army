@@ -53,6 +53,7 @@ async def test_a_press_lets_exactly_that_change_land_once(asked):
     assert (await d.chief_queue_answer(ident, option=1))[0]
     yes = [{"suite": "host", "cases": 3, "seconds": 0.42, "tests": "a" * 64}]
     assert _told(d) == yes
+    assert "alone" in d._train_refusal_sync({"id": "c1"}, {}, ())
     assert _told(d, card="c2") == _told(d, branch="card/2") == []
     # A file written meanwhile is not the person's press; a restart keeps his.
     await d._limits_load()

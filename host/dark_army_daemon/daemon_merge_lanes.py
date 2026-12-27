@@ -109,6 +109,9 @@ class MergeLanesMixin:
         #: whole suite. Such a card reaches main only through the landing
         #: check, by any merge.
         self._review_merge_suite_skipped: dict = {}
+        #: card -> the cause, the reviewed tip and the note of a stop that
+        #: was the machine's (`merges.kept_review`).
+        self._review_merge_kept: dict = {}
         #: card -> how its last landing ended short of main.
         self._landing_result: dict = {}
         #: card -> seconds its passed check took, for the landing's figures.
@@ -140,6 +143,85 @@ class MergeLanesMixin:
         while len(table) > _SKIPPED_MAX:
             table.pop(next(iter(table)))
         self._review_merge_suite_skipped = table
+
+    async def _lane_keep_review(self, cid: str, cause: str, tip: str) -> None:
+        """The stop now standing on the card was the machine's: its passed
+        review still counts. Called **after** the stop was recorded, because
+        the record holds the note that stands."""
+        card = await self._board_call("get", cid) or {}
+        record = {"cause": cause, "tip": str(tip or ""),
+                  "note": str(card.get("merge_note") or "")}
+        table = _without(self._review_merge_kept, cid)
+        kept = merges.kept_review(card, record)
+        if kept:
+            table[cid] = record
+        while len(table) > _SKIPPED_MAX:
+            table.pop(next(iter(table)))
+        self._review_merge_kept = table
+        await self._save_review_merge_state()
+        if kept:
+            self.track_event("merge_review_kept", {"cause": cause})
+
+    def _lane_drop_kept(self, cid: str) -> None:
+        self._review_merge_kept = _without(self._review_merge_kept, cid)
+
+    async def _lane_land_kept(self, card: dict, root: str, cause: str,
+                              now_tip: str) -> "tuple | None":
+        """A press on a card whose review was kept: `(ok, detail)`, or None
+        when it needs a full review after all. Never a merge without `lanes`:
+        the reviewer left the whole suite to the landing check."""
+        cid = str(card.get("id") or "")
+        record = self._review_merge_kept.get(cid)
+        if now_tip != str(card.get("review_tip") or "") \
+                or not await self._side_by_side(root) \
+                or await asyncio.get_running_loop().run_in_executor(
+                    None, self._merge_manual_refusal, card):
+            self._lane_drop_kept(cid)
+            await self._save_review_merge_state()
+            self.track_event("merge_kept_review_pressed",
+                             {"outcome": "reviewed_again", "cause": cause})
+            return None
+        # Under the lock a reviewer opens under, so two presses at once make
+        # one landing and never a landing beside a review.
+        async with self._dispatch_lock:
+            if record is None or self._review_merge_kept.get(cid) != record:
+                # Another press used it while this one was on its way.
+                return False, merges.REVIEW_MERGE_PENDING_REFUSAL
+            refusal = self._arm_reviewed_tip(card, root, now_tip)
+            if refusal:
+                return False, refusal
+            self._lane_drop_kept(cid)
+        # On disk before the stop goes: a crash in between leaves a landing.
+        await self._save_review_merge_state()
+        if merges.kept_review(await self._board_call("get", cid), record):
+            await self._board_call("record_merge", cid, "", "")
+        await self._publish_board()
+        self._schedule_agents_push()
+        self.track_event("merge_kept_review_pressed",
+                         {"outcome": "landing", "cause": cause})
+        return True, merges.KEPT_REVIEW_PRESS_NOTE
+
+    def _arm_reviewed_tip(self, card: dict, root: str, tip: str) -> str:
+        """Put a version that was already reviewed in the landing line, with
+        the landing's own checks. `""`, or the refusal when the card got
+        there, or to a review or a merge, meanwhile. No `await`: the look and
+        the write are one step."""
+        cid = str(card.get("id") or "")
+        if cid in (self._review_merge_pending or {}) \
+                or cid in (self._review_merge_landing or {}):
+            return merges.REVIEW_MERGE_PENDING_REFUSAL
+        if cid in (self._consults or {}):
+            return merges.REVIEW_RUNNING_REFUSAL
+        if cid in (getattr(self, "_merging", None) or {}):
+            return merges.MERGE_RUNNING_REFUSAL
+        if self._batch_of(cid):
+            return merges.REVIEW_BATCH_MEMBER_REFUSAL
+        self._review_merge_pending = {
+            **(self._review_merge_pending or {}),
+            cid: {"tip": tip, "session_id": "", "since": time.time(),
+                  "round": 0, "root": root, "lanes": True,
+                  "title": str(card.get("title") or "")}}
+        return ""
 
     async def _lane_landing_missing(self, root: str) -> bool:
         """Whether `<root>`'s merge check is, right now, not the landing
@@ -894,6 +976,17 @@ class MergeLanesMixin:
         if card is None or str(card.get("column_name") or "") != "done":
             return
         kind = result[0]
+        if kind == "again":
+            # A train it was on did not land, and not because of this card:
+            # back to its place, with what the train said about it.
+            self._review_merge_pending = {
+                **(self._review_merge_pending or {}),
+                cid: {**landing, **result[1]}}
+            return
+        if kind == "timed_out":
+            # Its stop is recorded, and it is not retried.
+            await self._lane_keep_review(cid, kind, landing.get("tip"))
+            return
         if kind == "busy":
             tries = int(landing.get("tries") or 0) + 1
             if tries >= merges.LANDING_RETRIES:
@@ -903,6 +996,8 @@ class MergeLanesMixin:
                     merges.LANDING_BUSY_NOTE if lock
                     else merges.LANDING_MOVED_NOTE,
                     reason="lock_wait" if lock else "")
+                await self._lane_keep_review(cid, result[1],
+                                             landing.get("tip"))
                 return
             entry = {k: v for k, v in landing.items() if k != "held_since"}
             entry["tries"] = tries

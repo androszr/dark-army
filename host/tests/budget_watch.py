@@ -69,7 +69,8 @@ class Watch:
         timed = not (os.environ.get("CI") or os.environ.get("GITHUB_ACTIONS"))
         try:
             red, self.said = _budget().judge(
-                REPO, suites=("host",), ids=sorted(self.ids),
+                REPO, base=os.environ.get("DARK_ARMY_BUDGET_BASE"),
+                suites=("host",), ids=sorted(self.ids),
                 measured=dict(self.seconds), timed=timed, protected=False)
         except Exception as error:  # never the reason a run cannot report
             red, self.said = True, ["test budget: could not be judged: %r" % error]

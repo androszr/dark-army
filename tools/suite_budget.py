@@ -9,6 +9,7 @@ test time, as it adds.
     python3 tools/suite_budget.py suggest --cases N --seconds S
     python3 tools/suite_budget.py suggest --refresh [--record <record.rows.jsonl>]
     python3 tools/suite_budget.py ratchet [--times DUMP] [--panel-log L] [--phone-log L]
+    python3 tools/suite_budget.py opening
     python3 tools/suite_budget.py protected --since <commit>
     python3 tools/suite_budget.py targets
     python3 tools/suite_budget.py swift --log <file> [--suite panel|phone]
@@ -1374,6 +1375,34 @@ def ratchet(root, dump=None, panel_log=None, phone_log=None):
     return lines
 
 
+def opening(root):
+    """`(exit code, lines)`. Sets every limit to exactly this tree's collected
+    numbers, up or down. Only while main has no limits yet: after that they
+    are the person's."""
+    there = _git(root, "ls-tree", "--name-only", "main", "--", BUDGET)
+    if there is None or there.strip():
+        return 1, ["test budget: main has its limits, only a ratchet or the "
+                   "person's yes changes them"]
+    ids = collected(root)
+    if ids is None:
+        return 1, ["test budget: the host tests could not be collected"]
+    times = load_times(root)
+    times["host"] = dict(times.get("host") or {}, rows=rows_table(root, ids))
+    held, lines = load_budget(root), []
+    for suite, now in totals(root, times=times).items():
+        count = len(ids) if suite == "host" else now["count"]
+        if count != now["count"]:  # the deploy's look counts the source
+            return 1, ["test budget: the source says %d host tests and the run "
+                       "%d" % (now["count"], count)]
+        held[suite] = dict({"promise": count}, **(held.get(suite) or {}))
+        held[suite].update(ceiling=count, seconds=now["seconds"])
+        lines.append("test budget: %s opens at %d tests, %.1f s"
+                     % (suite, count, now["seconds"]))
+    _write(Path(root) / TIMES, times)
+    _write(Path(root) / BUDGET, {"version": 1, "suites": held})
+    return 0, lines
+
+
 def offered(name, protected):
     """Whether a row may be put in front of somebody to take out."""
     key = name.split("[", 1)[0]
@@ -1467,6 +1496,7 @@ def main(argv=None, root=None):
     verbs = ask.add_subparsers(dest="verb", required=True)
     verbs.add_parser("card")
     verbs.add_parser("targets")
+    verbs.add_parser("opening")
     verbs.add_parser("check").add_argument("--collect", action="store_true")
     verbs.add_parser("landing").add_argument("--base", required=True)
     one = verbs.add_parser("ask-raise")
@@ -1493,6 +1523,10 @@ def main(argv=None, root=None):
         red, lines = judge(root, base=getattr(given, "base", None))
         print("\n".join(lines))
         return 1 if red else 0
+    if given.verb == "opening":
+        code, lines = opening(root)
+        print("\n".join(lines))
+        return code
     if given.verb == "ask-raise":
         code, lines = ask_raise(root, given.suite, given.reason, given.seconds)
         print("\n".join(lines))

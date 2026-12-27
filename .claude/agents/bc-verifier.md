@@ -59,6 +59,9 @@ the touched row where its argv holds them, else runs them.
 The *Panel* and *Phone* rows read the same way: on `RERUN`, `AT THE FULL RUN`,
 never a whole run of yours.
 
+Start a test or build run with `run_in_background: true` (Claude) and end your
+turn: its exit wakes you. Never sleep or poll for one.
+
 **`pass: closing`** comes only off a `card/` branch; on one, the merge settles
 those rows and your first verdict is final. Run `gate.sh reuse pytest-full` yourself, settle every
 `AT THE FULL RUN` row, give the final verdict. On `RERUN` run the Tests command

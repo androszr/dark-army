@@ -496,7 +496,8 @@ class Ticket:
         fd = os.open(str(hidden), os.O_RDWR | os.O_CREAT, 0o600)  # not inherited
         try:
             fcntl.flock(fd, fcntl.LOCK_EX)
-            os.write(fd, json.dumps({"kind": self.kind}).encode("utf-8"))
+            os.write(fd, json.dumps(
+                {"kind": self.kind, "cwd": _cwd()}).encode("utf-8"))
             os.rename(str(hidden), str(self.folder / self.name))
         except OSError:
             os.close(fd)

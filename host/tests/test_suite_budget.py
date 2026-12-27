@@ -375,6 +375,20 @@ def test_only_the_persons_yes_to_exactly_this_lets_it_grow(repo, monkeypatch):
     assert red(yes)  # and no limit without the tests
 
 
+def test_the_opening_numbers_are_set_only_before_main_has_any(
+        repo, monkeypatch):
+    ids = [KNOWN, "tests/test_a.py::test_one", "tests/test_a.py::test_two",
+           "tests/test_safe.py::test_locked_door"]
+    monkeypatch.setattr(sb, "collected", lambda root: ids)
+    assert sb.opening(repo)[0] == 1
+    git = sb._git
+    monkeypatch.setattr(sb, "_git", lambda root, *args: ""
+                        if args[0] == "ls-tree" else git(root, *args))
+    assert sb.opening(repo)[0] == 0
+    held = sb.load_budget(repo)["host"]
+    assert (held["ceiling"], held["promise"]) == (4, 3)
+
+
 @pytest.fixture(scope="module")
 def history(tmp_path_factory):
     """A real repository: `BASE` on main, a card branch cut from it."""

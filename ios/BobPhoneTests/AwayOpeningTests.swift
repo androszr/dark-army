@@ -219,6 +219,15 @@ final class AwayOpeningTests: XCTestCase {
         }
     }
 
+    /// Unpacking takes real time on a busy Mac; the stepped clock waits for it.
+    func testASlowlyUnpackedPictureStillCountsAsAnAnswer() async {
+        await assertOpens(within: AwayRules.pictureAwake, line: false) { mac in
+            mac.home = .foreign
+            mac.slowUnpack = 0.05
+            mac.heard()
+        }
+    }
+
     func testAForeignPageAtHomeDoesNotHideAwayAccess() async {
         await assertOpens(within: AwayRules.pictureAwake, line: false) { mac in
             mac.home = .foreign

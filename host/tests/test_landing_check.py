@@ -535,7 +535,8 @@ def test_a_calm_mac_gives_no_second_chance(tree, monkeypatch, tmp_path, capsys):
 def test_what_the_card_changed_is_never_run_again(
         tree, monkeypatch, tmp_path, capsys, changed, text):
     if changed.endswith("test_slow.py"):
-        monkeypatch.setattr(lc, "card_changes", lambda root, own=changed: [own])
+        monkeypatch.setattr(lc, "card_changes",
+                            lambda root, _base, own=changed: [own])
         changed = "host/x.py"
     runner = Again(_busy(), RED)
     code, out = _second(tree, monkeypatch, tmp_path, capsys, runner, changed, text)
@@ -768,8 +769,39 @@ def test_a_green_swift_log_over_the_time_limit(tree, monkeypatch, capsys):
         assert lc.main(tree, ENV, runner) == 1
         assert "panel_tests added more test time" in capsys.readouterr().out
     assert ran[0][-3:] == ["landing", "--base", "HEAD^1"]
+    slow, base = lc._git_out(tree, "rev-parse", "HEAD", "HEAD^1").split()
     _commit(tree, "c.txt")  # the same slow line, and no test added
     assert lc.main(tree, ENV, runner) == 0
+    # Both in one train: judged from the main line, and the slow one is named.
+    assert lc.main(tree, dict(ENV, DARK_ARMY_LANDS_ON=base), runner) == 1
+    assert "merge check: at fault: %s\n" % slow in capsys.readouterr().out
+
+
+def test_a_train_is_judged_card_by_card_and_names_who_owes(tree, capsys):
+    """The last card owes nothing; the one under it does."""
+    _commit(tree, "tools/suite_budget.py", (
+        "import subprocess, sys\nsys.exit(subprocess.run(['git', '-C', "
+        "sys.argv[2], 'diff', '--quiet', 'HEAD^1', 'HEAD', '--', 'owes'])"
+        ".returncode)\n"))
+    base = lc._git_out(tree, "rev-parse", "HEAD")
+    made = []
+    for name in ("first", "owes", "last"):
+        _git(tree, "checkout", "-q", "-b", name, base)
+        _commit(tree, name)
+        _git(tree, "checkout", "-q", "main")
+        _git(tree, "merge", "-q", "--no-ff", "-m", name, name)
+        made.append(lc._git_out(tree, "rev-parse", "HEAD"))
+    ran = []
+
+    def runner(argv, cwd, env):
+        ran.append(argv)
+        return subprocess.run(argv).returncode, False, 0.0, 0.0
+
+    assert lc.main(tree, dict(ENV, DARK_ARMY_LANDS_ON=base), runner) == 1
+    said = [line for line in capsys.readouterr().out.splitlines()
+            if "at fault" in line]
+    assert said == ["merge check: at fault: " + made[1]] and len(ran) == 3
+    assert lc._git_out(tree, "rev-parse", "HEAD") == made[2]
 
 
 @pytest.mark.parametrize("scope", ["", "fast"])

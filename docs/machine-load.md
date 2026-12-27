@@ -203,7 +203,7 @@ A whole run also counts and times itself against the test budget
   the queue*. The kernel locks still decide who runs;
   a ticket only decides who may ask for one, so a bug in the tickets can cost
   order and never lets more than two runs in. A waiter holds a `flock`ed file
-  `<time_ns>-<pid>` in `<lock>.queue/` that says its kind, touches it each
+  `<time_ns>-<pid>` in `<lock>.queue/` that says its kind and folder, touches it each
   second and looks once a second. A dead waiter's ticket is
   removed; one silent for 60 s (a suspended process) is passed over. A newcomer
   finding a free lock and live tickets queues behind them. No folder or no
@@ -223,8 +223,9 @@ A whole run also counts and times itself against the test budget
   the start, as under `nohup`, stays ignored), the wrapper says
   `nothing ran - not a test failure` and exits **75**. `gate.sh run` reads exit
   75 with no failing ids as `LOCK TIMEOUT` and appends no ledger row: a wait is
-  not an attempt. A wait also counts against the agent's shell-call timeout, so
-  whole-suite calls get the tool's longest one. *A caller with a time limit of
+  not an attempt. Claude Code moves a shell call to the background after 180 s whatever
+  its timeout, so a run that may queue starts there and the agent ends its turn
+  (`docs/session-state-contract.md`, *A helper never waits in a shell call*). *A caller with a time limit of
   its own passes `--timeout` below it, and treats 75 and 76 alike: nothing was
   tested.* After `gave up` and `left the line` the tool adds what to do: run the
   same command once more, and if that wait runs out too, stop and report it.

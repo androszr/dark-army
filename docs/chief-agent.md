@@ -251,7 +251,9 @@ line `suite_budget.py ask-raise` printed: Dark Army writes that question itself
   checkout (`docs/card-worktrees.md`, *Review and merge*). Diary `chief_card_reviewed`, whoever pressed.
   Its second form, `card_ids` (two to four) with a `reason`, joins finished
   cards into one review and one landing (`review_merge_batch`; each card is
-  followed and logged as a single press is). Exactly one of `card_id` and
+  followed and logged as a single press is). It is for cards that change the
+  same code: unrelated cards pressed one by one are reviewed side by side and
+  land together by themselves (*The merge train* there). Exactly one of `card_id` and
   `card_ids` (`docs/card-worktrees.md`, *Several cards as one review*).
 - **`dark_army_done_card`** (`chief_done_request`) is the person's own Done
   press on a named card, lent to Lead Agents for the Chief Agent's

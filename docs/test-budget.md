@@ -51,6 +51,11 @@ All under `host/tests/budget/`.
 A change is priced by the `times.json` of the commit it is measured from, so it
 cannot set its own prices.
 
+**The opening numbers** are set once, on the tree that brings the limits to
+main: `python3 tools/suite_budget.py opening` collects the host tests and sets
+every limit to exactly this tree's numbers. It refuses as soon as main has a
+`budget.json`.
+
 ## Raising a limit
 
 **Only the person can.** `ratchet` lowers a ceiling to the tree's numbers and
@@ -103,6 +108,10 @@ one by its class. Any other is printed as a warning and priced at the ratchet.
   counts from the next change on, so the reviewer asks for a ratchet's reason.
 - A deploy (`tools/deploy_suites.py`): main over a ceiling is red, a reused
   green run included. That is what meets a commit made on main by hand.
+- A merge train (`docs/card-worktrees.md`) is judged card by card, each merge
+  commit against its own first parent, by the rule main had before the train.
+  Who owes is named with the train's `at fault` lines and leaves it alone. A
+  card with the person's yes lands by itself.
 - After a green panel or phone suite there, the time rule on the lines it
   printed.
 - A whole host run (`tests/budget_watch.py`): the count, and the time outside
@@ -152,6 +161,7 @@ changed what the test asserts.
 | `suggest --cases N --seconds S` | tests that could go |
 | `suggest --refresh [--record <file>]` | rebuild `retire_next.json` from `tools/fault_check.py record` |
 | `ratchet [--times DUMP] [--panel-log L] [--phone-log L]` | new reference times and lower ceilings |
+| `opening` | the first limits, only while main has none |
 | `protected --since <commit>` | protected tests that are gone |
 | `targets` | counts beside limits |
 | `swift --log <file>` | the time rule on a Swift run's log |

@@ -135,6 +135,11 @@ class TestLimitsMixin:
             {**r, "stage": "allowed", "at": time.time()} if r["id"] == ask_id
             else r for r in self._limits() if yes or r["id"] != ask_id])
 
+    def _limits_yes(self, card_id: str) -> bool:
+        """Whether this card holds a yes: its merge is then judged alone."""
+        return any(r["stage"] == "allowed" and r["card"] == card_id
+                   for r in self._limits())
+
     def _limits_env(self, card_id: str, branch: str) -> dict:
         """What a merge check of this card's branch is told: always the name,
         so the check never looks anywhere else."""

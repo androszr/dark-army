@@ -5058,7 +5058,6 @@
 "tests/test_manual_check_file.py::test_each_missing_key_is_named_exactly": [null, 7],
 "tests/test_manual_check_file.py::test_each_reason_word_is_accepted": [null, 5],
 "tests/test_message_queue_detail.py::test_the_three_message_kinds_carry_an_excerpt": [null, 3],
-"tests/test_phone_fleet_and_board_legibility.py::test_pin_files_exist": [null, 11],
 "tests/test_phone_maintenance.py::test_set_maintenance_chore_hands_a_pair_over": [null, 3],
 "tests/test_phone_text_in_full.py::test_an_uncapped_hstack_line_is_fixed_size": [null, 6],
 "tests/test_plan_filing_phase.py::test_every_rule_is_still_stated": [null, 27],
