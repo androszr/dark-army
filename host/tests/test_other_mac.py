@@ -315,7 +315,16 @@ def test_swift_a_run_goes_there_and_a_few_red_ones_run_again_in_this_line(
     for name in ("spoilt", machine_runner.BUILDING):
         (build / name).write_text("")
     assert run()[0] == 0 and not (build / "spoilt").exists()
+    # So is one in which a test left a link that leads out of it, even to
+    # nothing. A build's own links stay in it, and so does what was compiled.
+    (build / "spoilt").symlink_to(home / "nowhere")
+    assert run()[0] == 0 and not os.path.lexists(build / "spoilt")
     (build / "good").write_text("")
+    (build / "debug").symlink_to("good")
+    os.link(build / "good", home / "second")
+    assert machine_runner.leads_out(build)
+    (home / "second").unlink()
+    assert not machine_runner.leads_out(build)
     code, out, err = run(there=["broken"])
     state = om.link.read_state(folder)[ID]
     assert code and "did not compile there" in err
@@ -332,6 +341,7 @@ def test_swift_a_run_goes_there_and_a_few_red_ones_run_again_in_this_line(
     assert [(r["kind"], r["result"], r["why_here"]) for r in
             _rows(folder, "test-machine-runs.jsonl")] == [
         ("phone", "passed", ""), ("panel", "passed", ""), ("panel", "passed", ""),
+        ("panel", "passed", ""),
         *[("panel", "nothing", "unclear"), ("panel", "failed", "unclear")] * 2,
         ("panel", "failed", "")]
     # The few count for the card as the whole run they stand for.

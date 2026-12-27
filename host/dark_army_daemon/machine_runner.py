@@ -491,6 +491,21 @@ def keep(commit: str) -> None:
         git("update-ref", "-d", ref)
 
 
+def leads_out(build: Path) -> bool:
+    """Whether a link in a kept build folder leads out of it, or a file has a
+    second name that may be outside: the next build would write there. A build of
+    either app leaves only links inside (`debug`), and no second names."""
+    inside = os.path.realpath(str(build)) + os.sep
+
+    def out(path: str) -> bool:
+        info = os.lstat(path)
+        if stat.S_ISLNK(info.st_mode):
+            return not os.path.realpath(path).startswith(inside)
+        return stat.S_ISREG(info.st_mode) and info.st_nlink > 1
+    return any(out(os.path.join(where, name)) for where, folders, files in os.walk(str(build))
+               for name in folders + files)
+
+
 def testing(tree: Path, folder: Path, head: dict) -> tuple:
     """The command there is, where, and its small clean environment. A name that
     changes what a test sees does not belong here: `DARK_ARMY_ANALYTICS` is
@@ -509,9 +524,10 @@ def testing(tree: Path, folder: Path, head: dict) -> tuple:
         return (start + ["--", str(home() / ".venv/bin/pytest"), "-q", "-n",
                          str(head["workers"]), "-p", "no:cacheprovider"],
                 tree / "host", env)
-    if os.path.lexists(str(home().resolve() / "swift" / head["kind"] / BUILDING)):
-        machine_watch.remove(home().resolve(), "swift", head["kind"])
     build = shared(head["kind"])
+    if os.path.lexists(str(build / BUILDING)) or leads_out(build):
+        machine_watch.remove(home().resolve(), "swift", head["kind"])
+        build = shared(head["kind"])
     machine_watch.write_new(build, BUILDING, "")
     os.utime(str(build))  # used now: the oldest goes first when room is short
     machine_watch.remove(build, "Logs")  # each run adds one
