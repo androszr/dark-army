@@ -3559,13 +3559,13 @@ struct PanelView: View {
 
     /// What the dashboard's Map draws: the selected project's live agents
     /// (every live agent when no project is chosen), then Lead Agents'
-    /// sessions, which belong to no project and so are on every map.
+    /// sessions, which belong to no project and so are on every map. A
+    /// finished one stays while its tab is open (`DashboardRules.mapRows`).
     private var mapRows: [SectionRow] {
-        let project = tabSlices?.live ?? byStart(liveRows)
-        return FleetMap.mapRows(project + missionLiveRows,
-                                sessionId: { $0.agent.sessionId },
-                                originBy: { $0.agent.originBy },
-                                mission: snapshot.mission)
+        DashboardRules.mapRows(project: tabSlices?.live ?? byStart(liveRows),
+                               missions: missionLiveRows,
+                               finished: snapshot.agents.finished,
+                               mission: snapshot.mission)
     }
 
     /// The Map, embedded in the dashboard (`FleetMapPane`, the view the Map
@@ -3596,8 +3596,12 @@ struct PanelView: View {
             .frame(maxHeight: .infinity, alignment: .top)
     }
 
+    /// Whether a face's press opens a Lead Agents tab. The press's own
+    /// target answers, so a finished face opens its conversation too.
     private func isMission(_ row: SectionRow) -> Bool {
-        missionLiveRows.contains { $0.id == row.id }
+        FleetMapPress.target(sessionId: row.agent.sessionId,
+                             originBy: row.agent.originBy,
+                             mission: client.snapshot.mission) != .row
     }
 
     /// Count which tier of the org chart a press reached, the ring it wore
