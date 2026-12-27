@@ -8541,7 +8541,11 @@ class ApiServer:
                 by, lambda: self._daemon.dispatch_card(
                     card_id, allow_unplanned=skip_plan_gate,
                     own_terminal=own_terminal), [card_id])
-            body = json.dumps({"ok": ok, "detail": detail}).encode()
+            answer = {"ok": ok, "detail": detail}
+            if isinstance(detail, board_queue.InLine):
+                # The press worked: the phone must not file it as refused.
+                answer["queued"] = True
+            body = json.dumps(answer).encode()
             return (200 if ok else 409), "application/json", body
         if action == "board_refine":
             ok, detail = await self._daemon.refine_card(card_id)

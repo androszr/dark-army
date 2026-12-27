@@ -213,7 +213,8 @@ struct PhoneCardDetailView: View {
                                   for: card.id) {
         case .queued: return ReceiptLedger.queuedLine
         case .sending: return ReceiptLedger.sendingLine
-        case .sent, .accepted: return ReceiptLedger.sentLine
+        case .sent: return ReceiptLedger.unansweredLine
+        case .accepted: return ReceiptLedger.sentLine
         case .stuck, .refused: return ""
         case .done, nil: return "Sent."
         }

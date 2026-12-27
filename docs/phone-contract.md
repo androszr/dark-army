@@ -1090,7 +1090,12 @@ seconds.
   Discard, and the cards waiting for the Mac. Its words follow the state:
   waiting presses go out by themselves; refused and given-up ones are counted
   too but are said not to be sent again; emptied while open, it says *Nothing
-  left to send*.
+  left to send*. **Discard** on a press asks nothing. **Discard all** stands
+  below the list while more than one press has stopped, takes those and leaves
+  presses still on their way. **Undo**, in the same place, puts the last
+  discard back as it was until the sheet closes. All three touch the phone's
+  own list only; an idea's Discard still asks, because it holds words. A press
+  that went out and was never answered reads *NO ANSWER*, never *SENT*.
 - Away, Connecting and not answering hang a panel over the page: one sentence
   (the Mac's or the relay's own words where there are some; a silent Mac is
   titled and worded by `MacSilence`, as the Dashboard is), when it was last
@@ -2465,7 +2470,8 @@ the session's one note has two readers, split by verb (`QueueNote.isAnswer`):
 the answer box takes an answer's or a reply's refusal, the screen every
 other verb's, and only the reader that draws it reads it. The pressed control
 wears the queue's mark instead of going grey — `QUEUED`, `SENDING…`, `SENT`
-(`.accepted` draws `SENT`: the Mac said yes, the effect has not shown yet)
+(`.accepted` alone draws `SENT`: the Mac said yes, the effect has not shown
+yet; a press the Mac never answered draws `NO ANSWER`)
 from `PhoneClient.queueMark(for:)`, spoken as the word drawn
 (`Receipt.spoken(mark:)`: "Queued", never "Sending" for a control drawn
 QUEUED) — and a refusal appears on the row in the Mac's words from
@@ -2530,11 +2536,18 @@ grace — closes it `.stuck` on `ReceiptLedger.faceNeededLine` (a
 first press that declines leaves nothing, as before. The not-sent
 sheet's queue is `ReceiptLedger.queueRows`, **oldest first** so the
 order reads, each row led by `Receipt.statusWord` (`QUEUED` / `SENDING…` /
-`SENT` / `LANDING` / `DONE` / `REFUSED` / `STUCK` — a `.stuck` record
+`NO ANSWER` / `LANDING` / `DONE` / `REFUSED` / `STUCK` — a `.stuck` record
 wearing one of the phone's own `phoneAuthored` sentences), with RETRY (a
 no-op on a `.queued` or `.sending` row: a fresh token mid-transmit would
 send the press twice) and DISCARD (off while the row is `.sending`) as
 before; a refusal the person read stays listed for `refusedShown` (600 s).
+**A stopped press closes by itself** once the board shows what it was for, or
+its card is gone from a board that has all arrived
+(`ReceiptLedger.stopIsOver`): a refusal in the Mac's words only after those
+600 s, and never a press that holds typed words. **A press put in line has
+worked**: a queued Start's 409 carries `queued: true` (`board_queue.InLine`)
+and closes done, and a place in the merge line (`review_merge_place`) counts
+as Review & merge at work; from an older Mac the card's own `queue_state` says it.
 **Six presses keep the synchronous `post`**
 because the screen reads their reply body: the guarded card Save
 (`expected_revision`, whose 409 carries the Mac's copy), card creation

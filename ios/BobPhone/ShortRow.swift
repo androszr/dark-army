@@ -3,8 +3,8 @@ import Foundation
 // A board too big for one check-in (`docs/transport-contract.md`, *A board too
 // big for one check-in*). The Mac sends waiting cards as short rows, and where
 // even those do not all fit it says how many it kept, per project and stage.
-// What a short row is filled from, how many cards are missing and the words
-// for it are decided here; the screens only draw them.
+// What a short row is filled from and the words for a missing card are decided
+// here; how many are missing is `Board.missing`; the screens only draw them.
 
 /// One page of the sealed `open_cards` read.
 struct OpenCardsPage: Decodable {
@@ -25,20 +25,6 @@ struct OpenCardsPage: Decodable {
         token = c.value(.token, "")
         cards = c.value(.cards, [])
         nextOffset = c.maybe(.nextOffset)
-    }
-}
-
-/// How many cards of one stage the Mac holds and this phone does not.
-enum CardsMissing: Equatable {
-    case none
-    case cards(Int)
-    /// Some are missing and an older Mac cannot say how many are this
-    /// project's.
-    case unknown
-
-    var count: Int {
-        if case .cards(let count) = self { return count }
-        return 0
     }
 }
 
@@ -92,51 +78,5 @@ enum ShortRow {
     /// to exist and nobody can say how many.
     static func number(_ count: Int, _ missing: CardsMissing) -> String {
         missing == .unknown ? "\(count)+" : "\(count)"
-    }
-}
-
-extension Board {
-    /// The cards of one stored column the Mac holds and this phone does not,
-    /// `project` "" for all of them. Queue and In progress always arrive.
-    func missing(in column: String, project: String) -> CardsMissing {
-        func short(_ count: Int) -> CardsMissing { count > 0 ? .cards(count) : .none }
-        let all = (counts[column] ?? 0) - cards(in: column).count
-        switch column {
-        case "done":
-            if project.isEmpty { return short(all) }
-            guard !doneScopes.isEmpty else { return all > 0 ? .unknown : .none }
-            let held = cards.filter { $0.column == column && $0.project == project }.count
-            let there = doneScopes.filter { $0.project == project }
-                .reduce(0) { $0 + $1.count }
-            return short(min(all, there - held))
-        case "prep", "backlog":
-            guard cardsWithheld > 0 else { return .none }
-            guard !leftOut.token.isEmpty else {
-                // An older Mac says only how many are missing in all.
-                return project.isEmpty ? short(all) : (all > 0 ? .unknown : .none)
-            }
-            return short(leftOut.counts.reduce(0) { sum, one in
-                guard project.isEmpty || one.key == project else { return sum }
-                let here = leftOutHere[one.key]?[column] ?? 0
-                return sum + max(0, (one.value[column] ?? 0) - here)
-            })
-        default:
-            return .none
-        }
-    }
-
-    /// Whether any card of the board has not reached this phone.
-    var isMissingCards: Bool {
-        ["prep", "backlog", "done"].contains { missing(in: $0, project: "") != .none }
-    }
-
-    /// The project of every open card not here yet, once per card, for the
-    /// project row's numbers.
-    var missingOpenProjects: [String] {
-        guard cardsWithheld > 0 else { return [] }
-        return leftOut.counts.keys.flatMap { name in
-            Array(repeating: name, count: missing(in: "prep", project: name).count
-                    + missing(in: "backlog", project: name).count)
-        }
     }
 }

@@ -7992,12 +7992,12 @@ class BoardVerbsMixin:
                 None, self._queue_place_of, card, all_cards)
             if held:
                 titles, merging = _split_unmet_titles(held)
-                return False, _D._dependency_reason(
-                    titles, bool(self.board_autostart_enabled), merging)
+                return False, board_queue.InLine(_D._dependency_reason(
+                    titles, bool(self.board_autostart_enabled), merging))
             if board_queue.is_scout(card):
-                return False, self._scout_queue_reason(card)
-            return False, _D._already_queued_reason(
-                place, bool(self.board_autostart_enabled))
+                return False, board_queue.InLine(self._scout_queue_reason(card))
+            return False, board_queue.InLine(_D._already_queued_reason(
+                place, bool(self.board_autostart_enabled)))
         fields = {"queue_state": "queued", "queued_at": time.time(),
                   "dispatch_error": ""}
         updated, detail = await self._board_call("update", card["id"], fields)
@@ -8018,13 +8018,13 @@ class BoardVerbsMixin:
             titles, merging = _split_unmet_titles(unmet)
             logger.info("queued card %s: waiting on %d unfinished card(s)",
                         card["id"][:8], len(titles) + len(merging))
-            return False, _D._dependency_reason(
-                titles, bool(self.board_autostart_enabled), merging)
+            return False, board_queue.InLine(_D._dependency_reason(
+                titles, bool(self.board_autostart_enabled), merging))
         if board_queue.is_scout(card):
             logger.info("queued scout card %s: %s", card["id"][:8],
                         "usage limit" if self._scout_usage_holds(card)
                         else "a launch in flight")
-            return False, self._scout_queue_reason(card)
+            return False, board_queue.InLine(self._scout_queue_reason(card))
         project = str(card.get("project") or "")
         if active is None:
             active = self._claiming_session_ids()
@@ -8035,18 +8035,18 @@ class BoardVerbsMixin:
             if held:
                 logger.info("queued card %s: place %d is held (%s)",
                             card["id"][:8], running + 1, held)
-                return False, held
+                return False, board_queue.InLine(held)
         if (running < self._parallel_limit_for(card.get("root"))
                 and self._load_holds(all_cards, active,
                                      exclude_id=str(card.get("id") or ""))):
             logger.info("queued card %s: over the load ceiling (%s)",
                         card["id"][:8], self.fleet_load_snapshot())
-            return False, self._load_reason()
+            return False, board_queue.InLine(self._load_reason())
         logger.info("queued card %s: %s of %d places in %s are taken",
                     card["id"][:8], running,
                     self._parallel_limit_for(card.get("root")),
                     project or "that project")
-        return False, _D._queue_reason(running, bool(self.board_autostart_enabled))
+        return False, board_queue.InLine(_D._queue_reason(running, bool(self.board_autostart_enabled)))
 
     def _queue_place_of(self, card: dict, all_cards: list) -> tuple:
         """`(place, unmet)` of a queued card on the drain's order

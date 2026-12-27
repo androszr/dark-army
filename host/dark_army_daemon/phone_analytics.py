@@ -107,6 +107,8 @@ PHONE_EVENTS: dict = {
     "phone_refreshed": {"screen": _SCREENS},
     "phone_retry_pressed": {"screen": _SCREENS,
                             "refusal": frozenset(REFUSAL_CODES)},
+    "phone_presses_discarded": {
+        "how": frozenset({"one", "all", "undo"}), "count": (0, 500)},
     "phone_opening_ended": {
         "outcome": frozenset({"connected", "left", "gave_up"}),
         "route": frozenset({"home", "away", "socket", "none"}),

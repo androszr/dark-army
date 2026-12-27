@@ -175,7 +175,11 @@ final class PhoneAnalyticsTests: XCTestCase {
         clock = clock.addingTimeInterval(7)
         notes.setTab("board")
         notes.pulled()
+        notes.pressesDiscarded("all", count: 3)
         XCTAssertEqual(notes.queued, 0)
+        notes.noteCollecting(true)
+        notes.pressesDiscarded("all", count: 3)
+        XCTAssertEqual(notes.queued, 1)
     }
 
     func testAFailedOpeningIsKeptAndSentLater() throws {

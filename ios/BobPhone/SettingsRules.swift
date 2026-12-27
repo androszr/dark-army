@@ -179,6 +179,7 @@ enum SettingsRules {
             switch mark {
             case "QUEUED": return .underWay("Waiting to be sent")
             case "SENDING…": return .underWay("Sending…")
+            case "NO ANSWER": return .underWay("Your Mac has not answered yet.")
             default: return .underWay("Sent. Waiting for your Mac.")
             }
         }

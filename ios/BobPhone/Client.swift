@@ -477,18 +477,44 @@ final class PhoneClient: ObservableObject {
     /// DISCARD in the profile list. A Magpie press the Mac never took goes
     /// from Recent too, or its Failed row would keep offering Try again.
     func discardPress(_ id: String) {
-        if let receipt = receipts.receipts.first(where: { $0.id == id }),
-           receipt.action == PhoneActions.magpieAdd,
-           receipt.state != .accepted, receipt.state != .done {
-            let sendId = receipt.fields["send_id"] ?? ""
-            magpieStore.drop(sendId.isEmpty ? receipt.id : sendId, keepingMac: true)
+        if let receipt = receipts.receipts.first(where: { $0.id == id }) {
+            dropMagpieRow(of: receipt)
         }
         receipts.remove(id)
     }
 
-    /// The Discard sheet's yes, read again as it fires: a press that is
-    /// going out, or has gone since it was asked about, is kept and the
-    /// returned line says so.
+    private func dropMagpieRow(of receipt: Receipt) {
+        guard receipt.action == PhoneActions.magpieAdd,
+              receipt.state != .accepted, receipt.state != .done else { return }
+        let sendId = receipt.fields["send_id"] ?? ""
+        magpieStore.drop(sendId.isEmpty ? receipt.id : sendId, keepingMac: true)
+    }
+
+    /// The rows of the not-sent list that stopped: what Discard all takes.
+    /// A press still on its way is never one of them.
+    var stoppedPresses: [Receipt] {
+        receipts.queueRows.filter { Receipt.stoppedStates.contains($0.state) }
+    }
+
+    /// Discard all: the phone's own list alone. Nothing is sent, undone or
+    /// cancelled on the Mac. What was taken comes back for Undo.
+    func discardStopped() -> [Receipt] {
+        let taken = stoppedPresses
+        for receipt in taken { dropMagpieRow(of: receipt) }
+        receipts.remove(Set(taken.map(\.id)))
+        return taken
+    }
+
+    /// Undo of a discard: the records as they were, with the marks they had,
+    /// so the Mac still knows a press it has done.
+    func undoDiscard(_ taken: [Receipt]) {
+        guard let record else { return }
+        receipts.restore(taken, pairingToken: record.token)
+    }
+
+    /// Discard on one press, read again as it fires: a press that is going
+    /// out, or has gone since the row was drawn, is kept and the returned
+    /// line says so.
     func discardUnlessGone(_ id: String, asked: Receipt.State) -> String? {
         guard let now = receipts.receipts.first(where: { $0.id == id })?.state
         else { return "That press was already sent." }
@@ -1747,11 +1773,16 @@ final class PhoneClient: ObservableObject {
             // sheet per relay attempt, a PENDING line contradicting the
             // refusal already on screen, and the press finally executing
             // hours later when the lease was renewed at home.
-            if tap && refusal != AwayKeys.slowDown {
-                receipts.tapRefusal(refusal, refusal: parsed.refusalCode)
+            if parsed.queued {
+                if tap { receipts.tapAccepted() }
+                receipts.putInLine(mark)
+            } else {
+                if tap && refusal != AwayKeys.slowDown {
+                    receipts.tapRefusal(refusal, refusal: parsed.refusalCode)
+                }
+                receipts.refuse(mark, detail: refusal, surfaced: firstPress,
+                                refusal: parsed.refusalCode)
             }
-            receipts.refuse(mark, detail: refusal, surfaced: firstPress,
-                            refusal: parsed.refusalCode)
             // Away keys the Mac refused for pace alone are the terminal
             // pane's to retry (`AwayKeys`), in order and unasked: they are
             // not a refused press, so no REFUSED line and no note on the
@@ -1830,6 +1861,9 @@ final class PhoneClient: ObservableObject {
                        let cid = fields["card_id"], !cid.isEmpty {
                         beginSettlingCard(cid)
                     }
+                } else if parsed.queued {
+                    if tap { receipts.tapAccepted() }
+                    receipts.putInLine(mark)
                 } else {
                     // `viaRelay`'s rule on this leg: any non-200 is final.
                     if tap && parsed.detail != AwayKeys.slowDown {
