@@ -401,9 +401,9 @@ or do (mirror the plan's `## What this does` register), then report:
 - the lane (`Lane: fast|full`, with the line count) and which phases it skipped
 - the `PRE-EXISTING:` and `IN-FLIGHT:` ids with the helper's line for each;
   an in-flight id names the other run's file, and it is that run's to fix
-- files changed (`git diff --stat`), with the Phase 0 out-of-scope paths excluded
-  from the count so the number means something
-- the implementer's `TESTS ADDED:` line (limit: `docs/test-budget.md`)
+- files changed (`git diff --stat`), without the Phase 0 out-of-scope paths
+  so the number means something
+- the implementer's `TESTS ADDED:` line (`docs/test-budget.md`)
 - gate results, one plain line ("the whole test suite passes") with the raw
   output available on request — the role that owns each execution named, and
   skipped gates with their reasons
