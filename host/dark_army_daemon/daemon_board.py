@@ -92,6 +92,7 @@ from . import mission
 from . import new_project
 from . import origin
 from . import paths
+from . import plain_prompts
 from . import plan_index
 from . import procedure_check
 from . import tool_trail
@@ -7127,6 +7128,11 @@ class BoardVerbsMixin:
                 # A card started in a sped-up project may split its plan's
                 # parts among helpers (`dispatch.SPEED_UP_LINE`).
                 prompt_card = dict(prompt_card, speed_up=True)
+            skill = ("scout" if str(card.get("kind") or "") == "scout"
+                     else "buildidea")
+            if await self._lacks_skill(cwd or str(card.get("root") or ""),
+                                       card.get("tool"), skill):
+                prompt_card = dict(prompt_card, skill_missing=True)
             prompt = dispatch.start_prompt(prompt_card)
             rels = attachments.split_field(card.get("attachments"))
             if rels:
@@ -8375,7 +8381,10 @@ class BoardVerbsMixin:
         # attachment block is Start's own: strip baked-in path lines, then
         # append the resolved copies. A vanished copy is omitted rather
         # than refusing the planning session.
-        prompt = dispatch.refine_prompt(card)
+        plain = await self._lacks_skill(
+            str(card.get("root") or ""), card.get("tool"), "buildidea")
+        prompt = dispatch.refine_prompt(
+            dict(card, skill_missing=True) if plain else card)
         rels = attachments.split_field(card.get("attachments"))
         if rels:
             abs_paths = await loop.run_in_executor(
@@ -8599,9 +8608,12 @@ class BoardVerbsMixin:
                 "reopened_decisions", card["id"]) or []
             if found:
                 reopened[str(card["id"])] = found
+        plain = await self._lacks_skill(
+            str(cards[0].get("root") or ""), cards[0].get("tool"), "buildidea")
         prompt = dispatch.refine_batch_prompt(
-            [dict(c, reopened_decisions=reopened[str(c["id"])])
-             if str(c["id"]) in reopened else c for c in cards])
+            [dict(c, skill_missing=plain,
+                  **({"reopened_decisions": reopened[str(c["id"])]}
+                     if str(c["id"]) in reopened else {})) for c in cards])
         for k, card in enumerate(cards, start=1):
             rels = attachments.split_field(card.get("attachments"))
             if not rels:
@@ -8865,6 +8877,12 @@ class BoardVerbsMixin:
                     waiting + 1, card_roots[0], len(skips))
         return True, _D._start_batch_report(title_of(head), waiting, skips)
 
+    async def _lacks_skill(self, root: str, tool: str, name: str) -> bool:
+        """The project has no `name` skill for this assistant, so the run's
+        orders are written out in full (`plain_prompts`). The look hops."""
+        return not await asyncio.get_running_loop().run_in_executor(
+            None, plain_prompts.has_skill, root, tool, name)
+
     async def _implement_batch_prompt(self, cards: list) -> str:
         """`dispatch.implement_batch_prompt(cards)` plus what the daemon
         appends: each member's attachments under a line naming its place,
@@ -8872,6 +8890,10 @@ class BoardVerbsMixin:
         in no path lines, so nothing is stripped; a vanished copy is
         omitted, as a single Start omits it. Loop; the file reads hop."""
         loop = asyncio.get_running_loop()
+        head = cards[0] if cards else {}
+        if await self._lacks_skill(str(head.get("root") or ""),
+                                   head.get("tool"), "buildidea"):
+            cards = [dict(c, skill_missing=True) for c in cards]
         prompt = dispatch.implement_batch_prompt(cards)
         for k, card in enumerate(cards, start=1):
             rels = attachments.split_field(card.get("attachments"))
@@ -21349,6 +21371,8 @@ class BoardVerbsMixin:
                 return False, merges.NO_BRANCH_REFUSAL
             roots = await loop.run_in_executor(None, self._known_project_roots)
             plan_rubric = await self._plan_rubric_for(card, roots)
+            if await self._lacks_skill(path, "claude", "review"):
+                card = dict(card, skill_missing=True)
             prompt = dispatch.review_prompt(card, branch=branch, trunk=trunk,
                                             worktree=path,
                                             plan_rubric=plan_rubric)
@@ -22303,8 +22327,10 @@ class BoardVerbsMixin:
             if round_ > 0 and not resumed:
                 again_sid, again_account = \
                     await self._reviewer_to_continue(cid, path)
+            plain = await self._lacks_skill(path, "claude", "review")
             prompt = dispatch.review_merge_prompt(
-                card, branch=branch, trunk=trunk, worktree=path,
+                dict(card, skill_missing=True) if plain else card,
+                branch=branch, trunk=trunk, worktree=path,
                 retry_note=retry_note, plan_rubric=plan_rubric,
                 landing_runs_all=side, red_note=red_note,
                 resumed_note=(merges.REVIEW_RESUMED_ORDERS if resumed

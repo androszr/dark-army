@@ -589,8 +589,9 @@ class ReviewBatchMixin:
         meta = self._lane_meta(head)
         resumed = bool(meta.get("resumed"))
         waited = str(meta.get("waited_tip") or "")
+        plain = await self._lacks_skill(path, "claude", "review")
         prompt = dispatch.review_batch_prompt(
-            items, branch=branch, trunk=trunk, worktree=path,
+            items, skill_missing=plain, branch=branch, trunk=trunk, worktree=path,
             round_=int(batch.get("round") or 0),
             retry_note=str(batch.get("again") or ""),
             red_note=str(batch.get("red") or ""), kept=batch.get("kept") or (),
