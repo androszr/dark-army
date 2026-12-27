@@ -15,8 +15,8 @@ import time
 
 import pytest
 
-from dark_army_daemon import (daemon_review, dispatch, enrollment, inbox_ack,
-                              origin, paths, review_run)
+from dark_army_daemon import (daemon_review, devices, dispatch, enrollment,
+                              inbox_ack, origin, paths, review_run, steering)
 from dark_army_daemon.api_server import ApiServer, _Request, _OMITTABLE_SECTIONS
 from dark_army_daemon.board import BoardStore
 from dark_army_daemon.daemon import BobDaemon
@@ -955,3 +955,44 @@ async def test_the_picks_buzz_needs_no_client_asking_for_state(daemon, project):
     # The writer moves the run on: the published list follows at once.
     assert daemon._review_set(run_id, expect_state="picks", state="fixing")
     assert daemon._published_review_runs()[0]["state"] == "fixing"
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("reply_wait", [0.05, 30.0])
+async def test_a_removed_phone_waiting_continue_leaves_the_run_on_picks(
+        daemon, project, monkeypatch, tmp_path, reply_wait):
+    """A Continue whose line is dropped with its phone must not read as
+    fixing: nobody was told to fix anything."""
+    monkeypatch.setattr(paths, "DEVICES_PATH", tmp_path / "devices.json")
+    devices.reset()
+    _token, phone, detail = devices.redeem(devices.begin(), "iPhone")
+    assert phone, detail
+    ok, run_id = await daemon.start_review(str(project), "claude", [])
+    daemon._pty.terms["h-1"].session_id = "s-1"
+    _write(run_id, review_run.FINDINGS_NAME, FINDINGS)
+    _observe(daemon)
+    monkeypatch.setattr(steering, "STEER_REPLY_WAIT_SECONDS", reply_wait)
+    gate = asyncio.Event()
+
+    async def hold():
+        await gate.wait()
+        return True, ""
+
+    assert daemon._steer_nowait("permission_key", "s-1", hold, key="pty:h-1")
+
+    async def press():
+        with steering.calling(steering.Caller("phone", "", device=phone)):
+            return await daemon.continue_review(run_id, [1])
+
+    pressing = asyncio.ensure_future(press())
+    await asyncio.sleep(0.5)
+    assert devices.unpair(phone)[0]
+    gate.set()
+    ok, detail = await pressing
+    await daemon._steering_lanes().drained()
+
+    if reply_wait > 1:
+        assert (ok, detail) == (False, steering.STEER_REMOVED_REFUSAL)
+    assert _run(daemon, run_id)["state"] == "picks"
+    assert daemon._pty.written == []
+    devices.reset()

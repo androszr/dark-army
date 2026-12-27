@@ -14,6 +14,7 @@ from pathlib import Path
 from tests import guard_tier
 
 HERE = Path(__file__).resolve().parent
+ROOT = HERE.parents[1]
 
 #: A word in a test file's name that makes it a safety test until somebody
 #: says otherwise. `lan` is a whole word (`test_plan_review.py` is no door);
@@ -91,6 +92,33 @@ def test_a_file_excused_from_safety_says_why():
     assert not set(guard_tier.NOT_SAFETY) & set(guard_tier.SAFETY)
     for name, reason in guard_tier.NOT_SAFETY.items():
         assert reason.strip(), name
+
+
+def test_every_protected_name_is_a_file_that_exists():
+    for name in sorted(guard_tier.PROTECTED_EXTRA):
+        assert name.startswith("test_") and (HERE / name).is_file(), name
+    for path in sorted(guard_tier.PROTECTED_CODE):
+        assert path.startswith("host/dark_army_") and (ROOT / path).is_file(), path
+    for path in sorted(guard_tier.PROTECTED_SWIFT):
+        assert path.startswith(("panel/Tests/", "ios/BobPhoneTests/")), path
+        assert path.endswith(".swift") and (ROOT / path).is_file(), path
+
+
+def test_the_protected_entries_hold_all_four_sources():
+    from tests import swift_pin_keep
+    files, nodes = swift_pin_keep.pin_index()
+    entries = guard_tier.protected_entries()
+    for names in (guard_tier.SAFETY, guard_tier.PROTECTED_EXTRA):
+        assert {"tests/" + name for name in names} <= entries
+    assert files | nodes <= entries
+    assert guard_tier.PROTECTED_SWIFT <= entries
+    assert "tests/test_claude_md_size.py" not in entries  # repo-wide is not protected
+
+
+def test_the_protected_lists_do_not_join_the_guard_set():
+    guarded = set(guard_tier.guard_entries())
+    assert not guard_tier.PROTECTED_SWIFT & guarded
+    assert "tests/test_refusals.py" not in guarded
 
 
 def test_the_guard_marker_is_applied_to_this_run(request):
