@@ -287,7 +287,12 @@ def _on_tool_start(hook: dict, seen: dict) -> dict:
 
 
 def _on_compact(hook: dict, seen: dict) -> dict:
-    return _stamped(seen, {"event": "compact"})
+    msg = _stamped(seen, {"event": "compact"})
+    # A helper compacting its own context is not the session compacting.
+    helper = _hook_get(hook, "agent_id", "agentId")
+    if helper:
+        msg["agent_id"] = str(helper)
+    return msg
 
 
 def _on_stop(hook: dict, seen: dict) -> dict:

@@ -111,12 +111,13 @@ final class ChatHoldsStillTests: XCTestCase {
     }
 
     private func feed(_ client: DaemonClient, running: Bool,
-                      questions: [AgentQuestion] = []) {
+                      questions: [AgentQuestion] = [], compacting: Double = 0) {
         frames += 1
         var snap = Snapshot()
         snap.generatedAt = Double(frames)
         var row = agent(running: running)
         row.questions = questions
+        row.compactingSince = compacting
         if running { snap.agents.running = [row] } else { snap.agents.sleeping = [row] }
         client.apply(snap, normalized: "holds-\(frames)", via: "test")
     }
@@ -440,11 +441,18 @@ final class ChatHoldsStillTests: XCTestCase {
     func testTheWorkingLineComingAndGoingLeavesTheWordsWhereTheyAre() {
         let chat = open()
         scrollUp(chat)
+        var heights: [CGFloat] = []
         assertHolds(chat, "the working line") {
-            feed(chat.client, running: true)
-            settle(chat.host, 8)
-            feed(chat.client, running: false)
+            for (running, since) in [(false, 0.0), (true, 0.0), (true, now), (false, now), (false, 0.0)] {
+                feed(chat.client, running: running, compacting: since)
+                settle(chat.host, 8)
+                heights.append(chatScroll(in: chat.host)?.documentView?.frame.height ?? 0)
+            }
         }
+        // Compacting takes the working line's place at its height, and stands
+        // on its own under an idle agent.
+        XCTAssertEqual(heights[2], heights[1], accuracy: 1)
+        XCTAssertGreaterThan(heights[3], heights[0] + 10)
     }
 
     func testAfterShowEarlierANewMessageLeavesTheWordsWhereTheyAre() throws {

@@ -118,7 +118,8 @@ struct ConversationScreen: View {
                    face: LookTopFace(slug: Cast.character(for: agent),
                                      state: waiting ? .needsYou
                                          : (running ? .working : .quiet)),
-                   status: ended ? "ended" : (running && !waiting ? "thinking" : "ready"),
+                   status: ended ? "ended" : agent.compactingSince > 0 ? "compacting"
+                       : (running && !waiting ? "thinking" : "ready"),
                    waiting: waiting, session: agent.sessionId,
                    buttons: menu.isEmpty ? []
                        : [LookBarButton(id: "more", symbol: "ellipsis", label: "More",

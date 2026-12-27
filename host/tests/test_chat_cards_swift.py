@@ -339,6 +339,8 @@ def test_the_answer_hold(ran):
 
 def test_the_pair_is_byte_equal():
     assert (PANEL / "CommChat.swift").read_bytes() == (PHONE / "CommChat.swift").read_bytes()
+    assert (PANEL / "CompactingRule.swift").read_bytes() == (
+        PHONE / "CompactingRule.swift").read_bytes()
 
 
 @pytest.mark.parametrize("path", [PANEL / "ChatCardView.swift",

@@ -701,7 +701,8 @@ followed quickly — at home one small conversation page about every second
 unchanged); away, the Mac's own socket push asks for the page
 (`tookPush`), never a faster relay loop — and the check-in cadence below is
 untouched. The chat's working line says what the agent is doing, only while
-it is working.
+it is working; while it compacts, `CompactingLine` stands there instead, on
+the agent sheet's chat too, and that sheet's header says Compacting.
 Answers arrive a whole message or tool call at a time: a journal is written
 per message, never per word.
 `ConversationCacheStore` is pairing-stamped, pruned at five days.

@@ -37,7 +37,7 @@ def _payload(event, **fields):
     ("PermissionRequest", {"tool_name": "Bash", "cwd": "/w/app"},
      {"event": "permission", "tool_name": "Bash", "project": "app"}),
     ("PostToolUseFailure", {"tool_name": "Read"}, {"event": "tool_failed", "tool_name": "Read"}),
-    ("PreCompact", {}, {"event": "compact"}),
+    ("PreCompact", {"agent_id": "h"}, {"event": "compact", "agent_id": "h"}),
     ("Stop", {"cwd": "/w/app"},
      {"event": "add", "hook": "Stop", "message": "Waiting for input", "project": "app"}),
     ("Notification", {"notification_type": "idle_prompt", "message": "Claude is idle"},

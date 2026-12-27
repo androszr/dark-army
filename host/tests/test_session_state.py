@@ -624,6 +624,46 @@ async def test_after_compact_the_false_alarm_marks_still_hold():
     await _send(d, *_compact())
     assert d._reconciled_categories()["one"] == "waiting"
 
+    # The row says it compacts, from the PreCompact to the first proof that
+    # the session goes on or stopped; a helper's events and the idle reminder
+    # prove nothing, and no bucket moves.
+    begin = _compact()[0]
+
+    def since(after=0.0):
+        return d._compactions().since("one", time.time() + after)
+
+    async def ends(msg):
+        await _send(d, begin)
+        started = since()
+        await _send(d, msg)
+        return bool(started) and not since()
+
+    d = _daemon()
+    await _send(d, _prompt(), _stop())
+    bucket = _bucket(d)
+    await _send(d, {**begin, "agent_id": "h"})
+    assert not since()
+    await _send(d, begin, _tool(tool="Bash", agent_id="h"),
+                _child("subagent_start", "h"), _child("subagent_stop", "h"),
+                REMIND)
+    began = since()
+    assert began and since(299) and _bucket(d) == bucket
+    row = next(s for s in d._collect_agent_stubs() if s["session_id"] == "one")
+    assert row["compacting_since"] == began
+    assert not since(300), "the end never came"
+    assert await ends(_start(source="compact"))
+    assert await ends(_tool(tool="Bash"))
+    assert await ends(_stop())
+    assert await ends(_stop("StopFailure"))
+    assert await ends(_prompt())
+    row = next(s for s in d._collect_agent_stubs() if s["session_id"] == "one")
+    assert "compacting_since" not in row
+    await _send(d, begin)
+    d._forget_session("one")
+    assert not since()
+    await _send(d, _prompt(), begin, _end())
+    assert not since()
+
 
 # --- Waiting hysteresis ------------------------------------------------------
 #

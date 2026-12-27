@@ -284,7 +284,12 @@ struct CommChatView: View {
                     }
                     ForEach(echoes) { echo in echoView(echo) }
                     ForEach(outgoing) { message in outgoingView(message) }
-                    if running, !asksInField {
+                    // Compacting takes the working line's place, on the
+                    // agent sheet's chat too.
+                    if let since = row?.0.compactingSince, since > 0 {
+                        CompactingLine(name: name, since: since, midTurn: running,
+                                       ticking: selected)
+                    } else if running, !asksInField {
                         ChatWorkingLine(step: CommChat.liveStep(chatTurns), ticking: selected, name: name)
                     }
                     ForEach(asksInField ? [] : helpers) { helper in

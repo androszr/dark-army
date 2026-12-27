@@ -1238,7 +1238,12 @@ NOTIFY_SCRIPT = textwrap.dedent('''\
 
 
     def _on_compact(hook, seen):
-        return _stamped(seen, {"event": "compact"})
+        msg = _stamped(seen, {"event": "compact"})
+        # A helper compacting its own context is not the session compacting.
+        helper = _get(hook, "agent_id", "agentId")
+        if helper:
+            msg["agent_id"] = str(helper)
+        return msg
 
 
     # A helper that waits inside a shell call holds its card for nothing:

@@ -900,6 +900,13 @@ struct MissionChatPane: View {
                         }
                     }
                     Group {
+                        // Compacting takes the working line's place.
+                        let since = row?.0.compactingSince ?? 0
+                        let running = self.running && since == 0
+                        if since > 0 {
+                            CompactingRow(name: name, since: since, midTurn: self.running,
+                                          ticking: visible)
+                        }
                         if running {
                             CommWorkingRow(name: name, step: feed.liveStep(session),
                                            ticking: visible)

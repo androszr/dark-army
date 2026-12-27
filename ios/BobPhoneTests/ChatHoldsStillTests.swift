@@ -101,10 +101,12 @@ final class ChatHoldsStillTests: XCTestCase {
             session: other ?? session)
     }
 
-    private func feed(_ client: PhoneClient, running: Bool, permissions: Int = 0) {
+    private func feed(_ client: PhoneClient, running: Bool, permissions: Int = 0,
+                      compacting: Double = 0) {
         var agent = Agent()
         agent.sessionId = session
         agent.nickname = "Holds"
+        agent.compactingSince = compacting
         var snap = client.snapshot
         snap.generatedAt += 1
         snap.agents.running = running ? [agent] : []
@@ -393,11 +395,30 @@ final class ChatHoldsStillTests: XCTestCase {
     func testTheWorkingLineComingAndGoingLeavesTheWordsWhereTheyAre() throws {
         let chat = try open()
         scrollUp(chat)
+        let now = Date().timeIntervalSince1970
+        var heights: [CGFloat] = []
         assertHolds(chat, "the working line") {
-            feed(chat.client, running: true)
-            settle(chat.view, 8)
-            feed(chat.client, running: false)
+            for (running, since) in [(false, 0.0), (true, 0.0), (true, now), (false, now), (false, 0.0)] {
+                feed(chat.client, running: running, compacting: since)
+                settle(chat.view, 8)
+                heights.append(chat.scroll.contentSize.height)
+            }
         }
+        // Compacting takes the working line's place at its height, and stands
+        // on its own under an idle agent.
+        XCTAssertEqual(heights[2], heights[1], accuracy: 1)
+        XCTAssertGreaterThan(heights[3], heights[0] + 10)
+        // The words, and the row field as an older or newer Mac sends it.
+        XCTAssertEqual(CompactingRule.line(42.9), "Compacting its memory · 0:42")
+        XCTAssertEqual(CompactingRule.spoken(name: "Vex", midTurn: false),
+                       "Vex is compacting its memory")
+        let row = { try JSONDecoder().decode(Agent.self, from: Data($0.utf8)).compactingSince }
+            as (String) throws -> Double
+        XCTAssertEqual(try row(#"{"compacting_since": 120.5}"#), 120.5)
+        XCTAssertEqual(try row(#"{"compacting_since": "soon"}"#), 0)
+        XCTAssertEqual(try row(#"{}"#), 0)
+        XCTAssertEqual(ChatPageRules.stateWords(status: "compacting", waiting: false,
+                                                silent: "", working: nil), "Compacting")
     }
 
     func testCheckingWithTheMacLeavesTheWordsWhereTheyAre() throws {
