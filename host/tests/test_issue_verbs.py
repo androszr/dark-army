@@ -281,6 +281,13 @@ async def test_a_planted_secret_never_reaches_the_card(world, monkeypatch):
     prompt = _bug_cards(store)[0]["prompt"]
     assert [v for v in planted.values() if v in prompt] == []
     assert read_on and threading.current_thread() not in read_on
+    # A key the field's length limit cuts through leaves none of its start.
+    room = ir.FIELD_LIMITS["evidence"] - 20
+    await _file(d, title="Another fault entirely", evidence="x" * (room - 1)
+                + " " + planted["new"])
+    assert len(_bug_cards(store)) == 2
+    assert not [c for c in _bug_cards(store)
+                if planted["new"][:8] in c["prompt"]]
     assert token not in prompt and SECRET not in prompt
     assert "API_KEY" not in prompt and "/Users/x" not in prompt
     assert "things were removed before filing" in prompt

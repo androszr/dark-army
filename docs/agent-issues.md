@@ -40,8 +40,9 @@ Defence in depth, never a guarantee: `issue_report.redact`, eight rungs in
 order — known secrets (the desk and session tokens and every channel's
 `secret`; and, read fresh from disk for each report, every enrolled project's
 key under both folder names, each phone's home key, and each relay channel's
-key, password and push tokens; one under 16 characters is left), PEM private keys, token shapes (GitHub,
-Anthropic, OpenAI-style, Slack, AWS, Google, JWT, `Bearer`), `Basic
+key, password and push tokens; one under 16 characters is left, and a start of
+8 or more that a length limit cut off at the end of a field goes too), PEM
+private keys, token shapes (GitHub, Anthropic, OpenAI-style, Slack, AWS, Google, JWT, `Bearer`), `Basic
 <credential>` (the word `Basic` stays; any value after an `Authorization`
 label goes, a bare one only when it decodes to readable `user:password`
 text), a whole environment-assignment line

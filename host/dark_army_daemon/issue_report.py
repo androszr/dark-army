@@ -182,6 +182,10 @@ _BASIC_TAIL = ".,;:!?|)]}>*\u2026\u201d\u2019\u00bb"
 _BASE64_RUN = re.compile(r"[A-Za-z0-9+/_-]*+=*+")
 
 
+#: The shortest start of a known secret taken out at the end of a clipped text.
+MIN_CUT_CHARS = 8
+
+
 def _is_basic(run: str) -> bool:
     """Whether a bare word is base64 of readable `user:password` text."""
     word = run.rstrip("=").replace("-", "+").replace("_", "/")
@@ -191,6 +195,16 @@ def _is_basic(run: str) -> bool:
     except ValueError:  # binascii.Error and UnicodeDecodeError are ValueErrors
         return False
     return ":" in plain and plain.isprintable()
+
+
+def _cut_secret(text: str, secret: str) -> int:
+    """How many characters of `secret`'s start end `text`, or 0. Fields are
+    clipped before they are redacted, and a clip through a known secret leaves
+    a start that no longer matches it whole."""
+    for size in range(min(len(secret) - 1, len(text)), MIN_CUT_CHARS - 1, -1):
+        if text.endswith(secret[:size]):
+            return size
+    return 0
 
 
 def _sub(pattern, repl, text):
@@ -211,6 +225,11 @@ def redact(text, *, root: str = "", home: str = "", known_secrets=()) -> tuple:
             if len(secret) >= 16 and secret in out:
                 count += out.count(secret)
                 out = out.replace(secret, SECRET_MARK)
+            if len(secret) >= 16:
+                cut = _cut_secret(out, secret)
+                if cut:
+                    count += 1
+                    out = out[:-cut] + SECRET_MARK
         out, n = _sub(_PEM, SECRET_MARK, out)
         count += n
         for shape in _TOKEN_SHAPES:
