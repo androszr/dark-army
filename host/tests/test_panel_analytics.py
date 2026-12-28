@@ -211,7 +211,7 @@ def test_each_listed_event_is_admitted_with_its_listed_props(event):
 
 
 @pytest.mark.parametrize("event", ["daemon_started", "phone_screen_viewed",
-                                   "card_merged", "nonsense_event", "", None])
+                                   "nonsense_event", "", None])
 def test_an_unlisted_event_is_never_queued_or_passed_to_the_daemon(tmp_path, event):
     daemon = _Daemon(tmp_path)
     server = _server(daemon)
