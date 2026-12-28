@@ -651,6 +651,9 @@ async def test_after_compact_the_false_alarm_marks_still_hold():
     row = next(s for s in d._collect_agent_stubs() if s["session_id"] == "one")
     assert row["compacting_since"] == began
     assert not since(300), "the end never came"
+    await _send(d, begin, _tool("permission", tool="Bash", agent_id="h"),
+                _tool("tool_failed", tool="Bash", agent_id="h"))
+    assert since(), "a helper's ask or failure is not the session going on"
     assert await ends(_start(source="compact"))
     assert await ends(_tool(tool="Bash"))
     assert await ends(_stop())

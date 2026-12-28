@@ -241,15 +241,16 @@ final class CommComposerSupportTests: XCTestCase {
         XCTAssertEqual(CommWorkingRow.verb(at: 0), CommWorkingRow.verbs[0])
         XCTAssertNotEqual(CommWorkingRow.verb(at: 4.1), CommWorkingRow.verb(at: 0))
         XCTAssertEqual(CommWorkingRow.dots(at: 1.6), "...")
-        // What stands there instead while the agent compacts.
+        // What the line says while the agent compacts, and for how long.
         XCTAssertEqual(CompactingRule.line(42.9), "Compacting its memory · 0:42")
         XCTAssertEqual(CompactingRule.line(83), "Compacting its memory · 1:23")
         XCTAssertNotEqual(CompactingRule.gap(at: 0, still: false),
                           CompactingRule.gap(at: 1.5, still: false))
         XCTAssertEqual(CompactingRule.gap(at: 1.5, still: true), CompactingRule.stillGap)
-        XCTAssertEqual(CompactingRule.spoken(name: "Vex", midTurn: false),
-                       "Vex is compacting its memory")
-        XCTAssertEqual(CompactingRule.spoken(name: "Vex", midTurn: true),
-                       "Vex is compacting its memory. It carries on by itself when this is done.")
+        XCTAssertEqual(CompactingRule.spoken(name: "Vex"), "Vex is compacting its memory")
+        XCTAssertEqual(CompactingRule.elapsed(since: 100, now: 399), 299)
+        XCTAssertNil(CompactingRule.elapsed(since: 100, now: 400))
+        XCTAssertNil(CompactingRule.elapsed(since: 0, now: 400))
+        XCTAssertEqual(CompactingRule.elapsed(since: 500, now: 400), 0)
     }
 }

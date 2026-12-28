@@ -5,14 +5,21 @@ import SwiftUI
 // iPhone; each draws its own line round them.
 enum CompactingRule {
     static let title = "Compacting its memory"
-    /// Said only of an agent in the middle of its turn: after a `/compact`
-    /// typed to an idle one, nothing carries on.
-    static let carries = "It carries on by itself when this is done."
+    /// The daemon drops a compaction after this (`compaction.LIMIT_SECONDS`);
+    /// a client that lost the Mac holds the old start, so it stops here too.
+    static let limit: Double = 300
     /// How often the lines and the clock are painted.
     static let tick: TimeInterval = 0.5
     /// The room between the three lines, tick by tick: it folds and opens.
     static let gaps: [CGFloat] = [5, 4, 3, 2, 3, 4]
     static let stillGap: CGFloat = 4
+
+    /// Seconds the line has run; nil when there is nothing to show. A start
+    /// ahead of this clock reads as just begun.
+    static func elapsed(since: Double, now: Double) -> Double? {
+        guard since > 0, now - since < limit else { return nil }
+        return max(0, now - since)
+    }
 
     static func clock(_ seconds: Double) -> String {
         let s = Int(max(0, seconds))
@@ -27,10 +34,7 @@ enum CompactingRule {
 
     /// The one VoiceOver label, with no clock in it, so it is not read again
     /// every second.
-    static func spoken(name: String, midTurn: Bool) -> String {
-        let words = "\(name) is compacting its memory"
-        return midTurn ? "\(words). \(carries)" : words
-    }
+    static func spoken(name: String) -> String { "\(name) is compacting its memory" }
 }
 
 /// Three short lines folding together, painted in a fixed frame.

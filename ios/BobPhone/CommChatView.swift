@@ -284,13 +284,14 @@ struct CommChatView: View {
                     }
                     ForEach(echoes) { echo in echoView(echo) }
                     ForEach(outgoing) { message in outgoingView(message) }
-                    // Compacting takes the working line's place, on the
-                    // agent sheet's chat too.
-                    if let since = row?.0.compactingSince, since > 0 {
-                        CompactingLine(name: name, since: since, midTurn: running,
-                                       ticking: selected)
-                    } else if running, !asksInField {
+                    if running, !asksInField {
                         ChatWorkingLine(step: CommChat.liveStep(chatTurns), ticking: selected, name: name)
+                    }
+                    // Under the working line while the turn runs, alone when
+                    // idle, on the agent sheet's chat too.
+                    if let since = row?.0.compactingSince,
+                       CompactingRule.elapsed(since: since, now: Date().timeIntervalSince1970) != nil {
+                        CompactingLine(name: name, since: since, ticking: selected)
                     }
                     ForEach(asksInField ? [] : helpers) { helper in
                         ChatHelperLine(helper: helper, open: openHelpers.contains(helper.id)) {

@@ -443,16 +443,21 @@ final class ChatHoldsStillTests: XCTestCase {
         scrollUp(chat)
         var heights: [CGFloat] = []
         assertHolds(chat, "the working line") {
-            for (running, since) in [(false, 0.0), (true, 0.0), (true, now), (false, now), (false, 0.0)] {
+            // Nothing, working, both lines, compacting alone, a start past the
+            // limit, nothing.
+            for (running, since) in [(false, 0.0), (true, 0.0), (true, now), (false, now),
+                                     (true, now - 301), (false, 0.0)] {
                 feed(chat.client, running: running, compacting: since)
                 settle(chat.host, 8)
                 heights.append(chatScroll(in: chat.host)?.documentView?.frame.height ?? 0)
             }
         }
-        // Compacting takes the working line's place at its height, and stands
-        // on its own under an idle agent.
-        XCTAssertEqual(heights[2], heights[1], accuracy: 1)
+        // Mid-turn the compacting line stands under the working line, and it
+        // stands alone under an idle agent, adding the same room either way.
+        XCTAssertGreaterThan(heights[2], heights[1] + 10)
         XCTAssertGreaterThan(heights[3], heights[0] + 10)
+        XCTAssertEqual(heights[2] - heights[1], heights[3] - heights[0], accuracy: 2)
+        XCTAssertEqual(heights[4], heights[1], accuracy: 1)
     }
 
     func testAfterShowEarlierANewMessageLeavesTheWordsWhereTheyAre() throws {

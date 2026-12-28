@@ -398,20 +398,27 @@ final class ChatHoldsStillTests: XCTestCase {
         let now = Date().timeIntervalSince1970
         var heights: [CGFloat] = []
         assertHolds(chat, "the working line") {
-            for (running, since) in [(false, 0.0), (true, 0.0), (true, now), (false, now), (false, 0.0)] {
+            // Nothing, working, both lines, compacting alone, a start past the
+            // limit, nothing.
+            for (running, since) in [(false, 0.0), (true, 0.0), (true, now), (false, now),
+                                     (true, now - 301), (false, 0.0)] {
                 feed(chat.client, running: running, compacting: since)
                 settle(chat.view, 8)
                 heights.append(chat.scroll.contentSize.height)
             }
         }
-        // Compacting takes the working line's place at its height, and stands
-        // on its own under an idle agent.
-        XCTAssertEqual(heights[2], heights[1], accuracy: 1)
+        // Mid-turn the compacting line stands under the working line, and it
+        // stands alone under an idle agent, adding the same room either way.
+        XCTAssertGreaterThan(heights[2], heights[1] + 10)
         XCTAssertGreaterThan(heights[3], heights[0] + 10)
+        XCTAssertEqual(heights[2] - heights[1], heights[3] - heights[0], accuracy: 2)
+        XCTAssertEqual(heights[4], heights[1], accuracy: 1)
         // The words, and the row field as an older or newer Mac sends it.
         XCTAssertEqual(CompactingRule.line(42.9), "Compacting its memory · 0:42")
-        XCTAssertEqual(CompactingRule.spoken(name: "Vex", midTurn: false),
-                       "Vex is compacting its memory")
+        XCTAssertEqual(CompactingRule.spoken(name: "Vex"), "Vex is compacting its memory")
+        XCTAssertEqual(CompactingRule.elapsed(since: 100, now: 399), 299)
+        XCTAssertNil(CompactingRule.elapsed(since: 100, now: 400))
+        XCTAssertEqual(CompactingRule.elapsed(since: 500, now: 400), 0)
         let row = { try JSONDecoder().decode(Agent.self, from: Data($0.utf8)).compactingSince }
             as (String) throws -> Double
         XCTAssertEqual(try row(#"{"compacting_since": 120.5}"#), 120.5)

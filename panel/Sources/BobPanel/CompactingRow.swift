@@ -1,13 +1,12 @@
 import SwiftUI
 
-/// The chat's line while its agent compacts, in the working line's place and
-/// at its height, so nothing in the chat moves. A tick paints and never lays
-/// out (`CommWorkingRow.words`), and it stops while the panel is hidden.
+/// The chat's line while its agent compacts: under the working line while the
+/// turn runs, alone under an idle agent. A tick paints and never lays out
+/// (`CommWorkingRow.words`), and it stops while the panel is hidden.
 struct CompactingRow: View {
     let name: String
     /// When the compaction began, epoch seconds.
     let since: Double
-    var midTurn: Bool = false
     var ticking: Bool = true
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
@@ -15,26 +14,14 @@ struct CompactingRow: View {
     static let wordsWidth: CGFloat = 200
 
     var body: some View {
-        HStack(spacing: 8) {
-            TimelineView(AnimationTimelineSchedule(minimumInterval: CompactingRule.tick, paused: !ticking)) { context in
-                Self.painted(context.date.timeIntervalSince1970 - since, still: reduceMotion)
-            }
-            if midTurn {
-                // Left out where the chat is too narrow; the VoiceOver label
-                // still says it.
-                ViewThatFits(in: .horizontal) {
-                    Text(CompactingRule.carries)
-                        .font(Theme.mono(10))
-                        .foregroundStyle(Theme.faint)
-                        .lineLimit(1)
-                        .fixedSize()
-                    Color.clear.frame(width: 0, height: 0)
-                }
+        TimelineView(AnimationTimelineSchedule(minimumInterval: CompactingRule.tick, paused: !ticking)) { context in
+            if let t = CompactingRule.elapsed(since: since, now: context.date.timeIntervalSince1970) {
+                Self.painted(t, still: reduceMotion)
+                    .padding(.top, 4)
+                    .accessibilityElement(children: .ignore)
+                    .accessibilityLabel(CompactingRule.spoken(name: name))
             }
         }
-        .padding(.top, 4)
-        .accessibilityElement(children: .ignore)
-        .accessibilityLabel(CompactingRule.spoken(name: name, midTurn: midTurn))
     }
 
     /// The folding lines, the words and the clock, `t` seconds in.

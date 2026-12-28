@@ -1,33 +1,23 @@
 import SwiftUI
 
-/// The chat's line while its agent compacts, in the working line's place and
-/// shaped like it (two lines mid-turn), so nothing in the chat moves.
+/// The chat's line while its agent compacts: under the working line while the
+/// turn runs, alone under an idle agent.
 struct CompactingLine: View {
     let name: String
     /// When the compaction began, epoch seconds.
     let since: Double
-    var midTurn: Bool = false
     var ticking: Bool = true
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 3) {
-            TimelineView(.animation(minimumInterval: CompactingRule.tick, paused: !ticking)) { context in
-                Self.painted(context.date.timeIntervalSince1970 - since, still: reduceMotion)
-            }
-            if midTurn {
-                // One line at ordinary sizes, so the row keeps the working
-                // line's height; it wraps, never cuts.
-                Text(CompactingRule.carries)
-                    .font(Theme.Text.micro.mono())
-                    .foregroundStyle(ChatInk.faint)
-                    .fixedSize(horizontal: false, vertical: true)
-                    .padding(.leading, CompactingFold.size.width + 8)
+        TimelineView(.animation(minimumInterval: CompactingRule.tick, paused: !ticking)) { context in
+            if let t = CompactingRule.elapsed(since: since, now: context.date.timeIntervalSince1970) {
+                Self.painted(t, still: reduceMotion)
+                    .padding(.top, 2)
+                    .accessibilityElement(children: .ignore)
+                    .accessibilityLabel(CompactingRule.spoken(name: name))
             }
         }
-        .padding(.top, 2)
-        .accessibilityElement(children: .ignore)
-        .accessibilityLabel(CompactingRule.spoken(name: name, midTurn: midTurn))
     }
 
     /// The folding lines, the words and the clock, `t` seconds in.
