@@ -1200,10 +1200,10 @@ counted as `why: merge`): an urgent settle line, no queue item. Two readings:
   count.
 
 A STOP, conflict or failed check recorded on the card the words name (else
-the cards that Lead follows) keeps it with the person too, and a block about
-merging with such news is theirs whatever its marker. A denial that goes on
-to "except" or "but" is not a denial. A Lead's `finished` milestone never goes
-out for a card whose review said STOP.
+the cards that Lead follows) keeps it with the person too, and a block that
+asks to merge with such news is theirs whatever its marker. A denial that goes
+on to "except" or "but" is not a denial. A Lead's `finished` milestone never
+goes out for a card whose review said STOP.
 
 **His own filing.** A question, a part or an option that asks for a higher
 test limit is refused first (`chief.raise_question`,
@@ -1331,12 +1331,25 @@ queue (below); he never asks it again, and the person's answer goes straight
 to the asking Lead (`_queue_route`).
 
 **A question that is his to settle never reaches the person.**
-`chief.question_owner` reads the closing block: a block naming spending,
-deleting or publishing is the person's whatever it is headed; one headed
-`chief.SETTLE_MARKER` (**For the Chief Agent to settle:**) is Bob's; so is
-one about a hand-off, a permission, a renewal or a lapse from a tab Dark Army
-itself refused since its last hand-off; everything else is the person's, as
-before. Bob's enters no queue: it is one `⚠ … asks you to settle, not the
+`chief.question_owner` reads the closing block. One headed
+`chief.SETTLE_MARKER` (**For the Chief Agent to settle:**) is judged by the act
+it asks for (`chief._settle_owner`): it is Bob's unless it asks to spend,
+delete or publish, or to merge a card with a STOP, a conflict or a failed
+check. A merge is read in the question and the options' names (in an
+explanation, only a merge it proposes: the asker's own act, "merge it" as an
+order, or one said to happen now); beside a request to merge, a merge clash
+counts as the conflict. Spending, deleting and publishing are read in the
+explanations too, because "Yes: I delete it" asks for it there. A
+card's title in quotes is not read. A release name ("Release 2"), a time
+("before the 8 am deploy") and "release both" over cards said to be held are
+not publishing, unless the block mentions anything that goes out (an app, a
+build, a version, a push, TestFlight, production, a store, PyPI and the like,
+or cutting, making or sending a release). In doubt it is the
+person's. A block without that heading is the person's when it names spending,
+deleting or publishing; else one about a hand-off, a permission, a renewal or a
+lapse from a tab Dark Army itself refused since its last hand-off is Bob's, and
+everything else is the person's, as before. Bob's enters no queue: it is one
+`⚠ … asks you to settle, not the
 person` line, marked told and carried again after a restart like any
 question. The limit is deliberate: the order of approved cards reaches him
 only when the Lead says so, because words cannot prove an approval. He can

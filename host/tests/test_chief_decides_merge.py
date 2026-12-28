@@ -670,13 +670,13 @@ CLEAN_REPORTS = (
     _WORK_DONE,
     "The bug where the list failed to load is fixed. Checks are green.",
     "Fixed the failing test. The history page now shows colours.",
+    "I removed the old button and added the new one. Tests green. "
     "I added error handling for a crash.",
+    "VERDICT: SHIP. No conflicts, and it pushes nothing. "
     "Nothing was installed or released.",
-    "I removed the old button and added the new one. Tests green.",
-    "VERDICT: SHIP. No conflicts, and it pushes nothing.",
     "No tests failed. Nothing is blocked.",
     "The checks are green; the refused-login message is clearer now.",
-    "Nothing was blocked. The merge did not fail.",
+    "Nothing was blocked. The merge did not fail. "
     "analytics_check: 0 fail. It is no longer blocked.",
 )
 PLAIN_ASKS = (
