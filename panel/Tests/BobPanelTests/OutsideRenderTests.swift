@@ -13,7 +13,6 @@ final class OutsideRenderTests: XCTestCase {
         let name: String
         let drawing: String
         let rep: NSBitmapImageRep
-        let drawn: Bool
     }
 
     private func client() -> DaemonClient {
@@ -34,8 +33,10 @@ final class OutsideRenderTests: XCTestCase {
                 .background(Look.canvas)
         }
         defer { window.close() }
+        window.settle(0.3)
         let tone = "\(dark ? "dark" : "light")--\(solid ? "solid" : "glass")"
-        return try shot("notifications-off--\(tone)", "shell-banners\(dark ? "" : "--light")", window)
+        return Shot(name: "notifications-off--\(tone)",
+                    drawing: "shell-banners\(dark ? "" : "--light")", rep: try picture(window))
     }
 
     private func rows(dark: Bool) throws -> Shot {
@@ -49,23 +50,10 @@ final class OutsideRenderTests: XCTestCase {
             SettingsWindowRoot(client: client, state: state, actions: actions)
         }
         defer { window.close() }
-        return try shot("settings-notifications--\(dark ? "dark" : "light")",
-                        "pages-settings-general\(dark ? "" : "--light")", window)
-    }
-
-    /// The picture, taken again until something is drawn on it or the wait is
-    /// over.
-    private func shot(_ name: String, _ drawing: String, _ window: DemoWindow) throws -> Shot {
-        PumpWait.turn()
-        window.host.layoutSubtreeIfNeeded()
-        var rep = try picture(window)
-        var drawn = isDrawn(rep)
-        for _ in 0..<50 where !drawn {
-            PumpWait.turn(0.05)
-            rep = try picture(window)
-            drawn = isDrawn(rep)
-        }
-        return Shot(name: name, drawing: drawing, rep: rep, drawn: drawn)
+        window.settle(0.5)
+        return Shot(name: "settings-notifications--\(dark ? "dark" : "light")",
+                    drawing: "pages-settings-general\(dark ? "" : "--light")",
+                    rep: try picture(window))
     }
 
     private func picture(_ window: DemoWindow) throws -> NSBitmapImageRep {
@@ -98,7 +86,7 @@ final class OutsideRenderTests: XCTestCase {
     func testEachPieceDrawsInDarkAndLight() throws {
         let made = try shots()
         XCTAssertEqual(made.count, 6)
-        for shot in made { XCTAssertTrue(shot.drawn, shot.name) }
+        for shot in made { XCTAssertTrue(isDrawn(shot.rep), shot.name) }
     }
 
     /// At the narrowest page beside the sidebar and the Chief Agent's column
