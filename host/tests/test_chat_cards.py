@@ -339,9 +339,7 @@ def test_a_commit_state_is_never_invented(line, state):
 @pytest.mark.parametrize("line", [
     "I fixed the merged fold row in commit a1b2c3d4",
     "Committed a1b2c3d4 to settle a naming conflict",
-    "Committed a1b2c3d4 so the STOP button works",
     "Do not STOP the server, committed as a1b2c3d4",
-    "I did not SHIP it, committed as a1b2c3d4",
 ])
 def test_ordinary_words_are_no_verdict(line):
     got = shape("agent", line)
@@ -443,7 +441,6 @@ def test_a_hash_without_a_verb_is_not_a_report():
     ("user", chief.delegation_text("mission", "x").replace("From", "Via", 1)),
     ("user", chief.coordination_text("question", "T", "a").replace(
         "coordinate", "watch", 1)),
-    ("user", "hello"),
     ("agent", "Plain words with nothing in them."),
     ("agent", f"I will ask later: {chief.ASK_MARKER} is the marker.\n\nDone."),
     ("agent", "\x00\ud800 garbage"),

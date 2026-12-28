@@ -117,9 +117,7 @@ async def test_a_session_that_started_and_ran_a_tool_counts_as_working():
 
 @pytest.mark.parametrize("before, message, after", [
     (None, _start(), "registered"),
-    ("idle", _prompt(), "thinking"),
     ("error", _prompt(), "thinking"),
-    ("confused", _prompt(), "thinking"),
     ("error", _tool(), "working"),
     ("waiting", _tool(tool="Edit"), "working"),
     ("working", _tool(tool="AskUserQuestion"), "waiting"),

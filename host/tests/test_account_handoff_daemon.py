@@ -373,8 +373,126 @@ async def test_a_card_that_moved_to_done_is_not_rebound_and_nothing_closes(world
     await w.flush()
     assert w.closed == []
     assert w.store.get(w.cid)["session_id"] == "old"
-    assert w.events[0][1]["detail"]["reason"] == "bind_refused"
+    assert w.events[0][1]["detail"]["reason"] == "card_done"
+    assert w.events[0][1]["detail"]["step"] == "bind"
     assert w.pty.closed == ["h2"]
+
+
+# ── a finished card stops the move ───────────────────────────────────────
+# (plans/2026-12-21-handoff-stops-for-done-card.md)
+#
+# The board is moved behind the daemon's back: `_board_state` stays stale, so
+# what is tested is the fresh read at each step.
+
+def _finish(w):
+    w.store.update(w.cid, {"column_name": "done"})
+
+
+def _stopped(w, reason, step):
+    assert w.spawned == []
+    assert w.kinds() == ["session_handoff_failed"]
+    detail = w.events[0][1]["detail"]
+    assert detail["reason"] == reason and detail["step"] == step
+    assert not w.d._handoff_policy().owns("old")
+
+
+@pytest.mark.asyncio
+async def test_a_card_finished_before_the_ask_types_nothing_and_starts_nothing(world):
+    w = world
+    w.run_card()
+    w.d._decide_account_handoffs({"running": [w.row()]})
+    w.d._decide_account_handoffs({"sleeping": [w.row()]})
+    _finish(w)
+    await w.flush()
+    assert w.typed == []
+    _stopped(w, "card_done", "asked")
+    assert w.d._handoff_policy().episode("old").state == ah.GAVE_UP
+    snap = {"sleeping": [w.row()]}
+    w.d._decide_account_handoffs(snap)
+    assert snap["sleeping"][0]["handoff_line"].endswith(
+        "the card is already finished")
+
+
+@pytest.mark.asyncio
+async def test_a_card_finished_while_the_brief_was_awaited_starts_nothing(world):
+    w = world
+    w.run_card()
+    w.d._decide_account_handoffs({"running": [w.row()]})
+    w.d._decide_account_handoffs({"sleeping": [w.row()]})
+    await w.flush()
+    assert len(w.typed) == 1
+    _finish(w)
+    w.d._prompt_submits["old"] = 1
+    w.reply_with(BRIEF)
+    w.d._decide_account_handoffs({"sleeping": [w.row()]})
+    await w.flush()
+    _stopped(w, "card_done", "spawn")
+    assert list(paths.HANDOFFS_DIR.glob("*.md")) == []
+    assert w.closed == []
+
+
+@pytest.mark.asyncio
+async def test_a_card_finished_during_the_brief_write_is_caught_under_the_lock(world):
+    w = world
+    w.run_card()
+    _limit(w)
+    real_write, real_journal, steps = (w.d._handoff_write_brief,
+                                       w.d._handoff_journal, [])
+
+    def write_then_done(ep, card):
+        out = real_write(ep, card)
+        _finish(w)
+        # Close-on-Done takes the old terminal with it.
+        w.pty.terms.pop("h1")
+        return out
+
+    async def journal(ep, step, payload=None):
+        steps.append(step)
+        return await real_journal(ep, step, payload)
+
+    w.d._handoff_write_brief = write_then_done
+    w.d._handoff_journal = journal
+    w.d._decide_account_handoffs({"waiting": [w.row()]})
+    await w.flush()
+    _stopped(w, "card_done", "spawn")
+    assert steps == []
+
+
+@pytest.mark.asyncio
+async def test_a_card_rebound_to_another_session_starts_nothing(world):
+    w = world
+    w.run_card()
+    _limit(w)
+    w.d._decide_account_handoffs({"waiting": [w.row()]})
+    w.store.bind_session(w.cid, "other")
+    await w.flush()
+    _stopped(w, "bind_refused", "spawn")
+
+
+def test_a_waiting_episode_whose_card_reads_done_gives_up_and_frees_the_slot(world):
+    w = world
+    card = w.run_card()
+    w.d._decide_account_handoffs({"running": [w.row()]})
+    policy = w.d._handoff_policy()
+    assert policy.episode("old").state == ah.ARMED
+    w.d._board_state = {"cards": [
+        dict(w.store.get(card["id"]), column_name="done")]}
+    w.d._decide_account_handoffs({"sleeping": [w.row()]})
+    w.d._decide_account_handoffs({"sleeping": [w.row()]})
+    ep = policy.episode("old")
+    assert ep.state == ah.GAVE_UP and ep.fail_reason == "card_done"
+    assert policy.in_flight() == 0 and w.d._handoff_queue_list() == []
+    _stopped(w, "card_done", "armed")
+
+
+def test_a_card_missing_from_the_snapshot_is_no_verdict(world):
+    w = world
+    w.run_card()
+    w.d._decide_account_handoffs({"running": [w.row()]})
+    w.d._board_state = {"cards": []}
+    w.d._decide_account_handoffs({"running": [w.row()]})
+    assert w.d._handoff_policy().episode("old").state == ah.ARMED
+    assert w.events == []
 
 
 @pytest.mark.asyncio
@@ -1010,6 +1128,43 @@ async def test_a_card_run_refused_as_busy_gives_up_after_max_tries(
         "tries": 3, "step": "spawn", "busy_retries": 2}
     assert not w.d._handoff_policy().owns("old")
     assert "giving up after try 3 of 3" in caplog.text
+
+
+@pytest.mark.asyncio
+async def test_a_card_finished_during_a_busy_retry_starts_nothing(
+        world, monkeypatch):
+    w = world
+    w.run_card()
+    _limit(w)
+    monkeypatch.setattr(ah, "BUSY_RETRY_SECONDS", 0.0)
+    w.d._launch_inflight = lambda cards: [{"project": "proj"}]
+    w.d._decide_account_handoffs({"waiting": [w.row()]})
+    await w.flush()
+    ep = w.d._handoff_policy().episode("old")
+    assert ep.state == ah.PAUSED and w.events == []
+    _finish(w)
+    w.d._launch_inflight = lambda cards: []
+    ep.retry_at = 1.0
+    w.d._decide_account_handoffs({"waiting": [w.row()]})
+    await w.flush()
+    _stopped(w, "card_done", "spawn")
+
+
+@pytest.mark.asyncio
+async def test_a_lead_agents_handoff_reads_no_card(world):
+    w = world
+    _lead_agents(w)
+    real, verbs = w.d._board_call, []
+
+    async def recording(verb, *args, **kwargs):
+        verbs.append(verb)
+        return await real(verb, *args, **kwargs)
+
+    w.d._board_call = recording
+    w.d._decide_account_handoffs({"waiting": [w.row()]})
+    await w.flush()
+    assert "get" not in verbs
+    assert w.d._mission["handle"] == "h2" and w.kinds() == ["session_handed_off"]
 
 
 @pytest.mark.asyncio
