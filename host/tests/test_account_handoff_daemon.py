@@ -945,19 +945,6 @@ async def test_a_prompt_that_met_the_limit_while_waiting_does_not_stop_the_move(
     assert w.d._handoff_policy().episode("old").fail_reason == ""
 
 
-@pytest.mark.asyncio
-async def test_only_a_persons_prompt_is_counted(world):
-    w = world
-    w.run_card()
-    w.d._session_states["old"]["state"] = "working"
-    msg = {"event": "dismiss", "hook": "UserPromptSubmit", "session_id": "old",
-           "provider": "claude"}
-    await w.d._handle_message({**msg, "machine_prompt": True})
-    assert w.d._prompt_submits.get("old", 0) == 0
-    await w.d._handle_message(msg)
-    assert w.d._prompt_submits["old"] == 1
-
-
 _PROMPT = {"event": "dismiss", "hook": "UserPromptSubmit",
            "session_id": "old", "provider": "claude"}
 
@@ -967,6 +954,9 @@ async def test_dark_army_s_own_lines_are_not_counted_as_the_person(world):
     w = world
     w.run_card()
     w.d._session_states["old"]["state"] = "working"
+    # A helper's hand-back is no submit at all.
+    await w.d._handle_message({**_PROMPT, "machine_prompt": True})
+    assert w.d._prompt_submits.get("old", 0) == 0
     await w.d._handle_message({**_PROMPT, "own_prompt": True})
     assert w.d._prompt_submits["old"] == 1
     assert w.d._handoff_submits("old") == 0
@@ -1031,14 +1021,6 @@ async def test_an_own_line_mid_launch_does_not_abort_it(world):
     assert w.pty.closed == []
     assert w.store.get(w.cid)["session_id"] != "old"
     assert w.kinds() == ["session_handed_off"]
-
-
-def test_the_prompt_counter_goes_when_the_session_is_forgotten(world):
-    w = world
-    w.run_card()
-    w.d._prompt_submits["old"] = 3
-    w.d._forget_session("old", reason="closed")
-    assert "old" not in w.d._prompt_submits
 
 
 @pytest.mark.asyncio

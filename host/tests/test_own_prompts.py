@@ -1,7 +1,7 @@
 """Lines Dark Army types as itself are not the person typing.
 
-The hook handler marks them `own_prompt`, which only the account hand-off
-reads. Each line here is built by its real producer and read by both copies of
+The hook handler marks them `own_prompt`, which the account hand-off's count
+and lead question routing read. Each line here is built by its real producer and read by both copies of
 the rule (`protocol.py` and the installed script), so rewording one without
 moving the mark fails.
 """
