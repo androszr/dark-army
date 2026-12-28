@@ -368,7 +368,8 @@ def test_a_test_made_slower_in_place_is_added_time(repo, tmp_path_factory, monke
         head = subprocess.run(["git", "-C", root, "log", "--format=%s"], env=env,
                               capture_output=True, text=True).stdout
         assert head == "base\n" and "GIT_DIR" not in env
-        return dict.fromkeys(keys, 0.1) | was if together[0] or len(keys) == 1 else {}
+        whole, together[0] = together[0], True
+        return dict.fromkeys(keys, 0.1) | was if whole else {}
     monkeypatch.setattr(sb, "base_tree", lambda root, base, dest: not _write(
         Path(dest), {"a": "x"}))
     monkeypatch.setattr(sb, "time_again", timed)
@@ -384,8 +385,8 @@ def test_a_test_made_slower_in_place_is_added_time(repo, tmp_path_factory, monke
             assert _red(repo, ids=ids, measured=measured) is (red and took > 1)
     was[ids[0]] = 1.9  # it took that long before the change
     together[0] = False  # one of them red there: each by itself
-    assert not _red(repo, ids=ids, measured=measured)
-    together[0] = True
+    red, lines = sb.judge(repo, ids=ids, measured=measured)
+    assert not red and "not timed" not in "\n".join(lines)
     monkeypatch.delenv("GIT_DIR")
     assert subprocess.run(["git", "-C", str(real), "log", "--format=%s"],
                           capture_output=True, text=True).stdout == "c\n"

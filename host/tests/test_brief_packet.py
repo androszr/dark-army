@@ -344,7 +344,6 @@ def test_a_whole_touched_or_guard_run_is_counted(command):
 
 @pytest.mark.parametrize("command", [
     "cd host && .venv/bin/pytest -q tests/test_byte_table.py",
-    "cat host/pytest.ini",
     "grep -n pytest host/conftest.py",
     "cd host && .venv/bin/pytest --version",
     "python3 .claude/skills/buildidea/tests_first.py red --scratch /x -- host/.venv/bin/pytest -q host/tests/test_byte_table.py",

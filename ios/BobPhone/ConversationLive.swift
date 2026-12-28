@@ -48,20 +48,18 @@ enum ConversationLive {
         text.split(whereSeparator: { $0.isWhitespace }).joined(separator: " ")
     }
 
-    /// Has a person's turn in `turns` recorded this message? Equal words,
-    /// or a turn that holds them (a harness can wrap a message), written no
-    /// earlier than the press less `clockSlack`. A turn with no time still
-    /// counts: an older Mac sends none, and a duplicate beats a stuck echo.
+    /// The turns as the shared matching reads them (`CommChat.heard`).
+    private static func said(_ turns: [ConversationTurn]) -> [CommChat.Turn] {
+        turns.map { CommChat.Turn(seq: $0.seq, kind: $0.kind, ts: $0.ts, text: $0.text) }
+    }
+
+    /// Has a person's turn in `turns` recorded this message? A turn with no
+    /// time still counts: an older Mac sends none, and a duplicate beats a
+    /// stuck echo.
     static func landed(text: String, createdAt: Double,
                        turns: [ConversationTurn]) -> Bool {
-        let want = normalised(text)
-        guard !want.isEmpty else { return true }
-        for turn in turns.reversed() where turn.kind == "user" {
-            if turn.ts > 0, createdAt > 0, turn.ts < createdAt - clockSlack { break }
-            let have = normalised(turn.text)
-            if have == want || have.contains(want) { return true }
-        }
-        return false
+        CommChat.landed(CommChat.Echo(id: "", text: text, sentAt: createdAt),
+                        turns: said(turns))
     }
 
     /// The echoes to draw for one session: its messages (`reply` presses
@@ -72,7 +70,7 @@ enum ConversationLive {
                        turns: [ConversationTurn], now: Double) -> [Echo] {
         guard !sessionId.isEmpty else { return [] }
         let live: Set<Receipt.State> = [.queued, .sending, .sent, .accepted, .done]
-        return receipts
+        let mine = receipts
             .filter { r in
                 r.action == PhoneActions.reply
                     && (r.fields["session_id"] ?? "") == sessionId
@@ -80,18 +78,24 @@ enum ConversationLive {
                     && now - r.createdAt < (taken(r.state) ? unseenKept : echoLifetime)
             }
             .sorted { $0.createdAt < $1.createdAt }
-            .compactMap { r in
-                let text = (r.fields["text"] ?? "")
-                    .trimmingCharacters(in: .whitespacesAndNewlines)
-                guard !text.isEmpty,
-                      !landed(text: text, createdAt: r.createdAt, turns: turns)
-                else { return nil }
-                let delivered = taken(r.state)
-                return Echo(id: r.id, text: text,
-                            delivered: delivered,
-                            unseen: delivered && now - r.createdAt >= echoLifetime,
-                            createdAt: r.createdAt)
+            .map { r in
+                (r, (r.fields["text"] ?? "").trimmingCharacters(in: .whitespacesAndNewlines))
             }
+            .filter { !$0.1.isEmpty }
+        // All at once, so one turn answers for one message. One still queued
+        // here never left the phone: only the very words are it.
+        let heard = CommChat.heard(mine.map { r, text in
+            CommChat.Sent(needle: normalised(text), at: r.createdAt, loose: r.state != .queued)
+        }, turns: said(turns))
+        return zip(mine, heard).compactMap { pair, found in
+            guard found == nil else { return nil }
+            let (r, text) = pair
+            let delivered = taken(r.state)
+            return Echo(id: r.id, text: text,
+                        delivered: delivered,
+                        unseen: delivered && now - r.createdAt >= echoLifetime,
+                        createdAt: r.createdAt)
+        }
     }
 
     /// The Mac answered 200 for it.

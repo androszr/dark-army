@@ -354,8 +354,9 @@ def report_pairs(rows: List[dict], since: float) -> int:
 
 
 def _held_here(rows: List[dict]) -> List[dict]:
-    """The rows that stood in this Mac's line."""
-    return [r for r in rows if r.get("elsewhere") is not True]
+    """The rows that stood in this Mac's line, a whole run's few red classes left
+    out: their minutes are no suite's."""
+    return [r for r in rows if r.get("elsewhere") is not True and r.get("few") is not True]
 
 
 def report_elsewhere(rows: List[dict], since: float) -> int:

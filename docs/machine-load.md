@@ -113,8 +113,8 @@ taking `main` in conflicts with one, keep `main`'s side and fit the card to it.
 Whole test runs take turns on one Mac: `tools/suite_lock.py` holds an exclusive
 `flock` on a place while a run goes. Since 26 Dec 2026 there are two places, so
 two big runs of different kinds may go side by side; before that, one run held
-the line at a time. A card's whole host run may instead go to another Mac the
-person has added: `docs/testing-machines.md`.
+the line at a time. A card's run of any of the three suites may instead go to
+another Mac the person has added: `docs/testing-machines.md`.
 
 ```bash
 cd host && python3 ../tools/suite_lock.py -- .venv/bin/pytest -q -n 8 -p no:cacheprovider
@@ -194,7 +194,8 @@ A whole run also counts and times itself against the test budget
   run joins it.
 - **The lock file and its holder line.** Each place holds one JSON line
   (`pid`, `label`, `kind`, `since` in epoch seconds, `began` as a float,
-  `cwd`, `slowable`: this copy leaves slowed time out of its limits). A front
+  `cwd`, `use`: `review`, `tests` or `build`, for the page of testing Macs;
+  `slowable`: this copy leaves slowed time out of its limits). A front
   run's line also says `"front": true` and a short-lane build's `"short": true`.
   The line is never cleared, so it counts only while its `pid` lives. The path is
   `$DARK_ARMY_SUITE_LOCK` when set, else `~/.dark-army/heavy-suite.lock` (not

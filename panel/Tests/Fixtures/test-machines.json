@@ -20,7 +20,11 @@
      "battery": 95,
      "disk_gb": 76,
      "lid_closed": true,
-     "old_since": null
+     "old_since": null,
+     "disk_total_gb": 228,
+     "tests_gb": 14.2,
+     "cleared_at": 1766838600,
+     "cleared_gb": 3.4
     },
     "runs": [
      {
@@ -43,7 +47,13 @@
      "matching": 7,
      "needed": 10,
      "alone": false
-    }
+    },
+    "rests": [
+     {
+      "kind": "panel",
+      "until": 1766844000
+     }
+    ]
    }
   ],
   "here": {
@@ -56,7 +66,11 @@
     "battery": null,
     "disk_gb": null,
     "lid_closed": null,
-    "old_since": null
+    "old_since": null,
+    "disk_total_gb": null,
+    "tests_gb": null,
+    "cleared_at": null,
+    "cleared_gb": null
    },
    "runs": [
     {
@@ -70,7 +84,19 @@
      "trial": false
     }
    ],
-   "waiting": 2
+   "waiting": 2,
+   "line": [
+    "panel",
+    "phone"
+   ],
+   "stays": [
+    {
+     "kind": "panel",
+     "why": "not_tried",
+     "machine": "a1b2c3d4",
+     "until": null
+    }
+   ]
   }
  },
  "page": {
@@ -88,22 +114,42 @@
      "cards": {
       "on": true,
       "tried": true,
-      "words": ""
+      "said": "",
+      "last": {
+       "at": 1766662200,
+       "result": "passed",
+       "seconds": 927
+      },
+      "missing": "",
+      "fix": "",
+      "copy": ""
      },
      "merges": {
       "on": true,
       "tried": true,
-      "words": ""
+      "said": "",
+      "last": null,
+      "missing": "",
+      "fix": "",
+      "copy": ""
      },
      "panel": {
       "on": false,
       "tried": false,
-      "words": "Not tried on this Mac yet"
+      "said": "",
+      "last": null,
+      "missing": "Mac app tests need one more part of Xcode there.",
+      "fix": "Paste this line in Terminal there.",
+      "copy": "xcodebuild -downloadComponent MetalToolchain"
      },
      "phone": {
       "on": false,
       "tried": false,
-      "words": "Not tried on this Mac yet"
+      "said": "",
+      "last": null,
+      "missing": "iPhone tests need one more part of Xcode there.",
+      "fix": "Paste this line in Terminal there.",
+      "copy": "xcodebuild -downloadComponent MetalToolchain"
      }
     },
     "fingerprint_seen": "SHA256:gSTv8Pc4mWq0b1rJxY7tKfL2dNs9EoUz5aVhCiQ3hsAM",
