@@ -802,10 +802,21 @@ CARRIED_COPY_EDITED_REFUSAL = ("A file Dark Army copied into this card's "
 NO_TRUNK_REFUSAL = ("Dark Army cannot tell which branch is this project's "
                     "main line. Switch the project's checkout to that branch "
                     "(or rename it to main), then try again.")
-FOREIGN_COMMITS_REFUSAL = ("This card's branch holds commits from {0} that "
-                           "are not on {1}, so merging it would bring them "
-                           "along. Merge {0} into {1} first. Nothing was "
-                           "changed.")
+FOREIGN_COMMITS_REFUSAL = ("This card's branch holds commits that are also on "
+                           "{0} and not on {1}, and that were not made on the "
+                           "card's branch. Look at `git log {1}..{2}`: merging "
+                           "would put all of it on {1}. Nothing was changed.")
+TRUNK_NOT_LOCAL_REFUSAL = ("origin's main line is {0}, and this checkout has "
+                           "no local copy of it. Run `git branch {0} "
+                           "origin/{0}` in the project, then try again.")
+TRUNK_SEVERAL_REFUSAL = ("This project has several branches and none is called "
+                         "main or master, so Dark Army cannot tell which is "
+                         "the main line. Rename it to main, or, where there is "
+                         "a remote, run `git remote set-head origin --auto`.")
+TRUNK_BEHIND_REFUSAL = ("The project's checkout holds commits that {0} does "
+                        "not have, so Dark Army cannot tell whether {0} is the "
+                        "main line. If it is, switch the checkout to {0}; if "
+                        "another branch is, rename that one to main.")
 TRUNK_MOVED_REFUSAL = ("{0} moved while the merge was being built, so Dark "
                        "Army changed nothing — press MERGE again.")
 ROOT_BUSY_REFUSAL = ("The project's main checkout is in the middle of a "
@@ -1281,6 +1292,31 @@ def trunk_from(symbolic) -> str:
     if not base:
         return ""
     return base.split("/", 1)[1] if base.startswith("origin/") else base
+
+
+def argv_merge_bases(root: str, left: str, right: str) -> list:
+    """Every best common ancestor of two commits."""
+    return work_record._git_read(root) + [
+        "merge-base", "--all", str(left), str(right)]
+
+
+def argv_branch_log(root: str, branch: str) -> list:
+    """The branch's own reflog: the commit and what moved the branch there."""
+    return work_record._git_read(root) + [
+        "log", "-g", "--format=%H%x09%gs", f"refs/heads/{branch}", "--"]
+
+
+def commits_made(log) -> set:
+    """Out of `argv_branch_log`'s answer, the commits made on the branch: a
+    commit, or a merge commit git made there. A branch created, moved,
+    fast-forwarded or rebased onto made nothing."""
+    made = set()
+    for line in _text(log).splitlines():
+        sha, _tab, what = line.partition("\t")
+        if what.startswith("commit") or (
+                what.startswith("merge ") and "Merge made by" in what):
+            made.add(sha)
+    return made
 
 
 def argv_local_branches(root: str) -> list:

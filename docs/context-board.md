@@ -1136,9 +1136,10 @@ real columns and to what the prompt builders send.
   attaches `plans/<date>-<slug>.md`, a build that closes and commits, a scout
   report in `scout_report`'s shape, a review with no STOP for a project that
   has no tests. A planning run that ends without a plan says *Planning ended
-  without a plan* on the card (`CardStateRule`). Project Review, remote
-  review, Deploy, a branch merge and a goal's pilot are not written out:
-  without the skill they are refused before anything opens (`NEEDS_PACK`).
+  without a plan* on the card (`CardStateRule`). Project Review and remote
+  review (their report format is the skill's) and a goal's pilot are refused
+  without it (`NEEDS_PACK`); Deploy and a branch merge spell out their own
+  steps and open anyway.
 
   **Refinement is `dispatch_card`'s sibling** (`refine_card`,
   `dispatch.refine_guard`, `dispatch.refine_prompt`): same preference,

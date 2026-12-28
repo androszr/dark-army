@@ -568,7 +568,7 @@ class ReviewBatchMixin:
         trunk = await self._merge_trunk(root)
         tip = await self._merge_tip(root, f"refs/heads/{branch}")
         if not trunk or not tip:
-            return False, merges.NO_TRUNK_REFUSAL
+            return False, await self._trunk_why(root)
         refusal = await self._merge_uncarry(path)
         if refusal:
             return False, refusal
@@ -637,7 +637,7 @@ class ReviewBatchMixin:
         base = await self._merge_tip(root, f"refs/heads/{trunk}") \
             if trunk else ""
         if not base:
-            return None, merges.NO_TRUNK_REFUSAL
+            return None, await self._trunk_why(root)
         tips: dict = {}
         for card in cards:
             cid = str(card["id"])
@@ -648,11 +648,12 @@ class ReviewBatchMixin:
                                              merges.NO_BRANCH_REFUSAL)
                 return None, ""
             other = await asyncio.get_running_loop().run_in_executor(
-                None, self._foreign_branch_sync, root, tips[cid], trunk)
+                None, self._foreign_branch_sync, root, branch, trunk)
             if other:
                 await self._batch_member_out(
                     batch, cid,
-                    merges.FOREIGN_COMMITS_REFUSAL.format(other, trunk))
+                    merges.FOREIGN_COMMITS_REFUSAL.format(other, trunk,
+                                                          branch))
                 return None, ""
             folder = str(card.get("worktree_path") or "")
             if folder and await asyncio.get_running_loop().run_in_executor(
@@ -1438,7 +1439,7 @@ class ReviewBatchMixin:
             return
         trunk = await self._merge_trunk(root)
         if not trunk:
-            stop("blocked", merges.NO_TRUNK_REFUSAL)
+            stop("blocked", await self._trunk_why(root))
             return
         base_tip = await self._merge_tip(root, f"refs/heads/{trunk}")
         tip = await self._merge_tip(root, f"refs/heads/{branch}")

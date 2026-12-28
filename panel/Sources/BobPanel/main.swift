@@ -237,9 +237,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         // `client.visible`.
         TalkController.shared.attach(client: client)
         TalkController.shared.mayStartChief = { [weak client] in
-            !FirstVisit.asks(.chief,
-                             visited: PanelPlacement.agentsVisited() ?? [],
-                             opened: client?.snapshot.mission.opened ?? [])
+            FirstVisit.talkMayStart(
+                saved: PanelPlacement.agentsVisited(),
+                read: client.map { $0.link != .connecting } ?? false,
+                opened: client?.snapshot.mission.opened ?? [])
         }
         // `ui_look` rides the event, and Classic look arrives with the first
         // context push, so the one `panel_opened` of this launch waits for it

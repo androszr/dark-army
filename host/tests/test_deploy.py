@@ -13,7 +13,7 @@ from pathlib import Path
 
 import pytest
 
-from dark_army_daemon import deploys, dispatch, review_run
+from dark_army_daemon import deploys, dispatch, plain_prompts, review_run
 from dark_army_daemon.api_server import ApiServer
 
 from tests.test_review_run_api import (  # noqa: F401 — fixtures
@@ -387,7 +387,10 @@ def test_the_reconcile_publishes_the_group_on_the_board(daemon, project):
 
 
 @pytest.mark.asyncio
-async def test_deploy_opens_a_review_run_in_deploy_mode(daemon, project):
+async def test_deploy_opens_a_review_run_in_deploy_mode(
+        daemon, project, monkeypatch):
+    # A deploy spells out its own steps: a project without the pack deploys.
+    monkeypatch.setattr(plain_prompts, "has_skill", lambda *a: False)
     ok, run_id = await daemon.start_deploy(str(project))
     assert ok, run_id
     rec = daemon._review_find(run_id)

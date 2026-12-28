@@ -212,6 +212,15 @@ enum FirstVisit {
             && !opened.contains(place.rawValue)
     }
 
+    /// Whether a spoken hold may start the Chief Agent. It is let through
+    /// while nothing has settled who this person is (no record yet, or no
+    /// picture read), so it never refuses somebody who uses him daily.
+    static func talkMayStart(saved: [String]?, read: Bool,
+                             opened: [String]) -> Bool {
+        guard let saved, read else { return true }
+        return !asks(.chief, visited: saved, opened: opened)
+    }
+
     /// What to record once the opening has decided what this Mac is, or nil
     /// to record nothing: a list already saved stands; a newcomer who was
     /// shown the setup list has visited none, so completing it later never

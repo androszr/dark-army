@@ -229,6 +229,9 @@ class DeployVerbsMixin:
                 trunk = trunk_of(canonical)
             except Exception:
                 trunk = ""
+        if not trunk and trunk_of is not None \
+                and getattr(self, "_trunk_why_sync", None) is not None:
+            empty["merge_reason"] = self._trunk_why_sync(canonical)
         if not trunk or not deploys.safe_branch(trunk):
             return empty
         ok, raw, _why = self._git_blocking(
@@ -422,7 +425,7 @@ class DeployVerbsMixin:
             if branch not in ("main", "master"):
                 refusal = deploys.TRUNK_UNKNOWN_REFUSAL.format(branch=branch)
             elif named is not None and named(canonical):
-                refusal = merges.NO_TRUNK_REFUSAL
+                refusal = self._trunk_why_sync(canonical)
         elif branch != trunk:
             refusal = deploys.NOT_TRUNK_REFUSAL.format(branch=branch,
                                                        trunk=trunk)

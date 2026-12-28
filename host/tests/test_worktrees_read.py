@@ -313,25 +313,47 @@ def test_no_trunk_is_a_failed_row_never_nothing_to_merge(setup):
     _git(root, "commit", "-q", "--allow-empty", "-m", "unreleased")
     _git(root, "branch", "card/early", "develop")
     assert daemon._merge_trunk_read_sync(where) == ""
-    assert asyncio.run(daemon._worktree_base(where)) == ""
+    assert asyncio.run(daemon._worktree_base(where)) == "HEAD"
+    assert daemon._trunk_why_sync(where) \
+        == merges.TRUNK_BEHIND_REFUSAL.format("master")
     assert daemon._foreign_branch_sync(where, "card/early", "master") \
+        == "develop"
+    # A card of its own, cut from master, tried on develop and copied as a
+    # backup: every shared commit was made on the card, so it still merges.
+    _git(root, "checkout", "-q", "-b", "card/mine", "master")
+    _git(root, "commit", "-q", "--allow-empty", "-m", "the card's own")
+    _git(root, "branch", "backup")
+    _git(root, "checkout", "-q", "develop")
+    _git(root, "merge", "-q", "--no-ff", "--no-edit", "card/mine")
+    assert daemon._foreign_branch_sync(where, "card/mine", "master") == ""
+    # The same card taking develop into itself is another matter.
+    _git(root, "checkout", "-q", "card/mine")
+    _git(root, "merge", "-q", "--ff-only", "develop")
+    assert daemon._foreign_branch_sync(where, "card/mine", "master") \
         == "develop"
     # Detached ahead of the one branch: unclear the same way.
     _git(root, "checkout", "-q", "--detach")
-    _git(root, "branch", "-q", "-D", "develop", "card/early")
+    _git(root, "branch", "-q", "-D", "develop", "card/early", "card/mine",
+         "backup")
     assert daemon._merge_trunk_read_sync(where) == ""
     _git(root, "checkout", "-q", "master")
     # origin's main line with no local copy: never a stale master instead.
     _git(root, "symbolic-ref", "refs/remotes/origin/HEAD",
          "refs/remotes/origin/develop")
+    # Gone from origin: it names nothing.
+    assert daemon._merge_trunk_read_sync(where) == "master"
+    _git(root, "update-ref", "refs/remotes/origin/develop", "master")
     assert daemon._merge_trunk_read_sync(where) == ""
+    assert daemon._trunk_why_sync(where) \
+        == merges.TRUNK_NOT_LOCAL_REFUSAL.format("develop")
+    assert asyncio.run(daemon._worktree_base(where)) == "origin/develop"
     _git(root, "symbolic-ref", "--delete", "refs/remotes/origin/HEAD")
     _git(root, "branch", "-m", "master", "trunk")
     assert daemon._merge_trunk_read_sync(str(root)) == "trunk"
     _git(root, "branch", "second")
     page = daemon._worktrees_sync()
     row = _by_title(page)["ready"]
-    assert row["line"] == merges.NO_TRUNK_REFUSAL
+    assert row["line"] == merges.TRUNK_SEVERAL_REFUSAL
     assert row["mergeable"] is False
     assert row["status"] == "unreadable" and row["word"] == "Could not read"
     assert row["status"] != "nothing" and row["ahead"] == -1

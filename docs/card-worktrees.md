@@ -130,16 +130,15 @@ The task, on the loop:
 - Before anything is made: `<root>/.worktrees` must not be a symbolic link
   (`WORKTREES_SYMLINK_REFUSAL`), and the setup script, if there is one, must
   pass its gate (below).
-- The base is read from **the trunk**, the one reading a merge and Deploy
-  use too (`_merge_trunk_sync`): `origin/HEAD`'s branch (none when there is
-  no local copy of it); else `main`; else `master` or the one local branch
-  that is neither a card's nor a joined review's, either only while the
-  checkout's `HEAD` holds nothing it lacks. No clear trunk refuses the Start
-  (`NO_TRUNK_REFUSAL`); a repository with no commit is left to `git worktree
-  add`, and a card branch that already exists is checked out as it stands.
-  With `origin/HEAD` the base is `origin/<trunk>` unless the local trunk
-  already contains it (`git merge-base --is-ancestor`), so the person's
-  unpushed work is on the base.
+- The base is **the trunk**, the one reading a merge and Deploy use too
+  (`_merge_trunk_sync`): `origin/HEAD`'s branch (none without a local copy;
+  a name `origin` no longer has names nothing); else `main`; else `master` or
+  the one local branch that is neither a card's nor a joined review's, either
+  only while the checkout's `HEAD` holds nothing it lacks. With `origin/HEAD`
+  the base is `origin/<branch>` unless the local one already contains it, so
+  unpushed work is on the base. **Start is never refused for the trunk**:
+  where it is not clear the base is local `main`, else `HEAD`; only a merge
+  and Deploy refuse, saying which case it is (`_trunk_why_sync`).
 - A folder git still has registered but that is gone from disk (removed by
   hand) counts as absent: `git worktree prune` runs first, then the add —
   a registered path is reused only when it is also a directory.
@@ -952,8 +951,9 @@ main checkout: the recorded folder is reused or made again exactly as Start
 makes it (`_reusable_worktree` / `_prepare_worktree`, the setup script
 included), then it must be mid-nothing (`MERGE_HEAD`, `rebase-merge`,
 `rebase-apply`) and clean; the trunk is the reading above; where it is
-neither `main` nor named by `origin/HEAD`, a card branch holding another
-local branch's commits that the trunk lacks is refused
+neither `main` nor named by `origin/HEAD`, a card branch holding commits of
+another local branch that the trunk lacks and that its own reflog does not
+show as made on it is refused, before a reviewer is opened and at the merge
 (`FOREIGN_COMMITS_REFUSAL`); the folder is detached at the trunk's tip and
 `git merge --no-ff -m "Merge card/<id8>: <title>"` merges the branch tip into
 it under `merge_env` (so the history gets the same merge commit as

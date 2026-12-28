@@ -272,6 +272,16 @@ async def test_start_is_refused_with_the_launcher_off(
                                             allow_unplanned=True)
     assert (ok, detail) == (False, plain_prompts.NEEDS_PACK)
     assert daemon.opened == []
+    # A project carrying the pack for Claude starts a Codex goal as before.
+    monkeypatch.setattr(plain_prompts, "has_skill",
+                        lambda root, tool, *a: tool == "claude")
+    codex, why = daemon._board.create({
+        "title": "Goal: again", "project": project.name, "kind": "goal",
+        "root": str(project), "tool": "codex", "column_name": "backlog"})
+    assert codex is not None, why
+    ok, detail = await daemon.dispatch_card(codex["id"],
+                                            allow_unplanned=True)
+    assert detail != plain_prompts.NEEDS_PACK
 
 
 @pytest.mark.asyncio

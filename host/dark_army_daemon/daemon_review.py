@@ -363,9 +363,11 @@ class ReviewVerbsMixin:
                 last_attempt=self._review_attempt or None)
             if not ok:
                 return False, detail
-            # A review, deploy or branch merge run opens on the project's
-            # review skill, and none of them is written out without it.
-            if await self._lacks_skill(canonical, str(tool), "review"):
+            # A review's report comes in the review skill's format, which
+            # Dark Army waits for; a deploy and a branch merge spell out
+            # their own steps and need none.
+            if deploy is None and merge is None \
+                    and await self._lacks_skill(canonical, str(tool), "review"):
                 return False, plain_prompts.NEEDS_PACK
             executable = await loop.run_in_executor(
                 None, dispatch.resolve_executable, str(tool))
