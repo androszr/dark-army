@@ -12,6 +12,7 @@ from __future__ import annotations
 import hashlib
 import json
 import re
+import unicodedata
 from dataclasses import dataclass, field
 from datetime import datetime
 from typing import NamedTuple, Optional
@@ -259,12 +260,18 @@ def _bare(text) -> str:
 
 #: Stands where a comment stood, so no line that held one reads as drawn.
 _HIDDEN = "\0"
+#: A code fence's opening line with words after it: they are not drawn, or
+#: only as a small label.
+_FENCE_WORDS_RE = re.compile(r"[\s>*+\-0-9.)]*(?:```|~~~)[`~]*\s*[^\s`~]")
+#: A comment closed on its own line, by every reader's rules: no `--` in it
+#: and no `>` or `->` at its start.
+_MARKER_RE = re.compile(r"\s*<!--(?!-?>)(?:(?!--|<!).)*-->\s*")
 
 
 def _seen_lines(said: str) -> list:
     """The lines of `said` a person can read. An HTML comment is not drawn:
-    one never closed hides all that follows, and a line that holds part of one
-    matches nothing."""
+    one never closed hides all that follows. A line that holds part of one, or
+    words behind a code fence, matches nothing."""
     out, pos = [], 0
     while True:
         start = said.find("<!--", pos)
@@ -276,7 +283,13 @@ def _seen_lines(said: str) -> list:
         if end < 0:
             break
         pos = end + 3
-    return [_bare(line) for line in "".join(out).splitlines()]
+    return [_HIDDEN if _FENCE_WORDS_RE.match(line) else _bare(line)
+            for line in "".join(out).splitlines()]
+
+
+def _raw_lines(text) -> list:
+    """The lines of `text` as they are, without blank ends."""
+    return [line.rstrip() for line in str(text or "").strip().splitlines()]
 
 
 def shown_in(number: int, entry: dict, said: str) -> bool:
@@ -289,12 +302,33 @@ def shown_in(number: int, entry: dict, said: str) -> bool:
 
 def shown_alone(number: int, entry: dict, records: list, texts) -> bool:
     """Whether one thing he wrote (`records`, `(at, text)`) is a text Dark
-    Army returned that holds this question, with no line of his own in it. A
-    comment on lines of its own (a `bob-tldr` marker) is no such line."""
-    drawn = [[b for b in map(_bare, str(t).splitlines()) if b] for t in texts]
-    return any(
-        [b for b in _seen_lines(text) if b.strip(_HIDDEN)] in drawn
-        and shown_in(number, entry, text) for _at, text in records)
+    Army returned that holds this question, character for character: an extra
+    mark can hide a line or strike it out. Only markers on lines of their own
+    (`bob-tldr`) may follow it."""
+    drawn = [_raw_lines(text) for text in texts]
+
+    def alone(text) -> bool:
+        lines = _raw_lines(text)
+        while lines and (not lines[-1] or _MARKER_RE.fullmatch(lines[-1])):
+            lines.pop()
+        return lines in drawn
+
+    return any(alone(text) and shown_in(number, entry, text)
+               for _at, text in records)
+
+
+def _own_lines(said: str, texts) -> list:
+    """The lines of `said` without each whole text of `texts` in it. A part of
+    one, such as a single option line, stays: quoting it is his own choice."""
+    lines = _raw_lines(said)
+    for text in sorted({tuple(_raw_lines(t)) for t in texts} - {()},
+                       key=len, reverse=True):
+        block, size, at = list(text), len(text), 0
+        while at + size <= len(lines):
+            if lines[at] == block[0] and lines[at:at + size] == block:
+                lines[at:at + size] = [""]
+            at += 1
+    return lines
 
 
 def filed_words(entry: dict) -> str:
@@ -309,21 +343,26 @@ def filed_words(entry: dict) -> str:
 
 
 def named_code(number: int, said: str, texts, letters: int = 1) -> bool:
-    """Whether a line he wrote in his own words, not one of the `texts` Dark
-    Army returned for this list, holds `number` with a letter (up to
-    `letters` of them, one per part). `47A`, `47a`, `47-A` and `47:A` are
-    codes; after a space only capitals are, so an article or a word is not. A
-    number inside a word, a hash or a version is not. Each line is searched
-    with its Markdown marks taken out and again with them as spaces."""
-    ours = {_bare(line) for text in texts for line in str(text).splitlines()}
+    """Whether a line he wrote, outside a whole text of `texts` (what Dark
+    Army returned), holds `number` with a letter (up to `letters` of them, one
+    per part). `47A`, `47a`, `47-A`, `47:A`, `47.A` and `47 (A)` are codes;
+    after a space only capitals are, so an article or a word is not. A number
+    inside a word, a hash or a version is not. Each line is searched with its
+    Markdown marks taken out and again with them as spaces."""
     mark = r"[:\-\u2010-\u2015]"
     most = max(1, letters)
     code = re.compile(
         rf"(?<![0-9A-Za-z])(?<![0-9]\.){number}"
-        rf"(?:{mark}?[A-Da-d]{{1,{most}}}"
+        rf"(?:(?:{mark}|[./=,]|\s*\(\s*)?[A-Da-d]{{1,{most}}}"
         rf"|(?:\s+{mark}?\s*|{mark}\s+)[A-D]{{1,{most}}})(?![A-Za-z0-9])")
+
+    def plain(line) -> str:
+        # Full-width and invisible characters read as the plain ones.
+        return "".join(ch for ch in unicodedata.normalize("NFKC", line)
+                       if unicodedata.category(ch) != "Cf")
+
     return any(code.search(_unmarked(line)) or code.search(_unmarked(line, " "))
-               for line in said.splitlines() if _bare(line) not in ours)
+               for line in map(plain, _own_lines(said, texts)))
 
 
 # --- the chat's record ---------------------------------------------------------

@@ -280,8 +280,12 @@ class ChiefWaitingMixin:
         else:
             listed["shown"] = start + len(page)
             listed["page"] = [n for n, _e in page]
+            words = self.__dict__.setdefault("_chief_waiting_words_shown", {})
             for _number, entry in page:
                 entry["holds"] = self._chief_waiting_holds(entry)
+                # Kept after the question is gone; never dropped, as one
+                # forgotten would let a suggested code count.
+                words[chief_waiting.filed_words(entry)] = time.time()
             text = chief_waiting.page_text(
                 page,
                 len(listed["entries"]) - listed["shown"], snoozed)
@@ -308,7 +312,7 @@ class ChiefWaitingMixin:
                              listed: dict) -> bool:
         """Whether an agent named this risky question's code since it was
         filed: in his own words before this list or since, or in the words of
-        a question on it."""
+        a question on it or shown since then."""
         made = listed["made_at"]
         letters = len(listed["entries"][number].get("questions") or ())
         return any(chief_waiting.named_code(number, said, ours, letters)
@@ -316,8 +320,11 @@ class ChiefWaitingMixin:
             (chief_waiting.said_text(records, filed_at, made),
              self.__dict__.get("_chief_waiting_texts") or ()),
             (chief_waiting.said_text(records, made), listed["texts"]),
-            ("\n".join(map(chief_waiting.filed_words,
-                           listed["entries"].values())), ())))
+            ("\n".join([
+                *map(chief_waiting.filed_words, listed["entries"].values()),
+                *(words for words, at in (self.__dict__.get(
+                    "_chief_waiting_words_shown") or {}).items()
+                  if at >= filed_at)]), ())))
 
     # --- the reply -------------------------------------------------------------
 

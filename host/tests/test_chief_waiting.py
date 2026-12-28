@@ -1671,7 +1671,7 @@ async def test_a_risky_code_nobody_but_the_person_can_send(chat, monkeypatch):
     assert all(chief_waiting.named_code(47, f"type {code}.", []) for code in (
         "47A", "47a", "47-A", "47 A", "47:A", "47: A", "47\u2014A",
         "47\u2011A", "this.47A", "|reply|47A|", "47A|keep", "it<br>47A",
-        "Reply**47A**"))
+        "Reply**47A**", "47 (A)", "47.A", "\uff14\uff17\uff21", "4\u200b7A"))
     assert all(chief_waiting.named_code(49, code, [], 2)
                for code in ("49 AA", "49 AB", "49: AB"))
     assert not chief_waiting.named_code(
@@ -1694,10 +1694,15 @@ async def test_a_question_the_person_could_not_read_as_drawn_is_not_answered(
         lambda t: "Hello.\n<!--\n" + t,              # hidden to the end
         reworded(" waits for", " waits <!-- x --> for"),  # beside a comment
         reworded(" asks \u00b7 ", " asks \u00b7 not "),  # another reason
-        reworded(" waits for this", " waits")]        # what it holds up
+        reworded(" waits for this", " waits"),        # what it holds up
+        lambda t: re.sub(r"(?m)^(.* asks \u00b7 .*)$", r"```\1\n```", t)]
     linked = [reworded("example.com", "example.org")]
     alone = [lambda t: "It only tidies up.\n" + t,   # a line of his own
-             reworded("\n- **1B", "\nIt only tidies up.\n- **1B")]
+             reworded("\n- **1B", "\nIt only tidies up.\n- **1B"),
+             lambda t: "<!-->\nIt only tidies up.\n<!-- -->\n" + t,
+             lambda t: "```\n<!--\nIt only tidies up.\n-->\n```\n" + t,
+             lambda t: t + "\n<!-->It only tidies up.<!-- -->",
+             lambda t: re.sub(r"(?m)^- (\*\*1B.*)$", r"- ~~\1~~", t)]
 
     async def check(c, changes):
         ids = c.open_ids()
@@ -1710,7 +1715,9 @@ async def test_a_question_the_person_could_not_read_as_drawn_is_not_answered(
             got = await c.call("answer")
             assert c.open_ids() == ids, got
             assert "/waiting again" in got["detail"], got
-        # As drawn, with a marker of his own after it, it counts.
+        # As drawn, with a marker of his own after it, it counts; a list he
+        # misprinted since the filing would name its codes.
+        c.d._chief_state()["open_asks"][0]["at"] = time.time()
         c.says("/waiting")
         c.chief_writes((await c.call("show"))["detail"]
                        + "\n<!-- bob-tldr: pick one -->")
@@ -1767,3 +1774,18 @@ async def test_a_code_suggested_since_the_question_was_filed_does_not_count(
     got = await c.call("answer")
     assert "in its own words" in got["detail"], got
     assert c.open_ids() == ["t", "u"]
+    # Also once that question is gone; and an option line he quotes is his.
+    c.d._chief_state()["open_asks"][1:] = [
+        _item("v", "Wipe it?", lane="risky", at=time.time())]
+    assert (await _again(c))["Wipe it?"] == 5
+    await _sends(c, "3A")
+    got = await c.call("answer")
+    assert "in its own words" in got["detail"], got
+    c.says("/waiting")
+    drawn = await c.listed()
+    c.chief_writes("I would pick this one:\n" + next(
+        line for line in drawn.splitlines() if "**5A**" in line))
+    await _sends(c, "5A")
+    got = await c.call("answer")
+    assert "in its own words" in got["detail"], got
+    assert c.open_ids() == ["t", "v"]

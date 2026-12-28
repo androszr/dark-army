@@ -1846,16 +1846,21 @@ code, the same note starts an executor read of the transcript and keeps the
 size and digest of what stood there. The question, its RISKY lines, its reason
 and its options must stand in what he wrote inside those bytes, unchanged, and
 before the send, so nothing written afterwards proves what was shown. **No
-line of his own around it**: the message that shows it must be a text Dark Army
-returned for this list and nothing else (`chief_waiting.shown_alone`); a
-comment on its own lines, such as a `bob-tldr` marker, is let through. What he
-writes in another message is not read for this. **A code he suggested does not
-count**: a line he wrote since the question was filed, before this list or
-after it, other than a line Dark Army returned, holding that number with a
-letter, sends the question to the Mac or phone; so does the code in the words
-of any question on the list, which an agent filed. The last 200 returned texts
-are kept in memory for this; after a restart an old one he printed may read as
-his own, which only refuses. A letter attached or after a dash or colon counts in either case; after
+line of his own around it**: the message that shows it must be, character for
+character, a text Dark Army returned for this list
+(`chief_waiting.shown_alone`), as one extra mark can hide a line or strike it
+out; only comments closed on their own line, such as a `bob-tldr` marker, may
+follow it. What he writes in another message is not read for this. **A code he
+suggested does not count**: a line he wrote in this chat since the question was
+filed, before this list or after it, holding that number with a letter, sends
+the question to the Mac or phone. Only a whole text Dark Army returned is
+exempt: an option line he quotes, or a list he printed changed, is his own. So
+does the code in the words of any question on the list, or shown since the
+filing, which an agent filed. The last 200 returned texts are kept in memory
+for this; after a restart an old one he printed may read as his own, which only
+refuses. **Not read**: a chat before this one. A code he named there, before
+his tab was opened afresh, is not noticed. A letter attached, in brackets or after a dash, colon, dot, slash, comma or
+`=` counts in either case; after
 a space only capitals do (one per part), and a number inside a word, a hash or
 a version never does (`chief_waiting.named_code`). And the line must not equal any `bob-actions` choice he has written
 since the question was filed. `_chief_waiting_spend` then spends the note in
@@ -1924,8 +1929,8 @@ counts only if what he wrote between the list and the reply holds its numbered
 question line, who asks and about what, what it holds up, its link and every
 option line, whole and in order (white space and Markdown aside). An HTML
 comment is not drawn, so what stands in one, or after one never closed, was not
-shown, and a line that holds part of one does not count
-(`chief_waiting._seen_lines`). A line is used once, by its transcript id, marked before the
+shown, and a line that holds part of one, or words behind a code fence, does
+not count (`chief_waiting._seen_lines`). A line is used once, by its transcript id, marked before the
 first delivery.
 
 **Delivering.** Each pick in turn: the item must still be open ("already
