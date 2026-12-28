@@ -269,9 +269,15 @@ after a confirmed press per project.
 - **The pack owns guard `deny` rows too** (28 Sep 2026, the desk/session
   key split): `Read` rows for the enrolment key (`**/.dark-army/key`, its
   legacy twin), the session-token file `~/.dark-army/api-token`, the phone,
-  relay and bot key files and the same files named one by one under the
-  legacy `~/.bob-companion` link, plus `Bash(cat …*)` rows for the same key
-  files — never the whole state folder, because agents are told to read
+  relay and bot key files, the offsite copy's connection string
+  (`offsite.env`), the model router's key (`router-settings.json`) and the
+  analytics key (`analytics.json`), and the same files named one by one under
+  the legacy `~/.bob-companion` link (the set is pinned to
+  `shunt_hook.STATE_SECRETS`, so a new secret fails
+  `test_every_secret_the_guard_protects_has_a_read_row` until it has its
+  rows). `Bash(cat …*)` rows cover only some of them: `relay.json`,
+  `devices.json` and the `grok-bot*` files under `~/.dark-army`, and
+  `.dark-army/key`. No row takes the whole state folder, because agents are told to read
   `~/.dark-army/search-scope.json` and a review run writes its findings into
   `~/.dark-army/review-runs/<id>/`. **No wildcard under either name**: the
   link points at `.dark-army` and Claude Code matches a rule through it, so

@@ -103,7 +103,8 @@ PROTECTED_ROWS = tuple(
     "Read(~/%s/%s)" % (folder, name)
     for folder in (".dark-army", ".bob-companion")
     for name in ("api-token", "relay.json", "devices.json", "grok-bot.json",
-                 "grok-bot.secrets", "grok-bot-mcp-token")
+                 "grok-bot.secrets", "grok-bot-mcp-token", "offsite.env",
+                 "router-settings.json", "analytics.json")
 ) + (
     "Read(**/.dark-army/key)",
     "Read(**/.bob-companion/key)",

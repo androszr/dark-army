@@ -125,6 +125,42 @@ def test_the_caps_keep_the_newest():
     assert len(lp.clean_grants(spread)) == lp.MAX_GRANTS
 
 
+def _spread(n, tabs=5, first=1.0):
+    """`n` held records, one a second from `first`, round `tabs` tabs."""
+    return {f"h{i:03d}": _grant(tab=f"t{i % tabs}", at=first + i)
+            for i in range(n)}
+
+
+def _stop(at, typed=False, tab="t0"):
+    return {**_grant(tab=tab, state=lp.TAKEN_BACK, at=at), "typed": typed}
+
+
+def test_the_file_stays_bounded_when_every_record_is_an_untyped_take_back():
+    grants = {f"c{i:03d}": _stop(float(i)) for i in range(lp.MAX_GRANTS + 3)}
+    assert list(lp.clean_grants(grants)) == list(grants)[3:]
+
+
+def test_the_file_and_the_limit_let_the_same_records_go():
+    grants = _spread(lp.MAX_GRANTS + 2, tabs=6, first=10.0)
+    grants.update(old=_stop(1.0), typed=_stop(1000.0, typed=True))
+    dropped = set(grants) - set(lp.clean_grants(grants))
+    assert dropped == set(lp.over_cap(grants, "t0"))
+    # The typed stop goes though it is the newest, the untyped one stays
+    # though it is the oldest, and held cards go oldest first.
+    assert dropped == {"typed", "h000", "h001", "h002"}
+
+
+def test_an_old_take_back_outlives_a_save_and_a_load(tmp_path):
+    path = tmp_path / "chief-lines.json"
+    chief.save_lines(path, {"grants": {
+        "stop": _stop(1.0), **_spread(lp.MAX_GRANTS, first=2.0)}})
+    first = chief.load_lines(path)["grants"]
+    assert first["stop"]["state"] == lp.TAKEN_BACK
+    assert first["stop"]["typed"] is False
+    chief.save_lines(path, {"grants": first})
+    assert chief.load_lines(path)["grants"] == first
+
+
 def test_over_cap_drops_a_finished_card_first():
     grants = {f"c{i}": _grant(at=float(i))
               for i in range(lp.MAX_HELD_PER_TAB + 1)}
