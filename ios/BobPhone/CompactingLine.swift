@@ -16,12 +16,12 @@ struct CompactingLine: View {
                 Self.painted(context.date.timeIntervalSince1970 - since, still: reduceMotion)
             }
             if midTurn {
+                // One line at ordinary sizes, so the row keeps the working
+                // line's height; it wraps, never cuts.
                 Text(CompactingRule.carries)
                     .font(Theme.Text.micro.mono())
                     .foregroundStyle(ChatInk.faint)
-                    // One line, so the row keeps the working line's height.
-                    .lineLimit(1)
-                    .minimumScaleFactor(0.7)
+                    .fixedSize(horizontal: false, vertical: true)
                     .padding(.leading, CompactingFold.size.width + 8)
             }
         }
