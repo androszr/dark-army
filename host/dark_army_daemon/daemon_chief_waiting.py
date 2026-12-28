@@ -50,7 +50,7 @@ class ChiefWaitingMixin:
             return
         words = chief_waiting.folded_words((entry.payload or {}).get("text"))
         row = self._reply_row(entry.session_id) or {}
-        offered = {chief_waiting.folded_words(o)
+        offered = {chief_waiting.folded_words(o).casefold()
                    for o in row.get("reply_options") or []}
         self.__dict__.setdefault(
             "_chief_waiting_notes", deque(maxlen=20)).append(
@@ -58,7 +58,7 @@ class ChiefWaitingMixin:
                     entry.handle, entry.session_id, entry.created_at,
                     chief_waiting.words_digest(words),
                     counts=not (entry.replayed or entry.resent
-                                or words in offered)))
+                                or words.casefold() in offered)))
 
     def _chief_waiting_unheard(self, entry: steering.Entry) -> None:
         """The line was refused: it was not typed, so it answers nothing."""

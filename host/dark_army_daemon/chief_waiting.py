@@ -219,7 +219,7 @@ def said_text(records: list, since: float,
     return "\n".join(text for at, text in records if since <= at < until)
 
 
-_ACTIONS_RE = re.compile(r"<!--\s*bob-actions:\s*((?:(?!<!--).)*?)\s*-->",
+_ACTIONS_RE = re.compile(r"<!--\s*bob-actions:((?:(?!<!--).)*?)-->",
                          re.IGNORECASE | re.DOTALL)
 
 

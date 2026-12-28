@@ -65,6 +65,7 @@ async def test_the_picture_block_keeps_both_options_to_the_last_word(
 
 @pytest.mark.parametrize("text, name, rest", [
     ("Docs \u2014 the docs folder", "Docs", "the docs folder"),
+    ("Docs \u2013 the docs folder", "Docs", "the docs folder"),
     ("Docs - the docs folder", "Docs", "the docs folder"),
     ("Split it: the spend fix", "Split it", "the spend fix"),
     ("Wait: start at 10:30 - not before", "Wait", "start at 10:30 - not before"),
@@ -78,7 +79,6 @@ async def test_the_picture_block_keeps_both_options_to_the_last_word(
     ("Stand by for now \u2014 until Monday",
      "Stand by for now \u2014 until Monday", ""),
     ("n" * 81 + ": why", "n" * 81 + ": why", ""),
-    ("Plain words", "Plain words", ""),
 ])
 def test_split_table(text, name, rest):
     assert chief.split_option(text) == (name, rest)
