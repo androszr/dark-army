@@ -116,8 +116,9 @@ def claude_missing_row() -> dict:
     return _row(
         CLAUDE_CODE, title,
         "Install Claude Code (code.claude.com). Already installed? Dark Army "
-        "cannot ask your shell where it is. Run this in Terminal to link it "
-        "where Dark Army looks.", LINK_CLAUDE)
+        "cannot ask your shell where it is. To link it where Dark Army looks, "
+        "run this in a new Terminal window, so no project's own claude is "
+        "linked.", LINK_CLAUDE)
 
 
 def rows() -> tuple:

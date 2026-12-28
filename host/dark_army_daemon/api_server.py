@@ -955,7 +955,10 @@ class ApiServer:
         # the menu-bar app's stdin pipe alone (`BobDaemon.desk_token`). The
         # file keeps its value — never re-minted — and becomes the session
         # token, which is exactly what an older build reads after a downgrade.
-        self.token = secrets.token_urlsafe(32)
+        # Held back until the port is ours: the panel reads a desk token as
+        # proof of that, and on a taken port it is somebody else who answers.
+        self.token = ""
+        desk_token = secrets.token_urlsafe(32)
         self.session_token = load_or_create_token()
         try:
             self._server = await asyncio.start_server(
@@ -966,9 +969,9 @@ class ApiServer:
             # the token again: callers test it to decide whether the panel
             # is reachable, and a token with no listener behind it sends the menu
             # off to open a URL that refuses the connection.
-            self.token = ""
             self.session_token = ""
             raise
+        self.token = desk_token
         self._daemon.add_observer(self)
         self._daemon._schedule_agents_push()   # populate before the first request
         logger.info("local API on http://%s:%d (what the panel reads; not a web page)",

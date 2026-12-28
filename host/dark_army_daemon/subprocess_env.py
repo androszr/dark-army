@@ -250,6 +250,24 @@ def _anyone_may_write(path: str) -> bool:
         return True
 
 
+def _swappable(folder: str) -> bool:
+    """Whether anyone could put something else where `folder`'s entry is:
+    the folder itself writable by everyone, or any folder above it without
+    the sticky bit (with it, others cannot rename what is not theirs)."""
+    if _anyone_may_write(folder):
+        return True
+    above = os.path.dirname(folder)
+    while above != folder:
+        folder, above = above, os.path.dirname(above)
+        try:
+            mode = os.stat(folder).st_mode
+        except OSError:
+            return True
+        if mode & stat.S_IWOTH and not mode & stat.S_ISVTX:
+            return True
+    return False
+
+
 def login_shell_which(name: str) -> str:
     """Where the person's login, interactive shell finds `name`, or "".
 
@@ -258,7 +276,8 @@ def login_shell_which(name: str) -> str:
     **Blocking** (the person's profile runs, at most `SHELL_WHICH_SECONDS`
     and the exit waits): worker threads only. The answer is untrusted text, so
     only an absolute path to an existing executable file comes back, and
-    neither the file nor its folder may be writable by everyone. Off with
+    nobody else may be able to swap it: not the file, not its folder or a
+    folder above, on the path it was found by or where a link leads. Off with
     `USER_SHELL_ENV`, and for a shell `user_shell` does not know."""
     shell = user_shell() if USER_SHELL_ENV else ""
     if not shell:
@@ -287,7 +306,9 @@ def login_shell_which(name: str) -> str:
     # link that goes with that shell.
     folder = os.path.realpath(os.path.dirname(found))
     found = os.path.join(folder, os.path.basename(found))
-    if _anyone_may_write(found) or _anyone_may_write(folder):
+    target = os.path.realpath(found)
+    if _anyone_may_write(target) or _swappable(folder) \
+            or _swappable(os.path.dirname(target)):
         return ""
     return found
 
