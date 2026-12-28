@@ -28,6 +28,7 @@ import shutil
 import subprocess
 import tempfile
 
+from . import analytics
 from . import analytics_review
 from . import card_source
 from . import devices
@@ -36,6 +37,7 @@ from . import enrollment
 from . import issue_report
 from . import merges
 from . import papercut
+from . import paths
 from . import relay
 from . import run_figures as run_figures_mod
 from . import work_record
@@ -89,6 +91,8 @@ def _relay_keys() -> list:
         found += _key_forms(relay.channel_key(device_id))
         # The two push tokens are stored as text and pasted as they are.
         found += [relay.push_token(device_id), relay.activity_token(device_id)]
+        # The pass each phone shows the relay is only ever sent as hex.
+        found.append(relay.pass_for_device(device_id))
     return [secret for secret in found if secret]
 
 
@@ -97,10 +101,17 @@ def _device_keys() -> list:
             for form in _key_forms(devices.home_key(entry.get("id")))]
 
 
+def _analytics_keys() -> list:
+    """The personal key, which reads data back; the project key is public."""
+    key = analytics.read_config(paths.ANALYTICS_PATH).get("personal_api_key")
+    return [key] if isinstance(key, str) else []
+
+
 _STORED_SECRETS = (
     ("enrolment", _enrolment_keys),
     ("relay", _relay_keys),
     ("devices", _device_keys),
+    ("analytics", _analytics_keys),
 )
 
 
