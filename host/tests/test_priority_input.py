@@ -10,6 +10,7 @@ tabled in `panel/Tests/BobPanelTests/PriorityInputTests.swift`.
 
 from __future__ import annotations
 
+import re
 from pathlib import Path
 
 from tests import mac_card_window
@@ -65,8 +66,21 @@ def test_every_editor_box_is_named_for_a_screen_reader():
         body = body[:body.index("\n}\n" if helper.startswith("struct") else "\n    }\n")]
         assert ".accessibilityLabel(label)" in body
         assert ".accessibilityHint(hint)" in body
-    # Neither Edit page has groups to head any more. The new-card form still
-    # opens with a heading VoiceOver reads as one.
+    # The Mac's four groups are headings for VoiceOver alone, each behind the
+    # group's first field. The phone's Edit page is short enough to have none.
+    edit = " ".join((ROOT / "panel/Sources/BobPanel/CardEditMode.swift").read_text().split())
+    assert re.findall(r'\.spokenHere\("(.+?)", heading: true\)', edit) == [
+        "What it is", "What to do", "Where it runs", "How important"]
+    assert ('LookField("Title", text: $editor.draft.title, dictates: dictates) '
+            '.spokenHere("What it is"') in edit
+    assert 'choices: projectChoices) .spokenHere("Where it runs"' in edit
+    mark = sheet.split("func spokenHere(", 1)[1].split("\n}\n", 1)[0]
+    assert "background(alignment: .topLeading)" in mark and "Text(" not in mark, \
+        "nothing on screen changes"
+    assert ".accessibilityLabel(words)" in mark and "heading ? .isHeader" in mark
+    # The way back out says what it does (main's Discard changes).
+    assert '{ cancelEdit() }) .accessibilityHint("Puts back the card\'s own words' in edit
+    # The new-card form opens with a heading too.
     form = (ROOT / "panel/Sources/BobPanel/BoardCardSheet.swift").read_text()
     head = form[form.index('Text("New card")'):]
     assert ".accessibilityAddTraits(.isHeader)" in head[:head.index("Spacer(")]

@@ -1001,6 +1001,8 @@ struct MissionChatPane: View {
                                 : AnyView(EmptyView()))
                             .background(CommPlaceMark(keeper: keeper))
                             .accessibilityFocused($heard, equals: bubble.id)
+                            .spokenHere(bubble.role == .person || bubble.role == .agent
+                                ? ChatSpokenTime.words(bubble.ts) : "")
                             .id(bubble.id)
                             if bubble.role == .agent, let receipt = receipts[bubble.id],
                                !(open && bubble.id > lastAskId) {
@@ -1008,7 +1010,7 @@ struct MissionChatPane: View {
                             }
                         }
                     }
-                    ForEach(echoes) { echoView($0) }
+                    ForEach(echoes) { echoView($0).spokenHere(ChatSpokenTime.words($0.sentAt)) }
                     Group {
                         if running {
                             CommWorkingRow(name: name, face: face, step: feed.liveStep(session),

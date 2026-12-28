@@ -34,6 +34,7 @@ extension CardWindowView {
     private var editWords: some View {
         VStack(alignment: .leading, spacing: 14) {
             LookField("Title", text: $editor.draft.title, dictates: dictates)
+                .spokenHere("What it is", heading: true)
             LookField("In plain words", text: $editor.draft.summary,
                       hint: editor.draft.summaryTruncated ? "Fetching the whole text\u{2026}"
                         : "What a person who does not write code would want to know.",
@@ -44,6 +45,7 @@ extension CardWindowView {
                       hint: editor.draft.promptTruncated ? "Fetching the whole text\u{2026}" : "",
                       many: true, dictates: dictates)
                 .disabled(editor.draft.promptTruncated)
+                .spokenHere("What to do", heading: true)
             if let live {
                 VStack(alignment: .leading, spacing: 5) {
                     LookFormLabel("Waits on")
@@ -68,6 +70,7 @@ extension CardWindowView {
         LookCard {
             VStack(alignment: .leading, spacing: 12) {
                 LookChoiceRow("Project", value: projectChoice, choices: projectChoices)
+                    .spokenHere("Where it runs", heading: true)
                 LookChoiceRow("Assistant", value: assistantChoice,
                               choices: assistantChoices)
                 modelRow
@@ -91,6 +94,7 @@ extension CardWindowView {
                         .lookFont(.body, .semibold)
                         .foregroundStyle(Look.text)
                 }
+                .spokenHere("How important", heading: true)
                 .help("Empty means no opinion, and sorts with the zeroes at the bottom of the column. "
                       + "The number decides the order; dragging only rearranges cards that share one.")
                 LookChoiceRow("Area", value: $editor.draft.area,
@@ -231,6 +235,7 @@ extension CardWindowView {
         HStack(spacing: 8) {
             LookVerbButton(verb: LookVerb(id: "cancel", title: "Cancel", role: .plain,
                                           key: "esc") { cancelEdit() })
+                .accessibilityHint("Puts back the card's own words in every box")
             LookVerbButton(verb: LookVerb(id: "save", title: "Save", role: .main,
                                           key: "\u{2318}S") { save() })
                 .disabled(model.saveHoldReason != nil)

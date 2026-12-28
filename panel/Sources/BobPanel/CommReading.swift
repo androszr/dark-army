@@ -129,6 +129,21 @@ struct ChatMessageActions: ViewModifier {
     }
 }
 
+/// When a message was written, day and time, for VoiceOver: on screen the
+/// time stands only under the pointer.
+enum ChatSpokenTime {
+    private static let full: DateFormatter = {
+        let f = DateFormatter()
+        f.dateStyle = .medium
+        f.timeStyle = .short
+        return f
+    }()
+
+    static func words(_ ts: Double) -> String {
+        ts > 0 ? full.string(from: Date(timeIntervalSince1970: ts)) : ""
+    }
+}
+
 /// Under the last paragraph of a run. Its height is always kept, so the row
 /// appearing moves nothing.
 struct CommCopyRow: View {

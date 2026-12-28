@@ -687,6 +687,11 @@ def test_the_mac_composer_keeps_up_with_the_terminal():
     ask = pane[pane.index("private func askToClear()"):]
     ask = ask[:ask.index("\n    }\n")]
     assert "title: CommRules.clearQuestion" in ask
+    # VoiceOver reads each message's day and time: the screen's is the pointer's.
+    assert "? ChatSpokenTime.words(bubble.ts) : \"\"" in pane
+    assert "echoView($0).spokenHere(ChatSpokenTime.words($0.sentAt))" in pane
+    when = (PANEL / "CommReading.swift").read_text().split("enum ChatSpokenTime {", 1)[1]
+    assert "f.dateStyle = .medium\n        f.timeStyle = .short" in when
     # A reply never goes under an open permission (`MessageRoute.replyReaches`).
     assert "permission: !permissions.isEmpty,\n                    ownWords:" in pane
     assert "perform: { press(CommRules.clearLine) }" in ask

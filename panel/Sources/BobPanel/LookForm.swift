@@ -103,6 +103,23 @@ struct LookField: View {
 }
 
 /// The small words over a box or a choice.
+extension View {
+    /// Words VoiceOver stops at where this view begins, a heading or not.
+    /// They lie behind it: nothing is drawn and nothing moves.
+    func spokenHere(_ words: String, heading: Bool = false) -> some View {
+        background(alignment: .topLeading) {
+            if !words.isEmpty {
+                Color.clear
+                    .frame(width: 1, height: 1)
+                    .accessibilityElement()
+                    .accessibilityLabel(words)
+                    .accessibilityAddTraits(heading ? .isHeader : .isStaticText)
+                    .allowsHitTesting(false)
+            }
+        }
+    }
+}
+
 struct LookFormLabel: View {
     private let words: String
 
