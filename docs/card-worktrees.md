@@ -1190,7 +1190,11 @@ branch (`FOLDER_KEPT_SUFFIX`, in neutral words because the release has several
 reasons — uncommitted work, crew output git ignores, a batch sibling, a
 session — and does not say which; `BRANCH_KEPT_SUFFIX`). The card reads *merged* with
 `MERGED_NOTE`, the `card_merged` line goes to the diary (`event_log`, words
-only, no path).
+only, no path). Once the trunk has moved, a failure in any later step — the
+folder's release, the branch's deletion, the diary line, the conflict-rate
+count — is logged and never recorded as a stop (each step is guarded, and
+`_merging`'s `landed` mark holds the catch-all); a tidy-up that failed reads
+as kept.
 
 **Fix** (`fix_merge_card`) is offered where `merge_state` is `conflict` or
 `checks_failed`, behind `board_dispatch`, the gate and `_dispatch_lock`
