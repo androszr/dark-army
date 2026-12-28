@@ -563,6 +563,10 @@ def test_no_row_of_phrases_stands_above_either_box():
     assert "CommRules.phraseQuery(in: draft.text)" in phone
     assert "CommRules.chiefPhrases(matching:" in phone
     assert "showsChips(" not in COMM_VIEW.read_text()
+    # An empty chat on the Mac has its starters; no row stands over the box.
+    pane = (REPO / "panel" / "Sources" / "BobPanel" / "MissionChatPane.swift").read_text()
+    assert not re.findall(r"chiefRow|CommRules\.\w*[cC]hips|menuLines|hrases\(",
+                          re.sub(r"//.*", "", pane))
 
 
 def test_chip_label_relabels_only_exact_lines(probe):

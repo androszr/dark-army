@@ -62,8 +62,10 @@ def test_the_oldest_ask_is_never_force_unwrapped():
 
 def test_a_card_verb_opens_the_card_window_and_sends_nothing():
     view = _code("PanelView.swift")
-    body = view[view.index("func dashboardCardVerb("):][:1200]
-    assert "board.openEditor(" in body and "client.board" not in body
+    body = view[view.index("func dashboardCardVerb("):].split("\n    }\n", 1)[0]
+    # Every call it makes, so that no sending one can join them unseen.
+    assert set(re.findall(r"(\w+)\(", body)) == {
+        "dashboardCardVerb", "first", "log", "prefix", "openEditor", "cardModel", "stamp"}
     assert "onCardVerb:" in view
 
 

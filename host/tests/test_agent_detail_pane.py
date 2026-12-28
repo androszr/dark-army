@@ -84,10 +84,11 @@ def test_answer_bars_read_no_ticking_agent_field():
     """`CommAnswers` ignores the row's clocks and meters when it decides the
     chat need not redraw (`plans/2026-12-06-chat-answer-bars-plain-inputs.md`):
     every fleet frame re-sends them for every row. That is only sound while
-    nothing the answer bars draw reads them: the verbs' box and every bar in
-    `RowBars.swift`. A bar that starts
+    nothing the answer bars draw reads them: the question, the verbs' box and
+    every bar in `RowBars.swift`. A bar that starts
     reading one must take it out of `CommAnswers.steady` first."""
     drawn = {
+        "ChatAskBar.swift": _code(_read(PANEL / "ChatAskBar.swift")),
         "AgentVerbBars.swift": _code(_read(PANEL / "AgentVerbBars.swift")),
         "RowBars.swift": _code(_read(PANEL / "RowBars.swift")),
     }
