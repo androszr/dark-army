@@ -173,6 +173,7 @@ enum CardStateRule {
                          .needsYou, true)
         }
         if card.reviewVerdict == "stop" && card.mergeState != "merged" {
+            if let limits = limitsReading(card.limitsStop) { return limits }
             return words(.mergeStopped, "The review said stop", "Review said stop",
                          "The review found something that has to change.", .needsYou, true)
         }
@@ -188,6 +189,35 @@ enum CardStateRule {
                          .good, true)
         }
         return words(.done, "Done", "Done", figures, .good)
+    }
+
+    /// A STOP on the test limits alone, by the Mac's one word for what it
+    /// waits for; `nil` (an unknown word too) reads as an ordinary stop.
+    static func limitsReading(_ word: String) -> CardStateReading? {
+        func say(_ headline: String, _ short: String, _ detail: String,
+                 _ kind: CardStateKind = .mergeStopped,
+                 _ tone: CardStateTone = .needsYou) -> CardStateReading {
+            CardStateReading(kind: kind, headline: headline, short: short,
+                             detail: detail, tone: tone, progress: nil,
+                             timeLeft: "", waitsOnPerson: true)
+        }
+        switch word {
+        case "approved":
+            return say("Test limits approved. Waiting to merge", "Approved, ready to merge",
+                       "Review & merge checks it once more.", .ready, .good)
+        case "waiting":
+            return say("A test limit waits for your yes", "Your yes to a test limit",
+                       "The question is in your list.")
+        case "unasked":
+            return say("A test limit needs your yes", "Test limit", "Nobody has asked you yet.")
+        case "refused":
+            return say("You kept the test limit", "Test limit kept",
+                       "Other tests have to be taken out first.")
+        case "changed":
+            return say("The branch changed after its review", "Changed since review",
+                       "A yes to its test limits no longer covers it.")
+        default: return nil
+        }
     }
 
     /// The rule's own sentence for a stopped merge; never a branch name.

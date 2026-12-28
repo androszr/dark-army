@@ -64,6 +64,7 @@ from . import card_source
 from . import card_priority
 from . import change_risk
 from . import cpu_watch
+from . import daemon_test_limits
 from . import git_fingerprint
 from . import card_prepare
 from . import channel_server
@@ -11952,13 +11953,18 @@ class BoardVerbsMixin:
                     continue
         return out
 
-    def _stop_unwatched(self, card: dict) -> bool:
+    def _stop_unwatched(self, card: dict,
+                        limits_stop: Optional[str] = None) -> bool:
         """A review said STOP and nobody is there to carry it: the Chief Agent
         is closed and no Lead follows the card, so the card itself asks for
-        the person. The reviewer's own row is quiet (`_verdict_given`)."""
+        the person. The reviewer's own row is quiet (`_verdict_given`). A
+        stored row carries no `limits_stop`, so its caller hands it in; an
+        approved test limit asks nobody."""
         cid = str(card.get("id") or "")
         if (str(card.get("column_name") or "") != "done"
                 or str(card.get("review_verdict") or "") != "stop"
+                or (card.get("limits_stop") if limits_stop is None
+                    else limits_stop) == "approved"
                 or card.get("reviewed_at")
                 or str(card.get("merge_state") or "") in (
                     "merged", merges.SNAPSHOT_MERGING, merges.SNAPSHOT_QUEUED)):
@@ -11992,6 +11998,7 @@ class BoardVerbsMixin:
             starting = frozenset(getattr(self, "_worktree_preparing", None)
                                  or ())
             due = {}
+            words = {}
             for card in cards:
                 stopped = (card.get("column_name") == "done"
                            and card.get("review_verdict") == "stop")
@@ -12001,12 +12008,19 @@ class BoardVerbsMixin:
                     continue
                 cid = str(card.get("id") or "")
                 if cid:
+                    # A commit on the branch changes the word and no row.
+                    word = self._limits_stop(card) if stopped else ""
+                    if word:
+                        words[cid] = word
                     due[cid] = board_queue.needs_you(
                         card, active, mid_turn, starting=starting,
-                        stop_unwatched=stopped and self._stop_unwatched(card))
-            if due == self._needs_you_seen:
+                        stop_unwatched=(stopped
+                                        and self._stop_unwatched(card, word)))
+            if (due == self._needs_you_seen
+                    and words == self._limits_stop_seen):
                 return False
             self._needs_you_seen = due
+            self._limits_stop_seen = words
             return True
         except Exception:
             logger.debug("needs-you drift check failed", exc_info=True)
@@ -22517,7 +22531,9 @@ class BoardVerbsMixin:
         rubric, missing = merges.parse_rubric(text)
         plan_door = await self._consult_plan_door(card, entry)
         settled = merges.settle_door(rubric, plan_door)
-        stored = (merges.rubric_json(settled, tip, plan_door)
+        # A STOP on the test limits alone keeps the raises it named.
+        limits = daemon_test_limits.stop_wishes(text, branch)
+        stored = (merges.rubric_json(settled, tip, plan_door, limits=limits)
                   if tip and not missing else "")
         # The door is the settled answer's whenever the block is complete —
         # never "" because the store write failed, which would let a one-way
@@ -22534,6 +22550,8 @@ class BoardVerbsMixin:
             self._note_verdict_given((entry or {}).get("session_id"))
         # A SHIP stopped for a missing field says so, never "ship it" alone.
         gaps = {"missing": ", ".join(missing)} if missing else {}
+        if recorded and stored and limits:
+            gaps["outcome"] = "test_limits"
         risk = await self._stored_change_risk(card_id)
         self._log_card_event(card, "card_review_verdict", verdict=verdict,
                              door=door, risk=risk, **gaps)
@@ -23367,6 +23385,12 @@ class BoardVerbsMixin:
         stored = merges.fix_state(out.get("merge_state"),
                                   out.get("merge_note"))
         line = self._merge_line(out)
+        # Before the pops below: it reads the reviewed tip and the form.
+        limits = self._limits_stop(out)
+        if limits:
+            out["limits_stop"] = limits
+        else:
+            out.pop("limits_stop", None)
         cause = merges.unjudged_cause(out.pop("merge_note", None))
         out.pop("review_tip", None)
         out.pop("review_rubric", None)

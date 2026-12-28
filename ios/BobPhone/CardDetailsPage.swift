@@ -193,7 +193,8 @@ extension PhoneCardDetailView {
             reviewMergeRunning: card.reviewMergeRunning,
             reviewMergePlace: card.reviewMergePlace,
             reviewRunning: card.reviewRunning, verdict: card.reviewVerdict,
-            mergeIsYours: showsMerge && !showsReviewMerge)
+            mergeIsYours: showsMerge && !showsReviewMerge,
+            limitsStop: card.limitsStop)
         if !reasons.isEmpty {
             line("Not done yet — why", ink: Look.warning)
             ForEach(reasons, id: \.headline) { reason in

@@ -912,8 +912,8 @@ def needs_plan(card) -> bool:
 
 def card_marks(cards) -> dict:
     """`{id: (column, link_state, health, title, project, review_phase,
-    merge_state, review_verdict, needs_plan, awaits_press, unjudged)}` for
-    every card the board snapshot carries. Positions 5–7 follow a Review &
+    merge_state, review_verdict, needs_plan, awaits_press, unjudged,
+    limits_stop)}` for every card the board snapshot carries. Positions 5–7 follow a Review &
     merge press step by step; then `needs_plan`, `merges.awaits_press` and
     why a blocked review ended with no verdict (`merge_unjudged`)."""
     out = {}
@@ -934,7 +934,8 @@ def card_marks(cards) -> dict:
                     str(card.get("review_verdict") or ""),
                     needs_plan(card),
                     merges.awaits_press(card),
-                    str(card.get("merge_unjudged") or ""))
+                    str(card.get("merge_unjudged") or ""),
+                    str(card.get("limits_stop") or ""))
     return out
 
 def latch_pressable(prev, cards: dict) -> dict:
@@ -951,7 +952,10 @@ def latch_pressable(prev, cards: dict) -> dict:
             before = prev.get(cid)
             seen = bool(before and len(before) > 9 and before[9]
                         and mark[0] == "done" and before[0] == "done"
-                        and mark[6] == before[6] and mark[7] == before[7])
+                        and mark[6] == before[6] and mark[7] == before[7]
+                        # Older saved marks end before this word.
+                        and (tuple(mark[11:]) or ("",))
+                        == (tuple(before[11:]) or ("",)))
         out[cid] = mark[:9] + (True,) + mark[10:] if seen else mark
     return out
 
@@ -1051,8 +1055,17 @@ def _review_lines(before: tuple, mark: tuple, label: str) -> tuple[list, bool]:
             lines.append(f"\u26d4 Merge stopped on {words}: "
                          f"{label} \u2014 the person's call")
     if verdict == "stop" and was[2] != "stop":
-        urgent = True
-        lines.append(f"\u26d4 Review said STOP: {label} \u2014 the person's call")
+        word = mark[11] if len(mark) > 11 else ""
+        urgent = word != "approved"
+        if word in merges.LIMITS_STOP_WORDS:
+            tail = ("file each line it printed as card_id test-limits"
+                    if word == "unasked"
+                    else merges.stop_words({"limits_stop": word}))
+            lines.append("\u26d4 Review stopped only on the test limits: "
+                         f"{label} \u2014 {tail}")
+        else:
+            lines.append(f"\u26d4 Review said STOP: {label} "
+                         "\u2014 the person's call")
     return lines, urgent
 
 

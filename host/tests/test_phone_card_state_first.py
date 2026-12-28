@@ -45,6 +45,7 @@ struct BoardCard {
     var sessionId = "", queueState = "", queueReason = "", dispatchError = ""
     var planPath = "", manualSteps = "", noWorkNote = "", mergeState = ""
     var reviewVerdict = "", reviewMergePhase = "", reportPath = "", dependencyLine = ""
+    var limitsStop = ""
     var queuePlace: Int? = nil
     var decisionDue = false, noWorkDue = false, manualCheckDue = false
     var mergeFixRunning = false, reviewRunning = false, reviewMergeRunning = false
@@ -113,6 +114,20 @@ for (c, f, kind, headline) in table {
 for state in ["blocked", "unsaved", "folder_dirty", "conflict", "checks_failed"] {
     let r = read(card { $0.column = "done"; $0.mergeState = state })
     check(r.kind == .mergeStopped && !r.detail.isEmpty && r.tone == .needsYou && r.waitsOnPerson, state)
+}
+// A stop on the test limits says what it waits for; a merge stop wins.
+for (word, kind, tone, headline) in [
+    ("approved", CardStateKind.ready, CardStateTone.good, "Test limits approved. Waiting to merge"),
+    ("waiting", .mergeStopped, .needsYou, "A test limit waits for your yes"),
+    ("unasked", .mergeStopped, .needsYou, "A test limit needs your yes"),
+    ("refused", .mergeStopped, .needsYou, "You kept the test limit"),
+    ("changed", .mergeStopped, .needsYou, "The branch changed after its review"),
+    ("something new", .mergeStopped, .needsYou, "The review said stop"),
+] {
+    let r = read(card { $0.column = "done"; $0.reviewVerdict = "stop"; $0.limitsStop = word })
+    check(r.kind == kind && r.tone == tone && r.headline == headline, "\(word): \(r.kind) \(r.headline)")
+    check(read(card { $0.column = "done"; $0.reviewVerdict = "stop"; $0.limitsStop = word
+                      $0.mergeState = "conflict" }).headline == "The merge stopped", "\(word) under a conflict")
 }
 // Order where two are true.
 check(read(card { $0.queueState = "queued"; $0.decisionDue = true }).kind == .needsAnswer, "question beats queue")
