@@ -27,8 +27,12 @@ def test_a_closed_board_snapshot_carries_the_installed_map(monkeypatch):
 def test_daemon_board_has_no_old_cli_refusal():
     source = Path(__file__).parents[1] / "dark_army_daemon" / "daemon_board.py"
 
-    assert "not on Dark Army's PATH" not in source.read_text()
-    assert source.read_text().count("NOT_INSTALLED_REFUSAL") >= 6
+    text = source.read_text()
+    assert "not on Dark Army's PATH" not in text
+    # Every start verb says it in the shared words, most with where to get it.
+    assert text.count("NOT_INSTALLED_REFUSAL") + text.count("dispatch.not_installed(") >= 10
+    assert dispatch.not_installed("codex") == dispatch.NOT_INSTALLED_REFUSAL.format(tool="codex")
+    assert "code.claude.com" in dispatch.not_installed("claude")
 
 
 def test_an_open_board_snapshot_carries_the_installed_map(monkeypatch, tmp_path):

@@ -287,7 +287,12 @@ def _on_tool_start(hook: dict, seen: dict) -> dict:
 
 
 def _on_compact(hook: dict, seen: dict) -> dict:
-    return _stamped(seen, {"event": "compact"})
+    msg = _stamped(seen, {"event": "compact"})
+    # A helper compacting its own context is not the session compacting.
+    helper = _hook_get(hook, "agent_id", "agentId")
+    if helper:
+        msg["agent_id"] = str(helper)
+    return msg
 
 
 def _on_stop(hook: dict, seen: dict) -> dict:
@@ -400,7 +405,12 @@ def hook_payload_to_daemon_message(hook: dict) -> Optional[dict]:
         "transcript_path": _hook_get(hook, "transcript_path", "transcriptPath"),
     }
     if event in _TOOL_EVENTS:
-        return _stamped(seen, {"event": _TOOL_EVENTS[event], "tool_name": seen["tool_name"]})
+        msg = _stamped(seen, {"event": _TOOL_EVENTS[event], "tool_name": seen["tool_name"]})
+        # A helper's failure or ask says whose it is, as its tool calls do.
+        helper = _hook_get(hook, "agent_id", "agentId")
+        if helper and event != "PostToolUse":
+            msg["agent_id"] = str(helper)
+        return msg
     build = _BUILDERS.get(event)
     return build(hook, seen) if build else None
 

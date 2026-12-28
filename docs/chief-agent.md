@@ -114,8 +114,10 @@ nothing, and `AskUserQuestion` is denied to him at launch
 (`chief.DISALLOWED_TOOLS`, `--disallowed-tools` in `_spawn_mission_terminal`,
 the account hand-off included). A Chief Agent opened before an update picks up
 new channel tools by itself, but not the pop-up denial or his brief until a
-clear replaces him (*New rules at a clear*). `card_id` `test-limits` files the
-line `suite_budget.py ask-raise` printed: Dark Army writes that question itself
+clear replaces him (*New rules at a clear*). A request to raise a test limit
+is refused (`chief.RAISE_REFUSAL`) unless the person asked for one in their
+own words: then `card_id` `test-limits` files the `ask-raise` line with their
+sentence in `persons_word`, and Dark Army writes that question itself
 (`docs/test-budget.md`, *Raising a limit*).
 
 - **`dark_army_start_card`** (`chief_start_request`) is `dispatch_card(card_id)`
@@ -418,7 +420,9 @@ in each: finished (silently), a take-back the person has typed after (it holds
 nothing), waiting, queued, then being built or waiting for its merge. A
 take-back the person has not typed after still refuses that tab's direct
 Start, so it counts towards the 96 and goes only when nothing else is left;
-it is never named as a wanted card. Only still-wanted cards are
+it is never named as a wanted card. `chief-lines.json` is
+written and read back in that order too, held cards by age alone because the
+file knows no stages. Only still-wanted cards are
 named, in **one** `⇠` line: the first five by title, the rest by short id, and
 who has room, at most 640 characters (the rooms go first, never a name).
 Measured as `lead_handoff_overflowed` (`outcome` `refused` / `let_go`,
@@ -571,6 +575,7 @@ that tab through its delegate line (`_delegate_queue`, the text
 | `stopped` | In progress with the run `ended`, or a new `dispatch_error`, unchanged for `STOP_SETTLE_SECONDS` (15) |
 | `merged` | the card's branch merged; told once, then the record is dropped (no `⇢` line: Bob gets `⤴`) |
 | `merge_stopped` | `merge_state` conflict, checks_failed or blocked, or a STOP verdict (no `⇢` line: Bob gets `⛔`). A review that ended with no verdict is named (a usage limit, no verdict, or a slow test line) in place of "blocked" |
+| `limits_stopped` | the limit on tests alone stopped it (`merges.limits_only`: a STOP reading `refused` or `changed`, or a red merge check on the limit), in place of `merge_stopped`. The first time the tab presses Review & merge once more, and that review starts by taking tests out; from the second it presses nothing and reports what could be its own card (`limits_sent` on the record, kept in `chief-lines.json`). No raise, no question (no `⇢` line) |
 | `cancelled` | the Chief Agent cancelled the card; told once, first in the line (no `⇢` line) |
 | `taken_back` | the Chief Agent took the card back from a tab other than the one he addressed; told once, first in the line (no `⇢` line). It gives that tab no right to the card, whoever holds it by then; a new hand-off of the card to that tab drops it, and a hand-off to another tab drops the milestones still waiting for the old one |
 
@@ -659,7 +664,10 @@ question (`lead_route.dialog_routine`): its id known, nothing cut at a cap,
 fewer than `MAX_QUESTIONS` questions, and the word screen passing every
 question, option and description. Every other question is the person's: an
 unmarked or half-marked pop-up, a plain stop, a report that ends on a
-question, a permission prompt, an unknown mark, Codex and Grok.
+question, a permission prompt, an unknown mark, Codex and Grok. The one
+exception is an unmarked pop-up that only asks for a higher test limit
+(`lead_route.only_raises`: every asking sentence asks for that raise, the rest
+and each option and description are about the change): it goes to a Lead too, its answer fixed at no.
 
 **A second guard.** `lead_route.screen_text` reads a marked question's words:
 money, deleting, publishing or security (or a text at the board's cap) keeps it
@@ -970,7 +978,7 @@ never wakes itself.
 | ⚠ | a run turned worrying |
 | ⇠ | cards a full Lead let go: his to hand over again, drawn quietly |
 | − | a card removed |
-| ↩ | a delegate's answer, or the person's own answer already delivered |
+| ↩ | a delegate's answer, a later report on the same hand-off, or the person's own answer already delivered |
 | ❓ | a delegate's question for the person |
 | ⇢ | a coordinated card's milestone handed to its Lead Agents tab |
 | ⏳ NEEDS AN ANSWER | a routed question no Lead settled, his to settle |
@@ -1013,24 +1021,34 @@ and is read off before a chat card parses the line.
 
 **The room** is `BRIEFING_CHARS` (1,900) characters, under the typed line's
 2,000, and at most `MAX_LINES` (24) lines (21 Dec 2026: 111 `−` lines made
-every briefing too long to type). The `now` lines take their room first; the
-`soon` answers share what they leave; then come the `digest` lines and last the
-`ride` ones. Lines of one kind share equally, a shorter one giving its rest
-back, each clipped to its share and never below `MIN_CLIPPED_LINE`. A `now`,
-`soon` or `digest` line with no room is not lost: it stays gathered for the
-next briefing. A Lead's answer is quoted up to `ANSWER_CHARS` (1,500). Only
-`ride` lines with no room are counted as "… and N more".
+every briefing too long to type). The `now` lines take their room first; then
+come the `soon` answers, the `digest` lines and last the `ride` ones. The `now`
+lines share the room equally, a shorter one giving its rest back, each clipped
+to its share and never below `MIN_CLIPPED_LINE`. An answer goes whole, oldest
+first; one with no room stays gathered, unchanged, and goes with the next
+briefing, `SOON_SECONDS` (120) after this one. A shorter later answer rides
+along where it fits, but never ahead of an older answer of the same Lead. Only
+the oldest answer is ever clipped, in two cases: no `now` line is shown and it
+does not fit even so, or it has already waited once at the front and takes the
+room left. A `now`, `soon` or `digest` line with no room is not lost: it stays
+gathered for the next briefing. A Lead's answer is quoted up to `ANSWER_CHARS`
+(1,500). Only `ride` lines with no room are counted as "… and N more".
 
 **The head** carries the full rules (`ASK_RULE`, and `ABOUT_RULE` with a `❓`)
 on the first briefing to a session since Dark Army started and once every
 `RULE_REPEAT_SECONDS` (three hours), recorded only after a delivery; in between
-it is one short sentence, his brief saying the rest.
+it is one short sentence, his brief saying the rest. Where the short
+sentence shows more of the oldest answer than the full rules would, the short
+one is said; the rules stay due and go with a later briefing.
 
 Nothing is gathered or pushed while he is not alive, and the first look
 after he appears is only a baseline. A Lead's answer still held when his
 tab is cleared or closed is kept for his next conversation, and so is a `⇠`
-line (`_undelivered_answers`); the other gathered lines are dropped. Diary `chief_briefing_sent`, with
-`state` (`urgent` or `digest`), `count` (lines) and `kind`, the class that made
+line (`_undelivered_answers`); the other gathered lines are dropped. An answer
+a briefing left is also saved in `chief-lines.json` (`notes`), so it outlives a
+restart of Dark Army; the file keeps the newest eight notes. Diary
+`chief_briefing_sent`, with `state` (`urgent` or `digest`), `count` (lines),
+`kept` (answers left for the next briefing) and `kind`, the class that made
 it due: `decision`, `answer`, `landed` or `progress`. This is the daemon's
 seventh place of acting on a session (`docs/context-host.md`).
 
@@ -1095,15 +1113,17 @@ longer one to suggest; no other line is touched.
 `work_active` is true holds one of its project's run places. When its session
 is idle (bucket `sleeping`, not parked) for `chief.HELD_SLOT_MINUTES` (10), or
 mid-turn with no helper, no park and no event for `chief.HELD_STALL_MINUTES`
-(60, `background_watch.PARK_MAX_SECONDS`), the next briefing names the card,
+(90), the next briefing names the card,
 its agent, the time and the cards waiting behind it, once per card and session
 stretch; it re-arms when the agent works again, the card moves or the run
 changes. Why it happens: a session in a terminal Dark Army hosts is never
 evicted while that terminal runs (`_hosted_and_running`), so a finished card
 run that leaves its terminal open keeps its claim. The line offers the
 person Done, Close its terminal or Send back, never an action of Dark Army's
-own. A session waiting on the person and a card with no session row are left
-out.
+own. A session waiting on the person, an answer waiting for a run place (Dark
+Army sends it) and a card with no session row are left out. A run stopped by
+something outside its card parks a question instead and holds no place
+(`.claude/skills/buildidea/references/implement-questions.md`).
 
 Both lines are inside the seventh place, not an eighth: they type nothing into
 any Lead or card session and start, move, close and free nothing.
@@ -1129,7 +1149,8 @@ named again until it leaves Done or its merge state or verdict changes
 (`chief.latch_pressable`, memory only). A running goal's card is Dark Army's
 to merge: its Lead gets no `finished` milestone for it. "Pressable" is one rule,
 `merges.awaits_press`: in Done, Review & merge offered, no merge recorded, no
-STOP, no hand check open (the press would record it as not checked; the Lead
+STOP (one on the test limits alone, every raise approved, is none:
+`merges.stopped`), no hand check open (the press would record it as not checked; the Lead
 is told once the person settles it), not a running goal's card. The first look is a baseline, so older
 unmerged cards are not swept up. He does not press it himself.
 
@@ -1140,7 +1161,11 @@ question.
 
 **What stays the person's.** A STOP, a conflict or a failed check the review
 helper could not repair in its three rounds, and a card they asked to see first. A Lead does not
-press such a card again by itself.
+press such a card again by itself. A STOP on the test limits alone stops being
+one once the person approved every raise it named (`limits_stop` is
+`approved`, `docs/test-budget.md`): the Lead following it then gets its
+`finished` milestone and presses. One with no raise standing is that Lead's
+too, not the person's (`limits_stopped`).
 
 **A review that ended without a verdict** and will not repeat reaches him
 once, as the same `⛔ Merge stopped on …` line, saying a usage limit, a
@@ -1172,7 +1197,10 @@ merging with such news is theirs whatever its marker. A denial that goes on
 to "except" or "but" is not a denial. A Lead's `finished` milestone never goes
 out for a card whose review said STOP.
 
-**His own filing.** A question or a part that asks whether to merge is
+**His own filing.** A question, a part or an option that asks for a higher
+test limit is refused first (`chief.raise_question`,
+`chief.RAISE_REFUSAL`), and a Lead's closing question that asks for one gets
+that answer from him. A question or a part that asks whether to merge is
 refused (`chief.MERGE_ASK_REFUSAL`), unless the card it names (by `card_id` or
 title) has a STOP, a conflict or a failed check. A ready `merge` needs the person's words
 in `persons_word` (`chief.READY_MERGE_WORD_REFUSAL` without them), checked for
@@ -1264,6 +1292,14 @@ spellings); a report that merely quotes the words is a `↩`, never a `❓`.
 A delegation's answer that carries it is split into a `↩` line and a `❓`
 line (`_delegate_lines`); a turn the person sent a tab directly is watched
 by `_chief_asks`, which takes a baseline when Bob first appears.
+After a delegation's report is in, a later turn in that conversation that a
+background hand-back started (no typed prompt since, `_prompt_submits`) is
+carried once as a `↩`, and a `❓` where it closes on a question
+(`_chief_follow_up`, `state["follow_ups"]`, memory only; ended by a typed
+prompt, a gone row or a `/clear`, a new delegation,
+`DELEGATION_TTL_SECONDS`, `chief.MAX_LATER_REPORTS` or `_forget_session`,
+whose count restarts). A turn the person typed carries only a closing
+question, as before.
 **A question reaches him once per tab** (`state["told"]`, `{session id:
 [chief.ask_digest]}`, at most `chief.MAX_TOLD_PER_TAB` a tab, persisted in
 `chief-lines.json` as one optional key an older build skips): a Lead's
@@ -1318,7 +1354,8 @@ states it. He files a question with `dark_army_queue_ask` (lane `blocking`,
 or `risky` for spending, deleting or publishing, his recommendation first)
 only when the person must decide: a STOP, a conflict or failed check, or a
 question a card or delegate cannot settle. Whether to merge is not one (*He
-decides on Review & merge*). He also files, with `ready`,
+decides on Review & merge*), and neither is a higher test limit, whose answer
+is no. He also files, with `ready`,
 something the person asked for that is finished and waits on their pick
 (*The question queue*, *Ready items*). He never files next steps or a
 stand-by offer, never asks again about what was answered or handed off, and
@@ -1421,6 +1458,8 @@ prompt keeps its name.
 - `chief_card_reviewed`.
 - `chief_card_done` (`manual_check`).
 - `chief_delegated` (`kind`).
+- `chief_report_carried` (`turn`: `first` / `later`) and `chief_ask_carried`
+  (`via`: `delegation` / `direct` / `after_restart` / `follow_up`).
 - `chief_waits_changed` (`outcome`, `added`, `removed`).
 - `lead_job_started` (`how`, `why`, `named`, `cards`, `waited_minutes`) and
   `lead_rested` (`act`, `hours`).
@@ -1430,7 +1469,7 @@ prompt keeps its name.
   (`count`).
 - `app_rebuild_ended` (`decided_by`, `outcome`, `reason`, `cards`,
   `wait_minutes`, `oldest_hours`).
-- `chief_briefing_sent` (`state`, `count`).
+- `chief_briefing_sent` (`state`, `count`, `kept`).
 - `agent_wakes_counted` (`role`, `cause`, `count`, `calls`, `read_m`,
   `shortened`): once a day, what woke the Chief Agent and the Leads and what
   they read. `python3 tools/agent_wakes.py --day YYYY-MM-DD [--against …]`
@@ -1452,7 +1491,8 @@ prompt keeps its name.
   `question_answered_own_words` (`door`, `outcome`, `chars_bucket`) counts every
   own-words answer, never the words.
 - `queue_item_filed` (`source`, `lane`, `parts`, `ready`),
-  `queue_item_withdrawn` (`reason`), `queue_item_reminded` (`count`),
+  `queue_item_notified` (`source`, `outcome`: `raised`, `muted`, `quiet` or
+  `repeat`), `queue_item_withdrawn` (`reason`), `queue_item_reminded` (`count`),
   `queue_item_answered`
   (`surface`, `lane`, `source`, `recommended`, `other`, `bulk`, `age_minutes`,
   `parts`, `was_snoozed`), `queue_item_expired` (`reason`),
@@ -1653,8 +1693,13 @@ Screen's first Blocking item, and its reminder is held: the hour starts again
 when the snooze ends. The Chief Agent
 hears one `💤` line (`chief.snooze_line`, through `_chief_note`; class `now`,
 so it goes on the pass that sees it) and does not ask again. `_queue_item_awake(item, reason)`
-(`time` or `pressed`) is a no-op hook kept for the notification a question
-joining the queue may send; a snoozed item sends nothing while snoozed.
+(`time` or `pressed`) is a no-op: a woken item is not announced again, and a
+snoozed item sends nothing while snoozed.
+
+**A Blocking item is announced once** (`_queue_notify`): one Mac banner and
+phone buzz for a question a Lead or the Chief Agent filed in the `blocking`
+lane. The rules are `docs/session-state-contract.md`, *Alerts*, *A blocking
+question in the queue is its own alert*.
 
 **Several questions in one item.** The Chief Agent only: `dark_army_queue_ask`
 takes `questions` (1 to `chief.MAX_PARTS` = 4 parts of `{question, header ≤ 12,
@@ -1751,7 +1796,37 @@ for `surface="chat"`, on the live item as the answer is applied
 `all recommended`; the ordinary answers in the same reply still go through,
 and the result names the ones left. `/waiting` still lists them, marked
 RISKY, with no reply invited. The Mac and the phone still answer them one by
-one; a marked item sits in the risky lane, outside the bulk press.
+one; a marked item sits in the risky lane, outside the bulk press. The one
+exception is a test limit (*A test limit in the chat*, below).
+
+**A test limit in the chat.** A question about test limits
+(`docs/test-budget.md`, *Raising a limit*) is also answered by the person's
+own short line, only when Dark Army carried that line into his chat itself,
+through a person's door (`steering.from_door`): the Mac's or the phone's
+chat box, a reply box or a banner. A reply box or banner reply counts only
+when it is typed into his terminal: on a tab with a channel that needs the
+typed-reply setting (`typed_reply`); by default it goes over the channel,
+which is never counted, so the chat box is the route. A line is timed when
+it reaches the Mac: one the phone held while it could not reach the Mac is
+dated at arrival, not at the press. The lane notes it as it is typed
+(`_chief_waiting_heard`): a digest of the words, never the words, in memory
+only, the last twenty. A line sent again, replayed after a restart, or saying
+a choice an agent offered is noted and never counts, and a refused one stops
+counting. Keys typed in a terminal view, the Claude app, the paired bot and
+every line Dark Army or another agent writes leave no note. A pick on such a
+question is taken only when the whole line is one number and `A` or `B`
+(never free words, two answers, a bare letter or `all recommended`), and the
+newest note of his session counts, has the same digest as the person's newest
+line in the transcript, was sent after the list was shown and at most ten
+minutes ago (`chief_waiting.HEARD_SECONDS`), and the transcript does not date
+the line more than 5 seconds before the send. The question and its options
+must stand in what he wrote **before the send**, not merely before the
+reply, and the line must not equal any `bob-actions` choice he has written
+since the question was filed. `_limits_chat` then spends the
+note in the same step the question leaves the queue, so one line answers once.
+Anything else is asked again with the reason
+(`chief_waiting.LIMIT_WHY`). Every other risky question is refused as before.
+Event: `limit_chat_reply_read`.
 
 **A mark is not lost while the question is open.** `chief.hold_risky` is the
 one place: run on every queue save, on every card sweep and before the chat is
@@ -1782,7 +1857,9 @@ affect ordinary decisions only. The person accepted this on 23 Dec 2026:
 show in the list but are answered on the Mac or phone. The strict check goes,
 the other checks stay, and a follow-up card is filed for stronger proof. A
 faked reply could then only affect ordinary decisions." A stronger proof that
-a reply is the person's own is that follow-up card.
+a reply is the person's own is that follow-up card. A test limit does not
+rest on the transcript alone (*A test limit in the chat*): a faked line
+raises nothing.
 
 **Reading it.** The whole line must be picks: `1A 2B` (any case; spaces,
 commas or "and"), `3AB` for several parts, `2: own words` to the end of its
@@ -1817,5 +1894,5 @@ new `⏳ NEEDS YOU` line only when what it is stopped on changed
 risky second filing raises the open item's lane to `risky` first),
 so the number matches the queue.
 
-Events: `waiting_list_shown`, `waiting_reply_read`, and `queue_item_answered`
+Events: `waiting_list_shown`, `waiting_reply_read`, `limit_chat_reply_read`, and `queue_item_answered`
 with `surface: chat`.

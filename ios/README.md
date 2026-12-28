@@ -1,8 +1,10 @@
 # Dark Army on the phone (`BobPhone`)
 
-A read-only iPhone view of Dark Army: the live fleet and the four board
-columns. Pair once by scanning a QR code on the Mac, then Face ID (or the
-phone passcode) on every open.
+Dark Army on an iPhone: the live fleet and the four board columns, and, once
+paired, the actions listed under *What a paired phone can do*. Pair once by
+scanning a QR code on the Mac, then Face ID (or the phone passcode) on every
+open. It is not on the App Store: you build it with Xcode, or upload it to
+your own TestFlight.
 
 **This is not built by `host/build.sh`.** It is not part of the py2app bundle.
 The binary reaches the phone through **TestFlight**,
@@ -25,7 +27,7 @@ app plus the widget and runs both test bundles (`BobPhoneTests` and
 `Phone (xcodebuild test)` job. The TestFlight upload is still `main`-only.
 
 1. Install **TestFlight** from the App Store, open the Dark Army build.
-2. On the Mac, rebuild and restart Dark Army. Panel → ⋯ → Devices → turn on
+2. On the Mac, open Dark Army's Settings → Devices → turn on
    **Phone access** → **Pair a device…**
 3. Unlock Dark Army on the phone with Face ID, scan the QR.
 
@@ -65,9 +67,8 @@ its own APNs requests, so it needs an Apple push key in its environment:
 3. Redeploy the relay (Deployments → ⋯ → Redeploy). The functions in
    `relay/api/` only reach Vercel when you deploy them; nothing in this
    repo's build does it.
-4. On the Mac: panel → ⋯ → Devices → **away access** on, then pair (or
-   re-pair) the phone. ⋯ → Notifications → **Phone push notifications**
-   is the off-switch for the buzzes alone.
+4. On the Mac: Settings → Devices → **away access** on, then pair (or
+   re-pair) the phone.
 5. First device build after this change: let Xcode's automatic signing
    register the push capability and the App Group on the App ID.
 
@@ -79,10 +80,12 @@ go nowhere — use TestFlight or a plain Debug run.
 
 ## Run from Xcode (the cable, for debugging)
 
-The team is already in `ios/Config/Base.xcconfig`. Open
+Set your team in `ios/Config/Identity.xcconfig` (above). Open
 `ios/BobPhone.xcodeproj`, select the **BobPhone** scheme, pick your
 iPhone, press Run. The simulator cannot scan a camera QR; use the
 manual host / port / code fields there.
+
+## What a paired phone can do
 
 iOS 17 or later. A paired phone can file a new card, move one between
 columns, reply to an agent that can hear it, start or refine work, stop

@@ -36,7 +36,8 @@ def test_the_briefing_never_exceeds_the_typed_line():
     assert body[0].startswith("\u2753") and body[1].startswith("\u21a9")
     assert "What should happen to it?" in body[0]
     assert body[-1].startswith("\u2026 and ") and body[-1].endswith(" more")
-    assert chief.ABOUT_RULE in text
+    # The long answer goes whole with the short head.
+    assert chief.SHORT_ABOUT in text
 
 
 @pytest.mark.parametrize("rules", [True, False])

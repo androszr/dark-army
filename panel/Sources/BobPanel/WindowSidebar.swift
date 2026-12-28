@@ -453,8 +453,10 @@ struct WindowSidebar: View {
                 onAgent(.chief, tab.id)
                 return
             }
-            open(.chief, flag: $chiefOpening,
-                 refused: ChiefAgent.refusedNote) { await client.chiefOpen() }
+            first(.chief) {
+                open(.chief, flag: $chiefOpening,
+                     refused: ChiefAgent.refusedNote) { await client.chiefOpen() }
+            }
         case .scout:
             // The place shows at once: his list needs no open conversation.
             onPlace(.scout)
@@ -465,19 +467,29 @@ struct WindowSidebar: View {
                 onAgent(.delivery, tab.id)
                 return
             }
-            open(.delivery, flag: $deliveryOpening,
-                 refused: DeliveryLead.refusedNote) { await client.deliveryOpen() }
+            first(.delivery) {
+                open(.delivery, flag: $deliveryOpening,
+                     refused: DeliveryLead.refusedNote) { await client.deliveryOpen() }
+            }
         default:
             notes[.support] = nil
             if let tab = ProjectRailRules.supportTab(in: mission) {
                 onAgent(.support, tab.id)
                 return
             }
-            open(.support, flag: $supportOpening,
-                 refused: WindowBannerRules.supportRefused) {
-                await client.supportOpen()
+            first(.support) {
+                open(.support, flag: $supportOpening,
+                     refused: WindowBannerRules.supportRefused) {
+                    await client.supportOpen()
+                }
             }
         }
+    }
+
+    /// A person's first start of a team agent says what it will do first.
+    private func first(_ target: WindowPlace, _ start: @escaping () -> Void) {
+        FirstVisitGate.shared.start(target,
+                                    opened: client.snapshot.mission.opened, start)
     }
 
     private func open(_ target: WindowPlace, flag: Binding<Bool>,

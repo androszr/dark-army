@@ -35,6 +35,8 @@ import hashlib
 
 from typing import Iterable, Mapping, Optional, Sequence, Set
 
+from . import decision_delivery, merges
+
 #: Link states that mean an assistant may be editing this project's tree right
 #: now. `ended` is deliberately absent: a dead session cannot edit anything, so
 #: a card sitting in In progress with an ended session holds no claim and its
@@ -71,7 +73,8 @@ def in_open_projects(cards, projects) -> list:
 
 
 def claims(cards: Iterable[Mapping], project: str,
-           active_sessions: Optional[Set[str]] = None) -> list:
+           active_sessions: Optional[Set[str]] = None,
+           working: Optional[Set[str]] = None) -> list:
     """The cards holding this project's tree right now.
 
     A claim is a card of the same project whose `link_state` says an assistant
@@ -123,7 +126,7 @@ def claims(cards: Iterable[Mapping], project: str,
     name = str(project or "")
     return [card for card in (cards or ())
             if str(card.get("project") or "") == name
-            and holds(card, active_sessions)]
+            and holds(card, active_sessions, working)]
 
 
 def run_active(card: Optional[Mapping],
@@ -187,7 +190,9 @@ def being_worked(card: Optional[Mapping], *,
         return False
     state = str(card.get("link_state") or "")
     # A fast track's card has no session of its own: Dark Army says it runs.
-    if fast_running or state == "dispatching":
+    # An answer waiting for a place is carried on by Dark Army itself.
+    if (fast_running or state == "dispatching"
+            or decision_delivery.waiting(card)):
         return True
     if open_turns is None:
         return run_active(card, active)
@@ -274,7 +279,8 @@ def _manual_check_releases(card: Optional[Mapping]) -> bool:
 
 
 def holds(card: Optional[Mapping],
-          active_sessions: Optional[Set[str]] = None) -> bool:
+          active_sessions: Optional[Set[str]] = None,
+          working: Optional[Set[str]] = None) -> bool:
     """Whether this one card is holding its project's tree.
 
     `claims()`' test for a single card. The snapshot publishes it per card as
@@ -285,12 +291,16 @@ def holds(card: Optional[Mapping],
     The terms added here are `manual_steps` — a card flagged for a
     hand-check holds nothing, whatever its session is still doing — a card
     parked on a one-way decision (`decision_pending`: the agent has stopped,
-    and a parked card must not wedge the project at a limit of 1) — and a
-    goal card, whose pilot only plans (`goals.py`).
+    and a parked card must not wedge the project at a limit of 1), unless its
+    session is in `working` (the person typed into its terminal instead) — and
+    a goal card, whose pilot only plans (`goals.py`). `working=None` releases
+    every parked card.
     """
     return (run_active(card, active_sessions)
             and not _manual_check_releases(card)
-            and not decision_pending(card)
+            and not (decision_pending(card)
+                     and str((card or {}).get("session_id") or "")
+                     not in (working or ()))
             # A goal's pilot plans and files cards and waits for them; it
             # edits nothing they edit. Holding a place would wedge a project
             # at a limit of 1 behind its own goal (`goals.py`).
@@ -299,6 +309,33 @@ def holds(card: Optional[Mapping],
             # under `scout/`: it has its own lane (`is_scout`) and holds no
             # place in the project's line.
             and not is_scout(card))
+
+
+def answer_order(card: Mapping) -> tuple:
+    """Which waiting answer goes first: the earlier-started run."""
+    try:
+        started = float(card.get("dispatched_at") or 0)
+    except (TypeError, ValueError, OverflowError):
+        started = 0.0
+    return (started, str(card.get("id") or ""))
+
+
+def answer_may_go(card: Mapping, cards: Iterable[Mapping],
+                  active: Optional[Set[str]], working: Optional[Set[str]],
+                  limit: int) -> bool:
+    """Whether this card's answer may be sent without the project going over
+    its limit.
+
+    An answered card holds a place again, so every other claim counts, save
+    the waiting answers behind this one: counting those, two waiting answers
+    would hold each other for ever.
+    """
+    mine = answer_order(card)
+    others = [c for c in cards or ()
+              if str(c.get("id") or "") != mine[1]
+              and not (decision_delivery.waiting(c) and answer_order(c) > mine)]
+    taken = claims(others, str(card.get("project") or ""), active, working)
+    return len(taken) < max(1, limit)
 
 
 def is_scout(card: Optional[Mapping]) -> bool:
@@ -426,7 +463,9 @@ def needs_you_words(card: Optional[Mapping]) -> str:
         return (f"nothing to do, {note.rstrip('.')}: "
                 "delete the card or refine it again")
     if _said_stop(card):
-        return "the review said STOP: open the card to read why"
+        words = merges.stop_words(card)
+        return (words if card.get("limits_stop") in merges.LIMITS_STOP_WORDS
+                else words + ": open the card to read why")
     if str(card.get("link_state") or "") == "ended":
         # A batch member cannot be started again on its own
         # (`dispatch.ended_run_restartable`).

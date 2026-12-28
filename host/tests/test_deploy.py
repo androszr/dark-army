@@ -13,7 +13,7 @@ from pathlib import Path
 
 import pytest
 
-from dark_army_daemon import deploys, dispatch, review_run
+from dark_army_daemon import deploys, dispatch, plain_prompts, review_run
 from dark_army_daemon.api_server import ApiServer
 
 from tests.test_review_run_api import (  # noqa: F401 — fixtures
@@ -387,7 +387,10 @@ def test_the_reconcile_publishes_the_group_on_the_board(daemon, project):
 
 
 @pytest.mark.asyncio
-async def test_deploy_opens_a_review_run_in_deploy_mode(daemon, project):
+async def test_deploy_opens_a_review_run_in_deploy_mode(
+        daemon, project, monkeypatch):
+    # A deploy spells out its own steps: a project without the pack deploys.
+    monkeypatch.setattr(plain_prompts, "has_skill", lambda *a: False)
     ok, run_id = await daemon.start_deploy(str(project))
     assert ok, run_id
     rec = daemon._review_find(run_id)
@@ -512,6 +515,17 @@ def test_with_no_upstream_and_no_setting_nothing_is_guessed(daemon, project):
     # Named on the Mac, the same remote is used, measured without a ref.
     daemon.set_deploy_remote(root, {"remote": "origin"})
     assert daemon._deploy_reading_sync(root)["offered"]
+
+    # No remote at all: unsaved edits are not a deploy to offer until a card
+    # has been merged, and the advice names a way to get a remote.
+    daemon.set_deploy_remote(root, {})
+    _git(project, "remote", "remove", "origin")
+    (project / "unsaved.txt").write_text("x", encoding="utf-8")
+    entry = daemon._deploy_reading_sync(root)
+    assert entry["changed"] and not deploys.has_news(entry)
+    assert "Make a private GitHub repository" in entry["reason"]
+    _git(project, "commit", "-q", "--allow-empty", "-m", "Merge card/ab12: x")
+    assert deploys.has_news(daemon._deploy_reading_sync(root))
 
 
 @pytest.mark.asyncio

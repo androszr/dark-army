@@ -551,7 +551,7 @@ def test_the_diarys_kind_tuple_is_unchanged_by_the_auto_start():
         "card_partner_switched", "card_partner_handoffs",
         # A project's automatic starts paused and let go again
         # (`merge_trip.py`): a project and counts only.
-        "merge_trip", "merge_trip_resumed",
+        "merge_trip", "merge_trip_resumed", "merge_trip_healed",
         # Review & merge all on a project's unmerged branches: a count only.
         "branch_merge_all",
         # Lead Agents tidying the board: counts only.

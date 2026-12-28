@@ -35,7 +35,9 @@ class Words(World):
         self.on_type = None
         self.pids: list = []
 
-        async def board_call(verb, cid, *args):
+        async def board_call(verb, cid="", *args):
+            if verb == "cards":
+                return list(d._board_state["cards"])
             card = next((c for c in d._board_state["cards"]
                          if c["id"] == cid), None)
             if verb == "add_message":
@@ -1155,7 +1157,7 @@ def test_closing_rule_quotes_no_channel_markup():
 @pytest.mark.parametrize("piece", ["(if ", ": if ok", "if so ", "needs ",
                                    "I'll ", "nothing open ", "you ", "?!",
                                    "if the person ", "waiting ",
-                                   "if so ", "I'll if yes ", "is blocked "])
+                                   "I'll if yes ", "is blocked "])
 def test_closing_rule_is_quick_on_the_tighter_patterns(piece):
     text = "x " + piece * (60_000 // len(piece)) + " x"
     began = time.perf_counter()

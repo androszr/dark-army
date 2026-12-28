@@ -56,6 +56,16 @@ final class DoneArchive: ObservableObject {
     private var pending: Task<Void, Never>?
     private var inFlight = false
 
+    /// Forget everything held: it came from a daemon that is not ours.
+    func reset() {
+        pending?.cancel()
+        pending = nil
+        cards = []
+        state = .loading
+        clearStamp = ""
+        viewStamp = ""
+    }
+
     /// Fold the held archive into a snapshot's card list.
     ///
     /// The snapshot's own copy always wins on an id collision: it is the one

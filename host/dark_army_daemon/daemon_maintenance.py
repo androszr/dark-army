@@ -247,7 +247,7 @@ class MaintenanceVerbsMixin:
                 self._maintenance_runs = maintenance.with_run(
                     self._maintenance_runs, run)
                 return await settle(
-                    dispatch.NOT_INSTALLED_REFUSAL.format(tool="claude"))
+                    dispatch.not_installed("claude"))
 
             if chore.prepares_input:
                 # The input folder is written before the day mark: a night

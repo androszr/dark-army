@@ -9,7 +9,7 @@ import pytest
 from pathlib import Path
 
 from dark_army_daemon import card_preparer_brief
-from dark_army_menubar import pack_install, pack_render
+from dark_army_menubar import pack_install, pack_render, shunt_hook
 
 _PLACEHOLDER = re.compile(r"\{\{([A-Z_]+)\}\}")
 
@@ -313,8 +313,7 @@ def test_no_guard_row_walls_off_the_state_folder_through_the_legacy_link():
         for home in ("~/.bob-companion/", "~/.dark-army/"):
             if row.startswith(f"Read({home}"):
                 assert "*" not in row, row
-    for name in ("api-token", "relay.json", "devices.json", "grok-bot.json",
-                 "grok-bot.secrets", "grok-bot-mcp-token"):
+    for name in shunt_hook.STATE_SECRETS:
         assert f"Read(~/.dark-army/{name})" in rows
         assert f"Read(~/.bob-companion/{name})" in rows
 

@@ -746,6 +746,9 @@ byte-pinned to `ios/BobPhone/CommRules.swift` from `enum CommRules {` down
 (`test_comm_rules.py`, which also runs it under `swiftc`). Escape on Comm
 is `RailLayout.escapeRung` after the composer's own claim on it (*The composer keeps up with the terminal*); the arrows walk no rows there.
 Hold to talk from any app: `docs/comm-composer.md`.
+A sent bubble leaves once a person's turn records it (`CommChat.heard`, the
+phone's two bubble paths too): equal or held words, or, from 40 non-blank
+characters, the same ones in another order. One turn takes one bubble.
 
 Three rules in the API layer (`Models.swift` — envelope and fleet — with
 `BoardModels`, `EnrollmentModels`, `TerminalModels`, `ActionModels`;
@@ -858,7 +861,10 @@ green in hue and lightness), ended `Theme.faint` with a hollow dot.
   call since the person's last words ("Read · CommChat.swift", cut at 64),
   then "step N · 1m 42s" counted from the person's message. On the Mac
   `CommWorkingRow` keeps its verb only before the first call and paints the
-  clock alone; the phone draws `ChatWorkingLine` while the row runs.
+  clock alone; the phone draws `ChatWorkingLine` while the row runs. While
+  the row carries `compacting_since`, `CompactingRow` / `CompactingLine`
+  stand under it, alone for an idle agent; words, clock, limit and fold are
+  `CompactingRule`, byte-equal (`test_chat_cards_swift.py`).
 - **A receipt ends each exchange** (`CommChat.receipts`): "✓ Finished 14:32 ·
   3m 05s · 12 steps" under the exchange's last reply, in the turn blue; the
   newest exchange has none while the agent runs. The Mac caches receipts and

@@ -314,26 +314,19 @@ async def test_a2_a_coordinator_is_not_handed_it_after_a_persons_turn(world):
 # --- audit 3: the spent-budget question can route -----------------------------
 
 
-def test_a3_the_spent_budget_question_passes_the_screen():
+def test_a3_a_runs_parked_questions_pass_the_screen():
     text = (ROOT / ".claude/skills/buildidea/references/implement-questions.md"
             ).read_text(encoding="utf-8")
-    section = text.split("## The spent-budget question")[1].split("\n## ")[0]
-    quoted = re.findall(r"`ask: ([^`]+)`|`option: ([^`]+)`", section)
-    said = [" ".join((a or b).split()) for a, b in quoted]
-    assert len(said) == 4
-    for words_ in said:
-        assert lr.screen_text(words_) == "", words_
-
-
-def test_a3_the_queue_stop_question_passes_the_screen():
-    text = (ROOT / ".claude/skills/buildidea/references/implement-questions.md"
-            ).read_text(encoding="utf-8")
-    section = text.split("## When the queue stops a card")[1].split("\n## ")[0]
-    quoted = re.findall(r"`ask: ([^`]+)`|`option: ([^`]+)`", section)
-    said = [" ".join((a or b).split()) for a, b in quoted]
-    assert len(said) == 4
-    for words_ in said:
-        assert lr.screen_text(words_) == "", words_
+    for heading, count in (
+            ("## The spent-budget question", 4),
+            ("## When the queue stops a card", 4),
+            ("## When something outside the card stops the run", 3)):
+        section = text.split(heading)[1].split("\n## ")[0]
+        quoted = re.findall(r"`ask: ([^`]+)`|`option: ([^`]+)`", section)
+        said = [" ".join((a or b).split()) for a, b in quoted]
+        assert len(said) == count, heading
+        for words_ in said:
+            assert lr.screen_text(words_) == "", words_
 
 
 # --- audit 4: the reply box is the person's turn ------------------------------

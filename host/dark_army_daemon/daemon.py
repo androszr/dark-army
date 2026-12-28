@@ -48,6 +48,7 @@ from . import access_log
 from . import agents_poll
 from . import image_preview
 from . import comm_complete
+from . import compaction
 from . import alerts as alerting
 from . import backups
 from . import offsite
@@ -56,6 +57,7 @@ from . import analytics as analytics_mod
 from . import cpu_watch
 from . import account_handoff
 from . import limit_resume
+from . import quiet_launch
 from . import board
 from . import merge_trip
 from . import needs_you
@@ -943,8 +945,8 @@ OFF_ROSTER_STAGE_REFUSAL = ("this card names a helper this project does not "
 # place a refusal can be *heard*: the five board verbs ride a `tools/call`, and
 # an unanswered one is a session waiting for ever. Everything else on the hook
 # socket is fire-and-forget and simply goes nowhere.
-ENROLLMENT_REFUSAL = ("this project is not enrolled with Dark Army — enrol it from "
-                      "Dark Army's panel (⋯ → Projects) to use the board from here")
+ENROLLMENT_REFUSAL = ("this project is not enrolled with Dark Army — add it in "
+                      "Dark Army's Settings ▸ Projects to use the board from here")
 
 # The two knowledge verbs' own refusals. Both name what did *not* happen: a
 # model told only "refused" will try again with a project name, which is the
@@ -2155,6 +2157,16 @@ class _HookStep(NamedTuple):
     error_kind: str = ""
 
 
+#: How often a port somebody else holds is looked at, how long it must then
+#: stay free before this daemon takes it (longer than the holder's rebuild and
+#: restart, so a restart never loses it to the waiting one), and what is said.
+API_RETRY_SECONDS = 10.0
+API_FREE_SECONDS = 180.0
+API_BLOCKED_WORDS = ("Another program holds Dark Army's port, usually Dark "
+                     "Army in another account on this Mac. Nothing is shown "
+                     "until it has stayed free for three minutes.")
+
+
 class BobDaemon(BoardVerbsMixin, CardSizeMixin, IssueVerbsMixin,
                 ReviewVerbsMixin,
                 MaintenanceVerbsMixin, DeployVerbsMixin,
@@ -2619,12 +2631,17 @@ class BobDaemon(BoardVerbsMixin, CardSizeMixin, IssueVerbsMixin,
         # terminal is still running — the witness the running sweep uses
         # (`_hosted_and_running`).
         self._quiet_at_restart: dict[str, dict] = {}
+        # And every quiet one, until the board is open and says whether a
+        # card still owes it an answer (`_readmit_owed_sessions`).
+        self._quiet_owed_at_restart: dict[str, dict] = {}
         for sid, entry in loaded_states.items():
             if (self._waiting_on_human(sid, entry)
                     or entry.get("last_event", saved_at_most) >= saved_at_most):
                 self._session_states[sid] = entry
-            elif entry.get("hosted"):
-                self._quiet_at_restart[sid] = entry
+            else:
+                self._quiet_owed_at_restart[sid] = entry
+                if entry.get("hosted"):
+                    self._quiet_at_restart[sid] = entry
         restarted = time.monotonic()
         for entry in self._session_states.values():
             entry["last_event_monotonic"] = restarted
@@ -2811,6 +2828,7 @@ class BobDaemon(BoardVerbsMixin, CardSizeMixin, IssueVerbsMixin,
         # the board on every agents push.
         self._manual_due_seen: dict = {}
         self._needs_you_seen: dict = {}
+        self._limits_stop_seen: dict = {}  # each stopped card's `limits_stop`
         self._being_worked_seen: dict = {}
         # A card's parked decision already buzzed the phone: card id ->
         # (fingerprint of the question, flagged-at). Memory only — the buzz
@@ -3085,6 +3103,11 @@ class BobDaemon(BoardVerbsMixin, CardSizeMixin, IssueVerbsMixin,
         # `_save_mission` on the executor; the terminal itself is the
         # broker's across a restart, this is only how to find it again.
         self._mission: dict = mission.load_record(paths_mod.MISSION_PATH)
+        # The team agents opened before this was recorded (`mission.opened`):
+        # the panel's first-press question is for the others.
+        self._team_opened_before = mission.opened_before(
+            paths_mod.SCOUT_AGENT_PATH, paths_mod.FACTORY_FIXES_PATH,
+            paths_mod.CHIEF_QUEUE_PATH)
         # Rebuild & restart's published facts (`rebuild_state`): the menu-bar
         # app owns the truth and tells us through `set_rebuild_state`; a
         # fresh process is seeded from the stamp the last successful rebuild
@@ -3144,8 +3167,10 @@ class BobDaemon(BoardVerbsMixin, CardSizeMixin, IssueVerbsMixin,
             persist="pytest" not in sys.modules,
             sock_path=str(PTY_SOCK_PATH),
             pid_path=str(PTY_PID_PATH),
-            own_groups=True)
+            own_groups=True,
+            keeper_job=True)
         self._pty.on_started = self._note_terminal_group
+        self._pty.on_keeper = self._note_keeper_group
         self._pty.on_broker_stop = self._on_broker_stop
         ptyhost.install(self._pty)
         session_io.set_watch(self._line_watch)
@@ -3202,6 +3227,9 @@ class BobDaemon(BoardVerbsMixin, CardSizeMixin, IssueVerbsMixin,
         # reference. Taken back from `merge-trip.json` in `run()`.
         self._merge_trips: dict = {}
         self._merge_trip_file_lock = threading.Lock()
+        # `(root, cause card ids)` the last board pass found landed, for
+        # `_flush_merge_trip_landings`.
+        self._merge_trip_looks: list = []
         # Serialises the *read-then-write* of a board mutation, and nothing
         # more. `update_card` and `reorder_card` both have to know which column
         # a card was in immediately before the write in order to tell an
@@ -3411,6 +3439,8 @@ class BobDaemon(BoardVerbsMixin, CardSizeMixin, IssueVerbsMixin,
             (e for e in self._unenrolled.values()
              if not enrollment.root_enrolled(e.get("root") or "")),
             key=lambda e: e.get("last_seen") or 0.0, reverse=True)
+        # Started Claude sessions that have said nothing yet (`quiet_launch`).
+        out["quiet"] = quiet_launch.rows(self)
         out["pending"] = [{"root": e["root"], "label": e["label"],
                            "last_seen": e.get("last_seen", 0.0)}
                           for e in pending]
@@ -4740,8 +4770,7 @@ class BobDaemon(BoardVerbsMixin, CardSizeMixin, IssueVerbsMixin,
         if self._observers:
             self._notify_observers("on_notification_change", self._notification_snapshot())
 
-        if event != "compact":
-            await self._wake_surfaces()
+        await self._wake_surfaces()
 
         if changed:
             self._persist_sessions()
@@ -7995,14 +8024,63 @@ class BobDaemon(BoardVerbsMixin, CardSizeMixin, IssueVerbsMixin,
         once this returns, and the menu bar's launch push to the panel
         usually went out before it (28 Nov 2026: three presses of Review &
         merge all came back 403 in that gap), so the observers hear of it at
-        once (`on_desk_token_ready`)."""
+        once (`on_desk_token_ready`).
+
+        A failed bind is said (`api_blocked`, so the panel does not connect to
+        whoever does hold the port: another account's Dark Army would show it
+        that account's work) and tried again until it succeeds."""
         try:
             await self._api.start()
         except OSError as exc:
             logger.warning("API not started: %s", exc)
+            self._api_blocked = API_BLOCKED_WORDS
+            self._api_retry_task = asyncio.create_task(
+                self._retry_loopback_api())
+            self._notify_observers("on_api_blocked_changed")
             return
         if self.desk_token():
             self._notify_observers("on_desk_token_ready")
+
+    async def _retry_loopback_api(self) -> None:
+        """Take the port once it has been free for `API_FREE_SECONDS`."""
+        loop = asyncio.get_running_loop()
+        free_since = None
+        while True:
+            await asyncio.sleep(API_RETRY_SECONDS)
+            if not await self._api_port_free():
+                free_since = None
+                continue
+            if free_since is None:
+                free_since = loop.time()
+            if loop.time() - free_since < API_FREE_SECONDS:
+                continue
+            try:
+                await self._api.start()
+            except OSError:
+                free_since = None
+                continue
+            self._api_blocked = ""
+            self._notify_observers("on_api_blocked_changed")
+            return
+
+    async def _api_port_free(self) -> bool:
+        """Whether nothing listens there. Asked by connecting, never by
+        binding: a trial bind could take the port from under its owner's
+        restart."""
+        try:
+            _, writer = await asyncio.wait_for(
+                asyncio.open_connection("127.0.0.1", self._api.port), 1.0)
+        except ConnectionRefusedError:
+            return True
+        except (OSError, asyncio.TimeoutError):
+            return False
+        writer.close()
+        return False
+
+    def api_blocked(self) -> str:
+        """Why the loopback API is not this daemon's, or "". Safe from any
+        thread."""
+        return getattr(self, "_api_blocked", "")
 
     def desk_token(self) -> str:
         """The loopback door's desk token, for the panel's context push alone.
@@ -8402,6 +8480,9 @@ class BobDaemon(BoardVerbsMixin, CardSizeMixin, IssueVerbsMixin,
                          now=time.time(), now_mono=time.monotonic(),
                          machine_prompt=machine_prompt, source=source,
                          own_prompt=own_prompt, error_kind=error_kind)
+        if (before is not None or event != "compact") and self._compactions().note(
+                session_id, event, hook, agent_id, step.now):
+            self._push_when_compaction_lapses()
         apply = self._STATE_STEPS.get(event)
         if apply is not None and apply(self, session_id, step) is False:
             return False
@@ -8609,6 +8690,21 @@ class BobDaemon(BoardVerbsMixin, CardSizeMixin, IssueVerbsMixin,
 
     def _step_compact(self, session_id: str, step) -> None:
         self._touch_session(session_id, step.now)
+
+    def _compactions(self) -> compaction.Compactions:
+        held = self.__dict__.get("_compacting")
+        if held is None:
+            held = self.__dict__["_compacting"] = compaction.Compactions()
+        return held
+
+    def _push_when_compaction_lapses(self) -> None:
+        """A compaction whose end never comes sends nothing: one push at the
+        limit takes its line off the surfaces."""
+        try:
+            loop = asyncio.get_running_loop()
+        except RuntimeError:
+            return
+        loop.call_later(compaction.LIMIT_SECONDS + 1, self._schedule_agents_push)
 
     def _turn_failed(self) -> set:
         """Sessions whose last turn ended on a `StopFailure`, for
@@ -9061,8 +9157,10 @@ class BobDaemon(BoardVerbsMixin, CardSizeMixin, IssueVerbsMixin,
         card, or `waiting` / `error`; `confused` only beside a card), since nobody at the desk
         means no events and a dead process is still caught by the liveness
         check; one parked on an async child (`_parked_on_async_child`); one
-        with a tool call still running (`_in_tool_call`); and one still
-        running in a terminal Dark Army hosts (`_hosted_and_running`).
+        with a tool call still running (`_in_tool_call`); one still
+        running in a terminal Dark Army hosts (`_hosted_and_running`); and one
+        whose card keeps an answer for it while its process lives
+        (`_kept_for_answer`).
         """
         now_mono = time.monotonic()
         limit = self._session_staleness_timeout
@@ -9075,7 +9173,8 @@ class BobDaemon(BoardVerbsMixin, CardSizeMixin, IssueVerbsMixin,
                     and not self._in_tool_call(entry)
                     # Still running in a terminal Dark Army hosts: the roster
                     # will not bring it back (`_hosted_and_running`).
-                    and not self._hosted_and_running(sid))
+                    and not self._hosted_and_running(sid)
+                    and not self._kept_for_answer(sid, entry))
 
         doomed =[sid for sid, entry in self._session_states.items() if expired(sid, entry)]
         for sid in doomed:
@@ -11646,6 +11745,10 @@ class BobDaemon(BoardVerbsMixin, CardSizeMixin, IssueVerbsMixin,
                 "_turn_failed": sid in self._turn_failed(),
                 "_category": categories.get(sid, "sleeping"),
             })
+            # Only while it lasts, so every other row keeps its shape.
+            since = self._compactions().since(sid, now)
+            if since:
+                stubs[-1]["compacting_since"] = since
 
         # Sessions Claude knows about and the hook stream does not: background
         # agents emit none of the terminal-shaped events the rest of the daemon
@@ -14066,6 +14169,8 @@ class BobDaemon(BoardVerbsMixin, CardSizeMixin, IssueVerbsMixin,
         """
         if not session_id:
             return None
+        if session_id.startswith(quiet_launch.PREFIX):
+            return quiet_launch.handle_for(self, session_id)
         handle = self._pty.for_session(session_id)
         if handle is not None:
             self._mark_hosted(session_id)
@@ -16444,6 +16549,12 @@ class BobDaemon(BoardVerbsMixin, CardSizeMixin, IssueVerbsMixin,
                     await self._publish_board()
             except Exception:
                 logger.warning("deploy reconcile failed", exc_info=True)
+        # A paused project whose cause has landed, before the drain so its
+        # waiting cards start on this pass.
+        try:
+            await self._flush_merge_trip_landings()
+        except Exception:
+            logger.debug("merge trip landings failed", exc_info=True)
         # The queue the reconcile just decided on. Immediately after it and
         # before everything else here, because it is the only one of these
         # flushes that opens a window on somebody's screen — a person watching
@@ -16709,7 +16820,9 @@ class BobDaemon(BoardVerbsMixin, CardSizeMixin, IssueVerbsMixin,
         on a foreground snapshot, so the buzz stays on the Lock Screen until
         the app is opened, and with Mac banners off it is the only interrupt
         for a door burst. Any other alert with an empty session id is
-        unlisted. ``listed`` of ``None`` (the list could not be read) gates
+        unlisted. A blocking question in the queue (`QUEUE_BLOCKING_RULE`) is
+        exempt: its listing is the queue's item, and a Lead's session is not
+        on Needs you. ``listed`` of ``None`` (the list could not be read) gates
         nothing. Identity-preserving; order kept."""
         if listed is None:
             return [], list(pending)
@@ -16721,7 +16834,9 @@ class BobDaemon(BoardVerbsMixin, CardSizeMixin, IssueVerbsMixin,
             # `picks` state (the phone's `r:<run id>` entry), not a session.
             if isinstance(alert, dict) and (
                     alert.get("kind") in alerting.MACHINE_KINDS
-                    or alert.get("kind") == alerting.KIND_PICKS):
+                    or alert.get("kind") == alerting.KIND_PICKS
+                    # Its listing is the queue's item, not a Needs you session.
+                    or alert.get("rule") == alerting.QUEUE_BLOCKING_RULE):
                 rest.append(alert)
             elif sid and sid in listed:
                 rest.append(alert)
@@ -17639,8 +17754,10 @@ class BobDaemon(BoardVerbsMixin, CardSizeMixin, IssueVerbsMixin,
         when named choices are offered, `choices` - a count 1..3, never the
         words; a machine alert (no session) and a finish
         carry nothing; a picks kind carries `act: "review"` with `run_id` —
-        a foreground button, no write — on every phone. Identifiers only —
-        the question's words never ride.
+        a foreground button, no write — on every phone; a queue question
+        (`QUEUE_BLOCKING_RULE`) carries nothing, since a typed reply would
+        pass the queue by. Identifiers only — the question's words never
+        ride.
         """
         if len(pending) != 1:
             return {}
@@ -17648,6 +17765,8 @@ class BobDaemon(BoardVerbsMixin, CardSizeMixin, IssueVerbsMixin,
         if str(alert.get("kind") or "") == alerting.KIND_PICKS:
             rid = str(alert.get("run_id") or "")
             return {"act": "review", "run_id": rid} if rid else {}
+        if str(alert.get("rule") or "") == alerting.QUEUE_BLOCKING_RULE:
+            return {}
         sid = str(alert.get("session_id") or "")
         if not sid:
             return {}
@@ -17745,6 +17864,13 @@ class BobDaemon(BoardVerbsMixin, CardSizeMixin, IssueVerbsMixin,
         own (`terminal_carrier`)."""
         self.track_event("terminal_group_set",
                          {"outcome": outcome, "reason": reason})
+
+    def _note_keeper_group(self, outcome: str, started: str,
+                           reason: str) -> None:
+        """One terminal keeper met: whether a Force Quit of Dark Army would
+        end it, and how it was started (`ptyhost.on_keeper`)."""
+        self.track_event("keeper_group_read", {
+            "outcome": outcome, "started": started, "reason": reason})
 
     def phone_analytics_collecting(self) -> bool:
         """Whether the Mac wants the phone's usage notes: `Analytics.active()`
@@ -18293,6 +18419,7 @@ class BobDaemon(BoardVerbsMixin, CardSizeMixin, IssueVerbsMixin,
         self._lead_route_forget(sid)
         state = self._session_states.pop(sid, None)
         self._turn_failed().discard(sid)
+        self._compactions().forget(sid)
         # The repo economy's per-session memory (the stuck counter, the nudge
         # policy, the trail offset, the used tool servers), folded into the
         # project's tool usage on the way out.
@@ -18312,7 +18439,7 @@ class BobDaemon(BoardVerbsMixin, CardSizeMixin, IssueVerbsMixin,
         self._low_priority_sent.pop(sid, None)
         self.__dict__.get("_prompt_submits", {}).pop(sid, None)
         # The Chief's marks count from those submits, so they go with them.
-        for mark in ("handed", "nudges"):
+        for mark in ("handed", "nudges", "follow_ups"):
             (self.__dict__.get("_chief") or {}).get(mark, {}).pop(sid, None)
         # Both are keyed by session id and neither had a removal path, so a daemon
         # running for weeks kept one entry per session it had ever seen. This is
@@ -19516,6 +19643,9 @@ class BobDaemon(BoardVerbsMixin, CardSizeMixin, IssueVerbsMixin,
         await self._stop_steering()
         # Phone presses still running, after the lanes (a press waiting on
         # one hears the lane's own answer first) and before any store closes.
+        retry = getattr(self, "_api_retry_task", None)
+        if retry is not None:
+            retry.cancel()
         if self._api is not None:
             try:
                 await self._api.finish_presses()
@@ -19685,7 +19815,8 @@ class BobDaemon(BoardVerbsMixin, CardSizeMixin, IssueVerbsMixin,
             await self._standing_start()
         except Exception:
             logger.warning("rebuild record not read", exc_info=True)
-        # Paused projects stay paused across a restart until a Resume.
+        # Paused projects stay paused across a restart, until a Resume or
+        # until the cards that stopped have landed.
         self._restore_merge_trips()
 
         self._staleness_task = asyncio.create_task(self._staleness_checker())
@@ -19776,6 +19907,12 @@ class BobDaemon(BoardVerbsMixin, CardSizeMixin, IssueVerbsMixin,
             # copies from.
             loop = asyncio.get_running_loop()
             await loop.run_in_executor(None, self._board.connect)
+            # Before anything reads the cards against the sessions held.
+            try:
+                await self._readmit_owed_sessions()
+            except Exception:
+                logger.warning("sessions owed an answer not restored",
+                               exc_info=True)
             await loop.run_in_executor(None, self._sweep_orphan_attachments)
             # After the store opens and before anything reads the cards: finish
             # the harmless half of whatever the last process was doing and

@@ -202,6 +202,13 @@ sender in `_sealed_run`), so its messages offer neither. Dark Army's own replies
 (the Chief Agent's hand-offs and queue answers, a Lead's `message_card`, a
 decision's push) offer neither: it keeps its own books on whether they arrived.
 
+The same mark is read for a test limit: a `reply` or `terminal_line` entry
+carrying it into the Chief Agent's session is noted as the person's own line
+(`docs/chief-agent.md`, *A test limit in the chat*). A line sent again
+(`Caller.resent`, `Entry.resent`) or replayed never counts there. A `reply`
+(reply box, banner) counts only when it is typed into the terminal; by
+default a tab with a channel gets it over the channel, which is never counted.
+
 **Cancel** (`can_cancel`: waiting, not being typed, a `MESSAGE_KINDS` member,
 `from_door`). The entry must be the session's own or in the lane the session
 types into (a `/clear`'d session shares its terminal's lane).
@@ -253,7 +260,25 @@ The answer to a parked question (`board_decision_answer`, or a Lead's
 - **Alive** means Dark Army holds the session and the card's link is live.
   Otherwise nothing is sent or marked: the next start carries the answer
   (`dispatch.decision_block`).
-- **The mark** (`cards.decision_delivery`): `sending`, then `''`, `not_sent`
+- **A run place first.** A parked card holds no place while its agent is not
+  working, so before anything is typed `_answer_has_place` asks, under
+  `_dispatch_lock`, whether the answered card fits the project's limit
+  (`board_queue.answer_may_go`; the load ceiling and the usage holds are not
+  asked, since it continues work already admitted). A goal, a scout and
+  a card in Done hold no place, and a session already working is not held back. Full, or a start
+  under way: the state is `held`, the card says so, and the answer counts as a
+  claim, so no queued card takes the next free place. `_flush_held_answers`
+  runs in every queue drain, whatever the board switches say, earliest-started
+  run first; only the claim `held` to `sending` sends. **Send again** tries
+  that card once and otherwise says why it still waits. `held` survives a
+  restart and a hand-over; a run that ended keeps the answer for the next
+  Start, and a kept answer whose card moves to Done stays unsent. A session owed an answer is not
+  evicted for silence while its process lives (`_kept_for_answer`, and
+  `_readmit_owed_sessions` after the startup prune). A Lead's kept answer is
+  judged again before it is typed and keeps the immediate send's books; after a
+  restart nothing can vouch for it, so the card says it was not sent. Words the
+  person types into the agent's terminal or reply box are never held.
+- **The mark** (`cards.decision_delivery`): `held` (above), `sending`, then `''`, `not_sent`
   (refused before a byte left) or `unconfirmed` (words may have arrived).
   `mark_decision_delivery` writes what a send did, guarded on card, session,
   question and the state being left; `hand_over_run` is the second writer

@@ -1743,7 +1743,8 @@ struct BoardCardSheet: View {
             reviewMergeRunning: live.reviewMergeRunning,
             reviewMergePlace: live.reviewMergePlace,
             reviewRunning: live.reviewRunning, verdict: live.reviewVerdict,
-            mergeIsYours: mergeOffered(live) && !reviewMergeOffered(live))
+            mergeIsYours: mergeOffered(live) && !reviewMergeOffered(live),
+            limitsStop: live.limitsStop)
         if !reasons.isEmpty {
             VStack(alignment: .leading, spacing: 10) {
                 Text("NOT DONE YET — WHY")

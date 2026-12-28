@@ -511,7 +511,7 @@
       },
       "card_runs_used": {
        "next": "budget_question",
-       "cite": "On `CARD RUNS USED` or `STUCK TWICE ON THIS CARD`, stop and read"
+       "cite": "On `CARD RUNS USED`, `STUCK TWICE ON THIS CARD`, or when something outside the card"
       },
       "phone_cannot_run": {
        "next": "handoff",

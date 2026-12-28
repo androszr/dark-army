@@ -4,8 +4,9 @@
 Run it inside a Dark Army terminal with `host/.venv/bin/python
 tools/force_quit_test_app.py`. It reads which macOS app group (coalition) it,
 Dark Army, the terminal keeper and the other hosted agents are in, and says on
-its window whether a Force Quit of it is safe. `--print` writes the same
-answer with no window. It only reads: it signals nothing, and it closes itself
+its window whether a Force Quit of it is safe, and whether one of Dark Army
+itself would leave the agents running. `--print` writes the same answer with
+no window. It only reads: it signals nothing, and it closes itself
 after ten minutes.
 """
 from __future__ import annotations
@@ -21,6 +22,7 @@ CARRIER = "dark_army_daemon.terminal_carrier"
 SAFE = "Safe to force-quit"
 SHARED = "Do not force-quit: this app shares a group with Dark Army"
 CLOSE_AFTER_SECONDS = 600.0
+ITSELF = "force-quitting Dark Army itself: "
 _PROC_PIDCOALITIONINFO = 20
 
 
@@ -120,6 +122,24 @@ def judge(me: int, apps: list, keepers: list, carriers: list,
     return (SAFE if safe else SHARED, lines)
 
 
+def itself(apps: list, keepers: list, carriers: list, parents: dict,
+           group=coalition) -> str:
+    """What a Force Quit of Dark Army would end. "Keep running" only when
+    Dark Army and the keeper were both found, every id answered and none is
+    shared, agents included."""
+    starters = set(keepers) | set(carriers)
+    others = starters | {pid for pid, ppid in parents.items()
+                         if ppid in starters}
+    mine = [group(pid) for pid in apps]
+    theirs = [group(pid) for pid in sorted(others)]
+    if any(a and b and (a[0] == b[0] or a[1] == b[1])
+           for a in mine for b in theirs):
+        return ITSELF + "would end the terminal keeper and the agents"
+    if not apps or not keepers or None in mine + theirs:
+        return ITSELF + "not known"
+    return ITSELF + "the agents keep running"
+
+
 def show(headline: str, lines: list) -> None:
     from AppKit import (NSApplication, NSApplicationActivationPolicyRegular,
                         NSBackingStoreBuffered, NSFont, NSMakeRect,
@@ -162,7 +182,9 @@ def show(headline: str, lines: list) -> None:
 
 def main(argv: list | None = None) -> int:
     args = sys.argv[1:] if argv is None else argv
-    headline, lines = judge(os.getpid(), *read_processes())
+    found = read_processes()
+    headline, lines = judge(os.getpid(), *found)
+    lines.append(itself(*found))
     print(headline)
     print("\n".join(lines), flush=True)
     if "--print" not in args:

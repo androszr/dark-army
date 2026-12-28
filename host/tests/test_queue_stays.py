@@ -365,7 +365,7 @@ async def test_a_ready_design_is_filed_once_across_a_restart(
     ok, ident = d.chief_queue_file("bob", "Pick the design?", ready="design",
                                    link=LINK)
     assert ok, ident
-    assert seen[-1][1]["ready"] == "design"
+    assert dict(seen)["queue_item_filed"]["ready"] == "design"
     wire = d.chief_asks_snapshot()[0]
     assert (wire["ready"], wire["link"], wire["card_id"]) == ("design", LINK, "")
     ok, detail = d.chief_queue_file("bob", "Again?", ready="design", link=LINK)

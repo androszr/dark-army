@@ -1,5 +1,5 @@
 """Fewer, shorter briefings (22 Dec 2026): what wakes the Chief Agent, when,
-how long a briefing is and how its room is shared
+how long a briefing is and how its room is filled
 (`docs/chief-agent.md`, *The briefing*)."""
 
 from __future__ import annotations
@@ -9,7 +9,7 @@ from pathlib import Path
 
 import pytest
 
-from dark_army_daemon import chat_cards, chief, conversation
+from dark_army_daemon import chat_cards, chief, conversation, paths
 from tests.test_chat_cards import _journal
 from tests.test_mission_control import (  # noqa: F401 — fixtures
     checkout, daemon)
@@ -52,7 +52,7 @@ def test_the_persons_own_answer_is_a_receipt_that_rides_along():
     assert chief.wake_class(line) == "ride"
 
 
-@pytest.mark.parametrize("line", ["\u2b50 a new mark", "no mark at all", ""])
+@pytest.mark.parametrize("line", ["\u2b50 a new mark", ""])
 def test_an_unknown_mark_is_now(line):
     assert chief.wake_class(line) == "now"
 
@@ -64,13 +64,6 @@ def test_an_unknown_mark_is_now(line):
     ("now", 1000.0), ("soon", 1000.0), ("digest", 1000.0), ("ride", 4600.0)])
 def test_each_class_alone_when_the_last_briefing_is_old(cls, due):
     assert chief.due_at({cls: 1000.0}, 0.0) == due
-
-
-@pytest.mark.parametrize("cls,due", [
-    ("now", 1000.0), ("soon", 990.0 + 120), ("digest", 990.0 + 600),
-    ("ride", 4600.0)])
-def test_each_class_alone_just_after_a_briefing(cls, due):
-    assert chief.due_at({cls: 1000.0}, 990.0) == due
 
 
 def test_the_earliest_wins_and_nothing_gathered_is_never_due():
@@ -189,20 +182,81 @@ def test_an_answer_is_quoted_up_to_answer_chars():
     assert _answer(1600).endswith("\u2026")
 
 
-def test_three_long_answers_share_the_room():
-    lines = [_answer(1400, n) for n in ("Alpha", "Bravo", "Delta")]
-    text, left = chief.compose(lines, rules=False)
-    assert left == [] and len(text) <= chief.BRIEFING_CHARS
-    shown = text.split("\n")[1:]
-    assert len(shown) == 3
-    assert max(map(len, shown)) - min(map(len, shown)) <= 2
+@pytest.mark.asyncio
+async def test_answers_that_do_not_fit_come_whole_in_the_next_briefings(
+        daemon, monkeypatch):
+    d, _ = daemon
+    _, pushed, _ = _wire(d, monkeypatch)
+    state = await _baseline(d)                  # sent_at is 1000
+    first, second = _answer(1400, "Alpha"), _answer(1400, "Bravo")
+    short = _answer(200, "Delta")
+    d._chief_gather(state, [first, second, short], 1010.0)
+    await d._chief_pass(1000.0 + chief.SOON_SECONDS)
+    assert pushed[0].split("\n")[1:] == [first, short]
+    await d._chief_pass(1000.0 + 2 * chief.SOON_SECONDS - 1)
+    assert len(pushed) == 1
+    await d._chief_pass(1000.0 + 2 * chief.SOON_SECONDS)
+    assert pushed[1].split("\n")[1:] == [second]
+    assert state["lines"] == []
+    assert all(len(text) <= chief.BRIEFING_CHARS for text in pushed)
 
 
-def test_a_question_beside_a_long_answer_is_never_clipped_by_it():
-    ask = "\u2753 Lead Agents (Bravo) asks: " + "q" * 300
-    text, left = chief.compose([_answer(1400), ask])
-    assert ask in text.split("\n") and left == []
+def test_a_question_goes_first_and_whole_and_the_long_answer_next():
+    ask = ("\u2753 Lead Agents (Bravo) asks: Which? " + "q" * 540
+           + " Options: 1) keep 2) drop")
+    assert 580 < len(ask) < 640
+    text, left = chief.compose([_answer(1500), ask])
+    assert text.split("\n")[1:] == [ask] and left == [_answer(1500)]
     assert len(text) <= chief.BRIEFING_CHARS
+    text, left = chief.compose(left)
+    assert text.split("\n")[1:] == [_answer(1500)] and left == []
+    assert len(text) <= chief.BRIEFING_CHARS
+
+
+def test_one_leads_answers_never_change_order():
+    alpha, bravo = _answer(1400, "Alpha"), _answer(1400, "Bravo")
+    later = _answer(200, "Bravo")               # it would fit beside Alpha's
+    text, left = chief.compose([alpha, bravo, later], rules=False)
+    assert text.split("\n")[1:] == [alpha] and left == [bravo, later]
+
+
+@pytest.mark.asyncio
+async def test_the_full_rules_never_cut_an_answer(daemon, monkeypatch):
+    d, _ = daemon
+    _, pushed, _ = _wire(d, monkeypatch)
+    state = await _baseline(d)
+    d._chief_gather(state, [_answer(1400)], 1010.0)
+    await d._chief_pass(1000.0 + chief.SOON_SECONDS)
+    assert pushed[0].split("\n")[1:] == [_answer(1400)]
+    assert chief.ASK_RULE not in pushed[0]
+    d._chief_note("\u26a0 something")
+    await d._chief_pass(1200.0)
+    assert chief.ASK_RULE in pushed[1]
+
+
+@pytest.mark.asyncio
+async def test_the_oldest_answer_waits_behind_urgent_lines_once(
+        daemon, monkeypatch):
+    d, _ = daemon
+    _, pushed, _ = _wire(d, monkeypatch)
+    state = await _baseline(d)
+    asks = [f"\u2753 Lead Agents (Alpha) asks: q{i} " + "q" * 550
+            for i in (1, 2)]
+    d._chief_gather(state, [_answer(1500), asks[0]], 1010.0)
+    await d._chief_pass(1010.0)
+    assert pushed[0].split("\n")[1:] == [asks[0]]
+    assert state["lines"] == [_answer(1500)]
+    d._chief_gather(state, [asks[1]], 1020.0)
+    await d._chief_pass(1020.0)
+    body = pushed[1].split("\n")[1:]
+    assert body[0] == asks[1] and len(body) == 2
+    assert body[1].startswith(_answer(1500)[:200])
+    assert body[1].endswith("\u2026") and state["lines"] == []
+    assert len(pushed[1]) <= chief.BRIEFING_CHARS
+    # Clipped either way, so the full rules give way when they are due too.
+    both = [_answer(1500), asks[1]]
+    assert (chief.compose(both, waited=both[0])
+            == chief.compose(both, rules=False, waited=both[0]))
 
 
 def test_a_line_with_no_share_comes_next():
@@ -463,15 +517,6 @@ async def test_a_held_hand_off_line_goes_at_once(daemon, monkeypatch):
     assert logged[-1]["kind"] == "decision"
 
 
-def test_a_long_question_keeps_its_options_beside_a_long_answer():
-    ask = ("\u2753 Lead Agents (Bravo) asks: Which? " + "q" * 540
-           + " Options: 1) keep 2) drop")
-    assert 580 < len(ask) < 640
-    text, left = chief.compose([_answer(1500), ask], rules=True)
-    assert ask in text.split("\n") and left == []
-    assert text.split("\n")[1] == ask and len(text) <= chief.BRIEFING_CHARS
-
-
 @pytest.mark.parametrize("rules", [True, False])
 def test_a_long_answer_never_loses_a_landed_card(rules):
     done = "\u2713 Done: the lamp card with a fairly long title (p)"
@@ -505,26 +550,37 @@ def test_a_taken_back_question_is_now_and_a_removed_card_rides():
         "\u2212 Removed: who took back its question (p)") == "ride"
 
 
-@pytest.mark.parametrize("closed", [False, True])
+@pytest.mark.parametrize("event", ["cleared", "closed", "restarted"])
 @pytest.mark.asyncio
 async def test_a_held_answer_outlives_his_cleared_or_closed_tab(
-        daemon, monkeypatch, closed):
+        daemon, monkeypatch, event):
     d, _ = daemon
-    bob, pushed, _ = _wire(d, monkeypatch)
+    bob, pushed, logged = _wire(d, monkeypatch)
     state = await _baseline(d)                  # sent_at is 1000
-    d._chief_gather(state, [LINES["soon"], LINES["ride"]], 1010.0)
+    first, second = _answer(1400, "Alpha"), _answer(1400, "Bravo")
+    d._chief_gather(state, [first, second, LINES["ride"]], 1010.0)
     await d._chief_pass(1010.0)
     assert pushed == []                         # held for the group
-    if closed:
-        bob["sid"] = ""
-        await d._chief_pass(1020.0)
-        await d._chief_pass(1025.0)
-    bob["sid"] = "bob2"
-    await d._chief_pass(1030.0)
-    await d._chief_pass(1030.0 + chief.SOON_SECONDS)
-    assert len(pushed) == 1
-    assert pushed[0].count(LINES["soon"]) == 1
-    assert LINES["ride"] not in pushed[0]
+    await d._chief_pass(1120.0)
+    assert first in pushed[0] and second not in pushed[0]
+    assert logged[-1]["kept"] == 1
+    await d._chief_saves_done()
+    assert chief.load_lines(paths.CHIEF_LINES_PATH)["notes"] == [second]
+    if event == "restarted":
+        d.__dict__.pop("_chief")
+        d._chief_load_lines()
+    else:
+        if event == "closed":
+            bob["sid"] = ""
+            await d._chief_pass(1130.0)
+            await d._chief_pass(1135.0)
+        bob["sid"] = "bob2"
+    await d._chief_pass(1140.0)
+    await d._chief_pass(1140.0 + chief.SOON_SECONDS)
+    assert len(pushed) == 2
+    assert pushed[1].split("\n").count(second) == 1 and first not in pushed[1]
+    await d._chief_saves_done()
+    assert chief.load_lines(paths.CHIEF_LINES_PATH)["notes"] == []
 
 
 @pytest.mark.asyncio

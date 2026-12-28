@@ -18,6 +18,7 @@ sys.path.insert(0, str(REPO / "tools"))
 
 import suite_budget as sb  # noqa: E402  (needs the path above)
 
+from dark_army_daemon.daemon_test_limits import STOP_CAUSE, stop_wishes  # noqa: E402
 from tests import budget_watch, guard_tier  # noqa: E402
 
 A = "host/tests/test_a.py"
@@ -368,7 +369,8 @@ def test_a_test_made_slower_in_place_is_added_time(repo, tmp_path_factory, monke
         head = subprocess.run(["git", "-C", root, "log", "--format=%s"], env=env,
                               capture_output=True, text=True).stdout
         assert head == "base\n" and "GIT_DIR" not in env
-        return dict.fromkeys(keys, 0.1) | was if together[0] or len(keys) == 1 else {}
+        whole, together[0] = together[0], True
+        return dict.fromkeys(keys, 0.1) | was if whole else {}
     monkeypatch.setattr(sb, "base_tree", lambda root, base, dest: not _write(
         Path(dest), {"a": "x"}))
     monkeypatch.setattr(sb, "time_again", timed)
@@ -384,8 +386,8 @@ def test_a_test_made_slower_in_place_is_added_time(repo, tmp_path_factory, monke
             assert _red(repo, ids=ids, measured=measured) is (red and took > 1)
     was[ids[0]] = 1.9  # it took that long before the change
     together[0] = False  # one of them red there: each by itself
-    assert not _red(repo, ids=ids, measured=measured)
-    together[0] = True
+    red, lines = sb.judge(repo, ids=ids, measured=measured)
+    assert not red and "not timed" not in "\n".join(lines)
     monkeypatch.delenv("GIT_DIR")
     assert subprocess.run(["git", "-C", str(real), "log", "--format=%s"],
                           capture_output=True, text=True).stdout == "c\n"
@@ -416,8 +418,16 @@ def test_a_test_made_slower_in_place_is_added_time(repo, tmp_path_factory, monke
 def test_only_the_persons_yes_to_exactly_this_lets_it_grow(repo, monkeypatch):
     new = "host/tests/test_b.py"
     _write(repo, {new: _tests("test_new", "test_more")})
-    code, lines = sb.ask_raise(repo, "host", "it guards the merge")
+    held = (repo / "host/tests/budget/budget.json").read_bytes()
+    assert sb.ask_raise(repo, "host", "it guards the merge")[0] == 1
+    assert (repo / "host/tests/budget/budget.json").read_bytes() == held
+    code, lines = sb.ask_raise(repo, "host", "it guards the merge",
+                               asked="raise the test limit")
     assert code == 0 and lines[0].startswith("host +2 tests +0.02 s on card as ")
+    # A review's stop reads what this prints, both lines, one run or two.
+    answer = "\n".join(("VERDICT: STOP", STOP_CAUSE, *lines,
+                        lines[0].replace("host", "panel", 1), lines[1]))
+    assert [w["suite"] for w in stop_wishes(answer, "card")] == ["host", "panel"]
     assert sb.load_budget(repo)["host"]["ceiling"] == 12
     yes = {"suite": "host", "cases": 2, "seconds": 0.02,
            "tests": lines[0].split(" as ")[1].split(" ")[0]}

@@ -1238,7 +1238,12 @@ NOTIFY_SCRIPT = textwrap.dedent('''\
 
 
     def _on_compact(hook, seen):
-        return _stamped(seen, {"event": "compact"})
+        msg = _stamped(seen, {"event": "compact"})
+        # A helper compacting its own context is not the session compacting.
+        helper = _get(hook, "agent_id", "agentId")
+        if helper:
+            msg["agent_id"] = str(helper)
+        return msg
 
 
     # A helper that waits inside a shell call holds its card for nothing:
@@ -1543,7 +1548,12 @@ NOTIFY_SCRIPT = textwrap.dedent('''\
             "transcript_path": _get(hook, "transcript_path", "transcriptPath"),
         }
         if event in _TOOL_EVENTS:
-            return _stamped(seen, {"event": _TOOL_EVENTS[event], "tool_name": seen["tool_name"]})
+            msg = _stamped(seen, {"event": _TOOL_EVENTS[event], "tool_name": seen["tool_name"]})
+            # A helper's failure or ask says whose it is, as its tool calls do.
+            helper = _get(hook, "agent_id", "agentId")
+            if helper and event != "PostToolUse":
+                msg["agent_id"] = str(helper)
+            return msg
         build = _BUILDERS.get(event)
         return build(hook, seen) if build else None
 
@@ -2019,14 +2029,57 @@ def _backup_unusable_settings(why: str, settings_path=None) -> None:
         backup = path.with_name(f"{path.name}.{stamp}.bak")
         shutil.copy2(path, backup)
         logger.warning(
-            "%s in %s — it will be replaced. Previous contents saved to %s",
+            "%s in %s — left as it is. A copy was saved to %s",
             why, path, backup,
         )
     except OSError:
         logger.warning(
-            "%s in %s and it could not be backed up; it will be replaced",
+            "%s in %s and it could not be backed up; left as it is",
             why, path, exc_info=True,
         )
+
+
+def claude_settings_problem(settings_path=None) -> str:
+    """Why Dark Army cannot put its hooks into Claude's settings file, with the
+    remedy, as one clause for the launch line; `""` when nothing stands in the
+    way. Read-only, never raises, and never names a home folder."""
+    path = _settings_path(settings_path)
+    name = "~/.claude/settings.json"
+    again = ", then press Reinstall hooks"
+    try:
+        if os.path.lexists(path.parent) and not path.parent.is_dir():
+            return "~/.claude is a file, not a folder: move it away" + again
+        try:
+            data = path.read_bytes()
+        except FileNotFoundError:
+            if path.is_symlink():
+                return (f"{name} links to a file that is not there: restore "
+                        "it or remove the link" + again)
+            data = None
+        if data is not None:
+            if data.startswith(b"\xef\xbb\xbf"):
+                return (f"{name} starts with a byte order mark: save it "
+                        "without one" + again)
+            try:
+                text = data.decode("utf-8")
+            except UnicodeDecodeError:
+                return f"{name} is not UTF-8 text: save it as UTF-8" + again
+            try:
+                parsed = json.loads(text)
+            except json.JSONDecodeError as exc:
+                if re.search(r"(?m)^\s*(//|/\*)", text):
+                    return (f"{name} has comments, which JSON does not allow: "
+                            "remove them" + again)
+                return (f"{name} is not valid JSON (line {exc.lineno}): "
+                        "fix it" + again)
+            if not isinstance(parsed, dict):
+                return f"{name} is not a JSON object: fix it" + again
+        folder = path.resolve().parent
+        if folder.is_dir() and not os.access(folder, os.W_OK):
+            return f"the folder of {name} is read-only: allow writing" + again
+    except OSError:
+        return f"{name} cannot be read: check its permissions" + again
+    return ""
 
 
 def read_claude_settings(for_write: bool = False,
@@ -2054,12 +2107,17 @@ def read_claude_settings(for_write: bool = False,
     absent is the main one.
     """
     path = _settings_path(settings_path)
-    path.parent.mkdir(parents=True, exist_ok=True)
-    if not path.exists():
-        return True, {}
+    try:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        if not path.exists():
+            # A link to nothing is the person's to mend, never written through.
+            return not path.is_symlink(), {}
+    except OSError:
+        # `~/.claude` is a file, or cannot be looked into.
+        return False, {}
     try:
         settings = json.loads(path.read_text(encoding="utf-8"))
-    except (json.JSONDecodeError, OSError):
+    except (ValueError, OSError):
         if for_write:
             _backup_unusable_settings("Could not parse JSON",
                                       **_path_kw(settings_path))
@@ -2079,6 +2137,78 @@ def load_claude_settings() -> dict:
     return read_claude_settings()[1]
 
 
+#: The name of the one copy kept from before Dark Army's first edit.
+FIRST_COPY_SUFFIX = ".before-dark-army"
+
+#: The scripts Dark Army's entries run, under either of its names.
+_OUR_SCRIPTS = ("dark-army-notify", "dark-army-shunt", "dark-army-statusline",
+                "bob-companion-notify", "bob-companion-statusline")
+
+
+def _holds_our_entries(data: bytes) -> bool:
+    """Whether a hook group or the status line in this file runs one of Dark
+    Army's scripts. A path merely mentioned (a person's own deny rule) is not
+    an edit of Dark Army's; a file that does not parse was never written."""
+    try:
+        settings = json.loads(data.decode("utf-8"))
+        line = settings.get("statusLine") or {}
+        commands = [line.get("command")]
+        for groups in (settings.get("hooks") or {}).values():
+            for group in groups:
+                commands += [h.get("command") for h in _group_hooks(group)]
+    except (ValueError, AttributeError, TypeError):
+        return False
+    return any(
+        os.path.basename(word) in _OUR_SCRIPTS
+        for command in commands if isinstance(command, str) and command.split()
+        for word in (command.split()[0], command.split()[-1]))
+
+
+def _keep_first_copy(path: Path) -> None:
+    """`settings.json.before-dark-army`, once and never overwritten. Skipped
+    for a file that already carries Dark Army's lines: a copy of that one
+    would be named for something it is not. A copy that cannot be made raises,
+    so the edit does not happen without it."""
+    copy_path = path.with_name(path.name + FIRST_COPY_SUFFIX)
+    if os.path.lexists(copy_path):
+        return
+    try:
+        data = path.read_bytes()
+    except FileNotFoundError:
+        return
+    if _holds_our_entries(data):
+        return
+    # Whole or not at all: a full disk must not leave a cut-short file that
+    # counts as the copy. 0600: a settings file may carry a key.
+    fd, tmp_name = tempfile.mkstemp(dir=str(path.parent),
+                                    prefix=copy_path.name + ".", suffix=".tmp")
+    try:
+        with os.fdopen(fd, "wb") as f:
+            f.write(data)
+        os.chmod(tmp_name, 0o600)
+        os.replace(tmp_name, copy_path)
+    except OSError:
+        try:
+            os.unlink(tmp_name)
+        except OSError:
+            pass
+        raise
+
+
+def _write_target(path: Path, settings_path) -> Path:
+    """Where a write lands: a link's target. The one exception: another
+    account's file linked to the main one stays apart from it, so that link
+    is replaced by a file as before (`account_setup.py`)."""
+    if not path.is_symlink():
+        return path
+    target = Path(os.path.realpath(path))
+    if not target.exists():
+        raise OSError(f"{path.name} is a link to a file that is not there")
+    if settings_path and str(target) == os.path.realpath(CLAUDE_SETTINGS_PATH):
+        return path
+    return target
+
+
 def write_claude_settings(settings: dict, settings_path=None) -> None:
     """Replace settings.json atomically.
 
@@ -2090,8 +2220,14 @@ def write_claude_settings(settings: dict, settings_path=None) -> None:
     filesystem, so the file is either the old one or the new one. A unique
     `mkstemp` sibling rather than the fixed `.tmp` name, so two processes
     saving at once cannot interleave writes into one temp file.
+
+    A file the person keeps as a link (dotfiles) is written where the link
+    points, so it stays a link; and before Dark Army's first edit of a file,
+    one copy of it is kept beside it (`_keep_first_copy`).
     """
     path = _settings_path(settings_path)
+    _keep_first_copy(path)
+    path = _write_target(path, settings_path)
     path.parent.mkdir(parents=True, exist_ok=True)
     try:
         mode = stat.S_IMODE(path.stat().st_mode)
@@ -2408,11 +2544,9 @@ def codex_hooks_config() -> dict:
 
 def are_codex_hooks_installed() -> bool:
     """True if ~/.codex/hooks.json carries both owned Codex groups."""
-    if not CODEX_HOOKS_PATH.exists():
-        return False
     try:
         data = json.loads(CODEX_HOOKS_PATH.read_text(encoding="utf-8"))
-    except (json.JSONDecodeError, OSError):
+    except (ValueError, OSError):
         return False
     if not isinstance(data, dict):
         return False
@@ -2423,11 +2557,9 @@ def are_claude_hooks_installed(settings_path=None) -> bool:
     """True only if every Dark Army hook is registered in Claude settings
     (the main file, or another account's at ``settings_path``)."""
     path = _settings_path(settings_path)
-    if not path.exists():
-        return False
     try:
         settings = json.loads(path.read_text(encoding="utf-8"))
-    except (json.JSONDecodeError, OSError):
+    except (ValueError, OSError):
         return False
     if not isinstance(settings, dict):
         return False
@@ -2436,11 +2568,9 @@ def are_claude_hooks_installed(settings_path=None) -> bool:
 
 def are_grok_hooks_installed() -> bool:
     """True if ~/.grok/hooks/dark-army.json already has our current config."""
-    if not GROK_HOOKS_PATH.exists():
-        return False
     try:
         data = json.loads(GROK_HOOKS_PATH.read_text(encoding="utf-8"))
-    except (json.JSONDecodeError, OSError):
+    except (ValueError, OSError):
         return False
     if not isinstance(data, dict):
         return False
@@ -2504,9 +2634,11 @@ def set_title_env() -> None:
     Takes effect on the next session — all three harnesses read this at
     startup, and nothing here can reach one already running.
     """
-    _set_claude_title_env()
-    _set_grok_title_writer()
-    _set_codex_title_writer()
+    # Each on its own: it runs at every launch, before the status item, and
+    # a harness folder nobody can write must cost a title, not the app.
+    _best_effort("Claude title setting", _set_claude_title_env)
+    _best_effort("Grok title setting", _set_grok_title_writer)
+    _best_effort("Codex title setting", _set_codex_title_writer)
 
 
 def _set_claude_title_env(settings_path=None) -> bool:
@@ -2944,7 +3076,7 @@ def _best_effort(label: str, writer) -> None:
     succeed and never goes through here."""
     try:
         writer()
-    except OSError as exc:
+    except (OSError, ValueError) as exc:
         logger.warning("Could not install %s (%s); continuing without it",
                        label, exc)
 
@@ -2961,11 +3093,17 @@ def install_hooks() -> bool:
     lock-out). Both writes are skipped when the installed copy is current,
     so the order costs nothing on the ordinary launch. The Grok and Codex
     files are best-effort (`_best_effort`): an `OSError` there is a
-    warning, never a failed launch."""
+    warning, never a failed launch. **False when Claude's settings could not
+    be written** (`claude_settings_problem` says why); the rest still
+    happens."""
     install_notify_script()
     install_shunt_script()
-    install_claude_hooks()
+    try:
+        claude = install_claude_hooks()
+    except OSError as exc:
+        logger.warning("Could not write Claude's settings (%s)", exc)
+        claude = False
     _best_effort("Grok hooks", install_grok_hooks)
     _best_effort("Codex hooks", install_codex_hooks)
     _best_effort("Grok rules", install_grok_rules)
-    return True
+    return claude

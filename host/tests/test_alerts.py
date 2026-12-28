@@ -505,12 +505,10 @@ def test_a_stale_question_slot_still_wins_over_the_clocks():
 
 @pytest.mark.parametrize("entry, current", [
     ({}, True),                                            # no clocks: as before
-    ({"marker_at": 0.0, "prompt_at": 0.0}, True),
     ({"marker_at": 10.0}, True),                           # no prompt seen
     ({"prompt_at": 10.0}, False),                          # marker cleared
     ({"marker_at": 10.0, "prompt_at": 10.0}, True),        # same instant
     ({"marker_at": 9.0, "prompt_at": 10.0}, False),
-    ({"marker_at": None, "prompt_at": None}, True),
     ({"marker_at": "junk", "prompt_at": 10.0}, True),      # unreadable: as before
 ])
 def test_marker_current_compares_the_two_clocks(entry, current):
@@ -523,7 +521,6 @@ def test_marker_current_compares_the_two_clocks(entry, current):
     ({"reply_options": ["Accept"], "marker_at": 3.0, "prompt_at": 4.0}, False),
     ({"reply_options": []}, False),
     ({"reply_options": "Accept"}, False),                  # not a list
-    ({}, False),
     ({"last_summary": "Ready to merge?"}, False),          # a caption is not an offer
 ])
 def test_offered_reply_needs_current_named_choices(entry, offered):

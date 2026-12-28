@@ -82,8 +82,8 @@ sit above them.
 
 **The card's run allowance** is another count: the queue counts this card's
 runs in every session, 20 in all and 8 phone test runs, and warns at 12. On
-`CARD RUNS USED` or `STUCK TWICE ON THIS CARD`, stop and read *When the queue
-stops a card* in `references/implement-questions.md`.
+`CARD RUNS USED`, `STUCK TWICE ON THIS CARD`, or when something outside the card
+stops the run, stop and read `references/implement-questions.md`.
 
 When the implementer reports `partial` with a spent gate budget and no confirming run left (`gate.sh`: one, for a fix already written; it was red or refused, or no fix is written), **or** a seventh dispatch would be needed, **stop and ask the person**: the question, its three options and its routes are `references/implement-questions.md`. Never continue past a spent budget on your own, and never relabel a retry as a new phase to escape the count.
 

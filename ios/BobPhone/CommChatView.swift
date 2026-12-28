@@ -287,6 +287,12 @@ struct CommChatView: View {
                     if running, !asksInField {
                         ChatWorkingLine(step: CommChat.liveStep(chatTurns), ticking: selected, name: name)
                     }
+                    // Under the working line while the turn runs, alone when
+                    // idle, on the agent sheet's chat too.
+                    if let since = row?.0.compactingSince,
+                       CompactingRule.elapsed(since: since, now: Date().timeIntervalSince1970) != nil {
+                        CompactingLine(name: name, since: since, ticking: selected)
+                    }
                     ForEach(asksInField ? [] : helpers) { helper in
                         ChatHelperLine(helper: helper, open: openHelpers.contains(helper.id)) {
                             if openHelpers.contains(helper.id) { openHelpers.remove(helper.id) }
@@ -570,7 +576,7 @@ struct CommChatView: View {
     }
 
     private func scrollDown(_ proxy: ScrollViewProxy) {
-        keeper.glideUntil = ProcessInfo.processInfo.systemUptime + ChatPlaceKeeper.glide
+        keeper.beginOwnScroll()
         Motion.animate(.easeOut(duration: 0.2), reduced: reduceMotion) {
             proxy.scrollTo(Self.foot, anchor: .bottom)
         }
@@ -1341,7 +1347,7 @@ struct ChatFollowsBottom: ViewModifier {
                     let quiet = now - keeper.resizedAt > ChatPlaceKeeper.measuring
                     if bottom {
                         arrived()
-                    } else if now < keeper.glideUntil {
+                    } else if keeper.scrollingItself {
                         break
                     } else if quiet || UIAccessibility.isVoiceOverRunning
                         || new.gap > new.frame {
@@ -1411,6 +1417,12 @@ final class ChatPlaceKeeper {
     /// (`scrollDown`): its steps are not the reader leaving.
     var glideUntil: TimeInterval = 0
     static let glide: TimeInterval = 0.35
+    /// The frames that must pass after `glideUntil` too. On a slow phone the
+    /// scroll's last steps land after the time is up; one was taken for the
+    /// reader leaving, and a chat nobody scrolled stayed on old messages.
+    static let glideFrames = 12
+    private var ownScroll: CADisplayLink?
+    private var framesLeft = 0
     /// Tests: a finger is on the chat, which a hosted test cannot put there.
     var touchedInTest = false
     private var correcting = false
@@ -1474,6 +1486,38 @@ final class ChatPlaceKeeper {
         self.link = link
     }
 
+    /// The chat starts its own scroll to the newest (`scrollDown`).
+    func beginOwnScroll() {
+        glideUntil = ProcessInfo.processInfo.systemUptime + Self.glide
+        framesLeft = Self.glideFrames
+        guard ownScroll == nil, scroll?.window != nil else { return }
+        let link = CADisplayLink(target: self, selector: #selector(ownScrollStep))
+        link.add(to: .main, forMode: .common)
+        ownScroll = link
+    }
+
+    /// The chat's own scroll may still move it: no step is the reader's.
+    var scrollingItself: Bool {
+        ownScroll != nil || ProcessInfo.processInfo.systemUptime < glideUntil
+    }
+
+    @objc private func ownScrollStep() {
+        guard scroll?.window != nil else { return endOwnScroll() }
+        guard ProcessInfo.processInfo.systemUptime >= glideUntil else { return }
+        framesLeft -= 1
+        guard framesLeft <= 0 else { return }
+        endOwnScroll()
+        // Wherever its last step left it, a chat nobody scrolled ends here.
+        if gap > 0.5, link == nil, !moving, !reading(), !UIAccessibility.isVoiceOverRunning {
+            toEnd()
+        }
+    }
+
+    private func endOwnScroll() {
+        ownScroll?.invalidate()
+        ownScroll = nil
+    }
+
     /// A jump is under way and no finger has ended it: its steps, and what
     /// changes size around it, are not the reader leaving.
     var gliding: Bool { link != nil && scroll?.isTracking != true }
@@ -1513,6 +1557,7 @@ final class ChatPlaceKeeper {
 
     func detach() {
         endGlide()
+        endOwnScroll()
         endLanding()
         offsetWatch?.invalidate()
         offsetWatch = nil
@@ -1580,7 +1625,7 @@ final class ChatPlaceKeeper {
         // Theirs from here: a finger, a reader further up, or VoiceOver.
         guard scroll?.window != nil, !moving, !reading(),
               !UIAccessibility.isVoiceOverRunning else { return endLanding() }
-        guard link == nil, ProcessInfo.processInfo.systemUptime >= glideUntil else { return }
+        guard link == nil, !scrollingItself else { return }
         landingFrames += 1
         guard landingFrames <= Self.landing else { return endLanding() }
         // Further off than near enough is `CommChat.bottomStep`'s to judge.

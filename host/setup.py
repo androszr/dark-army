@@ -2,6 +2,7 @@
 # The bundle is `Dark Army.app` since 22 Sep 2026; the identifier stays
 # `com.bob-companion.menubar` (notification, automation and LaunchServices
 # records are keyed by it).
+import importlib.util
 import json
 import os
 from pathlib import Path
@@ -73,6 +74,10 @@ OPTIONS = {
         "CFBundleVersion": PLIST_VERSION,
         "CFBundleShortVersionString": PLIST_VERSION,
         "LSUIElement": True,  # menu-bar-only app (no Dock icon)
+        # The floor the downloaded app can honestly claim: the frozen Python
+        # and its libraries are built for macOS 26 or newer, whatever the
+        # panel alone would run on (`panel/Package.swift` says 14).
+        "LSMinimumSystemVersion": "26.0",
         # Hold to talk (`docs/comm-composer.md`): the panel child asks for the
         # microphone and speech recognition, and macOS attributes the request
         # to this, the responsible process, so the strings live here too.
@@ -82,6 +87,11 @@ OPTIONS = {
         "NSSpeechRecognitionUsageDescription": (
             "Dark Army turns what you say into text on this Mac; nothing is "
             "sent elsewhere."),
+        # Terminal windows are driven with `osascript`, and macOS asks on the
+        # app's behalf with these words.
+        "NSAppleEventsUsageDescription": (
+            "Dark Army opens, raises and closes the Terminal windows of your "
+            "sessions."),
         # The testing machines (`docs/testing-machines.md`).
         "NSLocalNetworkUsageDescription": (
             "Dark Army reaches the Macs you add to run tests on them."),
@@ -107,6 +117,12 @@ OPTIONS = {
     "resources": ["dark_army_menubar/icons",
                   "dark_army_menubar/agent_pack"],
 }
+
+# Python 3.15 moved part of `math` into an extension py2app 0.28 does not see;
+# without it `random`, `asyncio`, `secrets` and `tempfile` fail in the bundle.
+# Older Pythons have no such module, so it is named only where it exists.
+if importlib.util.find_spec("_math_integer") is not None:
+    OPTIONS["includes"].append("_math_integer")
 
 setup(
     name="Dark Army",

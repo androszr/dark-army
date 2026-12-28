@@ -896,7 +896,8 @@ DECISION_TOOL = {
         "Routine means: cheap to change later, spends no money, deletes and "
         "publishes nothing, touches no security, secret or permission, and "
         "changes nothing the person asked for. When in doubt, leave the mark "
-        "off."
+        "off. A request to raise a test limit is refused: take other tests "
+        "out instead."
     ),
     "inputSchema": {
         "type": "object",
@@ -1324,7 +1325,9 @@ WAITING_TOOL = {
         "print that text exactly as returned, add nothing and end your turn. "
         "After the person types their reply, call 'answer': Dark Army reads "
         "their own typed line and answers the queue, then you report what it "
-        "says. Risky ones are listed but answered only on the Mac or phone. "
+        "says. Risky ones are listed but answered only on the Mac or phone; "
+        "the one exception is a test limit, which the person's own short "
+        "line from Dark Army's chat answers too. "
         "Never answer, suggest or reword for them."
     ),
     "inputSchema": {
@@ -1461,7 +1464,9 @@ QUEUE_ASK_TOOL = {
         "https link) or a 'plan' (card_id). A ready 'merge' (a Done card_id) "
         "is only for a card the person asked to see before it merges, with "
         "their words in persons_word; whether to merge is otherwise yours to "
-        "decide, never a question. Each is accepted once. Your "
+        "decide, never a question. A higher test limit is refused: only when "
+        "the person asked for one, file the ask-raise line with card_id "
+        "'test-limits' and their words in persons_word. Each is accepted once. Your "
         "recommendation first. Never file next steps "
         "or a stand-by offer: put those in your reply; a 'next' filing is "
         "refused. The answer comes back typed into your chat; never ask it "
@@ -1534,7 +1539,9 @@ QUEUE_ASK_TOOL = {
             "persons_word": {
                 "type": "string", "maxLength": 300,
                 "description": ("With ready 'merge': the person's own words "
-                                "asking to see this card first.")},
+                                "asking to see this card first. With "
+                                "'test-limits': their words asking for the "
+                                "raise.")},
         },
     },
 }

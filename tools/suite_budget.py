@@ -5,7 +5,7 @@ test time, as it adds.
     python3 tools/suite_budget.py card
     python3 tools/suite_budget.py check [--collect]
     python3 tools/suite_budget.py landing --base <commit>
-    python3 tools/suite_budget.py ask-raise --suite S --reason "..." [--seconds N]
+    python3 tools/suite_budget.py ask-raise --suite S --reason "..." --asked "..."
     python3 tools/suite_budget.py suggest --cases N --seconds S
     python3 tools/suite_budget.py suggest --refresh [--record <record.rows.jsonl>]
     python3 tools/suite_budget.py ratchet [--times DUMP] [--panel-log L] [--phone-log L]
@@ -18,7 +18,7 @@ test time, as it adds.
 The contract is `docs/test-budget.md`. The limits are in
 `host/tests/budget/budget.json`. Only the person's press on Dark Army's own
 question makes a raised one count (`approvals`); `ask-raise` writes the wish for
-it. `ratchet` and `suggest --refresh` write too, atomically.
+it, and only with the person's own words asking. `ratchet` and `suggest --refresh` write too, atomically.
 
 A change is measured from the source of the test files it touched, on both
 sides: functions, times the rows of literal tables. A whole host run hands in
@@ -1048,12 +1048,15 @@ def own_repository(tree):
     """Makes an unpacked tree a repository: many tests ask git about theirs."""
     for args in (["init", "-q", "--template="], ["add", "-A", "-f"],
                  ["commit", "-q", "--no-verify", "-m", "base"]):
-        done = subprocess.run(
-            ["git", "-C", str(tree), "-c", "user.name=t",
-             "-c", "user.email=t@example.com", "-c", "core.hooksPath=/dev/null",
-             "-c", "maintenance.auto=false", "-c", "gc.auto=0", *args],
-            env=clean_git(), stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
-            stderr=subprocess.DEVNULL, timeout=120)
+        try:
+            done = subprocess.run(
+                ["git", "-C", str(tree), "-c", "user.name=t",
+                 "-c", "user.email=t@example.com", "-c", "core.hooksPath=/dev/null",
+                 "-c", "maintenance.auto=false", "-c", "gc.auto=0", *args],
+                env=clean_git(), stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+                stderr=subprocess.DEVNULL, timeout=120)
+        except (OSError, subprocess.SubprocessError):
+            return False
         if done.returncode:
             return False
     return True
@@ -1246,8 +1249,8 @@ def _over(root, suite, cases, seconds):
         if _git(root, "rev-parse", "-q", "--verify", "HEAD^2")
         and not _git(root, "ls-tree", "--name-only", "HEAD^2", "--", TOOL)
         else []) + [how,
-        "test budget: only the person may let it grow: python3 "
-        "tools/suite_budget.py ask-raise --suite %s --reason \"...\"" % suite]
+        "test budget: the limit is not raised: take other tests out "
+        "(docs/test-budget.md)"]
 
 
 def judge(root, base=None, suites=SUITES, ids=None, measured=None, timed=True,
@@ -1548,10 +1551,15 @@ def panel_slow_classes(root):
     return {k: (v[0], v[1]) for k, v in out.items()}
 
 
-def ask_raise(root, suite, reason, seconds=0.0):
-    """`(exit code, lines)`. Writes the raise this change needs into its own
-    `budget.json` and prints the line the Chief Agent files. The limit counts
-    only once the person has pressed yes to that question."""
+def ask_raise(root, suite, reason, seconds=0.0, asked=""):
+    """`(exit code, lines)`. Only where the person asked for a raise, their
+    words in `asked`: writes it into this change's own `budget.json` and
+    prints the line the Chief Agent files. The limit counts only once the
+    person has pressed yes to that question."""
+    if not " ".join(str(asked).split()):
+        return 1, ["test budget: the limit is not raised: take other tests out "
+                   "(docs/test-budget.md). Only where the person asked for a "
+                   "raise: --asked \"<their own words>\""]
     base, _mode = find_base(root)
     branch = (_git(root, "symbolic-ref", "-q", "--short", "HEAD") or "").strip()
     reason = " ".join(str(reason).split())
@@ -1582,8 +1590,9 @@ def ask_raise(root, suite, reason, seconds=0.0):
         "%s +%d tests +%.2f s on %s as %s because %s"
         % (suite, cases, seconds, branch, found.tests, reason[:200]),
         "test budget: commit %s. The line above goes to the Chief Agent, who "
-        "files it with dark_army_queue_ask, card_id test-limits. Until the "
-        "person presses yes the change stays red; on a no, put the limit back."
+        "files it with dark_army_queue_ask, card_id test-limits and the "
+        "person's words as persons_word. Until they press yes the change stays "
+        "red; on a no, put the limit back."
         % BUDGET]
 
 
@@ -1774,6 +1783,7 @@ def main(argv=None, root=None):
     one = verbs.add_parser("ask-raise")
     one.add_argument("--suite", choices=SUITES, required=True)
     one.add_argument("--reason", required=True)
+    one.add_argument("--asked", default="")
     one.add_argument("--seconds", type=float, default=0.0)
     one = verbs.add_parser("suggest")
     one.add_argument("--cases", type=int, default=0)
@@ -1807,7 +1817,8 @@ def _run(given, root):
         print("\n".join(lines))
         return code
     if given.verb == "ask-raise":
-        code, lines = ask_raise(root, given.suite, given.reason, given.seconds)
+        code, lines = ask_raise(root, given.suite, given.reason, given.seconds,
+                                given.asked)
         print("\n".join(lines))
         return code
     if given.verb in ("check", "targets"):

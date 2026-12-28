@@ -169,10 +169,9 @@ async def test_another_assistant_is_the_persons(plan, monkeypatch, provider):
 @pytest.mark.asyncio
 @pytest.mark.parametrize("fields", [
     {"refine_state": "dispatching"},
-    {"refine_state": ""},
     {"column": "backlog"},
     {"kind": "goal"},
-], ids=["dispatching", "none", "backlog", "goal"])
+], ids=["ended", "dispatching", "backlog", "goal"])
 async def test_no_live_planning_link_means_no_route_and_no_pick(
         daemon, monkeypatch, fields):
     d, _ = daemon

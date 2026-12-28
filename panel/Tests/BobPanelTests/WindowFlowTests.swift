@@ -23,6 +23,7 @@ final class WindowFlowTests: XCTestCase {
     override func tearDown() async throws {
         window?.close()
         window = nil
+        FirstVisitGate.shared.pending = nil
         MissionTabChoice.shared.selected = chosen
         DemoWindow.stopAccessibility()
     }
@@ -458,8 +459,15 @@ final class WindowFlowTests: XCTestCase {
     func testARefusedSupportOpenSaysSo() throws {
         try mount()
         client.snapshot.mission.tabs = []
+        PanelPlacement.saveAgentsVisited([])
         window.settle(0.2)
         press(.window(.go(.support)))
+        window.settle(0.8)
+        // A person's first start is asked before anything is opened.
+        let ask = try XCTUnwrap(FirstVisitGate.shared.pending)
+        XCTAssertEqual(ask.place, .support)
+        XCTAssertTrue((nav.agentNotes[.support] ?? "").isEmpty)
+        FirstVisitGate.shared.confirm(ask)
         window.settle(0.8)
         XCTAssertFalse((nav.agentNotes[.support] ?? "").isEmpty)
     }
@@ -557,6 +565,12 @@ final class WindowFixRuleTests: XCTestCase {
         XCTAssertEqual(LookPill(kind: .connecting, action: {}).words, "Connecting…")
         XCTAssertEqual(WindowToolbar.detail(shown: [], order: [], link: .connecting),
                        "All projects")
+        // Another program holds the port: neither clear nor live.
+        XCTAssertEqual(WindowToolbar.pill(link: .live, needs: 0, blocked: true),
+                       .notAnswering("Not connected"))
+        XCTAssertEqual(WindowToolbar.detail(shown: [], order: [], link: .live,
+                                            blocked: true),
+                       "All projects · not connected")
     }
 
     func testThePhoneLinkBannerSaysSinceWhen() throws {

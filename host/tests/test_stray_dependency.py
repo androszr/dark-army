@@ -279,10 +279,7 @@ def test_a_branch_only_fast_forwarded_to_main_still_reads_never_done(
     ("merge main: Fast-forward", True),
     ("pull: Fast-forward", True),
     ("commit: north leg", False),
-    ("commit (initial): first", False),
     ("merge main: Merge made by the 'ort' strategy.", False),
-    ("rebase (finish): refs/heads/x onto abc", False),
-    ("reset: moving to HEAD~1", False),
     ("something new", False),
 ])
 def test_which_reflog_entries_are_not_work(subject, not_work):

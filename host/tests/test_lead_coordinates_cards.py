@@ -10,7 +10,8 @@ from unittest.mock import AsyncMock
 
 import pytest
 
-from dark_army_daemon import board_queue, channel_server, chief, daemon_handoff_verbs as hv
+from dark_army_daemon import (board_queue, channel_server, chief, daemon_handoff_verbs as hv,
+                              merges)
 from tests.test_mission_control import (  # noqa: F401 — fixtures
     checkout, daemon)
 
@@ -167,11 +168,82 @@ async def test_plan_attached_and_finished_go_to_the_lead(daemon, monkeypatch):
     await d._chief_pass(1030.0)
     assert len(queued) == 2 and "dark_army_review_merge" in queued[1][1]
     assert "it needs nobody's word" in queued[1][1]
+    # A stop on the test limits alone: told once, then once more on the yes,
+    # and the next review's own commits are no new stop.
+    for at, told, words, card in (
+            (1031.0, 3, "a test limit waits for your yes",
+             {"limits_stop": "waiting"}),
+            (1032.0, 4, "dark_army_review_merge", {"limits_stop": "approved"}),
+            (1033.0, 4, "", {"limits_stop": "approved"}),
+            (1034.0, 4, "", {"limits_stop": "changed",
+                             "review_merge_running": True})):
+        d._board_state = {"cards": [_card(column="done", review_verdict="stop",
+                                          **card)]}
+        await d._chief_pass(at)
+        assert len(queued) == told and words in queued[-1][1], card
+    # The yes came before the stop was written down: still told.
+    d._chief_review_stopped("c1")
+    d._board_state = {"cards": [_card(column="done", review_verdict="stop",
+                                      limits_stop="approved")]}
+    await d._chief_pass(1035.0)
+    assert len(queued) == 5 and "dark_army_review_merge" in queued[4][1]
     # Merged: the coordination ends.
     d._board_state = {"cards": [_card(column="done", merge_state="merged")]}
     await d._chief_pass(1040.0)
     assert d._chief_state()["coordinating"] == {}
     assert not d._coordinates("main")
+
+
+@pytest.mark.asyncio
+async def test_a_limit_only_stop_is_sent_on_once(daemon, monkeypatch,
+                                                tmp_path):
+    d, _ = daemon
+    events, _, queued = _lead(d, monkeypatch, [_card(column="done")])
+    await d._chief_pass(1000.0)
+    d._chief_coordinate("lead-main", "c1")
+
+    async def stop(at, **kw):
+        d._chief_review_stopped("c1")
+        d._board_state = {"cards": [_card(
+            column="done", review_verdict="stop", **kw)]}
+        await d._chief_pass(at)
+        return queued[-1][1]
+
+    said = await stop(1010.0, limits_stop="refused")
+    assert "Press Review & merge" in said and "take tests out" in said
+    assert ("lead_coordination_routed", {"kind": "limits_stopped"}) in events
+    # The Lead presses, which rebuilds the record; a restart keeps the count.
+    d._chief_coordinate("lead-main", "c1")
+    path = tmp_path / "lines.json"
+    chief.save_lines(path, d._chief_lines_payload())
+    saved = chief.load_lines(path)["coordinating"]
+    assert saved["c1"]["limits_sent"] == 1
+    d._chief_state()["coordinating"] = saved
+    said = await stop(1020.0, limits_stop="refused")
+    assert "Do not press" in said and "its own card" in said
+    assert "the person's call" in await stop(1030.0)
+    assert len(queued) == 3
+    red = _card(column="done", merge_state="checks_failed",
+                merge_line=merges.TEST_LIMIT_NOTE.format("tests", "", "log"))
+    assert merges.limits_only(red)
+    assert not merges.limits_only(dict(red, review_verdict="stop"))
+    assert not merges.limits_only(dict(
+        red, review_verdict="stop", limits_stop="approved"))
+    said, urgent = chief.diff(chief.card_marks([_card(column="done")]),
+                              chief.card_marks([red]), {}, {})
+    assert not urgent and "person's call" not in said[0]
+    # A card nobody followed: the press that takes it up is the one resend.
+    d._chief_state()["coordinating"] = {}
+    d._board_state = {"cards": [_card(
+        column="done", review_verdict="stop", limits_stop="refused")]}
+    d._chief_coordinate("lead-main", "c1")
+    assert "Do not press" in await stop(1040.0, limits_stop="refused")
+    d._chief_state()["coordinating"] = {}
+    d._board_state = {"cards": [red]}
+    held = d._limit_held("c1")
+    d._board_state = {"cards": [_card(column="done")]}   # the press cleared it
+    d._chief_coordinate("lead-main", "c1", held)
+    assert d._chief_state()["coordinating"]["c1"]["limits_sent"] == 1
 
 
 @pytest.mark.asyncio

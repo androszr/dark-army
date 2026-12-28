@@ -77,11 +77,10 @@ class ScoutingVerbsMixin:
                    and scouting.is_page_card(c) for c in cards):
             return cards
         try:
-            from . import board_queue
             active = self._claiming_session_ids()
             running: dict = {}
             for row in cards:
-                if board_queue.holds(row, active):
+                if self._card_holds(row, active):
                     key = str(row.get("project") or "")
                     running[key] = running.get(key, 0) + 1
             by_id = {c["id"]: c for c in cards if c.get("id")}

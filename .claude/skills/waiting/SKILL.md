@@ -18,7 +18,9 @@ is `action`.
    exactly as returned.
 
 Risky ones are listed, marked, and are never answered from the chat: they
-are answered on the Mac or phone.
+are answered on the Mac or phone. The one exception is a test limit, which
+the person's own short line (one number and A or B, sent alone from Dark
+Army's chat) answers too; Dark Army's list says so.
 
 Never answer for them, never suggest an answer and never reword a question:
 a question you left out or reworded cannot be answered by its number. If the

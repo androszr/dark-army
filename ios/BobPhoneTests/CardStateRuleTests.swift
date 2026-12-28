@@ -14,6 +14,9 @@ final class CardStateRuleTests: XCTestCase {
     }
 
     func testAWaitingSessionAsksForAnAnswerWithHowLong() {
+        var unplanned = card("prep")
+        unplanned.refineState = "ended"
+        XCTAssertEqual(read(unplanned).headline, "Planning ended without a plan")
         var facts = CardStateFacts()
         facts.bucket = "waiting"
         facts.agent = "Mira"
@@ -52,6 +55,10 @@ final class CardStateRuleTests: XCTestCase {
         let reading = read(c)
         XCTAssertEqual(reading.kind, .mergeStopped)
         XCTAssertEqual(reading.detail, "It clashes with newer work.")
+
+        let wire = #"{"id":"c1","column_name":"done","review_verdict":"stop","limits_stop":"approved"}"#
+        let approved = try? JSONDecoder().decode(BoardCard.self, from: Data(wire.utf8))
+        XCTAssertEqual(approved.map { read($0).kind }, .ready)
     }
 
     func testEveryKindHasWords() {

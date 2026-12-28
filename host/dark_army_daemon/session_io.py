@@ -242,8 +242,7 @@ async def _type_into_pty(handle, text: str, newline: bool,
     result = await typed_line.put(
         port, text, line, chunk=PTY_WRITE_CHUNK, gap=PTY_WRITE_GAP_SECONDS,
         enter_gap=PTY_ENTER_GAP_SECONDS, still_clear=still_clear,
-        # A tab would scramble a line typed in pieces on this route.
-        whole="\t" in text, drain_enter=False)
+        drain_enter=False)
     if result == typed_line.ASKING:
         return {"matched": True, "sent": False, "error": PTY_ASKING_REFUSAL}
     if result == typed_line.BUSY:

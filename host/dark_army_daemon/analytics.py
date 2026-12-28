@@ -146,6 +146,7 @@ DIARY_EVENTS = {
     "merge_trip": "merge_trip_raised",
     "branch_merge_all": "branch_merge_all_started",
     "merge_trip_resumed": "merge_trip_resumed",
+    "merge_trip_healed": "merge_trip_healed",
     "board_tidy": "board_cards_tidied",
     "queue_rescored": "queued_card_rescored",
     # Standing loops (`docs/standing-loops.md`).
@@ -172,7 +173,7 @@ DIARY_DETAIL_KEYS = frozenset({
     "backend", "models", "source", "mirror", "assumed", "restart",
     "beside", "rounds", "ready_seconds", "review_seconds", "own_project",
     "with_words", "another_pass", "rerun_tests", "carried_suites",
-    "train",
+    "train", "kept",
 })
 
 #: A refusal's sentence (`dispatch.*_REFUSAL`) → a stable reason. The

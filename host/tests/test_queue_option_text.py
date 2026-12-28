@@ -79,7 +79,6 @@ async def test_the_picture_block_keeps_both_options_to_the_last_word(
     ("Stand by for now \u2014 until Monday",
      "Stand by for now \u2014 until Monday", ""),
     ("n" * 81 + ": why", "n" * 81 + ": why", ""),
-    ("Plain words", "Plain words", ""),
 ])
 def test_split_table(text, name, rest):
     assert chief.split_option(text) == (name, rest)

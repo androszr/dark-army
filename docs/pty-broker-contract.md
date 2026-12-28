@@ -98,6 +98,47 @@ Each job's outcome is counted as `terminal_group_set`. `tools/force_quit_test_ap
 is the harmless window for the one check by hand. Pinned by
 `test_terminal_carrier.py`.
 
+## The keeper has its own group too
+
+A terminal's own group protects it from what its agent opens. The keeper that
+holds every terminal was still born in Dark Army's group, so a Force Quit of
+Dark Army itself ended the keeper and every agent.
+
+So the daemon's host (`PtyHost(keeper_job=True)`; off for every other caller)
+starts the keeper through the same carrier as a terminal:
+`terminal_carrier.start`, with `/dev/null` in place of a terminal, the label
+`com.dark-army.keeper.<token>` and the keeper's usual command line. The
+keeper's parent is that helper (about 8 MB more, once per keeper) and both are
+in a group of their own. The environment crosses the 0600 socket; the plist
+names only the four Python variables. The daemon then lets go of the helper
+(`CarriedProc.let_go`). One attach runs at a time, and a keeper is started
+only on `refused`, so two callers cannot start two.
+
+- **launchd refuses** (`CarrierUnavailable`: nothing was handed over): one
+  WARNING with the reason, and the keeper starts the old way once, in Dark
+  Army's group. An unprotected keeper beats no terminal.
+- **Handed over and silent** (`OSError`): nothing else is started in that
+  attempt. The wait that follows finds the keeper, or the attach fails as
+  before.
+- **launchd never restarts it.** The job is `LaunchOnlyOnce` with no
+  `KeepAlive`: a keeper that closes itself (idle, stranded, `shutdown`), is
+  stopped by the kill switch or crashes stays gone until Dark Army needs one.
+- **The stop record** (*When it stops*) rests on `broker_stop.ExitWatch`,
+  which reads the status of a process that is not Dark Army's child. The old
+  `Popen.poll()` leg exists only for a keeper started the old way. Where macOS
+  refuses the watch the cause is `unknown`, never guessed.
+- **The reading, not a flag.** Once per keeper pid, `app_group.shared` compares
+  the daemon's groups with the keeper's. Shared is one WARNING and changes
+  nothing else; unreadable is `unknown`. Each reading is counted as
+  `keeper_group_read`.
+- **An older keeper** is found by its socket, used as it is and never
+  replaced. One the app started directly shares Dark Army's group only until
+  Dark Army is next restarted from its bundle, which gives the app a new group.
+  The next keeper to start (a Mac restart, login or the kill switch) is the
+  first to use the job.
+- **Logout ends it**, as it ends each terminal's job; the next login starts a
+  new keeper on demand.
+
 ## Connecting, and never doubling up
 
 `_broker_connect()` answers `connected` / `refused` / `unreadable`, and
@@ -363,8 +404,10 @@ only: raw desk keys never wait). Pinned by `test_typed_line_sent.py` (with a
 stand-in box that stalls, `tests/fixtures/stalling_box.py`, and opt-in cases
 on a real CLI, `DARK_ARMY_REAL_CLAUDE=1`) and `test_terminal_line_enter.py`.
 
-*The words.* Pieces of `PTY_WRITE_CHUNK` (256); a `send_text` line holding a
-tab stays one write, and a leading Ctrl-U stays on the first piece. After each
+*The words.* A tab outside a bracketed paste is typed as four spaces (`typed_line.spell_tabs`): Claude
+Code 2.1.352 draws an unfenced tab as four but moves its cursor by one, so the
+pieces after it land early and the message arrives reordered. Pieces of
+`PTY_WRITE_CHUNK` (256); a leading Ctrl-U stays on the first piece. After each
 piece it looks every 20 ms until the box shows the words so far. A box that is
 empty or shows an earlier point is a program behind: after `BEHIND_SECONDS`
 (5) over the line, no Enter and the busy refusal. A box showing anything else,
