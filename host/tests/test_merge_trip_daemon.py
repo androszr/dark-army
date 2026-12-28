@@ -354,23 +354,31 @@ async def test_the_diary_hears_each_trip_once(daemon):
 @pytest.mark.asyncio
 async def test_a_fresh_daemon_still_holds_the_project(daemon, tmp_path):
     d, store = daemon
-    await _trip(d, store, "alpha")
+    a, b, c = await _trip(d, store, "alpha")
     assert paths.MERGE_TRIP_PATH.is_file()
     assert oct(paths.MERGE_TRIP_PATH.stat().st_mode & 0o777) == "0o600"
+    await _land(d, store, a)
+    await _land(d, store, b)
     fresh = BobDaemon(sessions_path=tmp_path / "sessions2.json")
     assert not fresh._auto_start_hold("/tmp/alpha")
     fresh._restore_merge_trips()
     assert fresh._auto_start_hold("/tmp/alpha")
-    ok, _ = await _resume_without_board(fresh)
+    paused = fresh._merge_trips
+    # What landed before the restart still counts: the last cause ends it.
+    _without_board(fresh)
+    await _land(fresh, store, c)
+    assert not fresh._auto_start_hold("/tmp/alpha")
+    fresh._merge_trips = paused                     # and Resume ends it too
+    ok, _ = await fresh.resume_merge_trip("/tmp/alpha")
     assert ok
+    assert not fresh._auto_start_hold("/tmp/alpha")
 
 
-async def _resume_without_board(fresh):
+def _without_board(fresh):
     async def _noop(*a, **kw):
         return None
     fresh._publish_board = _noop
     fresh._drain_queue_now = _noop
-    return await fresh.resume_merge_trip("/tmp/alpha")
 
 
 @pytest.mark.asyncio
@@ -692,27 +700,6 @@ async def test_a_cause_taken_back_after_landing_keeps_the_pause(
     assert d._auto_start_hold("/tmp/alpha") and started == []
     assert _row(d, store)["line"].endswith(
         "so they resume only when you press Resume.")
-
-
-@pytest.mark.asyncio
-async def test_a_restart_in_the_middle_keeps_what_landed(
-        daemon, tmp_path, monkeypatch):
-    d, store = daemon
-    a, b, c = await _trip(d, store, "alpha")
-    await _land(d, store, a)
-    await _land(d, store, b)
-    fresh = BobDaemon(sessions_path=tmp_path / "sessions2.json")
-    fresh._board = store
-    fresh._event_log = d._event_log
-
-    async def _noop(*args, **kw):
-        return None
-    monkeypatch.setattr(fresh, "_publish_board", _noop)
-    monkeypatch.setattr(fresh, "_drain_queue_now", _noop)
-    fresh._restore_merge_trips()
-    assert fresh._auto_start_hold("/tmp/alpha")
-    await _land(fresh, store, c)
-    assert not fresh._auto_start_hold("/tmp/alpha")
 
 
 @pytest.mark.asyncio
