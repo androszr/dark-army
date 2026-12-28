@@ -27,6 +27,8 @@ from .grok_usage import DeltaCache
 from .session_stats import (
     _ACTIONS_RE,
     _CHANNEL_USER_RE,
+    _COMMAND_ECHO_PREFIXES,
+    _COMMAND_NAME_RE,
     _TLDR_RE,
     _is_channel_user_message,
     _is_tool_result,
@@ -63,6 +65,26 @@ COMPACTED_NOTE = "context compacted — the agent continues from a summary"
 CHANNEL_CLOSE_TAG = "</channel>"
 #: The note a usage-limit refusal folds to when Claude Code gave no words.
 LIMIT_NOTE = "usage limit reached — the agent resumes when it resets"
+#: The commands a chat shows as the person's own line. Closed on purpose: the
+#: record does not say who typed one and Dark Army types commands too (a card
+#: opens with `/buildidea`), so only a command the person alone can send
+#: belongs here.
+SHOWN_COMMANDS = frozenset({"waiting"})
+_COMMAND_ARGS_RE = re.compile(r"<command-args>(.*?)</command-args>", re.DOTALL)
+
+
+def shown_command(lead: str) -> str:
+    """A command record as the line that was sent, or `""` to keep it out.
+    The record has to *open* with a command tag: a reminder quoting one is
+    still the machine's."""
+    if not lead.startswith(_COMMAND_ECHO_PREFIXES):
+        return ""
+    name = _COMMAND_NAME_RE.search(lead)
+    if not name or name.group(1) not in SHOWN_COMMANDS:
+        return ""
+    args = _COMMAND_ARGS_RE.search(lead)
+    words = args.group(1).strip() if args else ""
+    return f"/{name.group(1)} {words}" if words else f"/{name.group(1)}"
 
 
 def _is_usage_limit(obj: dict) -> bool:
@@ -510,6 +532,9 @@ def fold_claude(obj: dict, acc: _Accum, *, sidechain: bool = False) -> None:
             _push(acc, "note", ts, text=COMPACTED_NOTE)
             return
         if lead.startswith(_SYNTHETIC_PROMPT_PREFIXES):
+            sent = shown_command(lead)
+            if sent:
+                _push(acc, "user", ts, text=sent)
             return
         pictures = pasted_pictures(content)
         if text.strip() or pictures:

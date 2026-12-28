@@ -139,15 +139,16 @@ def test_a_board_project_choice_is_counted_without_the_name(tmp_path):
     daemon = _Daemon(tmp_path)
     events = [
         {"event": "phone_board_project_chosen",
-         "props": {"scope": "one", "scrolled": True}},
+         "props": {"scope": "one", "scrolled": True, "where": "dashboard"}},
         {"event": "phone_board_project_chosen",
-         "props": {"scope": "dark-army", "scrolled": False}},
+         "props": {"scope": "dark-army", "scrolled": False, "where": "dark-army"}},
     ]
     status, reply, _ = _send(daemon, events)
     assert status == 200 and reply["accepted"] == 2
     rows = [r["properties"] for r in daemon.rows()]
     assert rows[0]["scope"] == "one" and rows[0]["scrolled"] is True
     assert "scope" not in rows[1] and rows[1]["scrolled"] is False
+    assert rows[0]["where"] == "dashboard" and "where" not in rows[1]
 
 
 @pytest.mark.parametrize("how", ["no_key", "switched_off", "environment"])
@@ -430,6 +431,23 @@ def test_the_phone_counts_the_work_cards_presses(action):
 
 def test_a_card_opened_from_the_queue_column_is_listed():
     assert "queue" in phone_analytics.PHONE_EVENTS["phone_card_opened"]["column"]
+    # How long a sheet took to open, and whether the phone was slowed.
+    cleaned = phone_analytics.clean_event("phone_sheet_closed", {
+        "kind": "card", "open_wait": "lt_300", "low_power": True})
+    assert cleaned["open_wait"] == "lt_300" and cleaned["low_power"] is True
+    other = phone_analytics.clean_event("phone_sheet_closed", {
+        "kind": "card", "open_wait": "12 ms"})
+    assert "open_wait" not in other
+    # The change box's event is listed too, by where it was opened.
+    clean = phone_analytics.clean_event
+    assert clean("phone_reopen_box_opened",
+                 {"from": "page", "state": "done"}) == {
+        "from": "page", "state": "done"}
+    assert clean("phone_reopen_box_opened",
+                 {"from": "menu", "state": "merged"}) == {
+        "from": "menu", "state": "merged"}
+    assert not clean("phone_reopen_box_opened",
+                     {"from": "a title", "state": "secret words"})
 
 
 def test_an_opening_is_admitted_with_only_its_listed_words():
@@ -444,4 +462,7 @@ def test_an_opening_is_admitted_with_only_its_listed_words():
     other = phone_analytics.clean_event("phone_opening_ended", {
         "outcome": "crashed", "route": "lan", "last_step": "nowhere",
         "trouble": "Home Wi-Fi 5G"})
+    assert phone_analytics.clean_event(
+        "phone_opening_ended",
+        {"trouble": "home_refused"}) == {"trouble": "home_refused"}
     assert other == {} or not {"outcome", "route", "last_step", "trouble"} & set(other)

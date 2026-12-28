@@ -57,10 +57,12 @@ struct NeedsYou {
     }
 
     /// Whether a card entry opens the card even while its agent is live: what
-    /// it asks about, a parked question or a review's STOP, is on the card.
+    /// it asks about, a parked question, a review's STOP or a finished card's
+    /// stopped merge, is on the card.
     static func opensCard(_ item: InboxItem, _ card: BoardCard) -> Bool {
         item.wire == .decision
-            || (item.wire == .endedWork && card.reviewVerdict == "stop")
+            || (item.wire == .endedWork
+                && (card.reviewVerdict == "stop" || card.column == "done"))
     }
 
     /// The entry after `id` in rank order, wrapping; the first when `id` is

@@ -227,11 +227,23 @@ final class PhoneAnalyticsTests: XCTestCase {
         XCTAssertFalse(notes.store.file.events.contains { $0.name == "phone_sheet_closed" })
         notes.setForeground(true)
         notes.sheetTop(.agent)
+        clock = clock.addingTimeInterval(0.15)
+        notes.sheetDrawn()
+        // A later appearance in the same trail changes nothing.
+        clock = clock.addingTimeInterval(2)
+        notes.sheetDrawn()
         notes.notePress()
         notes.sheetTop(nil)
         let closed = notes.store.file.events.first { $0.name == "phone_sheet_closed" }
         XCTAssertEqual(closed?.props["kind"], .word("agent"))
         XCTAssertEqual(closed?.props["acted"], .flag(true))
+        XCTAssertEqual(closed?.props["open_wait"], .word("lt_300"))
+        XCTAssertNotNil(closed?.props["low_power"])
+        // A sheet that never appeared carries no wait.
+        notes.sheetTop(.card)
+        notes.sheetTop(nil)
+        let unseen = notes.store.file.events.last { $0.name == "phone_sheet_closed" }
+        XCTAssertNil(unseen?.props["open_wait"])
     }
 
     func testABundleCarriesAgesNotClockReadingsAndNoIds() throws {
@@ -365,6 +377,8 @@ final class PhoneAnalyticsTests: XCTestCase {
         XCTAssertEqual(FleetLinks.entry(of: FleetLinks.needsYouURL), .control)
         XCTAssertEqual(FleetLinks.entry(of: FleetLinks.newCardURL), .control)
         XCTAssertEqual(FleetLinks.entry(of: FleetLinks.boardURL), .widget)
+        XCTAssertEqual(FleetLinks.entry(of: FleetLinks.card("c1")), .widget)
+        XCTAssertEqual(FleetLinks.entry(of: FleetLinks.stage("done")), .widget)
     }
 
     func testATaggedLinkStillLandsOnTheSameTab() throws {
@@ -400,5 +414,33 @@ final class PhoneAnalyticsTests: XCTestCase {
         router.open(link)
         XCTAssertNil(router.takeSession(front: .fleet, heard: nil,
                                         now: Date().addingTimeInterval(61)) { $0 })
+        // A named card waits the same way, on the Board; a stage is chosen.
+        let card = FleetLinks.card("c-9")
+        router.open(card)
+        XCTAssertEqual(router.pendingTab, .board)
+        XCTAssertNil(router.takeCard(front: .board, heard: nil, listed: none))
+        XCTAssertEqual(router.takeCard(front: .board, heard: later) { $0 }, "c-9")
+        XCTAssertNil(router.takeCard(front: .board, heard: later) { $0 }, "once")
+        router.open(card)
+        XCTAssertNil(router.takeCard(front: .board, heard: later, listed: none))
+        XCTAssertNil(router.takeCard(front: .board, heard: later) { $0 })
+        // While cards are still being read the caller passes no answer, so
+        // the link holds; a failed read is not waited for.
+        XCTAssertTrue(PhoneRouter.cardsPending(doneWithheld: true, doneFailed: false,
+                                               leftOutOwed: false, leftOutFailed: false))
+        XCTAssertTrue(PhoneRouter.cardsPending(doneWithheld: false, doneFailed: false,
+                                               leftOutOwed: true, leftOutFailed: false))
+        XCTAssertFalse(PhoneRouter.cardsPending(doneWithheld: true, doneFailed: true,
+                                                leftOutOwed: true, leftOutFailed: true))
+        router.open(card)
+        XCTAssertNil(router.takeCard(front: .fleet, heard: nil) { $0 })
+        router.open(card)
+        XCTAssertNil(router.takeCard(front: nil, heard: nil) { $0 })
+        router.open(FleetLinks.stage("in_progress"))
+        XCTAssertEqual(router.pendingTab, .board)
+        XCTAssertEqual(router.takeBoardStage(), .active)
+        router.open(try XCTUnwrap(URL(string: "bobphone://board?stage=nonsense")))
+        XCTAssertEqual(router.pendingTab, .board)
+        XCTAssertNil(router.takeBoardStage())
     }
 }

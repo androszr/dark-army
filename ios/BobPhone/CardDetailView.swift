@@ -86,6 +86,7 @@ struct PhoneCardDetailView: View {
     @Environment(\.dismiss) var dismiss
     @Environment(\.phoneSheetChrome) var chrome
     @Environment(\.dynamicTypeSize) var dynamicTypeSize
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @ObservedObject var presses = LookPresses.shared
 
     var note: String {
@@ -253,6 +254,8 @@ struct PhoneCardDetailView: View {
     /// Set by the press that opens the box and spent by its first
     /// appearance: a remount (another tab, a return) raises no keyboard.
     @State private var focusChangeOnArrival = false
+    /// Stepped by each press that asks for the box; the page scrolls on it.
+    @State private var changeAsks = 0
 
     /// The controls on this screen that wear the queue's mark themselves.
     enum Pressed {
@@ -1138,7 +1141,7 @@ struct PhoneCardDetailView: View {
         if canPromote { add(.promote) }
         if canReopen {
             plain("reopen", "Reopen", "arrow.uturn.backward") {
-                askChange(to: "backlog")
+                askChange(to: "backlog", from: "menu")
             }
         }
         if canSpawnHere && !card.noWorkDue { add(.startHere) }
@@ -1176,7 +1179,12 @@ struct PhoneCardDetailView: View {
         card.column == "done" && board.changeRequestSupported
     }
 
-    private func askChange(to column: String) {
+    private func askChange(to column: String, from origin: String? = nil) {
+        // Counted where the box opens on a finished card: the page's button or
+        // a menu row. Edit passes none and counts nothing.
+        if let origin, changeColumn == nil, card.column == "done" {
+            PhoneAnalytics.shared.reopenBoxOpened(from: origin, state: reading.kind)
+        }
         ask = nil
         clearRefusal()
         settleChange()
@@ -1189,6 +1197,7 @@ struct PhoneCardDetailView: View {
         focusChangeOnArrival = changeColumn == nil
         changeColumn = column
         changeFocused = true
+        changeAsks += 1
     }
 
     /// The box's text. A closing field may write once more; with the box
@@ -1210,12 +1219,18 @@ struct PhoneCardDetailView: View {
         if changeColumn != nil {
             VStack(alignment: .leading, spacing: 8) {
                 LookField(AnotherPass.title, text: changeText,
-                          hint: AnotherPass.example)
+                          hint: AnotherPass.example,
+                          // Fewer at the largest sizes, where eight lines
+                          // would stand taller than the screen.
+                          lines: dynamicTypeSize.isAccessibilitySize ? 2...3 : 4...8)
                     .focused($changeFocused)
-                prose(AnotherPass.example, ink: Look.muted)
-                if AnotherPass.over(changeText.wrappedValue) {
-                    prose("Keep it under \(AnotherPass.maxChars) characters.",
-                          ink: Look.warning)
+                // The field's hint alone at the largest sizes: these lines were
+                // nearly half the box, which stood taller than a small screen.
+                if !dynamicTypeSize.isAccessibilitySize {
+                    prose(AnotherPass.example, ink: Look.muted)
+                }
+                if let excess = AnotherPass.tooLong(changeText.wrappedValue) {
+                    prose(excess, ink: Look.warning)
                 }
                 HStack(spacing: 10) {
                     LookVerbButton(verb: LookVerb(
@@ -1240,8 +1255,12 @@ struct PhoneCardDetailView: View {
                 focusChangeOnArrival = false
                 changeFocused = true
             }
+            .lookProbe("changeBox")
+            .id(Self.changeBoxID)
         }
     }
+
+    private static let changeBoxID = "changeRequestBox"
 
     /// The words already waiting for the next Start.
     @ViewBuilder
@@ -1320,7 +1339,7 @@ struct PhoneCardDetailView: View {
         if column == live.column { return }
         if board.changeRequestSupported
             && AnotherPass.asks(from: live.column, to: column) {
-            askChange(to: column)
+            askChange(to: column, from: "menu")
             return
         }
         // A move drops the press still held, which was made for the old column;
@@ -1655,7 +1674,8 @@ struct PhoneCardDetailView: View {
         }
     }
 
-    var body: some View {
+    /// The page's own scroll, rebuilt by a new page or tab.
+    private var pageScroll: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: Look.Size.gap) {
                 if client.refreshing {
@@ -1685,6 +1705,25 @@ struct PhoneCardDetailView: View {
         }
         // A new page or tab starts at its top.
         .id("\(page)-\(tab.rawValue)")
+    }
+
+    var body: some View {
+        ScrollViewReader { proxy in
+            pageScroll
+                // The box stands at the top of the page, so opened from a
+                // scrolled one it would appear off screen, on the first press
+                // and on a press with the box already open. It is not laid out
+                // until the next turn of the main loop. A rebuild of the scroll
+                // view is no press and changes nothing here.
+                .onChange(of: changeAsks) { _, _ in
+                    DispatchQueue.main.async {
+                        changeFocused = true
+                        Motion.animate(.default, reduced: reduceMotion) {
+                            proxy.scrollTo(Self.changeBoxID, anchor: .top)
+                        }
+                    }
+                }
+        }
         .scrollDismissesKeyboard(.interactively)
         .refreshable {
             PhoneAnalytics.shared.pulled()
@@ -1846,6 +1885,19 @@ struct PhoneCardDetailView: View {
     @ViewBuilder
     private func summaryTab(_ now: CardStateReading) -> some View {
         CardStatePanel(now) { track }
+        // Where to say what should change, on the page and not only behind
+        // the three dots. Plain: the bar keeps the one filled verb.
+        if PhoneCardLayout.asksForChange(
+            column: card.column, supported: board.changeRequestSupported,
+            kind: now.kind, open: changeColumn != nil) {
+            LookVerbButton(verb: LookVerb(
+                id: "askChange", title: "Ask for a change",
+                symbol: "arrow.uturn.backward", role: .plain) {
+                    askChange(to: "backlog", from: "page")
+                }, size: .small)
+                .disabled(sending)
+                .lookProbe("askChange")
+        }
         tabs(now)
         // The goal card's checks, above its Start: a warning that never gates.
         if nextAction == .start, let readiness = card.readiness {

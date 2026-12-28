@@ -38,7 +38,7 @@ strip, the **Map** (`FleetMapPane`, **expand**; `fleet_map_portrait_pressed`
 the fold *what is using this Mac* (`GET /api/processes` every 5 s) and the local model. **It follows the project
 rail**: the rail's choice is what the band, the strip, the Map and the lists keep
 (`DashboardRules.inScope`; the band's "+N elsewhere" goes back to All); the
-prompt reads `~/dashboard/<scope>`; machine, limits, spend stay fleet-wide. Ages ride `DashboardAgeClock` leaf `TimelineView`s gated on
+toolbar's line names it; machine, limits, spend stay fleet-wide. Ages ride `DashboardAgeClock` leaf `TimelineView`s gated on
 `client.visible`; stages and the session → card map are cached
 (`DashboardCardCache`). It decides nothing itself (`DashboardRules`): every press goes through `PanelView`'s
 navigation (`WindowNav`), so the toolbar's Back returns to it. The wide pane stays mounted beneath

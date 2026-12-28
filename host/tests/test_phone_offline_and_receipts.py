@@ -86,7 +86,7 @@ def test_a_404_on_the_new_kind_is_not_an_error():
     start = client.index("func fetchCardSync(")
     body = client[start:start + 1900]
     assert "answer.status == 200" in body
-    assert "forgetPairing()" in body
+    assert "forgetOnProof(answer.goodbye)" in body
 
 
 # --- the refusal both sides recognise -----------------------------------------

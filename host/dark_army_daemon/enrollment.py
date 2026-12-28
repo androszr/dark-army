@@ -449,6 +449,17 @@ def _read_key_at(root: Path) -> tuple:
     return "", None
 
 
+def keys_at(root) -> list:
+    """Every distinct key `root` holds, new folder name first: an un-migrated
+    project can keep a different old one behind it. For redaction, on an
+    executor; never through a link (`_read_file_key`), never raises."""
+    try:
+        found = [_read_file_key(Path(root) / rel) for rel in KEY_CANDIDATES]
+    except (OSError, ValueError, TypeError):
+        return []
+    return list(dict.fromkeys(key for key in found if key))
+
+
 def _write_key_dir(root: Path) -> None:
     """Create `<root>/.dark-army` at 0700 and its self-ignoring `.gitignore`.
 

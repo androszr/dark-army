@@ -1317,3 +1317,20 @@ async def test_the_bounded_paint_rides_the_sealed_door_whole(server, tmp_path, m
         assert "green on the phone" in "".join(t.text())
     finally:
         await daemon._pty.close(handle)
+
+
+@pytest.mark.asyncio
+async def test_a_removed_phones_stream_is_refused_with_its_goodbye(server):
+    from tests import test_terminal_socket as ts
+
+    _srv, daemon, lan_port, paired = await ts._lan_ready(server)
+    assert daemon.unpair_device(paired["device_id"])[0]
+    reader, writer, status, headers, _id = await ts._post_lan_stream(
+        lan_port, paired["key"], 1, "s1")
+    assert status == 403 and headers["content-type"] == "application/json"
+    body = json.loads(await reader.readexactly(int(headers["content-length"])))
+    writer.close()
+    assert body["error"] == "that phone is not paired"
+    assert relay.open_blob(
+        paired["key"], relay.DIR_MAC_TO_PHONE, "pairing-ended|v1",
+        base64.b64decode(body["goodbye"]), ns=relay.HOME) is not None

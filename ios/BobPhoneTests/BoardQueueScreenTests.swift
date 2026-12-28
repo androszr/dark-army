@@ -170,6 +170,13 @@ final class BoardQueueScreenTests: XCTestCase {
                 in: board.reorderNeighbours(of: card)
                     .map { (id: $0.id, priority: $0.priority) })?.beforeId
         }
+        // The kept slot a Board row reads is the same answer, for every card.
+        var snapshot = Snapshot()
+        snapshot.board = held
+        let index = SnapshotIndex(snapshot)
+        for card in held.cards {
+            XCTAssertEqual(index.sooner(id: card.id)?.beforeId, up(card, in: held), card.id)
+        }
         XCTAssertEqual(up(below, in: held), above.id)
         XCTAssertNil(up(queued, in: held), "a column move would take it out of the queue")
         // An older Mac draws the queued card in Backlog, so it is a neighbour.

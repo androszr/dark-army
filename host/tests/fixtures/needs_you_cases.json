@@ -1889,5 +1889,65 @@
     "s:n"
    ]
   }
+ },
+ {
+  "name": "a finished card whose merge stopped",
+  "picture": {
+   "agents": {
+    "running": [],
+    "waiting": [],
+    "sleeping": [],
+    "finished": [],
+    "abandoned": []
+   },
+   "notifications": [],
+   "permissions": [],
+   "board": {
+    "cards": [
+     {
+      "id": "c1",
+      "title": "Points",
+      "project": "Trains",
+      "column_name": "done",
+      "merge_state": "conflict",
+      "needs_you": true,
+      "needs_you_mark": "merge_stop:conflict:0123456789abcdef",
+      "needs_you_line": "Merge needs you: a conflict.",
+      "session_id": "a"
+     }
+    ],
+    "merge_trips": []
+   },
+   "review": {
+    "available": true,
+    "runs": []
+   },
+   "inbox": {
+    "available": true,
+    "acks": []
+   },
+   "mission": {
+    "available": true,
+    "session_id": "",
+    "tabs": []
+   },
+   "setting_asks": {
+    "available": true,
+    "proposals": []
+   }
+  },
+  "expected": {
+   "count": 1,
+   "mac_only": 0,
+   "projects": [
+    {
+     "name": "Trains",
+     "count": 1
+    }
+   ],
+   "keys": [
+    "c:c1"
+   ]
+  }
  }
 ]

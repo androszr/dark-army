@@ -69,6 +69,8 @@ def test_the_strip_is_declared_once_and_drawn_by_the_board():
     assert "PhoneProjectStrip(" not in fleet
     assert "AgentsFilterButton(" in fleet
     assert "PhoneProjectStrip(" in _block(board, "private var projectStrip")
+    dashboard = _code(_read(PHONE / "DashboardView.swift"))
+    assert "PhoneProjectStrip(" in _block(dashboard, "private func projectStrip(")
     # The Board draws no chip of its own: the chip view, its count text and
     # its cap live in the shared strip alone.
     for copied in ("private func chip(", 'Text("\\(count)")', "the chip's own text grows past it",
@@ -164,10 +166,12 @@ def test_the_board_pins_the_project_strip_above_the_scroll():
     assert body.index("projectStrip") < body.index("List {")
 
 
-def test_only_the_board_asks_for_the_slimmer_pinned_strip():
+def test_only_the_board_and_the_dashboard_ask_for_the_slimmer_pinned_strip():
     assert "pinned: true" in _block(_code(_read(BOARD)), "private var projectStrip")
+    dashboard = PHONE / "DashboardView.swift"
+    assert "pinned: true" in _block(_code(_read(dashboard)), "private func projectStrip(")
     others = [p.name for p in PHONE.rglob("*.swift")
-              if p != BOARD and "pinned: true" in _code(_read(p))]
+              if p not in (BOARD, dashboard) and "pinned: true" in _code(_read(p))]
     assert others == []
     strip = _block(_code(_read(FLEET)), "struct PhoneProjectStrip")
     assert "var pinned = false" in strip

@@ -751,10 +751,10 @@ its submodules, and the session state model. `board.py`, `dispatch.py` and
     System Settings.
   - **`build_check.py`**, **`logsetup.py`**, **`dev_build.py`** — the build's
     decisions, the day-long log and the rebuild: `docs/menubar-app-contract.md`.
-  - Restart spawns a **fresh detached process** rather than `os.execv`,
-    which keeps the PID, so macOS will not re-register the
-    `NSStatusItem`. The teardown (`_restart_now`) runs on a **worker thread**
-    and touches no AppKit; `_on_restart` only marks the app as going down.
+  - Restart spawns a **fresh detached process**, never `os.execv` (it keeps
+    the PID, so macOS will not re-register the `NSStatusItem`); its teardown
+    runs on a worker and touches no AppKit. A SIGTERM is Quit
+    (`signal_quit.py`, `docs/kill-switch.md`).
 
 ### Session State Model
 
@@ -782,9 +782,10 @@ hold:
   own transcript answers it: the path is composed from the hook's own
   `transcript_path`, stored **before** the card decision (`.` mangles to `-`
   too), and opened `O_NONBLOCK` on a regular-**fd** test, a hook having chosen
-  that name. The row and the rung share one helper reader, the daemon asks
+  that name. The daemon asks
   again about a held turn, and a plain-prose question can be held
-  while a helper's own command runs, at most 90 minutes (rules and bounds:
+  while a helper's own command runs, at most 90 minutes, 4 h for a command
+  seen working (`command_life`; rules:
   `docs/session-state-contract.md`, *Parked turns*). **A fourth
   rung is the shell's version of the third** (`_background_task_reason`
   over `background_watch`): a `Bash` run in the background returns at once

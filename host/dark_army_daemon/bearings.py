@@ -215,9 +215,14 @@ def call_entries(snapshot, prompts, notified, cards, acks,
             # A merged close is stamped reviewed by the merge itself
             # (`BoardStore.record_merge`), so what reaches here is finished
             # work nobody has merged or marked reviewed yet — say exactly that.
-            tail = (f"not merged: {merges.stop_words(card)}"
-                    if str(card.get("review_verdict") or "") == "stop"
-                    else "not merged or marked reviewed yet")
+            stopped = board_queue.stop_mark_kind(card.get("merge_stop_mark"))
+            if stopped in board_queue.MERGE_STOP_WORDS:
+                tail = ("not merged: "
+                        f"{board_queue.MERGE_STOP_WORDS[stopped][0]}")
+            elif str(card.get("review_verdict") or "") == "stop":
+                tail = f"not merged: {merges.stop_words(card)}"
+            else:
+                tail = "not merged or marked reviewed yet"
             text = f"{closer} finished {title} — {tail}"
             kind = "awaiting_review"
         else:

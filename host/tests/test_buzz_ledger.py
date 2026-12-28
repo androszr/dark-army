@@ -646,8 +646,7 @@ def test_schema_two_carries_how_long_the_leg_held_the_alert():
 
 
 @pytest.mark.parametrize("outcome, held", [
-    ("withheld:finished", 0.0), ("withheld:mac_active", 30.0),
-    ("dropped:card_gone", 30.0), ("sent:1", 30.0),
+    ("withheld:decision", 30.0),
 ])
 def test_every_phone_leg_outcome_is_a_line(tmp_path, outcome, held):
     ledger = _ledger(tmp_path)

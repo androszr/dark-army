@@ -182,6 +182,8 @@ final class PhoneAnalytics {
     private var pressCount = 0
     private var sheetOpenedAt: Date?
     private var sheetPressMark = 0
+    /// How long the open trail's sheet took to first appear; nil until it has.
+    private var sheetWait: String?
     private var sheetKind: String?
     private var composerOpenedAt: Date?
 
@@ -380,6 +382,7 @@ final class PhoneAnalytics {
         sheet = nil
         sheetOpenedAt = nil
         sheetKind = nil
+        sheetWait = nil
         refresh()
     }
 
@@ -479,17 +482,30 @@ final class PhoneAnalytics {
             sheetKind = PhoneAnalyticsRules.snake(kind.rawValue)
         } else if let opened = sheetOpenedAt {
             if foreground, let kind = sheetKind {
-                track("phone_sheet_closed", [
+                var props: [String: PhoneAnalyticsValue] = [
                     "kind": .word(kind),
                     "acted": .flag(pressCount > sheetPressMark),
                     "duration_seconds": .number(PhoneAnalyticsRules.clampSeconds(
                         now().timeIntervalSince(opened))),
-                ])
+                    "low_power": .flag(ProcessInfo.processInfo.isLowPowerModeEnabled),
+                ]
+                if let wait = sheetWait { props["open_wait"] = .word(wait) }
+                track("phone_sheet_closed", props)
             }
             sheetOpenedAt = nil
             sheetKind = nil
+            sheetWait = nil
         }
         refresh()
+    }
+
+    /// The sheet is on screen: how long since the press that opened it. Only
+    /// the first appearance of a trail counts.
+    func sheetDrawn() {
+        guard let opened = sheetOpenedAt, sheetWait == nil else { return }
+        let ms = now().timeIntervalSince(opened) * 1000
+        sheetWait = ms < 100 ? "lt_100" : ms < 300 ? "lt_300"
+            : ms < 1000 ? "lt_1000" : "gte_1000"
     }
 
     /// A press that reaches the Mac (`post` / `enqueue`): the sheet it was
@@ -611,6 +627,14 @@ final class PhoneAnalytics {
     func boardProjectChosen(scope: String, scrolled: Bool) {
         track("phone_board_project_chosen", [
             "scope": .word(scope), "scrolled": .flag(scrolled),
+            "where": .word("board"),
+        ])
+    }
+
+    /// The same choice made on the Dashboard's strip.
+    func dashboardProjectChosen(scope: String) {
+        track("phone_board_project_chosen", [
+            "scope": .word(scope), "where": .word("dashboard"),
         ])
     }
 
@@ -701,6 +725,14 @@ final class PhoneAnalytics {
         track("phone_card_verb_pressed", [
             "verb": .word(verb.rawValue), "from": .word(from),
             "state": .word(state.rawValue)])
+    }
+
+    /// The *What should change?* box opened on a finished card: from the
+    /// page's button or a menu row, and the card's state word. Never words.
+    func reopenBoxOpened(from: String, state: CardStateKind) {
+        guard foreground else { return }
+        track("phone_reopen_box_opened", [
+            "from": .word(from), "state": .word(state.rawValue)])
     }
 
     /// A walk through Quick decisions closed: counts and its length, never

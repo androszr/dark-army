@@ -15,7 +15,7 @@ import UIKit
 /// question or a permission ask is answered with `AnswerBox`'s buttons right
 /// under the turns. The composer and every write stay `CommView`'s.
 struct CommChatView: View {
-    @EnvironmentObject private var sheets: PhoneSheetRouter
+    @Environment(\.phoneSheets) private var sheets
     /// A pressed card the board no longer holds and the Mac did not answer for.
     @State private var cardUnread = false
 
@@ -68,6 +68,10 @@ struct CommChatView: View {
 
     private var isMission: Bool { name == CommChat.title }
 
+    /// The chat's working-out (bubbles, receipts and the rest), counted for
+    /// the tests: one set per new message.
+    nonisolated(unsafe) static fileprivate(set) var worked = 0
+
     @State private var baseline = -1
     /// The session whose catch-up has returned in this appearance: until
     /// then nothing held is called history.
@@ -90,6 +94,9 @@ struct CommChatView: View {
     /// The held window and the held place while scrolled up: plain
     /// references, so setting them redraws nothing.
     @State private var held = ChatHold()
+    /// The turns, bubbles, names and receipts, held until the conversation
+    /// changes; a plain reference, written while drawing.
+    @State private var reading = ChatReading()
     @State private var keeper = ChatPlaceKeeper()
     /// How many of the newest bubbles are drawn (`CommChat.shownAtFirst`);
     /// *Show earlier* adds `CommChat.shownPerPress`.
@@ -143,13 +150,11 @@ struct CommChatView: View {
     }
     private var turns: [ConversationTurn] { client.conversationCache.turns(session) }
 
-    private var chatTurns: [CommChat.Turn] {
-        turns.map { CommChat.Turn(seq: $0.seq, kind: $0.kind, ts: $0.ts, text: $0.text,
-                                  tool: $0.tool, brief: $0.brief, shape: $0.shape,
-                                  names: $0.names) }
-    }
+    private var conversation: CachedConversation? { client.conversationCache.conversations[session] }
 
-    private var allNames: [CommChat.NameRef] { CommChat.allNames(chatTurns) }
+    private var chatTurns: [CommChat.Turn] { reading.chatTurns(session, conversation) }
+
+    private var allNames: [CommChat.NameRef] { reading.allNames(session, conversation) }
 
     /// The phone's own title for each card the names point at.
     private func titles(for names: [CommChat.NameRef]) -> [String: String] {
@@ -173,8 +178,8 @@ struct CommChatView: View {
     /// a press that opens nothing is said and not counted.
     private func openCard(_ id: String, kind: String, action: String) {
         Task {
-            if await sheets.openCard(named: id, board: client.boardCard(id: id),
-                                     fetch: { await client.fetchCard($0)?.card }) {
+            if await sheets?.openCard(named: id, board: client.boardCard(id: id),
+                                     fetch: { await client.fetchCard($0)?.card }) == true {
                 PhoneAnalytics.shared.chatCardAction(kind: kind, action: action)
             } else {
                 cardUnread = true
@@ -182,13 +187,14 @@ struct CommChatView: View {
         }
     }
 
-    private var bubbles: [CommChat.Bubble] { CommChat.chatBubbles(chatTurns) }
+    private var bubbles: [CommChat.Bubble] { reading.bubbles(session, conversation) }
     /// Each finished exchange's receipt, by its last reply's `seq`
     /// (`CommChat.receipts`); the newest waits while the agent or any
     /// helper it started still runs (`CommChat.exchangeOpen`).
     private var receipts: [Int: String] {
-        CommChat.receipts(chatTurns, running: CommChat.exchangeOpen(running: running,
-                                                                   helpers: helpers.count))
+        reading.receipts(session, conversation,
+                         open: CommChat.exchangeOpen(running: running,
+                                                     helpers: helpers.count))
     }
 
     private var waiting: Int {
@@ -1243,6 +1249,81 @@ struct CommChatView: View {
 }
 
 // MARK: where the reader is
+
+/// The chat's working-out, held until the conversation changes: a press or a
+/// check-in redraws the chat without doing it again over every held turn. It
+/// publishes nothing. Each part is built when first asked for under its key.
+@MainActor
+final class ChatReading {
+    /// `apply` stamps `updatedAt` whenever a turn or the key lands.
+    private struct Key: Equatable {
+        var session = ""
+        var updatedAt = 0.0
+        var count = 0
+        var last = -1
+    }
+    private var key = Key()
+    private var heldTurns: [CommChat.Turn]?
+    private var heldBubbles: [CommChat.Bubble]?
+    private var heldNames: [CommChat.NameRef]?
+    /// Receipts also move with an exchange closing and the phone's clock.
+    private var heldReceipts: (open: Bool, clock: String, lines: [Int: String])?
+
+    private func read(_ session: String, _ held: CachedConversation?) {
+        let now = Key(session: session, updatedAt: held?.updatedAt ?? 0,
+                      count: held?.turns.count ?? 0, last: held?.turns.last?.seq ?? -1)
+        guard now != key else { return }
+        key = now
+        heldTurns = nil
+        heldBubbles = nil
+        heldNames = nil
+        heldReceipts = nil
+    }
+
+    func chatTurns(_ session: String, _ held: CachedConversation?) -> [CommChat.Turn] {
+        read(session, held)
+        if let turns = heldTurns { return turns }
+        CommChatView.worked += 1
+        let turns = (held?.turns ?? []).map {
+            CommChat.Turn(seq: $0.seq, kind: $0.kind, ts: $0.ts, text: $0.text,
+                          tool: $0.tool, brief: $0.brief, shape: $0.shape, names: $0.names)
+        }
+        heldTurns = turns
+        return turns
+    }
+
+    func bubbles(_ session: String, _ held: CachedConversation?) -> [CommChat.Bubble] {
+        read(session, held)
+        if let bubbles = heldBubbles { return bubbles }
+        let turns = chatTurns(session, held)
+        CommChatView.worked += 1
+        let bubbles = CommChat.chatBubbles(turns)
+        heldBubbles = bubbles
+        return bubbles
+    }
+
+    func allNames(_ session: String, _ held: CachedConversation?) -> [CommChat.NameRef] {
+        read(session, held)
+        if let names = heldNames { return names }
+        let turns = chatTurns(session, held)
+        CommChatView.worked += 1
+        let names = CommChat.allNames(turns)
+        heldNames = names
+        return names
+    }
+
+    func receipts(_ session: String, _ held: CachedConversation?, open: Bool) -> [Int: String] {
+        read(session, held)
+        let calendar = Calendar.current
+        let clock = "\(calendar.identifier)|\(calendar.timeZone.identifier)"
+        if let kept = heldReceipts, kept.open == open, kept.clock == clock { return kept.lines }
+        let turns = chatTurns(session, held)
+        CommChatView.worked += 1
+        let lines = CommChat.receipts(turns, running: open, calendar: calendar)
+        heldReceipts = (open, clock, lines)
+        return lines
+    }
+}
 
 /// The bubble the drawn window is held at, the first one last drawn, and
 /// whether the reader is scrolled up. A reference, so setting it redraws

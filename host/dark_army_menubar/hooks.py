@@ -125,7 +125,7 @@ NOTIFY_SCRIPT = textwrap.dedent('''\
     daemon message, and forwards it through Dark Army's private hook socket.
     No external dependencies.
     """
-    # NOTIFY_SCRIPT_VERSION: 2026-12-27-staff-asks
+    # NOTIFY_SCRIPT_VERSION: 2026-12-28-own-prompts
 
     import json
     import os
@@ -192,7 +192,9 @@ NOTIFY_SCRIPT = textwrap.dedent('''\
         "or iterate, one approach or another - also list those answers on "
         "their own line: <!-- bob-actions: Accept | Iterate -->. Up to three, "
         "each the word you want typed back, and only when they are genuinely "
-        "the answers; a message with nothing to decide lists none."
+        "the answers; a message with nothing to decide lists none. When you "
+        "are waiting only for your own helper or command, end with exactly "
+        "'Nothing is needed from you.' and leave the comment out."
     )
 
     # The second standing instruction, same vehicle and same coverage argument
@@ -1362,6 +1364,36 @@ NOTIFY_SCRIPT = textwrap.dedent('''\
     _QUOTED_RE = re.compile(r"\\u201c[^\\u201c\\u201d]*\\u201d")
 
 
+    # Quotes inside quotes: session_stats._drop_nested, pinned the same way.
+    _BEFORE_A_QUOTE = " \\t([{<-\\u2013\\u2014/*_>"
+
+
+    def _drop_nested(line):
+        spots = [i for i, char in enumerate(line) if char == '"']
+        if len(spots) < 4 or len(spots) % 2:
+            return None
+        depth = peak = start = 0
+        spans = []
+        for i in spots:
+            before, after = line[i - 1:i], line[i + 1:i + 2]
+            if (not before or before in _BEFORE_A_QUOTE) and after.strip():
+                if not depth:
+                    start = i
+                depth += 1
+                peak = max(peak, depth)
+            else:
+                depth -= 1
+                if depth < 0:
+                    return None
+                if not depth:
+                    spans.append((start, i + 1))
+        if depth or peak < 2:
+            return None
+        for first, end in reversed(spans):
+            line = line[:first] + " " + line[end:]
+        return line
+
+
     def _plain_words(text):
         out, held, fenced = [], [], False
         for line in text.splitlines():
@@ -1381,9 +1413,13 @@ NOTIFY_SCRIPT = textwrap.dedent('''\
             line = _ADDRESS_RE.sub(
                 lambda m: " ?" if m.group(0).rstrip(")].,;:!*_>'\\"").endswith("?")
                 else " ", line)
-            parts = line.split('"')
-            if len(parts) % 2:
-                line = " ".join(parts[::2])
+            nested = _drop_nested(line)
+            if nested is not None:
+                line = nested
+            else:
+                parts = line.split('"')
+                if len(parts) % 2:
+                    line = " ".join(parts[::2])
             said.append(" ".join(_QUOTED_RE.sub(" ", line).split()))
         return "\\n".join(said).strip()
 
@@ -1437,6 +1473,45 @@ NOTIFY_SCRIPT = textwrap.dedent('''\
                     or _MARK_RE.search(said) or _REQUEST_RE.search(said))
 
 
+    # session_stats.closing_kind, pinned the same way.
+    _NOTHING_SENTENCES = frozenset((
+        "nothing is needed from you", "nothing else is needed right now",
+        "no action needed", "you don't need to do anything"))
+    _COMMENT_RE = re.compile(r"<!--(?:(?!<!--).)*?-->", re.S)
+
+
+    def _last_sentence(text) -> str:
+        lines = [line for line in _COMMENT_RE.sub("", text).splitlines()
+                 if line.strip()]
+        if not lines:
+            return ""
+        parts = [part for part in re.split(r"(?<=[.!?])[\\"*_)\\]]*\\s+",
+                                           lines[-1].strip())
+                 if part.strip(" *_>.!")]
+        if not parts:
+            return ""
+        return parts[-1].strip(" \\t*_>#\\"-.!").replace("\\u2019", "'").lower()
+
+
+    def _closing_kind(text) -> str:
+        if not isinstance(text, str):
+            return ""
+        text = _TO_CHIEF_RE.split(text, 1)[0]
+        if _ACTIONS_RE.search(text):
+            return "ask"
+        summaries = _TLDR_RE.findall(text)
+        if summaries:
+            last = summaries[-1].lower()
+            if "nothing" not in last and "no action" not in last:
+                return "ask"
+        if _asks_outright(_TLDR_RE.sub("", text)):
+            return ""
+        said = [_last_sentence(text)]
+        if summaries:
+            said.append(_last_sentence(summaries[-1]))
+        return "clear" if any(s in _NOTHING_SENTENCES for s in said) else ""
+
+
     def _on_stop(hook, seen):
         reason = _get(hook, "reason", default=None)
         if seen["event"] == "Stop" and reason in _STOP_TEARDOWN:
@@ -1451,6 +1526,9 @@ NOTIFY_SCRIPT = textwrap.dedent('''\
             extra["quiet_report"] = _quiet_report(last)
             extra["asks_person"] = _asks_person(last)
             extra["asks_outright"] = _asks_outright(last)
+            closing = _closing_kind(last)
+            if closing:
+                extra["closing"] = closing
         return _card(seen, "Stop", "Waiting for input", extra or None)
 
 
@@ -1484,6 +1562,19 @@ NOTIFY_SCRIPT = textwrap.dedent('''\
         "Another Claude session sent a message:\\n<agent-message ",
     )
 
+    # How a line Dark Army itself puts into a session opens. Nobody typed it.
+    _OWN_PROMPTS = ("BRIEFING from Dark Army", "AUTOPILOT:", "ANALYTICS REVIEW ",
+                    "Goal thread: ", "From Dark Army, for the card")
+
+
+    def _is_own_prompt(text):
+        # A fixed opening, or Dark Army's own channel event (kind="fleet").
+        text = text.lstrip()
+        if text.startswith(_OWN_PROMPTS):
+            return True
+        return (text.startswith('<channel source="')
+                and ' kind="fleet"' in text.partition(">")[0])
+
 
     def _on_prompt(hook, seen):
         body = {"event": "dismiss", "hook": "UserPromptSubmit"}
@@ -1491,6 +1582,8 @@ NOTIFY_SCRIPT = textwrap.dedent('''\
         prompt = _get(hook, "prompt")
         if isinstance(prompt, str) and prompt.lstrip().startswith(_MACHINE_PROMPTS):
             body["machine_prompt"] = True
+        elif isinstance(prompt, str) and _is_own_prompt(prompt):
+            body["own_prompt"] = True
         return _stamped(seen, body)
 
 

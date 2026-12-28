@@ -232,7 +232,9 @@ they did not have:
   positional rule); the arguments are `question`, clamped to 1000
   characters, and an optional `mark` whose one value `routine` lets a Lead or
   the Chief Agent settle it (`docs/chief-agent.md`, *A card's question goes to
-  its Lead first*); omitted or anything else, it is the person's. `BoardStore.flag_decision` writes `decision_question`,
+  its Lead first*); omitted or anything else, it is the person's. A question
+  asking for a higher test limit is refused and nothing is stored
+  (`docs/test-budget.md`). `BoardStore.flag_decision` writes `decision_question`,
   `decision_session_id` and an **empty** `decision_answer` (a new question
   replaces a stale answer) and moves nothing; a card in Done is refused.
   **A card with a question and no answer cannot be started, queued or picked
@@ -376,7 +378,9 @@ they did not have:
   as `board_propose_request`. Pinned by `host/tests/test_analytics_review.py`.
 
 - `dark_army_queue_ask` and `dark_army_delegate` — the Chief Agent's alone
-  (`docs/chief-agent.md`, *The question queue*). An option holds 400
+  (`docs/chief-agent.md`, *The question queue*). `queue_ask` refuses a request
+  to raise a test limit; with `card_id` `test-limits` it takes the
+  `ask-raise` line and the person's own sentence in `persons_word`. An option holds 400
   characters, name and explanation together (`QUEUE_OPTION_CHARS`, pinned to
   `chief.OPTION_CHARS`); a longer one is refused by number, never cut by the
   channel. Naming a routed card's `card_id` on `queue_ask` hands its
@@ -409,6 +413,10 @@ they did not have:
   row the person asked to have changed (`docs/chief-agent.md`, *A setting the
   person asked for*). `goal_limit` takes a goal's `card_id`, `card_limit`
   (integer, 40 to 100) and `persons_word`: how many cards that goal may file.
+  `reopen` takes a finished, unmerged card's `card_id`, `persons_word` and
+  `change` (string, `maxLength` 3900, the person's words whole, never cut and
+  never in the diary): the card goes back to Backlog with them, and `start` is
+  the next press.
   `message` takes `target` (`building`, the default, or `review`, the card's
   review or Review & merge session), and the Chief Agent may call `message`
   alone, with `persons_word` and never `question`. Each refusal says which reason it was
@@ -545,10 +553,11 @@ they did not have:
 - `dark_army_waiting` — **the Chief Agent's `/waiting`**
   (`chief_waiting_request`, `docs/chief-agent.md`, *Typing /waiting*). One
   field, `action`: `show`, `more` or `answer`; **none for an answer**, which
-  Dark Army reads from the person's own typed line. A risky decision is listed
-  and never answered from here (Mac or phone only); the one exception is a
-  test limit, answered by the person's own short line that Dark Army carried
-  in (`docs/chief-agent.md`, *A test limit in the chat*). Only the Chief Agent's
+  Dark Army reads from the person's own typed line. Each question has a
+  lasting number and each answer a code (`47A`). A risky decision (a test
+  limit included) is answered from here only by one code sent alone, which
+  Dark Army carried in itself (`docs/chief-agent.md`, *Risky ones*). The list
+  and the answer's text are printed as returned. Only the Chief Agent's
   session is answered, proved by the channel's secret; it lists on Claude
   only, last, after `dark_army_cancel_card`, and the channel waits
   `CANCEL_CALL_TIMEOUT`. With no reply the tool says to show the list again,

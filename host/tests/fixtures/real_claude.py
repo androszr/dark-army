@@ -32,7 +32,9 @@ class _Running:
 
 
 @contextlib.asynccontextmanager
-async def running(tmp_path):
+async def running(tmp_path, *, permission_mode: str = "", args: tuple = (),
+                  cols: int = 100):
+    """One throwaway `claude`. `args` are extra launch arguments."""
     from dark_army_daemon import input_draft
     from dark_army_daemon.ptyhost import PtyHost
 
@@ -63,12 +65,15 @@ async def running(tmp_path):
             # It clones from GitHub on start, over SSH, past the proxies.
             "GIT_ALLOW_PROTOCOL=file", "GIT_SSH_COMMAND=/usr/bin/false",
             "GIT_TERMINAL_PROMPT=0",
-            claude, "--model", "claude-sonnet-4-5"]
+            claude, *args, "--model",
+            "claude-sonnet-4-6" if permission_mode else "claude-sonnet-4-5"]
+    if permission_mode:
+        argv += ["--permission-mode", permission_mode]
     host = PtyHost()
     handle = ""
     try:
         ok, detail, pid = await host.start(root, argv, "probe",
-                                           cols=100, rows=40)
+                                           cols=cols, rows=40)
         assert ok, detail
         handle = host.owns(pid)
         deadline = time.monotonic() + 30

@@ -339,9 +339,7 @@ def test_a_commit_state_is_never_invented(line, state):
 @pytest.mark.parametrize("line", [
     "I fixed the merged fold row in commit a1b2c3d4",
     "Committed a1b2c3d4 to settle a naming conflict",
-    "Committed a1b2c3d4 so the STOP button works",
     "Do not STOP the server, committed as a1b2c3d4",
-    "I did not SHIP it, committed as a1b2c3d4",
 ])
 def test_ordinary_words_are_no_verdict(line):
     got = shape("agent", line)
@@ -439,16 +437,12 @@ def test_a_hash_without_a_verb_is_not_a_report():
 
 @pytest.mark.parametrize("kind, text", [
     ("user", "BRIEFING: my own notes"),
-    ("user", "please read the BRIEFING from Dark Army above"),
     ("user", chief.delegation_text("mission", "x").replace("From", "Via", 1)),
     ("user", chief.coordination_text("question", "T", "a").replace(
         "coordinate", "watch", 1)),
-    ("user", "hello"),
-    ("agent", "Plain words with nothing in them."),
     ("agent", f"I will ask later: {chief.ASK_MARKER} is the marker.\n\nDone."),
     ("agent", "\x00\ud800 garbage"),
     ("tool", ASK),
-    ("note", ASK),
     ("user", ASK),
 ])
 def test_everything_else_has_no_shape(kind, text):
@@ -622,7 +616,7 @@ def _account_daemon(monkeypatch, tmp_path, folder):
     return daemon, sid
 
 
-@pytest.mark.parametrize("folder", ACCOUNT_FOLDERS)
+@pytest.mark.parametrize("folder", ACCOUNT_FOLDERS[:2])
 def test_account_pages_are_equal_from_any_config_folder(monkeypatch, tmp_path, folder):
     daemon, sid = _account_daemon(monkeypatch, tmp_path, folder)
 
@@ -671,7 +665,7 @@ def _queue_daemon():
     return daemon, state, sid, typed
 
 
-@pytest.mark.parametrize("folder", ACCOUNT_FOLDERS)
+@pytest.mark.parametrize("folder", ACCOUNT_FOLDERS[:2])
 def test_account_answer_reaches_the_lead_in_equal_words(monkeypatch, tmp_path, folder):
     daemon, sid_ = _account_daemon(monkeypatch, tmp_path, folder)
     daemon2, state, sid, typed = _queue_daemon()

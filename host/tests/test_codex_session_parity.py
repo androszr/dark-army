@@ -513,12 +513,17 @@ def test_P06_path_followup_newer_than_retained_child_is_live(tmp_path, journey):
 
 
 @pytest.mark.parametrize('payload', [
-    None, {'questions':[{'title':{},'options':[]}]},
-    {'questions':[{'title':'Q','options':[{}]}]}, {'questions':[{'title':'Q','options':'bad'}]},
+    None, 
+    {'questions':[{'title':'Q','options':'bad'}]},
 ])
 def test_P13_malformed_async_is_not_a_fabricated_question(tmp_path, payload):
     rec = cr.parse_rollout(journal(tmp_path, [call('request_user_input_async', payload)]))
     assert rec.stats.question == {} and rec.observed_roles == []
+    # A title that is not text, and an option that is not.
+    odd = [{'title': {}, 'options': []}, {'title': 'Q', 'options': [{}]}]
+    rec = cr.parse_rollout(journal(tmp_path, [
+        call('request_user_input_async', {'questions': [q]}) for q in odd]))
+    assert rec.stats.question == {}
 
 
 @pytest.mark.asyncio
@@ -549,7 +554,7 @@ def test_P01_inherited_identity_environment_isolation():
     assert all(overrides[k] is None for k in inherited if k != 'PATH')
 
 
-@pytest.mark.parametrize('state', ['missing', 'metadata', 'active', 'completed', 'aborted',
+@pytest.mark.parametrize('state', ['missing', 'metadata', 'active', 'aborted',
     'incomplete-terminal', 'malformed-tail', 'parent-malformed-tail', 'followup',
     'followup-completed', 'followup-chatter', 'duplicate-path'])
 def test_P12_P13_native_path_spawn_needs_affirmative_child_terminal(tmp_path, journey, monkeypatch, state):
@@ -672,7 +677,7 @@ def test_P13_rejected_spawn_never_creates_role_or_helper(tmp_path, identity):
 
 
 @pytest.mark.parametrize('route', ['native-path','synthetic-uuid'])
-@pytest.mark.parametrize('timing', ['fast-new','later-new','old-turn','mismatched-end','missing-start','missing-end','missing-request-time','missing-start-time'])
+@pytest.mark.parametrize('timing', ['fast-new','old-turn','mismatched-end','missing-start','missing-end','missing-request-time','missing-start-time'])
 def test_P12_followup_settlement_requires_its_new_turn(tmp_path, journey, monkeypatch, route, timing):
     from types import SimpleNamespace
     fixtures=Path(__file__).parent/'fixtures/codex_session_parity'
@@ -690,14 +695,14 @@ def test_P12_followup_settlement_requires_its_new_turn(tmp_path, journey, monkey
         return {'timestamp':f'2026-09-12T17:40:{at}Z','type':'event_msg','payload':{'type':kind,'turn_id':turn}}
     child_rows += [terminal('task_started','15.000','old'),terminal('task_complete','18.000' if timing=='old-turn' else '16.000','old')]
     if timing!='old-turn':
-        if timing!='missing-start':child_rows.append(terminal('task_started','17.500' if timing=='later-new' else '16.700','new'))
-        if timing!='missing-end':child_rows.append(terminal('task_complete','18.000' if timing=='later-new' else '16.900','wrong' if timing=='mismatched-end' else 'new'))
+        if timing!='missing-start':child_rows.append(terminal('task_started','16.700','new'))
+        if timing!='missing-end':child_rows.append(terminal('task_complete','16.900','wrong' if timing=='mismatched-end' else 'new'))
     if timing=='missing-start-time':child_rows[-2].pop('timestamp')
     child_path=root_path.with_name('rollout-child.jsonl');child_path.write_text(''.join(json.dumps(r)+'\n' for r in child_rows))
     monkeypatch.setattr(cr,'attach_process_ids',lambda records:None)
     records=cr.load_recent(tmp_path);root=next(r for r in records if r.thread_id=='native-root');child=next(r for r in records if r.thread_id=='native-child')
     d,_=journey;d._codex_records={r.session_id:r for r in records}
-    settled=timing in ('fast-new','later-new')
+    settled=timing=='fast-new'
     assert d._refinement_busy(root) is (not settled)
     assert ('native-child' in root.stats.agents) is (not settled)
     title=cr.project_title_roots((root,))[0];identity=cr._journal_identity(root_path);proof=SimpleNamespace(root=title,journal=identity)

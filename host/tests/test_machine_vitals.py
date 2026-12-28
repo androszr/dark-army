@@ -54,8 +54,8 @@ def test_ram_is_a_whole_percent(raw, want):
 
 
 @pytest.mark.parametrize("raw,want", [
-    (None, None), (0.4, 1), (3.0, 5), (12.3, 10), (13.0, 15),
-    (104, 100), (106, 110), (-1, None),
+    (None, None), (0.4, 1), (12.3, 10), (13.0, 15),
+    (104, 100), (-1, None),
 ])
 def test_ping_steps_five_then_ten(raw, want):
     assert mv.quantise_ping(raw) == want

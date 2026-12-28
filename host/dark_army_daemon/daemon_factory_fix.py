@@ -313,8 +313,10 @@ class FactoryFixMixin:
     def _fix_answered(self, ask_id: str, *, option: int, typed: bool,
                       bulk: bool) -> None:
         """The person answered a queued question. Only a press on the first
-        answer of this fix's own question is a yes, only the second a no; a
-        typed line is neither and goes to the Chief Agent as any answer."""
+        answer of this fix's own question, or one risky code for it that Dark
+        Army carried in (`docs/chief-agent.md`, *Risky ones*), is a yes, and
+        the same on the second a no; free words are neither and go to the
+        Chief Agent as any answer."""
         rec = next((r for r in self._factory_state()["fixes"].values()
                     if ask_id and r["ask_id"] == ask_id
                     and r["stage"] == "asking"), None)

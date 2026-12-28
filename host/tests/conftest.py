@@ -419,6 +419,9 @@ def _isolate_sessions(tmp_path, monkeypatch, request):
     # The person's question queue (`chief.py`'s `load_queue`): the same rule.
     monkeypatch.setattr(paths, "CHIEF_QUEUE_PATH", tmp_path / "chief-queue.json",
                         raising=False)
+    # The numbers /waiting gave (`waiting_numbers.py`): the same rule.
+    monkeypatch.setattr(paths, "WAITING_NUMBERS_PATH",
+                        tmp_path / "waiting-numbers.json", raising=False)
     # A typed line not yet taken (`typed_line.py`): the same rule.
     monkeypatch.setattr(paths, "TYPED_LINES_PATH", tmp_path / "typed-lines.json",
                         raising=False)

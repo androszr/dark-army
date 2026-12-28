@@ -7,15 +7,17 @@ import WidgetKit
 /// from when the row went quiet, and the card or session it is working.
 ///
 /// A tap opens the review (`bobphone://review?run=`) while the card names a
-/// review waiting on picks, the agent otherwise (`FleetLinks.waiter`).
+/// review waiting on picks, the agent while it names one, else Needs you or
+/// the Agents list (`FleetLinks.liveCard`).
 ///
 /// Rendering only — ActivityKit drives every redraw, the app starts and
 /// ends the activity and the Mac updates it by push; no timeline provider
 /// and no network (`test_phone_widget.py` pins both). The portrait loads
 /// off the appex bundle through `WidgetFacePortrait`, which draws the
 /// initial on a miss — never a stranger's face. A stale card
-/// (`context.isStale`: the Mac went quiet) is dimmed and its clock replaced
-/// by a dash, so a frozen count never reads as a live one. A `kind` outside
+/// (`context.isStale`: the Mac went quiet) is dimmed, draws no clock and
+/// says in words when it was last heard, so a frozen count never reads as a
+/// live one. A `kind` outside
 /// the closed set draws "attention". Nothing here clips; every line wraps.
 struct NeedsYouActivityWidget: Widget {
     var body: some WidgetConfiguration {
@@ -23,7 +25,7 @@ struct NeedsYouActivityWidget: Widget {
             NeedsYouLockScreenView(state: context.state, stale: context.isStale)
                 .activityBackgroundTint(WidgetTheme.bg)
                 .activitySystemActionForegroundColor(WidgetTheme.accent)
-                .widgetURL(FleetLinks.waiter(kind: context.state.kind, runId: context.state.runId, sessionId: context.state.sessionId))
+                .widgetURL(FleetLinks.liveCard(kind: context.state.kind, runId: context.state.runId, sessionId: context.state.sessionId, needsYou: context.state.needsYou))
         } dynamicIsland: { context in
             DynamicIsland {
                 // The same card, so what VoiceOver finds there is what it
@@ -38,7 +40,7 @@ struct NeedsYouActivityWidget: Widget {
             } minimal: {
                 IslandMinimal(state: context.state, stale: context.isStale)
             }
-            .widgetURL(FleetLinks.waiter(kind: context.state.kind, runId: context.state.runId, sessionId: context.state.sessionId))
+            .widgetURL(FleetLinks.liveCard(kind: context.state.kind, runId: context.state.runId, sessionId: context.state.sessionId, needsYou: context.state.needsYou))
             .keylineTint(WidgetTheme.needsYou)
         }
     }
@@ -48,8 +50,8 @@ struct NeedsYouActivityWidget: Widget {
 /// their face at 50pt in a coral ring, the name, what they want (`askLine`),
 /// the card title, a coral clock counting up, the queue line when there is
 /// one and, while the card is fresh and offers them, Deny and a filled Allow
-/// at 44pt. **Nobody waits**: the mask, how many agents work and how many
-/// stand by. Money and tokens are decoded and not drawn.
+/// at 44pt (a question's card: Dismiss and Answer). **Nobody waits**: the
+/// mask, how many agents work, who needs you and how many stand by. Money and tokens are decoded and not drawn.
 ///
 /// iOS caps the card at 160pt and crops anything taller flush to the edge, so
 /// the queue line is dropped first and the title second (`ViewThatFits`
@@ -146,17 +148,20 @@ struct NeedsYouLockScreenView: View {
             HStack(alignment: .center, spacing: 12) {
                 WidgetBrandMark(size: 40)
                 VStack(alignment: .leading, spacing: 2) {
-                    Text(state.workingLine)
+                    Text(state.quietTitle(stale: stale))
                         .font(.system(size: 16, weight: .bold))
                         .foregroundStyle(stale ? WidgetTheme.muted : WidgetTheme.text)
                         .fixedSize(horizontal: false, vertical: true)
-                    Text(state.standingByLine)
-                        .font(.system(size: 12))
-                        .foregroundStyle(WidgetTheme.muted)
-                        .fixedSize(horizontal: false, vertical: true)
+                    if !state.quietDetail(stale: stale).isEmpty {
+                        Text(state.quietDetail(stale: stale))
+                            .font(.system(size: 12))
+                            .foregroundStyle((state.needsYou ?? 0) > 0
+                                             ? WidgetTheme.needsYou : WidgetTheme.muted)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                    if stale { CardLastHeard(updated: state.updatedDate) }
                 }
                 Spacer(minLength: 4)
-                if stale { FleetFreshness(updated: state.updatedDate, stale: stale) }
             }
         }
     }
@@ -201,19 +206,6 @@ struct HeightCeiling: Layout {
     }
 }
 
-extension NeedsYouAttributes.ContentState {
-    /// "4 agents working"; a count the card does not carry is a dash, never
-    /// zero.
-    var workingLine: String {
-        guard let working else { return "\u{2013} working" }
-        return working == 1 ? "1 agent working" : "\(working) agents working"
-    }
-
-    var standingByLine: String {
-        "\(standingBy.map(String.init) ?? "\u{2013}") standing by"
-    }
-}
-
 /// The question queue's line on the card:
 /// "3 queued · an agent's question · 14 min". The count, the asker kind and
 /// the wait only; never the question's words, which never leave the Mac.
@@ -254,34 +246,54 @@ struct IslandCompactLeading: View {
     let stale: Bool
 
     var body: some View {
-        HStack(spacing: 4) {
-            if state.hasFace {
-                WidgetFacePortrait(slug: state.slug, size: 22)
-                    .clipShape(Circle())
-                    .accessibilityLabel(state.nickname)
-            } else {
+        if state.hasFace {
+            WidgetFacePortrait(slug: state.slug, size: 22)
+                .clipShape(Circle())
+                .accessibilityLabel(state.nickname)
+        } else {
+            HStack(spacing: 4) {
                 WidgetBrandMark(size: 16)
                     .opacity(stale ? 0.5 : 1)
-                IslandCount(value: state.working, glyph: "play.fill",
-                            alarm: false, stale: stale)
+                if let working = state.working {
+                    IslandCount(value: working, glyph: "play.fill", alarm: false, stale: stale)
+                }
             }
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel(state.quietTitle(stale: stale))
         }
     }
 }
 
-/// The island's right pill: the wait clock when somebody waits, else the
-/// need-you count behind the raised hand, alarm ink only above zero.
+/// The island's right pill: the wait clock when somebody waits, else a check
+/// mark when nobody needs you; a clock symbol once old or unknown.
 struct IslandCompactTrailing: View {
     let state: NeedsYouAttributes.ContentState
     let stale: Bool
 
     var body: some View {
         if state.hasFace {
-            NeedsYouClock(state: state, stale: stale, size: 12)
+            if !stale && state.since > 0 {
+                NeedsYouClock(state: state, stale: stale, size: 12)
+            } else {
+                symbol("clock", spoken: stale ? "Last heard a while ago" : "Waiting")
+            }
         } else {
-            IslandCount(value: state.needsYou, glyph: "hand.raised.fill",
-                        alarm: (state.needsYou ?? 0) > 0, stale: stale)
+            let mark = state.quietMark(stale: stale)
+            if mark.symbol == "hand.raised.fill", let waiting = state.needsYou {
+                IslandCount(value: waiting, glyph: mark.symbol, alarm: true, stale: stale)
+                    .accessibilityElement(children: .ignore)
+                    .accessibilityLabel(mark.spoken)
+            } else {
+                symbol(mark.symbol, spoken: mark.spoken)
+            }
         }
+    }
+
+    private func symbol(_ name: String, spoken: String) -> some View {
+        Image(systemName: name)
+            .font(.system(size: 12, weight: .bold))
+            .foregroundStyle(WidgetTheme.muted)
+            .accessibilityLabel(spoken)
     }
 }
 
@@ -307,7 +319,7 @@ struct IslandMinimal: View {
 
 /// A glyph and a number, the Lock Screen count row's cell in miniature.
 struct IslandCount: View {
-    let value: Int?
+    let value: Int
     let glyph: String
     let alarm: Bool
     let stale: Bool
@@ -319,44 +331,6 @@ struct IslandCount: View {
                 .foregroundStyle(alarm && !stale ? WidgetTheme.needsYou : WidgetTheme.muted)
                 .accessibilityHidden(true)
             FleetCountMark(value: value, alarm: alarm, stale: stale)
-        }
-    }
-}
-
-/// How old the card is: "3 min ago", counted by the system from the last
-/// refresh, in whole minutes on iOS 18 (iOS 17's relative style also counts
-/// seconds, "3 min, 12 sec ago" — accepted there). It replaced "live",
-/// which a card could wear for half an hour without a word from the Mac.
-/// The dot is green until the card goes stale, grey after; the words carry
-/// the meaning, so colour is never the only signal. An unstamped card (an
-/// older relay) draws a dash rather than a guess.
-struct FleetFreshness: View {
-    let updated: Date?
-    let stale: Bool
-
-    var body: some View {
-        HStack(spacing: 4) {
-            Circle()
-                .fill(stale ? WidgetTheme.muted : WidgetTheme.accent)
-                .frame(width: 6, height: 6)
-            age
-                .font(.system(size: 12))
-                .foregroundStyle(WidgetTheme.muted)
-        }
-        .accessibilityHidden(true)
-    }
-
-    @ViewBuilder private var age: some View {
-        if let updated {
-            if #available(iOS 18.0, *) {
-                Text(.currentDate, format: .reference(to: updated,
-                                                      allowedFields: [.hour, .minute],
-                                                      maxFieldCount: 1))
-            } else {
-                Text("\(Text(updated, style: .relative)) ago")
-            }
-        } else {
-            Text("\u{2013}")
         }
     }
 }
@@ -383,7 +357,7 @@ struct NeedsYouWords: View {
 }
 
 /// The running wait clock, counting up from the moment the row went quiet;
-/// a dash once the card is stale.
+/// nothing once the card is stale or where it has no start.
 struct NeedsYouClock: View {
     let state: NeedsYouAttributes.ContentState
     let stale: Bool
@@ -392,11 +366,7 @@ struct NeedsYouClock: View {
     var size: CGFloat = 15
 
     var body: some View {
-        if stale || state.since <= 0 {
-            Text("\u{2013}")
-                .font(.system(size: size, design: .monospaced))
-                .foregroundStyle(WidgetTheme.muted)
-        } else {
+        if !stale && state.since > 0 {
             Text(state.sinceDate, style: .timer)
                 .font(.system(size: size, design: .monospaced))
                 .monospacedDigit()
@@ -408,12 +378,12 @@ struct NeedsYouClock: View {
 
 /// One count, for the island's compact and minimal slots.
 struct FleetCountMark: View {
-    let value: Int?
+    let value: Int
     let alarm: Bool
     let stale: Bool
 
     var body: some View {
-        Text(value.map(String.init) ?? "\u{2013}")
+        Text("\(value)")
             .font(.system(size: 15, weight: .bold, design: .monospaced))
             .foregroundStyle(stale ? WidgetTheme.muted : (alarm ? WidgetTheme.needsYou : WidgetTheme.text))
             .fixedSize(horizontal: false, vertical: true)
@@ -430,8 +400,9 @@ enum NeedsYouSpoken {
                          + " " + state.askLine)
             if !state.work.isEmpty { parts.append(state.work) }
         } else {
-            parts.append(state.workingLine)
-            parts.append(state.standingByLine)
+            parts.append(state.quietTitle(stale: stale))
+            let detail = state.quietDetail(stale: stale)
+            if !detail.isEmpty { parts.append(detail) }
         }
         if let count = state.queueCount, count > 0 {
             var queued = count == 1 ? "1 question queued" : "\(count) questions queued"
