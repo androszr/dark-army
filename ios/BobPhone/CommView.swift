@@ -341,7 +341,9 @@ struct CommView: View {
             .onChange(of: servedPages, initial: true) { _, served in notePages(served) }
     }
 
-    private var pageBody: some View {
+    /// The page and what watches it, in four parts: as one expression it is
+    /// more than Xcode 26 can type-check (GitHub's second TestFlight machine).
+    private var pageStack: some View {
         VStack(alignment: .leading, spacing: 0) {
             // The Chief Agent's bar is the tab root's (`PhoneTopBar`); a
             // lead's page draws its own.
@@ -411,6 +413,10 @@ struct CommView: View {
             openIfNeeded(force: false)
             armTalkIfAsked()
         }
+    }
+
+    private var pageAsked: some View {
+        pageStack
         .onChange(of: router.talkSignal) { _, _ in armTalkIfAsked() }
         .onChange(of: chiefTabId) { _, _ in armTalkIfAsked() }
         .onChange(of: composerFocused) { _, focused in
@@ -457,6 +463,10 @@ struct CommView: View {
         .confirmationDialog(leadName, isPresented: $showingMore, titleVisibility: .visible) {
             moreVerbs
         }
+    }
+
+    private var pageHeard: some View {
+        pageAsked
         .onChange(of: voice.activeField) { old, new in
             if chief, new == "comm.ask" { preHold = drafts.text(draftKey) }
             guard chief, old == "comm.ask", new == nil else { return }
@@ -494,6 +504,10 @@ struct CommView: View {
                                               mode: armedTalk ? "armed" : "tap",
                                               outcome: "refused")
         }
+    }
+
+    private var pageBody: some View {
+        pageHeard
         .onChange(of: client.receipts.receipts.map { "\($0.id) \($0.state.rawValue)" }) { _, _ in
             noteWaiting()
         }
