@@ -25607,6 +25607,11 @@ class BoardVerbsMixin:
         """The hand-off switch (`account_handoff.py`). Off by default."""
         self.account_handoff_enabled = on is True
 
+    def set_account_early_move_enabled(self, on) -> None:
+        """The person's switch for moving the Chief Agent and Lead Agents
+        before their account's limit. On unless turned off."""
+        self.account_early_move_enabled = on is not False
+
     def set_launch_account_choice(self, choice) -> None:
         """"Sessions start on": `auto`, `main` or an account id."""
         self.launch_account_choice = launch_accounts.normalise_choice(

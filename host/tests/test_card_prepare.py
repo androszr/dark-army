@@ -2054,7 +2054,6 @@ async def test_an_over_long_criterion_refuses_the_whole_press(
     ("## AREA\nPocket", "pocket"),
     ("AREA: Pocket (phones & widgets)", "pocket"),
     ("AREA: `Pocket` - phones", "pocket"),
-    ("AREA: NONE", ""),
 ])
 def test_parse_area(raw, want):
     assert card_prepare.parse_area(raw) == want

@@ -51,7 +51,7 @@ def test_every_kind_has_a_sentence_case_here():
         "autopilot_merge_refused", "autopilot_merge_started",
         "autopilot_card_superseded", "autopilot_pilot_woken",
         "autopilot_route_filed",
-        "session_handed_off", "session_handoff_failed",
+        "session_handed_off", "session_handoff_failed", "session_moved_early",
         "session_switched_local", "session_switch_local_failed",
         "analytics_review", "analytics_proposal", "papercut_report",
         "card_diff_notes", "card_seeded", "card_taste_canvas",

@@ -275,6 +275,27 @@ nothing from the menu bar, spawns nothing, reads no file); the daemon half is
   no card is finished. Rebind first, close second. A card run's card is
   re-read at the ask, before the brief and under the lock before the spawn;
   Done ends the episode as `card_done`.
+- **Moving early.** The same place also moves the Chief Agent and Lead Agents
+  before their limit (mode `approaching`, its own switch; the marks and the
+  chooser are in `docs/launch-accounts.md`, *Before the limit*). An episode is
+  `armed` and resting: nothing typed, no slot held, `owns` False. Each tick
+  re-checks that the account still nears its limit and another still has the
+  room, and drops it silently when not. After `QUIET_SECONDS` at a turn
+  boundary with nothing typed, and with the slot free, it is `asked`, and from
+  there is aged from the ask; `launching` waits for the reply's turn to end.
+  A limit card while it rests or is asked turns it into a `rate_limit` move
+  (composed, to `target`'s account). A person typing, or the session running
+  again before the bind, pauses it, and quiet re-arms it. An ask that could
+  not be typed (the person's unsent words) returns it to resting, and unsent
+  words stop the spawn, bind and close. A tab resting two minutes is filed
+  `finished` with `alive`, and counts as resting (read for this move alone:
+  any other hand-off skips it and is forgotten there, and a "hand off now"
+  press waits for the session to wake); a brief that asks something
+  files it `waiting`, and its turn still counts as ended. A given-up one is
+  forgotten after `LINEAGE_COOLDOWN_SECONDS`, or at once when the row carries
+  a limit card. This is the account hand-off's
+  place, not another; holding what waits for a moving Lead is not a place
+  either.
 - **Held while it moves.** In `asked`, `briefed`, `launching` and `bound`
   (`_handoff_holds`, any mode) no Chief Agent briefing goes to the moving
   session and nothing waiting is typed into it (a replacing hand-off into its
