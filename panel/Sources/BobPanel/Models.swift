@@ -957,6 +957,9 @@ struct Agent: Decodable, Identifiable, Equatable {
     /// daemon's judgment: drawn, never derived. Empty on every other row and
     /// from an older daemon, so the tab says *needs you*.
     var waitingReason = ""
+    /// When this session began compacting, epoch seconds; 0 when it is not,
+    /// and from an older daemon.
+    var compactingSince: Double = 0
     /// Who has this agent's question while nobody has called the person: a
     /// Lead's name, or "Chief" (`with_who`, published only on a quiet row).
     /// Drawn verbatim; empty on an older daemon.
@@ -1014,6 +1017,7 @@ struct Agent: Decodable, Identifiable, Equatable {
         case messageQueue = "message_queue"
         case finishWord = "finish_word"
         case waitingReason = "waiting_reason"
+        case compactingSince = "compacting_since"
         case withWho = "with_who"
         case reviewReports = "review_reports"
         case reviewReportsOmitted = "review_reports_omitted"
@@ -1114,6 +1118,7 @@ struct Agent: Decodable, Identifiable, Equatable {
         messageQueue = c.maybe(.messageQueue)
         finishWord = c.value(.finishWord, "")
         waitingReason = c.value(.waitingReason, "")
+        compactingSince = c.value(.compactingSince, 0.0)
         withWho = c.value(.withWho, "")
         reviewReports = c.value(.reviewReports, [])
         reviewReportsOmitted = c.value(.reviewReportsOmitted, 0)
