@@ -10,6 +10,18 @@ all off. The daemon is **not** shut down cleanly — a clean stop is what you
 press when the app is still listening. The stores are SQLite in WAL mode and
 survive the process ending under them.
 
+## A terminate signal is Quit
+
+A SIGTERM to the app (`host/dark_army_menubar/signal_quit.py`) is read by the
+`sigterm-watch` thread and crosses by `callAfter` to the same `_on_quit` the
+Quit button uses. A second SIGTERM is absorbed. If the process is still alive
+13 seconds after the first, it ends itself with status 1. The limits fit
+together: a clean Quit takes at most 2 + 2 + 8 s, under the 13 s deadline,
+which is under the 14 s a new copy waits for the old one
+(`TAKEOVER_WAIT_SECONDS`). SIGKILL is unchanged, and so is the kill switch's
+SIGTERM then SIGKILL. SIGINT stays rumps' `NSApp().terminate_`. A headless
+daemon keeps its own handlers (`_stop_on_signals`).
+
 The module is `host/dark_army_menubar/kill_switch.py`. Its identification
 half is pure and table-testable — no psutil, no signals, no clock. `snapshot()`
 and `terminate()` are the only two functions that touch the machine. Pinned by

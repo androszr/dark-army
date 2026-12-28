@@ -14,6 +14,7 @@ character, search words of `[a-z0-9 ]` only, and a body path inside
 """
 from __future__ import annotations
 
+import base64
 import json
 import os
 import re
@@ -141,6 +142,7 @@ _TOKEN_SHAPES = tuple(re.compile(p) for p in (
     r"\bgithub_pat_[A-Za-z0-9_]{20,}",
     r"\bsk-ant-[A-Za-z0-9_-]{10,}",
     r"\bsk-[A-Za-z0-9]{20,}",
+    r"\bphx_[A-Za-z0-9]{20,}",
     r"\bxox[abpr]-[A-Za-z0-9-]{10,}",
     r"\bAKIA[0-9A-Z]{16}\b",
     r"\bAIza[0-9A-Za-z_-]{35}",
@@ -167,13 +169,91 @@ _ENV_LINE = re.compile(r"(?m)^[ \t]*(?:export[ \t]+)?[A-Z][A-Z0-9_]{2,}=.*$")
 _OUTSIDE_TAIL = r"[^\s'\"`)\]>,;]*"
 
 
+# `Basic <credential>`, with or without its `Authorization:` label. Markdown and
+# quotes may sit around the scheme or in front of the value, and stay. Group 3
+# is a placeholder already there, group 4 the value, which a closing tag ends.
+# Every run is taken whole (possessive), so the scan stays linear.
+_BASIC = re.compile(
+    r"(?i)(?<![A-Za-z0-9])(authorization[\"'`]?\s*[:=]\s*[\"'`]?)?"
+    r"(basic[`*]*+[ \t]+[`*\"']*+)"
+    r"(\[secret removed\]|<[^<>\s]*>)?+"
+    r"((?:[^\s\"'`\\<]|<(?!/))*+)")
+#: Punctuation and markdown that may follow a value without being part of it.
+_BASIC_TAIL = ".,;:!?|)]}>*\u2026\u201d\u2019\u00bb"
+_BASE64_RUN = re.compile(r"[A-Za-z0-9+/_-]*+=*+")
+
+
+# curl's user option, only inside a curl command: `-u` means something else to
+# docker, sort and git. The command runs to the end of its last continued line,
+# past a pipe, because a quoted `;` or `|` would end it too early.
+_CURL = re.compile(r"(?<![\w.-])curl(?![\w.-])(?:\\\r?\n|[^\n])*+")
+# `--user v`, `--user=v`, `-u v`, `-uv`, `u` last in a bundle of curl's options
+# that take no value (`-sSu v`), and a quoted option (`'-u' 'v'`, `"-u", "v"`,
+# the same with escaped quotes). Every repeat is possessive but the short bundle,
+# so the scan stays linear.
+_CURL_GAP = r"(?:[ \t]|\\\r?\n)"
+_CURL_SHUT = r"\\?[\"'](?:,[ \t]*+|" + _CURL_GAP + r"++)"
+# The value is one shell word, any number of pieces: `"..."`, `'...'`, `$'...'`,
+# `\"...\"`, the mark an earlier rung left, and bare characters. A quote in the
+# middle of a word that looks like it closes something around the command
+# (`sh -c "curl -u a:b" url`) ends the word, and so does the punctuation a
+# printed list puts after a closing quote or the mark.
+_CURL_STOP = r"(?:[\s\]})>,;|&]|$)"
+_CURL_QUOTED = (r"(?:\"(?:[^\"\\\n]|\\(?:\r?\n|[^\n]))*+\"?"
+                r"|\$'(?:[^'\\\n]|\\[^\n])*+'?|'[^'\n]*+'?)")
+_CURL_ESCAPED = r"\\\"(?:[^\"\\\n]|\\(?!\")[^\n])*+"
+_CURL_WORD = (
+    r"(?:" + _CURL_ESCAPED + r"(?:\\\")?|" + _CURL_QUOTED + r")?+"
+    r"(?:(?!(?:(?<=[\"'])|(?<=\[secret removed\]))[\]})>,;|&]++(?:\s|$|\\?[\"']))"
+    r"(?:\[secret removed\]"
+    r"|(?:(?<=:)|(?![\"']" + _CURL_STOP + r"))" + _CURL_QUOTED +
+    r"|(?:(?<=:)|(?!\\\"" + _CURL_STOP + r"))" + _CURL_ESCAPED + r"\\\""
+    r"|(?<=:)" + _CURL_ESCAPED +
+    r"|\\(?![\"']" + _CURL_STOP + r")(?:\r?\n|[^\n])"
+    r"|[^\s\"'`\\]))*+")
+_CURL_USER = re.compile(
+    r"(?<![\w-])((?:--user(?:" + _CURL_SHUT + r"|=|" + _CURL_GAP + r"++)"
+    r"|-[0-9#aBGIJLNOpRSZfgijklnqsv]*?u(?:" + _CURL_SHUT + r"|" + _CURL_GAP + r"*+)))"
+    r"(" + _CURL_WORD + r")")
+# The mark keeps the punctuation left after it (`"[secret removed]"]` loses its
+# quotes, not its bracket), so a second pass must read that as already clean.
+_CURL_PLACEHOLDER = re.compile(
+    r"(?:\[secret removed\][)\]}>.,;|&]*|<[^<>\s]*>"
+    r"|\$\{?[A-Za-z_][A-Za-z0-9_]*\}?)?")
+
+
+#: The shortest start of a known secret taken out at the end of a clipped text.
+MIN_CUT_CHARS = 8
+
+
+def _is_basic(run: str) -> bool:
+    """Whether a bare word is base64 of readable `user:password` text."""
+    word = run.rstrip("=").replace("-", "+").replace("_", "/")
+    try:
+        plain = base64.b64decode(word + "=" * (-len(word) % 4),
+                                 validate=True).decode("utf-8")
+    except ValueError:  # binascii.Error and UnicodeDecodeError are ValueErrors
+        return False
+    return ":" in plain and plain.isprintable()
+
+
+def _cut_secret(text: str, secret: str) -> int:
+    """How many characters of `secret`'s start end `text`, or 0. Fields are
+    clipped before they are redacted, and a clip through a known secret leaves
+    a start that no longer matches it whole."""
+    for size in range(min(len(secret) - 1, len(text)), MIN_CUT_CHARS - 1, -1):
+        if text.endswith(secret[:size]):
+            return size
+    return 0
+
+
 def _sub(pattern, repl, text):
     new, n = pattern.subn(repl, text)
     return new, n
 
 
 def redact(text, *, root: str = "", home: str = "", known_secrets=()) -> tuple:
-    """`(text, count)`: what is left after the seven rungs, and how many
+    """`(text, count)`: what is left after the nine rungs, and how many
     replacements it took. Never raises; if a rung somehow fails the whole text
     is withheld, because a half-redacted report is the one thing to avoid."""
     original = str(text if text is not None else "")
@@ -185,11 +265,48 @@ def redact(text, *, root: str = "", home: str = "", known_secrets=()) -> tuple:
             if len(secret) >= 16 and secret in out:
                 count += out.count(secret)
                 out = out.replace(secret, SECRET_MARK)
+            if len(secret) >= 16:
+                cut = _cut_secret(out, secret)
+                if cut:
+                    count += 1
+                    out = out[:-cut] + SECRET_MARK
         out, n = _sub(_PEM, SECRET_MARK, out)
         count += n
         for shape in _TOKEN_SHAPES:
             out, n = _sub(shape, SECRET_MARK, out)
             count += n
+
+        def basic(m):
+            label, scheme, mark, value = m.groups("")
+            if label:
+                # Loose: whatever follows goes, bar the closing punctuation.
+                taken = value.rstrip(_BASIC_TAIL)
+            else:
+                # With no label, "Basic" is an ordinary English word, so the
+                # base64 run must decode to readable `user:password` text.
+                taken = _BASE64_RUN.match(value).group(0)
+                if not _is_basic(taken):
+                    taken = ""
+            if not taken:
+                return m.group(0)
+            basic.n += 1
+            return label + scheme + SECRET_MARK + value[len(taken):]
+        basic.n = 0
+        out = _BASIC.sub(basic, out)
+        count += basic.n
+
+        def curl_user(m):
+            option, value = m.groups()
+            # `$'...'` is a quoted string, not a variable named after its text.
+            parts = re.sub(r"(?<![^:])\$(?=[\"'])|\\\r?\n|[\"'\\]", "",
+                           value).split(":")
+            if all(_CURL_PLACEHOLDER.fullmatch(part) for part in parts):
+                return m.group(0)
+            curl_user.n += 1
+            return option + SECRET_MARK
+        curl_user.n = 0
+        out = _CURL.sub(lambda m: _CURL_USER.sub(curl_user, m.group(0)), out)
+        count += curl_user.n
         # Whole assignment lines first, so one line is one replacement and
         # the keyword rung only meets what is left mid-line.
         out, n = _sub(_ENV_LINE, ENV_MARK, out)

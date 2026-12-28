@@ -15,8 +15,10 @@ import pytest
 
 from dark_army_daemon import account_handoff as ah
 from dark_army_daemon import agent_models
+from dark_army_daemon import chief, identity
 from dark_army_daemon import dispatch, enrollment, mission, origin, paths
 from dark_army_daemon import session_io, trust_marks
+from dark_army_daemon import session_stats as ss
 from dark_army_daemon.board import BoardStore
 from dark_army_daemon.daemon import BobDaemon
 
@@ -373,8 +375,119 @@ async def test_a_card_that_moved_to_done_is_not_rebound_and_nothing_closes(world
     await w.flush()
     assert w.closed == []
     assert w.store.get(w.cid)["session_id"] == "old"
-    assert w.events[0][1]["detail"]["reason"] == "bind_refused"
+    assert w.events[0][1]["detail"]["reason"] == "card_done"
+    assert w.events[0][1]["detail"]["step"] == "bind"
     assert w.pty.closed == ["h2"]
+
+
+# ── a finished card stops the move ───────────────────────────────────────
+# (plans/2026-12-21-handoff-stops-for-done-card.md)
+#
+# The board is moved behind the daemon's back: `_board_state` stays stale, so
+# what is tested is the fresh read at each step.
+
+def _finish(w):
+    w.store.update(w.cid, {"column_name": "done"})
+
+
+def _stopped(w, reason, step):
+    assert w.spawned == []
+    assert w.kinds() == ["session_handoff_failed"]
+    detail = w.events[0][1]["detail"]
+    assert detail["reason"] == reason and detail["step"] == step
+    assert not w.d._handoff_policy().owns("old")
+
+
+@pytest.mark.asyncio
+async def test_a_card_finished_before_the_ask_types_nothing_and_starts_nothing(world):
+    w = world
+    w.run_card()
+    w.d._decide_account_handoffs({"running": [w.row()]})
+    w.d._decide_account_handoffs({"sleeping": [w.row()]})
+    _finish(w)
+    await w.flush()
+    assert w.typed == []
+    _stopped(w, "card_done", "asked")
+    assert w.d._handoff_policy().episode("old").state == ah.GAVE_UP
+    snap = {"sleeping": [w.row()]}
+    w.d._decide_account_handoffs(snap)
+    assert snap["sleeping"][0]["handoff_line"].endswith(
+        "the card is already finished")
+
+
+@pytest.mark.asyncio
+async def test_a_card_finished_while_the_brief_was_awaited_starts_nothing(world):
+    w = world
+    w.run_card()
+    w.d._decide_account_handoffs({"running": [w.row()]})
+    w.d._decide_account_handoffs({"sleeping": [w.row()]})
+    await w.flush()
+    assert len(w.typed) == 1
+    _finish(w)
+    w.d._prompt_submits["old"] = 1
+    w.reply_with(BRIEF)
+    w.d._decide_account_handoffs({"sleeping": [w.row()]})
+    await w.flush()
+    _stopped(w, "card_done", "spawn")
+    assert list(paths.HANDOFFS_DIR.glob("*.md")) == []
+    assert w.closed == []
+
+
+@pytest.mark.asyncio
+async def test_a_card_finished_during_the_brief_write_is_caught_under_the_lock(world):
+    w = world
+    w.run_card()
+    _limit(w)
+    real_write, real_journal, steps = (w.d._handoff_write_brief,
+                                       w.d._handoff_journal, [])
+
+    def write_then_done(ep, card):
+        out = real_write(ep, card)
+        _finish(w)
+        # Close-on-Done takes the old terminal with it.
+        w.pty.terms.pop("h1")
+        return out
+
+    async def journal(ep, step, payload=None):
+        steps.append(step)
+        return await real_journal(ep, step, payload)
+
+    w.d._handoff_write_brief = write_then_done
+    w.d._handoff_journal = journal
+    w.d._decide_account_handoffs({"waiting": [w.row()]})
+    await w.flush()
+    _stopped(w, "card_done", "spawn")
+    assert steps == []
+
+
+@pytest.mark.asyncio
+async def test_a_card_rebound_to_another_session_starts_nothing(world):
+    w = world
+    w.run_card()
+    _limit(w)
+    w.d._decide_account_handoffs({"waiting": [w.row()]})
+    w.store.bind_session(w.cid, "other")
+    await w.flush()
+    _stopped(w, "bind_refused", "spawn")
+
+
+def test_a_waiting_episode_whose_card_reads_done_gives_up_and_frees_the_slot(world):
+    w = world
+    card = w.run_card()
+    w.d._decide_account_handoffs({"running": [w.row()]})
+    policy = w.d._handoff_policy()
+    # A card the snapshot leaves out is no verdict.
+    w.d._board_state = {"cards": []}
+    w.d._decide_account_handoffs({"running": [w.row()]})
+    assert policy.episode("old").state == ah.ARMED and w.events == []
+    w.d._board_state = {"cards": [
+        dict(w.store.get(card["id"]), column_name="done")]}
+    w.d._decide_account_handoffs({"sleeping": [w.row()]})
+    w.d._decide_account_handoffs({"sleeping": [w.row()]})
+    ep = policy.episode("old")
+    assert ep.state == ah.GAVE_UP and ep.fail_reason == "card_done"
+    assert policy.in_flight() == 0 and w.d._handoff_queue_list() == []
+    _stopped(w, "card_done", "armed")
 
 
 @pytest.mark.asyncio
@@ -391,9 +504,14 @@ async def test_mission_control_main_is_replaced_and_keeps_its_extras(world):
     w.mp.setattr(mission, "read_brief", lambda root: ("brief", ""))
     w.d._active_notifications["old"] = {
         "hook": "StopFailure", "error_kind": "rate_limit", "message": "x"}
+    w.d._mission["brief_digest"] = "old-brief"
     w.d._decide_account_handoffs({"waiting": [w.row()]})
     await w.flush()
     record = w.d._mission
+    digest = mission.brief_digest("brief")
+    assert record["brief_digest"] == digest
+    assert record["rules_digest"] == w.d._rules_digest_for(
+        "lead", digest, dispatch.normalise_root(str(w.root)))
     assert record["handle"] == "h2" and record["session_id"] != "old"
     assert record["main_name"] == "Chief"
     assert [e["id"] for e in record["extras"]] == ["t1"]
@@ -418,9 +536,14 @@ async def test_a_mission_tab_keeps_its_id_and_name_when_replaced(world):
     w.mp.setattr(mission, "read_brief", lambda root: ("brief", ""))
     w.d._active_notifications["old"] = {
         "hook": "StopFailure", "error_kind": "rate_limit", "message": "x"}
+    w.d._mission["brief_digest"] = "old-brief"
     w.d._decide_account_handoffs({"waiting": [w.row()]})
     await w.flush()
     tab = w.d._mission["extras"][0]
+    assert tab["rules_digest"] == w.d._rules_digest_for(
+        "lead", mission.brief_digest("brief"),
+        dispatch.normalise_root(str(w.root)))
+    assert w.d._mission["brief_digest"] == "old-brief"
     assert tab["id"] == "t1" and tab["name"] == "Side"
     assert tab["handle"] == "h2" and tab["session_id"] != "old"
     assert w.d._mission["session_id"] == "main-sid"
@@ -491,7 +614,9 @@ def test_the_reply_to_the_ask_is_withheld_only_while_asked(world):
     assert w.d._handoff_reply("old", {"last_assistant_message": ah.MARKER}) is False
     w.d._decide_account_handoffs({"running": [w.row()]})
     w.d._decide_account_handoffs({"sleeping": [w.row()]})
-    assert w.d._handoff_reply("old", {"last_assistant_message": ah.MARKER}) is True
+    # Asked: only a reply that carries the marker is withheld.
+    assert w.d._handoff_reply("old", {"last_assistant_message": "unrelated"}) is False
+    assert w.d._handoff_reply("old", {"last_assistant_message": ah.MARKER + "x"}) is True
     assert w.d._handoff_reply("someone-else") is False
 
 
@@ -552,8 +677,10 @@ def test_the_journal_declares_the_three_steps(world):
 def test_hand_over_run_moves_only_a_card_still_on_the_old_session(world):
     w = world
     w.run_card()
+    before = w.store.get(w.cid)["revision"]
     card, detail = w.store.hand_over_run(w.cid, "old", "new", "Work")
     assert card["session_id"] == "new" and card["run_account"] == "Work"
+    assert card["revision"] == before       # no person's change
     assert card["column_name"] == "in_progress" and detail == "handed over"
     # Not the old session any more: nothing is written.
     assert w.store.hand_over_run(w.cid, "old", "newer", "Side")[0] is None
@@ -561,14 +688,6 @@ def test_hand_over_run_moves_only_a_card_still_on_the_old_session(world):
     # A card in Done is never rebound.
     w.store.update(w.cid, {"column_name": "done"})
     assert w.store.hand_over_run(w.cid, "new", "x", "Work")[0] is None
-
-
-def test_hand_over_run_does_not_step_the_revision(world):
-    w = world
-    w.run_card()
-    before = w.store.get(w.cid)["revision"]
-    w.store.hand_over_run(w.cid, "old", "new", "Work")
-    assert w.store.get(w.cid)["revision"] == before
 
 
 def test_handoff_argv_pins_the_session_id_after_the_executable_and_keeps_the_prompt_last():
@@ -810,15 +929,6 @@ async def test_the_limit_resume_stays_off_a_session_whose_switch_flipped_mid_lau
     assert snap["waiting"][0]["limit_resume_at"] is None
 
 
-def test_the_reply_rung_is_quiet_only_when_the_reply_carries_the_marker(world):
-    w = world
-    w.run_card()
-    w.d._decide_account_handoffs({"running": [w.row()]})
-    w.d._decide_account_handoffs({"sleeping": [w.row()]})
-    assert w.d._handoff_reply("old", {"last_assistant_message": "unrelated"}) is False
-    assert w.d._handoff_reply("old", {"last_assistant_message": ah.MARKER + "x"}) is True
-
-
 @pytest.mark.asyncio
 async def test_a_prompt_that_met_the_limit_while_waiting_does_not_stop_the_move(world):
     """16 Dec 2026: a helper's hand-back woke an agent whose hand-off was
@@ -834,25 +944,82 @@ async def test_a_prompt_that_met_the_limit_while_waiting_does_not_stop_the_move(
     assert w.d._handoff_policy().episode("old").fail_reason == ""
 
 
+_PROMPT = {"event": "dismiss", "hook": "UserPromptSubmit",
+           "session_id": "old", "provider": "claude"}
+
+
 @pytest.mark.asyncio
-async def test_only_a_persons_prompt_is_counted(world):
+async def test_dark_army_s_own_lines_are_not_counted_as_the_person(world):
     w = world
     w.run_card()
     w.d._session_states["old"]["state"] = "working"
-    msg = {"event": "dismiss", "hook": "UserPromptSubmit", "session_id": "old",
-           "provider": "claude"}
-    await w.d._handle_message({**msg, "machine_prompt": True})
+    # A helper's hand-back is no submit at all.
+    await w.d._handle_message({**_PROMPT, "machine_prompt": True})
     assert w.d._prompt_submits.get("old", 0) == 0
-    await w.d._handle_message(msg)
+    await w.d._handle_message({**_PROMPT, "own_prompt": True})
     assert w.d._prompt_submits["old"] == 1
-
-
-def test_the_prompt_counter_goes_when_the_session_is_forgotten(world):
-    w = world
-    w.run_card()
-    w.d._prompt_submits["old"] = 3
+    assert w.d._handoff_submits("old") == 0
+    await w.d._handle_message(_PROMPT)
+    assert w.d._prompt_submits["old"] == 2
+    assert w.d._handoff_submits("old") == 1
     w.d._forget_session("old", reason="closed")
     assert "old" not in w.d._prompt_submits
+    assert "old" not in w.d._own_submits
+
+
+async def _briefed_after_the_ask(w, **mark):
+    """The ask is typed and taken, then a second line lands, then the brief."""
+    w.run_card()
+    w.d._session_states["old"]["state"] = "idle"
+    w.d._decide_account_handoffs({"running": [w.row()]})
+    w.d._decide_account_handoffs({"sleeping": [w.row()]})
+    await w.flush()
+    await w.d._handle_message(_PROMPT)                  # the ask
+    await w.d._handle_message({**_PROMPT, **mark})
+    w.reply_with(BRIEF)
+    ep = w.d._handoff_policy().episode("old")
+    w.d._decide_account_handoffs({"sleeping": [w.row()]})
+    return ep
+
+
+@pytest.mark.asyncio
+async def test_a_briefing_after_the_ask_does_not_pause_the_move(world):
+    w = world
+    ep = await _briefed_after_the_ask(w, own_prompt=True)
+    assert ep.state == ah.LAUNCHING
+    assert w.d._handoff_consent(ep) == ""
+    await w.flush()
+    assert len(w.spawned) == 1
+
+
+@pytest.mark.asyncio
+async def test_a_persons_line_after_the_ask_still_pauses(world):
+    w = world
+    ep = await _briefed_after_the_ask(w)
+    assert ep.state == ah.PAUSED
+    await w.flush()
+    assert w.spawned == []
+
+
+@pytest.mark.asyncio
+async def test_an_own_line_mid_launch_does_not_abort_it(world):
+    w = world
+    w.run_card()
+    w.d._session_states["old"]["state"] = "idle"
+    real = w._spawn
+
+    async def spawn_then_briefed(root, argv, name, **kw):
+        out = await real(root, argv, name, **kw)
+        await w.d._handle_message({**_PROMPT, "own_prompt": True})
+        return out
+
+    w.mp.setattr(dispatch, "spawn_local", spawn_then_briefed)
+    _limit(w)
+    w.d._decide_account_handoffs({"waiting": [w.row()]})
+    await w.flush()
+    assert w.pty.closed == []
+    assert w.store.get(w.cid)["session_id"] != "old"
+    assert w.kinds() == ["session_handed_off"]
 
 
 @pytest.mark.asyncio
@@ -968,10 +1135,13 @@ async def _refused_on_the_cooldown_then_retried(w, monkeypatch):
 
 @pytest.mark.asyncio
 async def test_lead_agents_refused_on_the_cooldown_retries_and_hands_off(
-        world, monkeypatch):
+        world, monkeypatch, caplog):
     w = world
     _lead_agents(w)
-    await _refused_on_the_cooldown_then_retried(w, monkeypatch)
+    with caplog.at_level("INFO", logger="dark-army.handoff"):
+        await _refused_on_the_cooldown_then_retried(w, monkeypatch)
+    assert (f'refused at spawn: "{COOLDOWN_WORDS}"; retrying in 30s'
+            in caplog.text)
     assert w.d._mission["handle"] == "h2" and w.d._mission["session_id"] != "old"
     assert w.pty.closed == ["h1"]
 
@@ -1027,18 +1197,6 @@ async def test_a_permanent_refusal_still_gives_up_at_once(world, caplog):
     assert "busy_retries" not in detail
     assert not w.d._handoff_policy().owns("old")
     assert any(r.getMessage().endswith("not retried") for r in caplog.records)
-
-
-@pytest.mark.asyncio
-async def test_a_busy_refusal_is_logged_with_its_words(world, caplog):
-    w = world
-    _lead_agents(w)
-    w.d._mission_attempt = time.time()
-    with caplog.at_level("INFO", logger="dark-army.handoff"):
-        w.d._decide_account_handoffs({"waiting": [w.row()]})
-        await w.flush()
-    assert (f'refused at spawn: "{COOLDOWN_WORDS}"; retrying in 30s'
-            in caplog.text)
 
 
 @pytest.mark.asyncio
@@ -1106,20 +1264,192 @@ async def test_a_retry_that_raises_before_its_spawn_is_not_read_as_busy(
     assert not w.d._handoff_policy().owns("old")
 
 
+# ── what waits for a moving Chief Agent or Lead, and what follows ────────
+# (plans/2026-12-28-early-account-move-chief-lead-1-carry-over.md)
+
+
+def _moving_tab(w, **entry):
+    """A tab of Lead Agents' record on session `old`, asked for its brief."""
+    import dark_army_daemon.daemon_board as db
+    w.d._mission = {"handle": "h0", "root": str(w.root),
+                    "session_id": "main-sid", "main_name": "Lead",
+                    "extras": [{"id": "t1", "handle": "h1",
+                                "root": str(w.root), "session_id": "old",
+                                "name": "Side", **entry}]}
+    w._session("old", origin.stamp("mission"))
+    w.pty.add(FakeTerm("h1", mission.PTY_NAME, 4242, "old"))
+    w.mp.setattr(db, "_find_own_checkout", lambda: str(w.root))
+    w.mp.setattr(mission, "read_brief", lambda root: ("brief", ""))
+    w.mp.setattr(chief, "read_brief", lambda root: ("brief", ""))
+
+
+async def _ask(w):
+    w.d._decide_account_handoffs({"running": [w.row()]})
+    w.d._decide_account_handoffs({"sleeping": [w.row()]})
+    await w.flush()
+    w.d._prompt_submits["old"] = 1            # the ask, taken as a prompt
+    w.reply_with(BRIEF)
+
+
+async def _move(w):
+    w.d._decide_account_handoffs({"sleeping": [w.row()]})
+    await w.flush()
+    return w.d._mission["extras"][0]["session_id"]
+
+
 @pytest.mark.asyncio
-@pytest.mark.parametrize("tab", [False, True])
-async def test_the_brief_and_rules_fingerprints_follow_a_hand_off(world, tab):
+async def test_the_chief_moves_as_himself_and_his_held_lines_follow(world):
     w = world
-    _lead_agents(w, tab=tab)
-    w.d._mission["brief_digest"] = "old-brief"
+    _moving_tab(w, chief=True)
+    delivered = []
+
+    async def deliver(bob, text):
+        delivered.append((bob, text))
+        return True
+
+    w.d._chief_deliver = deliver
+    await _ask(w)
+    state = w.d._chief_state()
+    state.update(sid="old", cards={}, wait={})
+    w.d._chief_gather(state, ["an update for him", chief.RULES_LINE], 0.0)
+    await w.d._chief_pass(time.time())
+    assert delivered == [] and "an update for him" in state["lines"]
+    new_sid = await _move(w)
+    assert chief.AGENT_NAME in w.spawned[0]["argv"]
+    assert state["sid"] == new_sid and "an update for him" in state["lines"]
+    assert chief.RULES_LINE not in state["lines"]      # he opened on them
+    await w.d._chief_pass(time.time())
+    assert delivered == []                  # his opening turn is not over
+    w.d._agents_snapshot_cache = {
+        "sleeping": [{"session_id": new_sid, "last_text": "on it"}]}
+    await w.d._chief_pass(time.time())
+    assert delivered[0][0] == new_sid
+    assert "an update for him" in delivered[0][1]
+
+
+@pytest.mark.asyncio
+async def test_a_delegation_waits_while_the_lead_is_moved(world, monkeypatch):
+    w = world
+    _moving_tab(w)
+    sent = []
+
+    async def send(session_id, sid, target, text, label, **kw):
+        sent.append((sid, text))
+        return True, ""
+
+    w.d._delegate_send = send
+    w.d._reconciled_categories = lambda: SimpleNamespace(
+        get=lambda *_: "sleeping")
+    assert w.d._delegate_ready("old", addressed=True)
+    await _ask(w)
+    assert not w.d._delegate_ready("old", addressed=True)
+    now = time.time()
+    state = w.d._chief_state()
+    item = {"text": "next job", "at": now, "conv": "old", "tied": True,
+            "kind": "handoff", "now": True, "cards": None}
+    line = [item]
+    await w.d._delegate_mid_turn("chief-sid", "old", "mission", "Side", line)
+    assert line == [item] and sent == []
+    w.d._chief_session_id = lambda: "chief-sid"
+    await w.d._lead_wait_nudge("t1", "old", line)
+    assert not state["wait_checked"]        # not even looked at
+    state.setdefault("queued", {})["t1"] = [dict(item, now=False)]
+    # A long brief reaches the row cut, its marker gone with the start.
+    cut = ss._tail_prose(BRIEF + "\nmore" * 2000)
+    assert ah.MARKER not in cut
+    w.d._agents_snapshot_cache = {
+        "sleeping": [{"session_id": "old", "last_text": cut}]}
+    # The brief it writes is neither a later report nor the answer owed.
+    state["follow_ups"] = {"old": {"target": "mission", "at": now,
+                                   "count": 0, "typed": 0, "route": ""}}
+    assert w.d._chief_asks(state, now=now) == []
+    state["delegations"]["old"] = {"target": "mission", "at": now,
+                                   "before": "", "submits": 0,
+                                   "seen_working": True}
+    assert w.d._chief_answers(state, now) == []
+    # Given up, the brief closes the hand-off: the tab is not held for hours.
+    ep = w.d._handoff_policy().episode("old")
+    owed = dict(state["delegations"]["old"])
+    ep.state = ah.GAVE_UP
+    assert w.d._chief_answers(state, now) and not state["delegations"]
+    ep.state = ah.ASKED
+    state["delegations"]["old"] = owed
+    state["follow_ups"] = {"old": {"target": "mission", "at": now,
+                                   "count": 0, "typed": 0, "route": ""}}
+    # A question it left with the person stays its own.
+    state["open_asks"] = [{"id": "q1", "source": "delegate",
+                           "session_id": "old", "question": "Which one?"}]
+    state["told"] = {"old": ["d1"]}
+    new_sid = await _move(w)
+    assert state["open_asks"][0]["session_id"] == new_sid
+    assert state["told"] == {new_sid: ["d1"]}
+    assert state["queued"]["t1"][0]["conv"] == new_sid
+    assert list(state["delegations"]) == [new_sid]
+    assert list(state["follow_ups"]) == [new_sid]
+    # Its opening prompt, however late its hook lands, spends neither.
+    assert w.d._chief_follow_up(state, new_sid, now) is None  # no row yet
+    state["follow_ups"][new_sid] = {"target": "mission", "at": now,
+                                    "count": 0, "typed": 1, "route": ""}
+    # Nothing is typed until its opening turn is over.
+    assert not w.d._delegate_ready(new_sid, addressed=True)
+    await w.d._delegate_mid_turn("chief-sid", new_sid, "mission", "Side", line)
+    assert line == [item] and sent == []
+    w.d._agents_snapshot_cache = {
+        "sleeping": [{"session_id": new_sid, "last_text": "on it"}]}
+    assert w.d._chief_follow_up(state, new_sid, now)
+    assert state["delegations"].pop(new_sid)["submits"] == 0
+    real = asyncio.sleep
+    monkeypatch.setattr(asyncio, "sleep", lambda _s: real(0))
+    await w.d._delegate_queued("chief-sid", "mission", "t1")
+    assert sent == [(new_sid, "next job")]
+    assert not any("cleared" in str(n)
+                   for n in state["lines"] + state["held_notes"])
+
+
+@pytest.mark.asyncio
+async def test_a_report_on_the_row_when_the_lead_is_asked_reaches_him(world):
+    """The ask's turn and the brief replace the row's words, so a finished
+    report is taken before the ask is typed."""
+    w = world
+    _moving_tab(w)
+    w.d._mission["extras"].append(
+        {"id": "c1", "handle": "h9", "root": str(w.root),
+         "session_id": "bob", "name": "Chief Agent", "chief": True})
+    w.pty.add(FakeTerm("h9", mission.PTY_NAME, 777, "bob"))
+    state = w.d._chief_state()
+    state.update(sid="bob", cards={}, wait={})
+    state["delegations"]["old"] = {
+        "target": "mission", "at": time.time(), "before": "", "submits": 0,
+        "seen_working": True, "label": "Side"}
+    w.d._prompt_submits["old"] = 1            # the hand-off's own prompt
+    w.d._agents_snapshot_cache = {"sleeping": [
+        {"session_id": "old", "last_text": "The job is finished."}]}
+    w.d._decide_account_handoffs({"running": [w.row()]})
+    w.d._decide_account_handoffs({"sleeping": [w.row()]})
+    await w.flush()
+    assert w.typed and "old" not in state["delegations"]
+    assert any("The job is finished." in line for line in state["lines"])
+    # The ask is Dark Army's own prompt, not a later turn of the Lead's.
+    assert state["follow_ups"]["old"]["typed"] == 2
+
+
+@pytest.mark.asyncio
+async def test_the_lead_keeps_its_face_across_the_move(world, monkeypatch):
+    w = world
+    _lead_agents(w, tab=True)
+    alpha, bravo = identity.LEAD_FACES[:2]
+    assert w.d._identities.claim_face("old", alpha)
+    spawn = dispatch.spawn_local
+
+    async def spawn_and_name(root, argv, name, **kw):
+        out = await spawn(root, argv, name, **kw)
+        new_sid = argv[argv.index("--session-id") + 1]
+        assert w.d._identities.claim_face(new_sid, bravo)
+        return out
+
+    monkeypatch.setattr(dispatch, "spawn_local", spawn_and_name)
     w.d._decide_account_handoffs({"waiting": [w.row()]})
     await w.flush()
-    expected = w.d._rules_digest_for(
-        "lead", mission.brief_digest("brief"),
-        dispatch.normalise_root(str(w.root)))
-    if tab:
-        assert w.d._mission["extras"][0]["rules_digest"] == expected
-        assert w.d._mission["brief_digest"] == "old-brief"
-    else:
-        assert w.d._mission["rules_digest"] == expected
-        assert w.d._mission["brief_digest"] == mission.brief_digest("brief")
+    new_sid = w.d._mission["extras"][0]["session_id"]
+    assert new_sid != "old"
+    assert w.d._identities.assigned()[new_sid] == alpha

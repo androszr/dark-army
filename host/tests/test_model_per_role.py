@@ -118,14 +118,13 @@ def test_with_fallback_goes_right_after_the_executable_and_is_idempotent():
 # --- the role of a session ---------------------------------------------------
 
 
-@pytest.mark.parametrize("by,slot", [
-    ("card-start", "main"), ("card-consult", "main"),
-    ("card-merge-fix", "main"), ("maintenance", "main"),
-    ("card-refine", "refine"), ("card-review", "review"),
-    ("card-review-merge", "review"), ("review", "review"), ("adhoc", ""),
-])
-def test_role_for_origin(by, slot):
-    assert agent_models.role_for_origin(by) == slot
+def test_role_for_origin():
+    kinds = ("card-start", "card-consult", "card-merge-fix", "maintenance",
+             "card-refine", "card-review", "card-review-merge", "review",
+             "adhoc")
+    assert list(map(agent_models.role_for_origin, kinds)) == [
+        "main", "main", "main", "main", "refine", "review", "review",
+        "review", ""]
 
 
 def test_role_for_origin_tells_the_chief_from_lead_and_covers_every_kind():

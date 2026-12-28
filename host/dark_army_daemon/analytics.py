@@ -332,6 +332,15 @@ def app_version() -> str:
     return "dev"
 
 
+def read_config(path: Path) -> dict:
+    """`analytics.json` as it is on disk now; `{}` when missing or damaged."""
+    try:
+        raw = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return {}
+    return raw if isinstance(raw, dict) else {}
+
+
 def _post(url: str, payload: dict) -> None:
     body = json.dumps(payload).encode("utf-8")
     req = urllib.request.Request(url, data=body, method="POST",
@@ -366,14 +375,7 @@ class Analytics:
 
     def _load_config(self) -> dict:
         if self._config is None:
-            cfg: dict = {}
-            try:
-                raw = json.loads(self._config_path.read_text(encoding="utf-8"))
-                if isinstance(raw, dict):
-                    cfg = raw
-            except (OSError, ValueError):
-                cfg = {}
-            self._config = cfg
+            self._config = read_config(self._config_path)
         return self._config
 
     def reload(self) -> None:

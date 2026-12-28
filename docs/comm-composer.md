@@ -240,6 +240,13 @@ non-empty line after the first ("… and N more" adds N). Collapsed by default;
 opening is view state. Events `comm_fold_expanded` and
 `phone_comm_fold_expanded` `{kind}`; `host/tests/test_comm_fold.py`.
 
+**A sent `/waiting` is the person's turn.** Claude Code records a command as
+tagged lines, which the reader otherwise drops as the machine's own;
+`conversation.SHOWN_COMMANDS` is the closed set it turns back into the line
+that was sent, so the chat shows it above the answer and both apps' "sent"
+mark settles. Every other command stays out: the record does not say who
+typed it, and Dark Army types some itself (`/buildidea` opens a card).
+
 ## The route (`comm_complete.py`)
 
 Loopback `GET /api/comm/complete?session=&kind=slash|file&q=`: **desk token**

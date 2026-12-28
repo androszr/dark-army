@@ -23,6 +23,7 @@ import pytest
 from dark_army_daemon import (broker_stop, daemon as daemon_mod,
                               daemon_broker_stop, event_log, ptyhost)
 from dark_army_daemon.ptyhost import PtyHost
+from tests import keeper_processes
 
 HOST_DIR = Path(__file__).resolve().parents[1]
 
@@ -85,6 +86,8 @@ def test_an_exiting_process_does_not_end_the_walk(monkeypatch):
 
 
 def _kill_own_brokers(sock: str) -> None:
+    # A keeper refused only for a moment is readable by the time we look.
+    keeper_processes.unread_children()
     for pid in _pids_naming(sock):
         try:
             os.kill(pid, signal.SIGKILL)
@@ -98,6 +101,16 @@ def _kill_own_brokers(sock: str) -> None:
             except OSError:
                 pass
         time.sleep(0.02)
+
+
+def _clean_up(sock: str) -> None:
+    _kill_own_brokers(sock)
+    # Unread children first: the other way round, one refused during the walk
+    # and readable a moment later is missed by both.
+    unread = keeper_processes.unread_children()
+    assert unread == [], (f"children of this test process that macOS will not "
+                          f"describe: {unread}")
+    assert _pids_naming(sock) == []
 
 
 class Keeper:
@@ -149,9 +162,29 @@ def keeper(monkeypatch):
     yield k
     for host in k.hosts:
         host._closing = True
-    _kill_own_brokers(k.sock)
-    assert _pids_naming(k.sock) == []
+    _clean_up(k.sock)
     shutil.rmtree(k.dir, ignore_errors=True)
+
+
+def test_a_refused_read_of_our_own_keeper_fails_the_clean_up(keeper, monkeypatch):
+    proc = keeper.wrapped()
+    stranger = os.getppid()
+    table = [psutil.Process(stranger), psutil.Process(proc.pid)]
+    monkeypatch.setattr(psutil, "process_iter", lambda: iter(table))
+    assert _pids_naming(keeper.sock) == [proc.pid]
+
+    sent = []
+    with monkeypatch.context() as m:
+        m.setattr(keeper_processes, "RETRY_SECONDS", 0.1)
+        m.setattr(os, "kill", lambda *args: sent.append(args))
+        keeper_processes.refuse(m, {proc.pid: float("inf")})
+        with pytest.raises(AssertionError, match=str(proc.pid)):
+            _clean_up(keeper.sock)
+    assert sent == []
+
+    # The fixture's own clean-up is the second half: a keeper refused only
+    # once is ended, and a stranger never readable is passed over.
+    keeper_processes.refuse(monkeypatch, {proc.pid: 1, stranger: float("inf")})
 
 
 @pytest.fixture

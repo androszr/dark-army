@@ -90,7 +90,8 @@ def test_the_map_and_the_feed_are_wired_in_the_rail():
 
 def test_the_hook_handler_knows_nothing_of_the_map():
     hooks = ROOT / "host" / "dark_army_menubar" / "hooks.py"
-    assert "fleet" not in hooks.read_text()
+    # `kind="fleet"` is the channel's word for Dark Army's own line, not the map.
+    assert "fleet" not in hooks.read_text().replace('kind="fleet"', "")
 
 
 def test_the_map_neither_rebuilds_its_views_nor_traps_on_a_duplicate_key():
