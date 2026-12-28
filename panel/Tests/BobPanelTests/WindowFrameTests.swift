@@ -157,6 +157,17 @@ final class WindowNeverStartedClientTests: XCTestCase {
         // Hidden, `start()` opens no stream and still marks the app's client.
         client.visible = false
         client.start()
+        // Closed until the menu bar vouches for the port: a desk token.
+        XCTAssertEqual(client.request("/api/state").url?.port, 0)
+        client.context.deskToken = "desk"
+        XCTAssertEqual(client.request("/api/state").url?.port, 19874)
+        client.cardHold.thread.store([], for: "k")
+        client.context.apiBlocked = "taken"
+        XCTAssertEqual(client.request("/api/state").url?.port, 0)
+        XCTAssertNil(client.cardHold.thread.value(for: "k"))
+        // A menu bar from before the token sends none, and is still ours.
+        client.context = DaemonClient.PanelContext()
+        client.context.olderApp = true
         XCTAssertEqual(client.request("/api/state").url?.port, 19874)
     }
 }

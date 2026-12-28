@@ -195,9 +195,11 @@ KINDS = (
     "card_partner_switched",
     "card_partner_handoffs",
     # The merge-conflict trip (`merge_trip.py`): a project's automatic starts
-    # paused and let go again. A project and counts only, never a title.
+    # paused, resumed by a person or by itself. A project and counts only,
+    # never a title.
     "merge_trip",
     "merge_trip_resumed",
+    "merge_trip_healed",
     # Review & merge all on a project's unmerged branches
     # (`DeployVerbsMixin.merge_all_branches`): a count only, never a name.
     "branch_merge_all",
@@ -722,8 +724,11 @@ def sentence(kind: str, **fields) -> str:
             count = 0
         noun = "check loop" if count == 1 else "check loops"
         return f"The partner took {count} {noun} on {title or 'a card'}"
-    if kind in ("merge_trip", "merge_trip_resumed"):
+    if kind in ("merge_trip", "merge_trip_resumed", "merge_trip_healed"):
         where = str(project or "").strip() or "a project"
+        if kind == "merge_trip_healed":
+            return (f"Automatic starts in {where} resumed by themselves: the "
+                    "stopped cards have merged")
         if kind == "merge_trip_resumed":
             return f"Automatic starts in {where} resumed"
         try:

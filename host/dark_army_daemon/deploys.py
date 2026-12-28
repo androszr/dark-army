@@ -65,8 +65,9 @@ SHOW_WAITING_CHECK_SECONDS = 24 * 3600.0
 VISIBILITIES = ("public", "private", "unset")
 
 NO_BRANCH_REFUSAL = "the project's checkout is not on a branch"
-NO_REMOTE_REFUSAL = ("the project has no remote to deploy to — set one in "
-                     "Settings ▸ Projects ▸ Deploy")
+NO_REMOTE_REFUSAL = ("the project has no remote to deploy to — press Make "
+                     "a private GitHub repository on its page in Settings ▸ "
+                     "Projects, or add one with git remote add")
 UNKNOWN_REMOTE_REFUSAL = ("the deploy remote {remote} is not one of this "
                           "project's git remotes — add it with git remote add, "
                           "or choose another in Settings ▸ Projects ▸ Deploy")
@@ -236,6 +237,12 @@ def argv_remotes(root: str) -> list:
 
 def argv_head_branch(root: str) -> list:
     return work_record._git_read(root) + ["symbolic-ref", "-q", "--short", "HEAD"]
+
+
+def argv_merged_card(root: str) -> list:
+    """One commit that merged a card, or nothing."""
+    return work_record._git_read(root) + [
+        "log", "-1", "--format=%H", "--grep=^Merge card/", "HEAD"]
 
 
 def argv_tracking(root: str, remote: str, branch: str) -> list:
@@ -431,6 +438,8 @@ def build_entry(*, root: str, project: str, branch: str, remote: str,
 def has_news(entry: dict) -> bool:
     """Whether the project belongs in the group at all: something unpushed
     or uncommitted."""
+    if entry.get("news") is False:
+        return False
     return int(entry.get("ahead") or 0) > 0 or int(entry.get("changed") or 0) > 0
 
 

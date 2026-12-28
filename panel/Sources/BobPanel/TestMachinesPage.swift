@@ -196,7 +196,7 @@ struct TestMachinesPage: View {
                 if section.usable {
                     LookEmptyPage(symbol: WindowPlace.testMachines.symbol,
                                   title: "No other Macs yet",
-                                  detail: "Have a spare Mac? Dark Army can send test runs there when it is free, so this one stays quick. Only the result comes back.",
+                                  detail: "Have a spare Mac? Dark Army can send test runs there when it is free, so this one stays quick. Only the result comes back. This is for people who work on Dark Army itself.",
                                   verb: add)
                 } else {
                     LookEmptyPage(symbol: WindowPlace.testMachines.symbol,

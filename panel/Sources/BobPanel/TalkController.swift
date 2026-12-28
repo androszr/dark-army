@@ -96,6 +96,10 @@ struct TalkViewState: Equatable {
 final class TalkController: ObservableObject {
     static let shared = TalkController()
 
+    /// Whether a hold may start the Chief Agent: false until a person has
+    /// once opened him (`FirstVisitGate`; `main.swift` sets it).
+    var mayStartChief: () -> Bool = { true }
+
     @Published private(set) var state = TalkViewState()
 
     private var transport: TalkTransport?
@@ -295,6 +299,11 @@ final class TalkController: ObservableObject {
         case .send:
             break
         case .open, .wait:
+            if decision == .open, state.target == .chief, !mayStartChief() {
+                state.phase = TalkRules.next(state.phase, .openRefused)
+                finishRefused(FirstVisit.talkRefusal, tracking: true)
+                return
+            }
             if decision == .open {
                 // One missionOpen() for this hold, never a second.
                 opened = true

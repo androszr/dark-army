@@ -275,9 +275,11 @@ struct Enrollment: Decodable {
     /// (`readiness.py`, `docs/goal-readiness.md`). `nil` means the daemon did
     /// not say — an older one publishes no `readiness` key.
     var readiness: ReadinessTable?
+    /// Started Claude sessions that have said nothing yet.
+    var quiet: [QuietLaunch] = []
 
     enum CodingKeys: String, CodingKey {
-        case available, enrolled, pending, other, checklist, readiness
+        case available, enrolled, pending, other, checklist, readiness, quiet
     }
 
     init(from decoder: Decoder) throws {
@@ -288,6 +290,7 @@ struct Enrollment: Decodable {
         other = c.value(.other, 0)
         checklist = c.maybe(.checklist)
         readiness = c.maybe(.readiness)
+        quiet = c.value(.quiet, [])
     }
 
     init() {}
@@ -361,6 +364,11 @@ struct ProjectReadiness: Decodable, Hashable {
         checkedAt = c.value(.checkedAt, 0)
         items = c.value(.items, [])
         rules = c.maybe(.rules)
+        // A project without the agent pack is not told how many of its
+        // rules are only asked for: nothing there could enforce them.
+        if items.contains(where: { $0.key == "pack" && $0.state == "missing" }) {
+            rules = nil
+        }
     }
 }
 

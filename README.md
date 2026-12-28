@@ -76,8 +76,9 @@ You need:
 - **A Mac with Apple silicon** and **macOS 26 or newer**. Dark Army is built and
   used on macOS 27; macOS 26 is untested.
 - **Claude Code**, installed and signed in
-  ([how to install it](https://code.claude.com/docs/en/setup)). Codex and Grok
-  are optional.
+  ([how to install it](https://code.claude.com/docs/en/setup)). Sign in once
+  before your first session by running `claude` in Terminal. Codex and Grok are
+  optional.
 - **Apple's command line tools**, because Dark Army's hooks run under
   `python3`: run `xcode-select --install` once. A `python3` you installed some
   other way also does.
@@ -106,7 +107,7 @@ You need:
    dark-army`) and with Codex when it is installed (`dark-army-board`), which
    every new session starts; a login item (`~/Library/LaunchAgents`), which
    starts Dark Army each time you log in (switch it off in Settings; in
-   0.13.0 it does not work yet, so open the app yourself); and a
+   0.13.0 and 0.14.0 it does not work yet, so open the app yourself); and a
    log folder, `~/Library/Logs/DarkArmy`. Dark Army also keeps its own state
    in `~/.dark-army`. The full list, including the title keys in
    `~/.codex/config.toml` and `~/.grok/config.toml`, is in
@@ -121,9 +122,9 @@ You need:
 
    <img src="docs/images/first-run.png" alt="The five-step checklist a new user sees first." width="767">
 
-3. **Enrol a project.** Press *Enrol a folder…* in the checklist and pick a
-   project folder. Dark Army watches nothing outside the folders you enrol.
-   Enrolling one:
+3. **Add a project folder.** Press *Add a folder…* in the checklist (*Enrol a
+   folder…* up to 0.14.0) and pick a project folder. Dark Army watches nothing outside the folders you enrol.
+   Adding one:
 
    - writes a small private key file into it (`.dark-army/key`, git-ignored),
      and in a git project adds `.dark-army/` to `.gitignore`;
@@ -133,8 +134,7 @@ You need:
      its files if there is none (files such as `.env` and private keys are left
      out).
 
-   **You'll see:** *Enrol a folder* ticked, and *Start a
-   session* next.
+   **You'll see:** that step ticked, and the one that starts a session next.
 
 4. **Start a Claude Code session.** Press **+** (*New terminal*, ⌘T) at the top
    of the window, choose the project and **Claude**, and press **Start**. Then
@@ -189,7 +189,8 @@ on the board.
 5. **Merge it.** The finished card reaches **Done** with a report of what was
    changed and checked. **Review & merge** has a second agent review the change,
    then merges the card's branch. A change that cannot be undone waits for your
-   own press.
+   own press. Merging needs a main line: `main`, the branch your remote names as
+   default, or, after 0.14.0, the only branch in the project.
 6. **Ship it.** **Deploy**, under Done, lists what is merged but not pushed. One
    press reviews it, looks for secrets, commits a numbered release and pushes.
 
@@ -202,6 +203,9 @@ Every plan is written in plain words, and you can read it before the work starts
 One agent works in each project at a time; Settings → **Board** → *Agents per
 project* raises that to as many as 8, and further cards queue. Related cards
 gather under a named epic, and a card can wait for another to finish.
+
+After 0.14.0, planning and building work in any git project without the agent
+pack; the pack adds this project's own review and goals.
 
 **For a bigger goal,** type `/goal` in an agent's session. The command comes
 with the agent pack (Settings → **Projects** → *Install agent pack*). It asks

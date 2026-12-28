@@ -228,6 +228,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         TalkController.shared.attach(client: client)
         stripMenu = StripMenuWindowController(client: client)
         stripMenu?.onLeave = { [weak self] in self?.leaveStripMenu($0) }
+        TalkController.shared.mayStartChief = { [weak client] in
+            FirstVisit.talkMayStart(
+                saved: PanelPlacement.agentsVisited(),
+                read: client.map { $0.link != .connecting } ?? false,
+                opened: client?.snapshot.mission.opened ?? [])
+        }
         // `ui_look` rides the event, and Classic look arrives with the first
         // context push, so the one `panel_opened` of this launch waits for it
         // (the desk token lands in the same push) and is sent exactly once.
@@ -409,6 +415,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         // A `--hidden` instance is launched into a window nobody has asked for
         // yet, and it may sit there for hours. It starts held; `show` releases it.
         client.visible = !owned
+        client.byHand = !owned && !driven
         client.start()
         readCommands(quitOnEOF: owned || driven)
         // Run by hand (`swift run`) it should just appear; the menu-bar app

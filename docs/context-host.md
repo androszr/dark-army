@@ -230,7 +230,8 @@ its submodules, and the session state model. `board.py`, `dispatch.py` and
     The map section: `docs/fleet-map-contract.md`.
 
     **The loopback door has a desk token and a session token.** The desk
-    token is memory only and reaches the panel over its stdin pipe; the file
+    token is memory only, set once the port binds, reaching the panel on
+    stdin; the file
     is the session token, which only closes terminals, pops the panel and
     reads (`_session_authorised`, `SESSION_ACTIONS`, `SESSION_READS`;
     `docs/transport-contract.md`, *The loopback door has two tokens*).
@@ -552,7 +553,7 @@ its submodules, and the session state model. `board.py`, `dispatch.py` and
     The hook socket authenticates nothing. Enrolling a project writes
     `<root>/.dark-army/key` (0600, in a 0700 folder whose own `.gitignore`
     is `*`, plus a `.dark-army/` line appended once to that project's
-    `.gitignore` where it is a git repository) and records its **SHA-256 digest** — never the
+    `.gitignore` where it is a git repository with no commit yet) and records its **SHA-256 digest** — never the
     key — in `~/.dark-army/enrollment.json` (`paths._PRIVATE_FILES`).
     **Enrolling starts git** (`_start_git`, `_first_commit`): a root in no
     work tree gets `git init -b main` (never nested) and, with no commit yet,
@@ -614,7 +615,7 @@ its submodules, and the session state model. `board.py`, `dispatch.py` and
     synced-profile row — Dark Army's own checkout is refused in the row,
     never silently missing).
 
-    **A newcomer sees two steps first** — Enrol a folder → Start a session —
+    **A newcomer sees two steps first** — Add a project folder → Start an assistant —
     above every tab, decided once per opening from
     `enrollment.checklist` (per-root `session_observed`,
     built by `_observe_checklist` on the snapshot executor). In full in

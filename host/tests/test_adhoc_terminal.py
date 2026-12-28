@@ -14,6 +14,8 @@ import os
 import time
 from types import SimpleNamespace
 
+import asyncio
+
 import pytest
 
 from dark_army_daemon import dispatch
@@ -97,10 +99,32 @@ async def test_a_spawn_puts_one_argv_element_on_the_command_line(
     opened: list = []
     _enrol(monkeypatch, project)
     _stub_spawn(monkeypatch, opened)
+    term = _fake_terminal(d, "quiet-1")
+    d._pty._by_pid[4242] = "quiet-1"
+    booked: list = []
+    loop = asyncio.get_running_loop()
+    real_later = loop.call_later
+    monkeypatch.setattr(
+        loop, "call_later",
+        lambda delay, *a, **kw: booked.append(delay) or real_later(
+            delay, *a, **kw))
 
     ok, detail = await d.open_adhoc_terminal(str(project), "claude")
     assert ok, detail
     assert len(opened) == 1
+    # One frame is booked for the moment the launch turns quiet.
+    assert [s for s in booked if 20 <= s <= 21]
+    # A Claude that says nothing (its own sign-in or trust screen fires no
+    # hook) is named after 20 s, and its terminal opens by that name; a
+    # session reporting ends it.
+    assert d.enrollment_snapshot()["quiet"] == []
+    next(iter(d._quiet_launches.values()))["at"] -= 30
+    (row,) = d.enrollment_snapshot()["quiet"]
+    assert row["project"] == project.name
+    assert d._pty_handle_for(row["id"]) == "quiet-1"
+    term.session_id = "s-reported"
+    assert d.enrollment_snapshot()["quiet"] == []
+    assert d._pty_handle_for(row["id"]) is None
     # Nothing of a card's and no `--name`: only the Remote Control switch
     # every Claude session Dark Army starts carries.
     assert opened[0]["argv"] == ["/usr/local/bin/claude", "--remote-control="]

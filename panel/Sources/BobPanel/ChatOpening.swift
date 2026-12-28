@@ -100,6 +100,10 @@ final class ChatOpener {
                 case .send where !paused(id):
                     return await send(id, to: reading, transport: transport)
                 case .open where target == .chief:
+                    // His first start is asked for where he is opened.
+                    guard TalkController.shared.mayStartChief() else {
+                        return fail(id, FirstVisit.talkRefusal)
+                    }
                     opened = true
                     let result = await transport.chiefOpen()
                     guard result.ok else {

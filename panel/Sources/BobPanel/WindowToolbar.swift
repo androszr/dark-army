@@ -128,6 +128,7 @@ struct WindowToolbar: View {
     /// project says it is live; two are named in the sidebar's order, more
     /// are counted, and a silent picture says when it was taken.
     static func detail(shown: Set<String>, order: [String], link: WindowLink,
+                       blocked: Bool = false,
                        locale: Locale = .current, zone: TimeZone = .current) -> String {
         let names = order.filter(shown.contains) + shown.subtracting(order).sorted()
         let projects: String
@@ -137,6 +138,8 @@ struct WindowToolbar: View {
         case 2: projects = "\(names[0]) and \(names[1])"
         default: projects = "\(names.count) projects"
         }
+        // Nothing is being read at all (another program holds the port).
+        if blocked { return "\(projects) · not connected" }
         if link == .connecting { return projects }
         if case .silent(let since) = link {
             return "\(projects) · as of \(WindowLinkRule.stamp(since, locale: locale, zone: zone))"
@@ -146,7 +149,9 @@ struct WindowToolbar: View {
 
     /// The label: coral count, All clear, or as of when. Before the first
     /// picture it says neither.
-    static func pill(link: WindowLink, needs: Int) -> LookPill.Kind {
+    static func pill(link: WindowLink, needs: Int,
+                     blocked: Bool = false) -> LookPill.Kind {
+        if blocked { return .notAnswering("Not connected") }
         if case .silent(let since) = link {
             return .notAnswering("As of \(WindowLinkRule.stamp(since))")
         }
@@ -241,8 +246,10 @@ struct WindowToolbar: View {
     }
 
     private var label: some View {
-        let pill = LookPill(kind: Self.pill(link: client.link, needs: needs),
-                            chevron: !client.link.isSilent && needs > 0, action: onLabel)
+        let blocked = !client.context.apiBlocked.isEmpty
+        let pill = LookPill(kind: Self.pill(link: client.link, needs: needs, blocked: blocked),
+                            chevron: !blocked && !client.link.isSilent && needs > 0,
+                            action: onLabel)
         return ViewThatFits(in: .horizontal) {
             LookPillView(pill: pill)
             if compact { LookPillView(pill: pill, short: true) }
@@ -414,6 +421,9 @@ struct WindowToolbar: View {
             moreRow("Manual Checks", WindowCommands.glyph(.manualChecks), onManualChecks)
             moreRow("Flags", WindowCommands.glyph(.flags), onFlags)
             moreRow("Settings…", WindowCommands.glyph(.settings), onSettings)
+            moreRow("Show Setup Again", "") {
+                NotificationCenter.default.post(name: .panelShowSetup, object: nil)
+            }
             moreRow("Stop Everything…", "", WindowMenus.postStopAsk)
         }
         .padding(6)

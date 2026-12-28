@@ -130,10 +130,21 @@ The task, on the loop:
 - Before anything is made: `<root>/.worktrees` must not be a symbolic link
   (`WORKTREES_SYMLINK_REFUSAL`), and the setup script, if there is one, must
   pass its gate (below).
-- The base is `origin/HEAD` (`symbolic-ref`) — unless local `main` already
-  contains it (`git merge-base --is-ancestor origin/HEAD main`), in which
-  case `main`, so the person's unpushed work is on the base. No remote:
-  local `main`, else `HEAD`.
+- The base is **the trunk**, the one reading a merge and Deploy use too
+  (`_merge_trunk_sync`): `origin/HEAD`'s branch when there is a local copy (a
+  name `origin` no longer has names nothing); else `main`; else, where
+  `origin` names none, the one local branch that is not Dark Army's
+  (`card/`, `review-batch/`, `factory/`), whatever its name, and only while
+  the checkout's `HEAD` holds nothing it lacks. `master` has no rule of its
+  own: beside any second branch nothing is merged, so a card never brings
+  another branch's work along. With `origin/HEAD` the base is
+  `origin/<branch>` unless the local trunk already contains it, so unpushed
+  work is on the base. **Start is never refused for the trunk**: where it is
+  not clear the base is local `main`, else `HEAD`; a refusal says which case
+  it is (`_trunk_why_sync`). Where `origin/HEAD` names a branch with no local
+  copy and `main` exists, Deploy, the branch rows, fast track and the
+  Delivery Agent keep using `main`; only Review & merge refuses
+  (`_landing_trunk`), the card having been cut from `origin`'s branch.
 - A folder git still has registered but that is gone from disk (removed by
   hand) counts as absent: `git worktree prune` runs first, then the add —
   a registered path is reused only when it is also a directory.
@@ -805,7 +816,9 @@ naming the tip it was written for, written by `record_review_verdict` alone
 in the verdict's own UPDATE (a non-object or one over
 `merges.MAX_RUBRIC_JSON_CHARS` is refused; an empty verdict empties it). It
 follows the review pair: it survives leaving Done and is read only through
-`merges.load_rubric`, which wants its own tip to equal `review_tip`.
+`merges.load_rubric`, which wants its own tip to equal `review_tip`. A STOP on
+the test limits alone adds `limits`, the raises it named
+(`docs/test-budget.md`, *Raising a limit*), which `load_rubric` ignores.
 
 The `add` and `record` steps of a Start's preparation are journalled
 (`docs/action-journal.md`). A restart in the middle of either writes
@@ -943,8 +956,8 @@ pops it by token. The commit is built in the card's **own folder**, never the
 main checkout: the recorded folder is reused or made again exactly as Start
 makes it (`_reusable_worktree` / `_prepare_worktree`, the setup script
 included), then it must be mid-nothing (`MERGE_HEAD`, `rebase-merge`,
-`rebase-apply`) and clean; the trunk is `origin/HEAD`'s branch when it exists
-locally, else `main`; the folder is detached at the trunk's tip and
+`rebase-apply`) and clean; the trunk is the reading above, asked through
+`_landing_trunk`; the folder is detached at the trunk's tip and
 `git merge --no-ff -m "Merge card/<id8>: <title>"` merges the branch tip into
 it under `merge_env` (so the history gets the same merge commit as
 `f1b5465`; the card branch is never rewritten). A branch already part of the
@@ -1188,7 +1201,11 @@ branch (`FOLDER_KEPT_SUFFIX`, in neutral words because the release has several
 reasons — uncommitted work, crew output git ignores, a batch sibling, a
 session — and does not say which; `BRANCH_KEPT_SUFFIX`). The card reads *merged* with
 `MERGED_NOTE`, the `card_merged` line goes to the diary (`event_log`, words
-only, no path).
+only, no path). Once the trunk has moved, a failure in any later step — the
+folder's release, the branch's deletion, the diary line, the conflict-rate
+count — is logged and never recorded as a stop (each step is guarded, and
+`_merging`'s `landed` mark holds the catch-all); a tidy-up that failed reads
+as kept.
 
 **Fix** (`fix_merge_card`) is offered where `merge_state` is `conflict` or
 `checks_failed`, behind `board_dispatch`, the gate and `_dispatch_lock`
@@ -1662,7 +1679,10 @@ whose review runs. `review_merge_running` is true for a waiting card too.
 `HELPER_AT_WORK_SUFFIX`, `SESSION_OPEN_SUFFIX`, `PRESS_FIX_UNSAVED_SUFFIX` / `PRESS_FIX_FOLDER_SUFFIX` or `PRESS_AGAIN_SUFFIX` on a stop), `review_verdict`
 and `review_running` where non-empty; the stored `merge_note`, `review_tip`
 and `review_rubric` never ride a snapshot (the raw card read, `card` /
-`card_sync` and loopback `GET /api/board?card=`, carries them as stored). No git runs on the snapshot path. `_worktree_note`
+`card_sync` and loopback `GET /api/board?card=`, carries them as stored). A STOP
+that named its raises also publishes `limits_stop` (`refused`, `unasked`,
+`waiting`, `approved`, `changed`; `review_verdict` stays `stop`), worked out
+off the recorded answers and the branch's ref file. No git runs on the snapshot path. `_worktree_note`
 returns `""` while `merge_state` is `conflict`, `checks_failed` or an `unsaved` or `folder_dirty` stop.
 
 **The Changes read** (`card_changes`, loopback `GET /api/card-changes?card=`
@@ -1888,7 +1908,8 @@ Plan: `plans/2026-12-16-merge-conflict-trip.md`. When three of a project's
 last five merge attempts stopped on a conflict or on failed checks, two runs
 are writing the same things; Dark Army stops starting new work in that project
 **by itself**, says why on every waiting card and under Needs you, and waits
-for a person's **Resume**. The rule is `merge_trip.py` (pure); the state, the
+for a person's **Resume**, or for the cards that stopped to land and stops to
+be rare again (*It also ends by itself*). The rule is `merge_trip.py` (pure); the state, the
 seam and the verb are `daemon_merge_trip.py`'s `MergeTripMixin`.
 
 **The window.** Per project root (`dispatch.normalise_root`, so a symlink or a
@@ -1903,8 +1924,33 @@ observations, not attempts. **One place per card**: a card's newer result
 replaces its older one, so "3 of 5" means three different cards (Review &
 merge's automatic rounds, up to `REVIEW_MERGE_MAX_ROUNDS`, are one place) and a
 card merged after its conflict heals its own bad place. At three bad results the
-project trips: `tripped_at` is stamped, the bad cards are named oldest first,
-and the window is frozen until Resume. No setting, no timer, always on.
+project trips: `tripped_at` is stamped and the bad cards, the cause, are named
+oldest first. Results go on being recorded while it is paused, by the same
+rule. No setting, no timer, always on.
+
+**It also ends by itself** (27 Dec 2026, the person's yes;
+`plans/2026-12-27-merge-pause-ends-by-itself.md`), at the moment both hold:
+every card that caused the pause has been merged by Dark Army, and fewer than
+three of the last five results are stops. Only a landing can make that true.
+There is no timer, the five results are kept (so one more stop may pause the
+project again, where after Resume it takes three), one diary line
+`merge_trip_healed` is written and the queue drains under the usual holds. A
+cause card counts only when its `merge_state` is `merged` **and** its note
+begins `Merged into ` (`merge_trip.landed_here`), while the card still belongs
+to the paused project (one moved to another project and merged there does not
+count), and stays counted (`landed`)
+when it leaves the window or stops again. `merged` alone is also written for a
+branch with nothing the main line lacks and for a fast track taken back, and a
+merge made by hand is not Dark Army's: for those, and for a cause card deleted
+or cancelled, only Resume ends the pause (a card built again and merged by
+Dark Army does count). A landing taken back after it was counted leaves
+`landed` at the take-back (`_merge_trip_took_back`, from `_fast_took_back`; the
+pass below does the same for one a restart missed), while a counted card that
+only stops again stays counted. A landing the counter never heard (a restart, a fault
+right after the merge) is found on the board by the full reconcile pass
+(`_consider_merge_trips`, on the executor, naming only) and counted by
+`_flush_merge_trip_landings` on the loop, which reads each card again first.
+A pause with fewer than three cause cards on record never ends this way.
 
 **What is held, and what is not.** Held: the queue drain
 (`_queue_decision`, and `_flush_queue_dispatches` again at the moment it
@@ -1935,15 +1981,22 @@ decisions and the snapshot's decoration may call it freely.
 
 **The reason.** `_decorate_card_for_snapshot` sets a queued card's
 `queue_reason` last (after the load ceiling and the dependency sentence) while
-the drain is on: `Queued — paused: merges in this project keep stopping (N of
-the last 5). Press Resume on the board to let Dark Army start it, or press
-Start yourself.` It never begins with the plan gate's two refusals, which both
-clients match by prefix.
+the drain is on: `Queued — paused since 3 of the last 5 merges in this project
+stopped. Dark Army starts it by itself once those cards have merged and fewer
+than 3 of the last 5 merges are stops, or press Resume on the board, or press
+Start yourself.` The first count is the number of cause cards, so it does not
+move with the window. It never begins with the plan gate's two refusals, which
+both clients match by prefix.
 
 **Needs you and the board.** `/api/state["board"]["merge_trips"]` lists each
 paused project: `{root, project, tripped_at, bad, window, cards: [{id, title,
 state}], line}`; the `line` is the daemon's sentence, drawn verbatim, and the
-list changes only on a trip or a Resume (no clock in it). Each trip is one
+list changes only on a trip, a counted result or the pause's end (no clock in
+it). The line names the cause cards and says what is still waited for: the
+cards still to merge, the count of stops, or that only Resume ends it, for a
+deleted card (which wins) or one Dark Army did not merge itself. A cause card
+the published list no longer holds is read off the store before it is called
+deleted, and reads `merged` once it is in `landed`. Each trip is one
 Needs you entry, wire kind `merge_trip` (LOOK AT, raw value after
 `review_picks`), subject `p:<root>`, dismissable and fingerprinted on the root
 and the whole second of `tripped_at` (`inbox_ack.merge_trip_material`), so a
@@ -1956,25 +2009,30 @@ absent-never-inert) sit. No buzz, no Live Activity.
 **Resume.** `board_merge_trip_resume` with one field, `root`: on
 `BOARD_ACTIONS` (loopback, `X-Bob-Token`), `LAN_ACTIONS`, `REMOTE_ACTIONS` and
 `_LAN_BOARD`, handled above the `no card_id` line, and on `BOT_NEVER_ACTIONS`:
-the andon cord is reset by a person, never by an agent with a Write grant.
+Resume is pressed by a person, never by an agent with a Write grant.
 `MergeTripMixin.resume_merge_trip(root)` refuses in words an empty root
 (`RESUME_NO_ROOT_REFUSAL`) or a project that is not paused
 (`RESUME_NOT_TRIPPED_REFUSAL`, 409), else empties the window (so the same old
-stops cannot pause it again straight away), saves, logs `merge_trip_resumed`,
-publishes and drains the queue at once.
+stops cannot pause it again straight away; an automatic end does not empty
+it), saves, logs `merge_trip_resumed`, publishes and drains the queue at
+once.
 
 **The file.** `~/.dark-army/merge-trip.json` (`paths.MERGE_TRIP_PATH`, in
 `_PRIVATE_FILES`; not in the nightly backup, since losing it only forgets a
 pause), written with `atomic_write_json` on the executor under a lock and read
 at start beside the review-merge state, so a paused project stays paused across
-a restart until Resume. Roots and card ids, never a title; at most 64 roots,
+a restart and remembers which cause cards have landed (`landed`; an older build
+ignores the key, stays paused until Resume and drops it on its next save, and
+the first full pass of a newer build restores it from the board). Roots and
+card ids, never a title; at most 64 roots,
 the least recently active dropped (a paused one last); a missing key reads as
 its default, an unknown key is ignored, a damaged file reads empty. An older
 build ignores it, and prunes a `p:` row from `inbox-acks.json`.
 
-**Measured.** Diary kinds `merge_trip` and `merge_trip_resumed` map to
-`merge_trip_raised` (`count`, `state`) and `merge_trip_resumed`
-(`duration_seconds`, `count`): numbers and enums only.
+**Measured.** Diary kinds `merge_trip`, `merge_trip_resumed` (a person's
+press) and `merge_trip_healed` (by itself) map to `merge_trip_raised` (`count`,
+`state`), `merge_trip_resumed` and `merge_trip_healed` (each
+`duration_seconds`, `count`): numbers and enums only.
 
 ## The merge train
 

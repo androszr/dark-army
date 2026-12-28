@@ -90,11 +90,11 @@ ITEMS = (
                  "in a moment",
     }),
     ("pack", "Agent pack", {
-        MISSING: "Sync the agent kit from Settings, Projects, so the "
+        MISSING: "Sync the agent pack from Settings, Projects, so the "
                  "project carries the current agents",
-        FAIL: "Sync the agent kit again from Settings, Projects; the last "
+        FAIL: "Sync the agent pack again from Settings, Projects; the last "
               "sync did not finish",
-        UNKNOWN: "Dark Army could not read the agent kit's record; try "
+        UNKNOWN: "Dark Army could not read the agent pack's record; try "
                  "again in a moment",
     }),
 )
@@ -204,14 +204,14 @@ def tests_item(command: str, merge_check_present: bool, outcome: str,
 #: `pack_install._kept_note`'s shape, at the head of the tail: relative kit
 #: paths and fixed words.
 _KEPT_NOTE = re.compile(
-    r"kept \d+ changed file\(s\), the kit has another version: "
+    r"kept \d+ changed file\(s\), the (?:kit|agent pack) has another version: "
     r"[^;()]*\(delete and re-sync [^()]*\)")
 
 
 def pack_item(row) -> tuple:
     """`(state, detail)` from the agent-pack ledger row (or `None`)."""
     if not isinstance(row, dict):
-        return MISSING, "The agent kit is not installed"
+        return MISSING, "The agent pack is not installed"
     result = str(row.get("last_result") or "")
     if result.startswith("ok"):
         # Only the composed kept-files note goes further: the rest of the

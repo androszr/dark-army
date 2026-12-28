@@ -3043,7 +3043,7 @@ class ChiefMixin:
         """A new STOP verdict was recorded. It reads like the last one on the
         card, so the record forgets that one and the tab is told again."""
         rec = self._chief_state().setdefault("coordinating", {}).get(card_id)
-        if rec and rec.get("merge_sig") == "stop":
+        if rec and rec.get("merge_sig") in ("stop", "approved"):
             rec["merge_sig"] = ""
             self._chief_save_lines()
 
@@ -3067,12 +3067,15 @@ class ChiefMixin:
 
     @staticmethod
     def _card_merge_sig(card: dict) -> str:
-        """`merged`, how a merge was turned down, or `""`."""
+        """`merged`, how a merge was turned down, `approved` for a STOP on
+        the test limits alone the person said yes to, or `""`."""
         merge = str(card.get("merge_state") or "")
         if merge == "merged" or merge in ("conflict", "checks_failed",
                                           "blocked"):
             return merge
-        return "stop" if card.get("review_verdict") == "stop" else ""
+        if merges.stopped(card):
+            return "stop"
+        return "approved" if card.get("review_verdict") == "stop" else ""
 
     def _coordination_pass(self, state: dict, wait: dict, now: float,
                            bob: str) -> tuple:
@@ -3107,6 +3110,12 @@ class ChiefMixin:
                 coord.pop(cid, None)
                 continue
             merge_sig = self._card_merge_sig(card)
+            reviewing = bool(card.get("review_running")
+                             or card.get("review_merge_running"))
+            if (merge_sig == "stop" and reviewing
+                    and rec.get("merge_sig") == "approved"):
+                # The next review commits on the branch: no new stop.
+                merge_sig = "approved"
             if merge_sig == "merged" and rec.get("merge_sig") == "merged":
                 coord.pop(cid, None)
                 continue
@@ -3141,12 +3150,13 @@ class ChiefMixin:
                     routed[sid] = wait[sid]
             if not routed_card:
                 marks["d_sig"] = dq
-            if not kind and merge_sig and merge_sig != rec.get("merge_sig"):
+            if (not kind and merge_sig not in ("", "approved")
+                    and merge_sig != rec.get("merge_sig")):
                 kind = "merge_stopped"
                 ask = (chief.merge_stop_words(
                            merge_sig,
                            str(card.get("merge_unjudged") or ""))
-                       or "the review said STOP")
+                       or merges.stop_words(card))
                 marks["merge_sig"] = merge_sig
             elif not merge_sig:
                 marks["merge_sig"] = ""
@@ -3168,21 +3178,28 @@ class ChiefMixin:
                 kind = "planned"
             if not planned or kind == "planned":
                 marks["unplanned"] = unplanned
-            # A STOPped card is never "press now", then or later. A running
+            # A STOPped card is never "press now", then or later, except one
+            # stopped on the test limits alone once the person approved them:
+            # its Lead is told once, though the card was in Done before. A running
             # goal's finished card is Dark Army's own to merge, and one with a
             # hand check open waits for the person: its column stays unmarked
             # for when the goal lets go of it or the check is settled.
-            stop = str(card.get("review_verdict") or "") == "stop"
+            stop = merges.stopped(card)
+            lifted = (merge_sig == "approved" and not reviewing
+                      and rec.get("merge_sig") != "approved")
             not_yet = (column == "done" and not stop
                        and bool(card.get("goal_merging")
                                 or str(card.get("manual_steps") or "").strip()))
-            finished = (column == "done" and rec.get("column") != "done"
+            finished = (column == "done"
+                        and (rec.get("column") != "done" or lifted)
                         and not str(card.get("merge_state") or "")
                         and not stop and not not_yet)
             if not kind and finished:
                 kind = "finished"
             if (not finished or kind == "finished") and not not_yet:
                 marks["column"] = column
+            if lifted and kind == "finished":
+                marks["merge_sig"] = merge_sig
             if not kind:
                 rec.update(marks)
                 continue
@@ -5171,7 +5188,7 @@ class ChiefMixin:
     @staticmethod
     def _merge_stopped(card: dict) -> bool:
         """Whether a card has a STOP, a conflict or a failed check."""
-        return (str(card.get("review_verdict") or "") == "stop"
+        return (merges.stopped(card)
                 or str(card.get("merge_state") or "")
                 in chief._MERGE_STOP_WORDS)
 

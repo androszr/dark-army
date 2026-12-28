@@ -289,9 +289,13 @@ struct PanelView: View {
     /// The remembered completion, read once from `panel-position.json` and
     /// written back the moment it becomes true.
     @State private var checklistCompleted = PanelPlacement.checklistCompleted()
+    /// The first-press question (`FirstVisitGate`).
+    @ObservedObject private var firstVisit = FirstVisitGate.shared
+    @State private var quietShown: QuietLaunch?
     /// The checklist's Enrol press: in flight, and the daemon's last refusal.
     @State private var checklistEnrolling = false
     @State private var checklistEnrolError = ""
+    @State private var checklistEnrolNote = ""
     /// The Agents rail's filter line, in its own state object: typing redraws
     /// the rail's shell (`AgentFilterRail`), not this view
     /// (`plans/2026-12-05-panel-redraw-speed.md`, item 5).
@@ -791,6 +795,18 @@ struct PanelView: View {
         // Nothing under it is `.disabled` while it is up: `isEnabled`
         // propagates into the sheet and would grey out its own Cancel.
         .sheet(isPresented: $adhocSheetShown) { adhocSheet }
+        .sheet(item: $quietShown) { launch in
+            QuietTerminalSheet(launch: launch, client: client,
+                               close: { quietShown = nil })
+        }
+        .sheet(item: $firstVisit.pending) { ask in
+            FirstVisitSheet(place: ask.place,
+                            cancel: { firstVisit.pending = nil },
+                            open: { firstVisit.confirm(ask) })
+        }
+        .onReceive(NotificationCenter.default.publisher(for: .panelShowSetup)) { _ in
+            showSetupAgain()
+        }
         // Find anything floats over the frame (no sheet).
         .overlay(alignment: .top) { findPanel }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -876,7 +892,8 @@ struct PanelView: View {
         if !dashboardOpen, !agentBesideBoard, let row = detailRow { return agentBar(row) }
         let shown = boardMirror.projectFilter
         var bar = PlaceBar(title: place.title, detail: WindowToolbar.detail(
-            shown: shown, order: client.snapshot.board.projects.map(\.name), link: client.link))
+            shown: shown, order: client.snapshot.board.projects.map(\.name), link: client.link,
+            blocked: !client.context.apiBlocked.isEmpty))
         if place == .chief {
             bar.detail = ChiefColumnRules.headline(ChiefBannerRules.mood(in: client.snapshot))
                 + " \u{00B7} " + bar.detail
@@ -1078,7 +1095,12 @@ struct PanelView: View {
     /// presentation the board owns.
     @ViewBuilder
     private func content(needs: NeedsYou) -> some View {
-        if client.link == .connecting && client.snapshot.generatedAt == 0 {
+        if !client.context.apiBlocked.isEmpty {
+            LookEmptyPage(symbol: "exclamationmark.triangle",
+                          title: "Dark Army's address on this Mac is taken",
+                          detail: client.context.apiBlocked)
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+        } else if client.link == .connecting && client.snapshot.generatedAt == 0 {
             LookLoading("Connecting to Dark Army")
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
         } else {
@@ -1103,6 +1125,7 @@ struct PanelView: View {
                         }
                     }
                 }
+                .safeAreaInset(edge: .top, spacing: 0) { firstHourStrip }
         }
     }
 
@@ -1742,34 +1765,38 @@ struct PanelView: View {
                 openMissionTab(tab.id)
             } else {
                 nav.go(.delivery)
-                openDelivery()
+                startTeamAgent(.delivery) { openDelivery() }
             }
         case .support:
             if let tab = ProjectRailRules.supportTab(in: client.snapshot.mission) {
                 openMissionTab(tab.id)
             } else {
-                nav.agentNotes[.support] = nil
-                Task { @MainActor in
-                    let result = await client.supportOpen()
-                    guard result.ok else {
-                        nav.agentNotes[.support] = result.detail.isEmpty
-                            ? WindowBannerRules.supportRefused : result.detail
-                        return
+                startTeamAgent(.support) {
+                    nav.agentNotes[.support] = nil
+                    Task { @MainActor in
+                        let result = await client.supportOpen()
+                        guard result.ok else {
+                            nav.agentNotes[.support] = result.detail.isEmpty
+                                ? WindowBannerRules.supportRefused : result.detail
+                            return
+                        }
+                        let id = result.detail
+                        await client.awaitMissionTab(id)
+                        openMissionTab(id)
                     }
-                    let id = result.detail
-                    await client.awaitMissionTab(id)
-                    openMissionTab(id)
                 }
             }
         case .scout:
             if let tab = ProjectRailRules.scoutTab(in: client.snapshot.mission) {
                 // He may have opened with the Chief Agent; the person's first
                 // visit is still what turns his daily reading on.
-                if AgentSide.visits(.scout, from: nav.spot.place) { visitScout() }
+                if AgentSide.visits(.scout, from: nav.spot.place) {
+                    startTeamAgent(.scout) { visitScout() }
+                }
                 openMissionTab(tab.id)
             } else {
                 nav.go(.scout)
-                openScout()
+                startTeamAgent(.scout) { openScout() }
             }
         case .terminals:
             aimTerminals(at: selected)
@@ -1898,7 +1925,7 @@ struct PanelView: View {
                 : ProjectRailRules.isDelivery(leadSelected, mission: snapshot.mission),
             opening: scout ? scoutOpening : deliveryOpening,
             note: nav.agentNotes[side.place] ?? "",
-            onOpen: { if scout { openScout() } else { openDelivery() } },
+            onOpen: { startTeamAgent(side.place) { if scout { openScout() } else { openDelivery() } } },
             chat: { missionColumn })
     }
 
@@ -2640,16 +2667,18 @@ struct PanelView: View {
             opened()
             return
         }
-        Task { @MainActor in
-            let result = await client.chiefOpen()
-            guard result.ok else { return }
-            let id = result.detail
-            await client.awaitMissionTab(id)
-            if let tab = client.snapshot.mission.tabs.first(where: { $0.id == id }) {
-                CommDrafts.restore(tab.sessionId, prefill)
-                opened()
+        startTeamAgent(.chief) {
+            Task { @MainActor in
+                let result = await client.chiefOpen()
+                guard result.ok else { return }
+                let id = result.detail
+                await client.awaitMissionTab(id)
+                if let tab = client.snapshot.mission.tabs.first(where: { $0.id == id }) {
+                    CommDrafts.restore(tab.sessionId, prefill)
+                    opened()
+                }
+                pressSupport(id)
             }
-            pressSupport(id)
         }
     }
 
@@ -2661,18 +2690,25 @@ struct PanelView: View {
             pressSupport(tab.id)
             return
         }
-        nav.agentNotes[.chief] = nil
-        Task { @MainActor in
-            let result = await client.chiefOpen()
-            guard result.ok else {
-                nav.agentNotes[.chief] = result.detail.isEmpty
-                    ? ChiefAgent.refusedNote : result.detail
-                return
+        startTeamAgent(.chief) {
+            nav.agentNotes[.chief] = nil
+            Task { @MainActor in
+                let result = await client.chiefOpen()
+                guard result.ok else {
+                    nav.agentNotes[.chief] = result.detail.isEmpty
+                        ? ChiefAgent.refusedNote : result.detail
+                    return
+                }
+                let id = result.detail
+                await client.awaitMissionTab(id)
+                pressSupport(id)
             }
-            let id = result.detail
-            await client.awaitMissionTab(id)
-            pressSupport(id)
         }
+    }
+
+    /// A person's first start of a team agent says what it will do first.
+    private func startTeamAgent(_ place: WindowPlace, _ start: @escaping () -> Void) {
+        firstVisit.start(place, opened: client.snapshot.mission.opened, start)
     }
 
     /// Turn Terminals and History to the rail's choice
@@ -3455,6 +3491,11 @@ struct PanelView: View {
             checklistCompleted = true
             PanelPlacement.saveChecklistCompleted(true)
         }
+        if onboarding.decided {
+            FirstVisitGate.shared.settle(
+                listShown: onboarding.placement == .checklist,
+                completed: checklistCompleted)
+        }
     }
 
     /// B5: no folder of the person's own is enrolled yet, so the checklist
@@ -3487,11 +3528,47 @@ struct PanelView: View {
                 Panel.send(action: "open_notification_settings")
             },
             onFirstCard: openFirstCard,
+            onNewTerminal: offersAdhocTerminal ? { openSetupTerminal() } : nil,
+            enrolNote: checklistEnrolNote,
             hooks: settings.launch.hooks.status,
             hasCard: snapshot.board.cards.contains { $0.root == onboarding.selectedRoot },
             paired: !snapshot.devices.devices.isEmpty,
-            centred: centred,
-            client: client)
+            centred: centred)
+    }
+
+    /// The Start step's **New terminal…**: the sheet with the followed folder
+    /// already chosen.
+    private func openSetupTerminal() {
+        guard offersAdhocTerminal else { return }
+        adhocRoot = onboarding.selectedRoot ?? ""
+        adhocRefusal = ""
+        adhocSheetShown = true
+        PanelAnalytics.track("first_hour_pressed", ["what": "setup_terminal"])
+    }
+
+    /// **Show setup again**: the list is drawn whatever was recorded.
+    private func showSetupAgain() {
+        PanelAnalytics.track("first_hour_pressed", ["what": "setup_again"])
+        checklistCompleted = false
+        PanelPlacement.saveChecklistCompleted(false)
+        onboarding = FirstRunChecklist.Opening()
+        onboarding.decided = true
+        onboarding.placement = .checklist
+        nav.go(.dashboard)
+        advanceChecklist()
+    }
+
+    /// The strip over the page: a quiet launch anywhere, what the Mac lacks
+    /// on the Dashboard and the welcome.
+    private var firstHourStrip: some View {
+        FirstHourStrip(
+            rows: dashboardOpen || checklistCentred
+                ? SetupRow.problems(client.context.settings.setupRows) : [],
+            quiet: snapshot.enrollment.quiet,
+            onOpen: { launch in
+                PanelAnalytics.track("first_hour_pressed", ["what": "quiet_terminal"])
+                quietShown = launch
+            })
     }
 
     /// "Setup complete"'s `firstCardAction`: the board's own new-card path
@@ -3518,12 +3595,14 @@ struct PanelView: View {
     private func enrolFromChecklist() {
         guard !checklistEnrolling else { return }
         checklistEnrolError = ""
+        checklistEnrolNote = ""
         checklistEnrolling = true
         SettingsActions.enrolChosenFolder(client: client) { result in
             checklistEnrolling = false
             guard let result else { return }
             checklistEnrolError = result.ok ? "" : result.detail
             if result.ok {
+                checklistEnrolNote = SettingsActions.enrolNote(result.detail)
                 Task { await client.refresh() }
             }
         }

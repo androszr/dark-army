@@ -16,7 +16,7 @@ from dataclasses import replace
 
 import pytest
 
-from dark_army_daemon import attachments, board_workflow, dispatch
+from dark_army_daemon import attachments, board_workflow, dispatch, plain_prompts
 from dark_army_daemon import board as board_mod
 from dark_army_daemon import daemon_board
 from dark_army_daemon.board import BoardStore
@@ -24,6 +24,9 @@ from dark_army_daemon.daemon import BobDaemon
 
 from tests import mac_card_window
 
+
+#: The look itself, kept before `conftest` stands it in.
+REAL_HAS_SKILL = plain_prompts.has_skill
 
 @pytest.fixture
 def daemon(tmp_path):
@@ -155,7 +158,7 @@ async def test_a_refused_refine_spawn_leaves_the_card_untouched(daemon,
     ("codex", "/bin/codex", True),
 ])
 async def test_refinement_dispatches_the_card_tool(
-        daemon, monkeypatch, tool, exe, wants_sep):
+        daemon, monkeypatch, tool, exe, wants_sep, tmp_path):
     """Refine launches the assistant the chip already names, with
     `argv_for`'s separator for grok/codex and no `--model` even when the
     card names one — the card's model applies to Start alone."""
@@ -164,6 +167,8 @@ async def test_refinement_dispatches_the_card_tool(
     card = _make(store, tool=tool, **extra)
     resolved = []
     spawns = []
+    monkeypatch.setenv("HOME", str(tmp_path / "home"))
+    monkeypatch.setattr(plain_prompts, "has_skill", REAL_HAS_SKILL)
     monkeypatch.setattr(d, "_known_project_roots",
                         lambda: {"/private/tmp", "/tmp"})
     monkeypatch.setattr(dispatch, "resolve_executable",
@@ -180,7 +185,46 @@ async def test_refinement_dispatches_the_card_tool(
     assert store.get(card["id"])["tool"] == tool
     argv = spawns[0]["argv"]
     assert argv[0] == exe
-    assert argv[-1].startswith("/buildidea ")
+    # A project with no agent pack is handed the orders written out: no
+    # skill name the assistant would read as an ordinary request.
+    assert argv[-1].startswith("Write a plan for this idea: ")
+    assert "/buildidea" not in argv[-1]
+    assert "Build nothing" in argv[-1]
+    assert "dark_army_attach_plan" in argv[-1]
+    # The written-out Start orders, one card or several, end the run the same
+    # way, and keep the tab while a hand check is left to read.
+    one = plain_prompts.build_orders("plans/x.md")
+    several = "\n".join(plain_prompts.batch_build_head(2))
+    assert "dark-army-close-out --done" in one
+    assert "numbered steps" in one and "leave this tab open" in one
+    assert "dark-army-close-out --done" in several
+    assert "numbered steps" in several and "leave this tab open" in several
+    folder = ".agents" if tool == "codex" else ".claude"
+    assert not REAL_HAS_SKILL(str(tmp_path), tool, "buildidea")
+    skill = tmp_path / folder / "skills" / "buildidea"
+    skill.mkdir(parents=True)
+    (skill / "SKILL.md").write_text("x", encoding="utf-8")
+    assert REAL_HAS_SKILL(str(tmp_path), tool, "buildidea")
+    # A skill in the person's own Codex folder counts only for refusing a
+    # Review: the written orders name the project's path.
+    monkeypatch.delenv("CODEX_HOME", raising=False)
+    theirs = tmp_path / "home" / ".codex" / "skills" / "theirs"
+    theirs.mkdir(parents=True)
+    (theirs / "SKILL.md").write_text("x", encoding="utf-8")
+    assert not REAL_HAS_SKILL(str(tmp_path), tool, "theirs")
+    assert REAL_HAS_SKILL(str(tmp_path), tool, "theirs",
+                          personal=True) == (tool == "codex")
+    # An enrolled subfolder reads its repository's skills, and a session on
+    # another Claude account reads that account's own folder.
+    (tmp_path / ".git").mkdir()
+    (tmp_path / "app").mkdir()
+    assert REAL_HAS_SKILL(str(tmp_path / "app"), tool, "buildidea")
+    other = tmp_path / "account" / "skills" / "mine"
+    other.mkdir(parents=True)
+    (other / "SKILL.md").write_text("x", encoding="utf-8")
+    assert REAL_HAS_SKILL(
+        str(tmp_path), tool, "mine",
+        str(tmp_path / "account")) == (tool == "claude")
     if wants_sep:
         assert argv[-2] == "--"
     else:

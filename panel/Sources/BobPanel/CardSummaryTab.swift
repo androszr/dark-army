@@ -168,7 +168,8 @@ extension CardWindowView {
             reviewMergeRunning: live.reviewMergeRunning,
             reviewMergePlace: live.reviewMergePlace,
             reviewRunning: live.reviewRunning, verdict: live.reviewVerdict,
-            mergeIsYours: mergeOffered(live) && !reviewMergeOffered(live))
+            mergeIsYours: mergeOffered(live) && !reviewMergeOffered(live),
+            limitsStop: live.limitsStop)
         ForEach(reasons, id: \.headline) { reason in
             VStack(alignment: .leading, spacing: 2) {
                 CardLine(reason.headline, ink: Look.warning, style: .strong)

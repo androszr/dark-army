@@ -1155,7 +1155,7 @@ def test_closing_rule_quotes_no_channel_markup():
 @pytest.mark.parametrize("piece", ["(if ", ": if ok", "if so ", "needs ",
                                    "I'll ", "nothing open ", "you ", "?!",
                                    "if the person ", "waiting ",
-                                   "if so ", "I'll if yes ", "is blocked "])
+                                   "I'll if yes ", "is blocked "])
 def test_closing_rule_is_quick_on_the_tighter_patterns(piece):
     text = "x " + piece * (60_000 // len(piece)) + " x"
     began = time.perf_counter()

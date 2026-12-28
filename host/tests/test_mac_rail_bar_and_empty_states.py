@@ -113,7 +113,7 @@ def test_the_checklist_is_centred_while_nothing_of_yours_is_enrolled():
     assert "centred ? Theme.Text.body : Theme.Text.meta" in view
     assert "FirstRunChecklist.welcomeCounter(welcome)" in view
     assert "AlarmOutline(variant: .primary," in view
-    assert '"Enrol a folder…"' in view
+    assert '"Add a folder…"' in view
 
 
 def test_the_wide_pane_draws_it_and_holds_the_board_back():

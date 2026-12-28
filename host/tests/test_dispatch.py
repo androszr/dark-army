@@ -502,6 +502,20 @@ async def test_a_planned_card_dispatches_implement_not_the_leftover_idea(
     assert f"/buildidea implement {plan}" in handed
     assert leftover not in handed
 
+    # No agent pack in the project: the same runs written out, naming no skill.
+    plain = {"tool": "claude", "prompt": "add a clock", "plan_path": str(plan),
+             "skill_missing": True}
+    built = dispatch.start_prompt(plain)
+    assert built.startswith(f"Plan: {plan}") and "dark_army_close_card" in built
+    scout = dispatch.start_prompt(dict(plain, kind="scout"))
+    assert "dark_army_attach_report" in scout and "- **Verdict:**" in scout
+    together = dispatch.implement_batch_prompt([plain, plain])
+    assert "dark_army_next_card" in together
+    planning = dispatch.refine_batch_prompt([plain, plain])
+    assert "dark_army_attach_plan" in planning
+    every = "\n".join((built, scout, together, planning))
+    assert "/buildidea" not in every and "/scout " not in every
+
 
 def test_a_matching_session_binds_and_moves_the_card(daemon):
     d, store = daemon

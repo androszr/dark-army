@@ -261,7 +261,7 @@ wins:
 | starting, being planned | "Starting", "Being planned" |
 | in progress and worked on | "Building" or "Checking the work", the time left |
 | in progress, nobody | "Nobody is working on it", or "The agent stopped before closing the card" |
-| Done | fixing, its place in the review line, being reviewed, merging, the merge stopped and why, merged and live, merged, report ready, ready to merge, done |
+| Done | fixing, its place in the review line, being reviewed, merging, the merge stopped and why, the review said stop (on the test limits alone, by `limits_stop`: "Test limits approved. Waiting to merge", which asks nothing, or a limit that waits for your yes, was never asked, was kept, or a branch changed since), merged and live, merged, report ready, ready to merge, done |
 | otherwise | waits for another card, planned and ready, an idea |
 
 **The verbs** (`CardVerbWords`) are Start, Start in a new tab, Plan it,

@@ -354,6 +354,19 @@ enum PanelPlacement {
     /// The key under which "setup was completed once" is remembered. A
     /// panel-local fact with no authority: un-enrolling still stops
     /// observation at once whatever this says, and the daemon never reads it.
+    static let agentsVisitedKey = "agents_visited"
+
+    /// The team places opened before (`FirstVisit`); nil when never written.
+    static func agentsVisited() -> [String]? {
+        readBody()[agentsVisitedKey] as? [String]
+    }
+
+    static func saveAgentsVisited(_ places: [String]) {
+        var body = readBody()
+        body[agentsVisitedKey] = places
+        writeBody(body)
+    }
+
     static let checklistCompletedKey = "first_run_checklist_completed"
 
     /// Whether the first-run checklist has been completed (or skipped by an

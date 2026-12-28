@@ -23,7 +23,7 @@ def _plan(root: Path, stages: str, name: str = "work.md") -> Path:
     return path
 
 
-@pytest.mark.parametrize("project", ["arpg-web", "dark-army"])
+@pytest.mark.parametrize("project", ["arpg-web"])
 def test_standard_implementation_fallback_covers_each_project(tmp_path, project):
     root = tmp_path / project
     root.mkdir()

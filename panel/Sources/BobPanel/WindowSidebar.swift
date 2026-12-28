@@ -451,8 +451,10 @@ struct WindowSidebar: View {
                 onAgent(.chief, tab.id)
                 return
             }
-            open(.chief, flag: $chiefOpening,
-                 refused: ChiefAgent.refusedNote) { await client.chiefOpen() }
+            first(.chief) {
+                open(.chief, flag: $chiefOpening,
+                     refused: ChiefAgent.refusedNote) { await client.chiefOpen() }
+            }
         case .scout, .delivery:
             // The place shows at once, and says itself while the agent opens.
             onPlace(target)
@@ -462,11 +464,19 @@ struct WindowSidebar: View {
                 onAgent(.support, tab.id)
                 return
             }
-            open(.support, flag: $supportOpening,
-                 refused: WindowBannerRules.supportRefused) {
-                await client.supportOpen()
+            first(.support) {
+                open(.support, flag: $supportOpening,
+                     refused: WindowBannerRules.supportRefused) {
+                    await client.supportOpen()
+                }
             }
         }
+    }
+
+    /// A person's first start of a team agent says what it will do first.
+    private func first(_ target: WindowPlace, _ start: @escaping () -> Void) {
+        FirstVisitGate.shared.start(target,
+                                    opened: client.snapshot.mission.opened, start)
     }
 
     private func open(_ target: WindowPlace, flag: Binding<Bool>,

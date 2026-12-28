@@ -565,10 +565,10 @@ class ReviewBatchMixin:
         card = await self._board_call("get", head)
         if card is None:
             return False, merges.NO_CARD_REFUSAL
-        trunk = await self._merge_trunk(root)
+        trunk = await self._landing_trunk(root)
         tip = await self._merge_tip(root, f"refs/heads/{branch}")
         if not trunk or not tip:
-            return False, merges.NO_TRUNK_REFUSAL
+            return False, await self._trunk_why(root)
         refusal = await self._merge_uncarry(path)
         if refusal:
             return False, refusal
@@ -589,8 +589,9 @@ class ReviewBatchMixin:
         meta = self._lane_meta(head)
         resumed = bool(meta.get("resumed"))
         waited = str(meta.get("waited_tip") or "")
+        plain = await self._lacks_skill(path, "claude", "review")
         prompt = dispatch.review_batch_prompt(
-            items, branch=branch, trunk=trunk, worktree=path,
+            items, skill_missing=plain, branch=branch, trunk=trunk, worktree=path,
             round_=int(batch.get("round") or 0),
             retry_note=str(batch.get("again") or ""),
             red_note=str(batch.get("red") or ""), kept=batch.get("kept") or (),
@@ -632,11 +633,11 @@ class ReviewBatchMixin:
         folder. `(batch, "")`; `(None, "")` when the group changed and waits
         again; `(None, words)` when it cannot be made."""
         root, token = batch["root"], batch["token"]
-        trunk = await self._merge_trunk(root)
+        trunk = await self._landing_trunk(root)
         base = await self._merge_tip(root, f"refs/heads/{trunk}") \
             if trunk else ""
         if not base:
-            return None, merges.NO_TRUNK_REFUSAL
+            return None, await self._trunk_why(root)
         tips: dict = {}
         for card in cards:
             cid = str(card["id"])
@@ -1428,9 +1429,9 @@ class ReviewBatchMixin:
         if status:
             stop("blocked", merges.DIRTY_FOLDER_REFUSAL)
             return
-        trunk = await self._merge_trunk(root)
+        trunk = await self._landing_trunk(root)
         if not trunk:
-            stop("blocked", merges.NO_TRUNK_REFUSAL)
+            stop("blocked", await self._trunk_why(root))
             return
         base_tip = await self._merge_tip(root, f"refs/heads/{trunk}")
         tip = await self._merge_tip(root, f"refs/heads/{branch}")

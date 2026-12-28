@@ -227,6 +227,7 @@ async def test_a_first_visit_between_two_looks_switches_the_day_on(world):
     await d._standing_look()
     d._mission_attempt = 0.0
     assert d._scout_state()["on"] is None
+    assert mission.opened_kinds(d._mission) == {"chief"}, "nobody opened the other"
     assert (await d.scout_open())[0]
     assert d._scout_state()["on"] is True
     d._mission_attempt = 0.0

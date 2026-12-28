@@ -906,7 +906,7 @@ class FastTrackMixin:
         executable = await loop.run_in_executor(
             None, dispatch.resolve_executable, "claude")
         if not executable:
-            return False, dispatch.NOT_INSTALLED_REFUSAL.format(tool="claude")
+            return False, dispatch.not_installed("claude")
         model, effort, fallback, picked = self._role_launch(
             root, "claude", "review")
         argv = dispatch.with_fallback(dispatch.argv_for(
@@ -1342,6 +1342,8 @@ class FastTrackMixin:
         self._fast_taken_back_event("landed", rec)
         rec.update(stage="taken_back", taking_back=0, reversal=reversal)
         await self._fast_put(rec)
+        # A paused project stops counting this landing (`daemon_merge_trip`).
+        await self._merge_trip_took_back(rec["root"], cid)
         await self._fast_move_branch(rec["root"], rec["path"], rec["branch"],
                                      reversal, rec.get("tip") or "")
         note = ft.NOTE_TAKEN_BACK.format(trunk, merges.sha8(reversal))

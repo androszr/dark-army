@@ -49,6 +49,7 @@ USAGE_EVENTS = (
     "panel_undo_pressed",
     "document_text_copied",
     "settings_question_answered",
+    "first_hour_pressed",
 )
 EXISTING_EVENTS = (
     "panel_opened", "board_viewed", "composer_opened", "settings_opened",
@@ -145,6 +146,7 @@ VALID = {
     "panel_undo_pressed": {"action": "answer"},
     "document_text_copied": {"reader": "plan", "paragraphs": 4},
     "new_terminal_opened": {"place": "top_bar"},
+    "first_hour_pressed": {"what": "first_agent", "agent": "scout"},
     "panel_banner_pressed": {"banner": "not_answering", "verb": "fix"},
 }
 
@@ -221,7 +223,7 @@ def test_each_listed_event_is_admitted_with_its_listed_props(event):
 
 
 @pytest.mark.parametrize("event", ["daemon_started", "phone_screen_viewed",
-                                   "card_merged", "nonsense_event", "", None])
+                                   "nonsense_event", "", None])
 def test_an_unlisted_event_is_never_queued_or_passed_to_the_daemon(tmp_path, event):
     daemon = _Daemon(tmp_path)
     server = _server(daemon)

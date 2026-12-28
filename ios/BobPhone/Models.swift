@@ -4440,6 +4440,8 @@ struct BoardCard: Decodable, Identifiable, Equatable {
     var mergeState = ""
     var mergeLine = ""
     var reviewVerdict = ""
+    /// What a STOP on the test limits alone waits for; `""` otherwise.
+    var limitsStop = ""
     var reviewRunning = false
     /// The Mac's one fact for MERGE, Fix and Run review (`merge_offered`);
     /// absent from an older Mac is false.
@@ -4749,6 +4751,7 @@ struct BoardCard: Decodable, Identifiable, Equatable {
         case mergeState = "merge_state"
         case mergeLine = "merge_line"
         case reviewVerdict = "review_verdict"
+        case limitsStop = "limits_stop"
         case reviewRunning = "review_running"
         case mergeOffered = "merge_offered"
         case reviewMergeOffered = "review_merge_offered"
@@ -4840,6 +4843,7 @@ struct BoardCard: Decodable, Identifiable, Equatable {
         mergeState = c.value(.mergeState, "")
         mergeLine = c.value(.mergeLine, "")
         reviewVerdict = c.value(.reviewVerdict, "")
+        limitsStop = c.value(.limitsStop, "")
         reviewRunning = c.value(.reviewRunning, false)
         mergeOffered = c.value(.mergeOffered, false)
         reviewMergeOffered = c.value(.reviewMergeOffered, false)

@@ -152,7 +152,7 @@ from typing import Iterable, Optional
 
 from . import card_change_request
 from . import (board_queue, goals, local_models, merges, router_models,
-               split_proxy, taste_canvas)
+               plain_prompts, split_proxy, taste_canvas)
 from . import (agents_poll, channel_server, grok_leader, origin, ptyhost,
                terminal_app)
 
@@ -698,6 +698,14 @@ NOT_INSTALLED_REFUSAL = (
     "{tool} is not installed on this Mac "
     "(Dark Army looked on PATH and at its usual install sites)"
 )
+
+
+def not_installed(tool: str) -> str:
+    """`NOT_INSTALLED_REFUSAL`, with where to get Claude Code."""
+    words = NOT_INSTALLED_REFUSAL.format(tool=tool)
+    if tool == "claude":
+        words += ". Get Claude Code at code.claude.com, then try again"
+    return words
 _installed_cache: tuple[float, dict[str, bool]] | None = None
 
 
@@ -1423,6 +1431,8 @@ def start_prompt(card: dict) -> str:
         taste = ""  # inside the preamble once, never repeated after `Plan:`
     tail = f"\n\n{taste}" if taste else ""
     path = str(card.get("plan_path") or "").strip()
+    if path and card.get("skill_missing"):
+        return preamble + plain_prompts.build_orders(path) + tail
     if not path:
         return preamble + str(card.get("prompt") or "") + tail if preamble or tail \
             else str(card.get("prompt") or "")
@@ -1470,7 +1480,9 @@ def scout_prompt(card: dict) -> str:
             and len(title_brief.split()) > len(summary.split()):
         idea = title_brief
     parts = ["/scout " + idea]
-    if card.get("tool") == "codex":
+    if card.get("skill_missing"):
+        parts = plain_prompts.scout_orders(idea)
+    elif card.get("tool") == "codex":
         parts.append(
             "Read .agents/skills/scout/SKILL.md in this project and follow it "
             "for this idea. Investigate, write a report, attach "
@@ -1557,7 +1569,9 @@ def refine_prompt(card: dict) -> str:
     idea = str(card.get("summary") or "").strip() or title
     notes = str(card.get("prompt") or "").strip()
     parts = ["/buildidea " + idea]
-    if card.get("tool") == "codex":
+    if card.get("skill_missing"):
+        parts = plain_prompts.plan_head(idea)
+    elif card.get("tool") == "codex":
         parts.append(
             "Read .agents/skills/buildidea/SKILL.md in this project and follow its "
             "planning-only mode for this idea. Assess the interview before "
@@ -1657,7 +1671,9 @@ def refine_batch_prompt(cards: list) -> str:
     n = len(cards)
     parts = [BATCH_PROMPT_HEAD
              + f"refine {n} Prep cards in this one session, one plan each"]
-    if cards and cards[0].get("tool") == "codex":
+    if cards and cards[0].get("skill_missing"):
+        parts = plain_prompts.batch_plan_head(n)
+    elif cards and cards[0].get("tool") == "codex":
         parts.append(_CODEX_BATCH_SENTENCE)
     parts.append("")
     parts.append(batch_blocks(cards))
@@ -1728,6 +1744,8 @@ def implement_batch_prompt(cards: list) -> str:
             "each, in this order; call "
             + channel_server.tool_name("next_card")
             + " after each card")
+    if cards and cards[0].get("skill_missing"):
+        head = "\n".join(plain_prompts.batch_build_head(n))
     return "\n".join([head, "", batch_blocks(cards)])
 
 
@@ -2313,10 +2331,15 @@ def review_prompt(card: dict, *, branch: str, trunk: str, worktree: str,
     parts.append("Card branch: " + str(branch))
     parts.append("Folder (checked out on that branch): " + str(worktree))
     parts.append("")
-    parts.append(
+    routine = (
+        plain_prompts.review_routine(branch, trunk)[0].upper()
+        + plain_prompts.review_routine(branch, trunk)[1:] + " "
+        if card.get("skill_missing") else
         f"Review the branch the way the project's review routine does "
         f"(`/review {branch}`, in .claude/skills/review/SKILL.md), comparing "
-        f"it against {trunk}. Change no files, file no cards, never commit "
+        f"it against {trunk}. ")
+    parts.append(
+        routine + "Change no files, file no cards, never commit "
         f"or push. Answer once, through {CONSULT_ANSWER_TOOL}: the first "
         "line of your answer must be `VERDICT: SHIP` or `VERDICT: STOP — "
         "<the reason in a few words>`, then the review itself. Use no "
@@ -2537,7 +2560,9 @@ def review_merge_prompt(card: dict, *, branch: str, trunk: str,
     answer = (
         "Commit the fixes on the card branch with real messages and leave "
         "the folder clean. "
-        + (LANDING_TEST_ORDERS if landing_runs_all else REVIEW_TEST_ORDERS)
+        + (LANDING_TEST_ORDERS if landing_runs_all
+           else plain_prompts.REVIEW_TESTS + " " + SLOW_LINE_ORDERS + " "
+           if card.get("skill_missing") else REVIEW_TEST_ORDERS)
         + REVIEW_REPAIR_ORDERS +
         "When the project's packages are missing from this folder, restore them "
         "first, exactly as its lockfile pins them — `pnpm install "
@@ -2574,16 +2599,23 @@ def review_merge_prompt(card: dict, *, branch: str, trunk: str,
             f"and fix every BLOCK and FIX finding on the card branch "
             f"({branch}) in this folder. " + answer)
     else:
-        parts.append(
-            "Orders: " + bring_in + "Then run the project's review routine "
+        routine = (
+            plain_prompts.review_routine(branch, trunk) + " "
+            if card.get("skill_missing") else
+            "run the project's review routine "
             f"(`/review {branch}`, in .claude/skills/review/SKILL.md) in this "
-            f"folder, comparing the branch against {trunk}. Fix every BLOCK "
+            f"folder, comparing the branch against {trunk}. ")
+        parts.append(
+            "Orders: " + bring_in + "Then " + routine + "Fix every BLOCK "
             f"and FIX finding on the card branch ({branch}) in this folder. "
             + answer)
     for note in (resumed_note, waited_note):
         if note:
             parts.append("")
             parts.append(note.strip())
+    if os.path.isfile(os.path.join(str(worktree), "tools/suite_budget.py")):
+        parts.append("")
+        parts.append(merges.TEST_LIMIT_STOP_ORDERS)
     goal_check = goal_check_orders(card)
     if goal_check:
         parts.append("")
@@ -2603,7 +2635,8 @@ def review_batch_prompt(items: list, *, branch: str, trunk: str,
                         worktree: str, round_: int = 0, retry_note: str = "",
                         red_note: str = "", kept=(),
                         resumed_note: str = "",
-                        waited_note: str = "") -> str:
+                        waited_note: str = "",
+                        skill_missing: bool = False) -> str:
     """The prompt of the one reviewer of several joined cards
     (`docs/card-worktrees.md`, *Several cards as one review*). `items` is one
     dict a card: `id8`, `title`, `plan`, `tip`, `rubric` (its own
@@ -2639,10 +2672,13 @@ def review_batch_prompt(items: list, *, branch: str, trunk: str,
         bring_in += ("An earlier round's fixes are kept on the branch(es) "
                      + ", ".join(str(k) for k in kept)
                      + ": take over the commits that concern these cards. ")
-    parts.append(
-        "Orders: " + bring_in + "Then run the project's review routine "
+    routine = (
+        plain_prompts.review_routine(branch, trunk) + " " if skill_missing
+        else "run the project's review routine "
         f"(`/review {branch}`, in .claude/skills/review/SKILL.md) in this "
-        f"folder, comparing the branch against {trunk}. Fix every BLOCK and "
+        f"folder, comparing the branch against {trunk}. ")
+    parts.append(
+        "Orders: " + bring_in + "Then " + routine + "Fix every BLOCK and "
         f"FIX finding on the branch ({branch}) in this folder, and end each "
         "fix commit's message with a line `Repairs: <id8>` naming the card "
         "it repairs. Commit every fix and leave the folder clean. "

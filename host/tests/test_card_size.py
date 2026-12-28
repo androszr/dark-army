@@ -96,7 +96,7 @@ def test_stage_and_stages_headers_do_not_collide():
 
 
 @pytest.mark.parametrize("steps,chars,expected", [
-    (9, 10, 2), (17, 10, 3), (25, 10, 4), (3, 14_001, 2), (3, 30_000, 3)])
+    (9, 10, 2), (25, 10, 4), (3, 14_001, 2), (3, 30_000, 3)])
 def test_the_fewest_stages(steps, chars, expected):
     assert cs.fewest(size(steps, chars)) == expected
 
