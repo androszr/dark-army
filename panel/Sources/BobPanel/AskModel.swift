@@ -78,6 +78,10 @@ struct Ask: Identifiable, Equatable {
 enum AskModel {
     /// The cut sentence of a permission card here: the reader is at the Mac.
     static let cutLine = "Shortened. Read all of it in the terminal before you allow it."
+    /// The same for a question here: `AskRules.cannotType` sends its reader to
+    /// the Mac, where this one already sits.
+    static let cannotType =
+        "Dark Army cannot type into this terminal, so answer it in the terminal itself."
     /// The separator of a choices ask's `proof`; a label is one line.
     static let choiceSeparator = "\n"
 
@@ -255,7 +259,7 @@ enum AskModel {
                                     in snapshot: Snapshot) -> Ask {
         let parts = agent.questionList.filter { !$0.text.isEmpty }.count
         let session = agent.sessionId
-        let note = !agent.interactionNote.isEmpty ? agent.interactionNote : AskRules.cannotType
+        let note = !agent.interactionNote.isEmpty ? agent.interactionNote : cannotType
         let shape = AskRules.shape(
             PhoneInboxItem(wire: .question, id: session), question: question,
             parts: parts, canType: agent.canType, note: note)

@@ -51,7 +51,12 @@ final class AskModelTests: XCTestCase {
         XCTAssertFalse(noID.answerableHere)
         let locked = try question { $0["can_type"] = false }
         XCTAssertFalse(locked.answerableHere)
-        XCTAssertEqual(locked.note, AskRules.cannotType)
+        XCTAssertEqual(locked.shape, .readOnly(note: AskModel.cannotType))
+        XCTAssertEqual(locked.note, AskModel.cannotType)
+        XCTAssertTrue(locked.note.contains("terminal"))
+        XCTAssertFalse(locked.note.lowercased().contains("at the mac"), "the reader sits at it")
+        let said = try question { $0["can_type"] = false; $0["interaction_note"] = "Use Codex." }
+        XCTAssertEqual(said.note, "Use Codex.", "the daemon's own words win")
         let several = try question { row in
             let q = row["question"] as? [String: Any] ?? [:]
             row["questions"] = [q, q]
