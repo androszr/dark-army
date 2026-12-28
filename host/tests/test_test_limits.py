@@ -4,6 +4,8 @@ landing."""
 from __future__ import annotations
 
 import json
+import subprocess
+from pathlib import Path
 
 import pytest
 
@@ -162,3 +164,67 @@ async def test_nothing_but_a_press_on_yes_counts(asked, tmp_path):
     assert _told(d) == []
     rows = [{"stage": "allowed"}, "x", {"suite": [], "stage": "allowed"}]
     assert tl.read_raises({"raises": rows}) == tl.read_raises([]) == []
+
+
+@pytest.mark.asyncio
+async def test_a_branch_with_no_card_is_asked_for_by_its_name(
+        asked, checkout, monkeypatch):  # noqa: F811
+    d, name = asked, "direct/x"
+
+    def git(*args):
+        subprocess.run(["git", "-C", str(checkout), "-c", "user.name=t",
+                        "-c", "user.email=t@example.com", *args],
+                       check=True, capture_output=True)
+
+    async def ask(branch=name):
+        return await d._limits_file("bob", WISH.replace(BRANCH, branch))
+
+    refused = (False, tl.NO_BRANCH_REFUSAL)
+    assert await ask() == refused                   # no repository
+    git("init", "-q", "-b", "main")
+    git("commit", "-qm", "a", "--allow-empty")
+    git("branch", name)
+    assert await ask() == refused                   # level with main
+    git("switch", "-q", name)
+    git("commit", "-qm", "b", "--allow-empty")
+    git("branch", "card/2-y")
+    for other in ("direct/y", "Direct/x", "direct/x~0", "--all", "main",
+                  "card/2-y"):
+        assert await ask(other) == refused, other
+    ok, ident = await ask()
+    assert ok
+    item = d._chief_state()["open_asks"][-1]
+    assert item["lane"] == "risky" and item["question"].endswith(
+        "for the branch \u201cdirect/x\u201d, which has no card?")
+    assert item["options"][1]["detail"] == "The branch takes other tests out."
+    assert (await d.chief_queue_answer(ident, option=1))[0]
+    [row] = json.loads(paths.TEST_LIMITS_PATH.read_text())["raises"]
+    assert (row["stage"], row["card"]) == ("allowed", tl.NO_CARD)
+    assert _told(d, branch=name) == _told(d, card="", branch=name) == []
+    assert not d._limits_yes("")
+
+    # The landing tool finds the yes on the branch, not in a detached folder.
+    monkeypatch.syspath_prepend(str(Path(__file__).parents[2] / "tools"))
+    import suite_budget
+    monkeypatch.setattr(suite_budget, "RAISES_FILE",
+                        str(paths.TEST_LIMITS_PATH))
+    monkeypatch.delenv(tl.RAISES_ENV, raising=False)
+    assert suite_budget.approvals(checkout) == [row]
+    git("switch", "-q", "--detach")
+    assert suite_budget.approvals(checkout) == []
+
+    await d._limits_used(BRANCH)                    # another card lands
+    await d._limits_load()
+    assert d._limits() == [row]
+    git("branch", "-f", "main", name)
+
+    async def unread(*_args, **_kw):
+        return False, b"", "git failed"
+
+    with monkeypatch.context() as broken:
+        broken.setattr(d, "_run_git", unread)
+        await d._limits_used(BRANCH)
+    assert d._limits() == [row]
+    await d._limits_used(BRANCH)
+    await d._limits_load()
+    assert d._limits() == []
