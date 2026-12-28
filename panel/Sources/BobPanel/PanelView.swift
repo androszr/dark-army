@@ -785,8 +785,8 @@ struct PanelView: View {
         .sheet(item: $firstVisit) { place in
             FirstVisitSheet(place: place, cancel: { firstVisit = nil }) {
                 firstVisit = nil
-                PanelAnalytics.track("agent_first_visit_opened",
-                                     ["agent": place.rawValue])
+                PanelAnalytics.track("first_hour_pressed",
+                                     ["what": "first_agent", "agent": place.rawValue])
                 visited(place)
                 goPlace(place)
             }
@@ -3247,12 +3247,12 @@ struct PanelView: View {
         adhocRoot = onboarding.selectedRoot ?? ""
         adhocRefusal = ""
         adhocSheetShown = true
-        PanelAnalytics.track("setup_terminal_opened")
+        PanelAnalytics.track("first_hour_pressed", ["what": "setup_terminal"])
     }
 
     /// **Show setup again**: the list is drawn whatever was recorded.
     private func showSetupAgain() {
-        PanelAnalytics.track("setup_reopened")
+        PanelAnalytics.track("first_hour_pressed", ["what": "setup_again"])
         checklistCompleted = false
         PanelPlacement.saveChecklistCompleted(false)
         onboarding = FirstRunChecklist.Opening()
@@ -3288,7 +3288,7 @@ struct PanelView: View {
                 ? SetupRow.problems(client.context.settings.setupRows) : [],
             quiet: snapshot.enrollment.quiet,
             onOpen: { launch in
-                PanelAnalytics.track("quiet_terminal_opened")
+                PanelAnalytics.track("first_hour_pressed", ["what": "quiet_terminal"])
                 quietShown = launch
             })
     }

@@ -250,11 +250,11 @@ PANEL_EVENTS: dict = {
     # (`plans/2026-12-22-new-terminal-plus-in-top-bar.md`).
     "new_terminal_opened": {"place": _set(("top_bar",))},
     # The first hour (`docs/first-run-checklist.md`): the quiet terminal's
-    # **Open terminal**, **Show setup again** and an agent's first **Open**.
-    "quiet_terminal_opened": {},
-    "setup_terminal_opened": {},
-    "setup_reopened": {},
-    "agent_first_visit_opened": {
+    # **Open terminal**, the setup list's **New terminal…**, **Show setup
+    # again** and an agent's first **Open** (the one that names `agent`).
+    "first_hour_pressed": {
+        "what": _set(("quiet_terminal", "setup_terminal", "setup_again",
+                      "first_agent")),
         "agent": _set(("chief", "delivery", "support", "scout"))},
     # The button over a chat scrolled up (`plans/2026-12-22-chat-holds-still.md`).
     "comm_newest_pressed": {"surface": _set(("mac",)),

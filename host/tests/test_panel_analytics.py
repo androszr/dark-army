@@ -45,6 +45,7 @@ USAGE_EVENTS = (
     "panel_undo_pressed",
     "document_text_copied",
     "settings_question_answered",
+    "first_hour_pressed",
 )
 EXISTING_EVENTS = (
     "panel_opened", "board_viewed", "composer_opened", "settings_opened",
@@ -133,6 +134,7 @@ VALID = {
     "panel_undo_pressed": {"action": "answer"},
     "document_text_copied": {"reader": "plan", "paragraphs": 4},
     "new_terminal_opened": {"place": "top_bar"},
+    "first_hour_pressed": {"what": "first_agent", "agent": "scout"},
     "panel_banner_pressed": {"banner": "not_answering", "verb": "fix"},
 }
 
