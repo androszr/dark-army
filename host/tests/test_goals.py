@@ -10,11 +10,13 @@ goal is running, queued or waiting for the person's MERGE; the start is
 `dispatch_card` and nothing else; the pilot is woken when a card finishes or
 cannot start; the goal card holds no place in its project.
 """
+import asyncio
 import os
 import sqlite3
 import time
 
 import pytest
+from types import SimpleNamespace
 
 from dark_army_daemon import board as board_mod
 from dark_army_daemon import board_queue
@@ -1700,6 +1702,62 @@ def test_goal_merging_is_absent_once_the_merge_stopped_or_the_goal_is_off(daemon
     merged = _kid("c", "done", worktree_branch="card/c", merge_state="merged")
     daemon._decorate_goal(merged, {"g1": _goal()}, [merged], None)
     assert "goal_merging" not in merged
+
+
+def test_a_card_the_goal_gave_up_on_is_listed(daemon, tmp_path):
+    goal = _goal()
+    daemon._board = SimpleNamespace(get=lambda cid: goal)
+    kid = _kid("a", "done", worktree_branch="card/a", merge_state="")
+
+    def read(tries, **kw):
+        daemon._goal_merge_tries = {"a": (tries, 0.0)}
+        card = dict(kid, **kw)
+        daemon._decorate_goal(card, {"g1": goal}, [goal, card], None)
+        return daemon._merge_stop_now(card), card.get("goal_merging", False)
+
+    assert read(1) == ("", True)
+    mark, merging = read(daemon.GOAL_MERGE_TRIES)
+    assert mark.startswith("merge_stop:gave_up:") and not merging
+    # A SHIP the goal has not taken yet starts with every try again.
+    daemon._goal_merge_ships = {}
+    assert read(daemon.GOAL_MERGE_TRIES, review_verdict="ship")[0] == ""
+
+    # A STOP the goal will look at again is its own try; a paused project's
+    # is not, and the drift check sees the pause start and end.
+    stop = dict(kid, review_verdict="stop", root="/r")
+    daemon._goal_merge_tries = {}
+    assert daemon._needs_you_drifted([stop]) is False
+    daemon._merge_trips = {"/r": {"tripped_at": 1.0}}
+    assert daemon._merge_stop_now(stop).startswith("review_stop:")
+    assert daemon._needs_you_drifted([stop]) is True
+    # A landing under test holds starts too, and ends by itself: a wait.
+    daemon._merge_trips = {}
+    daemon._lane_roots, daemon._merging = {"/r": 1}, {"z": {"root": "/r"}}
+    assert daemon._auto_start_hold("/r")
+    assert daemon._merge_stop_now(stop) == ""
+    assert daemon._needs_you_drifted([stop]) is True
+
+    # While the goal presses, before any run shows: not listed. Refused:
+    # listed, and published.
+    during, published = [], []
+
+    async def press(card_id):
+        during.append(daemon._merge_stop_now(kid))
+        return False, "no"
+
+    async def call(name, cid):
+        return goal if cid == "g1" else kid
+
+    async def publish():
+        published.append(daemon._merge_stop_now(kid))
+
+    daemon.review_merge_card, daemon._board_call = press, call
+    daemon._publish_board = publish
+    daemon._goal_merge_tries = {"a": (daemon.GOAL_MERGE_TRIES - 1, 0.0)}
+    daemon._goal_merge_candidates = ["a"]
+    asyncio.run(daemon._flush_goal_merges())
+    assert during == [""]
+    assert published[0].startswith("merge_stop:gave_up:")
 
 
 def test_a_running_goal_s_pilot_stopping_is_not_waiting_on_anyone(daemon):

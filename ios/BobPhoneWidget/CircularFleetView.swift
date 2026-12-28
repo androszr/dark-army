@@ -14,25 +14,23 @@ struct CircularFleetView: View {
                         stale: stale)
     }
 
-    /// The word under the number, in the person's words.
-    private var word: String {
-        if summary.needsYou > 0 { return stale ? "waited" : "wait" }
-        if summary.working > 0 { return "work" }
-        return "idle"
-    }
-
     var body: some View {
         // Counts stay readable on a locked phone on purpose: this view is
         // the Lock Screen tile, and hiding the counts here would blank the
         // circle permanently. A number and a word, no project or session
         // name.
         VStack(spacing: -2) {
-            Text(centre.text)
-                .font(.system(size: 24,
-                              weight: centre.waiting ? .bold : .regular))
-                .minimumScaleFactor(0.6)
-                .lineLimit(1)
-            Text(word)
+            if centre.text.isEmpty {
+                WidgetBrandMark(size: 22)
+                    .padding(.bottom, 2)
+            } else {
+                Text(centre.text)
+                    .font(.system(size: 24,
+                                  weight: centre.waiting ? .bold : .regular))
+                    .minimumScaleFactor(0.6)
+                    .lineLimit(1)
+            }
+            Text(WidgetWords.circle(summary, stale: stale))
                 .font(.system(size: 12, weight: .semibold))
                 .lineLimit(1)
         }
@@ -40,17 +38,20 @@ struct CircularFleetView: View {
         .accessibilityLabel(TickRing.spoken(needsYou: summary.needsYou,
                                             working: summary.working,
                                             stale: stale))
-        .widgetURL(FleetLinks.tagged(URL(string: "bobphone://needs"), from: .widget))
+        .widgetURL(WidgetPress.address(.circle, summary, stale: stale))
     }
 }
 
-/// Never-heard-from-the-Mac placeholder: the mark alone, so the circle
-/// is never blank.
+/// Never-heard-from-the-Mac placeholder: the mark and one word.
 struct CircularEmptyView: View {
     var body: some View {
-        WidgetBrandMark(size: 22)
-            .accessibilityElement(children: .ignore)
-            .accessibilityLabel("Dark Army, open the app")
-            .widgetURL(FleetLinks.tagged(URL(string: "bobphone://needs"), from: .widget))
+        VStack(spacing: 0) {
+            WidgetBrandMark(size: 22)
+            Text("open")
+                .font(.system(size: 12, weight: .semibold))
+        }
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("Dark Army, open the app")
+        .widgetURL(WidgetPress.address(.circle, nil, stale: false))
     }
 }

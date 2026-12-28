@@ -187,52 +187,36 @@ def test_the_counts_speak_in_sentences_not_bare_digits():
     views = _read(VIEWS)
     # The small tile's bare number; the others write their counts in words.
     assert views.count("accessibilityLabel(summary.heroLine)") == 1
-    # A row's label names its agent once, whether or not the title does.
-    assert 'title.hasPrefix(face.name) ? title : "\\(face.name), \\(title)"' in views
+    # A row's label names its agent once, whether or not the heading does.
+    assert 'heading.hasPrefix(face.name) ? heading : "\\(face.name), \\(heading)"' in views
 
 
 def test_the_tile_publishes_each_providers_headline_window():
     """One bar per provider, and it is a chosen *window* rather than a
-    chosen number: the first bar the daemon lists for that provider.
-
-    `limits.cached_bars` orders every provider's block "session first, then
-    the weekly windows", so the head of the block is Claude's 5h, Codex's 5h
-    and Grok's week — the same figures the menu-bar strip draws. Picking the
-    highest percent instead was the reported bug: the tile hopped between
-    the 5h and the weekly meter as the two numbers crossed, settled on
-    whichever moves least, and sat there looking frozen while the app's own
-    5h figure climbed. Nothing may sort, either — the daemon's order is the
-    order, exactly as `UsageView` relies on."""
+    chosen number: Claude's is the account most agents run on
+    (`WidgetUsageRule`, run under `swiftc` in
+    `test_phone_composer_usage.py`), every other provider's the first bar the
+    daemon lists for it. Picking the highest percent was the reported bug:
+    the tile hopped between the 5h and the weekly meter and looked frozen."""
     client = _read(CLIENT)
-    # Main's Claude account only: another account's bars come last in the
-    # daemon's order, but a Main with no bars must not let them stand in.
-    assert ("for bar in usage where headline[bar.provider] == nil "
-            "&& ComposerUsageRule.isMainAccount(bar) {") in client
-    # The old shape, gone whole: no percent comparison, no fresh/stale
-    # tables, and no alphabetical re-sort behind the daemon's own order.
+    assert "WidgetUsageRule.picks(bars: usage, accounts: accounts)" in client
     assert "keepHighest" not in client
     assert "held.merging(fresh)" not in client
     assert "picked.sorted" not in client
     # The tile's label is the Usage tab's shortener, not a second rule.
-    assert "UsageChipText.label(kind: bar.kind," in client
+    assert "UsageChipText.label(kind: $0.kind," in client
 
 
 def test_an_all_stale_provider_keeps_an_admitted_stale_meter():
-    """A provider whose headline window has reset still appears, drawn as
-    the widget's "–" rather than vanishing — "no providers" is a different
-    (and false) statement from "no fresh reading". And it is never papered
-    over with a *different* window: stale means the window this figure
-    measured has already reset, so the number is not old but wrong, and
-    another span is not an answer to it (`menu_format.limit_percent`).
-
-    A missing percent is the same admission, never a confident 0%."""
-    client = _read(CLIENT)
-    assert "where !bar.stale" not in client
-    assert "stale: bar.stale || bar.percent == nil" in client
-    # And the widget's admitted-stale branch is really keyed on the flag.
-    views = _read(VIEWS)
-    assert 'bar.stale ? "–"' in views
-    assert "if !bar.stale {" in views
+    """A provider whose window has reset still appears and says it was not
+    read, rather than vanishing or being papered over with another window:
+    a stale figure is not old but wrong. A missing percent is the same
+    admission, never a confident 0%."""
+    rules = _read(ROOT / "ios" / "BobPhone" / "ComposerUsageRule.swift")
+    assert "let stale = bar.stale || bar.percent == nil" in rules
+    # And the widget draws a bar only for a fresh figure, else says so.
+    assert '"Limits not read yet"' in _read(SUMMARY)
+    assert "if let bar, WidgetWords.hasBar(bar) {" in _read(VIEWS)
 
 
 # --- honest staleness and the lock screen ---------------------------------------
@@ -260,8 +244,11 @@ def test_the_deep_links_route_through_the_scheme():
     views = _read(VIEWS)
     # Every widget link carries a quiet `from=widget` label (`FleetLinks.tagged`),
     # the destination itself unchanged.
-    assert 'widgetURL(FleetLinks.tagged(URL(string: "bobphone://needs"), from: .widget))' in views
-    assert 'Link(destination: FleetLinks.tagged(URL(string: "bobphone://usage")!, from: .widget))' in views
+    assert "widgetURL(WidgetPress.address(" in views
+    assert "Link(destination: FleetLinks.usageURL)" in views
+    summary = _read(SUMMARY)
+    assert 'tagged(URL(string: "bobphone://usage")!, from: .widget)' in summary
+    assert 'URL(string: "bobphone://needs")!, from: .widget' in summary
 
 
 # --- the container and the target plumbing --------------------------------------
@@ -488,9 +475,9 @@ def test_the_summary_carries_faces_tolerantly():
     assert "static let maxFaces" in text
     assert "static let maxNameChars" in text
     # `Face` decodes tolerantly too — a fifth key added later must not throw.
-    # The summary, `Face`, `Top` (the top item's ids for the tile's buttons)
-    # and `Stage` (the pipeline strip).
-    assert text.count("init(from decoder: Decoder) throws") == 4
+    # The summary, `Face`, `Top` (the top item's ids for the tile's buttons),
+    # `Stage` (the pipeline strip), `Bar` and `Next` (what comes next).
+    assert text.count("init(from decoder: Decoder) throws") == 6
 
 
 def test_the_roster_is_not_in_the_reload_throttle():
@@ -499,7 +486,7 @@ def test_the_roster_is_not_in_the_reload_throttle():
     fresh."""
     text = _read(SUMMARY)
     assert ("var figures: (Int, Int, Int, [Bar], Int) "
-            "{ (needsYou, working, todo, bars, chiefWaiting) }") in text
+            "{ (needsYou, working, todo, bars, chiefWaiting ?? 0) }") in text
     assert "faces" not in text.split("var figures")[1].split("\n")[0]
     assert "$0.figures != summary.figures" in _read(CLIENT)
 
@@ -575,9 +562,10 @@ def test_the_top_waiter_speaks_as_one_element_and_redacts():
     assert ".privacySensitive()" in who
     # The two prose lines wrap; they are not clipped.
     assert "lineLimit" not in who
-    # One cap in the whole tile: the large tile's fixed-height row.
+    # Caps only where a title meets a fixed-height tile: the agent row, the
+    # small and wide tiles' card, the medium tile's card line, "Next up".
     views = _read(VIEWS)
-    assert views.count("lineLimit") == 1
+    assert views.count("lineLimit(") == 6
     row = views.split("struct WidgetFleetRow")[1].split("struct WidgetWho")[0]
     assert ".lineLimit(1)" in row and ".privacySensitive()" in row
     # The mark is the one hidden element.
@@ -674,7 +662,8 @@ def test_the_activity_views_render_only_and_clip_nothing():
     assert text.count(".lineLimit(") == 1
     assert text.split("struct QueueLine")[1].split("}\n}")[0].count(".lineLimit(1)") == 1
     assert "context.isStale" in text
-    assert text.count("FleetLinks.waiter(") == 2
+    assert text.count("FleetLinks.liveCard(") == 2
+    assert "waiter(kind: kind, runId: runId, sessionId: sessionId)" in _read(SUMMARY)
     assert "FleetLinks.agent(" not in text
     for word in ("URLSession", "URLRequest", "TimelineProvider", "fetchLog"):
         assert word not in text, word

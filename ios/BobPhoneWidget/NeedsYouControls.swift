@@ -75,7 +75,7 @@ struct ChiefTalkControl: ControlWidget {
 struct ChiefTalkWidget: Widget {
     struct Entry: TimelineEntry {
         let date: Date
-        var waiting = 0
+        var waiting: Int?
         /// When the app last heard from the Mac, for an old note.
         var heard = Date(timeIntervalSince1970: 0)
         var old = false
@@ -108,15 +108,17 @@ struct ChiefTalkWidget: Widget {
 
     static let title = "Talk to the Chief"
 
-    /// "3 questions wait", or nil when none does.
-    static func waitingLine(_ count: Int) -> String? {
-        guard count > 0 else { return nil }
+    /// "3 questions wait", "No questions wait", or nil where the count is
+    /// unknown.
+    static func waitingLine(_ count: Int?) -> String? {
+        guard let count else { return nil }
+        if count <= 0 { return "No questions wait" }
         return count == 1 ? "1 question waits" : "\(count) questions wait"
     }
 
     struct Face: View {
         @Environment(\.widgetFamily) private var family
-        var waiting = 0
+        var waiting: Int?
         var heard = Date(timeIntervalSince1970: 0)
         var old = false
 
@@ -149,10 +151,18 @@ struct ChiefTalkWidget: Widget {
             .accessibilityLabel(spoken)
         }
 
+        /// The larger face where the phone has the room for it.
         private var tile: some View {
+            ViewThatFits(in: .vertical) {
+                tile(face: 54)
+                tile(face: 38)
+            }
+        }
+
+        private func tile(face: CGFloat) -> some View {
             VStack(alignment: .leading, spacing: 4) {
                 HStack {
-                    WidgetRingFace(slug: "chief", rule: "work", size: 38)
+                    WidgetRingFace(slug: "chief", rule: "work", size: face)
                     Spacer(minLength: 4)
                     Image(systemName: "mic.fill")
                         .font(.system(size: 18, weight: .semibold))

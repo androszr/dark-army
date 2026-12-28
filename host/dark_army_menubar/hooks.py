@@ -125,7 +125,7 @@ NOTIFY_SCRIPT = textwrap.dedent('''\
     daemon message, and forwards it through Dark Army's private hook socket.
     No external dependencies.
     """
-    # NOTIFY_SCRIPT_VERSION: 2026-12-27-staff-asks
+    # NOTIFY_SCRIPT_VERSION: 2026-12-28-own-prompts
 
     import json
     import os
@@ -1562,6 +1562,19 @@ NOTIFY_SCRIPT = textwrap.dedent('''\
         "Another Claude session sent a message:\\n<agent-message ",
     )
 
+    # How a line Dark Army itself puts into a session opens. Nobody typed it.
+    _OWN_PROMPTS = ("BRIEFING from Dark Army", "AUTOPILOT:", "ANALYTICS REVIEW ",
+                    "Goal thread: ", "From Dark Army, for the card")
+
+
+    def _is_own_prompt(text):
+        # A fixed opening, or Dark Army's own channel event (kind="fleet").
+        text = text.lstrip()
+        if text.startswith(_OWN_PROMPTS):
+            return True
+        return (text.startswith('<channel source="')
+                and ' kind="fleet"' in text.partition(">")[0])
+
 
     def _on_prompt(hook, seen):
         body = {"event": "dismiss", "hook": "UserPromptSubmit"}
@@ -1569,6 +1582,8 @@ NOTIFY_SCRIPT = textwrap.dedent('''\
         prompt = _get(hook, "prompt")
         if isinstance(prompt, str) and prompt.lstrip().startswith(_MACHINE_PROMPTS):
             body["machine_prompt"] = True
+        elif isinstance(prompt, str) and _is_own_prompt(prompt):
+            body["own_prompt"] = True
         return _stamped(seen, body)
 
 

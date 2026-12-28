@@ -645,7 +645,11 @@ final class PhoneClient: ObservableObject {
     private(set) var departedAt: Date?
     private let catchUpRequests = CatchUpRequests()
     private var historyGeneration = 0
-    private var record: PairingRecord?
+    private var record: PairingRecord? {
+        didSet { if let record { pairedToken = record.token } }
+    }
+    /// The last record's token, kept past `stop()` for the un-pair.
+    private var pairedToken = ""
 
     /// The pairing's addresses and identity for `ConnectionDetailsPage`; no
     /// token or key leaves the client.
@@ -896,6 +900,10 @@ final class PhoneClient: ObservableObject {
     /// budget; burning the budget on identical numbers every poll is how a
     /// tile goes stale for real.
     private var lastReloadFigures: FleetSummary?
+    /// The pairings an un-pair dropped, by token, shared by every client in
+    /// the process: a background or voice client still in flight writes no
+    /// note for one. Only `start` takes a token back out.
+    private static var widgetForgotten: Set<String> = []
     private var lastWidgetReload = Date.distantPast
     /// What the last summary write said: `"ok <epoch>"` or the failure in
     /// words, for the profile screen's WIDGET rows. Empty until the first
@@ -1006,6 +1014,7 @@ final class PhoneClient: ObservableObject {
         // of a fresh session counts as changed, so a warm return does not
         // sit behind a dimmed tile because the numbers happen to match.
         lastReloadFigures = nil
+        Self.widgetForgotten.remove(record.token)
         cardSyncUnsupported = false
         terminalUnsupported = false
         conversationUnsupported = false
@@ -3599,6 +3608,18 @@ final class PhoneClient: ObservableObject {
         askForLeftOut()
     }
 
+    /// Whether cards a check-in left out are still on their way, so a link
+    /// to one waits.
+    var cardsStillLoading: Bool {
+        let board = snapshot.board
+        return PhoneRouter.cardsPending(
+            doneWithheld: !board.doneViewToken.isEmpty && !board.doneReadEnded,
+            doneFailed: doneArchiveState == .failed,
+            leftOutOwed: !board.leftOut.token.isEmpty
+                && board.leftOut.token != heldLeftOutToken,
+            leftOutFailed: leftOutState == .failed)
+    }
+
     /// Write a published value only when it differs: Combine publishes an
     /// equal assignment too, and a quiet check-in must publish nothing.
     ///
@@ -5057,6 +5078,29 @@ final class PhoneClient: ObservableObject {
         // No pairing, no window, no reminder about one.
         leaseExpiresAt = 0
         forgetUsage()
+        clearWidgets()
+    }
+
+    /// The old Mac's names leave the tiles too. A second un-pair with no note
+    /// on disk does nothing, so repeated refusals cause no reload storm.
+    private func clearWidgets() {
+        if !pairedToken.isEmpty { Self.widgetForgotten.insert(pairedToken) }
+        // The stored reload facts describe the old note, whatever the delete
+        // below manages.
+        let defaults = UserDefaults.standard
+        defaults.removeObject(forKey: WidgetReloadBudget.lastReloadAtKey)
+        defaults.removeObject(forKey: WidgetReloadBudget.lastReloadNoteKey)
+        guard FleetSummary.clear() else { return }
+        lastReloadFigures = nil
+        lastWidgetReload = .distantPast
+        // In the background it is counted whatever the ledger says: the old
+        // names must go.
+        if backgroundRun || departedAt != nil {
+            let stamps = defaults.array(forKey: WidgetReloadBudget.stampsKey) as? [Double] ?? []
+            defaults.set(WidgetReloadBudget.spend(stamps: stamps, now: Date()),
+                         forKey: WidgetReloadBudget.stampsKey)
+        }
+        reloadWidgets()
     }
 
     // MARK: The phone's own usage notes (`PhoneAnalytics`)
@@ -5253,30 +5297,34 @@ final class PhoneClient: ObservableObject {
     /// live-fleet rows, cut to `FleetSummary.maxFleet`. Each line is the
     /// project and what the agent is on (its card, else its title, else
     /// its tool), the dashboard's own `doing` ladder. Never the idle cast.
+    /// With nobody needing you the running ones come first and no row is
+    /// marked as waiting, so no row argues with "Nobody needs you".
     private func widgetFleet() -> [FleetSummary.Face] {
         func line(_ agent: Agent) -> String {
             let doing: String
             if !agent.cardTitle.isEmpty { doing = agent.cardTitle }
-            else if !agent.name.isEmpty { doing = agent.name }
+            else if !agent.name.isEmpty && !agent.unnamed { doing = agent.name }
             else { doing = agent.currentTool }
             if agent.project.isEmpty { return doing }
             return doing.isEmpty ? agent.project : agent.project + " \u{00B7} " + doing
         }
+        let asks = snapshot.glanceNeedsYou > 0
         func rows(_ agents: [Agent], bucket: String) -> [FleetSummary.Face] {
             let rule = Cast.state(forBucket: bucket).rawValue
             return agents.map { agent in
                 FleetSummary.Face(
                     slug: Cast.character(for: agent),
-                    name: String((agent.nickname.isEmpty
-                                  ? String(agent.sessionId.prefix(6)) : agent.nickname)
-                        .prefix(FleetSummary.maxNameChars)),
+                    // An unnamed agent shows no made-up name.
+                    name: String(agent.nickname.prefix(FleetSummary.maxNameChars)),
                     doing: line(agent),
                     rule: rule,
-                    sessionId: agent.sessionId)
+                    sessionId: agent.sessionId,
+                    project: agent.project)
             }
         }
-        return Array((rows(snapshot.agents.waiting, bucket: "waiting")
-                      + rows(snapshot.agents.running, bucket: "running"))
+        let waiting = rows(snapshot.agents.waiting, bucket: asks ? "waiting" : "idle")
+        let running = rows(snapshot.agents.running, bucket: "running")
+        return Array((asks ? waiting + running : running + waiting)
             .prefix(FleetSummary.maxFleet))
     }
 
@@ -5296,71 +5344,70 @@ final class PhoneClient: ObservableObject {
                                       count: $0.count, warn: $0.warn) }
     }
 
-    /// The home-screen tile's note: written after every check-in (LAN and
-    /// relay alike), read by the widget's provider, which does no network.
-    /// Counts are the daemon's own — `counts.attention` / `counts.working`
-    /// straight off the snapshot, to-do as Prep + Backlog each read on its
-    /// own (the menu bar's recipe; one junk value must not zero the other).
-    /// Bars reduce to one per provider: that provider's **headline window**,
-    /// which is the first one the daemon lists for it.
-    private func publishWidgetSummary() {
-        // One bar per provider, and it is a *chosen window* rather than a
-        // chosen number: the first bar the daemon lists for that provider.
-        // `limits.cached_bars` orders every provider's block "session first,
-        // then the weekly windows", and `UsageView` already leans on that
-        // same order, so the head of the block is Claude's 5h, Codex's 5h
-        // and Grok's week — the figures the menu-bar strip draws.
-        //
-        // Picking the *highest percent* instead was the reported bug. It is
-        // not a window at all: the tile hopped between the 5h and the weekly
-        // meter as the two numbers crossed, so it settled on whichever moves
-        // least and sat there looking frozen while the app's own 5h figure
-        // climbed all day. It also let a fresh long window stand in for a
-        // stale short one — Codex's 7d shown in place of its 5h — which is a
-        // different account of a different span, published as if it were the
-        // same meter.
-        //
-        // A stale headline stays stale, drawn as the widget's "–". That is
-        // `menu_format.limit_percent`'s doctrine and the reason substitution
-        // is wrong here: stale means the window this figure measured has
-        // already reset, so the number is not old but *wrong*, and no other
-        // window is an answer to the question it was asking.
-        var order: [String] = []
-        var headline: [String: UsageBar] = [:]
-        // Main's bars only: the widget shows Main's account, never another
-        // Claude account's (`ComposerUsageRule.isMainAccount`).
-        for bar in usage where headline[bar.provider] == nil && ComposerUsageRule.isMainAccount(bar) {
-            headline[bar.provider] = bar
-            order.append(bar.provider)
+    /// One bar per provider, the headline first: the limit of the Claude
+    /// account most agents run on (`WidgetUsageRule`), then each other
+    /// provider's first listed window. A chosen window, never the highest
+    /// number; a stale one stays stale and the tile says it was not read.
+    private func widgetBars() -> [FleetSummary.Bar] {
+        let accounts = snapshot.accounts.accounts.map {
+            WidgetUsageRule.Account(id: $0.id, label: $0.label, sessions: $0.sessions,
+                                    next: $0.next, main: $0.main)
         }
-        let bars = order.compactMap { provider -> FleetSummary.Bar? in
-            guard let bar = headline[provider] else { return nil }
-            // No reading is the same admission as a reset window: a missing
-            // percent must never be published as a confident 0%.
-            return FleetSummary.Bar(
-                provider: provider,
-                // The Usage tab's own shortener, not a second rule: a tile
-                // row is narrower than a tab row, and "Current week (Fable)"
-                // was being published where "7d·Fable" belongs.
-                label: UsageChipText.label(kind: bar.kind,
-                                           shortLabel: bar.shortLabel,
-                                           title: bar.title),
-                percent: bar.percent ?? 0,
-                stale: bar.stale || bar.percent == nil)
+        return WidgetUsageRule.picks(bars: usage, accounts: accounts).map { pick in
+            FleetSummary.Bar(
+                provider: pick.provider,
+                // The Usage tab's own shortener, not a second rule.
+                label: pick.bar.map {
+                    UsageChipText.label(kind: $0.kind, shortLabel: $0.shortLabel,
+                                        title: $0.title)
+                } ?? "",
+                percent: pick.percent,
+                stale: pick.stale,
+                account: pick.name,
+                window: pick.window)
         }
+    }
+
+    /// The home-screen tile's note, composed from the picture held. Counts are
+    /// the daemon's own — `glanceNeedsYou` / `counts.working` straight off the
+    /// snapshot, to-do as Prep + Backlog each read on its own (the menu bar's
+    /// recipe; one junk value must not zero the other), to review and what
+    /// comes next off the road.
+    func widgetNote() -> FleetSummary {
         let counts = snapshot.board.counts
-        let summary = FleetSummary(
+        let road = WorkRoad.joined(snapshot.workRoad, selected: [])
+        var next: [FleetSummary.Next] = []
+        if let road {
+            let cards = road.merge.cards.map { ($0, false) } + road.queue.cards.map { ($0, true) }
+            for (row, queued) in cards where next.count < 3 {
+                if row.id.isEmpty || next.contains(where: { $0.id == row.id }) { continue }
+                next.append(FleetSummary.Next(id: row.id, title: row.title, queued: queued))
+            }
+        }
+        return FleetSummary(
             needsYou: snapshot.glanceNeedsYou,
             working: snapshot.counts.workingWithHelpers,
             todo: (counts["prep"] ?? 0) + (counts["backlog"] ?? 0),
             generatedAt: Date().timeIntervalSince1970,
             dimAfter: BackgroundRefresh.dimAfterSeconds,
-            bars: bars,
+            bars: widgetBars(),
             faces: widgetFaces(),
             top: widgetTop(),
             fleet: widgetFleet(),
             stages: widgetStages(),
-            chiefWaiting: ChiefQueuePane.awakeCount(snapshot.mission.chiefAsks))
+            chiefWaiting: snapshot.board.liveActivityQueue
+                ? ChiefQueuePane.awakeCount(snapshot.mission.chiefAsks) : nil,
+            toReview: road?.merge.count,
+            nextUp: next)
+    }
+
+    /// The home-screen tile's note: written after every check-in (LAN and
+    /// relay alike), read by the widget's provider, which does no network.
+    /// Nothing is written once the pairing is gone, so a late answer cannot
+    /// put the old Mac's names back.
+    func publishWidgetSummary() {
+        guard let record, !Self.widgetForgotten.contains(record.token) else { return }
+        let summary = widgetNote()
         let writeError = summary.store()
         let report = writeError.isEmpty
             ? "ok \(Int(summary.generatedAt))" : writeError
@@ -5388,6 +5435,11 @@ final class PhoneClient: ObservableObject {
             guard spendCountedReload() else { return }
         }
         recordReload(of: summary)
+        reloadWidgets()
+    }
+
+    /// Both tiles and the control, reloaded together.
+    private func reloadWidgets() {
         WidgetCenter.shared.reloadTimelines(ofKind: "BobFleetTile")
         // The Chief's tile rides every such reload: it dates its count from the
         // same note.

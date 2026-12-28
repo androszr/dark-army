@@ -230,8 +230,10 @@ async def test_a_limit_only_stop_is_sent_on_once(daemon, monkeypatch,
     assert not merges.limits_only(dict(
         red, review_verdict="stop", limits_stop="approved"))
     said, urgent = chief.diff(chief.card_marks([_card(column="done")]),
-                              chief.card_marks([red]), {}, {})
-    assert not urgent and "person's call" not in said[0]
+                              chief.card_marks([dict(
+                                  red, merge_stop_mark="merge_stop:"
+                                  "checks_failed:1")]), {}, {})
+    assert not urgent and "no raise" in said[0]
     # A card nobody followed: the press that takes it up is the one resend.
     d._chief_state()["coordinating"] = {}
     d._board_state = {"cards": [_card(
