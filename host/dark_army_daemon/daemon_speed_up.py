@@ -97,7 +97,7 @@ class SpeedUpMixin:
             for root, record in list(records.items()):
                 if not speed_up.live(record, now):
                     continue
-                running = len(board_queue.claims(
+                running = len(self._place_claims(
                     cards or [], str(record.get("project") or ""), active))
                 out.append(speed_up.wire(
                     record, running, len(record.get("refining") or ()), now,
@@ -303,7 +303,7 @@ class SpeedUpMixin:
                     if dispatch.normalise_root(str(c.get("root") or "")) == root]
             by_id = {str(c.get("id") or ""): c for c in mine}
             project = str(record.get("project") or "")
-            claims = len(board_queue.claims(cards, project, active))
+            claims = len(self._place_claims(cards, project, active))
             share = speed_up.share_for(record)
             pct, resets_at = self._goal_window_reading(
                 snapshot=snapshot, share=share)

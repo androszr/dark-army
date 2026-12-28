@@ -2631,12 +2631,17 @@ class BobDaemon(BoardVerbsMixin, CardSizeMixin, IssueVerbsMixin,
         # terminal is still running — the witness the running sweep uses
         # (`_hosted_and_running`).
         self._quiet_at_restart: dict[str, dict] = {}
+        # And every quiet one, until the board is open and says whether a
+        # card still owes it an answer (`_readmit_owed_sessions`).
+        self._quiet_owed_at_restart: dict[str, dict] = {}
         for sid, entry in loaded_states.items():
             if (self._waiting_on_human(sid, entry)
                     or entry.get("last_event", saved_at_most) >= saved_at_most):
                 self._session_states[sid] = entry
-            elif entry.get("hosted"):
-                self._quiet_at_restart[sid] = entry
+            else:
+                self._quiet_owed_at_restart[sid] = entry
+                if entry.get("hosted"):
+                    self._quiet_at_restart[sid] = entry
         restarted = time.monotonic()
         for entry in self._session_states.values():
             entry["last_event_monotonic"] = restarted
@@ -9150,8 +9155,10 @@ class BobDaemon(BoardVerbsMixin, CardSizeMixin, IssueVerbsMixin,
         card, or `waiting` / `error`; `confused` only beside a card), since nobody at the desk
         means no events and a dead process is still caught by the liveness
         check; one parked on an async child (`_parked_on_async_child`); one
-        with a tool call still running (`_in_tool_call`); and one still
-        running in a terminal Dark Army hosts (`_hosted_and_running`).
+        with a tool call still running (`_in_tool_call`); one still
+        running in a terminal Dark Army hosts (`_hosted_and_running`); and one
+        whose card keeps an answer for it while its process lives
+        (`_kept_for_answer`).
         """
         now_mono = time.monotonic()
         limit = self._session_staleness_timeout
@@ -9164,7 +9171,8 @@ class BobDaemon(BoardVerbsMixin, CardSizeMixin, IssueVerbsMixin,
                     and not self._in_tool_call(entry)
                     # Still running in a terminal Dark Army hosts: the roster
                     # will not bring it back (`_hosted_and_running`).
-                    and not self._hosted_and_running(sid))
+                    and not self._hosted_and_running(sid)
+                    and not self._kept_for_answer(sid, entry))
 
         doomed =[sid for sid, entry in self._session_states.items() if expired(sid, entry)]
         for sid in doomed:
@@ -19882,6 +19890,12 @@ class BobDaemon(BoardVerbsMixin, CardSizeMixin, IssueVerbsMixin,
             # copies from.
             loop = asyncio.get_running_loop()
             await loop.run_in_executor(None, self._board.connect)
+            # Before anything reads the cards against the sessions held.
+            try:
+                await self._readmit_owed_sessions()
+            except Exception:
+                logger.warning("sessions owed an answer not restored",
+                               exc_info=True)
             await loop.run_in_executor(None, self._sweep_orphan_attachments)
             # After the store opens and before anything reads the cards: finish
             # the harmless half of whatever the last process was doing and

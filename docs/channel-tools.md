@@ -238,7 +238,8 @@ they did not have:
   **A card with a question and no answer cannot be started, queued or picked
   by a goal** (`dispatch.guard` refuses with `DECISION_PENDING_REFUSAL`,
   not transient, so a queued card dequeues with those words), **holds no
-  parallel place** (`board_queue.holds`), and **cannot be closed by its
+  parallel place** while its agent is not working (`board_queue.holds`;
+  answered, it waits for one), and **cannot be closed by its
   session** (`close_card_by_session`). **No agent can answer**: there is no
   verb for it. The answer is the person's, `board_decision_answer` — a desk
   verb on `BOARD_ACTIONS`, both phone tuples and `_LAN_BOARD`, in

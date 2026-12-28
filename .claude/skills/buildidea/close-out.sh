@@ -301,8 +301,28 @@ except (ValueError, TypeError, AttributeError):
     cards = []
 sid = os.environ["SID"]
 mine = [c for c in cards if isinstance(c, dict) and c.get("session_id") == sid]
-print("yes" if mine and all(c.get("column_name") == "done" for c in mine) else "no")
+undone = [c for c in mine if c.get("column_name") != "done"]
+parked = [c for c in undone
+          if c.get("decision_question") and not c.get("decision_answer")]
+if mine and not undone:
+    print("yes")
+elif any(c.get("work_active") is True for c in undone if c not in parked):
+    print("holds")
+elif parked:
+    print("parked")
+else:
+    print("no")
 ' 2>/dev/null)
+  # Every line keeps its opening words, which the hook handler and the daemon
+  # match. It stops, closes and parks nothing itself.
+  if [ "$finished" = "parked" ]; then
+    echo "close-out: terminal left open; this card waits for an answer and holds no run place."
+    exit 0
+  fi
+  if [ "$finished" = "holds" ]; then
+    echo "close-out: terminal left open; this session's card is not in Done and keeps its run place. If something outside the card stopped this run, park the question with dark_army_needs_decision, then end the turn."
+    exit 0
+  fi
   if [ "$finished" != "yes" ]; then
     echo "close-out: terminal left open; this session's card is not in Done."
     exit 0

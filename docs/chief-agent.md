@@ -1114,8 +1114,10 @@ changes. Why it happens: a session in a terminal Dark Army hosts is never
 evicted while that terminal runs (`_hosted_and_running`), so a finished card
 run that leaves its terminal open keeps its claim. The line offers the
 person Done, Close its terminal or Send back, never an action of Dark Army's
-own. A session waiting on the person and a card with no session row are left
-out.
+own. A session waiting on the person, an answer waiting for a run place (Dark
+Army sends it) and a card with no session row are left out. A run stopped by
+something outside its card parks a question instead and holds no place
+(`.claude/skills/buildidea/references/implement-questions.md`).
 
 Both lines are inside the seventh place, not an eighth: they type nothing into
 any Lead or card session and start, move, close and free nothing.

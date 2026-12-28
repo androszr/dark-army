@@ -68,7 +68,7 @@ anonymous `distinct_id`.
 | `card_split` | a too-big card is split into stages, or the split is refused | `status`, `count`, `own_project` | How often are too-big plans really split? | mapped |
 | `card_decision_requested` | a card parks a one-way question | `status` | How often is a person's call needed? | mapped |
 | `card_decision_answered` | the person answers it | `duration_seconds` | Are decisions answered or left? | mapped |
-| `card_answer_delivered` | a send of a card's answer to its agent settles, or the agent had ended (daemon) | `outcome` (`arrived` / `working` / `unconfirmed` / `not_sent` / `ended`), `by` (`person` / `lead`), `again`, `seconds` (from send to turn, absent otherwise) | Do answers reach the agent, and is Send again used? | live |
+| `card_answer_delivered` | a send of a card's answer to its agent settles, or the agent had ended (daemon) | `outcome` (`arrived` / `working` / `unconfirmed` / `not_sent` / `ended` / `waiting`), `by` (`person` / `lead`), `again`, `seconds` (from send to turn, absent otherwise) | Do answers reach the agent, and is Send again used? | live |
 | `manual_check_flagged` | a run hands back a manual check | — | How much is left for people to check by hand? | mapped |
 | `manual_check_recorded` | a person records Passed or Failed | `status` | How often do manual checks fail? | mapped |
 | `card_work_recorded` | a run's work record is collected | `files`, `added`, `removed`, `delegations`, `research`, `risk`, `procedure`, `procedure_missed` | How big is a typical card's change, and did its run keep the procedure? | mapped |

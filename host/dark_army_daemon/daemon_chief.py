@@ -59,8 +59,8 @@ from typing import Optional
 
 from . import (background_watch, bearings, board_queue, chat_names, chief, dispatch, identity,
                limit_resume, live_activity, merges, mission, paths, session_io)
-from . import (daemon_test_limits, delivery, factory_fix, input_draft, lead_fresh, lead_permission,
-               lead_route, scout_agent)
+from . import (daemon_test_limits, decision_delivery, delivery, factory_fix, input_draft,
+               lead_fresh, lead_permission, lead_route, scout_agent)
 from . import steering, typed_line
 from .board import LIVE_RUN_STATES, MAX_QUEUED_PER_PROJECT
 from .daemon_handoff_verbs import MAX_WORD_CHARS
@@ -3374,12 +3374,14 @@ class ChiefMixin:
         live work, else `("", 0.0)`. `idle`: the run's turn is over
         (bucket `sleeping`, not parked). `stalled`: mid-turn with no helper,
         no park and no event for `chief.HELD_STALL_SECONDS`. A session
-        waiting on the person, a parked turn and a card with no session row
+        waiting on the person, a parked turn, an answer waiting for a place
+        (Dark Army sends it) and a card with no session row
         (the Grok and Codex registers) are never held."""
         none = ("", 0.0)
         sid = str(card.get("session_id") or "")
         if (str(card.get("column_name") or "") != "in_progress"
                 or card.get("work_active") is not True
+                or decision_delivery.waiting(card)
                 or not sid or sid == bob
                 or sid in self._mission_session_ids()):
             return none

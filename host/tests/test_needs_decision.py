@@ -261,6 +261,9 @@ def test_a_pending_live_card_holds_no_place():
     parked = dict(live, decision_question="q")
     assert board_queue.holds(parked) is False
     assert board_queue.claims([parked, live], "bob") == [live]
+    # Its agent is working after all (the person typed in its terminal).
+    assert board_queue.holds(parked, None, {"s1"}) is True
+    assert board_queue.holds(parked, None, {"s2"}) is False
     assert board_queue.holds(dict(parked, decision_answer="a")) is True
 
 
