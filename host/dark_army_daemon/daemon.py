@@ -3162,8 +3162,10 @@ class BobDaemon(BoardVerbsMixin, CardSizeMixin, IssueVerbsMixin,
             persist="pytest" not in sys.modules,
             sock_path=str(PTY_SOCK_PATH),
             pid_path=str(PTY_PID_PATH),
-            own_groups=True)
+            own_groups=True,
+            keeper_job=True)
         self._pty.on_started = self._note_terminal_group
+        self._pty.on_keeper = self._note_keeper_group
         self._pty.on_broker_stop = self._on_broker_stop
         ptyhost.install(self._pty)
         session_io.set_watch(self._line_watch)
@@ -17846,6 +17848,13 @@ class BobDaemon(BoardVerbsMixin, CardSizeMixin, IssueVerbsMixin,
         own (`terminal_carrier`)."""
         self.track_event("terminal_group_set",
                          {"outcome": outcome, "reason": reason})
+
+    def _note_keeper_group(self, outcome: str, started: str,
+                           reason: str) -> None:
+        """One terminal keeper met: whether a Force Quit of Dark Army would
+        end it, and how it was started (`ptyhost.on_keeper`)."""
+        self.track_event("keeper_group_read", {
+            "outcome": outcome, "started": started, "reason": reason})
 
     def phone_analytics_collecting(self) -> bool:
         """Whether the Mac wants the phone's usage notes: `Analytics.active()`

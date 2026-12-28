@@ -76,7 +76,6 @@ def _tombstone(daemon, sid, reason, state):
     # Wall-clock eviction mid-turn: the terminal, the process and the work
     # are all where they were, so the card is not the person's problem yet.
     ("evicted", "working", False),
-    ("evicted", "thinking", False),
     # Quiet because the turn ended — the case the predicate was built for.
     ("evicted", "idle", True),
     ("evicted", "", True),
@@ -114,6 +113,11 @@ def test_a_session_evicted_mid_turn_buys_no_needs_you_frame(tmp_path):
         daemon._session_states.pop("s1")
         _tombstone(daemon, "s1", "evicted", "working")
         assert daemon._reconcile_board(_running("s1")) is False
+        # Thinking is mid-turn too.
+        _tombstone(daemon, "s1", "evicted", "thinking")
+        row = next(c for c in daemon._build_board_state()["cards"]
+                   if c["id"] == card["id"])
+        assert row["needs_you"] is False
         assert daemon._needs_you_seen == {card["id"]: False}
         # The tombstone expiring is a change the person must see.
         daemon._finished.pop("s1")

@@ -6077,6 +6077,16 @@ class BobCompanionApp(rumps.App, DaemonObserver):
             self._release_dictation_if_down("kill switch")
         except Exception:
             logger.debug("kill switch: dictation release failed", exc_info=True)
+        # Before the plan: the dropped link would otherwise start a fresh
+        # keeper inside the grace window, and it would outlive the press.
+        host = None
+        try:
+            host = ptyhost.current()
+            if host is not None:
+                host.stand_down()
+        except Exception:
+            logger.debug("kill switch: the terminal host did not stand down",
+                         exc_info=True)
         try:
             plan = self._kill_plan()
             if plan.overflowed:
@@ -6092,6 +6102,9 @@ class BobCompanionApp(rumps.App, DaemonObserver):
                 # press already spent the arming, so that would find nothing
                 # to do and leave the row reading "click again" for ever.
                 callAfter(lambda: self._retitle_kill_row(KILL_SWITCH_TITLE))
+                # The app lives on, so terminals have to open again.
+                if host is not None:
+                    host.stand_down(False)
                 return
             if plan.victims:
                 logger.warning(
