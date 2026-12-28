@@ -264,6 +264,46 @@ TEST_LIMIT_CONFLICT_ORDERS = (
     "`python3 tools/suite_budget.py settle` writes it, then `git add` it. "
     "Whether the branch is inside the limit on tests, `python3 "
     "tools/suite_budget.py card` says; merge-check.sh on the branch does not.")
+#: The one line a review writes when the limit on tests is all that stops it
+#: (`daemon_test_limits.stop_wishes`); the raise lines go straight under.
+STOP_CAUSE = "Stop cause: the test limits and nothing else"
+#: Added to a review's orders where the project holds the limit's tool.
+TEST_LIMIT_STOP_ORDERS = (
+    "The limit on tests (docs/test-budget.md): take tests out, or fold new "
+    "cases into existing ones, first. Only if everything else is finished and "
+    "a suite is still over, run `python3 tools/suite_budget.py ask-raise` for "
+    "each such suite and commit budget.json before you answer, so the "
+    "reviewed version holds it. Then answer STOP with the whole form, a blank "
+    "line, this line on its own:\n" + STOP_CAUSE + "\nand straight under it "
+    "the raise line of each run (the one ending `because <reason>`, not the "
+    "`test budget:` line), unchanged, with nothing between them and nothing "
+    "after them but a blank line. With any other finding open, leave the "
+    "\"Stop cause\" line out. Start no other line with \"Stop cause\".")
+#: What a stop on the limits alone waits for (the card's `limits_stop`).
+LIMITS_STOP_WORDS = {
+    "approved": "the test limits are approved, waiting to merge",
+    "waiting": "a test limit waits for your yes",
+    "unasked": "a test limit needs your yes, and nobody has asked you yet",
+    "refused": "you kept the test limit, so other tests have to be taken out",
+    "changed": ("the branch changed after its review, so a yes to its test "
+                "limits no longer covers it"),
+}
+
+
+def stop_words(card) -> str:
+    """What a stopped card's stop says; an unknown word is an ordinary stop."""
+    return LIMITS_STOP_WORDS.get(str((card or {}).get("limits_stop") or ""),
+                                 "the review said STOP")
+
+
+def stopped(card) -> bool:
+    """A STOP stands against the card. An approved test limit is none; a
+    stored row carries no `limits_stop`, so it always reads as stopped."""
+    card = card or {}
+    return (str(card.get("review_verdict") or "") == "stop"
+            and str(card.get("limits_stop") or "") != "approved")
+
+
 #: A test can print such a line too, so only these shapes reach a person.
 _LIMIT_OWED_RE = re.compile(
     r"^(?:merge check: )?test budget: (host|panel|phone|other) is over: "
@@ -596,7 +636,7 @@ def awaits_press(card) -> bool:
     return bool(str(card.get("column_name") or "") == "done"
                 and card.get("review_merge_offered")
                 and not str(card.get("merge_state") or "")
-                and str(card.get("review_verdict") or "") != "stop"
+                and not stopped(card)
                 and not str(card.get("manual_steps") or "").strip()
                 and not card.get("goal_merging"))
 
@@ -1658,11 +1698,12 @@ def settle_door(rubric, plan_door) -> dict:
     return out
 
 
-def rubric_json(rubric, tip, plan_door) -> str:
+def rubric_json(rubric, tip, plan_door, limits=()) -> str:
     """The stored form of a settled rubric (`review_rubric`): sorted keys,
     `version`, the reviewed `tip` (the downgrade guard `load_rubric` checks)
-    and the plan's door. Fields are cut shorter until it fits
-    `MAX_RUBRIC_JSON_CHARS`."""
+    and the plan's door. `limits` are the raises a STOP named
+    (`daemon_test_limits.stop_wishes`); `load_rubric` does not read them.
+    Fields are cut shorter until it fits `MAX_RUBRIC_JSON_CHARS`."""
     rubric = rubric if isinstance(rubric, dict) else {}
     limit = RUBRIC_FIELD_MAX_CHARS
     while True:
@@ -1672,6 +1713,8 @@ def rubric_json(rubric, tip, plan_door) -> str:
                                              or rubric.get("door"))}
         for key in RUBRIC_KEYS:
             record[key] = _clamp(str(rubric.get(key) or ""), limit)
+        if limits:
+            record["limits"] = list(limits)
         text = json.dumps(record, sort_keys=True, ensure_ascii=False)
         if len(text) <= MAX_RUBRIC_JSON_CHARS or limit <= 20:
             return text if len(text) <= MAX_RUBRIC_JSON_CHARS else ""

@@ -18,6 +18,7 @@ sys.path.insert(0, str(REPO / "tools"))
 
 import suite_budget as sb  # noqa: E402  (needs the path above)
 
+from dark_army_daemon.daemon_test_limits import STOP_CAUSE, stop_wishes  # noqa: E402
 from tests import budget_watch, guard_tier  # noqa: E402
 
 A = "host/tests/test_a.py"
@@ -419,6 +420,10 @@ def test_only_the_persons_yes_to_exactly_this_lets_it_grow(repo, monkeypatch):
     _write(repo, {new: _tests("test_new", "test_more")})
     code, lines = sb.ask_raise(repo, "host", "it guards the merge")
     assert code == 0 and lines[0].startswith("host +2 tests +0.02 s on card as ")
+    # A review's stop reads what this prints, both lines, one run or two.
+    answer = "\n".join(("VERDICT: STOP", STOP_CAUSE, *lines,
+                        lines[0].replace("host", "panel", 1), lines[1]))
+    assert [w["suite"] for w in stop_wishes(answer, "card")] == ["host", "panel"]
     assert sb.load_budget(repo)["host"]["ceiling"] == 12
     yes = {"suite": "host", "cases": 2, "seconds": 0.02,
            "tests": lines[0].split(" as ")[1].split(" ")[0]}

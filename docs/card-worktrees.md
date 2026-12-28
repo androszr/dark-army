@@ -805,7 +805,9 @@ naming the tip it was written for, written by `record_review_verdict` alone
 in the verdict's own UPDATE (a non-object or one over
 `merges.MAX_RUBRIC_JSON_CHARS` is refused; an empty verdict empties it). It
 follows the review pair: it survives leaving Done and is read only through
-`merges.load_rubric`, which wants its own tip to equal `review_tip`.
+`merges.load_rubric`, which wants its own tip to equal `review_tip`. A STOP on
+the test limits alone adds `limits`, the raises it named
+(`docs/test-budget.md`, *Raising a limit*), which `load_rubric` ignores.
 
 The `add` and `record` steps of a Start's preparation are journalled
 (`docs/action-journal.md`). A restart in the middle of either writes
@@ -1666,7 +1668,10 @@ whose review runs. `review_merge_running` is true for a waiting card too.
 `HELPER_AT_WORK_SUFFIX`, `SESSION_OPEN_SUFFIX`, `PRESS_FIX_UNSAVED_SUFFIX` / `PRESS_FIX_FOLDER_SUFFIX` or `PRESS_AGAIN_SUFFIX` on a stop), `review_verdict`
 and `review_running` where non-empty; the stored `merge_note`, `review_tip`
 and `review_rubric` never ride a snapshot (the raw card read, `card` /
-`card_sync` and loopback `GET /api/board?card=`, carries them as stored). No git runs on the snapshot path. `_worktree_note`
+`card_sync` and loopback `GET /api/board?card=`, carries them as stored). A STOP
+that named its raises also publishes `limits_stop` (`refused`, `unasked`,
+`waiting`, `approved`, `changed`; `review_verdict` stays `stop`), worked out
+off the recorded answers and the branch's ref file. No git runs on the snapshot path. `_worktree_note`
 returns `""` while `merge_state` is `conflict`, `checks_failed` or an `unsaved` or `folder_dirty` stop.
 
 **The Changes read** (`card_changes`, loopback `GET /api/card-changes?card=`

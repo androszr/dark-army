@@ -151,7 +151,9 @@ struct CardJourneyTrack: View {
             merged ? .passed : (merging ? .current : .ahead),
             merged ? .passed : .ahead,
             isLive ? .passed : .ahead]
-        if card.reviewVerdict == "stop" && !merged { marks[0] = .stopped }
+        if card.reviewVerdict == "stop" && !merged && card.limitsStop != "approved" {
+            marks[0] = .stopped
+        }
         if card.mergeState == "checks_failed" { marks[0] = .passed; marks[1] = .stopped }
         if ["conflict", "unsaved", "folder_dirty", "blocked"].contains(card.mergeState) {
             marks[2] = .stopped

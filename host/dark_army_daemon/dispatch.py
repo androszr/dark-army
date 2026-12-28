@@ -2584,6 +2584,9 @@ def review_merge_prompt(card: dict, *, branch: str, trunk: str,
         if note:
             parts.append("")
             parts.append(note.strip())
+    if os.path.isfile(os.path.join(str(worktree), "tools/suite_budget.py")):
+        parts.append("")
+        parts.append(merges.TEST_LIMIT_STOP_ORDERS)
     goal_check = goal_check_orders(card)
     if goal_check:
         parts.append("")
