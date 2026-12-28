@@ -93,6 +93,16 @@ _BUILD_RULES = (
     "When it is built, run the project's own tests and check every acceptance "
     "criterion; repair what fails. Never push, merge, tag or release.")
 
+#: The terminal closes itself after `--done`, so what the person still has to
+#: try must be on the card first, and the tab must stay.
+_HAND_CHECK = (
+    "What the person has to try by hand goes into that sentence, as short "
+    "numbered steps (the note holds 400 characters). ")
+
+_DONE_TAB = (
+    "if ~/.dark-army/dark-army-close-out exists, run "
+    "`bash ~/.dark-army/dark-army-close-out --done` as your last act")
+
 _COMMIT = (
     "commit your work with a message that says what changed and why (in a "
     "folder under .worktrees/, `git add -A`; anywhere else, stage only the "
@@ -108,10 +118,10 @@ def build_orders(path: str) -> str:
         + _BUILD_RULES + "\n"
         "Then call dark_army_close_card with one sentence saying what was done "
         f"and how it was checked, and {_COMMIT}. If a criterion is not met, "
-        "leave the card open, commit nothing and say why. Name anything the "
-        "person has to try by hand. After a successful close, if "
-        "~/.dark-army/dark-army-close-out exists, run "
-        "`bash ~/.dark-army/dark-army-close-out --done` as your last act.")
+        "leave the card open, commit nothing and say why. " + _HAND_CHECK
+        + "After a successful close with nothing left to try by hand, "
+        + _DONE_TAB + "; with a hand check left, leave this tab open and do "
+        "not run it.")
 
 
 def batch_build_head(count: int) -> list:
@@ -126,6 +136,8 @@ def batch_build_head(count: int) -> list:
         f"what was done and how it was checked, {_COMMIT}, then call "
         "dark_army_next_card and go on to the card it names. A card you "
         "cannot finish stays open: say why and stop.",
+        _HAND_CHECK + "When every card is closed and none left a hand check, "
+        + _DONE_TAB + "; otherwise leave this tab open and do not run it.",
     ]
 
 
