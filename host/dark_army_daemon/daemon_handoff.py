@@ -120,6 +120,49 @@ class HandoffMixin:
         own = (self.__dict__.get("_own_submits") or {}).get(sid, 0)
         return max(0, int(self._prompt_submits.get(sid, 0)) - int(own))
 
+    def _handoff_holds(self, sid: str) -> bool:
+        """Whether `sid` is being moved to another account: Dark Army's own
+        briefings and hand-offs wait, so they neither read as the person
+        typing nor land in the terminal about to close. Read off the
+        episode's state alone, so a move that pauses, gives up or ends
+        releases them. It types and delivers nothing."""
+        policy = self.__dict__.get("_account_handoff")
+        ep = policy.episode(sid) if policy is not None else None
+        S = account_handoff
+        return ep is not None and ep.state in (
+            S.ASKED, S.BRIEFED, S.LAUNCHING, S.BOUND)
+
+    def _handoff_is_brief(self, sid: str, words: str) -> bool:
+        """Whether `words`, the row's latest message, are the brief a move
+        asked `sid` for: no report of its work. A long brief reaches the row
+        cut, its marker gone with the start, so a cut message of a session
+        with an episode is read again from the transcript (a bounded tail)."""
+        policy = self.__dict__.get("_account_handoff")
+        if policy is None or policy.episode(sid) is None:
+            return False
+        if account_handoff.MARKER in words:
+            return True
+        if not words.startswith(ss._ELLIPSIS):
+            return False
+        path = str((self._session_states.get(sid) or {}).get(
+            "transcript_path") or "")
+        return bool(path) and account_handoff.MARKER in ss.closing_words(path)
+
+    def _handoff_carry_face(self, old_sid: str, new_sid: str) -> None:
+        """The successor wears the old session's Lead face (`hand_over`).
+        It may have been given a free one before the bind, which goes back
+        first; the old session's own is never forgotten."""
+        identities = self.__dict__.get("_identities")
+        if identities is None:
+            return
+        try:
+            if (not identities.hand_over(old_sid, new_sid)
+                    and identities.assigned().get(old_sid)):
+                identities.forget(new_sid)
+                identities.hand_over(old_sid, new_sid)
+        except Exception:
+            logger.debug("hand-off face carry failed", exc_info=True)
+
     def _handoff_consent(self, ep) -> str:
         """`""` while the person's consent still holds, else a `FAIL_REASONS`
         word: the switches on, this episode still the policy's, no permission
@@ -562,6 +605,11 @@ class HandoffMixin:
         if not await self._input_line_ready(sid):
             return False, session_io.PTY_DRAFT_REFUSAL
         intent = await self._handoff_journal(ep, "ask", {"session_id": sid})
+        try:
+            self._chief_collect_before_move(sid)
+        except Exception:
+            logger.warning("could not take a report before the ask",
+                           exc_info=True)
         self._lead_own_typed(sid)
         with steering.composing():
             result = await session_io.send_text(
@@ -571,6 +619,7 @@ class HandoffMixin:
             self._lead_own_untyped(sid)
         await self._journal_result(intent, "sent" if ok else "not_landed")
         if ok:
+            self._chief_allow_own_prompt(sid)
             logger.info("Hand-off: asked %s for a brief", sid[:12])
             return True, ""
         logger.info("Hand-off: the ask to %s did not land", sid[:12])
@@ -1113,6 +1162,10 @@ class HandoffMixin:
                  "rules_digest": spawned.get("rules_digest", "")} if e.get("id") == tab_id else e
                 for e in self._mission_extras()])
         if ep.kind in ("mission", "mission_tab"):
+            # Before any await: a briefing pass must not meet the new session
+            # with the old one's state.
+            self._chief_follow_successor(ep.sid, new_sid)
+            self._handoff_carry_face(ep.sid, new_sid)
             await loop.run_in_executor(None, self._save_mission)
         return True, ""
 

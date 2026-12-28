@@ -275,6 +275,21 @@ nothing from the menu bar, spawns nothing, reads no file); the daemon half is
   no card is finished. Rebind first, close second. A card run's card is
   re-read at the ask, before the brief and under the lock before the spawn;
   Done ends the episode as `card_done`.
+- **Held while it moves.** In `asked`, `briefed`, `launching` and `bound`
+  (`_handoff_holds`, any mode) no Chief Agent briefing goes to the moving
+  session and nothing waiting is typed into it (a replacing hand-off into its
+  running turn and the wait nudge included): a typed line would read as the
+  person typing and pause the move. A tied message stays in its line; an
+  untied hand-off may still go to a free Lead (`_delegate_rebalance`). A
+  report or question already finished is taken just before the ask
+  (`_chief_collect_before_move`), the ask is not counted against a report
+  still owed, and the brief itself is never read as a report
+  (`_handoff_is_brief`) unless the move gave up with a hand-off still open. At
+  the bind the briefing state, the hand-off, the waiting lines and a Lead's
+  open questions follow the successor (`_chief_follow_successor`), and a Lead's face with it; nothing is
+  typed into the successor until its opening turn is over. Holding types and
+  delivers nothing, so it is not a place where the daemon acts on a session. A
+  pause, a give-up or a forgotten episode ends the hold by itself.
 - **Precedence with `limit_resume`.** While the hand-off owns a sid
   (`HandoffPolicy.owns`) `_decide_limit_resumes` opens no episode and the row
   carries no `limit_resume_at`. When the hand-off gives up, `owns` turns False
