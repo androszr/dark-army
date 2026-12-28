@@ -1254,12 +1254,13 @@ async def test_the_chief_moves_as_himself_and_his_held_lines_follow(world):
     await _ask(w)
     state = w.d._chief_state()
     state.update(sid="old", cards={}, wait={})
-    w.d._chief_gather(state, ["an update for him"], 0.0)
+    w.d._chief_gather(state, ["an update for him", chief.RULES_LINE], 0.0)
     await w.d._chief_pass(time.time())
     assert delivered == [] and "an update for him" in state["lines"]
     new_sid = await _move(w)
     assert chief.AGENT_NAME in w.spawned[0]["argv"]
     assert state["sid"] == new_sid and "an update for him" in state["lines"]
+    assert chief.RULES_LINE not in state["lines"]      # he opened on them
     await w.d._chief_pass(time.time())
     assert delivered == []                  # his opening turn is not over
     w.d._agents_snapshot_cache = {
@@ -1309,7 +1310,22 @@ async def test_a_delegation_waits_while_the_lead_is_moved(world, monkeypatch):
                                    "before": "", "submits": 0,
                                    "seen_working": True}
     assert w.d._chief_answers(state, now) == []
+    # Given up, the brief closes the hand-off: the tab is not held for hours.
+    ep = w.d._handoff_policy().episode("old")
+    owed = dict(state["delegations"]["old"])
+    ep.state = ah.GAVE_UP
+    assert w.d._chief_answers(state, now) and not state["delegations"]
+    ep.state = ah.ASKED
+    state["delegations"]["old"] = owed
+    state["follow_ups"] = {"old": {"target": "mission", "at": now,
+                                   "count": 0, "typed": 0, "route": ""}}
+    # A question it left with the person stays its own.
+    state["open_asks"] = [{"id": "q1", "source": "delegate",
+                           "session_id": "old", "question": "Which one?"}]
+    state["told"] = {"old": ["d1"]}
     new_sid = await _move(w)
+    assert state["open_asks"][0]["session_id"] == new_sid
+    assert state["told"] == {new_sid: ["d1"]}
     assert state["queued"]["t1"][0]["conv"] == new_sid
     assert list(state["delegations"]) == [new_sid]
     assert list(state["follow_ups"]) == [new_sid]

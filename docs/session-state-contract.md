@@ -282,8 +282,9 @@ nothing from the menu bar, spawns nothing, reads no file); the daemon half is
   report or question already finished is taken just before the ask
   (`_chief_collect_before_move`), the ask is not counted against a report
   still owed, and the brief itself is never read as a report
-  (`_handoff_is_brief`). At the bind the state kept by session id follows the
-  successor (`_chief_follow_successor`), and a Lead's face with it; nothing is
+  (`_handoff_is_brief`) unless the move gave up with a hand-off still open. At
+  the bind the briefing state, the hand-off, the waiting lines and a Lead's
+  open questions follow the successor (`_chief_follow_successor`), and a Lead's face with it; nothing is
   typed into the successor until its opening turn is over. Holding types and
   delivers nothing, so it is not a place where the daemon acts on a session. A
   pause, a give-up or a forgotten episode ends the hold by itself.

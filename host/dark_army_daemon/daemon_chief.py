@@ -1255,6 +1255,9 @@ class ChiefMixin:
         changed = False
         if state.get("sid") == old_sid:
             state["sid"] = new_sid
+            # He opens on the current rules: nothing to reread.
+            state["lines"] = [x for x in state["lines"]
+                              if x != chief.RULES_LINE]
             changed = True
         handed = state["delegations"].pop(old_sid, None)
         if handed is not None:
@@ -1273,6 +1276,20 @@ class ChiefMixin:
                 if item.get("conv") == old_sid:
                     item["conv"] = new_sid
                     changed = True
+        # Its open questions are still its own: not "asker gone", answered in
+        # its new terminal, and not told or filed again if it repeats them.
+        for name in ("told", "delivered", "carrying"):
+            kept = state.setdefault(name, {}).pop(old_sid, None)
+            if kept:
+                state[name][new_sid] = kept
+                changed = True
+        asks = [a for a in state.setdefault("open_asks", [])
+                if a.get("source", "delegate") == "delegate"
+                and a.get("session_id") == old_sid]
+        for ask in asks:
+            ask["session_id"] = new_sid
+        if asks:
+            self._queue_save()
         if changed:
             self._chief_save_lines()
 
@@ -5272,8 +5289,11 @@ class ChiefMixin:
                 d.pop("over_at", None)
                 continue
             words = str(row.get("last_text") or row.get("last_summary") or "")
-            if self._handoff_is_brief(sid, words):
-                continue        # a move's brief, not the report owed
+            if (self._handoff_policy().owns(sid)
+                    and self._handoff_is_brief(sid, words)):
+                # A move's brief, not the report owed. Once the move has
+                # given up it is taken, or the tab stays held for hours.
+                continue
             if d.get("midturn"):
                 # Typed into a running turn: one that was just ending reads it
                 # in the next, so its words count only once the turn has
@@ -5494,8 +5514,10 @@ class ChiefMixin:
                                    and not self._turn_parked_over(sid)):
                     continue
                 words = str(row.get("last_text") or "")
-                if (words == state["asked"].get(sid)
-                        or self._handoff_is_brief(sid, words)):
+                if words == state["asked"].get(sid):
+                    continue
+                if self._handoff_is_brief(sid, words):
+                    state["asked"][sid] = words     # looked at once
                     continue
                 rec = None if baseline else self._chief_follow_up(
                     state, sid, now or time.time())
