@@ -451,10 +451,20 @@ def test_the_briefing_follows_a_review_and_merge_step_by_step():
     assert "waiting its turn: Waveform (p)" in said[0]
     assert "reviewing: Waveform" in said[1]
     assert "SHIP" in said[2] and said[3].endswith("Merged: Waveform (p)")
-    for stop in (card(review_verdict="stop"), card(merge_state="conflict"),
-                 card(merge_state="checks_failed")):
+    stops = [card(review_verdict="stop", merge_stop_mark="review_stop:a"),
+             card(merge_state="conflict",
+                  merge_stop_mark="merge_stop:conflict:1"),
+             card(merge_state="checks_failed",
+                  merge_stop_mark="merge_stop:checks_failed:2")]
+    for stop in stops:
         lines, urgent = chief.diff(marks[2], chief.card_marks([stop]), {}, {})
         assert urgent and any("the person's call" in line for line in lines)
+    # A second STOP (no mark while the review ran) is told, and so is a stop
+    # on an old card that only now joins the frame.
+    again = chief.card_marks([card(needs_you=False, review_verdict="stop")])
+    for before in (again, {}):
+        lines, urgent = chief.diff(before, chief.card_marks(stops[:1]), {}, {})
+        assert urgent and [x for x in lines if "STOP" in x] == lines
     # Nothing moved, nothing said.
     assert chief.diff(marks[4], marks[4], {}, {}) == ([], False)
 
@@ -469,7 +479,8 @@ def test_the_briefing_follows_a_review_and_merge_step_by_step():
 def test_an_unjudged_stop_names_its_reason_once(note, words):
     card = dict(_card("a", "done", title="Waveform"),
                 merge_unjudged=merges.unjudged_cause(note),
-                merge_state="blocked")
+                merge_state="blocked",
+                merge_stop_mark="merge_stop:blocked:1")
     before = chief.card_marks([_card("a", "done", title="Waveform")])
     after = chief.card_marks([card])
     lines, urgent = chief.diff(before, after, {}, {})
@@ -493,6 +504,56 @@ def test_a_blocked_merge_with_another_note_is_not_called_unjudged():
     lines, _ = chief.diff(chief.card_marks([_card("a", "done")]),
                           chief.card_marks([card]), {}, {})
     assert any("Merge stopped on blocked" in line for line in lines)
+
+
+@pytest.mark.asyncio
+async def test_a_stop_from_while_he_was_away_is_told_once(daemon, monkeypatch):
+    d, _store = daemon
+    pushed: list = []
+    ok = [True]
+
+    async def deliver(sid, text):
+        pushed.extend(x for x in text.split("\n") if "\u26d4" in x)
+        return ok[0]
+
+    monkeypatch.setattr(d, "_chief_deliver", deliver)
+    monkeypatch.setattr(d, "_mission_session_ids", lambda: set())
+    bob = {"sid": ""}
+    monkeypatch.setattr(d, "_chief_session_id", lambda: bob["sid"])
+    stopped = dict(_card("a", "done"), merge_state="conflict",
+                   merge_stop_mark="merge_stop:conflict:1", needs_you=False)
+    d._board_state = {"cards": [stopped]}
+    d._agents_snapshot_cache = {"waiting": []}
+    clock = [1000.0]
+
+    async def passes(sid):
+        bob["sid"] = sid
+        for _ in range(3):
+            clock[0] += chief.DIGEST_SECONDS + 1
+            await d._chief_pass(clock[0])
+
+    ok[0] = False                                   # not delivered
+    await passes("bob")
+    assert pushed and d._chief_state().get("stops_told", {}) == {}
+    ok[0] = True
+    await passes("bob")
+    assert d._chief_state()["stops_told"] == {"a": "merge_stop:conflict:1"}
+    pushed.clear()
+    await passes("bob-2")                           # a new session
+    await d._chief_saves_done()
+    d._chief_state()["stops_told"] = {}
+    d._chief_load_lines()
+    await passes("bob-3")
+    assert pushed == []
+    # He closes and the card stands in the person's list: told again.
+    d._board_state = {"cards": [dict(stopped, needs_you=True)]}
+    await passes("")
+    await passes("bob-4")
+    assert len(pushed) == 1 and "Merge stopped on a conflict" in pushed[0]
+    # The stop leaves the card: forgotten.
+    d._board_state = {"cards": [_card("a", "done")]}
+    d._chief_forget_stops()
+    assert d._chief_state()["stops_told"] == {}
 
 
 @pytest.mark.asyncio

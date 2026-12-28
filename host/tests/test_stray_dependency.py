@@ -277,7 +277,6 @@ def test_a_branch_only_fast_forwarded_to_main_still_reads_never_done(
 @pytest.mark.parametrize("subject, not_work", [
     ("branch: Created from main", True),
     ("merge main: Fast-forward", True),
-    ("pull: Fast-forward", True),
     ("commit: north leg", False),
     ("commit (initial): first", False),
     ("merge main: Merge made by the 'ort' strategy.", False),

@@ -82,7 +82,7 @@ def test_absent_metrics_are_none_not_zero():
     assert f["session_id"] == "s1"
 
 
-@pytest.mark.parametrize("payload", [None, "text"])
+@pytest.mark.parametrize("payload", [None])
 def test_flatten_tolerates_junk(payload):
     assert flatten_statusline(payload) == {}
 

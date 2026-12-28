@@ -395,13 +395,73 @@ def _said_stop(card: Mapping) -> bool:
             and card.get("review_verdict") == "stop")
 
 
-def needs_you_mark(card: Optional[Mapping], reviewed_tip: str = "") -> str:
+#: How each stopped Review & merge reads in Needs you: what happened, then what
+#: to press. `review_stop` has no row: its words are `merges.stop_words`.
+MERGE_STOP_WORDS = {
+    "conflict": ("the merge stopped on a conflict",
+                 "open the card to see the files"),
+    "checks_failed": ("the merge stopped on a failed check",
+                      "open the card to see which"),
+    "unsaved": ("the merge stopped on unsaved edits in the main folder",
+                "open the card"),
+    "folder_dirty": ("the merge stopped on unsaved work in the card's folder",
+                     "open the card"),
+    "blocked": ("the merge was stopped", "open the card to read why"),
+    "gave_up": ("Dark Army used up its tries to merge it",
+                "open the card and press Review & merge"),
+}
+
+
+def merge_stop_kind(card: Optional[Mapping], limits_stop: str = "") -> str:
+    """What stopped a **stored** Done card's merge, or `""` when it is merged
+    or nothing stands: `conflict`, `checks_failed`, `unsaved`,
+    `folder_dirty`, `blocked` or `review_stop`. A recorded merge state wins
+    over an older STOP. A stored row carries no `limits_stop`, so the caller
+    hands the word in. Pure."""
+    card = card or {}
+    if str(card.get("column_name") or "") != "done":
+        return ""
+    state = str(card.get("merge_state") or "")
+    if state == "merged":
+        return ""
+    state = merges.fix_state(state, card.get("merge_note"))
+    if state in MERGE_STOP_WORDS:
+        return state
+    if merges.stopped(dict(card, limits_stop=limits_stop)):
+        return "review_stop"
+    return ""
+
+
+def merge_stop_mark(card: Optional[Mapping], kind: str) -> str:
+    """The stop's Dismiss material. A STOP keeps `review_stop:<tip>`; any
+    other adds its kind and a digest of the note and the reviewed tip."""
+    card = card or {}
+    tip = str(card.get("review_tip") or "")
+    if kind == "review_stop":
+        return f"review_stop:{tip}"
+    said = f"{card.get('merge_note') or ''}\n{tip}"
+    return f"merge_stop:{kind}:" + hashlib.sha256(
+        said.encode("utf-8", "replace")).hexdigest()[:16]
+
+
+def stop_mark_kind(mark) -> str:
+    """The kind a stop's mark names, `""` for any other string."""
+    parts = str(mark or "").split(":")
+    if parts[0] == "review_stop":
+        return "review_stop"
+    if parts[0] == "merge_stop" and len(parts) == 3 \
+            and parts[1] in MERGE_STOP_WORDS:
+        return parts[1]
+    return ""
+
+
+def needs_you_mark(card: Optional[Mapping]) -> str:
     """Which stop of this card the person is looking at: the Dismiss
     fingerprint's material, published so no client builds it.
 
     `<session_id>:<whole second the run ended, or 0 while quiet>`, or
-    `no_work:` and a digest of the planner's note, or `review_stop:` and the
-    branch version the review judged. A card that runs again and
+    `no_work:` and a digest of the planner's note, or a stopped merge's
+    `merge_stop_mark`. A card that runs again and
     stops again carries a new mark, so an old hide does not cover it.
     """
     card = card or {}
@@ -409,8 +469,10 @@ def needs_you_mark(card: Optional[Mapping], reviewed_tip: str = "") -> str:
         note = str(card.get("no_work_note") or "")
         return "no_work:" + hashlib.sha256(
             note.encode("utf-8")).hexdigest()[:16]
+    if card.get("merge_stop_mark"):
+        return str(card["merge_stop_mark"])
     if _said_stop(card):
-        return f"review_stop:{reviewed_tip}"
+        return merge_stop_mark(card, "review_stop")
     try:
         ended = int(float(card.get("session_ended_at") or 0))
     except (TypeError, ValueError, OverflowError):
@@ -427,7 +489,10 @@ def needs_you_words(card: Optional[Mapping]) -> str:
         note = " ".join(str(card.get("no_work_note") or "").split())
         return (f"nothing to do, {note.rstrip('.')}: "
                 "delete the card or refine it again")
-    if _said_stop(card):
+    kind = stop_mark_kind(card.get("merge_stop_mark"))
+    if kind in MERGE_STOP_WORDS:
+        return ": ".join(MERGE_STOP_WORDS[kind])
+    if kind or _said_stop(card):
         words = merges.stop_words(card)
         return (words if card.get("limits_stop") in merges.LIMITS_STOP_WORDS
                 else words + ": open the card to read why")
@@ -442,7 +507,13 @@ def needs_you_words(card: Optional[Mapping]) -> str:
 
 
 def needs_you_line(card: Optional[Mapping]) -> str:
-    """`needs_you_words` as the sentence both clients draw."""
+    """`needs_you_words` as the sentence both clients draw. A stopped merge
+    with its own `merge_line` says that: it names the reason and the button
+    the card offers."""
+    kind = stop_mark_kind((card or {}).get("merge_stop_mark"))
+    if kind in MERGE_STOP_WORDS and kind != "gave_up" \
+            and str(card.get("merge_line") or "").strip():
+        return str(card["merge_line"]).strip()
     words = needs_you_words(card)
     return words[:1].upper() + words[1:] + "."
 

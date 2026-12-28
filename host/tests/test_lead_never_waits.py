@@ -325,9 +325,11 @@ async def test_merged_is_handed_once_and_ends_the_record(daemon, monkeypatch):
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("change", [{"merge_state": "conflict"},
-                                    {"merge_state": "checks_failed"},
-                                    {"review_verdict": "stop"}])
+@pytest.mark.parametrize("change", [
+    {"merge_state": "conflict", "merge_stop_mark": "merge_stop:conflict:1"},
+    {"merge_state": "checks_failed",
+     "merge_stop_mark": "merge_stop:checks_failed:2"},
+    {"review_verdict": "stop", "merge_stop_mark": "review_stop:a"}])
 async def test_a_turned_down_merge_is_handed_once(daemon, monkeypatch, change):
     d, _ = daemon
     events, queued = await _followed(d, monkeypatch, _card(column="done"))
@@ -336,6 +338,13 @@ async def test_a_turned_down_merge_is_handed_once(daemon, monkeypatch, change):
     await d._chief_pass(1020.0)
     assert len(queued) == 1
     assert ("lead_coordination_routed", {"kind": "merge_stopped"}) in events
+    # Pressed, then stopped again the same way: handed again.
+    _set(d, column="done", needs_you=False)
+    d._chief_forget_stops()
+    await d._chief_pass(1030.0)
+    _set(d, column="done", **change)
+    await d._chief_pass(1040.0)
+    assert len(queued) == 2
 
 
 @pytest.mark.asyncio

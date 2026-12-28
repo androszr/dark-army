@@ -48,6 +48,26 @@ async def _published(d):
     return _cards(d)
 
 
+@pytest.mark.asyncio
+async def test_a_lead_who_was_told_carries_the_stop(daemon, monkeypatch,
+                                                    tmp_path):
+    d, store = daemon
+    _tabs(d, monkeypatch, TWO_FACES)
+    monkeypatch.setattr(d, "_chief_session_id", lambda: "")
+    card = _card(store, tmp_path, column_name="done")
+    store.record_merge(card["id"], "conflict", "clashed")
+    rec = _follow(d, card)
+    seen = (await _published(d))[card["id"]]
+    assert seen["needs_you"] is True
+    rec["merge_sig"] = seen["merge_stop_mark"]
+    assert (await _published(d))[card["id"]]["needs_you"] is False
+    store.record_merge(card["id"], "", "")          # pressed again
+    await d._publish_board()
+    assert rec["merge_sig"] == ""
+    store.record_merge(card["id"], "conflict", "clashed")
+    assert (await _published(d))[card["id"]]["needs_you"] is True
+
+
 # --- the right name -----------------------------------------------------------
 
 

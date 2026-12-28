@@ -2824,6 +2824,17 @@ class BobDaemon(BoardVerbsMixin, CardSizeMixin, IssueVerbsMixin,
         self._manual_due_seen: dict = {}
         self._needs_you_seen: dict = {}
         self._limits_stop_seen: dict = {}  # each stopped card's `limits_stop`
+        # The stopped merges listed in Needs you at the last drift check, to
+        # count the ones that turn (`None` until the first).
+        self._stops_listed_seen: frozenset | None = None
+        # Cards between a merge and its next round, and merges a quit cut off
+        # (card id -> whether main already held it). Replaced, never mutated.
+        self._merge_continuing: frozenset = frozenset()
+        # Cards a goal is pressing right now, before any run of theirs shows.
+        self._goal_merge_pressing: frozenset = frozenset()
+        self._merges_cut_short: dict = {}
+        # `{card id: the merge mark its Lead was told}` (`_compose_leads_told`).
+        self._card_leads_told: dict = {}
         self._being_worked_seen: dict = {}
         # A card's parked decision already buzzed the phone: card id ->
         # (fingerprint of the question, flagged-at). Memory only — the buzz
@@ -16506,6 +16517,7 @@ class BobDaemon(BoardVerbsMixin, CardSizeMixin, IssueVerbsMixin,
                 # The review runs' pty facts, composed here on the loop: the
                 # executor pass below never touches the host.
                 self._review_pty_facts = self._review_compose_facts()
+                self._card_leads_told = self._compose_leads_told()
                 # The pass's own ledger writes do not move the key: the
                 # store's `change_counter` leaves them out.
                 changed = await loop.run_in_executor(
@@ -19931,6 +19943,12 @@ class BobDaemon(BoardVerbsMixin, CardSizeMixin, IssueVerbsMixin,
                 await self._factory_restore()
             except Exception:
                 logger.warning("factory fixes not restored", exc_info=True)
+            # Merges the last quit cut off are said on their cards, before
+            # the first picture of the board.
+            try:
+                await self._settle_cut_short_merges()
+            except Exception:
+                logger.warning("cut-off merges not settled", exc_info=True)
             await loop.run_in_executor(None, self._refresh_board_state)
             # Announce it once at startup. The reconcile only publishes when
             # something *changed*, so without this the menu bar's ready count

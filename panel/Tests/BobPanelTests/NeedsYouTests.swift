@@ -86,12 +86,13 @@ final class NeedsYouTests: XCTestCase {
         let cards = try decode([BoardCard].self, """
         [{"id":"a","session_id":"w","needs_you":true,"review_verdict":"stop"},
          {"id":"b","session_id":"v","needs_you":true},
-         {"id":"c","session_id":"u","decision_due":true,"decision_question":"Which?"}]
+         {"id":"c","session_id":"u","decision_due":true,"decision_question":"Which?"},
+         {"id":"d","session_id":"t","needs_you":true,"column_name":"done","merge_state":"conflict"}]
         """)
         let listed = NeedsYou.build(rows: [], prompts: [], cards: cards).items
         XCTAssertEqual(Set(cards.filter { card in
             listed.contains { $0.cardId == card.id && NeedsYou.opensCard($0, card) }
-        }.map(\.id)), ["a", "c"])
+        }.map(\.id)), ["a", "c", "d"])
     }
 
     func testNextWaitingWalksAndWraps() throws {
