@@ -182,6 +182,12 @@ extension RowSelectionTests {
         state.select(in: "backlog", holding: ["a", "b"])
         XCTAssertTrue(state.picks("a", []))
         XCTAssertTrue(state.picks("b", .command))
+        _ = state.picks("b", .command)
+        XCTAssertEqual(state.pick.ticked, ["a"], "a second press takes it out")
+        _ = state.picks("b", .command)
+        state.projectFilter = ["elsewhere"]
+        XCTAssertEqual(state.pick.ticked, ["a", "b"], "another project on show")
+        state.projectFilter = []
         state.query = "b"
         state.toggleRowFold(.backlog)
         XCTAssertEqual(state.pick.ticked, ["a", "b"])

@@ -62,7 +62,7 @@ final class AgentOrderTests: XCTestCase {
         {"session_id":"adhoc-s","nickname":"Fi","origin_by":"adhoc","idle_seconds":121,
          "started_at":20},
         {"session_id":"pilot-s","nickname":"Gu","goal_pilot":true,"idle_seconds":900,
-         "started_at":30}],
+         "started_at":60}],
       "finished":[
         {"session_id":"quiet-s","nickname":"Ha","alive":true,"idle_seconds":300,
          "finished_at":100,"started_at":15},
@@ -90,13 +90,14 @@ final class AgentOrderTests: XCTestCase {
         XCTAssertEqual(order(build(s, waiting: ["w-new", "w-old", "w-none", "w-also", "lead-s"])), [
             "needs_you: w-old lead-s w-new w-also w-none",
             "leads: main-s rowless-s",
-            "cards: card-s pilot-s",
+            "cards: pilot-s card-s",
             "others: review-s sup-s",
             "idle: adhoc-s quiet-s",
             "finished: dead-s nostamp-s",
         ])
-        XCTAssertEqual(try tile(build(s, waiting: ["lead-s"]), "lead-s").mark, .waiting,
-                       "a running one that waits wears the mark")
+        let asking = try tile(build(s, waiting: ["lead-s"]), "lead-s")
+        XCTAssertEqual(asking.mark, .waiting, "a running one that waits wears the mark")
+        XCTAssertEqual(asking.word, AgentStateMark.waiting.word, "and its word")
         // Long at rest, asleep or finished and still there: never in a fold.
         let resting = build(try snapshot(Self.busy), waiting: ["adhoc-s", "quiet-s"])
         XCTAssertEqual(group(resting, .needsYou).map(\.id), ["quiet-s", "adhoc-s"])
@@ -105,8 +106,10 @@ final class AgentOrderTests: XCTestCase {
 
     func testALeadIsWaitingOnlyWhenTheListSaysSo() throws {
         let s = try snapshot(Self.busy)
+        // Newest start first: the pilot began last, though it is silent
+        // longest and its name comes after the other's.
         XCTAssertEqual(order(build(s)), [
-            "leads: main-s lead-s rowless-s", "cards: card-s pilot-s",
+            "leads: main-s lead-s rowless-s", "cards: pilot-s card-s",
             "others: review-s sup-s", "idle: adhoc-s quiet-s", "finished: dead-s nostamp-s"])
         XCTAssertEqual(AgentOrder.live(build(s)), 9)
         XCTAssertEqual(AgentGroup.allCases.map(\.title), [
@@ -186,13 +189,17 @@ final class AgentOrderTests: XCTestCase {
 
     func testARowWhoseIdleNumberIsItsAgeNeverRests() throws {
         let s = try snapshot(#"""
-        {"agents":{"sleeping":[{"session_id":"bg","idle_seconds":900,"idle_is_age":true}],
+        {"agents":{"sleeping":[{"session_id":"bg","idle_seconds":900,"idle_is_age":true},
+                               {"session_id":"nap","idle_seconds":60},
+                               {"session_id":"long","idle_seconds":121}],
                    "finished":[{"session_id":"fg","idle_seconds":900,"alive":true}]}}
         """#)
         let sections = build(s)
         let bg = try tile(sections, "bg")
         XCTAssertEqual(bg.group, .others)
         XCTAssertFalse(bg.help.contains("quiet"))
+        XCTAssertEqual(try tile(sections, "nap").group, .others, "asleep for a minute")
+        XCTAssertEqual(try tile(sections, "long").group, .idle, "asleep for two")
         let fg = try tile(sections, "fg")
         XCTAssertEqual(fg.group, .idle)
         XCTAssertTrue(fg.help.contains("quiet 15m"))
@@ -238,6 +245,7 @@ final class AgentOrderTests: XCTestCase {
         XCTAssertEqual(cards.map(\.name), ["A new agent", "Vera", "No agent"])
         XCTAssertEqual(cards.map(\.word), ["starting", "gone", "gone"])
         XCTAssertEqual(cards.map(\.mark), [nil, .failed, .failed])
+        XCTAssertEqual(cards.map(\.waits), [false, false, false], "a gone one never waits")
         XCTAssertEqual(cards[1].detail, "Terminal closed \u{00B7} card still in progress")
         XCTAssertEqual(cards.map { AgentVerb.offered($0) }, [[.open], [.open, .restart],
                                                             [.open, .restart]])

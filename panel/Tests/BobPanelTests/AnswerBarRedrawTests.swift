@@ -378,9 +378,10 @@ final class AnswerBarRedrawTests: XCTestCase {
         let client = DaemonClient()
         let rows = RowActions()
         func bars(_ agent: Agent, _ place: AgentVerbBars.Place = .page,
-                  prompt: PermissionPrompt? = nil) -> AgentVerbBars {
-            AgentVerbBars(agent: agent, category: .waiting, prompt: prompt, actions: rows,
-                          client: client, place: place)
+                  prompt: PermissionPrompt? = nil, actions: RowActions? = nil,
+                  through other: DaemonClient? = nil) -> AgentVerbBars {
+            AgentVerbBars(agent: agent, category: .waiting, prompt: prompt,
+                          actions: actions ?? rows, client: other ?? client, place: place)
         }
         let base = bars(agent())
         var idle = agent(); idle.idleSeconds = 42
@@ -389,6 +390,8 @@ final class AnswerBarRedrawTests: XCTestCase {
         XCTAssertTrue(bars(metered) == base)
         XCTAssertFalse(bars(agent(), .chat) == base)
         XCTAssertFalse(bars(agent(), prompt: prompt("req-1")) == base)
+        XCTAssertFalse(bars(agent(), actions: RowActions()) == base, "other presses")
+        XCTAssertFalse(bars(agent(), through: DaemonClient()) == base, "another client")
     }
 
     func testAnswerBarFactsFromContext() {
