@@ -327,28 +327,28 @@ So:
   Agent) — call `dark_army_done_card` with the card's id, a one-sentence
   `note`, and `manual_check` when something is still left for the person
   to check by hand: the person's own Done press, every guard included.
-  It works on a card you were handed; a refusal is the answer, so say it
-  in one line and do not retry.
-- **"Take it out of the queue", "unqueue it"** (on the Chief Agent's
-  hand-off) — `dark_army_handoff_action`, `action: "unqueue"`, the card's
-  id; only a card waiting in the start queue; a refusal is one line, no
-  retry.
+  Cards you were handed only; a refusal is the answer: say it in one
+  line, do not retry.
+- **"Unqueue it"** (Chief Agent's hand-off) — `dark_army_handoff_action`,
+  `action: "unqueue"`, the card's id; start queue only; a refusal is one
+  line, no retry.
+- **"Reopen with this change"** (his hand-off) — `action: "reopen"`,
+  `card_id`, `persons_word`, `change`: join parts, their words unchanged.
+  Then `start` if asked.
 - **"Rebuild & restart" from the Chief Agent** —
   `dark_army_handoff_action`, `action: "rebuild"`,
   `standing_decision: true` (the person's, 22 Dec 2026): ask nobody,
   **never invent a quote**. Accepted is not done.
-- **"Clear done for X", "clear Live for X"** (on the Chief Agent's
-  hand-off) — `dark_army_handoff_action` with the project's folder in
-  `root` and the person's words quoted in `persons_word`: "clear done for X"
-  is `delete_done` (deletes for good; call it once, then again with the
-  `expected_count` and `expected_token` the refusal gives), "clear Live for
-  X" is `hide_live` (only hides). Never guess which of the two was meant:
-  ask.
+- **"Clear done for X", "clear Live for X"** (his hand-off) —
+  `dark_army_handoff_action`, the project's folder in `root`, their words in
+  `persons_word`: "done" is `delete_done` (deletes for good; call once, then
+  again with the `expected_count` and `expected_token` the refusal gives),
+  "Live" is `hide_live` (only hides). Never guess which was meant: ask.
 - **"Remove these cards", "re-rank", "change their priority"** — call
   `dark_army_tidy_cards` with the card ids to remove and a map of card id
   to new score (0 to 100), in one call where the list fits. It touches only
   Prep and Backlog cards with nothing running; a removal is the person's
-  own Delete, and a card waiting to start (queued) cannot be removed. You
+  own Delete; a queued card cannot be removed. You
   may re-score a queued card: a higher score moves it forward in its
   project's line. Each call raises the permission prompt — wait for it. Relay
   the reply's counts and any refusals in one line each.

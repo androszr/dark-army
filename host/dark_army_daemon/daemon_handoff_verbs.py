@@ -37,6 +37,13 @@ is refused without the true `expected_count` and `expected_token` (the refusal
 gives them); `hide_live` only hides its Live rows. There is no every-project
 form.
 
+`reopen` puts a finished card that is not merged back in Backlog with
+`change`, the person's own words on what to change, and needs `persons_word`
+too. It is `reset_card`, the person's Reopen, and it starts nothing. It is
+refused once the card is merged or while its merge is under way, judged again
+with the permission as the write fires. The words travel in a field of their
+own, whole or refused, and are never in the diary, a log or analytics.
+
 `goal_limit` sets how many cards one goal may file (40 to 100, 40 puts it
 back), on a handed goal card, and needs `persons_word` too: no session,
 least of all the goal's own pilot, can raise it by itself.
@@ -68,8 +75,9 @@ import logging
 import os
 import time
 
-from . import (board, dispatch, enrollment, goals, lead_permission,
-               lead_route, loops, rebuild_state, scout_report, setting_asks)
+from . import (board, board_queue, card_change_request, dispatch, enrollment,
+               goals, lead_permission, lead_route, loops, merges, rebuild_state,
+               scout_report, setting_asks)
 
 logger = logging.getLogger(__name__)
 
@@ -77,7 +85,7 @@ logger = logging.getLogger(__name__)
 CARD_ACTIONS = ("start", "start_new_tab", "refine", "edit", "priority",
                 "remove", "attach_plan", "attach_report", "review_only",
                 "message", "answer", "pick", "close", "request_start",
-                "unqueue", "goal_limit")
+                "unqueue", "goal_limit", "reopen")
 DEPLOY_ACTIONS = ("deploy", "rebuild")
 PROJECT_ACTIONS = ("enroll", "unenroll")
 SETTING_ACTIONS = ("setting",)
@@ -159,6 +167,12 @@ ROUTE_ONLY_REFUSAL = (
 UNCOORDINATED_ACTIONS = ("remove", "close", "request_start", "unqueue",
                          "goal_limit")
 UNQUEUE_NOT_QUEUED_REFUSAL = "that card is not in the start queue"
+REOPEN_EMPTY_REFUSAL = (
+    "say in change what the person wants changed, in their own words")
+REOPEN_NOT_DONE_REFUSAL = "only a finished card in Done can be reopened"
+REOPEN_MERGED_REFUSAL = (
+    "nothing is left to merge on that card, so file a new card for the change")
+REOPEN_MERGING_REFUSAL = "its merge is under way; ask again when it has ended"
 LIMIT_NOT_GOAL_REFUSAL = "only a goal card has a card limit"
 LIMIT_FINISHED_REFUSAL = "that goal is finished; its card limit stays"
 LIMIT_NUMBER_REFUSAL = (
@@ -179,7 +193,7 @@ def needs_word(action: str, section: str = "") -> bool:
     """Whether `action` (on a Settings row in `section`) needs the
     person's quoted word."""
     if action in DEPLOY_ACTIONS or action in CLEAR_ACTIONS \
-            or action == "goal_limit":
+            or action in ("goal_limit", "reopen"):
         return True
     return action == "setting" and section in GUARDED_SETTING_SECTIONS
 
@@ -405,6 +419,21 @@ class HandoffVerbsMixin:
         if (routed and routed == card_id
                 and str(args.get("target") or "") != lead_route.RUN_REVIEW):
             may, via = True, "milestone"
+        def held_merged(reason: str) -> str:
+            """A reopen's own words for a finished card: the tab that holds
+            it is told to file a new one, any other that it holds nothing."""
+            if action != "reopen" or reason != "finished":
+                return ""
+            lead = self._lead_of(session_id)
+            tab, terminal = (lead[0], lead[1]) if lead else ("", "")
+            grant = self._grants().get(card_id) or {}
+            if (grant.get("state") == lead_permission.HELD
+                    and grant.get("tab") == tab
+                    and grant.get("terminal") == terminal):
+                return REOPEN_MERGED_REFUSAL
+            self._permission_refused(session_id)
+            return lead_permission.refusal("not_handed", title, card_id)
+
         if not may:
             if (action in DIRECT_ACTIONS
                     and self._may_start_directly(session_id)
@@ -412,14 +441,15 @@ class HandoffVerbsMixin:
                                                             card_id)):
                 via = "direct"
             else:
-                return (False, self._permission_refusal(
+                return (False, held_merged(via) or self._permission_refusal(
                     session_id, action, card, via), title, "none", True)
 
         def still() -> str:
             """The refusal, if the permission ended while the file was read."""
             now_may, reason = self._lead_may(session_id, card)
-            return "" if now_may else self._permission_refusal(
-                session_id, action, card, reason)
+            return "" if now_may else (
+                held_merged(reason) or self._permission_refusal(
+                    session_id, action, card, reason))
 
         text = str(args.get("text") or "").strip()[:MAX_TEXT_CHARS]
         # Checked as it fires, on every path to here: the person's question
@@ -525,6 +555,8 @@ class HandoffVerbsMixin:
             ok, detail = await self.unqueue_card(card_id)
         elif action == "goal_limit":
             ok, detail = await self._handoff_goal_limit(card, args, still)
+        elif action == "reopen":
+            ok, detail = await self._handoff_reopen(card, args, still)
         else:  # request_start
             asked, detail = await self.ask_start(
                 self._mission_session_for_ask(), card_id)
@@ -568,6 +600,59 @@ class HandoffVerbsMixin:
         await self._publish_board()
         count = len(goals.goal_children(card["id"], cards))
         return True, f"this goal may now file {limit} cards; it has {count}"
+
+    def _reopen_card_refusal(self, row: dict, fixing: bool = False) -> str:
+        """Why this card may not be reopened now, or `""`: finished, a branch
+        still to merge, and no merge of it under way. A press that only waits
+        in the Review & merge line drops itself once the card leaves Done."""
+        cid = str((row or {}).get("id") or "")
+        if str((row or {}).get("column_name") or "") != "done":
+            return REOPEN_NOT_DONE_REFUSAL
+        if (str(row.get("merge_state") or "") == "merged"
+                or not board_queue.merge_pending(row)):
+            return REOPEN_MERGED_REFUSAL
+        # `_merge_hold`: a merge, a batch's turn or a helper just started.
+        if (fixing or self._merge_hold(cid)
+                or self._review_merge_phase(cid) in ("reviewing", "approved")):
+            return REOPEN_MERGING_REFUSAL
+        return ""
+
+    async def _handoff_reopen(self, card: dict, args: dict, still) -> tuple:
+        """The person's Reopen with their words, on their quoted word. The
+        branch and folder stay, and nothing starts."""
+        word = str(args.get("persons_word") or "").strip()[:MAX_WORD_CHARS]
+        if not word:
+            return False, WORD_REFUSAL
+        words, refusal = card_change_request.clean(args.get("change"))
+        if refusal:
+            return False, refusal
+        if not words:
+            return False, REOPEN_EMPTY_REFUSAL
+        # A Fix helper past its bind window is seen only among the sessions
+        # in the folder, which blocks: read before the write's lock.
+        fixing = False
+        if (merges.fix_state(str(card.get("merge_state") or ""),
+                             str(card.get("merge_note") or ""))
+                in merges.FIXABLE_STATES):
+            fixing = (await asyncio.get_running_loop().run_in_executor(
+                None, self._merge_fixer, card["id"],
+                str(card.get("worktree_path") or "")))[0]
+        refusal = self._reopen_card_refusal(card, fixing)
+        if refusal:
+            return False, refusal
+        # Permission and merge are both judged again as the write fires.
+        moved, detail = await self.reset_card(
+            card["id"], {"column_name": "backlog", "change_request": words},
+            check=lambda row: still()
+            or self._reopen_card_refusal(row, fixing))
+        if moved is None:
+            return False, str(detail or "Dark Army could not reopen it")
+        await self._chief_card_note(
+            card["id"],
+            f"Reopened by Lead Agents on the person's word: {word}")
+        await self._publish_board()
+        return True, ("the card is in Backlog with those words; start is the "
+                      "next press")
 
     def _lead_message_refused(self, record: dict, why: str,
                               by_chief: bool, rule: str = "") -> None:

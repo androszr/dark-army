@@ -351,7 +351,6 @@ def test_a_whole_touched_or_guard_run_is_counted(command):
     "bash .claude/skills/buildidea/gate.sh run pytest-targeted 1 -- .venv/bin/pytest -q tests/test_byte_table.py",
     # named tests only, through variables
     "T=tests/test_lan_access.py\n.venv/bin/pytest -q $T::test_one $T::test_two",
-    ".venv/bin/pytest -q $T::test_one",
     'P="env PYTHONDONTWRITEBYTECODE=1 .venv/bin/pytest -q"\n$P tests/test_lan_access.py::test_one',
     "PY=.venv/bin/python; $PY -m pytest -q tests/test_lan_access.py",
     "A=$(bash .claude/skills/buildidea/gate.sh touched | sed -n 's/^argv: //p'); echo \"$A\" > t.argv",

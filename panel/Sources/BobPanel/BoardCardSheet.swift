@@ -5785,8 +5785,8 @@ private struct ChangeRequestBox: View {
                 .foregroundStyle(Theme.muted)
                 .fixedSize(horizontal: false, vertical: true)
             HStack(spacing: 10) {
-                if AnotherPass.over(text) {
-                    Text("Keep it under \(AnotherPass.maxChars) characters.")
+                if let excess = AnotherPass.tooLong(text) {
+                    Text(excess)
                         .font(Theme.Text.micro.prose())
                         .foregroundStyle(Theme.attention)
                 }

@@ -55,6 +55,11 @@ CAP = re.compile(r"\.lineLimit\([^\n]*\)")
 #: `(file, exact matched text) -> why`. A cap in a file not listed here, or a
 #: new cap in a listed file, fails and names the file.
 ALLOWED = {
+    # The change-request box: an entry field that scrolls inside itself, so
+    # Cancel and Reopen stay near a long paste. The words are shown in full on
+    # the card once sent.
+    ("LookForm.swift", ".lineLimit(lines)"):
+        "an entry field that scrolls; the card shows the sent words in full",
     # The strip over the message field (name and state) and the one line of
     # who spoke last over a full-height field: fixed-height chrome, both said
     # in full elsewhere.

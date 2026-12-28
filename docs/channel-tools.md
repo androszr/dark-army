@@ -408,6 +408,10 @@ they did not have:
   row the person asked to have changed (`docs/chief-agent.md`, *A setting the
   person asked for*). `goal_limit` takes a goal's `card_id`, `card_limit`
   (integer, 40 to 100) and `persons_word`: how many cards that goal may file.
+  `reopen` takes a finished, unmerged card's `card_id`, `persons_word` and
+  `change` (string, `maxLength` 3900, the person's words whole, never cut and
+  never in the diary): the card goes back to Backlog with them, and `start` is
+  the next press.
   `message` takes `target` (`building`, the default, or `review`, the card's
   review or Review & merge session), and the Chief Agent may call `message`
   alone, with `persons_word` and never `question`. Each refusal says which reason it was

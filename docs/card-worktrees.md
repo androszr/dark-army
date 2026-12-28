@@ -1851,7 +1851,8 @@ a once-a-minute containment look while some queued card is held by it
 ## Reopening with what to change
 
 Reopening a finished card asks **What should change?** — one optional box
-(1,000 characters, refused rather than cut; `card_change_request.py`). The
+(3,900 characters, refused rather than cut; `card_change_request.py`; the
+bound is the card's note, which keeps 4,000 with its opening words counted). The
 words are `cards.change_request` (ring 1, `REVISED_COLUMNS`; no schema version
 of its own), so `board_reset` saves them **in the same write** that moves the
 card: a refused move, a merge in progress included, saves neither. Words are
@@ -1881,6 +1882,11 @@ The words are never in the diary, a log or analytics: `card_reopened` carries
 `with_words` and `card_started` carries `another_pass`, both booleans. The Mac
 and the phone share every word and rule in `AnotherPass`; the phone asks only
 where `change_request_supported` is true. A drag out of Done asks nothing.
+
+**A Lead may reopen too**, on a card it holds and the person's quoted word
+(`dark_army_handoff_action`, `reopen`; `docs/chief-agent.md`): the same
+`reset_card`, only for a finished card with an unmerged branch, refused once
+merged or while merging, a Fix helper's repair included. It starts nothing.
 
 ## Merges that keep stopping pause a project's automatic starts
 
