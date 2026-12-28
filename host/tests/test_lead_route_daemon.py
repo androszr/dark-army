@@ -846,6 +846,56 @@ async def test_a_popup_that_is_not_routine_is_the_persons(
 
 
 @pytest.mark.asyncio
+async def test_a_popup_that_only_asks_for_a_raise_goes_to_a_lead(world):
+    ask = "Raise the test limit by 3?"
+    options = ("Raise the test limit", "Take tests out")
+    second = _q("Tests", ask + " Which colour?", options)
+    risky = _q("Tests", ask, ("Raise the test limit", "Delete the old table"))
+    assert not lr.dialog_routine({}, {"id": "tu0", "questions": [second]})
+    assert not lr.dialog_routine({}, {"id": "tu0", "questions": [risky]})
+    # An option alone never makes another subject a raise question.
+    other = _q("Tests", "Pick the database for the new store.",
+               ("Postgres", "Raise the test limit"))
+    mixed = _q("Tests", ask + " Also tell me which colour the button should be.",
+               ("Raise the test limit", "Blue"))
+    assert not lr.dialog_routine({}, {"id": "tu0", "questions": [other]})
+    assert not lr.dialog_routine({}, {"id": "tu0", "questions": [mixed]})
+    # Being over the limit and asking what to do is the same subject.
+    ways = ("Raise the test limit", "Take other tests out")
+    over = _q("Tests", "The change is 3 tests over. What should I do?", ways)
+    suite = _q("Tests", "The host suite is 3 tests over. How do I proceed?", ways)
+    assert lr.only_raises({"questions": [over]})
+    assert lr.only_raises({"questions": [suite]})
+    assert lr.dialog_routine({}, {"id": "tu0", "questions": [over, suite]})
+    plain = _q("Tests", "Raise the test limit?", ("Yes", "No, keep it"))
+    assert lr.dialog_routine({}, {"id": "tu0", "questions": [plain]})
+
+    def lead(text, options=("Yes", "No"), **kw):
+        return lr.only_raises({"questions": [_q("Tests", text, options, **kw)]})
+
+    assert not lead("Raise the test limit and switch the button to blue?")
+    assert not lead("Raise the test limit, and which database should we use?",
+                    ("Raise the test limit", "Take tests out"))
+    assert not lead("Which database should we use, given the test limit?",
+                    ("Postgres, with its tests", "Raise the test limit"))
+    assert not lead("Raise the test limit?",
+                    details=["Also moves the store to Postgres", ""])
+    assert lead("Should I raise the test limit by 3? The new cases cover the "
+                "refusal.")
+    assert lead("The card is finished but for one thing. Should I raise the "
+                "test limit?", ("Yes (Recommended)", "No"))
+    assert lead("The host suite is 3 over. Should I raise the test limit?",
+                ("Raise it", "Keep it"))
+    assert lead("Should I raise the test limit or take tests out?",
+                ("Raise the test limit", "Split the card"))
+    await _popup(world, [_q(header="Tests", text=ask, options=options)])
+    assert world.route().stage == lr.STAGE_LEAD
+    assert world.names("test_limit_refused") == [{"via": "popup"}]
+    world.run_pass()
+    assert "no raise is given" in world.queued[0][1]
+
+
+@pytest.mark.asyncio
 async def test_a_popup_mark_ignores_case_and_spaces(world):
     await _popup(world, [_q(header="  rOUTINE ")])
     assert world.route() is not None

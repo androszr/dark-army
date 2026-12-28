@@ -209,10 +209,42 @@ def screen_text(text) -> str:
 DIALOG_MARK = "routine"
 
 
-def dialog_routine(raw, reading) -> bool:
-    """Whether a pop-up is routine: **every** question headed `Routine`, the
-    dialog's id known, nothing cut or left unread and the word screen passing
-    every question, option and description. `raw` is the hook message,
+def only_raises(reading, titles=()) -> bool:
+    """Whether a pop-up asks for a higher test limit and nothing else
+    (`chief.only_raise_text`, `chief.raise_option`): something raises it, and
+    on an unmarked pop-up each description is about the change too. An option
+    alone never makes a question one of these."""
+    items = (reading or {}).get("questions") if isinstance(
+        reading, dict) else None
+    if not items:
+        return False
+    for item in items:
+        if not isinstance(item, dict):
+            return False
+        options = [str(o or "") for o in item.get("options") or ()]
+        marked = str(item.get("header") or "").strip().lower() == DIALOG_MARK
+        if not (chief.only_raise_text(item.get("text"), titles)
+                and chief.raise_question(item.get("text"), options, titles)
+                and all(chief.raise_option(o, titles)
+                        and not _screen_beside_raise(o) for o in options)
+                and (marked or all(chief.context_only(d, titles)
+                                   for d in item.get("details") or ()))):
+            return False
+    return True
+
+
+def _screen_beside_raise(text) -> str:
+    """`screen_text` of what a raise question says besides naming the limit,
+    whose "budget" is not money."""
+    rest = chief.TEST_LIMIT_NAMES_RE.sub(" ", text)
+    return screen_text(rest) if rest.strip(" .?!") else ""
+
+
+def dialog_routine(raw, reading, titles=()) -> bool:
+    """Whether a pop-up may go to a Lead: **every** question headed `Routine`,
+    or every one asking only for a higher test limit, whose answer is fixed;
+    the dialog's id known, nothing cut or left unread and the word screen
+    passing every question, option and description. `raw` is the hook message,
     `reading` what was kept of it. Any doubt is False."""
     if not isinstance(reading, dict) or not isinstance(raw, dict):
         return False
@@ -225,17 +257,20 @@ def dialog_routine(raw, reading) -> bool:
     listed = raw.get("questions")
     if isinstance(listed, list) and len(listed) != len(items):
         return False
+    raising = only_raises(reading, titles)
+    screen = _screen_beside_raise if raising else screen_text
     for item in items:
         if not isinstance(item, dict):
             return False
         header = str(item.get("header") or "").strip().lower()
-        if header != DIALOG_MARK:
+        if not raising and header != DIALOG_MARK:
             return False
         options = list(item.get("options") or ())
         details = [d for d in item.get("details") or () if d]
         for text in [item.get("text"), *options, *details]:
             if (not isinstance(text, str) or text.endswith("\u2026")
-                    or screen_text(text)):
+                    or any(screen(s) for s in (
+                        chief.sentences(text) if raising else [text]))):
                 return False
     return True
 

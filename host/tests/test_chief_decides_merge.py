@@ -851,3 +851,52 @@ async def test_a_session_that_may_not_press_cannot_join_cards(
     card, detail = await d.chief_review_merge("somebody", "", ["c1", "c2"])
     assert card is None and detail == daemon_chief.REVIEW_MERGE_ONLY_REFUSAL
     group.assert_not_awaited()
+
+
+def test_a_request_for_a_higher_test_limit_is_the_chiefs_to_refuse():
+    assert chief.raise_question("May we lift the limit on tests?")
+    assert chief.raise_question("Which way?", ["Raise budget.json", "Wait"])
+    assert not chief.raise_question("Increase the parallel limit?")
+    assert not chief.raise_question("Which tests should come out?")
+    assert not chief.raise_question(
+        "Should the refusal for a request to raise a test limit also count Codex?")
+    assert not chief.raise_question(
+        "Read the plan 'A request to raise a test limit gets a no' and start it?")
+    assert not chief.raise_question(
+        "Should the test budget check raise an error or warn when budget.json "
+        "is missing?")
+    assert not chief.raise_question("Start Raise the test limit today now?",
+                                    titles=["Raise the test limit today"])
+    assert chief.raise_question("Can the test limit be raised by 3?")
+    assert chief.raise_question("We are over the test limit, may I raise it?")
+    assert chief.question_owner(_block(
+        "Shall I raise the test limit? And which database should we use?")) == (
+            "person")
+    assert chief.question_owner(_block(
+        "Raise the test limit, and which database should we use?")) == "person"
+    assert chief.question_owner(_block(
+        "Raise the test limit and switch the button to blue?", "Yes", "No")) == (
+            "person")
+    assert chief.question_owner(_block(
+        "Should I raise the test limit by 3? The new cases cover the refusal.",
+    )) == "chief"
+    assert chief.question_owner(_block(
+        "Should I raise the test limit or take tests out?")) == "chief"
+    assert chief.question_owner(
+        f"I looked.\n**{chief.ASK_MARKER}** The host suite is 3 over. Should I "
+        "raise the test limit?\n1. Raise the test limit\n2. Split the card"
+    ) == "chief"
+    assert chief.raise_question("Should I ask for a raise of the test limit?")
+    assert chief.raise_question("Raise it, the test limit is too low")
+    assert chief.raise_question("The test limit needs to go up by 3")
+    assert chief.raise_question("Can the test limit go up by 3?")
+    assert chief.raise_question("Can we raise both test limits?")
+    assert chief.raise_question("May we raise the limit of tests?")
+    words = _block("Shall I raise the test limit by 3?")
+    assert chief.question_owner(words) == "chief"
+    assert chief.RAISE_REFUSAL in chief.settle_line("mission", words)
+    named = "Raise the test limit today"          # a card's title, no request
+    assert chief.RAISE_REFUSAL not in chief.settle_line(
+        "mission", _block(f"Start {named} now?"), titles=[named])
+    assert chief.question_owner(
+        _block("Raise the test limit and delete the data?")) == "person"

@@ -87,18 +87,17 @@ start it and follow it through" — and **never** tell the person that
 Start is theirs to press:
 
 1. **Prep** — plan it with `/buildidea` (answering its interview
-   yourself, above), or press `refine` so a card session plans it.
+   yourself), or press `refine` so a card session plans it.
 2. **Start** — `dark_army_handoff_action`, `action: "start"`, once it has
    a plan and the hand-off asked for the build: the person's own Start
    press, every guard included. A refusal (the parallel limit, the kill
-   switch, no plan) is reported in one line, and the card waits in the
-   queue.
+   switch, no plan) is reported in a line; the card waits queued.
 3. **Review & merge** — `dark_army_review_merge` as soon as the card is
    in Done: it needs nobody's word, unless you were told to hold it. A
-   STOP, a conflict or a failed check is the person's: name it and end on a **Question for the
+   STOP, a conflict or a failed check is the person's, bar a test limit: name it and end on a **Question for the
    Chief Agent:** block.
 
-Each press on the card makes you its coordinator, and Dark Army then
+Each press on the card makes you its coordinator, and Dark Army
 hands its milestones to **this tab**, not to the Chief Agent, as a message
 starting `From Dark Army, for the card you coordinate`:
 
@@ -117,7 +116,7 @@ starting `From Dark Army, for the card you coordinate`:
 - **it was cancelled** by the person — drop it: never start, merge or push
   it again, and end the turn.
 - **it was merged**, or its merge was turned down (a conflict, a failed
-  check, a STOP) — report it; a turned-down merge is the person's call.
+  check, a STOP) — report it; the person's call, bar a test limit (no raise).
 
 End each of those turns on one line saying what you pressed or answered;
 Dark Army carries it to the Chief Agent. Do not wait for him between
