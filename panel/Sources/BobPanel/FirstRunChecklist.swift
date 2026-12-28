@@ -299,8 +299,8 @@ enum FirstRunChecklist {
             return "Dark Army watches only the folders you add. Adding one puts "
                 + "a private key file inside it; everything else stays quiet."
         default:
-            return "Claude Code must be installed and signed in once: run "
-                + "`claude` in Terminal. Then press New terminal, or start "
+            return "Claude Code must be installed and signed in once: run the "
+                + "command claude in Terminal. Then press New terminal, or start "
                 + "Claude Code, Codex or Grok in a terminal inside "
                 + "\(folderLabel). It appears here as soon as it starts; you do "
                 + "not have to send a prompt."
