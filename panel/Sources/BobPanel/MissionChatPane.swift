@@ -906,6 +906,12 @@ struct MissionChatPane: View {
                             CommWorkingRow(name: name, step: feed.liveStep(session),
                                            ticking: visible)
                         }
+                        // Under the working line while the turn runs, alone when
+                        // idle. Nothing past the daemon's limit.
+                        if let since = row?.0.compactingSince,
+                           CompactingRule.elapsed(since: since, now: Date().timeIntervalSince1970) != nil {
+                            CompactingRow(name: name, since: since, ticking: visible)
+                        }
                         ForEach(helpers) { helper in
                             CommHelperRow(helper: helper, open: Binding(
                                 get: { openHelpers.contains(helper.id) },
