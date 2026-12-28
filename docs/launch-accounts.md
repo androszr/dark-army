@@ -392,6 +392,14 @@ precedence over `limit_resume`, is `docs/session-state-contract.md`,
   tab ids and names. Only then is the old terminal closed, by identity
   (handle, pid and not exited as recorded), never as a person, so no card is
   finished.
+- **What is held and what follows.** From the ask until the bind, Dark Army
+  holds the Chief Agent's briefings and the hand-offs and messages waiting
+  for a moving Lead Agents tab (an untied hand-off may still go to a free
+  Lead). A finished report is taken just before the ask, and the brief is
+  never read as one. At the bind they follow to the successor
+  (`_chief_follow_successor`): the Chief's session id, a Lead's unanswered
+  hand-off, its later-report window and its waiting line; a Lead tab's
+  successor also takes its face.
 - **Consent while it runs.** Before the spawn, the bind and the close the
   task re-checks (`_handoff_consent`): both switches on, the episode still
   the policy's, no permission prompt or question on the old session, and no
