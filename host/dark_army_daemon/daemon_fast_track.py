@@ -901,7 +901,7 @@ class FastTrackMixin:
         executable = await loop.run_in_executor(
             None, dispatch.resolve_executable, "claude")
         if not executable:
-            return False, dispatch.NOT_INSTALLED_REFUSAL.format(tool="claude")
+            return False, dispatch.not_installed("claude")
         model, effort, fallback, picked = self._role_launch(
             root, "claude", "review")
         argv = dispatch.with_fallback(dispatch.argv_for(

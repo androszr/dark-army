@@ -59,6 +59,7 @@ import logging
 import os
 import shutil
 import subprocess
+import threading
 from pathlib import Path
 
 from dark_army_daemon import channel_server
@@ -92,6 +93,9 @@ CODEX_SERVER_NAME = "dark-army-board"
 LEGACY_CODEX_SERVER_NAME = "bob-companion-board"
 
 CLI_TIMEOUT_SECONDS = 20.0
+
+#: One install at a time: its removes and adds must not interleave.
+_INSTALL_LOCK = threading.Lock()
 
 
 def _interpreter() -> str:
@@ -361,6 +365,12 @@ def _record_install(signature: dict) -> None:
 
 
 def install(force: bool = False) -> bool:
+    """`_install`, one caller at a time."""
+    with _INSTALL_LOCK:
+        return _install(force)
+
+
+def _install(force: bool) -> bool:
     """Install the copy and register it — skipped entirely when the last
     recorded install is still current.
 

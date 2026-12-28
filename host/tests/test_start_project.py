@@ -323,7 +323,7 @@ async def test_the_preference_refuses_the_batch_outright(
     ok, detail = await d.start_project(str(project))
     assert not ok
     assert opened == []
-    assert detail == "Dark Army is not allowed to start sessions (see the ⋯ menu)"
+    assert detail == "Dark Army is not allowed to start sessions (turn it on under Settings ▸ Board)"
     assert _queued_ids(store) == []
 
 

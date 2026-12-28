@@ -27,6 +27,12 @@ extension DaemonClient {
         /// loopback door has two tokens*). Empty until the first push; every
         /// panel write sends it as `X-Bob-Token`.
         var deskToken: String = ""
+        /// Why the daemon's port is somebody else's (another account's Dark
+        /// Army), or empty. Non-empty, the panel connects to nothing.
+        var apiBlocked: String = ""
+        /// The menu bar is one from before the desk token: its pushes carry no
+        /// such key, so no token is coming.
+        var olderApp = false
         /// The email each Claude account signed in with, keyed by account id
         /// (`"main"` for Main), for the usage chips' hover. Pushed on this
         /// pipe only — the API never carries an email — and empty with one
@@ -264,6 +270,9 @@ extension DaemonClient {
         /// older menu bar omits the block and every field stays `pending`,
         /// which draws as "checking…", never as a claim.
         var launch = LaunchReport()
+        /// What this Mac still lacks (`setup_rows`); empty from an older menu
+        /// bar or before its first look.
+        var setupRows: [SetupRow] = []
         /// The last-good copy of the settings file: whether it exists, reads,
         /// its key count against the current file's. An older menu bar omits
         /// the block and the restore row is absent.
@@ -387,6 +396,9 @@ extension DaemonClient {
             }
             if AgentModels.carried(raw) {
                 agentModels = AgentModels(raw)
+            }
+            if let rows = raw["setup_rows"] as? [Any] {
+                setupRows = SetupRow.decode(rows)
             }
             if let block = raw["launch"] as? [String: Any] {
                 launch = LaunchReport(block, base: launch)

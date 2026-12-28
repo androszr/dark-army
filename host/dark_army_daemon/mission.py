@@ -473,6 +473,41 @@ def save_record(path, record: dict) -> None:
         logger.warning("could not write %s", path, exc_info=True)
 
 
+#: The team agents whose first opening the panel asks about.
+TEAM_KINDS = ("chief", "delivery", "support", "scout")
+
+
+def opened_before(scout_path, fixes_path, queue_path) -> frozenset:
+    """The team agents this Mac has opened, as their own records on disk show
+    it: Scout's switch is set from his first opening, the Delivery Lead's
+    record says when he first ran, the Chief Agent's queue holds what only he
+    asked. **Blocking**: read once, at start."""
+    def read(path) -> dict:
+        try:
+            data = json.loads(Path(str(path)).read_text(encoding="utf-8"))
+        except (OSError, ValueError, RecursionError):
+            return {}
+        return data if isinstance(data, dict) else {}
+
+    found = set()
+    if isinstance(read(scout_path).get("on"), bool):
+        found.add("scout")
+    if read(fixes_path).get("first_on"):
+        found.add("delivery")
+    items = read(queue_path).get("items")
+    if any(isinstance(i, dict) and i.get("source") == "chief"
+           for i in (items if isinstance(items, list) else [])):
+        found.add("chief")
+    return frozenset(found)
+
+
+def opened_kinds(record: Optional[dict]) -> set:
+    """The team agents the record says were opened."""
+    held = (record or {}).get("opened")
+    held = held if isinstance(held, list) else []
+    return {k for k in held if k in TEAM_KINDS}
+
+
 def record_alive(record: Optional[dict], term) -> bool:
     """Whether `term` — the terminal at the record's handle, or None — is
     Lead Agents alive: a terminal exists, has not exited and still wears

@@ -82,6 +82,9 @@ extension AppDelegate {
                         if let tok = obj["desk_token"] as? String, !tok.isEmpty {
                             ctx.deskToken = tok
                         }
+                        // Absent (an older app) is not blocked.
+                        ctx.apiBlocked = obj["api_blocked"] as? String ?? ""
+                        ctx.olderApp = obj["desk_token"] == nil
                         ctx.grokPercent = self.jsonDouble(obj["grok_percent"])
                         // Each Claude account's email, string values only;
                         // absent (an older app) is none.

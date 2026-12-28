@@ -9,6 +9,7 @@ from unittest.mock import AsyncMock
 
 import pytest
 
+from dark_army_daemon import mission
 from dark_army_daemon import (analytics, cast, channel_server, chief, identity, merges,
                               lead_fresh)
 from dark_army_daemon.api_server import ApiServer
@@ -31,7 +32,7 @@ def chief_checkout(checkout):
 
 @pytest.mark.asyncio
 async def test_the_chief_opens_once_with_his_own_brief_and_grant(
-        daemon, chief_checkout, monkeypatch):
+        daemon, chief_checkout, monkeypatch, tmp_path):
     d, _store = daemon
     opened: list = []
     _enrol(monkeypatch, chief_checkout)
@@ -57,6 +58,17 @@ async def test_the_chief_opens_once_with_his_own_brief_and_grant(
         entry = next(t for t in snap["tabs"] if t["id"] == tab)
         assert entry["chief"] is True and entry["support"] is False
         assert ("mission_tab_opened", {"detail": {"kind": "chief"}}) in diary
+        # Kept, so the panel never asks about him again; and what was opened
+        # before the record was kept is read off each agent's own file.
+        assert "chief" in snap["opened"]
+        assert d._mission["opened"] == ["chief"]
+        files = scout, fixes, queue = (
+            tmp_path / "scout", tmp_path / "fixes", tmp_path / "queue")
+        assert mission.opened_before(*files) == frozenset()
+        scout.write_text('{"on": false}', encoding="utf-8")
+        fixes.write_text('{"first_on": 5}', encoding="utf-8")
+        queue.write_text('{"items": [{"source": "chief"}]}', encoding="utf-8")
+        assert mission.opened_before(*files) == {"scout", "delivery", "chief"}
         # A second press finds him alive and spawns nothing.
         _ready(d)
         assert await d.open_mission_tab(chief=True) == (True, tab)

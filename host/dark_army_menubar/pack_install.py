@@ -872,13 +872,13 @@ def _kept_note(behind: list[str]) -> str:
     spliced = sorted(listed & pack_render.SPLICED_KEYS)
     if spliced:
         how += f"; in {', '.join(spliced)} delete only the Dark Army block"
-    return (f"kept {len(names)} changed file(s), the kit has another version: "
+    return (f"kept {len(names)} changed file(s), the agent pack has another version: "
             f"{shown} ({how})")
 
 
 def _say_kept(folder: str, before: list, behind: list) -> None:
     if behind:
-        logger.info("agent pack: %s keeps %d file(s) the kit has another "
+        logger.info("agent pack: %s keeps %d file(s) it has another "
                     "version of: %s", Path(folder).name, len(behind),
                     ", ".join(behind))
     if list(before) == list(behind) or _KEPT_REPORTER is None:

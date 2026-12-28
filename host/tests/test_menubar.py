@@ -575,7 +575,8 @@ def test_the_limits_worker_hands_the_account_facts_in(monkeypatch):
     monkeypatch.setattr(A, "ax_is_process_trusted", lambda: True)
     monkeypatch.setattr(A, "macwhisper_installed", lambda: False)
     monkeypatch.setattr(A.dev_build, "check_staleness", lambda *a: None)
-    app = _context_app(_daemon=None, _agents_snapshot={})
+    app = _context_app(_daemon=None, _agents_snapshot={},
+                       _start_setup_check=lambda: None)
     app._refresh_limits(None)
     assert landed[0][4] == {"ring": None, "spoken": (), "emails": {}}
 
@@ -2570,7 +2571,8 @@ def test_the_limits_worker_hands_the_probes_in(monkeypatch):
     monkeypatch.setattr(A, "macwhisper_installed", lambda: False)
     monkeypatch.setattr(A.dev_build, "check_staleness", lambda *a: None)
 
-    app = _context_app(_daemon=None, _agents_snapshot={})
+    app = _context_app(_daemon=None, _agents_snapshot={},
+                       _start_setup_check=lambda: None)
     app._refresh_limits(None)
 
     assert len(landed) == 1
