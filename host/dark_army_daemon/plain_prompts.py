@@ -25,24 +25,49 @@ _SKILL_DIRS = {
 }
 
 
-def has_skill(root: str, tool: str, name: str) -> bool:
+def _project_folders(root: str) -> list:
+    """`root` and the folders above it up to its repository's top: an
+    enrolled subfolder reads the repository's skills too."""
+    if not root:
+        return []
+    home = os.path.expanduser("~")
+    climbed, here = [], root
+    while here != home:
+        climbed.append(here)
+        if os.path.exists(os.path.join(here, ".git")):
+            return climbed
+        parent = os.path.dirname(here)
+        if parent == here:
+            break
+        here = parent
+    return [root]
+
+
+def has_skill(root: str, tool: str, name: str, config_dir: str = "") -> bool:
     """Whether `tool` started in `root` would find the skill `name`.
-    **Blocking** (a few stats); executor only. A codex skill counts only in
-    the project, because Codex's orders name that path."""
+    **Blocking** (a few stats); executor only. `config_dir` is the Claude
+    config folder of the account the session will run on (`""` is
+    `~/.claude`). A codex skill counts only in the project, because Codex's
+    orders name that path."""
     tool = str(tool or "claude")
-    bases = [str(root or "")]
-    if tool != "codex":
-        bases.append(os.path.expanduser("~"))
-    for base in bases:
-        if not base:
-            continue
-        for folder in _SKILL_DIRS.get(tool, _SKILL_DIRS["claude"]):
-            if os.path.isfile(os.path.join(base, folder, name, "SKILL.md")):
-                return True
-        if tool == "claude" and os.path.isfile(
-                os.path.join(base, ".claude", "commands", name + ".md")):
-            return True
-    return False
+    folders = _SKILL_DIRS.get(tool, _SKILL_DIRS["claude"])
+    looks = [os.path.join(base, folder)
+             for base in _project_folders(str(root or ""))
+             for folder in folders]
+    home = os.path.expanduser("~")
+    if tool == "claude" and config_dir:
+        looks.append(os.path.join(config_dir, "skills"))
+    elif tool != "codex":
+        looks += [os.path.join(home, folder) for folder in folders]
+    claude_homes = []
+    if tool == "claude":
+        claude_homes = [os.path.join(base, ".claude")
+                        for base in _project_folders(str(root or ""))]
+        claude_homes.append(config_dir or os.path.join(home, ".claude"))
+    return any(os.path.isfile(os.path.join(look, name, "SKILL.md"))
+               for look in looks) \
+        or any(os.path.isfile(os.path.join(base, "commands", name + ".md"))
+               for base in claude_homes)
 
 
 _PLAN_SHAPE = (

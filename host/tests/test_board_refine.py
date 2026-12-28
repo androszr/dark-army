@@ -201,6 +201,17 @@ async def test_refinement_dispatches_the_card_tool(
     skill.mkdir(parents=True)
     (skill / "SKILL.md").write_text("x", encoding="utf-8")
     assert REAL_HAS_SKILL(str(tmp_path), tool, "buildidea")
+    # An enrolled subfolder reads its repository's skills, and a session on
+    # another Claude account reads that account's own folder.
+    (tmp_path / ".git").mkdir()
+    (tmp_path / "app").mkdir()
+    assert REAL_HAS_SKILL(str(tmp_path / "app"), tool, "buildidea")
+    other = tmp_path / "account" / "skills" / "mine"
+    other.mkdir(parents=True)
+    (other / "SKILL.md").write_text("x", encoding="utf-8")
+    assert REAL_HAS_SKILL(
+        str(tmp_path), tool, "mine",
+        str(tmp_path / "account")) == (tool == "claude")
     if wants_sep:
         assert argv[-2] == "--"
     else:

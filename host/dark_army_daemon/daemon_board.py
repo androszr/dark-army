@@ -8894,8 +8894,10 @@ class BoardVerbsMixin:
     async def _lacks_skill(self, root: str, tool: str, name: str) -> bool:
         """The project has no `name` skill for this assistant, so the run's
         orders are written out in full (`plain_prompts`). The look hops."""
+        account = self._launch_account_for(tool)[0]
         return not await asyncio.get_running_loop().run_in_executor(
-            None, plain_prompts.has_skill, root, tool, name)
+            None, plain_prompts.has_skill, root, tool, name,
+            str(account.get("config_dir") or ""))
 
     async def _implement_batch_prompt(self, cards: list) -> str:
         """`dispatch.implement_batch_prompt(cards)` plus what the daemon

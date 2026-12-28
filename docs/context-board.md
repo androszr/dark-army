@@ -1128,7 +1128,9 @@ real columns and to what the prompt builders send.
   several, Start, a scout and the three reviews name a project skill
   (`buildidea`, `scout`, `review`). The daemon looks for it where the card's
   assistant would (`plain_prompts.has_skill`, on the executor; the run's own
-  folder, then `~`, Codex in the project only) and, when it is absent, sends
+  folder and up to its repository's top, then the personal folder of the
+  Claude account the launch is expected to use, else `~`; Codex in the
+  project only) and, when it is absent, sends
   `plain_prompts`' full orders instead: a planning run that builds nothing and
   attaches `plans/<date>-<slug>.md`, a build that closes and commits, a scout
   report in `scout_report`'s shape, a review with no STOP for a project that
