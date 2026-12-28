@@ -386,10 +386,6 @@ async def test_a_landing_report_rides(daemon, monkeypatch):
     lines = await _landing(daemon, monkeypatch, _merged(), "It landed.")
     assert [chief.wake_class(x) for x in lines] == ["ride"]
     assert chief.wake_class(str(lines[0])) == "ride"
-
-
-@pytest.mark.asyncio
-async def test_a_landing_report_with_a_question_goes_at_once(daemon, monkeypatch):
     lines = await _landing(daemon, monkeypatch, _merged(), "It landed. " + ASK)
     assert "ride" not in {chief.wake_class(x) for x in lines}
 
@@ -419,3 +415,52 @@ async def test_a_landing_during_another_hand_off_does_not_hold_its_report(
     d._agents_snapshot_cache = _rows(l1="The other card failed.", l2="quiet")
     lines = d._chief_answers(state, state["delegations"]["l1"]["at"] + 5)
     assert [chief.wake_class(x) for x in lines] == ["soon"]
+
+
+@pytest.mark.asyncio
+async def test_a_finished_cards_report_waits_only_while_it_moves(
+        daemon, monkeypatch):
+    d, _store = daemon
+    _two_asking(d, monkeypatch)
+    monkeypatch.setattr(d, "reply_to_session",
+                        AsyncMock(return_value=(True, "")))
+    d._agents_snapshot_cache = _rows(l1="quiet", l2="quiet")
+    await d._chief_pass(1000.0)
+    state = d._chief_state()
+    held = {"brief": "Hold the merge: until Monday"}
+    cases = [
+        ("under review", {"review_merge_phase": "reviewing"}, "news"),
+        ("held", {}, "news"),
+        ("merged", {"merge_state": "merged"}, "news"),
+        ("nothing under way", {}, "soon"),
+        ("STOP", {"review_merge_phase": "reviewing",
+                  "review_verdict": "stop"}, "soon"),
+        ("conflict", {"merge_state": "conflict"}, "soon"),
+        ("open question", {"review_merge_phase": "reviewing",
+                           "decision_question": "Keep it?"}, "soon"),
+        ("closing block", {"review_merge_phase": "reviewing"}, "soon"),
+        ("older hand-off", {"review_merge_phase": "reviewing"}, "soon"),
+        ("answer still owed", {"review_merge_phase": "reviewing"}, "soon"),
+    ]
+    for n, (name, fields, cls) in enumerate(cases):
+        d._board_state = {"cards": [{
+            "id": "c1", "title": "A card", "column_name": "done", **fields}]}
+        state["coordinating"] = {"c1": held} if name == "held" else {}
+        state["delegations"].clear()
+        state["follow_ups"] = {}
+        if name == "answer still owed":     # only a parked note so far
+            state["follow_ups"]["l1"] = {"answered": False}
+        if name == "older hand-off":
+            await d._delegate_send("bob", "l1", "mission", "Fix the other one",
+                                   "tab main", kind="handoff")
+        await d._delegate_send(
+            "bob", "l1", "mission",
+            chief.coordination_text("finished", "A card", "c1"), "tab main",
+            kind="milestone", card="c1")
+        words = f"Report {n}: it is with the reviewer."
+        if name == "closing block":
+            words += "\n\n" + ASK
+        d._agents_snapshot_cache = _rows(l1=words, l2="quiet")
+        lines = d._chief_answers(state, state["delegations"]["l1"]["at"] + 5)
+        answers = [x for x in lines if x.startswith("\u21a9")]
+        assert [chief.wake_class(x) for x in answers] == [cls], name
