@@ -289,6 +289,10 @@ CHIEF_REBUILD_PATH = STATE_DIR / "chief-rebuild.json"
 # missing or damaged file reads as empty. A card's item is derived from the
 # board and never written.
 CHIEF_QUEUE_PATH = STATE_DIR / "chief-queue.json"
+# The lasting numbers of /waiting (`waiting_numbers.py`): ids and numbers
+# only, in `_PRIVATE_FILES`; its own file, so an older build that rewrites the
+# queue cannot start the count over. Missing or damaged reads empty.
+WAITING_NUMBERS_PATH = STATE_DIR / "waiting-numbers.json"
 # A typed line not yet taken (typed_line.py): handles, times and salted
 # digests, never the words; missing or damaged reads empty.
 TYPED_LINES_PATH = STATE_DIR / "typed-lines.json"
@@ -544,6 +548,7 @@ _PRIVATE_FILES = (MAINTENANCE_PATH.name, FAST_TRACKS_PATH.name,
                   # line is typed or handed back, like `steer_queue`.
                   CHIEF_LINES_PATH.name,
                   CHIEF_QUEUE_PATH.name,
+                  WAITING_NUMBERS_PATH.name,
                   TYPED_LINES_PATH.name,
                   # The Chief Agent's Rebuild & restart record.
                   CHIEF_REBUILD_PATH.name,
