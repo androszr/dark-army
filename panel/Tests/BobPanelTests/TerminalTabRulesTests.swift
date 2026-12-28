@@ -30,7 +30,7 @@ final class TerminalTabRulesTests: XCTestCase {
     private func words(_ ask: TerminalCloseRule.Ask) -> TerminalCloseRule.Words? {
         switch ask {
         case .close(let words), .stop(let words): return words
-        case .refuse, .now: return nil
+        case .refuse: return nil
         }
     }
 
@@ -98,25 +98,6 @@ final class TerminalTabRulesTests: XCTestCase {
         XCTAssertEqual(said(nil), "The session ends. This cannot be undone.")
     }
 
-    /// One press where no card moves; a question naming the card where one does.
-    func testAnEndedSessionIsAskedAboutOnlyWhereItsCardWouldMove() {
-        func ask(_ agent: Agent, _ card: BoardCard?) -> TerminalCloseRule.Ask {
-            TerminalCloseRule.ask(agent: agent, card: card, permissionOpen: false, name: "Vex",
-                                  ended: true)
-        }
-        var planned = card("prep")
-        planned.sessionId = ""
-        for card in [nil, card("done"), planned, card("in_progress", kind: "goal")] {
-            XCTAssertEqual(ask(agent(canClose: true), card), .now)
-        }
-        XCTAssertEqual(words(ask(agent(canClose: true), card("in_progress")))?.detail,
-                       "The session ends. Its card is finished with it, or goes back to Backlog "
-                       + "if nothing was built. This cannot be undone.")
-        XCTAssertEqual(words(ask(agent(canClose: true), card("backlog", kind: "goal")))?.detail,
-                       "The session ends. Its card moves to Done with it. This cannot be undone.")
-        XCTAssertNotNil(words(ask(agent(canStop: true), nil)), "a working one is never closed so")
-    }
-
     /// A session that worked several cards: the open one is what a close moves.
     func testTheOpenCardIsReadBeforeAFinishedOne() {
         var board = Board()
@@ -127,46 +108,34 @@ final class TerminalTabRulesTests: XCTestCase {
         XCTAssertNil(TerminalCloseRule.card(for: "", on: board))
     }
 
-    /// The agent's page and a window of its own: an ended session whose card
-    /// is In progress is asked about, and nothing is sent by that press.
+    /// The agent's page and a window of its own, where an ended session has its
+    /// Close terminal row: the press only asks, whatever becomes of the card.
     @MainActor
-    func testTheCloserAsksWhereTheCardWouldMove() {
-        let client = DaemonClient()
+    func testClosingATerminalAsksFirstWhateverItsCardDoes() {
+        let client = DaemonClient(), desk = TerminalTabDesk(), actions = RowActions()
         var snap = Snapshot()
-        snap.generatedAt = 1
-        snap.agents.waiting = [agent(canClose: true)]
-        snap.board.cards = [card("in_progress")]
-        client.apply(snap, normalized: "one", via: "test")
-        let desk = TerminalTabDesk()
-        desk.note("s", ended: true)
-        let actions = RowActions()
+        snap.agents.finished = [agent(canClose: true)]
         let closer = TerminalCloser(session: "s", client: client, desk: desk, actions: actions)
-        closer.press(byKey: false)
-        XCTAssertEqual(desk.question?.tabId, "s")
-        XCTAssertNotNil(closer.question.wrappedValue)
-        XCTAssertFalse(actions.isWrappingUp(snap.agents.waiting[0]))
+        func asked(_ card: BoardCard?, _ stamp: Double) -> String? {
+            snap.generatedAt = stamp
+            snap.board.cards = card.map { [$0] } ?? []
+            client.apply(snap, normalized: "\(stamp)", via: "test")
+            desk.question = nil
+            closer.press(byKey: false)
+            XCTAssertFalse(actions.isWrappingUp(snap.agents.finished[0]),
+                           "Close terminal closed it without asking")
+            return closer.question.wrappedValue?.detail
+        }
+        XCTAssertEqual(asked(nil, 1), "The session ends. This cannot be undone.",
+                       "Close terminal, no card")
+        XCTAssertEqual(asked(card("done"), 2),
+                       "The session ends. Its card stays where it is. This cannot be undone.",
+                       "Close terminal, a card that stays")
+        XCTAssertTrue(asked(card("in_progress"), 3)?.contains("Its card is finished with it") == true,
+                      "Close terminal, a card that moves")
         // Another agent's page never shows it.
         XCTAssertNil(TerminalCloser(session: "t", client: client, desk: desk, actions: actions)
             .question.wrappedValue)
-    }
-
-    @MainActor
-    func testTheDeskClosesAnEndedOneAtOnce() {
-        let desk = TerminalTabDesk()
-        var closed: [String] = []
-        var facts = TerminalCloseFacts(agent: agent(canClose: true), card: nil,
-                                       permissionOpen: false, name: "Vex")
-        desk.press("s", byKey: false, facts: facts) { closed.append($0.sessionId) }
-        XCTAssertEqual(closed, [])
-        XCTAssertNotNil(desk.question)
-        desk.note("s", ended: true)
-        facts.ended = desk.ended.contains("s")
-        desk.press("s", byKey: false, facts: facts) { closed.append($0.sessionId) }
-        XCTAssertEqual(closed, ["s"])
-        XCTAssertNil(desk.question)
-        // Live again: it is asked about again.
-        desk.note("s", ended: false)
-        XCTAssertFalse(desk.ended.contains("s"))
     }
 
     func testAWorkingAgentIsOfferedStop() {

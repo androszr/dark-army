@@ -611,7 +611,7 @@ autosave every `CardDrafts.autosaveInterval` (10s) covers `PanelExit`'s `now`
 route. An empty composer discards (`worthKeeping`: any typed field, or a staged
 file). A successful create removes the row **before** `keepStagedAttachments()`
 clears `stagingId`. The arrow beside New card lists them, absent at
-zero; a deletion is held with Undo. **The store is panel-local and the daemon never reads, serves or
+zero; deleting one, or all, asks once at that arrow (the files are gone for good). **The store is panel-local and the daemon never reads, serves or
 snapshots it** — its entire involvement is `card-drafts.json` in
 `paths._PRIVATE_FILES`.
 

@@ -4,16 +4,10 @@ import SwiftUI
 /// saving, kept on this Mac only, and the ways to be rid of them.
 struct BoardDraftsMenu: View {
     @ObservedObject var state: BoardState
-    @ObservedObject private var presses = LookPresses.shared
     let newCard: () -> Void
 
-    init(state: BoardState, newCard: @escaping () -> Void) {
-        _state = ObservedObject(wrappedValue: state)
-        self.newCard = newCard
-    }
-
     var body: some View {
-        let shown = state.shownDrafts(held: presses.current?.id)
+        let shown = state.drafts
         Button("New Card", action: newCard)
             .clickable()
         Section(BoardDraftWords.heading(shown.count)) {
@@ -30,11 +24,11 @@ struct BoardDraftsMenu: View {
         if !going.isEmpty {
             Menu("Delete a Draft") {
                 ForEach(going) { draft in
-                    Button(BoardDraftWords.line(draft)) { state.dropDraft(draft) }
+                    Button(BoardDraftWords.line(draft)) { state.askDropDraft(draft) }
                         .clickable()
                 }
             }
-            Button("Clear All Drafts") { state.dropAllDrafts() }
+            Button("Clear All Drafts\u{2026}") { state.askDropAllDrafts() }
                 .clickable()
         }
     }
@@ -51,6 +45,18 @@ enum BoardDraftWords {
         return [draft.displayTitle, project.isEmpty ? "Other" : project,
                 Format.duration(now.timeIntervalSince1970 - draft.updatedAt) + " ago"]
             .joined(separator: " \u{00B7} ")
+    }
+
+    static func question(_ count: Int, title: String,
+                         perform: @escaping () -> Void) -> LookAsk {
+        let one = count == 1
+        return LookAsk(
+            id: "drafts",
+            title: one ? "Delete the draft \u{201C}\(title)\u{201D}?" : "Delete \(count) drafts?",
+            detail: (one ? "Its words and attached files are" : "Their words and attached files are")
+                + " removed from this Mac. This cannot be undone.",
+            act: one ? "Delete draft" : "Delete \(count) drafts",
+            keep: one ? "Keep it" : "Keep them", perform: perform)
     }
 
     static let changed = "The list of drafts changed, so nothing was deleted."

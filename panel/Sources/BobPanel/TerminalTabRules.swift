@@ -19,8 +19,6 @@ enum TerminalCloseRule {
         case stop(Words)
         /// Neither can be done; the words say why.
         case refuse(String)
-        /// It has ended and no card moves with it: closed without a question.
-        case now
     }
 
     static let keep = "Keep it"
@@ -43,8 +41,6 @@ enum TerminalCloseRule {
         case finishedOrReturned
         /// Put back by hand and still this session's: it goes to Done.
         case finished
-
-        var moves: Bool { self == .finishedOrReturned || self == .finished }
 
         var words: String {
             switch self {
@@ -78,12 +74,10 @@ enum TerminalCloseRule {
 
     /// One rule for every way in. `permissionOpen` is the daemon's: an open
     /// tool-approval prompt on this session.
-    /// `ended` is the terminal's own word that its session is over.
     static func ask(agent: Agent, card: BoardCard?, permissionOpen: Bool,
-                    name: String, ended: Bool = false) -> Ask {
+                    name: String) -> Ask {
         if agent.canClose {
             let fate = Self.fate(of: card, session: agent.sessionId)
-            if ended, !fate.moves { return .now }
             let detail = "The session ends.\(fate.words) This cannot be undone."
             return .close(Words(title: "Close \(name)'s terminal?", detail: detail,
                                 verb: "Close terminal"))

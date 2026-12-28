@@ -408,34 +408,35 @@ final class DraftTests: XCTestCase {
     // MARK: - The menu beside New card
 
     @MainActor
-    func testADraftIsDeletedAfterItsWaitAndUndoKeepsIt() {
-        for id in ["a", "b", "open"] { CardDrafts.upsert(draft(id)) }
+    func testDeletingDraftsAsksOnceAndNamesHowMany() throws {
+        for id in ["a", "b", "c", "open"] { CardDrafts.upsert(draft(id)) }
         let state = BoardState()
         state.reloadDrafts()
         state.stagingId = "open"
-        let presses = LookPresses()
         func stored() -> Set<String> { Set(CardDrafts.all().map(\.id)) }
-        func drop(_ id: String) {
-            if let draft = state.drafts.first(where: { $0.id == id }) {
-                state.dropDraft(draft, presses: presses)
-            }
+        func ask(_ id: String) throws {
+            state.askDropDraft(try XCTUnwrap(state.drafts.first { $0.id == id }))
         }
-        drop("a")
-        XCTAssertEqual(Set(state.shownDrafts(held: presses.current?.id).map(\.id)), ["b", "open"])
-        presses.undo()
-        XCTAssertEqual(stored(), ["a", "b", "open"])
-        drop("open")
-        XCTAssertNil(presses.current, "the one on the form is never deleted")
-        drop("a")
-        presses.flush()
-        XCTAssertEqual(stored(), ["b", "open"])
+        try ask("open")
+        XCTAssertNil(state.draftAsk, "the one on the form is never deleted")
+        try ask("a")
+        XCTAssertEqual(stored(), ["a", "b", "c", "open"], "Delete a Draft deleted before its answer")
+        XCTAssertEqual(state.draftAsk?.act, "Delete draft", "Delete a Draft asked nothing")
+        state.draftAsk?.perform()
+        XCTAssertEqual(stored(), ["b", "c", "open"])
 
-        // A list that changed during the wait deletes nothing and says so.
-        state.dropAllDrafts(presses: presses)
+        state.draftAsk = nil
+        state.askDropAllDrafts()
+        XCTAssertEqual(stored(), ["b", "c", "open"], "Clear All Drafts deleted before its answer")
+        XCTAssertEqual(state.draftAsk?.title, "Delete 2 drafts?", "Clear All Drafts names how many")
+        // A list that changed under the question deletes nothing and says so.
         CardDrafts.remove("b")
-        presses.flush()
-        XCTAssertEqual(stored(), ["open"])
+        state.draftAsk?.perform()
+        XCTAssertEqual(stored(), ["c", "open"])
         XCTAssertEqual(state.draftNotice, BoardDraftWords.changed)
+        state.askDropAllDrafts()
+        state.draftAsk?.perform()
+        XCTAssertEqual(stored(), ["open"])
     }
 
     // MARK: - Clear all

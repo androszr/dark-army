@@ -245,8 +245,7 @@ struct TerminalCloser {
             agent: agent, card: TerminalCloseRule.card(for: session, on: client.snapshot.board),
             permissionOpen: client.snapshot.permissions.contains { $0.sessionId == session },
             name: name(agent),
-            busy: actions.isWrappingUp(agent) || actions.isStopping(agent),
-            ended: desk.ended.contains(session))
+            busy: actions.isWrappingUp(agent) || actions.isStopping(agent))
     }
 
     func name(_ agent: Agent) -> String {
@@ -269,9 +268,7 @@ struct TerminalCloser {
     }
 
     func press(byKey: Bool) {
-        desk.press(session, byKey: byKey, facts: facts) {
-            actions.closeTerminal($0, client: client)
-        }
+        desk.press(session, byKey: byKey, facts: facts)
     }
 
     private func confirm(_ asked: TerminalTabQuestion) {
@@ -314,7 +311,6 @@ struct TerminalWindowRoot: View {
                         .padding(.vertical, 6)
                 }
                 TerminalPane(agent: agent, client: client, name: closer.name(agent), asks: true,
-                             onEnded: { desk.note(session, ended: $0) },
                              onClose: { closer.press(byKey: false) },
                              onReport: {
                                  TerminalWindows.shared.onShowMain?()

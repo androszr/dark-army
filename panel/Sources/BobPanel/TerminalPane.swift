@@ -28,8 +28,6 @@ struct TerminalPane: View {
     var onInputFocus: (Bool) -> Void = { _ in }
     var onTerminalFocus: (Bool) -> Void = { _ in }
     var onAskHold: (Bool) -> Void = { _ in }
-    /// Whether the session on show has ended; false again where it is live.
-    var onEnded: (Bool) -> Void = { _ in }
     /// The ended row's two ways on, each only where the host has it.
     var onClose: (() -> Void)?
     var onReport: (() -> Void)?
@@ -60,7 +58,6 @@ struct TerminalPane: View {
          onInputFocus: @escaping (Bool) -> Void = { _ in },
          onTerminalFocus: @escaping (Bool) -> Void = { _ in },
          onAskHold: @escaping (Bool) -> Void = { _ in },
-         onEnded: @escaping (Bool) -> Void = { _ in },
          onClose: (() -> Void)? = nil, onReport: (() -> Void)? = nil) {
         self.agent = agent
         _client = ObservedObject(wrappedValue: client)
@@ -71,7 +68,6 @@ struct TerminalPane: View {
         self.onInputFocus = onInputFocus
         self.onTerminalFocus = onTerminalFocus
         self.onAskHold = onAskHold
-        self.onEnded = onEnded
         self.onClose = onClose
         self.onReport = onReport
         _ptySize = State(initialValue: PtySize(cols: cols, rows: rows))
@@ -128,10 +124,7 @@ struct TerminalPane: View {
                 },
                 onTitle: { title = $0 },
                 onNote: { note = $0 },
-                onExit: {
-                    link = .ended
-                    onEnded(true)
-                },
+                onExit: { link = .ended },
                 onFocus: { focused in
                     caret = focused
                     if focused { uses += 1 }
@@ -141,7 +134,6 @@ struct TerminalPane: View {
                 onLink: { up in
                     guard link != .ended else { return }
                     link = up ? .live : .reconnecting
-                    if up { onEnded(false) }
                 },
                 onUse: { presses += 1 })
             .background(TerminalLook.background)

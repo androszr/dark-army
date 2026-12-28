@@ -26,10 +26,11 @@ def test_the_shared_words_are_the_phones():
 
 
 def test_a_merge_result_never_leaves_by_itself():
-    """What a press came to stays until the person closes it, so nothing on
-    the Mac reads the rule's fade any more."""
-    readers = [p.name for p in PANEL.glob("*.swift") if "refusalsHoldSeconds" in p.read_text()]
-    assert readers == ["ReviewMergeAll.swift"]
+    """What a press came to stays until the person closes it: the rule's fade
+    is gone from both apps."""
+    readers = [p.name for home in (PANEL, PHONE) for p in home.glob("*.swift")
+               if "refusalsHoldSeconds" in p.read_text()]
+    assert readers == []
     state = (PANEL / "BoardState.swift").read_text()
     assert "@Published var mergeRun: BoardMergeRun?" in state
     for page in ("PanelView.swift", "BoardView.swift"):

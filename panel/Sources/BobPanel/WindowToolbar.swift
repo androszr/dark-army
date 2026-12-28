@@ -389,6 +389,7 @@ struct WindowToolbar: View {
                                          : { AnyView(BoardDraftsMenu(state: board,
                                                                      newCard: onNewCard)) },
                                      menuWords: BoardDraftWords.heading(board.drafts.count),
+                                     menuAsk: $board.draftAsk,
                                      action: onNewCard))
         }
         if searchesBoard, let ship { out.append(ship) }

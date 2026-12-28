@@ -171,7 +171,6 @@ enum UndoAction: String {
     case start = "start"
     case done = "done"
     case merge = "merge"
-    case clear = "clear"
     case followUp = "follow_up"
     case plan = "plan"
     case planIdeas = "plan_ideas"

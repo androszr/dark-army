@@ -221,9 +221,7 @@ struct AgentDetailPane: View {
                          onInputFocus: onInputFocus,
                          onTerminalFocus: onTerminalFocus,
                          onAskHold: onAskHold,
-                         onEnded: { [id = agent.sessionId] in closeDesk.note(id, ended: $0) },
-                         // Drawn once the session has ended: one press closes
-                         // it, or asks where its card would move with it.
+                         // Drawn once the session has ended; it asks first.
                          onClose: agent.canClose ? { closer.press(byKey: false) } : nil,
                          onReport: { show(.summary) })
                 .frame(width: geo.size.width, height: geo.size.height)

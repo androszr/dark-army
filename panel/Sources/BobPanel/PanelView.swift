@@ -2392,7 +2392,6 @@ struct PanelView: View {
                      onInputFocus: setStripEditing,
                      onTerminalFocus: { keys.terminalFocused = $0 },
                      onAskHold: { keys.askHeld = $0 },
-                     onEnded: { sessionDesk.note(agent.sessionId, ended: $0) },
                      onClose: { askClose(agent.sessionId, byKey: false) },
                      onReport: { nav.openAgent(agent.id, on: .board) })
     }
@@ -2439,14 +2438,11 @@ struct PanelView: View {
             card: TerminalCloseRule.card(for: sessionId, on: client.snapshot.board),
             permissionOpen: client.snapshot.permissions.contains { $0.sessionId == sessionId },
             name: tabWho(entry),
-            busy: actions.isWrappingUp(row.agent) || actions.isStopping(row.agent),
-            ended: sessionDesk.ended.contains(sessionId))
+            busy: actions.isWrappingUp(row.agent) || actions.isStopping(row.agent))
     }
 
     private func askClose(_ sessionId: String, byKey: Bool) {
-        sessionDesk.press(sessionId, byKey: byKey, facts: closeFacts(sessionId)) {
-            actions.closeTerminal($0, client: client)
-        }
+        sessionDesk.press(sessionId, byKey: byKey, facts: closeFacts(sessionId))
     }
 
     private func confirmTabClose(_ question: TerminalTabQuestion) {

@@ -68,7 +68,7 @@ final class TerminalTabPictures: XCTestCase {
         let words: TerminalCloseRule.Words
         switch ask {
         case .close(let it), .stop(let it): words = it
-        case .refuse, .now: words = TerminalCloseRule.Words(title: "", detail: "", verb: "")
+        case .refuse: words = TerminalCloseRule.Words(title: "", detail: "", verb: "")
         }
         return ZStack(alignment: .topLeading) {
             pane(count: 5, desk: desk, refusal: nil)

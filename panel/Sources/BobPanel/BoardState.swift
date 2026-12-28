@@ -897,6 +897,8 @@ final class BoardState: ObservableObject {
     @Published var drafts: [CardDraft] = []
     /// Why deleting the drafts deleted nothing; put away by the person.
     @Published var draftNotice = ""
+    /// The question at the arrow beside New card.
+    @Published var draftAsk: LookAsk?
     /// Banks the open composer every `CardDrafts.autosaveInterval`. `[weak
     /// self]` in the closure form: a `Timer` holding `self` strongly would
     /// keep `BoardState` alive for the life of the run loop.
@@ -1527,24 +1529,13 @@ final class BoardState: ObservableObject {
         drafts = CardDrafts.all()
     }
 
-    nonisolated static let dropAllDraftsPress = "drafts:clear"
-    nonisolated static func dropDraftPress(_ id: String) -> String { "draft:\(id)" }
-
-    /// The drafts still there: one whose deletion waits for Undo is gone.
-    func shownDrafts(held press: String?) -> [CardDraft] {
-        guard let press else { return drafts }
-        if press == Self.dropAllDraftsPress { return drafts.filter { $0.id == stagingId } }
-        return drafts.filter { Self.dropDraftPress($0.id) != press }
-    }
-
-    /// Deletes one draft and its files, held with Undo. The one open in the
-    /// composer is never deleted: its files are still on the form.
-    func dropDraft(_ draft: CardDraft, presses: LookPresses = .shared) {
+    /// Asks before one draft and its files go: nothing brings them back. The
+    /// one open in the composer is never deleted, its files are on the form.
+    func askDropDraft(_ draft: CardDraft) {
         let id = draft.id
         guard id != stagingId else { return }
         draftNotice = ""
-        presses.press(id: Self.dropDraftPress(id), words: "Draft deleted", counts: .clear) {
-            [weak self] in
+        draftAsk = BoardDraftWords.question(1, title: draft.displayTitle) { [weak self] in
             guard let self, id != self.stagingId else { return }
             CardDrafts.remove(id)
             Task.detached { CardAttachments.discard(id) }
@@ -1552,17 +1543,15 @@ final class BoardState: ObservableObject {
         }
     }
 
-    /// Deletes every draft but the open one, held with Undo, if there are
-    /// still as many as were named.
-    func dropAllDrafts(presses: LookPresses = .shared) {
-        let count = drafts.filter { $0.id != stagingId }.count
-        guard count > 0 else { return }
+    /// The same for every draft but the open one, if there are still as many
+    /// as the question named.
+    func askDropAllDrafts() {
+        let going = drafts.filter { $0.id != stagingId }
+        guard let first = going.first else { return }
         draftNotice = ""
-        presses.press(id: Self.dropAllDraftsPress,
-                      words: count == 1 ? "Draft deleted" : "\(count) drafts deleted",
-                      counts: .clear) { [weak self] in
+        draftAsk = BoardDraftWords.question(going.count, title: first.displayTitle) { [weak self] in
             guard let self else { return }
-            if let gone = CardDrafts.clearAll(expectedCount: count, excluding: self.stagingId) {
+            if let gone = CardDrafts.clearAll(expectedCount: going.count, excluding: self.stagingId) {
                 for id in gone { Task.detached { CardAttachments.discard(id) } }
             } else {
                 self.draftNotice = BoardDraftWords.changed
