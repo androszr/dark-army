@@ -2639,6 +2639,15 @@ redraw: `BoardVisibleCards` partitions the rows at the top of `columnsBody`.
 Pinned by `QuietPollTests` (0 client publishes across a whole check-in),
 `test_phone_unchanged_state.py`, `test_phone_reconnect_display.py`,
 `test_phone_held_picture.py` and `test_phone_board_project_filter.py`.
+A chat's turns, bubbles, names and receipts are worked out once per change
+(`ChatReading` in `CommChatView.swift`; `ChatHoldsStillTests` counts
+`CommChatView.worked`). A Board row never scans the board: its *sooner* slot
+comes from `SnapshotIndex` (`BoardStageScreenTests` counts
+`Board.neighbourScans`). The card cache publishes nothing
+(`QuietPollTests`).
+The Dashboard, the Board and a chat only call `show`, so they read the sheet
+router as a plain value (`phoneSheets`): a press does not redraw them
+(`View.phoneSheets(_:)` sets both ways of reading it).
 
 ## The home-screen tile keeps moving with the app closed
 

@@ -430,6 +430,13 @@ def test_the_phone_counts_the_work_cards_presses(action):
 
 def test_a_card_opened_from_the_queue_column_is_listed():
     assert "queue" in phone_analytics.PHONE_EVENTS["phone_card_opened"]["column"]
+    # How long a sheet took to open, and whether the phone was slowed.
+    cleaned = phone_analytics.clean_event("phone_sheet_closed", {
+        "kind": "card", "open_wait": "lt_300", "low_power": True})
+    assert cleaned["open_wait"] == "lt_300" and cleaned["low_power"] is True
+    other = phone_analytics.clean_event("phone_sheet_closed", {
+        "kind": "card", "open_wait": "12 ms"})
+    assert "open_wait" not in other
 
 
 def test_an_opening_is_admitted_with_only_its_listed_words():
