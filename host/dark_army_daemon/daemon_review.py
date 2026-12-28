@@ -367,7 +367,8 @@ class ReviewVerbsMixin:
             # Dark Army waits for; a deploy and a branch merge spell out
             # their own steps and need none.
             if deploy is None and merge is None \
-                    and await self._lacks_skill(canonical, str(tool), "review"):
+                    and await self._lacks_skill(canonical, str(tool), "review",
+                                                personal=True):
                 return False, plain_prompts.NEEDS_PACK
             executable = await loop.run_in_executor(
                 None, dispatch.resolve_executable, str(tool))

@@ -565,7 +565,7 @@ class ReviewBatchMixin:
         card = await self._board_call("get", head)
         if card is None:
             return False, merges.NO_CARD_REFUSAL
-        trunk = await self._merge_trunk(root)
+        trunk = await self._landing_trunk(root)
         tip = await self._merge_tip(root, f"refs/heads/{branch}")
         if not trunk or not tip:
             return False, await self._trunk_why(root)
@@ -633,7 +633,7 @@ class ReviewBatchMixin:
         folder. `(batch, "")`; `(None, "")` when the group changed and waits
         again; `(None, words)` when it cannot be made."""
         root, token = batch["root"], batch["token"]
-        trunk = await self._merge_trunk(root)
+        trunk = await self._landing_trunk(root)
         base = await self._merge_tip(root, f"refs/heads/{trunk}") \
             if trunk else ""
         if not base:
@@ -646,14 +646,6 @@ class ReviewBatchMixin:
             if not tips[cid]:
                 await self._batch_member_out(batch, cid,
                                              merges.NO_BRANCH_REFUSAL)
-                return None, ""
-            other = await asyncio.get_running_loop().run_in_executor(
-                None, self._foreign_branch_sync, root, branch, trunk)
-            if other:
-                await self._batch_member_out(
-                    batch, cid,
-                    merges.FOREIGN_COMMITS_REFUSAL.format(other, trunk,
-                                                          branch))
                 return None, ""
             folder = str(card.get("worktree_path") or "")
             if folder and await asyncio.get_running_loop().run_in_executor(
@@ -1437,7 +1429,7 @@ class ReviewBatchMixin:
         if status:
             stop("blocked", merges.DIRTY_FOLDER_REFUSAL)
             return
-        trunk = await self._merge_trunk(root)
+        trunk = await self._landing_trunk(root)
         if not trunk:
             stop("blocked", await self._trunk_why(root))
             return

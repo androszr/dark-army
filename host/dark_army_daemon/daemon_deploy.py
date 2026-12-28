@@ -416,16 +416,11 @@ class DeployVerbsMixin:
                 cards_by_short = store.cards_by_short_ids(shorts)
             except Exception:
                 logger.debug("deploy card lookup failed", exc_info=True)
-        # Fails closed: a trunk Dark Army cannot name is main or master only,
-        # and neither where origin names a branch there is no local copy of
-        # (the reading a card's base and a merge use).
+        # Fails closed: a trunk Dark Army cannot name is main or master only.
         refusal = ""
         if not trunk:
-            named = getattr(self, "_named_trunk_sync", None)
             if branch not in ("main", "master"):
                 refusal = deploys.TRUNK_UNKNOWN_REFUSAL.format(branch=branch)
-            elif named is not None and named(canonical):
-                refusal = self._trunk_why_sync(canonical)
         elif branch != trunk:
             refusal = deploys.NOT_TRUNK_REFUSAL.format(branch=branch,
                                                        trunk=trunk)

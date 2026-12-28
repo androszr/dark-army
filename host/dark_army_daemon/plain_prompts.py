@@ -43,12 +43,14 @@ def _project_folders(root: str) -> list:
     return [root]
 
 
-def has_skill(root: str, tool: str, name: str, config_dir: str = "") -> bool:
+def has_skill(root: str, tool: str, name: str, config_dir: str = "",
+              personal: bool = False) -> bool:
     """Whether `tool` started in `root` would find the skill `name`.
     **Blocking** (a few stats); executor only. `config_dir` is the Claude
     config folder of the account the session will run on (`""` is
-    `~/.claude`). Codex's personal folders count too (`~/.agents/skills` and
-    its own `skills`)."""
+    `~/.claude`). Codex's personal folders (`~/.agents/skills` and its own
+    `skills`) count only with `personal`: its written orders name the
+    project's path."""
     tool = str(tool or "claude")
     folders = _SKILL_DIRS.get(tool, _SKILL_DIRS["claude"])
     looks = [os.path.join(base, folder)
@@ -57,9 +59,9 @@ def has_skill(root: str, tool: str, name: str, config_dir: str = "") -> bool:
     home = os.path.expanduser("~")
     if tool == "claude" and config_dir:
         looks.append(os.path.join(config_dir, "skills"))
-    else:
+    elif tool != "codex" or personal:
         looks += [os.path.join(home, folder) for folder in folders]
-    if tool == "codex":
+    if tool == "codex" and personal:
         looks.append(os.path.join(
             os.environ.get("CODEX_HOME") or os.path.join(home, ".codex"),
             "skills"))

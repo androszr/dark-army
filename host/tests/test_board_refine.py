@@ -203,12 +203,15 @@ async def test_refinement_dispatches_the_card_tool(
     skill.mkdir(parents=True)
     (skill / "SKILL.md").write_text("x", encoding="utf-8")
     assert REAL_HAS_SKILL(str(tmp_path), tool, "buildidea")
-    # A skill in the person's own Codex folder counts for Codex.
+    # A skill in the person's own Codex folder counts only for refusing a
+    # Review: the written orders name the project's path.
     monkeypatch.delenv("CODEX_HOME", raising=False)
     theirs = tmp_path / "home" / ".codex" / "skills" / "theirs"
     theirs.mkdir(parents=True)
     (theirs / "SKILL.md").write_text("x", encoding="utf-8")
-    assert REAL_HAS_SKILL(str(tmp_path), tool, "theirs") == (tool == "codex")
+    assert not REAL_HAS_SKILL(str(tmp_path), tool, "theirs")
+    assert REAL_HAS_SKILL(str(tmp_path), tool, "theirs",
+                          personal=True) == (tool == "codex")
     # An enrolled subfolder reads its repository's skills, and a session on
     # another Claude account reads that account's own folder.
     (tmp_path / ".git").mkdir()
