@@ -1,6 +1,5 @@
 """A Lead's second report on a hand-off, sent after its helpers finish, reaches
-the Chief Agent like the first (`docs/chief-agent.md`, *Only Bob asks the
-person*)."""
+the Chief Agent like the first (`docs/chief-agent.md`, `_chief_follow_up`)."""
 
 from __future__ import annotations
 
