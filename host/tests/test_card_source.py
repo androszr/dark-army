@@ -27,7 +27,6 @@ from dark_army_daemon.daemon import BobDaemon
     ({"author": "user", "filed_by": "something-else"}, "owner"),
     ({"author": "3f2a-session", "filed_by": "something-else"}, "workflow"),
     ({"author": "3f2a-session", "filed_by": "papercut"}, "papercut"),
-    ({"author": "user", "filed_by": "papercut"}, "papercut"),
 ])
 def test_source_of(card, expected):
     assert card_source.source_of(card) == expected

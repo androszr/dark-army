@@ -92,6 +92,29 @@ red, whatever reason it gives, until the person has pressed yes to it:
    reviewer reads bodies.
 4. Once the branch is on main its yes is gone.
 
+**A review held up by the limit alone says so.** Its orders (only where the
+project holds `tools/suite_budget.py`) have it ask before it answers, commit
+`budget.json`, and write under its `VERDICT: STOP` and form the one line
+`Stop cause: the test limits and nothing else`, with the raise line of each
+`ask-raise` run (the one ending `because <reason>`) straight under it; the
+tool's own `test budget: commit …` line is passed over. The raises are kept
+in the review's stored form
+(`daemon_test_limits.stop_wishes`; prose is never read, and a missing, extra or
+damaged line leaves an ordinary stop). The card then carries one word,
+`limits_stop`, compared with the recorded answers:
+
+| Word | What it means |
+|---|---|
+| `refused` | a raise it named was answered anything but a press on Yes (a no is remembered) |
+| `unasked` | one has no matching question: the same card, branch, suite and tests, at least the same numbers |
+| `waiting` | one is asked and open |
+| `approved` | every one was allowed: the card reads as waiting to merge, with no raised hand |
+| `changed` | the branch is not at the reviewed commit, or cannot be read |
+
+Any commit after the review takes a yes back for the card, tests or not:
+nobody has reviewed it. A yes merges nothing and is no passed review; the next
+Review & merge judges the card again.
+
 The record that carries this across a restart is `~/.dark-army/test-limits.json`
 (0600). A run outside a merge check reads it, to say what the merge will say.
 It is not a wall against a program running as the same user, which could write

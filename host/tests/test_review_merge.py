@@ -12,7 +12,8 @@ import time
 
 import pytest
 
-from dark_army_daemon import dispatch, merges, origin, terminal_title
+from dark_army_daemon import (dispatch, git_fingerprint, merges, origin,
+                              terminal_title)
 from dark_army_daemon.api_server import ApiServer
 from tests.test_merge_card import (  # noqa: F401  (fixtures and helpers)
     STEPS, _check_text, _done_card, _git, _rev, _settle,
@@ -197,7 +198,7 @@ async def test_ship_arms_the_pending_merge_with_the_fresh_tip_and_closes(
 
 
 @pytest.mark.asyncio
-async def test_stop_arms_nothing(daemon, repo, monkeypatch):
+async def test_stop_arms_nothing(daemon, repo, monkeypatch, tmp_path):
     d, store = daemon
     opened: list = []
     _stub_spawn(d, monkeypatch, repo, opened)
@@ -234,6 +235,38 @@ async def test_stop_arms_nothing(daemon, repo, monkeypatch):
     snap = d._decorate_card_for_snapshot(
         d._trim_card_for_snapshot(store.get(card["id"])), {})
     assert "review_merge_running" not in snap
+    assert "limits_stop" not in snap
+
+    def read():
+        return d._decorate_card_for_snapshot(
+            d._trim_card_for_snapshot(store.get(card["id"])), {})
+
+    branch = card["worktree_branch"]
+    await d._review_merge_from_answer(card["id"], {}, (
+        f"VERDICT: STOP \u2014 the test limit\n{_RUBRIC}\n{merges.STOP_CAUSE}\n"
+        f"host +3 tests +0.42 s on {branch} as {'a' * 64} because it guards"))
+    assert '"limits"' in store.get(card["id"])["review_rubric"]
+    assert d._review_merge_pending == {} and closed == []
+    assert store.get(card["id"])["column_name"] == "done"
+    snap = read()
+    assert snap["limits_stop"] == "unasked" and "review_rubric" not in snap
+    d._needs_you_drifted(store.cards(), active=set())
+    assert git_fingerprint.branch_tip(repo, branch) == _rev(repo, branch)
+    _git(card["worktree_path"], "commit", "-q", "--allow-empty", "-m", "more")
+    assert read()["limits_stop"] == "changed"
+    assert d._needs_you_drifted(store.cards(), active=set()) is True
+    assert d._needs_you_drifted(store.cards(), active=set()) is False
+    _git(repo, "pack-refs", "--all")
+    assert git_fingerprint.branch_tip(repo, branch) == _rev(repo, branch)
+
+    def prompt():
+        return dispatch.review_merge_prompt(
+            card, branch=branch, trunk="main", worktree=str(tmp_path))
+
+    assert merges.STOP_CAUSE not in prompt()
+    (tmp_path / "tools").mkdir()
+    (tmp_path / "tools" / "suite_budget.py").write_text("")
+    assert merges.STOP_CAUSE in prompt()
 
 
 async def _armed(d, store, repo, monkeypatch):

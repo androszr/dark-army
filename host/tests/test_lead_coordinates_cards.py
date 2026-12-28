@@ -167,6 +167,25 @@ async def test_plan_attached_and_finished_go_to_the_lead(daemon, monkeypatch):
     await d._chief_pass(1030.0)
     assert len(queued) == 2 and "dark_army_review_merge" in queued[1][1]
     assert "it needs nobody's word" in queued[1][1]
+    # A stop on the test limits alone: told once, then once more on the yes,
+    # and the next review's own commits are no new stop.
+    for at, told, words, card in (
+            (1031.0, 3, "a test limit waits for your yes",
+             {"limits_stop": "waiting"}),
+            (1032.0, 4, "dark_army_review_merge", {"limits_stop": "approved"}),
+            (1033.0, 4, "", {"limits_stop": "approved"}),
+            (1034.0, 4, "", {"limits_stop": "changed",
+                             "review_merge_running": True})):
+        d._board_state = {"cards": [_card(column="done", review_verdict="stop",
+                                          **card)]}
+        await d._chief_pass(at)
+        assert len(queued) == told and words in queued[-1][1], card
+    # The yes came before the stop was written down: still told.
+    d._chief_review_stopped("c1")
+    d._board_state = {"cards": [_card(column="done", review_verdict="stop",
+                                      limits_stop="approved")]}
+    await d._chief_pass(1035.0)
+    assert len(queued) == 5 and "dark_army_review_merge" in queued[4][1]
     # Merged: the coordination ends.
     d._board_state = {"cards": [_card(column="done", merge_state="merged")]}
     await d._chief_pass(1040.0)

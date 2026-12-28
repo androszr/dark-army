@@ -99,6 +99,10 @@ final class RunRailTests: XCTestCase {
         c.reviewVerdict = "stop"
         XCTAssertEqual(marks(CardJourney.reviewMergeRail(card: c)),
                        [.passed, .passed, .stopped, .ahead, .ahead])
+        c.limitsStop = "approved"
+        let approved = CardJourney.reviewMergeRail(card: c)
+        XCTAssertEqual(marks(approved), [.passed, .passed, .current, .ahead, .ahead])
+        XCTAssertEqual(approved?.caption, "Test limits approved. Waiting to merge")
         c.reviewVerdict = "ship"
         c.mergeState = "conflict"
         XCTAssertEqual(marks(CardJourney.reviewMergeRail(card: c)),

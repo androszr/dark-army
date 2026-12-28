@@ -38,7 +38,8 @@ phone's board — and always on the conservative fallback
   outlining Delete over Refine. The store clears the note on a Refine or a
   column write. A Done card whose review said STOP needs the person too while
   nobody carries it (`_stop_unwatched`: the Chief Agent closed, no Lead on the
-  card, no review or merge running); its mark names the version judged. **Delete closes the planning terminal**
+  card, no review or merge running, and not a test limit the person has
+  approved, `docs/test-budget.md`); its mark names the version judged. **Delete closes the planning terminal**
   (`_close_no_work_terminal`: the session by `refine_session_id`, never
   `refine_state`, through `_close_session_terminal`'s identity re-check; a
   refusal is logged, not blocking), and `delete(no_work_ok=True)` is the one

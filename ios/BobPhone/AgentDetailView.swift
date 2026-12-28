@@ -1481,8 +1481,11 @@ enum CardJourney {
             break
         }
         if verdict == "stop" {
-            return RunRail(kind: .reviewMerge, stops: stops(labels, at: 2, mark: .stopped),
-                           caption: line ?? "The review said STOP")
+            let approved = card.limitsStop == "approved" && card.mergeState.isEmpty
+            return RunRail(kind: .reviewMerge,
+                           stops: stops(labels, at: 2, mark: approved ? .current : .stopped),
+                           caption: line ?? CardMerge.limitsReason(card.limitsStop)?.headline
+                               ?? "The review said STOP")
         }
         if CardMerge.stopStates.contains(card.mergeState) {
             return RunRail(kind: .reviewMerge,

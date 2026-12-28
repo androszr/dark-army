@@ -35,6 +35,8 @@ import hashlib
 
 from typing import Iterable, Mapping, Optional, Sequence, Set
 
+from . import merges
+
 #: Link states that mean an assistant may be editing this project's tree right
 #: now. `ended` is deliberately absent: a dead session cannot edit anything, so
 #: a card sitting in In progress with an ended session holds no claim and its
@@ -426,7 +428,9 @@ def needs_you_words(card: Optional[Mapping]) -> str:
         return (f"nothing to do, {note.rstrip('.')}: "
                 "delete the card or refine it again")
     if _said_stop(card):
-        return "the review said STOP: open the card to read why"
+        words = merges.stop_words(card)
+        return (words if card.get("limits_stop") in merges.LIMITS_STOP_WORDS
+                else words + ": open the card to read why")
     if str(card.get("link_state") or "") == "ended":
         # A batch member cannot be started again on its own
         # (`dispatch.ended_run_restartable`).

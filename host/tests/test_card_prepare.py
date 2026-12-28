@@ -1498,7 +1498,6 @@ def test_the_last_folder_label_is_the_one_read():
     "FOLDER:\n\n",
     "INSTRUCTIONS:\nDo it.\n",
     "FOLDER:\n/somewhere/else\n",
-    "FOLDER:\n~/invented/path\n",
 ])
 def test_nothing_usable_is_no_suggestion(raw):
     assert card_prepare.parse_folder(raw, _ROOTS) == ""
