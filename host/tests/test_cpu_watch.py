@@ -71,7 +71,10 @@ def test_group_machine_counts_a_session_under_a_carrier():
     host, broker, carrier, sess, tool = 100, 50, 51, 60, 61
     rows = [
         (host, 1, 0, "/Applications/Dark Army.app/Contents/MacOS/Dark Army"),
-        (broker, 1, 0, "/x/python -m dark_army_daemon.pty_broker --port 1"),
+        # The keeper is a job itself: its parent is a carrier, not the app.
+        (49, 1, 0, "/x/python -m dark_army_daemon.terminal_carrier "
+                   "--sock /y/carrier-cd.sock"),
+        (broker, 49, 0, "/x/python -m dark_army_daemon.pty_broker --port 1"),
         (carrier, 1, 0, "/x/python -m dark_army_daemon.terminal_carrier "
                         "--sock /y/carrier-ab.sock"),
         (sess, carrier, 0, "/Users/u/.local/bin/claude --name x"),

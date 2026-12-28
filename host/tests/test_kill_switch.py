@@ -179,10 +179,17 @@ def test_a_terminal_carrier_and_its_agent_are_both_victims_child_first():
           "dark_army_daemon.terminal_carrier", "--sock",
           STATE + "/carrier-0123456789ab.sock"),
         P(401, 400, "/Users/someone/.local/bin/claude"),
+        # The keeper is a job too: it sits under a helper of its own.
+        P(410, 1, BUNDLE + "/Contents/MacOS/python", "-m",
+          "dark_army_daemon.terminal_carrier", "--sock",
+          STATE + "/carrier-ba9876543210.sock"),
+        P(411, 410, BUNDLE + "/Contents/MacOS/python", "-m",
+          "dark_army_daemon.pty_broker"),
     ]
     plan = ks.plan(procs, bundle_root=BUNDLE, state_dir=STATE, own_pid=0)
     order = [p.pid for p in plan.victims]
     assert order.index(401) < order.index(400)
+    assert order.index(411) < order.index(410)
     # In a checkout there is no bundle root: the module rule names it.
     plan = ks.plan(procs, bundle_root="", state_dir=STATE, own_pid=0)
     assert {400, 401} <= {p.pid for p in plan.victims}
@@ -408,6 +415,16 @@ def test_the_emergency_menu_leads_with_the_kill_switch(monkeypatch):
     assert app._menu.keys()[0] == app_module.KILL_SWITCH_TITLE
 
 
+def _stand_in_host(monkeypatch, app_module) -> list:
+    """Records what the press asks of the terminal host."""
+    stood: list = []
+    host = type("H", (), {
+        "stand_down": lambda self, on=True: stood.append(on),
+        "terminals": lambda self: []})()
+    monkeypatch.setattr(app_module.ptyhost, "current", lambda: host)
+    return stood
+
+
 def _kill_now_app(monkeypatch, plan):
     from dark_army_menubar import app as app_module
 
@@ -541,3 +558,57 @@ def test_a_note_that_fails_never_stops_the_press(monkeypatch, tmp_path):
     app_module, app, exits, signalled = _kill_now_app(monkeypatch, plan)
     app_module.BobCompanionApp._kill_now(app)
     assert signalled == [11] and exits == [0]
+
+
+# ── nothing starts a keeper while the press is working ───────────────────
+
+
+def test_stand_down_comes_before_the_plan(monkeypatch):
+    app_module, app, exits, _signalled = _kill_now_app(monkeypatch, ks.Plan())
+    stood = _stand_in_host(monkeypatch, app_module)
+    at_plan = []
+    app._kill_plan = lambda: at_plan.extend(stood) or ks.Plan()
+    app_module.BobCompanionApp._kill_now(app)
+    assert at_plan == [True] and stood == [True]
+    assert exits == [0]
+
+
+@pytest.mark.asyncio
+async def test_stand_down_starts_nothing_when_the_link_drops(
+        monkeypatch, tmp_path):
+    from dark_army_daemon import ptyhost
+    started = []
+
+    async def job(*_a, **_kw):
+        started.append("job")
+
+    monkeypatch.setattr(ptyhost.terminal_carrier, "start", job)
+    host = ptyhost.PtyHost(persist=True, sock_path=str(tmp_path / "s.sock"),
+                           keeper_job=True)
+    monkeypatch.setattr(host, "_spawn_broker", lambda: started.append("old"))
+    host.stand_down()
+    host._schedule_reconnect()  # what a dropped link does
+    assert host._reconnect_task is None
+    assert await host.attach() is False
+    assert started == []
+
+
+def test_stand_down_never_stops_the_press(monkeypatch):
+    app_module, app, exits, _signalled = _kill_now_app(monkeypatch, ks.Plan())
+    monkeypatch.setattr(app_module.ptyhost, "current", lambda: None)
+    app_module.BobCompanionApp._kill_now(app)
+
+    def broken():
+        raise RuntimeError("no host today")
+
+    monkeypatch.setattr(app_module.ptyhost, "current", broken)
+    app_module.BobCompanionApp._kill_now(app)
+    assert exits == [0, 0]
+
+
+def test_stand_down_is_undone_when_the_sweep_is_refused(monkeypatch):
+    plan = ks.Plan(victims=[], overflowed=True)
+    app_module, app, _exits, _signalled = _kill_now_app(monkeypatch, plan)
+    stood = _stand_in_host(monkeypatch, app_module)
+    app_module.BobCompanionApp._kill_now(app)
+    assert stood == [True, False]

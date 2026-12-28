@@ -46,7 +46,7 @@ from typing import Optional
 
 import psutil
 
-from . import broker_stop, origin, subprocess_env, terminal_carrier
+from . import app_group, broker_stop, origin, subprocess_env, terminal_carrier
 from .vtgrid import MAX_COLS, MAX_ROWS, MIN_COLS, MIN_ROWS, Screen
 
 logger = logging.getLogger("dark-army.ptyhost")
@@ -110,6 +110,11 @@ DESCENT_CACHE_SECONDS = 5.0
 #: exact `-m`, never as a substring of a joined command line: `grep`, an
 #: editor and this project's own tests all mention this name.
 BROKER_MODULE = "dark_army_daemon.pty_broker"
+
+#: The launchd label of the keeper's own job (`_start_keeper`). A module
+#: global so a test uses a prefix of its own.
+KEEPER_LABEL_PREFIX = "com.dark-army.keeper."
+
 #: The most brokers one sweep will ever signal, so a pathological machine
 #: cannot turn a single attach into a hundred signals.
 MAX_STRAY_SWEEP = 8
@@ -216,13 +221,29 @@ class PtyHost:
                  sock_path: Optional[str] = None,
                  pid_path: Optional[str] = None,
                  hook_sock: Optional[str] = None,
-                 own_groups: bool = False, carrier_dir: str = ""):
+                 own_groups: bool = False, carrier_dir: str = "",
+                 keeper_job: bool = False):
         #: Each terminal in a macOS app group of its own
         #: (`terminal_carrier`): the keeper's engine needs `carrier_dir`
         #: too; the daemon's host passes the wish on to the keeper it spawns.
         #: Off unless asked, so nothing registers a launchd job by accident.
         self.own_groups = bool(own_groups)
         self.carrier_dir = carrier_dir or ""
+        #: The keeper this host starts is a launchd job, in an app group of
+        #: its own. Off unless asked, like `own_groups`.
+        self.keeper_job = bool(keeper_job)
+        #: `(outcome, started, reason)` once per keeper met: what app group
+        #: it is really in, and how it came to run.
+        self.on_keeper = None
+        #: `(started, reason)` of a start this host made and has not yet
+        #: connected to; None for a keeper that was found.
+        self._keeper_started: Optional[tuple] = None
+        self._groups_read: set = set()
+        #: One attach at a time: a start waits on launchd, so two callers
+        #: could otherwise both start a keeper.
+        self._attach_lock = asyncio.Lock()
+        #: Set by the kill switch's thread alone (`stand_down`).
+        self._stood_down = False
         #: `(outcome, reason)` for each terminal opened through the keeper.
         self.on_started = None
         #: What the connected keeper's hello said, and the keeper pids whose
@@ -887,12 +908,37 @@ class PtyHost:
         into this host. No-op when `persist` is off."""
         if not self.persist:
             return True
+        if self._stood_down:
+            return False
         self._closing = False
         if self._writer is not None and not self._writer.is_closing():
             return True
         if not self.sock_path:
             logger.warning("pty broker not started: no socket path was given")
             return False
+        async with self._attach_lock:
+            # Asked again: whoever held the lock may have connected, or the
+            # daemon or the kill switch may have said stop.
+            if self._stood_down or self._closing:
+                return False
+            if self._writer is not None and not self._writer.is_closing():
+                return True
+            return await self._attach_locked()
+
+    def stand_down(self, on: bool = True) -> None:
+        """The kill switch: connect to and start no keeper while it works.
+        Called off the loop and never waits for it."""
+        self._stood_down = bool(on)
+        loop = self._loop
+        if on or loop is None:
+            return
+        # A link that dropped while standing down scheduled no reconnect.
+        try:
+            loop.call_soon_threadsafe(self._schedule_reconnect)
+        except RuntimeError:
+            pass
+
+    async def _attach_locked(self) -> bool:
         outcome = await self._broker_connect()
         connected = outcome == CONNECT_CONNECTED
         if not connected:
@@ -902,7 +948,7 @@ class PtyHost:
                 # terminals for good; the reconnect loop retries instead.
                 self._schedule_reconnect()
                 return False
-            self._spawn_broker()
+            await self._start_keeper()
             for _ in range(40):
                 await asyncio.sleep(0.05)
                 if await self._broker_connect() == CONNECT_CONNECTED:
@@ -1105,6 +1151,32 @@ class PtyHost:
             term.session_id = sid
             self._by_session[sid] = handle
 
+    def _read_group(self) -> None:
+        """Once per keeper: whether a Force Quit of Dark Army would end it.
+        A reading and not a flag, since a restart of the app changes it, and
+        it never changes what happens next."""
+        started, reason = self._keeper_started or ("found", "none")
+        self._keeper_started = None
+        pid = self._broker_pid
+        if pid <= 0 or pid == os.getpid() or pid in self._groups_read:
+            return
+        self._groups_read.add(pid)
+        shared = app_group.shared(os.getpid(), pid)
+        if shared:
+            logger.warning(
+                "the pty broker is in Dark Army's own app group; a Force Quit "
+                "of Dark Army ends every terminal until Dark Army is "
+                "restarted from its app or the broker is replaced")
+        cb = self.on_keeper
+        if cb is None:
+            return
+        outcome = "unknown" if shared is None else (
+            "shared" if shared else "apart")
+        try:
+            cb(outcome, started, reason)
+        except Exception:
+            logger.debug("on_keeper failed", exc_info=True)
+
     async def _broker_connect(self) -> str:
         """`connected` / `refused` / `unreadable`. Only `refused` — nothing
         listening at all — lets `attach()` spawn a broker."""
@@ -1173,6 +1245,7 @@ class PtyHost:
                 "the pty broker predates separate app groups; a Force Quit "
                 "of an app an agent opened can still end every terminal until "
                 "it is replaced")
+        self._read_group()
         # The old terminals are kept just long enough to carry the panel's
         # open sockets across the reattach.
         old_terms = dict(self._terms)
@@ -1311,7 +1384,8 @@ class PtyHost:
                            len(sent), sent)
         return pids
 
-    def _spawn_broker(self) -> None:
+    def _keeper_command(self) -> tuple:
+        """`(argv, env)` of the keeper this host starts, either way."""
         env = os.environ.copy()
         pkg_root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
         cur = env.get("PYTHONPATH", "")
@@ -1330,6 +1404,11 @@ class PtyHost:
         argv.extend(["--sock", self.sock_path])
         argv.extend(["--pidfile", self.pid_path or os.path.join(
             os.path.dirname(self.sock_path) or ".", "pty.pid")])
+        return argv, env
+
+    def _spawn_broker(self) -> None:
+        """The old way: a child of this process, in its app group."""
+        argv, env = self._keeper_command()
         self._asked_stop = False
         try:
             self._broker_proc = subprocess.Popen(
@@ -1338,6 +1417,54 @@ class PtyHost:
                 close_fds=True)
         except OSError:
             logger.warning("could not start pty broker", exc_info=True)
+
+    async def _start_keeper(self) -> None:
+        """Start a keeper in an app group of its own, so a Force Quit of Dark
+        Army does not end it (`docs/pty-broker-contract.md`, *The keeper has
+        its own group too*)."""
+        if not self.keeper_job:
+            self._keeper_started = ("old_way", "none")
+            self._spawn_broker()
+            return
+        argv, env = self._keeper_command()
+        self._asked_stop = False
+        self._broker_proc = None
+        self._keeper_started = ("job", "none")
+        try:
+            cwd = os.getcwd()
+        except OSError:
+            cwd = "/"
+        try:
+            null = terminal_carrier.null_terminal()
+        except OSError:
+            self._start_the_old_way("launchctl_failed")
+            return
+        try:
+            keeper = await terminal_carrier.start(
+                argv, cwd, env, null, os.path.dirname(self.sock_path) or ".",
+                label_prefix=KEEPER_LABEL_PREFIX, job_env=env)
+        except terminal_carrier.CarrierUnavailable as exc:
+            self._start_the_old_way(exc.reason)
+            return
+        except OSError:
+            # Handed over: a second start could make a second keeper. The
+            # caller's wait finds this one, or there is none.
+            self._keeper_started = ("job", "no_answer")
+            logger.warning("the pty broker was handed to launchd and did not "
+                           "answer (no_answer)")
+            return
+        finally:
+            os.close(null)
+        keeper.let_go()
+
+    def _start_the_old_way(self, reason: str) -> None:
+        """launchd would not: one unprotected keeper beats no terminal."""
+        logger.warning(
+            "the pty broker could not start as a job (%s); starting it the "
+            "old way, in Dark Army's own app group", reason)
+        if not self._stood_down:
+            self._keeper_started = ("old_way", reason)
+            self._spawn_broker()
 
     async def _broker_listen(self) -> None:
         reader = self._reader
@@ -1459,7 +1586,7 @@ class PtyHost:
     def _schedule_reconnect(self) -> None:
         """One reconnect task at a time, and none once `disconnect()` has
         said the daemon is going down."""
-        if self._closing or not self.persist:
+        if self._closing or self._stood_down or not self.persist:
             return
         task = self._reconnect_task
         if task is not None and not task.done():

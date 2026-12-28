@@ -67,6 +67,12 @@ app group*) rather than under the broker. A carrier's parent is launchd; its
 own argv names it (`-m dark_army_daemon.terminal_carrier`), and its agent is
 swept as its child, child first.
 
+The keeper has such a helper of its own (*The keeper has its own group too*,
+there), named by the same rule, with the keeper swept as its child. Before the
+plan is made, `_kill_now` stands the terminal host down (`PtyHost.stand_down`),
+so the dropped link starts no fresh keeper during the press; a refused,
+over-wide plan stands it back up.
+
 Above `MAX_VICTIMS` (240) the plan **signals nothing at all** and says so. An
 over-wide sweep is the one failure this button must never have. It was 200
 until carriers added one process per terminal (34 terminals have been seen in

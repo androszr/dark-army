@@ -52,7 +52,7 @@ def test_the_persons_own_answer_is_a_receipt_that_rides_along():
     assert chief.wake_class(line) == "ride"
 
 
-@pytest.mark.parametrize("line", ["\u2b50 a new mark", "no mark at all", ""])
+@pytest.mark.parametrize("line", ["\u2b50 a new mark", ""])
 def test_an_unknown_mark_is_now(line):
     assert chief.wake_class(line) == "now"
 

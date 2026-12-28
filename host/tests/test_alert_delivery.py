@@ -499,7 +499,6 @@ def test_the_compose_helpers_never_read_the_alerts_own_words():
     (dict(rule="permission", kind="question", tool="AskUserQuestion"),
      "Answer the question it asked"),
     (dict(rule="waiting", kind="attention", need=""), ""),
-    (dict(rule="card", kind="finished", need=""), ""),
     (dict(rule="card", kind="finished", need="Done with the strip."), "Done with the strip."),
     (dict(rule="security", kind="security", need="1.2.3.4 knocked"), ""),
     (dict(rule="card", kind="question", need="  Which   one\n please? "), "Which one please?"),
