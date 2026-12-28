@@ -48,12 +48,13 @@ decision that is really yours, it takes one tap:
 ## The crew
 
 You can run every agent yourself. When there is more work than you want to
-steer, open a standing helper from the sidebar's **Team** list. None of them runs
-before you first open it or start the Chief Agent. When you start him, the Scout
-Agent and the Delivery Agent open beside him: each writes one line of greeting,
-does no other work and waits. Close one and it stays closed until you open it, or
-next start the Chief Agent. Opening Dark Army starts none of them; only the Scout
-Agent comes back by himself once a day, if his daily reading is on.
+steer, open a standing helper from the sidebar's **Team** list. None of them
+runs before you first open it or start the Chief Agent. When you start him, the
+Scout Agent and the Delivery Agent open beside him: each writes one line of
+greeting, does no other work and waits. Close one and it stays closed until you
+open it, or next start the Chief Agent. Opening Dark Army starts none of them;
+only the Scout Agent comes back by himself once a day, if his daily reading is
+on.
 
 | Who | What they do |
 |---|---|
