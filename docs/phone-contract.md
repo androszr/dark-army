@@ -297,7 +297,9 @@ bar keeps the one filled verb, and the menu row stays. It opens the *What
 should change?* box, and the page scrolls to it from there, from the menu row,
 the "Move to" rows and Edit alike, again on each press with the box already
 open. The box shows four lines and scrolls inside itself past eight (two and
-three at the largest text sizes); a text over the limit says by how much.
+three at the largest text sizes); a text over the limit says by how much. At
+those sizes the example under the field is not drawn; VoiceOver still speaks
+it as the field's hint.
 
 **Three tabs and three pages** (`PhoneCardLayout`): Summary, Work, Plan; the
 pages Details (cost and time, branch and merge, how the run went, who worked
