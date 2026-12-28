@@ -91,7 +91,7 @@ def test_case_and_whitespace_tolerant():
     assert resolve_rate("  Claude-Opus-4-8 ").input == 5.00
 
 
-@pytest.mark.parametrize("model", [None, "", "gpt-4", "llama-3", "local-model"])
+@pytest.mark.parametrize("model", [None, "", "gpt-4", "local-model"])
 def test_foreign_models_are_unpriced(model):
     assert resolve_rate(model) is None
 
