@@ -59,7 +59,7 @@ MIN_HEADINGS = 5
 FAIL_REASONS = ("no_room", "launch_refused", "new_session_silent",
                 "identity_changed", "bind_refused", "person_typed",
                 "timed_out", "dispatch_off", "not_hosted", "switched_off",
-                "prompt_open", "local_down")
+                "prompt_open", "local_down", "card_done")
 #: The kinds of session that may be handed over.
 KINDS = ("card", "mission", "mission_tab", "adhoc")
 #: How long a given-up local switch keeps its reason on the row.
@@ -408,6 +408,7 @@ _FAIL_WORDS = {
     "switched_off": "hand-off was switched off",
     "prompt_open": "the agent is waiting on you",
     "local_down": "the model it would switch to is no longer available",
+    "card_done": "the card is already finished",
 }
 
 
