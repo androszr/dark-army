@@ -3485,6 +3485,18 @@ class ChiefMixin:
         return chief.hold_risky(state.get("open_asks") or [],
                                 state.setdefault("risky_marks", []))
 
+    def _queue_prune_notified(self, state: dict) -> dict:
+        """Drop the keys of questions that left the queue too long ago
+        (`chief.prune_notified`); returns the map kept."""
+        state["notified"] = chief.prune_notified(
+            state.get("notified") or {},
+            {chief.queue_notify_key(a.get("source"), a.get("session_id"),
+                                    a.get("question"))
+             for a in state.get("open_asks") or []
+             if a.get("source") in ("chief", "delegate")},
+            time.time())
+        return state["notified"]
+
     def _queue_save(self) -> None:
         """Write `chief-queue.json` after a change to the queue. The payload
         is copied on the loop and written on the executor (a write is never
@@ -3499,14 +3511,7 @@ class ChiefMixin:
         snoozed = dict(self._chief_state().get("snoozed") or {})
         ready_asked = list(self._chief_state().get("ready_asked") or [])
         reminded = sorted(self._chief_state().get("reminded_cards") or ())
-        notified = chief.prune_notified(
-            self._chief_state().get("notified") or {},
-            {chief.queue_notify_key(a.get("source"), a.get("session_id"),
-                                    a.get("question"))
-             for a in items},
-            time.time())
-        self._chief_state()["notified"] = notified
-        notified = dict(notified)
+        notified = dict(self._queue_prune_notified(self._chief_state()))
         path = paths.CHIEF_QUEUE_PATH
         seq = self.__dict__["_queue_save_seq"] = (
             self.__dict__.get("_queue_save_seq", 0) + 1)
@@ -3563,6 +3568,10 @@ class ChiefMixin:
         age. Past `chief.MAX_OPEN_ASKS` filed items the oldest leaves with a
         line for him and a count; card items are capped apart
         (`chief.MAX_QUEUE_CARDS`)."""
+        # Before the item is in: once it is open its key is kept at any age,
+        # and a question asked again days later would never be announced.
+        self._queue_prune_notified(state)
+
         def key(a):
             return a.get("digest") or a.get("question")
 

@@ -136,8 +136,15 @@ def test_restart_remembers_a_question_that_has_left_the_queue(monkeypatch):
     d = _daemon(monkeypatch)
     assert d._chief_ask_settle(ask_id=_ask(d))
     again = _daemon(monkeypatch)
-    _ask(again)
+    ident = _ask(again)
     assert again.rows == [] and _outcomes(again) == ["repeat"]
+    # Asked again after the memory has run out, with no save in between.
+    assert again._chief_ask_settle(ask_id=ident)
+    kept = again._chief_state()["notified"]
+    kept.update({k: v - chief.QUEUE_NOTIFIED_FORGET_SECONDS - 1
+                 for k, v in kept.items()})
+    _ask(again)
+    assert len(again.rows) == 1 and _outcomes(again) == ["repeat", "raised"]
 
 
 def test_the_notified_map_reads_back_and_shrugs_off_damage(tmp_path):
