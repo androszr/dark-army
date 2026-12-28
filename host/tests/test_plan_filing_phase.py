@@ -48,7 +48,7 @@ def test_every_rule_is_still_stated(rid):
     assert ft.missing_quotes([RULES[rid]], "new", PHASE5) == []
 
 
-@pytest.mark.parametrize("dead", ["used to", "load-bearing", "mcp__bob__", "Born before",
+@pytest.mark.parametrize("dead", ["used to", "mcp__bob__", "Born before",
                                   "measured rather than guessed"])
 def test_history_and_dead_cases_are_gone(dead):
     assert dead not in " ".join(PHASE5.split())

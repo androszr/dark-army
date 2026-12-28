@@ -98,6 +98,19 @@ It is not a wall against a program running as the same user, which could write
 that file, or the question's words in `chief-queue.json`, before a restart, or
 commit on main by hand.
 
+A local branch of Dark Army's own checkout with no card can be asked for too,
+when it is found by its exact name, holds work main has not got, and is not a
+`card/`, `factory/` or `review-batch/` branch; all of the rules above hold for
+it. Land it by itself, never merged on top of others: make the merge commit on
+main's tip as usual, run `git merge --ff-only <that commit>` in the branch's own
+clean folder, run `tools/landing_check.py` there with `DARK_ARMY_ROOT` set to
+the main checkout, then fast-forward main. If main moved meanwhile, do it again.
+A check in a detached folder finds no yes, and neither does a train. The yes
+goes at the next card landing after the branch is on main or gone, and a card
+made later for the branch has to ask again. Once main has the branch, delete it
+and start further work under a new branch name: a commit added to the same
+branch before that card lands would find the old yes still held.
+
 ## How time is judged
 
 No stopwatch decides. Each test has a reference time, and the total is the sum
