@@ -553,7 +553,7 @@ in a closable terminal and does nothing over a question (`WindowMenus`); a pop-u
 main, then as opened. Its **+** is a menu *New conversation on* where the Mac offers the local model; Support Agents' stops at two, the Chief's has none. **Chat
 | Terminal** is the toolbar's switch (`docs/context-panel.md`, *Comm talks to Lead Agents*). Only an extra tab has a × and *Close terminal…*: `Close this Lead
 Agents terminal?` / *Its conversation ends. This cannot be undone.* (a confirmation dialog on the phone). Its menu: *Rename…*, *Reset name*, *Chat*, *Terminal*,
-*Close terminal…*. End confirms inline, `End Lead Agents? [Cancel] [End]` (`CommRules.endQuestion`, both platforms); `mission_snapshot()["tabs"]` carries id,
+*Close terminal…*. The main Lead ends from *End Lead Agents…* in its chat's `···`, which asks `End Lead Agents?` `[Cancel] [End]` (`LeadEnding`, `CommRules.endQuestion`, both platforms); `mission_snapshot()["tabs"]` carries id,
 session, alive and opened-at, never a handle; Send goes to the chosen tab.
 
 **The Delivery Agent** has one tab and its own row under Agents (`WindowPlace.delivery`, ⇧⌘D): no + and no ×. **The Delivery Agent and the Scout Agent have the

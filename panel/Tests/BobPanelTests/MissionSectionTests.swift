@@ -45,7 +45,8 @@ final class MissionSectionTests: XCTestCase {
         XCTAssertFalse(stub.ownTerminal)
     }
 
-    func testTheStatusWordAndTheGates() {
+    @MainActor
+    func testTheStatusWordAndTheGates() async {
         XCTAssertEqual(CommRules.status(available: false, alive: false, exited: false,
                                         sessionId: "", rowState: ""), "older Mac")
         XCTAssertEqual(CommRules.status(available: true, alive: false, exited: false,
@@ -62,6 +63,26 @@ final class MissionSectionTests: XCTestCase {
         XCTAssertFalse(CommRules.canAsk(status: "starting"))
         XCTAssertTrue(CommRules.showsEnd(status: "starting"))
         XCTAssertFalse(CommRules.showsEnd(status: "off"))
+        // Main's own chat alone offers End; it asks, and only the answer
+        // sends, once however often it is pressed. A refusal is kept to draw.
+        XCTAssertTrue(LeadEnding.offers(extra: nil, status: "thinking"))
+        XCTAssertFalse(LeadEnding.offers(extra: nil, status: "ended"))
+        XCTAssertFalse(LeadEnding.offers(extra: MissionTab(), status: "ready"))
+        let ending = LeadEnding()
+        var sent = 0
+        let ask = ending.question {
+            sent += 1
+            await Task.yield()
+            return ActionResult(ok: false, detail: "It is still running.")
+        }
+        await Task.yield()
+        XCTAssertEqual(sent, 0, "asking, and Cancel, send nothing")
+        XCTAssertEqual([ask.title, ask.act, ask.keep], ["End Lead Agents?", "End", "Cancel"])
+        ask.perform()
+        ask.perform()
+        for _ in 0..<50 where ending.refusal.isEmpty { await Task.yield() }
+        XCTAssertEqual(sent, 1)
+        XCTAssertEqual(ending.refusal, "It is still running.")
         XCTAssertEqual(CommRules.line(from: "a\n\nb  c"), "a b c")
         XCTAssertEqual(CommRules.line(from: "   "), "")
         XCTAssertEqual(CommRules.line(from: String(repeating: "x", count: 2001)).count, 2000)

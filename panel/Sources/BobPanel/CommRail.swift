@@ -38,6 +38,37 @@ final class MissionTabChoice: ObservableObject {
     }
 }
 
+/// Ending the main Lead: the one question, one press at a time, and why it
+/// did not end. Asking sends nothing.
+@MainActor
+final class LeadEnding: ObservableObject {
+    /// Drawn under the tabs, until the next press.
+    @Published private(set) var refusal = ""
+    private var working = false
+
+    /// Main's own chat, while there is something to end. An extra tab closes
+    /// from its × instead, and the Chief Agent never ends here.
+    static func offers(extra: MissionTab?, status: String) -> Bool {
+        extra == nil && CommRules.showsEnd(status: status)
+    }
+
+    func question(send: @escaping () async -> ActionResult) -> LookAsk {
+        LookAsk(id: "mission-end", title: CommRules.endQuestion,
+                detail: "Its conversation ends. This cannot be undone.",
+                act: CommRules.endVerb, keep: "Cancel",
+                perform: { [self] in Task { await end(send) } })
+    }
+
+    func end(_ send: () async -> ActionResult) async {
+        guard !working else { return }
+        working = true
+        refusal = ""
+        let result = await send()
+        if !result.ok { refusal = result.detail }
+        working = false
+    }
+}
+
 /// The wide pane's trailing column on the Comm tab: Lead Agents' live
 /// terminal beside the board, or the status sentence and an Open button.
 struct MissionTerminalColumn: View {
@@ -70,6 +101,7 @@ struct MissionTerminalColumn: View {
     @ObservedObject private var tabChoice = MissionTabChoice.shared
     /// The open question, the rename field and the close's refusal.
     @ObservedObject var desk = TerminalTabDesk()
+    @StateObject private var ending = LeadEnding()
     /// A name just sent, drawn until the snapshot carries it (tab id → name).
     @State private var pendingNames: [String: String] = [:]
 
@@ -433,11 +465,10 @@ struct MissionTerminalColumn: View {
                     // Main's too: a refused + or rename is said on every tab.
                     // With no live session the block below says it.
                     if activeAlive, !note.isEmpty {
-                        Text(note)
-                            .font(Theme.mono(11))
-                            .foregroundStyle(Theme.attention)
-                            .padding(.horizontal, 12)
-                            .fixedSize(horizontal: false, vertical: true)
+                        said(note)
+                    }
+                    if activeAlive, extra == nil, !ending.refusal.isEmpty {
+                        said(ending.refusal)
                     }
                 }
                 if activeAlive, !activeSession.isEmpty {
@@ -457,6 +488,8 @@ struct MissionTerminalColumn: View {
                                             : extra?.scout == true ? "Scout Agent" : CommChat.title,
                                         chief: extra?.chief == true,
                                         askChief: deliveryShowing || scoutShowing ? onChief : nil,
+                                        end: LeadEnding.offers(extra: extra, status: status)
+                                            ? endQuestion : nil,
                                         answers: answers(activeSession),
                                         onAskHold: onAskHold)
                             .equatable()
@@ -485,6 +518,22 @@ struct MissionTerminalColumn: View {
         .onChange(of: desk.keyRequest) { _, _ in
             armClose(MissionTabRules.selection(tabChoice.selected, tabs: mission.tabs),
                      byKey: true)
+        }
+    }
+
+    private func said(_ words: String) -> some View {
+        Text(words)
+            .font(Theme.mono(11))
+            .foregroundStyle(Theme.attention)
+            .padding(.horizontal, 12)
+            .fixedSize(horizontal: false, vertical: true)
+    }
+
+    private func endQuestion() -> LookAsk {
+        ending.question {
+            let result = await client.missionEnd()
+            await client.refresh()
+            return result
         }
     }
 

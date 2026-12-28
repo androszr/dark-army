@@ -88,10 +88,11 @@ def test_both_verbs_stay_disabled_until_the_snapshot_agrees():
     assert close.index("await settle") < close.index("closing = nil")
 
 
-def test_close_asks_one_question():
+def test_close_asks_one_question_and_so_does_end():
     """UI audit B2: neither can be undone. An extra tab's × and its menu put
     the one question at the tab (`armClose`), and `closeTab` runs only from
-    its answer."""
+    its answer. Main's End is in the `···` on its chat's top line, beside Clear
+    chat, and asks there."""
     code = RAIL.read_text()
     assert "Really end?" not in code and "close? yes" not in code
     assert '"close"' not in code
@@ -112,6 +113,21 @@ def test_close_asks_one_question():
     # A refused + or rename on main is said under the row too.
     assert "if activeAlive, !note.isEmpty {" in _column()
     assert "if extra != nil, !note.isEmpty" not in _column()
+    # End: offered to main alone, asked at the line, sent from the answer.
+    column = " ".join(_column().split())
+    assert ("end: LeadEnding.offers(extra: extra, status: status) ? endQuestion : nil"
+            in column)
+    assert "if activeAlive, extra == nil, !ending.refusal.isEmpty { said(ending.refusal) }" in column
+    assert code.count("client.missionEnd()") == 1
+    assert "ending.question { let result = await client.missionEnd()" in column
+    ending = code[code.index("final class LeadEnding"):code.index("struct MissionTerminalColumn")]
+    assert "title: CommRules.endQuestion" in ending and "act: CommRules.endVerb" in ending
+    pane = (RAIL.parent / "MissionChatPane.swift").read_text()
+    assert "end: end.map { ask in { clearAsk = ask() } }" in pane
+    assert ".lookAsk($clearAsk)" in pane
+    line = (RAIL.parent / "CommComposerSupport.swift").read_text()
+    assert 'if let end { Button("End Lead Agents…", role: .destructive, action: end) }' in line
+    assert "if clear != nil || end != nil { more }" in line
     bars = (RAIL.parent / "RowBars.swift").read_text()
     assert "\nstruct ArmedVerbStrip<Control: View>: View {" in bars
 

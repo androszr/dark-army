@@ -26,7 +26,9 @@ the key (`CyberKey`, `CyberTextFieldMac.onKey`).
 **Clear chat.** The Mac's `···` on the chat's top line (`ChatStatusLine`) holds *Clear chat…*, which
 asks (`CommRules.clearQuestion`) and then types `/clear`. The phone's is
 behind the plus of its message field (`docs/phone-contract.md`, *The Comm tab
-talks to Lead Agents*). Stop is the send button.
+talks to Lead Agents*). Stop is the send button. In the main Lead's chat the
+same `···` holds *End Lead Agents…* while there is something to end, and asks
+once (`LeadEnding`).
 
 **`/` and `@` completion** (`CommCompletion.swift`). `/` at the start of the
 field, or `@` after whitespace, raises a list over the field (up to 8 rows

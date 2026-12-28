@@ -548,6 +548,9 @@ struct MissionChatPane: View {
     /// The Delivery Agent's and the Scout Agent's: one quiet line above the
     /// message box and this press. It never stops a message.
     var askChief: (() -> Void)? = nil
+    /// The question that ends the main Lead, for the `···` on top; nil for
+    /// every other chat.
+    var end: (() -> LookAsk)? = nil
 
     /// The few facts about this session the pane draws (`CommRowFacts`),
     /// published only when one of them moved.
@@ -663,12 +666,14 @@ struct MissionChatPane: View {
          name: String = CommChat.title, canSend: Bool? = nil, chips: Bool = true,
          chief: Bool = false,
          askChief: (() -> Void)? = nil,
+         end: (() -> LookAsk)? = nil,
          answers: CommAnswers? = nil,
          onAskHold: @escaping (Bool) -> Void = { _ in },
          showsAskDock: Bool = true) {
         self.showsAskDock = showsAskDock
         self.onAskHold = onAskHold
         self.askChief = askChief
+        self.end = end
         self.session = session
         self.client = client
         self.status = status
@@ -780,7 +785,8 @@ struct MissionChatPane: View {
         }
     }
 
-    /// The one quiet line on top, and *Clear chat…* at its end.
+    /// The one quiet line on top, *Clear chat…* and the main Lead's *End* at
+    /// its end.
     private func status(_ bubbles: [CommChat.Bubble], _ echoes: [CommChat.Echo]) -> some View {
         let step = feed.liveStep(session)
         return ChatStatusLine(phase: phase, says: MessageFieldDesk.saysStatus(chat: chat, phase: phase),
@@ -788,7 +794,8 @@ struct MissionChatPane: View {
                               permission: !permissions.isEmpty,
                               at: bubbles.last(where: { $0.role == .agent })?.ts ?? 0,
                               ticking: visible,
-                              clear: offersClear(bubbles, echoes) ? askToClear : nil, name: name)
+                              clear: offersClear(bubbles, echoes) ? askToClear : nil,
+                              end: end.map { ask in { clearAsk = ask() } }, name: name)
             .lookAsk($clearAsk)
     }
 
@@ -2028,6 +2035,7 @@ extension MissionChatPane: Equatable {
             && l.chips == r.chips
             && l.chief == r.chief
             && (l.askChief == nil) == (r.askChief == nil)
+            && (l.end == nil) == (r.end == nil)
             && l.answers == r.answers
             && l.showsAskDock == r.showsAskDock
             && ObjectIdentifier(l.client) == ObjectIdentifier(r.client)

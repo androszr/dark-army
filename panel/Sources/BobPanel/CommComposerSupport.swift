@@ -833,8 +833,10 @@ struct ChatStatusLine: View {
     /// The last answer's time.
     var at: Double = 0
     var ticking: Bool = true
-    /// *Clear chat…*, in the `···` at the end; nil draws no `···`.
+    /// *Clear chat…* and *End Lead Agents…*, in the `···` at the end; with
+    /// neither there is no `···`.
     var clear: (() -> Void)? = nil
+    var end: (() -> Void)? = nil
     var name = ""
 
     static func tint(_ phase: CommChat.Phase) -> LookColor {
@@ -852,11 +854,11 @@ struct ChatStatusLine: View {
     }
 
     var body: some View {
-        if says || clear != nil {
+        if says || clear != nil || end != nil {
             HStack(spacing: 8) {
                 if says { state }
                 Spacer(minLength: 0)
-                if let clear { more(clear) }
+                if clear != nil || end != nil { more }
             }
             .frame(minHeight: Look.Size.small)
             .padding(.horizontal, ChatColumn.side)
@@ -897,9 +899,10 @@ struct ChatStatusLine: View {
         .accessibilityLabel(MessageFieldDesk.status(phase, steps: steps, permission: permission, at: at))
     }
 
-    private func more(_ clear: @escaping () -> Void) -> some View {
+    private var more: some View {
         Menu {
-            Button("Clear chat…", role: .destructive, action: clear)
+            if let clear { Button("Clear chat…", role: .destructive, action: clear) }
+            if let end { Button("End Lead Agents…", role: .destructive, action: end) }
         } label: {
             Image(systemName: "ellipsis")
                 .foregroundStyle(Look.muted)
