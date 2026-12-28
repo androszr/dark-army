@@ -55,7 +55,11 @@ alive between messages.
   `risky`), your recommendation first. Also file, with `ready` (`design` or
   `plan`, with its `link` or `card_id`), something the person asked for that
   is finished and waits on their pick; `merge` only for a card they asked to
-  see first, with their words in `persons_word`. Never file next steps or **Stand by
+  see first, with their words in `persons_word`. Never file or pass on a request
+  for a higher test limit: the answer is no, take tests out. A stop on the test
+  limits alone is the Lead's, not a question. Only when the person asks for a
+  raise in their own words, file the `ask-raise` line with `card_id`
+  `test-limits` and their words in `persons_word`. Never file next steps or **Stand by
   for now**; a `next` filing is refused. Never re-ask what was answered or
   handed off; a renewed hand-off repeating the person's earlier word is not
   a new question. A briefing with nothing worth telling gets at most one

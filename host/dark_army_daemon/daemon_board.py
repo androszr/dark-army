@@ -3892,6 +3892,15 @@ class BoardVerbsMixin:
             return None, "the board is not open"
         if not session_id:
             return None, "Dark Army could not tell which session asked"
+        # A request to raise a test limit is answered here and never stored.
+        titles = self._board_titles()
+        if chief_mod.raise_question(question, titles=titles):
+            refusal = self._refuse_raise("card")
+            if any(s.endswith("?")
+                   and not chief_mod.raise_question(s, titles=titles)
+                   for s in chief_mod.sentences(question)):
+                refusal += " Leave the raise out and ask again about the rest."
+            return None, refusal
         cards = await self._board_call("by_session", session_id) or []
         open_cards = self._narrow_batch_open(
             [c for c in cards if c.get("column_name") != "done"])
@@ -22764,7 +22773,13 @@ class BoardVerbsMixin:
                               else merges.REVIEW_CONTINUED_ORDERS
                               if again_sid else ""),
                 waited_note=(merges.REVIEW_WAITED_ORDERS.format(waited)
-                             if waited else ""))
+                             if waited else ""),
+                # Never over a yes: taking tests out would void it.
+                limits_note=(merges.TEST_LIMIT_AGAIN_ORDERS
+                             if daemon_test_limits.declared(card)
+                             and await loop.run_in_executor(
+                                 None, self._limits_stop, card)
+                             in ("refused", "changed") else ""))
             ok, spawn_detail = await self._launch_reviewer(
                 card, prompt=prompt, path=path, root=root, round_=round_,
                 tip=tip, plan_rubric=plan_rubric, roots=roots,

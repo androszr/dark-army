@@ -911,7 +911,7 @@ class LeadRouteMixin:
         if state is not None:
             state["asked_since"] = True
         self._lead_dialogs[session_id] = (
-            dialog, lr.dialog_routine(msg, reading))
+            dialog, lr.dialog_routine(msg, reading, self._board_titles()))
         for route in self._lead_session_routes(session_id):
             if route.kind != "question":
                 continue
@@ -933,11 +933,16 @@ class LeadRouteMixin:
                 or self._lead_dialog_reason(session_id, dialog)
                 or not self._lead_may_route(session_id, {})):
             return False
+        ask = chief.question_words(reading)
+        if lr.only_raises(reading, self._board_titles()):
+            self._refuse_raise("popup")
+            ask = ("no raise is given, the answer is fixed: choose what raises "
+                   "no test limit \u2014 " + ask)
         self._lead_route_start(lr.Route(
             card_id=str(cards[0]["id"]), session_id=session_id,
             run=lr.card_session(cards[0])[1],
             kind="question", dialog=dialog, card=dict(cards[0]),
-            ask=chief.question_words(reading)))
+            ask=ask))
         return True
 
     def _lead_routed_popup(self, session_id: str) -> bool:

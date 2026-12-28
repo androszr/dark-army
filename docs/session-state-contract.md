@@ -19,7 +19,8 @@ The daemon tracks per-session state.
 
 ## A question with a Lead or the Chief Agent
 
-Only a question its agent marked routine gets there, parked or a pop-up.
+Only a question its agent marked routine gets there, parked or a pop-up (or an
+unmarked pop-up that asks for a higher test limit and nothing else).
 `categorize(..., with_who=True)` is `sleeping` unless the session is working
 (`docs/chief-agent.md`, *A card's question goes to its Lead first*); a
 permission prompt always wins, the 2-minute promotion to *finished* and the
