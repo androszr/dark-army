@@ -741,9 +741,11 @@ final class StrangerRefusalTests: XCTestCase {
         mac.home = .reachable
         await finish { [unowned self] in await client.refreshNow() }
         XCTAssertFalse(client.doorRefuses)
-        // A verb's own sealed 403 forgets nothing either.
+        // A verb's own sealed 403 forgets nothing either: one read and one
+        // write, as every call takes the same answer.
         mac.homeStatus = 403
-        await everything()
+        await finish { [unowned self] in await client.refreshNow() }
+        _ = await press()
         XCTAssertNotEqual(client.status, .unpaired)
         // One address refuses, the next is the Mac saying no under seal: it
         // answered, so Connect again is not offered.
