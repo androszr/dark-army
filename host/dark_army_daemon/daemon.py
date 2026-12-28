@@ -18431,7 +18431,7 @@ class BobDaemon(BoardVerbsMixin, CardSizeMixin, IssueVerbsMixin,
         self._low_priority_sent.pop(sid, None)
         self.__dict__.get("_prompt_submits", {}).pop(sid, None)
         # The Chief's marks count from those submits, so they go with them.
-        for mark in ("handed", "nudges"):
+        for mark in ("handed", "nudges", "follow_ups"):
             (self.__dict__.get("_chief") or {}).get(mark, {}).pop(sid, None)
         # Both are keyed by session id and neither had a removal path, so a daemon
         # running for weeks kept one entry per session it had ever seen. This is

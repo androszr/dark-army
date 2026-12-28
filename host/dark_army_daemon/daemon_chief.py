@@ -1095,7 +1095,8 @@ class ChiefMixin:
         hand-off and give the permission it carries. `kind` is `handoff`,
         `answer` or `milestone`; `cards` is a hand-off's list (`None`: none
         was given, `[]`: no cards), `card` a milestone's own. A milestone
-        with `[]` is a take-back notice."""
+        with `[]` is a take-back notice. It also ends the tab's follow-up
+        window (`_chief_follow_up`)."""
         row = self._chief_row(sid)[0] or {}
         # Read before the message is typed: the reply turn is then the one
         # prompt after it (+1), a Lead's own background check-in a later one.
@@ -1172,6 +1173,8 @@ class ChiefMixin:
                 kept.pop(next(iter(kept)))
         if route and kind == "milestone":
             self._lead_route_landed(route, sid)
+        # A new hand-off ends the old one's follow-up window.
+        state.setdefault("follow_ups", {}).pop(sid, None)
         state["delegations"][sid] = record
         if midturn:
             self._chief_state()["delegations"][sid]["midturn"] = True
@@ -5043,8 +5046,33 @@ class ChiefMixin:
             self._chief_note(chief.queue_answer_line(who, question, answer))
         return ok, detail
 
+    def _chief_follow_up(self, state: dict, sid: str, now: float):
+        """The live record of a hand-off whose first report is in, or `None`.
+        A spent one is dropped: past the TTL, a prompt typed into the tab
+        since, `chief.MAX_LATER_REPORTS` carried, or its row gone."""
+        records = state.setdefault("follow_ups", {})
+        rec = records.get(sid)
+        if rec is None:
+            return None
+        typed = int((self.__dict__.get("_prompt_submits") or {}).get(sid, 0))
+        if (now - rec["at"] > chief.DELEGATION_TTL_SECONDS
+                or typed != rec["typed"]
+                or rec["count"] >= chief.MAX_LATER_REPORTS
+                or self._chief_row(sid)[0] is None):
+            del records[sid]
+            return None
+        return rec
+
+    def _chief_report_count(self, turn: str) -> None:
+        """Count one delegate's report that went into Bob's briefing."""
+        try:
+            self.track_event("chief_report_carried", {"turn": turn})
+        except Exception:
+            logger.debug("could not count a carried report", exc_info=True)
+
     def _chief_answers(self, state: dict, now: float) -> list:
-        """Lines for delegations whose delegate has finished its turn."""
+        """Lines for delegations whose delegate has finished its turn. A
+        report that is taken opens the tab's follow-up window."""
         lines = []
         for sid, d in list(state["delegations"].items()):
             row, bucket = self._chief_row(sid)
@@ -5112,9 +5140,15 @@ class ChiefMixin:
                     self._lead_route_reported(d, sid, "", "", "")
                 continue
             state["asked"][sid] = words
+            state.setdefault("follow_ups", {})[sid] = {
+                "target": d.get("target", "mission"), "at": now, "count": 0,
+                "typed": int((self.__dict__.get("_prompt_submits")
+                              or {}).get(sid, 0))}
             made, owner = self._chief_report_lines(
                 state, sid, d.get("target", "mission"), words,
                 d.get("label", ""))
+            if any(line.startswith("\u21a9") for line in made):
+                self._chief_report_count("first")
             if d.get("landed") and not chief.asks(words):
                 # The merge was told already: the landing needs no turn of
                 # its own.
@@ -5252,7 +5286,11 @@ class ChiefMixin:
         or Dark Army restarts, carries a question he has not been told of —
         its digest is not in `state["delivered"]` — and only on a first run
         with no `chief-lines.json` (`seed_pending`) does it record the
-        current ones as told and carry nothing."""
+        current ones as told and carry nothing.
+
+        A later turn on a hand-off whose first report is in
+        (`_chief_follow_up`) carries its report too, question or not; never
+        on a baseline pass."""
         lines = []
         seed = baseline and bool(state.get("seed_pending", True))
         for target in chief.DELEGATES:
@@ -5267,7 +5305,27 @@ class ChiefMixin:
                 words = str(row.get("last_text") or "")
                 if words == state["asked"].get(sid):
                     continue
+                rec = None if baseline else self._chief_follow_up(
+                    state, sid, now or time.time())
+                if rec is not None and (sid in self._prompts_by_session()
+                                        or self._questions.get(sid)):
+                    # Stopped mid-turn: what it wrote so far is not a report.
+                    continue
                 state["asked"][sid] = words
+                if rec is not None and words:
+                    made, owner = self._chief_report_lines(
+                        state, sid, target, words, entry["label"])
+                    lines.extend(made)
+                    if any(line.startswith("\u21a9") for line in made):
+                        rec["count"] += 1
+                        self._chief_report_count("later")
+                    if owner == "person":
+                        self._chief_ask_open(state, sid, target,
+                                             entry["label"], words,
+                                             now or time.time())
+                    if owner:
+                        self._chief_ask_carry(state, sid, words, "follow_up")
+                    continue
                 if not chief.asks(words):
                     continue
                 digest = chief.ask_digest(words)

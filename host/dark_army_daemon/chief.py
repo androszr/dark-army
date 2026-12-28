@@ -318,6 +318,8 @@ _RANK_MARKS = ("\u2753", "\u21a9", "\u23f3", "\u26d4", "\u29d7", "\u26a0",
                "\u23cf", "\u23f8")
 #: How long a delegation waits for its answer before it is forgotten.
 DELEGATION_TTL_SECONDS = 6 * 3600
+#: The most later reports one hand-off carries, so a loop of hand-backs ends.
+MAX_LATER_REPORTS = 6
 #: The longest quote of a delegate's last words.
 QUOTE_CHARS = 600
 #: The longest quote of a Lead's answer, so it arrives whole where it fits.
