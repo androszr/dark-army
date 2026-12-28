@@ -8,7 +8,8 @@ final class PairingRuleTests: XCTestCase {
 
     private var asked: [Bool] = []
     private var answer = PairingResult(ok: false, detail: "")
-    private let start = Date().timeIntervalSince1970
+    /// Taken in the test, never when the run starts: a code lives two real minutes.
+    private lazy var start = Date().timeIntervalSince1970
 
     private func result(typed: Bool = false, code: String = "ABCDEFGH") -> PairingResult {
         PairingResult(ok: true, detail: "", code: code, host: "192.0.2.5",

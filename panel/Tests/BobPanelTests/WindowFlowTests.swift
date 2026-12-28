@@ -25,6 +25,8 @@ final class WindowFlowTests: XCTestCase {
         window = nil
         FirstVisitGate.shared.pending = nil
         MissionTabChoice.shared.selected = chosen
+        MissionTabChoice.shared.flipped = false
+        CommandPaletteKeys.isOpen = false
         DemoWindow.stopAccessibility()
     }
 
