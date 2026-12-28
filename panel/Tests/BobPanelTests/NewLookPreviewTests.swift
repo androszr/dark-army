@@ -15,6 +15,8 @@ final class NewLookPreviewTests: XCTestCase {
         defer { controller.forceClose() }
         let window = try XCTUnwrap(controller.window, "the window opens")
         XCTAssertTrue(window.isVisible, "the window opens")
+        XCTAssertEqual(NewLookState.Part.allCases.map(\.title),
+                       ["Toolbar", "Buttons", "Question", "Messages", "Undo", "Look"])
         let page = try XCTUnwrap(window.contentView)
         let state = controller.state
         state.options.solidBars = true
