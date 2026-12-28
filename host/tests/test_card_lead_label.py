@@ -105,6 +105,8 @@ async def test_no_face_and_no_name_gives_the_pools_word(
         daemon, monkeypatch, tmp_path):
     d, store = daemon
     _tabs(d, monkeypatch, {})
+    # The name is there without the Chief Agent too.
+    monkeypatch.setattr(d, "_chief_session_id", lambda: "")
     main = _card(store, tmp_path)
     extra = _card(store, tmp_path, "Card two")
     _follow(d, main, tab="main")
@@ -112,26 +114,9 @@ async def test_no_face_and_no_name_gives_the_pools_word(
     cards = await _published(d)
     assert cards[main["id"]]["lead_label"] == "main tab"
     assert cards[extra["id"]]["lead_label"] == f"tab {BRAVO_TAB}"
-
-
-@pytest.mark.asyncio
-async def test_a_long_name_is_cut_at_forty(daemon, monkeypatch, tmp_path):
-    d, store = daemon
+    # A name of a person's own is cut at forty.
     _tabs(d, monkeypatch, {}, custom={BRAVO_TAB: "n" * 90})
-    card = _card(store, tmp_path)
-    _follow(d, card)
-    assert (await _published(d))[card["id"]]["lead_label"] == "n" * 40
-
-
-@pytest.mark.asyncio
-async def test_the_name_is_there_without_the_chief_agent(
-        daemon, monkeypatch, tmp_path):
-    d, store = daemon
-    _tabs(d, monkeypatch, TWO_FACES)
-    monkeypatch.setattr(d, "_chief_session_id", lambda: "")
-    card = _card(store, tmp_path)
-    _follow(d, card)
-    assert (await _published(d))[card["id"]]["lead_label"] == "Bravo"
+    assert (await _published(d))[extra["id"]]["lead_label"] == "n" * 40
 
 
 # --- no key -------------------------------------------------------------------

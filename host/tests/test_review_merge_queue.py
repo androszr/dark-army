@@ -17,7 +17,7 @@ from pathlib import Path
 
 import pytest
 
-from dark_army_daemon import dispatch, merges
+from dark_army_daemon import board, dispatch, merges
 from tests.test_merge_card import (  # noqa: F401  (fixtures and helpers)
     _done_card, _git, _settle, _stub_spawn, _template_repo, daemon, repo)
 from tests.test_review_merge import (  # noqa: F401  (fixtures and helpers)
@@ -662,3 +662,213 @@ async def test_places_follow_priority_and_a_hand_order(
     assert d._merge_hand_order == {root: (ids[0],)}
     d._drop_card_press_waiting(ids[0])
     assert d._merge_hand_order == {}
+
+
+# -- the status on each finished card (`merge_spot`) --
+
+async def _finished_cards(d, store, repo, monkeypatch, count, lead="Delta"):
+    """`count` Done cards a Lead follows, the Chief Agent open."""
+    cards = [await _done_card(d, store, repo, title=f"card {n}",
+                              file=f"f{n}.txt") for n in range(count)]
+    leads = {c["id"]: lead for c in cards}
+    d._card_leads = leads
+    d._merge_chief_open = True
+    monkeypatch.setattr(d, "_compose_card_leads", lambda: dict(leads))
+    monkeypatch.setattr(d, "_chief_session_id", lambda: "bob")
+    return cards, [c["id"] for c in cards]
+
+
+def _pressed(d, repo, *ids, since=0.0):
+    root = dispatch.normalise_root(repo)
+    now = time.time()
+    d._card_press_waiting = {
+        **d._card_press_waiting,
+        **{cid: {"verb": "review_merge", "why": "queued", "root": root,
+                 "since": now - 60 + since + n} for n, cid in enumerate(ids)}}
+
+
+def _spots(d, store, ids):
+    return [_snap(d, store, cid).get("merge_spot") for cid in ids]
+
+
+def _brief(spot):
+    return spot and (spot["state"], spot["place"], spot["action"])
+
+
+@pytest.mark.asyncio
+async def test_a_held_place_presses_nothing_and_holds_nobody(
+        daemon, repo, monkeypatch):
+    d, store = daemon
+    opened: list = []
+    _stub_spawn(d, monkeypatch, repo, opened)
+    _stub_close(d, monkeypatch)
+    cards, ids = await _finished_cards(d, store, repo, monkeypatch, 2)
+    ok, detail = await d.set_merge_order([ids[0]], ["waits for the restart"])
+    assert ok, detail
+    await d._flush_card_press_waiting()
+    assert opened == [] and not d._card_press_waiting
+    assert d._review_merge_line() == []
+    # A card pressed behind the held one starts at once.
+    ok, detail = await d.review_merge_card(ids[1])
+    assert ok, detail
+    assert d._consults[ids[1]]["purpose"] == "review_merge"
+    assert len(opened) == 1 and ids[0] not in d._consults
+
+
+@pytest.mark.asyncio
+async def test_each_finished_card_says_its_merge_spot(
+        daemon, repo, monkeypatch):
+    d, store = daemon
+    _stub_spawn(d, monkeypatch, repo, [])
+    cards, ids = await _finished_cards(d, store, repo, monkeypatch, 4)
+    a, b, c, e = ids
+    # Followed, no place yet; nobody follows, so no status at all.
+    assert _brief(_spots(d, store, [a])[0]) == ("held", 0, "")
+    d._card_leads = {}
+    assert _spots(d, store, [a]) == [None]
+    assert "merge_spot" not in _snap(d, store, a)
+    d._card_leads = {cid: "Delta" for cid in ids}
+    ok, detail = await d.set_merge_order([a, b, c], ["waits for the restart"])
+    assert ok, detail
+    assert [_brief(s) for s in _spots(d, store, [a, b, c, e])] == [
+        ("held", 1, ""), ("held", 2, "next"), ("held", 3, "next"),
+        ("held", 0, "")]
+
+    # Another card merging takes no place away, and Do next still works.
+    d._merging = {"other": {"root": dispatch.normalise_root(repo),
+                            "since": 1.0, "token": "t"}}
+    assert [_brief(s) for s in _spots(d, store, [a, b, c])] == [
+        ("held", 1, ""), ("held", 2, "next"), ("held", 3, "next")]
+    ok, detail = await d.set_merge_order([a, b, c], ["waits for the restart"])
+    assert ok, detail
+    d._merging = {}
+
+    # An open hand check takes the place: the first one shown is "Next".
+    def check(cid, words):
+        with store._lock, store._conn:
+            store._conn.execute(
+                "UPDATE cards SET manual_steps=? WHERE id=?", (words, cid))
+
+    check(a, "1. look")
+    assert [_brief(s) for s in _spots(d, store, [a, b, c])] == [
+        None, ("held", 1, ""), ("held", 2, "next")]
+    ok, detail = await d.set_merge_order([a], [])
+    assert not ok and "not waiting" in detail
+    check(a, "")
+    assert _spots(d, store, [a, b])[0]["why"] == "waits for the restart"
+    assert _spots(d, store, [b])[0]["why"] == ""
+    # Nobody to tell: no Do next. Nobody following: Review & merge again.
+    d._merge_chief_open = False
+    assert _brief(_spots(d, store, [b])[0]) == ("held", 2, "")
+    d._merge_chief_open = True
+    d._card_leads = {}
+    assert _brief(_spots(d, store, [a])[0]) == ("held", 1, "review_merge")
+    assert _spots(d, store, [a])[0]["why"] == ""
+    d._card_leads = {cid: "Delta" for cid in ids}
+    # A pressed card stands ahead of every held one.
+    _pressed(d, repo, e)
+    assert [_brief(s) for s in _spots(d, store, [e, a, b])] == [
+        ("line", 1, ""), ("held", 2, ""), ("held", 3, "")]
+    # Under way: reviewing, then landing.
+    d._drop_card_press_waiting(e)
+    d._consults[e] = {"purpose": "review_merge", "started": 100.0}
+    spot = _spots(d, store, [e])[0]
+    assert (spot["state"], spot["since"], spot["action"]) == \
+        ("reviewing", 100.0, "")
+    d._consults.pop(e)
+    d._review_merge_pending = {e: {"since": 200.0, "root": str(repo)}}
+    spot = _spots(d, store, [e])[0]
+    assert (spot["state"], spot["step"]) == ("merging", "waits to land")
+    d._review_merge_pending = {}
+    d._merging = {e: {"root": str(repo), "since": 300.0, "token": "t"}}
+    d._merge_check_note_set(e, merges.MERGE_CHECKING_NOTE.format(
+        2, 3, "Mac tests"))
+    spot = _spots(d, store, [e])[0]
+    assert (spot["state"], spot["step"], spot["since"]) == \
+        ("merging", "check 2 of 3, Mac tests", 300.0)
+    d._merging = {}
+    # The others move up after a merge, a reopen and a delete; a stopped
+    # card has none.
+    store.record_merge(a, "merged", "Merged.")
+    assert _spots(d, store, [a]) == [None]
+    assert _brief(_spots(d, store, [b])[0]) == ("held", 1, "")
+    store.update(b, {"column_name": "backlog"}, bump=False)
+    assert _brief(_spots(d, store, [c])[0]) == ("held", 1, "")
+    store.record_merge(c, "conflict", "It clashes.")
+    assert _spots(d, store, [c]) == [None]
+    store.record_merge(c, "", "")
+    assert store.delete(c)[0]
+    await d._flush_card_press_waiting()
+    assert not d._merge_hand_order and not d._merge_hold_reasons
+
+
+@pytest.mark.asyncio
+async def test_a_running_check_reaches_a_card_already_looked_at(
+        daemon, repo, monkeypatch):
+    d, store = daemon
+    _stub_spawn(d, monkeypatch, repo, [])
+    card = await _done_card(d, store, repo)
+    cid = card["id"]
+    store.update(cid, {"closed_by": "agent"}, bump=False)
+    store.mark_reviewed(cid)
+
+    def rows():
+        return {c["id"]: c for c in board.review_only(
+            d._build_board_state())["cards"]}
+
+    assert cid not in rows()
+    d._merging = {cid: {"root": str(repo), "since": 300.0, "token": "t"}}
+    def step(place):
+        d._merge_check_note_set(cid, merges.MERGE_CHECKING_NOTE.format(
+            place, 3, "Mac tests"))
+        return rows()[cid]["merge_spot"]["step"]
+
+    assert step(1) == "check 1 of 3, Mac tests"
+    assert step(2) == "check 2 of 3, Mac tests"
+    d._merging = {}
+    token = d._done_view_now(store.done_tokens()[2])
+    d._merge_hand_order = {dispatch.normalise_root(repo): (cid,)}
+    assert d._done_view_now(store.done_tokens()[2]) != token
+    assert cid in rows()
+
+
+@pytest.mark.asyncio
+async def test_do_next_moves_a_waiting_card_to_the_front(
+        daemon, repo, monkeypatch):
+    d, store = daemon
+    cards, ids = await _finished_cards(d, store, repo, monkeypatch, 4)
+    a, b, c, e = ids
+    events: list = []
+    monkeypatch.setattr(d, "track_event",
+                        lambda name, props=None, **kw:
+                        events.append((name, props)))
+    root = dispatch.normalise_root(repo)
+    _pressed(d, repo, a, b, c)
+    d._consults[e] = {"purpose": "review_merge", "started": 1.0}
+    assert [_brief(s)[2] for s in _spots(d, store, [a, b, c])] \
+        == ["", "next", "next"]
+    ok, detail = await d.move_queued_card(c, "first")
+    assert ok, detail
+    assert d._review_merge_line(root) == [c, a, b]
+    assert d._consults[e]["purpose"] == "review_merge"
+    assert ("merge_next_pressed",
+            {"held": False, "place": 3, "outcome": "moved"}) in events
+    first_already = await d.move_queued_card(c, "first")
+    started = await d.move_queued_card(e, "first")
+    assert not first_already[0] and not started[0]
+    ok, _ = await d.move_queued_card(a, b)
+    assert not ok
+    assert d._review_merge_line(root) == [c, a, b]
+    # A held card goes to the front of the held ones.
+    d._card_press_waiting, d._merge_hand_order = {}, {}
+    d._consults.clear()
+    d._chief_state()["coordinating"] = {
+        cid: {"tab": "main", "at": time.time()} for cid in ids}
+    ok, detail = await d.set_merge_order([a, b, c], ["", "", "waits"])
+    assert ok, detail
+    ok, detail = await d.move_queued_card(c, "first")
+    assert ok, detail
+    assert d._merge_hand_order == {root: (c, a, b)}
+    assert d._merge_hold_reasons == {c: "waits"}
+    assert d._card_press_waiting == {}
+    assert d._chief_state()["coordinating"][c]["merge_first"]

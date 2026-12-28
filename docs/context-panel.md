@@ -461,7 +461,7 @@ both ways: `docs/phone-contract.md`.
 **The Mac board's ticks outlive looking away too**: a
 search, a project change or a fold keeps select mode and its ticks, the
 batch button counts every ticked card drawn or not, and a tick never
-moves a tile (`BoardTileFacts`, `BoardVisible.rowTileCap`).
+moves a tile (`BoardTileFacts`, `BoardVisible.rowTileCap`). Done: `doneOrder`.
 
 **Each card shows who added it, and the board has a Filter beside its search** (13 Dec 2026): "Added by …" on the card window and `FILTER` with chips on the Mac; `docs/card-sources.md`.
 

@@ -34,7 +34,95 @@ struct CardStateFacts {
     var isLive = false
 }
 
+/// The groups of the Done column, in the order they are drawn.
+enum DoneBand: Int, CaseIterable {
+    case now, line, needsYou, ready, rest
+
+    var title: String {
+        switch self {
+        case .now: return "Now"
+        case .line: return "In line"
+        case .needsYou: return "Needs you"
+        case .ready: return "Ready"
+        case .rest: return "Finished"
+        }
+    }
+}
+
 enum CardStateRule {
+    /// The card's status on the way into main, where the Mac gave one.
+    static func spot(_ card: BoardCard) -> MergeSpot? {
+        card.mergeSpot.flatMap { MergeSpot.states.contains($0.state) ? $0 : nil }
+    }
+
+    /// Whether a row, a swipe or Merge all may offer Review & merge: only a
+    /// card nobody has. The card's own screen keeps it in its menu.
+    static func offersReviewMerge(_ card: BoardCard) -> Bool {
+        spot(card).map { $0.action == "review_merge" } ?? true
+    }
+
+    /// Whether Do next would really make this card the next one.
+    static func offersMergeNext(_ card: BoardCard) -> Bool {
+        spot(card)?.action == "next"
+    }
+
+    static func band(_ card: BoardCard, _ reading: CardStateReading) -> DoneBand {
+        if let spot = spot(card), reading.kind != .check, reading.kind != .notStarted {
+            if spot.state == "merging" || spot.state == "reviewing" { return .now }
+            return spot.place > 0 ? .line : .ready
+        }
+        switch reading.kind {
+        case .merging, .fixing: return .now
+        case .reviewing: return card.reviewMergePlace > 0 ? .line : .now
+        case .ready: return .ready
+        default: return reading.waitsOnPerson ? .needsYou : .rest
+        }
+    }
+
+    /// Done as it is drawn: the bands in order, the line by its places, a card
+    /// a Lead has without a place last among the ready ones; else the order
+    /// given.
+    static func doneOrder(_ cards: [BoardCard],
+                          reading: (BoardCard) -> CardStateReading)
+        -> [(card: BoardCard, band: DoneBand)] {
+        let keyed = cards.enumerated().map { index, card in
+            let band = self.band(card, reading(card))
+            let spot = self.spot(card)
+            var within = 0
+            if band == .line {
+                within = spot?.place ?? card.reviewMergePlace
+            } else if band == .ready && spot != nil {
+                within = 1
+            }
+            return (card: card, band: band, within: within, index: index)
+        }
+        return keyed.sorted {
+            ($0.band.rawValue, $0.within, $0.index)
+                < ($1.band.rawValue, $1.within, $1.index)
+        }.map { (card: $0.card, band: $0.band) }
+    }
+
+    /// "Next", "2nd in line".
+    static func placeWords(_ place: Int) -> String {
+        if place <= 1 { return "Next" }
+        let tail = place % 100
+        let suffix = (11...13).contains(tail) ? "th"
+            : (place % 10 == 1 ? "st" : place % 10 == 2 ? "nd" : place % 10 == 3 ? "rd" : "th")
+        return "\(place)\(suffix) in line"
+    }
+
+    /// A clock time, which never ages: "since 12:40".
+    static func since(_ at: Double) -> String {
+        guard at > 0 else { return "" }
+        let parts = Calendar.current.dateComponents(
+            [.hour, .minute], from: Date(timeIntervalSince1970: at))
+        return String(format: "since %02d:%02d", parts.hour ?? 0, parts.minute ?? 0)
+    }
+
+    private static func joined(_ parts: [String]) -> String {
+        parts.filter { !$0.isEmpty }.joined(separator: " \u{00B7} ")
+    }
+
     /// The card's own place in the line, never a count of positions.
     static func place(of id: String, in line: [BoardCard]) -> Int? {
         line.first(where: { $0.id == id })?.queuePlace
@@ -70,7 +158,8 @@ enum CardStateRule {
             return say(.nothingToDo, "There is nothing to do here", "Nothing to do",
                        note, tone: .warning, waits: true)
         }
-        if card.manualCheckDue {
+        // A card on its way in says so: its press settles an open check.
+        if card.manualCheckDue && spot(card) == nil {
             let count = CardCheckRule.steps(card.manualSteps).count
             let headline = count > 1 ? "\(count) things for you to check"
                                      : "One thing for you to check"
@@ -146,6 +235,28 @@ enum CardStateRule {
         if card.mergeFixRunning {
             return words(.fixing, "The merge is being fixed", "Fixing")
         }
+        if let spot = spot(card) {
+            switch spot.state {
+            case "merging":
+                return say(.merging, "Merging", "Merging", spot.step, .good, false, nil,
+                           since(spot.since))
+            case "reviewing":
+                var left = since(spot.since)
+                if let estimate = card.reviewMergeEstimate {
+                    left = timeLeft(over: estimate.over, seconds: estimate.remainingSeconds)
+                }
+                return say(.reviewing, "In review", "In review", "", .plain, false, nil, left)
+            default:
+                if spot.state == "held" && spot.place <= 0 {
+                    let who = card.leadLabel.isEmpty ? "A Lead" : card.leadLabel
+                    return words(.inLine, "\(who) has it", "\(who) has it", spot.why)
+                }
+                let place = placeWords(spot.place)
+                return words(spot.state == "line" ? .reviewing : .inLine, place, place,
+                             joined([spot.why, card.leadLabel]),
+                             spot.why.isEmpty ? .plain : .warning)
+            }
+        }
         let merging = card.mergeState == "merging" || card.mergeState == "queued"
             || card.reviewMergePhase == "approved"
         if !merging && (card.reviewRunning || card.reviewMergePlace > 0
@@ -169,14 +280,19 @@ enum CardStateRule {
             let headline = card.mergeState == "merging" ? "Merging" : "Waiting to be merged"
             return words(.merging, headline, "Merging")
         }
+        // A stopped card a Lead follows says who has it.
         if let why = stopReason(card.mergeState) {
-            return words(.mergeStopped, "The merge stopped", "Merge stopped", why,
-                         .needsYou, true)
+            return words(.mergeStopped, "The merge stopped", "Merge stopped",
+                         joined([why, card.leadLabel]), .needsYou, true)
         }
         if card.reviewVerdict == "stop" && card.mergeState != "merged" {
-            if let limits = limitsReading(card.limitsStop) { return limits }
+            if var limits = limitsReading(card.limitsStop) {
+                limits.detail = joined([limits.detail, card.leadLabel])
+                return limits
+            }
             return words(.mergeStopped, "The review said stop", "Review said stop",
-                         "The review found something that has to change.", .needsYou, true)
+                         joined(["The review found something that has to change.",
+                                 card.leadLabel]), .needsYou, true)
         }
         if facts.isLive { return words(.live, "Merged and live", "Live", figures, .good) }
         if card.mergeState == "merged" {

@@ -167,7 +167,8 @@ def _slice(text: str, start: str, end: str = "\n    }\n") -> str:
 @pytest.fixture(scope="module")
 def rule_bin(tmp_path_factory):
     folder = tmp_path_factory.mktemp("phone-card-hold")
-    sources = [str(PHONE / name) for name in SOURCES] + [str(ROW_RULE), str(RULE)]
+    sources = [str(PHONE / name) for name in SOURCES] + [str(ROW_RULE), str(RULE),
+        str(PHONE / "CardStateRule.swift"), str(PHONE / "CardCheckRule.swift")]
     return swift_build.build(sources, name="phone-card-hold", harness=HARNESS,
                              harness_name="hold_main.swift", timeout=240,
                              missing="fail", into=folder)

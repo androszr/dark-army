@@ -3275,6 +3275,22 @@ class ChiefMixin:
                         and not stop and not not_yet)
             if not kind and finished:
                 kind = "finished"
+            # The person's Do next holds only while the card still waits for
+            # its press.
+            if rec.get("merge_first") and (
+                    column != "done" or stop or card.get("merge_state")
+                    or card.get("review_merge_running")
+                    or self._merge_pressed(cid)):
+                marks["merge_first"] = ""
+            if (not kind and rec.get("merge_first") and not not_yet
+                    and "merge_first" not in marks
+                    and not self._merge_under_way(cid)):
+                # The person's Do next, handed on once.
+                kind = "merge_first"
+                why = (getattr(self, "_merge_hold_reasons", None) or {}).get(cid)
+                ask = (f"it was held because it {why}" if why
+                       else "no reason was given")
+                marks["merge_first"] = ""
             if (not finished or kind == "finished") and not not_yet:
                 marks["column"] = column
             if lifted and kind == "finished":

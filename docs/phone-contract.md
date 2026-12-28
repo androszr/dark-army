@@ -344,7 +344,22 @@ while the Mac holds cards of it. A line under the list says how many are not
 here yet, with Try again where the read failed; an older Mac that cannot
 split them by project reads "12+". The card cache keeps its copies meanwhile.
 
-**Order** (`BoardStageRule`, `BoardStage.swift`): the cards that wait for the
+**Done stands in bands** (`CardStateRule.doneOrder`, `DoneBand`): Now (merging
+or in review), In line (by place), Needs you, Ready, Finished, each under its
+heading; a card a Lead has without a place is last in Ready. The status comes
+from the Mac's `merge_spot` (`docs/card-worktrees.md`, *Review and merge*),
+worded by `CardStateRule`: "Merging" and the check, "In review", "Next" or
+"2nd in line" with the reason and the Lead's name, "Delta has it", and a
+stopped card adds the Lead's name. Each row offers one press or none:
+Review & merge only where nobody has the card (`offersReviewMerge`, also the
+swipe, Merge all and Quick decisions), Fix on a stopped one, and **Do next**
+where the Mac offers it (`board_queue_move`, `before_id` `"first"`, held five
+seconds with Undo). The second line is the reading's detail and time; in the
+line the place number stands where the portrait would. The thin line says
+"1 needs you, 3 in line" when either is above zero. Sort by newest works inside
+Ready and Finished.
+
+**Order** (`BoardStageRule`, `BoardStage.swift`), outside Done: the cards that wait for the
 person first (`CardStateRule.read(...).waitsOnPerson`), then the others, each
 half in the Mac's order; nothing moves while a finger is on a card. Queue is
 never sorted. Done sorts newest first only when its menu asks, for this

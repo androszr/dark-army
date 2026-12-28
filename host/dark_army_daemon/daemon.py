@@ -16534,7 +16534,11 @@ class BobDaemon(BoardVerbsMixin, CardSizeMixin, IssueVerbsMixin,
                     None, self._reconcile_board, snapshot)
                 # A Lead added, closed or renamed writes no card, so the
                 # names are compared with the ones last sent.
-                if changed or self._compose_card_leads() != self._card_leads:
+                # So is the Chief Agent closing while cards are placed:
+                # Do next needs him.
+                if changed or self._compose_card_leads() != self._card_leads \
+                        or (self._merge_hand_order and bool(
+                            self._chief_session_id()) != self._merge_chief_open):
                     await self._publish_board()
             except Exception:
                 # **Warning, not debug.** Everything that keeps the board honest
