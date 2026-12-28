@@ -91,6 +91,7 @@ final class PhoneRouter: ObservableObject {
         pendingWord = nil
         boardStage = nil
         pendingSession = nil
+        pendingCard = nil
         discardSavedDestination = !restored
         destination.pending = nil
         persist()
@@ -143,7 +144,15 @@ final class PhoneRouter: ObservableObject {
         // The Terminals page is a filter on Agents now, not a Menu page.
         let terminals = spot?.agents == "terminals"
         if terminals { tab = .fleet }
-        go(tab)
+        // `bobphone://board?stage=` and `?card=` (a widget's stage cell or
+        // next card): the Board shows that stage, or that card's sheet. An
+        // unknown word just opens the Board.
+        let onBoard = url.host == "board"
+        let stage = onBoard ? items?.first { $0.name == "stage" }?.value
+            .flatMap(BoardStage.init(rawValue:)) : nil
+        if let stage { openBoard(stage) } else { go(tab) }
+        let card = onBoard ? items?.first { $0.name == "card" }?.value ?? "" : ""
+        if !card.isEmpty { pendingCard = (card, tab, Date()) }
         // After `go`, which clears it.
         if terminals { pendingWord = url.host }
         if !session.isEmpty { pendingSession = (session, tab, Date()) }
@@ -218,6 +227,8 @@ final class PhoneRouter: ObservableObject {
 
     /// The agent a deep link named, its tab and when. Memory only.
     private var pendingSession: (id: String, tab: PhoneTab, at: Date)?
+    /// The card a link named, held the same way. Memory only.
+    private var pendingCard: (id: String, tab: PhoneTab, at: Date)?
     /// How long a link waits for its agent; past it, a sheet would open over
     /// something else the person is doing.
     static let sessionWait: TimeInterval = 60
@@ -375,16 +386,35 @@ final class PhoneRouter: ObservableObject {
     /// `sessionWait`.
     func takeSession<Found>(front: PhoneTab?, heard: Date?, now: Date = Date(),
                             listed: (String) -> Found?) -> Found? {
-        guard let asked = pendingSession else { return nil }
+        take(\.pendingSession, front: front, heard: heard, now: now, listed: listed)
+    }
+
+    /// A card read the Mac still owes; a failed one is not waited for.
+    static func cardsPending(doneWithheld: Bool, doneFailed: Bool,
+                             leftOutOwed: Bool, leftOutFailed: Bool) -> Bool {
+        (doneWithheld && !doneFailed) || (leftOutOwed && !leftOutFailed)
+    }
+
+    /// The card a link named, held and ended as the agent is, except that the
+    /// caller passes no `heard` while cards are still being read.
+    func takeCard<Found>(front: PhoneTab?, heard: Date?, now: Date = Date(),
+                         listed: (String) -> Found?) -> Found? {
+        take(\.pendingCard, front: front, heard: heard, now: now, listed: listed)
+    }
+
+    private func take<Found>(
+        _ slot: ReferenceWritableKeyPath<PhoneRouter, (id: String, tab: PhoneTab, at: Date)?>,
+        front: PhoneTab?, heard: Date?, now: Date, listed: (String) -> Found?) -> Found? {
+        guard let asked = self[keyPath: slot] else { return nil }
         guard front == asked.tab, now.timeIntervalSince(asked.at) < Self.sessionWait else {
-            pendingSession = nil
+            self[keyPath: slot] = nil
             return nil
         }
         if let found = listed(asked.id) {
-            pendingSession = nil
+            self[keyPath: slot] = nil
             return found
         }
-        if let heard, heard > asked.at { pendingSession = nil }
+        if let heard, heard > asked.at { self[keyPath: slot] = nil }
         return nil
     }
 }

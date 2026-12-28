@@ -705,4 +705,61 @@ final class LiveActivityRuleTests: XCTestCase {
         XCTAssertEqual(snap.decisionItems.count, 2)
         XCTAssertNil(NeedsYouActivityRule.subject(from: snap))
     }
+
+    // MARK: - the note the widgets read
+
+    func testTheWidgetNoteNamesTheRoadsPileAndTheNextCards() throws {
+        let client = PhoneClient()
+        client.snapshot = try snapshot("""
+        {
+          "generated_at": 1000,
+          "counts": {"working": 1},
+          "needs_you": {"available": true, "count": 0},
+          "agents": {
+            "waiting": [{"session_id":"w1","nickname":"Vex","project":"P","name":"Old wait"}],
+            "running": [{"session_id":"r1","nickname":"Cipher","project":"P",
+                         "card_title":"Map tiles"},
+                        {"session_id":"r2","project":"P","name":"session-9f","unnamed":true}]
+          },
+          "board": {"counts": {"done": 54}},
+          "work_road": {"available": true, "projects": [{"project": "P",
+            "merge": {"count": 9, "cards": [{"id":"m1","title":"Climb ahead"}]},
+            "queue": {"count": 3, "cards": [{"id":"q1","title":"Last map"},
+              {"id":"q2","title":"Night colours"},{"id":"q3","title":"Fourth"}]}}]}
+        }
+        """)
+        let note = client.widgetNote()
+        XCTAssertEqual(note.toReview, 9)
+        XCTAssertEqual(note.nextUp.map(\.id), ["m1", "q1", "q2"])
+        XCTAssertEqual(note.nextUp.map(\.queued), [false, true, true])
+        XCTAssertEqual(note.fleet.map(\.sessionId), ["r1", "r2", "w1"])
+        XCTAssertFalse(note.fleet.contains { $0.rule == "alert" }, "nobody needs you")
+        XCTAssertEqual(note.fleet.first?.project, "P")
+        XCTAssertEqual(note.fleet[1].name, "")
+        XCTAssertEqual(note.fleet[1].doing, "P", "no made-up name")
+        XCTAssertNil(note.chiefWaiting, "this Mac publishes no queue")
+    }
+
+    func testUnpairingClearsTheWidgetsNote() throws {
+        func holding(_ token: String) -> PhoneClient {
+            let client = PhoneClient()
+            client.standForTests(record: PairingRecord(
+                token: token, host: "10.0.0.2", hosts: ["10.0.0.2"], port: 19875,
+                deviceId: "dev", relayKey: "", relayURL: "", sendCtr: 0, recvCtr: 0,
+                homeKey: "", homeSendCtr: 0, homeRecvCtr: 0))
+            return client
+        }
+        let dropped = UUID().uuidString
+        let client = holding(dropped)
+        // A background or voice check-in still in flight, its own client.
+        let late = holding(dropped)
+        XCTAssertEqual(FleetSummary(needsYou: 1, fleet: [.init(name: "Vex")]).store(), "")
+        client.forgetPairedState()
+        XCTAssertNil(FleetSummary.load())
+        late.publishWidgetSummary()
+        XCTAssertNil(FleetSummary.load(), "a late answer puts no names back")
+        holding(UUID().uuidString).publishWidgetSummary()
+        XCTAssertNotNil(FleetSummary.load(), "another pairing still writes")
+        FleetSummary.clear()
+    }
 }
