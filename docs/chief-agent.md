@@ -1843,18 +1843,25 @@ read takes it away.
 
 **The record is fixed at the send.** When a list is out and the line is one
 code, the same note starts an executor read of the transcript and keeps the
-size and digest of what stood there. The question, its RISKY lines and its
-options must stand in what he wrote inside those bytes, unchanged, and before
-the send, so nothing written afterwards proves what was shown. **A code he
-suggested does not count**: a line he wrote since the list, other than a line
-Dark Army returned, holding that number with a letter, asks for /waiting
-again. A letter attached or after a dash or colon counts in either case; after
+size and digest of what stood there. The question, its RISKY lines, its reason
+and its options must stand in what he wrote inside those bytes, unchanged, and
+before the send, so nothing written afterwards proves what was shown. **No
+line of his own around it**: the message that shows it must be a text Dark Army
+returned for this list and nothing else (`chief_waiting.shown_alone`); a
+comment on its own lines, such as a `bob-tldr` marker, is let through. What he
+writes in another message is not read for this. **A code he suggested does not
+count**: a line he wrote since the question was filed, before this list or
+after it, other than a line Dark Army returned, holding that number with a
+letter, sends the question to the Mac or phone; so does the code in the words
+of any question on the list, which an agent filed. The last 200 returned texts
+are kept in memory for this; after a restart an old one he printed may read as
+his own, which only refuses. A letter attached or after a dash or colon counts in either case; after
 a space only capitals do (one per part), and a number inside a word, a hash or
 a version never does (`chief_waiting.named_code`). And the line must not equal any `bob-actions` choice he has written
 since the question was filed. `_chief_waiting_spend` then spends the note in
 the same step the question leaves the queue, so one line answers once and a
 refused delivery needs a new line. Anything else is asked again with the
-reason (`chief_waiting.ALONE_WHY`: `not_alone`, `no_door`, `named`). Event:
+reason (`chief_waiting.ALONE_WHY`: `not_alone`, `no_door`, `not_shown`, `named`). Event:
 `risky_chat_reply_read`.
 
 **A test limit in the chat.** A question about test limits
@@ -1914,8 +1921,11 @@ that has options and is not risky; the rest are named). Anything else, a
 number twice, a number not on the list or a missing option answers nothing and
 names the codes that work, never repeating the person's words. A question
 counts only if what he wrote between the list and the reply holds its numbered
-question line and every option line, whole and in order (white space and
-Markdown aside). A line is used once, by its transcript id, marked before the
+question line, who asks and about what, what it holds up, its link and every
+option line, whole and in order (white space and Markdown aside). An HTML
+comment is not drawn, so what stands in one, or after one never closed, was not
+shown, and a line that holds part of one does not count
+(`chief_waiting._seen_lines`). A line is used once, by its transcript id, marked before the
 first delivery.
 
 **Delivering.** Each pick in turn: the item must still be open ("already

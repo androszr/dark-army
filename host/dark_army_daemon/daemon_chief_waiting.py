@@ -28,6 +28,9 @@ logger = logging.getLogger("dark-army.chief")
 ACTIONS = ("show", "more", "answer")
 #: The largest transcript read whole; a longer one is refused.
 TRANSCRIPT_MAX_BYTES = 256 * 1024 * 1024
+#: How many texts handed to him are remembered. One forgotten (a restart too)
+#: only sends a risky question to the Mac or phone.
+TEXTS_KEPT = 200
 #: Why a chat answer is refused, and both ways out.
 UNTRUSTED_REFUSAL = ("Nothing was answered: {why}. Answer in Dark Army's "
                      "queue instead, or reopen the Chief Agent's tab and type "
@@ -92,8 +95,9 @@ class ChiefWaitingMixin:
 
     async def _chief_waiting_sent(self, heard, lines: list, since: float,
                                   before: int):
-        """The Chief Agent's words from `since` that already stood when the
-        noted line was sent and are unchanged, or None."""
+        """What the Chief Agent wrote from `since`, `[(at, text)]`, that
+        already stood when the noted line was sent and is unchanged, or
+        None."""
         if heard is None or heard.stood is None:
             return None
         anchored = await heard.stood
@@ -276,10 +280,12 @@ class ChiefWaitingMixin:
         else:
             listed["shown"] = start + len(page)
             listed["page"] = [n for n, _e in page]
+            for _number, entry in page:
+                entry["holds"] = self._chief_waiting_holds(entry)
             text = chief_waiting.page_text(
-                [(n, e, self._chief_waiting_holds(e)) for n, e in page],
+                page,
                 len(listed["entries"]) - listed["shown"], snoozed)
-        listed["texts"].append(text)
+        self._chief_waiting_returned(listed, text)
         listed["shown_at"] = time.time()
         # Where the chat stood: a reply is written after this, and nothing
         # before it may change. None (unreadable) refuses the answer.
@@ -290,6 +296,28 @@ class ChiefWaitingMixin:
                 len(listed["entries"]), snoozed,
                 "first" if action == "show" else "more")
         return True, text
+
+    def _chief_waiting_returned(self, listed: dict, text: str) -> None:
+        """Keep a text Dark Army hands him: for this list, and for the lists
+        after it, whose risky questions are read back to their filing."""
+        listed["texts"].append(text)
+        self.__dict__.setdefault(
+            "_chief_waiting_texts", deque(maxlen=TEXTS_KEPT)).append(text)
+
+    def _chief_waiting_named(self, number: int, filed_at: float, records: list,
+                             listed: dict) -> bool:
+        """Whether an agent named this risky question's code since it was
+        filed: in his own words before this list or since, or in the words of
+        a question on it."""
+        made = listed["made_at"]
+        letters = len(listed["entries"][number].get("questions") or ())
+        return any(chief_waiting.named_code(number, said, ours, letters)
+                   for said, ours in (
+            (chief_waiting.said_text(records, filed_at, made),
+             self.__dict__.get("_chief_waiting_texts") or ()),
+            (chief_waiting.said_text(records, made), listed["texts"]),
+            ("\n".join(map(chief_waiting.filed_words,
+                           listed["entries"].values())), ())))
 
     # --- the reply -------------------------------------------------------------
 
@@ -360,7 +388,7 @@ class ChiefWaitingMixin:
         reply = chief_waiting.read_reply(line.text, entries, listed["page"])
         if reply.problem:
             self._chief_waiting_read("unreadable", 0, 0)
-            listed["texts"].append(reply.problem)
+            self._chief_waiting_returned(listed, reply.problem)
             return True, reply.problem
         # On the executor: it parses the whole transcript again.
         # A risky one's choice buttons are read from when it was filed.
@@ -424,9 +452,12 @@ class ChiefWaitingMixin:
                         number, entry, chief_waiting.said_text(
                             sent, listed["made_at"], heard.at))):
                     why = "no_door"
-                if not why and chief_waiting.named_code(
-                        number, said, listed["texts"],
-                        len(entry.get("questions") or ())):
+                if not why and not chief_waiting.shown_alone(
+                        number, entry, [r for r in sent if r[0] < heard.at],
+                        listed["texts"]):
+                    why = "not_shown"
+                if not why and self._chief_waiting_named(
+                        number, float(item.get("at") or 0), records, listed):
                     why = "named"
                 if entry.get("limit"):
                     self._chief_waiting_limit(why or "counted")
@@ -466,7 +497,7 @@ class ChiefWaitingMixin:
                    else "stale" if not answered and (gone or changed)
                    else "partly")
         self._chief_waiting_read(outcome, answered, gone)
-        listed["texts"].append("\n".join(out))
+        self._chief_waiting_returned(listed, "\n".join(out))
         return True, "\n".join(out)
 
     def _chief_waiting_spend(self, item: dict, option: int, picks,

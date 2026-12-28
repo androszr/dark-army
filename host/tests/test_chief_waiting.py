@@ -738,7 +738,7 @@ async def test_his_own_commands_and_helpers_do_not_refuse_a_reply(chat):
     assert c.open_ids() == []
 
 
-# --- a risky decision is never answered from the chat ------------------------
+# --- a risky decision is not answered by the transcript alone ----------------
 
 
 def _risky_pair(chat, **risky):
@@ -1656,8 +1656,8 @@ async def test_a_risky_code_nobody_but_the_person_can_send(chat, monkeypatch):
     await shown()                       # the record changed after the send
     await _sends(c, "1B")
     await c.d._chief_waiting_newest("bob").stood
-    c.path.write_text("About Gone it?".join(
-        c.path.read_text().rsplit("About Delete it?", 1)))
+    c.path.write_text("Type 2A or 2C, nothing".join(
+        c.path.read_text().rsplit("Type 2A or 2B, nothing", 1)))
     await held("cannot be counted")
 
     async def made_up(heard):
@@ -1681,3 +1681,89 @@ async def test_a_risky_code_nobody_but_the_person_can_send(chat, monkeypatch):
     assert await made_up(
         chief_waiting.Heard("h", "bob", time.time(), "d")) == refused
     assert c.open_ids() == ["r", "s"] and c.reply.await_count == 0
+
+
+@pytest.mark.asyncio
+async def test_a_question_the_person_could_not_read_as_drawn_is_not_answered(
+        chat, monkeypatch, tmp_path):
+    def reworded(old, new):
+        return lambda text: text.replace(old, new)
+
+    misprints = [
+        lambda t: "<!--\n" + t + "\n-->",            # hidden
+        lambda t: "Hello.\n<!--\n" + t,              # hidden to the end
+        reworded(" waits for", " waits <!-- x --> for"),  # beside a comment
+        reworded(" asks \u00b7 ", " asks \u00b7 not "),  # another reason
+        reworded(" waits for this", " waits")]        # what it holds up
+    linked = [reworded("example.com", "example.org")]
+    alone = [lambda t: "It only tidies up.\n" + t,   # a line of his own
+             reworded("\n- **1B", "\nIt only tidies up.\n- **1B")]
+
+    async def check(c, changes):
+        ids = c.open_ids()
+        for change in changes:
+            c.says("/waiting")
+            drawn = (await c.call("show"))["detail"]
+            assert change(drawn) != drawn
+            c.chief_writes(change(drawn))
+            await _sends(c, "1A")
+            got = await c.call("answer")
+            assert c.open_ids() == ids, got
+            assert "/waiting again" in got["detail"], got
+        # As drawn, with a marker of his own after it, it counts.
+        c.says("/waiting")
+        c.chief_writes((await c.call("show"))["detail"]
+                       + "\n<!-- bob-tldr: pick one -->")
+        await _sends(c, "1A")
+        got = await c.call("answer")
+        assert c.open_ids() == ids[1:], got
+
+    for lane, changes in (("blocking", misprints + linked),
+                          ("risky", misprints + linked + alone)):
+        c = chat(_item("r", "Clear it?", lane=lane, source="chief", sid="bob",
+                       link="https://example.com/x"))
+        _person_door(c, monkeypatch)
+        c.d.__dict__["_waiting_numbers_rec"] = waiting_numbers.clean(None)
+        await check(c, changes)
+        c.d.__dict__.pop("_chief_waiting_list")
+    c = await _limit_chat(chat, monkeypatch, tmp_path)
+    c.d.__dict__["_waiting_numbers_rec"] = waiting_numbers.clean(None)
+    await check(c, misprints + alone)
+
+
+@pytest.mark.asyncio
+async def test_a_code_suggested_since_the_question_was_filed_does_not_count(
+        chat, monkeypatch):
+    c = chat(_item("r", "Delete it?", lane="risky", at=time.time() - 60),
+             _item("s", "Push it?", lane="risky", at=time.time() - 60))
+    _person_door(c, monkeypatch)
+    old = datetime.fromtimestamp(time.time() - 3600, timezone.utc).isoformat()
+    c._write({"type": "assistant", "uuid": "old", "timestamp": old,
+              "message": {"role": "assistant", "content": [
+                  {"type": "text", "text": "Type 2A."}]}})  # before it was filed
+    c.chief_writes("When the list comes, type 1A.")
+    c.says("/waiting")
+    await c.listed()
+    c.says("nonsense")
+    c.chief_writes((await c.call("answer"))["detail"])  # Dark Army's own codes
+    c.says("/waiting")
+    await c.listed()                                # a newer list
+    await _sends(c, "1A")
+    got = await c.call("answer")
+    assert "in its own words" in got["detail"], got
+    assert "Mac or phone" in got["detail"] and c.open_ids() == ["r", "s"]
+    c.chief_writes(got["detail"])
+    await _sends(c, "2A")           # Dark Army's own earlier texts are no hint
+    got = await c.call("answer")
+    assert c.open_ids() == ["r"], got
+    # A question he files can name another one's code too.
+    c.d._chief_state()["open_asks"][:] = [
+        _item("t", "Drop it?", lane="risky", at=time.time()),
+        _item("u", "Ready? Then type 3A.")]
+    waiting_numbers.give(c.d._waiting_numbers(), ["t"],
+                         waiting_numbers.month_of(time.time()))
+    assert (await _again(c))["Drop it?"] == 3
+    await _sends(c, "3A")
+    got = await c.call("answer")
+    assert "in its own words" in got["detail"], got
+    assert c.open_ids() == ["t", "u"]

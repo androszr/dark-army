@@ -35,8 +35,10 @@ ALONE_WHY = {
                 "fresh, after the list is on screen, within 10 minutes): send "
                 "{codes} again from this chat in Dark Army on the Mac or "
                 "phone, or press it there"),
-    "named": ("not answered; an agent wrote that code in its own words; type "
-              "/waiting again"),
+    "not_shown": ("not answered; the list was not printed exactly as Dark Army "
+                  "drew it; type /waiting again"),
+    "named": ("not answered; an agent wrote that code in its own words, so "
+              "answer this one on the Mac or phone"),
 }
 #: How long a line Dark Army carried in can answer a risky question.
 HEARD_SECONDS = 600.0
@@ -255,12 +257,55 @@ def _bare(text) -> str:
     return _unmarked(text).casefold()
 
 
+#: Stands where a comment stood, so no line that held one reads as drawn.
+_HIDDEN = "\0"
+
+
+def _seen_lines(said: str) -> list:
+    """The lines of `said` a person can read. An HTML comment is not drawn:
+    one never closed hides all that follows, and a line that holds part of one
+    matches nothing."""
+    out, pos = [], 0
+    while True:
+        start = said.find("<!--", pos)
+        if start < 0:
+            out.append(said[pos:])
+            break
+        out += [said[pos:start], _HIDDEN]
+        end = said.find("-->", start + 4)
+        if end < 0:
+            break
+        pos = end + 3
+    return [_bare(line) for line in "".join(out).splitlines()]
+
+
 def shown_in(number: int, entry: dict, said: str) -> bool:
-    """Whether the numbered question and every option line of `entry` stand in
-    what the Chief Agent wrote, whole lines in their drawn order, white space
-    and Markdown aside."""
-    written = iter([_bare(line) for line in said.splitlines()])
+    """Whether the numbered question, its reason and every option line of
+    `entry` stand in what the Chief Agent wrote and the person could read,
+    whole lines in their drawn order, white space and Markdown aside."""
+    written = iter(_seen_lines(said))
     return all(_bare(line) in written for line in proof_lines(number, entry))
+
+
+def shown_alone(number: int, entry: dict, records: list, texts) -> bool:
+    """Whether one thing he wrote (`records`, `(at, text)`) is a text Dark
+    Army returned that holds this question, with no line of his own in it. A
+    comment on lines of its own (a `bob-tldr` marker) is no such line."""
+    drawn = [[b for b in map(_bare, str(t).splitlines()) if b] for t in texts]
+    return any(
+        [b for b in _seen_lines(text) if b.strip(_HIDDEN)] in drawn
+        and shown_in(number, entry, text) for _at, text in records)
+
+
+def filed_words(entry: dict) -> str:
+    """Every word of a listed entry that an agent or a card wrote."""
+    asked = [entry, *(entry.get("questions") or [])]
+    words = [entry.get(k) for k in ("who", "about", "holds", "link")]
+    for one in asked:
+        words += [one.get("header"), one.get("question")]
+        for option in one.get("options") or []:
+            words += [option.get("label"), option.get("detail")]
+    return "\n".join(str(w) for w in words if w)
 
 
 def named_code(number: int, said: str, texts, letters: int = 1) -> bool:
@@ -386,10 +431,20 @@ def _answer_lines(number: int, entry: dict) -> list:
     return _option_lines(entry.get("options") or [], number)
 
 
+def _reason_lines(entry: dict) -> list:
+    """Who asks, about what, what it holds up and the link."""
+    facts = [f"{entry.get('who') or 'An agent'} asks"]
+    if entry.get("about"):
+        facts.append(str(entry["about"]))
+    return [" \u00b7 ".join(facts)] + [
+        str(entry[k]) for k in ("holds", "link") if entry.get(k)]
+
+
 def proof_lines(number: int, entry: dict) -> list:
-    """The lines of `entry_text` that say what is being answered: the numbered
-    question, the risky mark and every option."""
-    out = _head_lines(number, entry) + _answer_lines(number, entry)
+    """The lines of `entry_text` that say what is being answered and why: the
+    numbered question, the risky mark, the reason and every option."""
+    out = (_head_lines(number, entry) + _reason_lines(entry)
+           + _answer_lines(number, entry))
     return "\n".join(out).splitlines()
 
 
@@ -423,18 +478,9 @@ def example(listed: dict) -> str:
     return f"Several at once: {' '.join(like)}, or \"all recommended\"."
 
 
-def entry_text(number: int, entry: dict, holds: str) -> str:
+def entry_text(number: int, entry: dict) -> str:
     """One numbered question, as printed in the chat."""
-    lines = _head_lines(number, entry)
-    facts = [f"{entry.get('who') or 'An agent'} asks"]
-    if entry.get("about"):
-        facts.append(str(entry["about"]))
-    lines.append(" \u00b7 ".join(facts))
-    if holds:
-        lines.append(holds)
-    if entry.get("link"):
-        lines.append(str(entry["link"]))
-    lines.extend(_answer_lines(number, entry))
+    lines = proof_lines(number, entry)
     last = _last_line(number, entry)
     if last:
         lines.append(last)
@@ -442,15 +488,14 @@ def entry_text(number: int, entry: dict, holds: str) -> str:
 
 
 def page_text(entries: list, remaining: int, snoozed: int) -> str:
-    """One page: `entries` is `[(number, entry, holds)]`."""
-    blocks = [entry_text(number, entry, holds)
-              for number, entry, holds in entries]
+    """One page: `entries` is `[(number, entry)]`."""
+    blocks = [entry_text(number, entry) for number, entry in entries]
     tail = []
     if remaining:
         tail.append(f"{remaining} more: say \"more\".")
     if snoozed:
         tail.append(f"{snoozed} snoozed, not listed.")
-    several = example({n: e for n, e, _holds in entries})
+    several = example(dict(entries))
     if several:
         tail.append(several)
     if tail:
