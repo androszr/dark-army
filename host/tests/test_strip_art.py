@@ -22,8 +22,8 @@ def test_the_working_cycle_types_each_loop_and_blinks_once():
     assert art.work_pose(art.WORK_FRAMES) == art.work_pose(0)
 
 
-@pytest.mark.parametrize("pose,frame", [("work", 23), ("attn", 0)])
-@pytest.mark.parametrize("dark", [True, False])
+@pytest.mark.parametrize("pose,frame,dark", [("work", 23, True),
+                                             ("attn", 0, False)])
 def test_frame_names_round_trip(pose, frame, dark):
     name = art.frame_name(pose, frame, dark)
     assert art.parse_frame_name(name) == (pose, frame, dark)

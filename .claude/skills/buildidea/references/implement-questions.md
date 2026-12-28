@@ -53,6 +53,35 @@ the spent-budget question — Phase 6f's stop after two failed verify cycles is
 the third way a run ends on the person — and the same rule applies: never
 decide it yourself.
 
+## When something outside the card stops the run
+
+**When:** the plan builds on work that is not on main or not committed there; a
+tool, a role or a machine this run needs is missing; the implementer reports
+`blocked` because main no longer fits the plan; phone tests cannot start. Not
+for a red test, a spent budget, `STILL WAITING` or `STUCK TWICE`, which keep
+their own rules.
+
+**What:** leave the work where it is. Call `dark_army_needs_decision`, mark
+`routine`, with
+`ask: This card cannot go on yet: <what> is not there. Is it there now?` and
+`option: Yes, go on` and `option: Go on without it`. Name the missing thing and
+where it was looked for. Say that the question may stay open until it is there,
+that no run place is held meanwhile, and that closing the terminal ends the
+run. Drop the mark when the question touches money, deletion, publishing or
+security, or changes what the person asked for.
+
+**Then:** print `## Work done` with
+`**Card:** Left open: waiting for <what>`, run the close-out and ask nothing
+else in prose.
+
+**On the answer:** look again before believing it. Still missing: park once
+more, naming what is missing. There: in a `card/` folder run `git merge main`
+on the card branch, as a Fix does; then take a new `gate.sh snapshot` when
+nothing was built yet, and go on from where the run stopped.
+
+**Tool not callable:** ask by the spent-budget question's route and say in the
+report that the card keeps its run place.
+
 ## When the queue stops a card (Phase 6.5)
 
 The test queue counts each card's runs (`docs/machine-load.md`, *A card's run
@@ -83,4 +112,5 @@ nothing is wrong with the change.`
 
 **Phone tests cannot start** (the run is refused or there is no iPhone). One
 papercut, no checker is spawned, `STATUS: partial`, and
-`**Card:** Left open: the phone tests cannot run here: <why>`.
+`**Card:** Left open: the phone tests cannot run here: <why>`, then park it
+as above.

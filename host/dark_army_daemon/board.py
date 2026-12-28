@@ -736,7 +736,8 @@ CREATE TABLE IF NOT EXISTS cards (
     decision_session_id TEXT NOT NULL DEFAULT '',
     decision_mark TEXT NOT NULL DEFAULT '',
     -- Whether that answer reached the agent (no version of its own,
-    -- `no_work_note`'s precedent): `decision_delivery.py`'s states, and
+    -- `no_work_note`'s precedent): `decision_delivery.py`'s states (`held`
+    -- waits for a run place), and
     -- `'lead'` where a Lead wrote the answer. Never `_WRITABLE`, never an
     -- API field.
     decision_delivery TEXT NOT NULL DEFAULT '',
@@ -3827,23 +3828,23 @@ class BoardStore(KnowledgeStoreMixin, LifecycleStoreMixin, OutcomeStoreMixin,
         WHERE pins the card, the session that asked and still holds it, the
         question, an answer, and the state being left, so a new question, a
         new run or a second press changes nothing. `revision` steps only when
-        what is drawn changes: into or out of `decision_delivery.FAILED`."""
+        what is drawn changes: into or out of `decision_delivery.DRAWN`."""
         was = tuple(str(w) for w in was)
         if not was:
             return False
         state = str(state or "")
-        drawn = state in decision_delivery.FAILED
+        drawn = state in decision_delivery.DRAWN
         marks = ",".join("?" for _ in was)
-        failed = ",".join("?" for _ in decision_delivery.FAILED)
+        shown = ",".join("?" for _ in decision_delivery.DRAWN)
         with self._lock:
             cur = self._conn.execute(
                 "UPDATE cards SET decision_delivery = ?, updated_at = ?,"
                 " revision = revision + ((decision_delivery IN"
-                f" ({failed})) != ?)"
+                f" ({shown})) != ?)"
                 " WHERE id = ? AND session_id = ? AND decision_session_id = ?"
                 " AND decision_question = ? AND decision_answer != ''"
                 f" AND decision_delivery IN ({marks})",
-                (state, time.time(), *decision_delivery.FAILED, int(drawn),
+                (state, time.time(), *decision_delivery.DRAWN, int(drawn),
                  str(card_id), str(session_id), str(session_id),
                  str(question), *was))
             self._conn.commit()

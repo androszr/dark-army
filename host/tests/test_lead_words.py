@@ -35,7 +35,9 @@ class Words(World):
         self.on_type = None
         self.pids: list = []
 
-        async def board_call(verb, cid, *args):
+        async def board_call(verb, cid="", *args):
+            if verb == "cards":
+                return list(d._board_state["cards"])
             card = next((c for c in d._board_state["cards"]
                          if c["id"] == cid), None)
             if verb == "add_message":
