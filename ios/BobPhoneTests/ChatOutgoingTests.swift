@@ -59,7 +59,11 @@ final class ChatOutgoingTests: XCTestCase {
             let refused = O.changed(records: [record("c", "done", typed),
                                               record("d", "refused", line, at: 1003)],
                                     turns: turns, now: 1004)
-            XCTAssertEqual(waiting.map(\.resending) + refused.map(\.resending), [true, false])
+            // Taken, and the agent's turn runs on past an echo's lifetime.
+            let long = O.changed(records: [record("c", "done", typed),
+                                           record("d", "done", line, at: 1003)],
+                                 turns: turns, now: 1603)
+            XCTAssertEqual((waiting + refused + long).map(\.resending), [true, false, true])
         }
         XCTAssertTrue(O.bubbles(records: [record("c", "done", typed)], turns: turns,
                                 macSilent: false, now: 1003).isEmpty)

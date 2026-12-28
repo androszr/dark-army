@@ -627,8 +627,8 @@ which version is right, then the words; the words alone where both would pass
 `CommRules.maxChars`) and **It is fine**. The mark goes when a later turn
 holds the typed words (`CommChat.madeGood`) or on *It is fine*; a refused
 resend keeps it, and the
-button is off while a send of the typed words still waits for its turn
-(`CommChat.resending`). Nothing is typed without the press. On the Mac the echo is
+button is off while a send of the typed words still waits for its turn, up to
+an hour (`CommChat.resending`, `resendHold`). Nothing is typed without the press. On the Mac the echo is
 memory only and outlives `echoLifetime`; the phone derives the mark from its
 receipts and keeps the dismissed record ids (`chat_changed_kept`, never
 words). Event `comm_message_changed` (Mac only). Pinned by

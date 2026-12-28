@@ -81,12 +81,13 @@ enum ChatOutgoing {
         }
         let found = heard(here, turns: turns)
         let recorded = Set(zip(here, found).compactMap { $1 == nil ? nil : $0.id })
-        // Still waiting for its turn: queued or sending, or taken and young.
+        // Still waiting for its turn: queued or sending, or taken and
+        // not older than a long turn.
         let waiting = records.compactMap { record -> CommChat.Echo? in
             let taken = record.state == "accepted" || record.state == "done"
             guard !recorded.contains(record.id),
                   ["queued", "sending", "sent"].contains(record.state)
-                    || (taken && now - record.createdAt < CommChat.echoLifetime)
+                    || (taken && now - record.createdAt < CommChat.resendHold)
             else { return nil }
             return CommChat.Echo(id: record.id, text: record.text, sentAt: record.createdAt)
         }

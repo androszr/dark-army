@@ -549,6 +549,9 @@ enum CommChat {
     static let takenMark = "sent"
     /// How long an echo waits for its turn before it is dropped.
     static let echoLifetime = 180.0
+    /// How long a resend is still waited for: a long turn records it late,
+    /// and the button must not offer a second one meanwhile.
+    static let resendHold = 3600.0
     /// A sent message is matched only to a person's turn written after the
     /// press, less this much for two clocks to differ.
     static let clockSlack = 30.0
@@ -654,14 +657,20 @@ enum CommChat {
         // One past its lifetime is matched after the others, and stays only
         // where it turns out to have arrived changed.
         record(open.filter { !young(list[$0]) })
-        return list.filter(young)
+        func holdsTheButton(_ echo: Echo) -> Bool {
+            echo.turn == nil && now - echo.sentAt < resendHold && list.contains {
+                $0.changedSeq != nil && resending($0.text, after: $0.sentAt, in: [echo])
+            }
+        }
+        return list.filter { young($0) || holdsTheButton($0) }
     }
 
     /// The echoes still to draw at the foot: not recorded, and not older than
     /// `echoLifetime` unless refused (a refusal stays until the next send).
     static func pending(_ echoes: [Echo], turns: [Turn], now: Double) -> [Echo] {
         settled(echoes, turns: turns, now: now).filter {
-            !$0.refusal.isEmpty || ($0.turn == nil && !normalised($0.text).isEmpty)
+            !$0.refusal.isEmpty || ($0.turn == nil && now - $0.sentAt < echoLifetime
+                && !normalised($0.text).isEmpty)
         }
     }
 
@@ -719,8 +728,10 @@ enum CommChat {
     /// What **Send it again as typed** sends: the typed words, said to be the
     /// right ones; the words alone where both would pass `limit`.
     static func resendLine(_ typed: String, limit: Int) -> String {
-        let line = resendLead + typed
-        return line.unicodeScalars.count <= limit ? line : typed
+        // A resend that arrived changed too is led once, not twice.
+        let words = typed.hasPrefix(resendLead) ? String(typed.dropFirst(resendLead.count)) : typed
+        let line = resendLead + words
+        return line.unicodeScalars.count <= limit ? line : words
     }
 
     /// One word of either version, `moved` where the other lacks it there.

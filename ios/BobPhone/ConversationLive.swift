@@ -120,7 +120,7 @@ enum ConversationLive {
         }, turns: all)
         let waiting = zip(mine, heard).compactMap { pair, found -> CommChat.Echo? in
             let (r, text) = pair
-            guard found == nil, !taken(r.state) || now - r.createdAt < echoLifetime
+            guard found == nil, !taken(r.state) || now - r.createdAt < CommChat.resendHold
             else { return nil }
             return CommChat.Echo(id: r.id, text: text, sentAt: r.createdAt)
         }

@@ -381,6 +381,15 @@ for refusal in ["", "no"] {
     told += CommChat.changed(late + [waits], turns: [said(3, damaged)]).map(\.resending)
 }
 told += CommChat.changed(late, turns: [said(3, damaged)]).map(\.resending)
+// A turn longer than an echo's lifetime: still held, no longer drawn, and
+// given up after an hour. Led once, however often it is sent again.
+waits.refusal = ""
+for now in [800.0, 200 + CommChat.resendHold + 1] {
+    let kept = CommChat.settled(late + [waits], turns: [said(3, damaged)], now: now)
+    told += CommChat.changed(kept, turns: [said(3, damaged)]).map(\.resending)
+}
+told.append(CommChat.pending(late + [waits], turns: [said(3, damaged)], now: 800).isEmpty)
+told.append(CommChat.resendLine(again, limit: 2000) == again)
 out["resending"] = told
 let marks = CommChat.wordMarks(typed: "one two three four", arrived: "one three four two")
 out["marks"] = [marks.typed.filter(\.moved).map(\.word), marks.arrived.filter(\.moved).map(\.word)]
@@ -461,7 +470,7 @@ def test_a_sent_message_waits_until_the_journal_has_it(ran):
     assert ran["changed"] == [True] * 6
     assert ran["clean"] == [True] * 3
     assert ran["resent"] == [True] * 4
-    assert ran["resending"] == [True, False, False]
+    assert ran["resending"] == [True, False, False, True, False, True, True]
     assert ran["marks"] == [["two"], ["two"]]
 
 
