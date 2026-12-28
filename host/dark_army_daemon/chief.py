@@ -958,6 +958,8 @@ HELD_WHY_WORDS = {
             "yet; Dark Army is seeing to it", "Dark Army's line not sent yet"),
     "draft": ("unsent words are in its input box, and Dark Army cannot tell "
               "whose", "unsent words in its input box"),
+    "window": ("a window is open over its input box",
+               "window open in its terminal"),
     "limit": ("it is stopped on its usage limit", "usage limit"),
     "answer": ("its last answer has not been taken yet", "answer not taken"),
     "loop": ("its turn has not ended for {n} min (waiting in a shell loop)",
@@ -3154,6 +3156,8 @@ _HELD_WHY = {
             "had not sent, so it did not get {n} waiting hand-off{s}"),
     "draft": ("input box held unsent words, and Dark Army cannot tell whose, "
               "so it did not get {n} waiting hand-off{s}"),
+    "window": ("input box had a window open over it, so it did not get {n} "
+               "waiting hand-off{s}"),
 }
 
 

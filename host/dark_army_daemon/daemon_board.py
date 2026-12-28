@@ -1977,7 +1977,9 @@ class BoardVerbsMixin:
         # absent where there is nothing to say.
         if (decision_delivery.undelivered(out)
                 or decision_delivery.waiting(out)):
-            out["decision_undelivered"] = decision_delivery.line(out)
+            out["decision_undelivered"] = decision_delivery.line(
+                out, self.__dict__.get("_answer_why", {}).get(
+                    str(out.get("id") or ""), ""))
         # A refinement found nothing to plan: Delete is the card's primary
         # verb on both clients, which draw this bit and never re-derive it.
         out["no_work_due"] = board_queue.no_work_pending(out)
@@ -3925,6 +3927,7 @@ class BoardVerbsMixin:
             # repeat, a new one buzzes again. The body is route_push's
             # closed set; the question never leaves the Mac.
             cid = str(card.get("id") or "")
+            self.__dict__.get("_answer_buzzed", {}).pop(cid, None)
             fp = inbox_ack.fingerprint(
                 "decision", str(card.get("decision_question") or ""))
             if self._decision_buzzed.get(cid, ("", 0.0))[0] == fp:
@@ -4132,7 +4135,7 @@ class BoardVerbsMixin:
         content, by_lead = self._decision_words(card)
         if not by_lead:
             return await self._decision_send(
-                card, content, as_person=True, claimed=True)
+                card, content, as_person=True, claimed=True, again=pressed)
         cid = str(card.get("id") or "")
         sid = str(card.get("session_id") or "")
         acts = self.__dict__.setdefault("_held_lead_acts", {})
@@ -4156,7 +4159,7 @@ class BoardVerbsMixin:
             return False, decision_delivery.NOT_SENT_LINE
         if act is None:
             return await self._decision_send(
-                card, content, as_person=False, claimed=True)
+                card, content, as_person=False, claimed=True, again=pressed)
         # `_lead_sent_to` credits the turn to a Lead by this stamp.
         self._lead_acts[sid] = time.time()
 
@@ -4165,7 +4168,7 @@ class BoardVerbsMixin:
             await self._lead_delivered(act)
 
         return await self._decision_send(
-            card, content, as_person=False, claimed=True,
+            card, content, as_person=False, claimed=True, again=pressed,
             lead=None if pressed else act, after=delivered)
 
     def _decision_alive(self, card: dict) -> bool:
@@ -4176,14 +4179,24 @@ class BoardVerbsMixin:
             or sid in self._codex_records)
 
     async def _decision_mark(self, card: dict, was: tuple,
-                             state: str) -> bool:
+                             state: str, why: str = "") -> bool:
         """Write what became of the answer, and publish where what is drawn
-        changed. Never raises: the words matter more than the mark."""
+        changed. `why` picks the `not_sent` sentence and is memory only, so a
+        restart says the plain one. Never raises: the words matter more than
+        the mark."""
         try:
             changed = await self._board_call(
                 "mark_decision_delivery", str(card.get("id") or ""),
                 str(card.get("session_id") or ""),
                 str(card.get("decision_question") or ""), was, state)
+            if changed:
+                cid = str(card.get("id") or "")
+                reasons = self.__dict__.setdefault("_answer_why", {})
+                reasons.pop(cid, None)
+                if why and state == decision_delivery.NOT_SENT:
+                    reasons[cid] = why
+                if not state:            # arrived: nothing is owed
+                    self.__dict__.get("_answer_buzzed", {}).pop(cid, None)
             if changed and (state in decision_delivery.DRAWN
                             or set(was) & set(decision_delivery.DRAWN)):
                 await self._publish_board()
@@ -4193,10 +4206,30 @@ class BoardVerbsMixin:
             return False
         return bool(changed)
 
+    def _answer_buzz(self, card: dict, window: bool) -> bool:
+        """The phone's one buzz for an answer that did not arrive, once per
+        question. True when one went out."""
+        cid = str(card.get("id") or "")
+        question = str(card.get("decision_question") or "")
+        buzzed = self.__dict__.setdefault("_answer_buzzed", {})
+        if buzzed.get(cid) == question:
+            return False
+        try:
+            sent = route_push.answer_not_arrived(
+                self, card, window).startswith("sent")
+        except Exception:
+            logger.warning("could not buzz for the answer on card %s",
+                           cid[:8], exc_info=True)
+            return False
+        if sent:
+            buzzed[cid] = question
+        return sent
+
     def _decision_count(self, outcome: str, by_lead: bool, again: bool,
-                        seconds: Optional[float] = None) -> None:
+                        seconds: Optional[float] = None,
+                        buzzed: bool = False) -> None:
         props = {"outcome": outcome, "by": "lead" if by_lead else "person",
-                 "again": bool(again)}
+                 "again": bool(again), "buzzed": bool(buzzed)}
         if seconds is not None:
             props["seconds"] = max(0, round(seconds))
         self.track_event("card_answer_delivered", props)
@@ -4256,7 +4289,10 @@ class BoardVerbsMixin:
                 cid[:8], sid[:12], why)
             await self._decision_mark(
                 card, (decision_delivery.SENDING,), decision_delivery.NOT_SENT)
-            self._decision_count("not_sent", not as_person, again)
+            # A Send again is read at the press: no buzz.
+            buzzed = not again and self._answer_buzz(card, False)
+            self._decision_count("not_sent", not as_person, again,
+                                 buzzed=buzzed)
 
         async def removed() -> None:
             # Its phone was removed while it waited. The press may already
@@ -4321,9 +4357,13 @@ class BoardVerbsMixin:
             logger.warning(
                 "the answer on card %s did not reach session %s: %s",
                 cid[:8], sid[:12], detail)
+            window = detail == _D.TERMINAL_WINDOW_REFUSAL
+            why = {"why": decision_delivery.WINDOW} if window else {}
             await self._decision_mark(
-                card, (decision_delivery.SENDING,), state)
-            self._decision_count(outcome, by_lead, again)
+                card, (decision_delivery.SENDING,), state, **why)
+            buzzed = (bool(state) and not again
+                      and self._answer_buzz(fresh, window))
+            self._decision_count(outcome, by_lead, again, buzzed=buzzed)
             return False, detail
         # A working agent takes the line in its turn, and Codex and Grok
         # send no prompt hook: nothing to watch for.
@@ -4373,16 +4413,19 @@ class BoardVerbsMixin:
         seconds = None
         if outcome in ("arrived", "working"):
             seconds = time.monotonic() - sent_at
+        buzzed = False
         if outcome == decision_delivery.UNCONFIRMED:
             logger.warning(
                 "the answer on card %s was sent, but session %s started no "
                 "turn", cid[:8], sid[:12])
-            await self._decision_mark(
+            marked = await self._decision_mark(
                 card, (decision_delivery.SENDING,),
                 decision_delivery.UNCONFIRMED)
+            if marked and not again:
+                buzzed = self._answer_buzz(fresh, False)
         else:
             await self._decision_mark(card, (decision_delivery.SENDING,), "")
-        self._decision_count(outcome, by_lead, again, seconds)
+        self._decision_count(outcome, by_lead, again, seconds, buzzed=buzzed)
 
     def _decision_turn_started(self, session_id: str) -> None:
         """A prompt started a turn: a late one clears "has not reacted". A
@@ -25768,7 +25811,8 @@ class BoardVerbsMixin:
         if router and str(tool or "") == "claude":
             logger.info("launch on the model router")
             present = await asyncio.get_running_loop().run_in_executor(
-                None, os.path.isfile, str(paths.ROUTER_SETTINGS_PATH))
+                None, router_models.ensure_offer_off,
+                str(paths.ROUTER_SETTINGS_PATH))
             return dispatch.router_argv(
                 argv, router,
                 str(paths.ROUTER_SETTINGS_PATH) if present else ""), ""

@@ -34,7 +34,9 @@ that happens below him. He never writes code.
   plain extra tab.
 - **Identity.** `ChiefMixin._is_chief_session` reads only the record and the
   pty table, so the agents snapshot may call it off the loop. An account
-  hand-off continues him as himself (`_handoff_spawn_mission`, `chief=True`).
+  hand-off continues him as himself (`_handoff_spawn_mission`, `chief=True`);
+  his briefings are held during the move and the lines gathered for him go to
+  the successor.
 - **His face.** It is `identity.CHIEF_FACE` (`Chief`), which
   `cast.character_for` and both `Cast.character(for:)` copies map to the
   slug `chief`. The `chief` slug's portrait is the brand folder's
@@ -1063,7 +1065,8 @@ names the sender: the Chief Agent, the person's chat or Dark Army), `draft`
 tell, it says so; both named only
 where they are what blocks, the turn over or the first message replacing;
 `docs/pty-broker-contract.md`, *A draft keeps apart*), `limit`, `answer` (the last answer not yet taken), `loop` (the
-turn runs a wait loop, `chief.is_wait_loop`) or `turn`. When the oldest message
+turn runs a wait loop, `chief.is_wait_loop`) or `turn`. The task notes `window`
+itself: one of Claude Code's windows covers the box (same document). When the oldest message
 has waited `chief.HELD_LINE_SECONDS` (300) he gets one line of class `now`, and one
 more `HELD_LINE_AGAIN_SECONDS` (1800) later; a delivery starts a new spell. It
 says how long, how many messages, why, the oldest's first words and, for `loop`

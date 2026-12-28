@@ -698,6 +698,8 @@ class ChiefMixin:
         prompt and takes typing); an untargeted hand-off may `/clear` the
         tab, which would cut that background work off, so it keeps the
         stricter reading."""
+        if self._handoff_holds(sid):
+            return False
         if not sid or sid in self._prompts_by_session():
             return False
         if sid in self.__dict__.get("_rules_reopening", ()):
@@ -723,6 +725,11 @@ class ChiefMixin:
     def _delegate_draft(self, sid: str) -> bool:
         """Somebody's unsent words sit in this tab's input box."""
         return bool(sid) and self._input_draft(sid)
+
+    def _delegate_window(self, sid: str) -> bool:
+        """A window of Claude Code's covers this tab's input box."""
+        handle = self._draft_handle(sid) if sid else ""
+        return bool(handle and self._window_over_box(handle))
 
     def _delegate_whose(self, sid: str) -> tuple:
         """`_unsent_whose` for this tab's session."""
@@ -1236,6 +1243,60 @@ class ChiefMixin:
         return True, (detail if detail in (
             typed_line.PENDING_NOTE, typed_line.UNSEEN_NOTE,
             steering.STEER_QUEUED_NOTE) else "")
+
+    def _chief_follow_successor(self, old_sid: str, new_sid: str) -> None:
+        """An account hand-off replaced `old_sid` with `new_sid`: what the
+        Chief Agent's state keeps by session id follows, so nothing gathered
+        or waiting is dropped. The successor's opening prompt is Dark Army's
+        own, whether or not its hook has landed, so the prompt counts are
+        measured from a session that has none, and nothing is typed into it
+        until that opening turn is over (`daemon_rules`,
+        `_rules_still_opening`). Loop."""
+        if not old_sid or not new_sid or old_sid == new_sid:
+            return
+        self.__dict__.setdefault("_rules_opening", {})[new_sid] = (
+            time.time() + chief.DELIVERY_WAIT_SECONDS)
+        state = self._chief_state()
+        changed = False
+        if state.get("sid") == old_sid:
+            state["sid"] = new_sid
+            # He opens on the current rules: nothing to reread.
+            state["lines"] = [x for x in state["lines"]
+                              if x != chief.RULES_LINE]
+            changed = True
+        handed = state["delegations"].pop(old_sid, None)
+        if handed is not None:
+            for key in ("still_at", "over_at", "over_words", "midturn"):
+                handed.pop(key, None)
+            handed.update(submits=0, seen_working=False)
+            state["delegations"][new_sid] = handed
+            changed = True
+        later = state.setdefault("follow_ups", {}).pop(old_sid, None)
+        if later is not None:
+            later["typed"] = 1          # the opening prompt, and no other
+            state["follow_ups"][new_sid] = later
+            changed = True
+        for line in state.setdefault("queued", {}).values():
+            for item in line:
+                if item.get("conv") == old_sid:
+                    item["conv"] = new_sid
+                    changed = True
+        # Its open questions are still its own: not "asker gone", answered in
+        # its new terminal, and not told or filed again if it repeats them.
+        for name in ("told", "delivered", "carrying"):
+            kept = state.setdefault(name, {}).pop(old_sid, None)
+            if kept:
+                state[name][new_sid] = kept
+                changed = True
+        asks = [a for a in state.setdefault("open_asks", [])
+                if a.get("source", "delegate") == "delegate"
+                and a.get("session_id") == old_sid]
+        for ask in asks:
+            ask["session_id"] = new_sid
+        if asks:
+            self._queue_save()
+        if changed:
+            self._chief_save_lines()
 
     async def _delegate_when_ready(self, session_id: str, target: str,
                                    tab: str, old_sid: str, text: str,
@@ -2055,9 +2116,12 @@ class ChiefMixin:
                                  label: str, line: list) -> None:
         """Type the replacing hand-off at the head of the line into a tab
         that is working. A refusal that typed nothing puts it back first."""
+        if self._handoff_holds(sid) or self._rules_still_opening(sid):
+            return                      # stays in the line for the successor
         from .daemon import (PROMPT_BLOCKED_REFUSAL, TERMINAL_DRAFT_REFUSAL,
                              TERMINAL_PROMPT_REFUSAL,
-                             TERMINAL_QUESTION_REFUSAL)
+                             TERMINAL_QUESTION_REFUSAL,
+                             TERMINAL_WINDOW_REFUSAL)
         item = line.pop(0)
         self._chief_save_lines()
         tab = next((p["tab"] for p in self._delegate_pool(target)
@@ -2075,7 +2139,8 @@ class ChiefMixin:
             return
         where = chief.who_of(target, label)
         if reason in (TERMINAL_PROMPT_REFUSAL, TERMINAL_QUESTION_REFUSAL,
-                      PROMPT_BLOCKED_REFUSAL, TERMINAL_DRAFT_REFUSAL):
+                      PROMPT_BLOCKED_REFUSAL, TERMINAL_DRAFT_REFUSAL,
+                      TERMINAL_WINDOW_REFUSAL):
             # Only a newer hand-off replaces a hand-off: a cancel's notice
             # beside one is neither replaced by it nor replaces it.
             if item.get("kind", "handoff") == "handoff" and any(
@@ -2087,6 +2152,7 @@ class ChiefMixin:
                     f"\u201c{chief.held_excerpt(item['text'])}\u201d.")
             else:
                 self._permission_restamp(item, tab, stamp)
+                item["window_tried"] = reason == TERMINAL_WINDOW_REFUSAL
                 line.insert(0, item)
                 self._chief_save_lines()
             return
@@ -2101,7 +2167,8 @@ class ChiefMixin:
         tool call, at most `chief.MAX_LEAD_NUDGES` per hand-off, only while
         Bob is alive and never over a prompt or a question. Part of the
         seventh place."""
-        if not line or not self._chief_session_id():
+        if (not line or not self._chief_session_id()
+                or self._handoff_holds(sid)):
             return
         state = self._chief_state()
         now = time.time()
@@ -2263,7 +2330,8 @@ class ChiefMixin:
                     line[:] = [e for e in line if e not in late]
                     held_by = state.get("holds", {}).get(tab) or {}
                     held_why = held_by.get("why")
-                    why_late = (held_why if held_why in ("own", "draft")
+                    why_late = (held_why if held_why in ("own", "draft",
+                                                         "window")
                                 else "stayed_busy")
                     whose, sender = self._tab_whose(target, tab, why_late)
                     self._chief_held_back(target, label, why_late, late,
@@ -2308,6 +2376,12 @@ class ChiefMixin:
                 if not line:
                     break
                 head = line[0]
+                if head.get("window_tried") and self._delegate_window(sid):
+                    # Tried once: no more counts or Escs while it stays up.
+                    self._chief_note_hold(tab, "window")
+                    await self._delegate_rebalance(session_id, target, tab,
+                                                   line, label)
+                    continue
                 if (head.get("new_job") and not head.get("now")
                         and not head.get("noted_at")
                         and time.time() - float(head.get("at") or 0)
@@ -2390,14 +2464,18 @@ class ChiefMixin:
                         **routed)
                 finally:
                     taking.discard(tab)
-                if not ok and reason == session_io.PTY_DRAFT_REFUSAL:
+                refused_by_window = reason == session_io.PTY_WINDOW_REFUSAL
+                if not ok and (refused_by_window
+                               or reason == session_io.PTY_DRAFT_REFUSAL):
                     # Typed into nothing: back at its place, behind a
                     # replacing hand-off that arrived meanwhile.
                     self._permission_restamp(item, tab, stamp)
                     place = 1 if (line and line[0].get("now")
                                   and not item.get("now")) else 0
+                    item["window_tried"] = refused_by_window
                     line.insert(place, item)
-                    self._chief_note_hold(tab, "draft")
+                    self._chief_note_hold(
+                        tab, "window" if refused_by_window else "draft")
                     self._chief_save_lines()
                     continue
                 if (ok and item.get("now")
@@ -5192,7 +5270,7 @@ class ChiefMixin:
             return None
         typed = int((self.__dict__.get("_prompt_submits") or {}).get(sid, 0))
         if (now - rec["at"] > chief.DELEGATION_TTL_SECONDS
-                or typed != rec["typed"]
+                or typed > rec["typed"]
                 or rec["count"] >= chief.MAX_LATER_REPORTS
                 or self._chief_row(sid)[0] is None):
             del records[sid]
@@ -5206,11 +5284,14 @@ class ChiefMixin:
         except Exception:
             logger.debug("could not count a carried report", exc_info=True)
 
-    def _chief_answers(self, state: dict, now: float) -> list:
+    def _chief_answers(self, state: dict, now: float,
+                       only: str = "") -> list:
         """Lines for delegations whose delegate has finished its turn. A
         report that is taken opens the tab's follow-up window."""
         lines = []
         for sid, d in list(state["delegations"].items()):
+            if only and sid != only:
+                continue
             row, bucket = self._chief_row(sid)
             if now - float(d.get("at") or 0) > chief.DELEGATION_TTL_SECONDS:
                 state["delegations"].pop(sid, None)
@@ -5227,6 +5308,11 @@ class ChiefMixin:
                 d.pop("over_at", None)
                 continue
             words = str(row.get("last_text") or row.get("last_summary") or "")
+            if (self._handoff_policy().owns(sid)
+                    and self._handoff_is_brief(sid, words)):
+                # A move's brief, not the report owed. Once the move has
+                # given up it is taken, or the tab stays held for hours.
+                continue
             if d.get("midturn"):
                 # Typed into a running turn: one that was just ending reads it
                 # in the next, so its words count only once the turn has
@@ -5418,7 +5504,8 @@ class ChiefMixin:
         return lines, owner
 
     def _chief_asks(self, state: dict, baseline: bool = False,
-                    now: float = 0.0) -> list:
+                    now: float = 0.0,
+                    only: str = "") -> list:
         """A delegate the person spoke to directly ends its turn on a
         question for Bob: carried to him once, as an urgent line. Delegations
         Bob made are `_chief_answers`'s.
@@ -5438,7 +5525,8 @@ class ChiefMixin:
         for target in chief.DELEGATES:
             for entry in self._delegate_pool(target):
                 sid = entry["session_id"]
-                if not sid or sid in state["delegations"]:
+                if (not sid or sid in state["delegations"]
+                        or (only and sid != only)):
                     continue
                 row, bucket = self._chief_row(sid)
                 if row is None or (bucket == "running"
@@ -5446,6 +5534,9 @@ class ChiefMixin:
                     continue
                 words = str(row.get("last_text") or "")
                 if words == state["asked"].get(sid):
+                    continue
+                if self._handoff_is_brief(sid, words):
+                    state["asked"][sid] = words     # looked at once
                     continue
                 rec = None if baseline else self._chief_follow_up(
                     state, sid, now or time.time())
@@ -5498,6 +5589,33 @@ class ChiefMixin:
                 self._chief_ask_carry(
                     state, sid, words, "after_restart" if baseline else "direct")
         return lines
+
+    def _chief_collect_before_move(self, sid: str) -> None:
+        """Before a move's ask is typed into `sid`: take the report or the
+        question its finished turn left on the row. The ask's turn and the
+        brief replace those words, and the next pass may only come then.
+        Nothing while he is not alive or not yet baselined: the lines would
+        be dropped. Loop."""
+        bob = self._chief_session_id()
+        state = self._chief_state()
+        if not bob or state["sid"] != bob or state["cards"] is None:
+            return
+        now = time.time()
+        lines = self._chief_answers(state, now, only=sid)
+        lines += self._chief_asks(state, now=now, only=sid)
+        if lines:
+            self._chief_gather(state, lines, now)
+            self._chief_nudge()
+
+    def _chief_allow_own_prompt(self, sid: str) -> None:
+        """A move's ask landed in `sid`: Dark Army's own prompt, so a report
+        still owed there is not superseded by it (as `_lead_wait_nudge`)."""
+        state = self._chief_state()
+        for mark, key in ((state["delegations"].get(sid), "submits"),
+                          (state.setdefault("follow_ups", {}).get(sid),
+                           "typed")):
+            if mark and mark.get(key) is not None:
+                mark[key] += 1
 
     async def _chief_pass(self, now: float) -> None:
         """One look. Pure bookkeeping until a push is due."""
@@ -5597,8 +5715,8 @@ class ChiefMixin:
                 or self._rules_still_opening(bob)):
             return
         due, made_due = self._chief_due(state, now)
-        if due > now:
-            return
+        if due > now or self._handoff_holds(bob):
+            return                      # the lines stay gathered
         batch = list(state["lines"])
         ruled = state.setdefault("ruled", {}).get(bob)
         rules = ruled is None or now - ruled >= chief.RULE_REPEAT_SECONDS

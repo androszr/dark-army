@@ -300,7 +300,7 @@ def test_notify_script_does_not_treat_the_grok_leader_as_a_session():
     every live Grok hook started stamping the leader pid again.
     """
     assert "agent\\s+leader" in NOTIFY_SCRIPT
-    assert "2026-12-27-staff-asks" in NOTIFY_SCRIPT
+    assert "2026-12-28-own-prompts" in NOTIFY_SCRIPT
     # Walking past the leader onto its parent TUI is the bug that stamped
     # one tab's pid on every Grok session.
     assert "if prefer_grok:" in NOTIFY_SCRIPT
@@ -375,14 +375,12 @@ def _grok(event, **fields):
 
 
 _CROSS_CHECK_HOOKS = [
-    _claude("SessionStart", source="startup"),
     # The journal's path rides every message, so a fresh session's
     # conversation is found before its first Stop.
     _claude("SessionStart", source="resume",
             transcript_path="/Users/p/.claude/projects/-p/abc.jsonl"),
     _claude("PreToolUse", tool_name="Read",
             transcript_path="/Users/p/.claude/projects/-p/abc.jsonl"),
-    _claude("PreToolUse", tool_name="Bash"),
     # A helper's tool call names the helper; the daemon keeps a parent that
     # is waiting on a person waiting.
     _claude("PreToolUse", tool_name="Bash", agent_id="a61a0307",
@@ -408,15 +406,19 @@ _CROSS_CHECK_HOOKS = [
     _claude("PreCompact"),
     _claude("Stop"),
     _claude("StopFailure", error="boom"),
-    _claude("StopFailure", error="rate_limit"),
     _claude("StopFailure", error="rate_limit", error_details="raw",
             last_assistant_message="You've hit your limit · resets 1:40pm\nmore"),
     _claude("Notification", notification_type="idle_prompt", message="idle now"),
     _claude("UserPromptSubmit"),
-    _claude("UserPromptSubmit", prompt="carry on"),
     _claude("UserPromptSubmit", prompt="<task-notification>\n<task-id>b1"),
     _claude("UserPromptSubmit",
             prompt='Another Claude session sent a message:\n<agent-message from="a1">'),
+    _claude("UserPromptSubmit", prompt="BRIEFING from Dark Army — news"),
+    _claude("UserPromptSubmit", prompt="AUTOPILOT: go on"),
+    _claude("UserPromptSubmit",
+            prompt='<channel source="dark-army" kind="fleet">\nx'),
+    _claude("UserPromptSubmit",
+            prompt='<channel source="dark-army" kind="user">carry on'),
     _claude("SessionEnd", reason="logout"),
     _claude("SubagentStart", agent_id="kid"),
     _claude("SubagentStop", agent_id="kid"),

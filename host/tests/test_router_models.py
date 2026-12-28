@@ -136,7 +136,8 @@ def test_the_section_holds_no_key_and_no_address():
 
 def test_settings_body():
     assert rm.settings_body("k" * 8) == {
-        "env": {"ANTHROPIC_AUTH_TOKEN": "k" * 8}}
+        "env": {"ANTHROPIC_AUTH_TOKEN": "k" * 8},
+        "skillOverrides": {"auto-mode-setup": "off"}}
 
 
 def test_the_address_is_one_constant():

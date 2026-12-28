@@ -112,6 +112,57 @@ class HandoffMixin:
             text = ss.closing_words(path) if path else ""
         return account_handoff.MARKER in text
 
+    def _handoff_submits(self, sid: str) -> int:
+        """The lines the person typed to `sid`: every counted submit less the
+        ones Dark Army typed as its own (`own_prompt`). The shared count
+        still includes them; lead question routing reads such a turn as `own`,
+        not the person's (`_lead_note_turn`)."""
+        own = (self.__dict__.get("_own_submits") or {}).get(sid, 0)
+        return max(0, int(self._prompt_submits.get(sid, 0)) - int(own))
+
+    def _handoff_holds(self, sid: str) -> bool:
+        """Whether `sid` is being moved to another account: Dark Army's own
+        briefings and hand-offs wait, so they neither read as the person
+        typing nor land in the terminal about to close. Read off the
+        episode's state alone, so a move that pauses, gives up or ends
+        releases them. It types and delivers nothing."""
+        policy = self.__dict__.get("_account_handoff")
+        ep = policy.episode(sid) if policy is not None else None
+        S = account_handoff
+        return ep is not None and ep.state in (
+            S.ASKED, S.BRIEFED, S.LAUNCHING, S.BOUND)
+
+    def _handoff_is_brief(self, sid: str, words: str) -> bool:
+        """Whether `words`, the row's latest message, are the brief a move
+        asked `sid` for: no report of its work. A long brief reaches the row
+        cut, its marker gone with the start, so a cut message of a session
+        with an episode is read again from the transcript (a bounded tail)."""
+        policy = self.__dict__.get("_account_handoff")
+        if policy is None or policy.episode(sid) is None:
+            return False
+        if account_handoff.MARKER in words:
+            return True
+        if not words.startswith(ss._ELLIPSIS):
+            return False
+        path = str((self._session_states.get(sid) or {}).get(
+            "transcript_path") or "")
+        return bool(path) and account_handoff.MARKER in ss.closing_words(path)
+
+    def _handoff_carry_face(self, old_sid: str, new_sid: str) -> None:
+        """The successor wears the old session's Lead face (`hand_over`).
+        It may have been given a free one before the bind, which goes back
+        first; the old session's own is never forgotten."""
+        identities = self.__dict__.get("_identities")
+        if identities is None:
+            return
+        try:
+            if (not identities.hand_over(old_sid, new_sid)
+                    and identities.assigned().get(old_sid)):
+                identities.forget(new_sid)
+                identities.hand_over(old_sid, new_sid)
+        except Exception:
+            logger.debug("hand-off face carry failed", exc_info=True)
+
     def _handoff_consent(self, ep) -> str:
         """`""` while the person's consent still holds, else a `FAIL_REASONS`
         word: the switches on, this episode still the policy's, no permission
@@ -129,7 +180,7 @@ class HandoffMixin:
                 or (self._pending_questions or {}).get(ep.sid)):
             return "prompt_open"
         allowed = ep.asked_submits + (1 if ep.asked_at is not None else 0)
-        if int(self._prompt_submits.get(ep.sid, 0)) > allowed:
+        if self._handoff_submits(ep.sid) > allowed:
             return "person_typed"
         return ""
 
@@ -281,7 +332,7 @@ class HandoffMixin:
             from_label=(self._account_label(acct) or launch_accounts.MAIN_LABEL),
             pct=None, opened_at=now, handle=handle, pid=int(term.pid or 0),
             episode_id=secrets.token_hex(6), started_at=now)
-        policy.open(ep, int(self._prompt_submits.get(sid, 0)))
+        policy.open(ep, self._handoff_submits(sid))
         policy.note_launching(sid)
         tasks = self.__dict__.setdefault("_handoff_tasks", {})
         tasks[sid] = asyncio.ensure_future(self._handoff_run(ep))
@@ -403,7 +454,7 @@ class HandoffMixin:
             idle=(category == "sleeping" and not card and not question
                   and not (self._session_states.get(sid) or {}).get(
                       "with_who")),
-            submits=int(self._prompt_submits.get(sid, 0)),
+            submits=self._handoff_submits(sid),
             closing_words=closing)
 
     def _handoff_open(self, sid, entry, category, card, readings, five, seven,
@@ -460,7 +511,7 @@ class HandoffMixin:
             pct=window if isinstance(window, (int, float)) else None,
             opened_at=now, handle=handle, pid=int(term.pid or 0),
             episode_id=secrets.token_hex(6), started_at=now)
-        return policy.open(ep, int(self._prompt_submits.get(sid, 0)))
+        return policy.open(ep, self._handoff_submits(sid))
 
     def _handoff_declined_logged(self) -> set:
         return self.__dict__.setdefault("_handoff_declined", set())
@@ -554,6 +605,11 @@ class HandoffMixin:
         if not await self._input_line_ready(sid):
             return False, session_io.PTY_DRAFT_REFUSAL
         intent = await self._handoff_journal(ep, "ask", {"session_id": sid})
+        try:
+            self._chief_collect_before_move(sid)
+        except Exception:
+            logger.warning("could not take a report before the ask",
+                           exc_info=True)
         self._lead_own_typed(sid)
         with steering.composing():
             result = await session_io.send_text(
@@ -563,6 +619,7 @@ class HandoffMixin:
             self._lead_own_untyped(sid)
         await self._journal_result(intent, "sent" if ok else "not_landed")
         if ok:
+            self._chief_allow_own_prompt(sid)
             logger.info("Hand-off: asked %s for a brief", sid[:12])
             return True, ""
         logger.info("Hand-off: the ask to %s did not land", sid[:12])
@@ -608,7 +665,7 @@ class HandoffMixin:
         elif (reason == "person_typed" and ep.state == S.LAUNCHING
               and ep.mode != "local"
               and policy.pause(ep.sid, time.time(),
-                               int(self._prompt_submits.get(ep.sid, 0)))):
+                               self._handoff_submits(ep.sid))):
             # Before the bind a person typing is "not now": the new pane is
             # already closed, so wait for quiet and try again.
             logger.info("Hand-off of %s paused: try %d of %d",
@@ -1105,6 +1162,10 @@ class HandoffMixin:
                  "rules_digest": spawned.get("rules_digest", "")} if e.get("id") == tab_id else e
                 for e in self._mission_extras()])
         if ep.kind in ("mission", "mission_tab"):
+            # Before any await: a briefing pass must not meet the new session
+            # with the old one's state.
+            self._chief_follow_successor(ep.sid, new_sid)
+            self._handoff_carry_face(ep.sid, new_sid)
             await loop.run_in_executor(None, self._save_mission)
         return True, ""
 
