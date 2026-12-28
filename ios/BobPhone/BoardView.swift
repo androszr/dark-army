@@ -42,7 +42,7 @@ private struct OpenCard: Equatable {
 /// each time the app is opened. A tap opens the card; a swipe right offers
 /// its next step and left the rest.
 struct BoardView: View {
-    @EnvironmentObject private var sheets: PhoneSheetRouter
+    @Environment(\.phoneSheets) private var sheets
     /// The one project choice every tab reads (`PhoneProjectChoice`), `""`
     /// for `ALL`, resolved through `FleetProjects.resolve` on every read.
     @EnvironmentObject private var choice: PhoneProjectChoice
@@ -836,7 +836,7 @@ struct BoardView: View {
             opened = nil
             return
         }
-        sheets.show(.card(card))
+        sheets?.show(.card(card))
     }
 
     /// A hold ticks the card and opens the page where several are chosen.
@@ -915,10 +915,7 @@ struct BoardView: View {
     }
 
     private func sooner(_ card: BoardCard) -> PhoneCardReorder.Slot? {
-        let column = board.reorderNeighbours(of: card)
-            .map { (id: $0.id, priority: $0.priority) }
-        return PhoneCardReorder.slot(moving: card.id, up: true,
-                                     column: card.column, in: column)
+        client.index.sooner(id: card.id)
     }
 
     private func restButtons(_ rest: [BoardStageRule.Rest], card: BoardCard,
@@ -943,7 +940,7 @@ struct BoardView: View {
     private func press(_ verb: CardVerb, card: BoardCard) {
         var verb = verb
         if verb == .answer {
-            sheets.show(.card(card))
+            sheets?.show(.card(card))
             return
         }
         if verb == .start && card.planPath.isEmpty && !card.isScout {
@@ -1240,7 +1237,7 @@ struct BoardView: View {
             ? AnyLayout(VStackLayout(alignment: .leading, spacing: 8))
             : AnyLayout(HStackLayout(spacing: 10))
         return layout {
-            DecryptButton { sheets.show(.card(card)) } label: {
+            DecryptButton { sheets?.show(.card(card)) } label: {
                 VStack(alignment: .leading, spacing: 2) {
                     Text(card.title)
                         .lookFont(.body, .semibold)
@@ -1454,7 +1451,7 @@ struct BoardView: View {
             BoardSelectView(client: client, stage: stage, project: activeProject,
                             selection: ticked(stage))
         case .epic(let id):
-            BoardEpicView(client: client, epic: id) { sheets.show(.card($0)) }
+            BoardEpicView(client: client, epic: id) { sheets?.show(.card($0)) }
         case .finishedEpics:
             BoardPageFrame(title: "Epics", screen: "epic") {
                 ForEach(finishedEpics(project: activeProject)) { epic in
@@ -1469,7 +1466,7 @@ struct BoardView: View {
             ShipView(client: client, activeProject: activeProject) { id in
                 // A card outside the Done preview is left alone.
                 if let card = board.cards.first(where: { $0.id == id }) {
-                    sheets.show(.card(card))
+                    sheets?.show(.card(card))
                 }
             }
         case .unsent:

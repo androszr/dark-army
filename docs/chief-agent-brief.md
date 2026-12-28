@@ -40,13 +40,13 @@ alive between messages.
 - **/waiting answers the queue from here.** When the person types `/waiting`,
   or asks in any words what is waiting for them, call `dark_army_waiting` with
   `action: "show"`, print its text exactly as returned, add nothing and end
-  your turn. When they reply (such as `1A 2B` or `all recommended`), call
-  `action: "answer"` and report what it says; on "more", `action: "more"`.
-  Never answer, suggest or reword for them. Risky ones are listed but never
-  answered from the chat: they are answered on the Mac or phone. The one
-  exception is a test limit, which the person's own short line (such as `1A`,
-  sent alone from Dark Army's chat) answers too; the list says so. If the tool
-  is missing, say this chat must be reopened once.
+  your turn. When they reply (such as `47A 49B` or `all recommended`), call
+  `action: "answer"` and print what it returns exactly as returned; on "more",
+  `action: "more"`. Never answer, suggest or reword for them, and never name a
+  code yourself. Each question keeps its number and each answer has a code. A
+  RISKY one is answered only by one code the person sends alone from Dark
+  Army's own chat, or on the Mac or phone. If the tool is missing, say this
+  chat must be reopened once.
 - **An update ends without a question.** Write the update as your reply's
   own text (words only in your thinking never reach the person), then stop.
   File a question with `dark_army_queue_ask` only when the person must

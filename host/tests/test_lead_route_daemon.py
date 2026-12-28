@@ -483,6 +483,17 @@ async def test_restart_leaves_a_working_session_alone(world):
     world.d._session_states["s-card"].update(state="working", with_who="Bravo")
     world.tick()
     assert world.card() is None and not world.with_who()
+    assert world.buzzes == []
+
+
+@pytest.mark.asyncio
+async def test_restart_buzzes_a_decision_left_on_a_working_session(world):
+    """Nothing is raised over a working row, and no other buzz is coming."""
+    world.d._board_state["cards"][0]["decision_due"] = True
+    world.d._session_states["s-card"].update(state="working", with_who="Bravo")
+    world.tick()
+    world.tick()
+    assert world.buzzes == ["needs"] and world.card() is None
 
 
 # --- one ask, both directions ---------------------------------------------------
@@ -992,8 +1003,12 @@ async def test_after_compact_the_persons_own_words_are_the_persons(world):
     """A compaction used to read as a launch, so the person's typed turn on a
     card's run sent its question to a Lead."""
     d, sid = world.d, "s-card"
-    for msg in ({"event": "session_start", "source": "compact"},
-                {"event": "dismiss", "hook": "UserPromptSubmit"}):
-        await d._handle_message({"session_id": sid, "hook": "SessionStart",
-                                 **msg})
+    prompt = {"session_id": sid, "event": "dismiss",
+              "hook": "UserPromptSubmit"}
+    await d._handle_message({"session_id": sid, "hook": "SessionStart",
+                             "event": "session_start", "source": "compact"})
+    # A line Dark Army typed as its own is not the person's turn.
+    await d._handle_message({**prompt, "own_prompt": True})
+    assert d._session_states[sid]["turn_by"] == "own"
+    await d._handle_message(prompt)
     assert d._session_states[sid]["turn_by"] == "person"

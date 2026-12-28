@@ -358,6 +358,7 @@ def test_migrate_never_overwrites_a_differing_new_key(tmp_path):
     assert (root / enrollment.KEY_RELATIVE).read_text() == new
     assert ((root / enrollment.LEGACY_KEY_RELATIVE).read_text()
             == "some-other-machines-key")
+    assert enrollment.keys_at(root) == [new.strip(), "some-other-machines-key"]
 
 
 def test_migrate_skips_home_and_the_filesystem_root(tmp_path, ledger,
@@ -422,6 +423,7 @@ def test_migrate_never_copies_an_old_key_that_is_a_symlink(tmp_path):
                              "by-folder: the old key is a symlink; not copied"]
     for root in (by_file, by_folder):
         assert not (root / enrollment.KEY_RELATIVE).exists()
+    assert [enrollment.keys_at(r) for r in (by_file, by_folder)] == [[], []]
 
 
 def test_enroll_never_adopts_an_old_key_through_a_symlink(tmp_path):

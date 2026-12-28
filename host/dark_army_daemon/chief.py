@@ -2321,12 +2321,13 @@ def lane_for(source: str, question: str = "", lane: str = "",
     return "risky" if _is_risky(question, titles) else "blocking"
 
 
-CHAT_RISKY_REFUSAL = ("a risky decision is answered on the Mac or phone, "
-                      "never from the chat")
+CHAT_RISKY_REFUSAL = ("a risky decision takes one code sent alone from Dark "
+                      "Army's own chat, or a press on the Mac or phone")
 
 
 def chat_risky(item: dict) -> bool:
-    """Whether the chat may never answer this item (`/waiting`): it wears the
+    """Whether the chat (`/waiting`) may answer this item only by one code
+    the person sent alone: it wears the
     queue's risky lane, or its words or any part's would by `lane_for`'s own
     reading. Wider than the lane: a later part and a card's decision, which
     the queue files as blocking, are read too. No card titles are passed, so

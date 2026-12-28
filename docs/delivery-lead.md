@@ -101,8 +101,9 @@ briefs and how the start queue shares its places. For the first two weeks after
 the switch first went on, the yes is the person's. The Chief Agent asks with
 `dark_army_queue_ask` and the fix's id as `card_id`; Dark Army itself writes
 the files and the two answers into that question. Only a press on the first
-answer is a yes: a typed answer, an answer to several at once, silence or a
-lost record is not. The Chief Agent hears it again every hour; while he is
+answer, or one risky code for it that Dark Army carried in
+(`docs/chief-agent.md`, *Risky ones*), is a yes: free words, an answer to
+several at once, silence or a lost record are not. The Chief Agent hears it again every hour; while he is
 closed Dark Army puts the question to the person itself, and a day without an
 answer ends the fix. A question it closes a turn on while he is closed waits
 in its own conversation until he is back. After two weeks he answers with `allow` or `refuse`.
