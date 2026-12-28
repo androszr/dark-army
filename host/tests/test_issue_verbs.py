@@ -140,14 +140,17 @@ def _bug_cards(store):
 
 def _plant_keys(monkeypatch, root) -> dict:
     """Keys on disk as an agent could paste them: two folders of one project,
-    a second project, the relay store and the device store. Fake values."""
+    a second project, the relay store, the device store and the analytics
+    file. Fake values."""
     second = Path(root).parent / "second"
     planted = {"new": "fake-enrolment-key-new-0001",
                "old": "fake-enrolment-key-old-0002",
                "other": "fake-enrolment-key-other-0003",
                "password": "fake-relay-push-password-04",
                "push": "fake-apns-push-token-000005",
-               "activity": "fake-apns-activity-token-06"}
+               "activity": "fake-apns-activity-token-06",
+               # No `phx_` prefix: only the known-secret list can take it out.
+               "analytics": "fake-analytics-personal-key-07"}
     for folder, rel, name in ((root, enrollment.KEY_RELATIVE, "new"),
                               (root, enrollment.LEGACY_KEY_RELATIVE, "old"),
                               (second, enrollment.KEY_RELATIVE, "other")):
@@ -171,6 +174,12 @@ def _plant_keys(monkeypatch, root) -> dict:
         {"id": "phone-1", "home_key_b64": b64["home"]}]}))
     relay.invalidate()
     devices.invalidate()
+    monkeypatch.setattr(paths, "ANALYTICS_PATH",
+                        Path(root).parent / "analytics.json")
+    paths.ANALYTICS_PATH.write_text(json.dumps(
+        {"personal_api_key": planted["analytics"]}))
+    planted["pass"] = relay.pass_for_device("phone-1")
+    assert len(planted["pass"]) == 64
     return planted
 
 
@@ -513,6 +522,7 @@ async def test_a_damaged_key_store_stops_no_report_and_logs_no_key(
     planted = _plant_keys(monkeypatch, root)
     paths.DEVICES_PATH.write_text("not json")
     devices.invalidate()
+    paths.ANALYTICS_PATH.write_text('{"personal_api_key": ["x"]}')
 
     def broken():
         raise ValueError("bad store near %s" % planted["password"])
