@@ -948,7 +948,7 @@ struct PanelView: View {
     private func content(needs: NeedsYou) -> some View {
         if !client.context.apiBlocked.isEmpty {
             LookEmptyPage(symbol: "exclamationmark.triangle",
-                          title: "Another Dark Army is running on this Mac",
+                          title: "Dark Army's address on this Mac is taken",
                           detail: client.context.apiBlocked)
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
         } else if client.link == .connecting && client.snapshot.generatedAt == 0 {
