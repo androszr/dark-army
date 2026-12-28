@@ -28,7 +28,9 @@ compactor skip the row, and `_waiting_on_human` answers True so it is never
 evicted. **Who started the turn** is `state["turn_by"]`, set at
 `UserPromptSubmit` and after words Dark Army sends (`machine`, `launch`,
 `lead`, `own`, `person`); absent reads as `person`. `own` is also a line of
-Dark Army's typing, stamped where it is typed; a `person` turn, or a reply
+Dark Army's typing, stamped where it is typed or marked `own_prompt` by the
+hook handler (*A machine prompt is not a prompt for the live set*), so a Lead
+may answer that turn's questions first; a `person` turn, or a reply
 from the reply box, moves quiet question routes to the person. `with_who` is saved with
 the session while the route record is memory only, so after a restart the tick
 raises the card. **What the agent has asked** is saved the same way:
@@ -135,7 +137,7 @@ Its three bounds. `STALE_SECONDS` (15 min) is the ceiling on being wrong — ove
 
 Pinned by `test_helper_still_out.py`.
 
-**A machine prompt is not a prompt for the live set** (19 Dec 2026). Claude Code submits a helper's hand-back (`<agent-message …>`) and a background task's result (`<task-notification>`) as a `UserPromptSubmit` while the helper's siblings still run. The hook handler tags those `machine_prompt` (`hooks._on_prompt`, `protocol._MACHINE_PROMPTS`), and `_step_prompt(machine=True)` moves the row to `thinking` and, through the `dismiss` branch, takes a showing card down, and **keeps** `subagents`, `subagent_event_at`, `subagents_async`, `async_park_at`, `prompted` and the inbox acks: only a typed prompt clears them. Before this, each hand-back emptied the set, so the parent's next "still waiting on the verifier" Stop found nothing to park on and raised Needs you until the next hand-back (about 200 false stretches a week on card runs). The park still ends by the rules above. The other readers of a prompt are decided one by one: `_prompt_submits` (the hand-off's count) skips machine prompts, and the stuck-turn counter, the limit-resume episode and `_typed_line_fate` keep reading them as prompts, which fails toward raising. The tell is a prefix test on Claude Code's wording; if the wording changes the prompt reads as typed again, which is the old behaviour.
+**A machine prompt is not a prompt for the live set** (19 Dec 2026). Claude Code submits a helper's hand-back (`<agent-message …>`) and a background task's result (`<task-notification>`) as a `UserPromptSubmit` while the helper's siblings still run. The hook handler tags those `machine_prompt` (`hooks._on_prompt`, `protocol._MACHINE_PROMPTS`), and `_step_prompt(machine=True)` moves the row to `thinking` and, through the `dismiss` branch, takes a showing card down, and **keeps** `subagents`, `subagent_event_at`, `subagents_async`, `async_park_at`, `prompted` and the inbox acks: only a typed prompt clears them. Before this, each hand-back emptied the set, so the parent's next "still waiting on the verifier" Stop found nothing to park on and raised Needs you until the next hand-back (about 200 false stretches a week on card runs). The park still ends by the rules above. The other readers of a prompt are decided one by one: `_prompt_submits` (the hand-off's count) skips machine prompts, and the stuck-turn counter, the limit-resume episode and `_typed_line_fate` keep reading them as prompts, which fails toward raising. Dark Army's own typed lines, marked `own_prompt`, are still counted in `_prompt_submits`; the count the hand-off uses leaves them out (`_handoff_submits`), and lead question routing reads such a turn as `own`, not the person's, so a Lead may answer its questions first (fast track's typed-by-the-person check does not count it either). The tell is a prefix test on Claude Code's wording; if the wording changes the prompt reads as typed again, which is the old behaviour.
 
 ## A turn that ends on a work report is waiting on nobody
 
@@ -289,7 +291,7 @@ nothing from the menu bar, spawns nothing, reads no file); the daemon half is
   ask not queued) is logged as `session_handoff_failed` with `tries` and
   `step`, and `session_handed_off` carries `tries`. A prompt Claude Code submits by itself (a
   helper's hand-back, a task notification) is not a person: the hook handler
-  marks it `machine_prompt` and it is not counted. When a usage limit ends
+  marks it `machine_prompt` and it is not counted. Nor are Dark Army's own lines (a briefing, an autopilot or goal-thread wake, the analytics review, a card milestone, a fleet channel event), which the handler marks `own_prompt`; a delegation, a reply and the ask still count. When a usage limit ends
   the wait before any ask, the count starts at that moment. One episode per
   session; a lineage is not moved
   again for 30 minutes; one hand-off at a time.

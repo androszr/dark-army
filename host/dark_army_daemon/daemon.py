@@ -3019,6 +3019,11 @@ class BobDaemon(BoardVerbsMixin, CardSizeMixin, IssueVerbsMixin,
         # only. A helper's hand-back or a task notification is not counted
         # (`machine_prompt`, the hook handler's word). The hand-off reads it to tell a person typing from its own ask.
         self._prompt_submits: dict = {}
+        # Of those, the lines Dark Army typed as its own (`own_prompt`). The
+        # count the hand-off uses leaves them out (`_handoff_submits`). Lead
+        # question routing reads the same flag: such a turn is `own`, not the
+        # person's (`_lead_note_turn`). `_prompt_submits` still counts them.
+        self._own_submits: dict = {}
         # One reader of the helpers a parent has not had back, shared by the
         # enrich pass and the card rung, and the Stops held back as parked,
         # kept for the re-ask (`_recheck_parked_turns`). Memory only.
@@ -4233,6 +4238,8 @@ class BobDaemon(BoardVerbsMixin, CardSizeMixin, IssueVerbsMixin,
         details.extend(f"{key}={msg[key]}" for key in ("source", "reason", "pid") if msg.get(key))
         if msg.get("machine_prompt") is True:
             details.append("machine=1")
+        if msg.get("own_prompt") is True:
+            details.append("own=1")
         held = self._session_states.get(session_id) if session_id else None
         named = ((held or {}).get("project") or project) if session_id else ""
         logger.info("Hook message: event=%s hook=%s session=%s%s%s",
@@ -4497,6 +4504,9 @@ class BobDaemon(BoardVerbsMixin, CardSizeMixin, IssueVerbsMixin,
                 and msg.get("machine_prompt") is not True):
             self._prompt_submits[session_id] = (
                 self._prompt_submits.get(session_id, 0) + 1)
+            if msg.get("own_prompt") is True:
+                self._own_submits[session_id] = (
+                    self._own_submits.get(session_id, 0) + 1)
             try:
                 self._decision_turn_started(session_id)
             except Exception:
@@ -8787,7 +8797,10 @@ class BobDaemon(BoardVerbsMixin, CardSizeMixin, IssueVerbsMixin,
         `prompted` are a person's bookkeeping and stay as they are,
         because the siblings of the helper that reported are still running.
         Decided for each other reader of a prompt: `_prompt_submits` (the
-        hand-off's count) already skips machine prompts; the stuck-turn
+        hand-off's count) already skips machine prompts and still counts
+        Dark Army's own typed lines (`own_prompt`), which the count the
+        hand-off uses leaves out (`_handoff_submits`) and which lead question
+        routing reads as an `own` turn, not the person's; the stuck-turn
         counter, the limit-resume episode and `_typed_line_fate` keep reading
         them as a prompt, which is the old behaviour and fails toward
         raising, not hiding. The rebuild marker's clear is read off the
@@ -18438,6 +18451,7 @@ class BobDaemon(BoardVerbsMixin, CardSizeMixin, IssueVerbsMixin,
         self._end_needs_you(sid, "ended")
         self._low_priority_sent.pop(sid, None)
         self.__dict__.get("_prompt_submits", {}).pop(sid, None)
+        self.__dict__.get("_own_submits", {}).pop(sid, None)
         # The Chief's marks count from those submits, so they go with them.
         for mark in ("handed", "nudges", "follow_ups"):
             (self.__dict__.get("_chief") or {}).get(mark, {}).pop(sid, None)
