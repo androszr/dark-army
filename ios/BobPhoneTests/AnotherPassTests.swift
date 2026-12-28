@@ -31,5 +31,8 @@ final class AnotherPassTests: XCTestCase {
                        ["column_name": "backlog"])
         XCTAssertEqual(AnotherPass.moveFields(to: "prep", text: "Bigger", stored: ""),
                        ["column_name": "prep", "change_request": "Bigger"])
+        XCTAssertNil(AnotherPass.tooLong(String(repeating: "x", count: 3900)))
+        XCTAssertEqual(AnotherPass.tooLong(String(repeating: "x", count: 3901)),
+                       "1 character too long. The most is 3900.")
     }
 }

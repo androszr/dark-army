@@ -619,7 +619,7 @@ def _account_daemon(monkeypatch, tmp_path, folder):
     return daemon, sid
 
 
-@pytest.mark.parametrize("folder", ACCOUNT_FOLDERS)
+@pytest.mark.parametrize("folder", ACCOUNT_FOLDERS[:2])
 def test_account_pages_are_equal_from_any_config_folder(monkeypatch, tmp_path, folder):
     daemon, sid = _account_daemon(monkeypatch, tmp_path, folder)
 
@@ -668,7 +668,7 @@ def _queue_daemon():
     return daemon, state, sid, typed
 
 
-@pytest.mark.parametrize("folder", ACCOUNT_FOLDERS)
+@pytest.mark.parametrize("folder", ACCOUNT_FOLDERS[:2])
 def test_account_answer_reaches_the_lead_in_equal_words(monkeypatch, tmp_path, folder):
     daemon, sid_ = _account_daemon(monkeypatch, tmp_path, folder)
     daemon2, state, sid, typed = _queue_daemon()

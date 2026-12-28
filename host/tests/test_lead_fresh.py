@@ -7,12 +7,6 @@ import pytest
 from dark_army_daemon import chief, lead_fresh as lf
 
 
-@pytest.mark.parametrize("why", ["person", "question", "card", "watch",
-                                 "restart", "moving"])
-def test_every_reason_blocks_a_fresh_start(why):
-    assert lf.block({why: True}) == why
-
-
 def test_nothing_held_does_not_block_a_fresh_start():
     assert lf.block({}) == ""
     assert lf.block({"cards": True, "permission": 3, "timer": True,

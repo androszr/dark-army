@@ -3892,6 +3892,15 @@ class BoardVerbsMixin:
             return None, "the board is not open"
         if not session_id:
             return None, "Dark Army could not tell which session asked"
+        # A request to raise a test limit is answered here and never stored.
+        titles = self._board_titles()
+        if chief_mod.raise_question(question, titles=titles):
+            refusal = self._refuse_raise("card")
+            if any(s.endswith("?")
+                   and not chief_mod.raise_question(s, titles=titles)
+                   for s in chief_mod.sentences(question)):
+                refusal += " Leave the raise out and ask again about the rest."
+            return None, refusal
         cards = await self._board_call("by_session", session_id) or []
         open_cards = self._narrow_batch_open(
             [c for c in cards if c.get("column_name") != "done"])
@@ -5798,7 +5807,8 @@ class BoardVerbsMixin:
         await self._publish_board()
         return True, detail
 
-    async def reset_card(self, card_id: str, fields: dict = None) -> tuple:
+    async def reset_card(self, card_id: str, fields: dict = None, *,
+                         check=None) -> tuple:
         """Forget a card's session and any dispatch note. `(card_or_None, detail)`.
 
         The recovery path the board offers in words — *send it back to Ready*,
@@ -5817,6 +5827,11 @@ class BoardVerbsMixin:
 
         `fields` rides on top through the ordinary allow-list, so *Send back*
         moves the column in the same update.
+
+        `check` is a plain function of the fresh row, called under both locks as
+        the last thing before the write: a non-empty string refuses and writes
+        nothing. A caller whose right to reset can end while this runs (a
+        Lead's hand-off) passes one; without it nothing changes.
 
         **The plan gate deliberately does not ride here**, even though `fields`
         can carry a `column_name` and this verb takes no `allow_unplanned`.
@@ -5864,6 +5879,10 @@ class BoardVerbsMixin:
             self._restore_change_request(
                 before, str(update.get("column_name")
                             or (before or {}).get("column_name") or ""), update)
+            if check is not None:
+                refusal = check(await self._board_call("get", card_id) or {})
+                if refusal:
+                    return None, refusal
             card, detail = await self._board_call("update", card_id, update)
             if (card is not None
                     and str((before or {}).get("column_name") or "") == "done"
@@ -22764,7 +22783,15 @@ class BoardVerbsMixin:
                               else merges.REVIEW_CONTINUED_ORDERS
                               if again_sid else ""),
                 waited_note=(merges.REVIEW_WAITED_ORDERS.format(waited)
-                             if waited else ""))
+                             if waited else ""),
+                # Never over a yes: taking tests out would void it. One given
+                # after the stop reads `changed`, its raise being a commit.
+                limits_note=(merges.TEST_LIMIT_AGAIN_ORDERS
+                             if daemon_test_limits.declared(card)
+                             and not self._limits_yes(cid)
+                             and await loop.run_in_executor(
+                                 None, self._limits_stop, card)
+                             in ("refused", "changed") else ""))
             ok, spawn_detail = await self._launch_reviewer(
                 card, prompt=prompt, path=path, root=root, round_=round_,
                 tip=tip, plan_rubric=plan_rubric, roots=roots,

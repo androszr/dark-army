@@ -41,9 +41,22 @@ PARTS = merges.LIMIT_PARTS
 #: A raise's life: asked, then the person's yes or no.
 STAGES = ("asking", "allowed", "refused")
 STOP_CAUSE = merges.STOP_CAUSE
-_WISH = re.compile(
-    r"(host|panel|phone|other) \+(\d{1,4}) tests \+(\d{1,4}\.\d\d) s "
-    r"on (\S{1,200}) as ([0-9a-f]{64}) because (.+)")
+_WISH = chief.RAISE_WISH
+#: What the tool prints for a suite still over, and a STOP copies.
+_OWED = re.compile(
+    r"test budget: (host|panel|phone|other) is over: still owes "
+    r"(\d{1,4}) tests and (\d{1,4}\.\d\d) s")
+#: In place of a digest where the STOP names what is owed and asks for
+#: nothing: no raise on record ever matches it.
+OWED = "owed"
+#: The tool's other lines, pasted with those and passed over.
+_TOOL_ADVICE = ("test budget: commit ", "test budget: python3 ",
+                "test budget: the ", "test budget: only ",
+                "test budget: this branch ")
+#: How old the person's sentence may be and still open a question.
+QUOTE_SECONDS = 48 * 3600
+_DENIAL = re.compile(
+    r"\b(?:no|not|never|stop|without|dont|cannot)\b|n['\u2019]t\b", re.I)
 WISH_REFUSAL = ("give the line that `python3 tools/suite_budget.py ask-raise` "
                 "printed in the branch's folder, unchanged, as the question")
 
@@ -61,10 +74,11 @@ def plain(words) -> str:
 
 
 def stop_wishes(text, branch) -> list:
-    """The raises a STOP names as its only cause, or `[]`: one `STOP_CAUSE`
-    line, and every line under it to the first blank one an `ask-raise` line
-    for this branch, one a suite. The tool's own "commit budget.json" line,
-    printed under each, is passed over. Prose is never read."""
+    """What a STOP on the test limits alone names, or `[]`: one `STOP_CAUSE`
+    line, and every line under it to the first blank one the tool's "still
+    owes" line or an `ask-raise` line for this branch (a review already
+    running may still write one), one a suite. The tool's advice printed with
+    them is passed over. Prose is never read."""
     if merges.parse_verdict(text) != "stop":
         return []
     lines = [line.strip() for line in str(text or "").splitlines()]
@@ -76,15 +90,18 @@ def stop_wishes(text, branch) -> list:
     for line in lines[at[0] + 1:]:
         if not line:
             break
-        if line.startswith("test budget: commit "):
+        if line.startswith(_TOOL_ADVICE):
             continue
-        said = _WISH.fullmatch(" ".join(line.split()))
-        if (said is None or said[4] != branch
+        flat = " ".join(line.split())
+        owed = _OWED.fullmatch(flat)
+        said = owed or _WISH.fullmatch(flat)
+        if (said is None or (not owed and said[4] != branch)
                 or not (int(said[2]) or float(said[3]))
                 or any(w["suite"] == said[1] for w in wishes)):
             return []
         wishes.append({"suite": said[1], "cases": int(said[2]),
-                       "seconds": float(said[3]), "tests": said[5]})
+                       "seconds": float(said[3]),
+                       "tests": OWED if owed else said[5]})
     return wishes
 
 
@@ -127,14 +144,44 @@ def stop_state(card, raises, open_ids, tip) -> str:
                     if (r["card"], r["branch"], r["suite"], r["tests"])
                     == (str(card.get("id")), str(card.get("worktree_branch")),
                         wish["suite"], wish["tests"])
+                    and wish["tests"] != OWED
                     and r["cases"] >= wish["cases"]
                     and r["seconds"] >= wish["seconds"]), None)
         stage = row["stage"] if row else ""
-        found.add({"allowed": "approved", "refused": "refused"}.get(stage)
-                  or ("waiting" if row and row["id"] in open_ids
-                      else "unasked"))
-    return next(s for s in ("refused", "unasked", "waiting", "approved")
-                if s in found)
+        # No question of the person's stands for it: the answer is no.
+        found.add({"allowed": "approved"}.get(stage)
+                  or ("waiting" if stage == "asking" and row["id"] in open_ids
+                      else "refused"))
+    return next(s for s in ("refused", "waiting", "approved") if s in found)
+
+
+def quoted_raise(quote, lines, offered, now) -> tuple:
+    """`(sentence, line)` where `quote` stands in a line the person typed
+    lately that asks for a higher test limit and denies nothing, else
+    `("", None)`. A button's text is not the person's. Pure."""
+    quote = chief_waiting.folded_words(quote).casefold()
+    if not quote:
+        return "", None
+    wanted = re.compile(r"(?<!\w)" + re.escape(quote) + r"(?!\w)")
+    for line in reversed(lines):
+        age = now - line.at
+        if not (-chief_waiting.FUTURE_SLACK_SECONDS <= age <= QUOTE_SECONDS):
+            continue
+        if chief_waiting.folded_words(line.text).casefold() in offered:
+            continue
+        parts = [chief_waiting.folded_words(s)
+                 for s in chief.sentences(line.text)]
+        spans, at = [], 0
+        for part in parts:
+            spans.append((at, at + len(part.casefold())))
+            at = spans[-1][1] + 1
+        for found in wanted.finditer(" ".join(p.casefold() for p in parts)):
+            around = " ".join(
+                part for part, (start, end) in zip(parts, spans)
+                if start < found.end() and end > found.start())
+            if not _DENIAL.search(around) and chief.raise_question(around):
+                return around, line
+    return "", None
 
 
 def read_raises(data) -> list:
@@ -219,9 +266,44 @@ class TestLimitsMixin:
             branch_merges.argv_unmerged(root, trunk), root)
         return {r["name"] for r in branch_merges.parse_refs(out)} if ok else None
 
-    async def _limits_file(self, session_id: str, wish: str) -> tuple:
-        """The Chief Agent files one wish. The words, the two answers and the
-        lane are Dark Army's, so a yes is a yes to exactly these numbers."""
+    def _refuse_raise(self, via: str) -> str:
+        """The one answer to a request for a higher limit, counted."""
+        try:
+            self.track_event("test_limit_refused", {"via": via})
+        except Exception:
+            logger.debug("could not count a refused raise", exc_info=True)
+        return chief.RAISE_REFUSAL
+
+    async def _limits_quote(self, session_id: str, word: str) -> tuple:
+        """`(sentence, digest)` of the person's own words in the Chief Agent's
+        chat, `("", "")` where they are not there or it cannot be read."""
+        def look():
+            data = self._chief_waiting_bytes(session_id)
+            if data is None:
+                return "", ""
+            lines = data.split(b"\n")
+            offered = chief_waiting.offered_choices(chief_waiting.said_text(
+                chief_waiting.said_records(lines, 0, len(data) + 1), 0))
+            sentence, line = quoted_raise(
+                word, list(chief_waiting.person_lines(lines)), offered,
+                time.time())
+            return (sentence, chief_waiting.words_digest(
+                line.ident + "|" + line.text)) if line else ("", "")
+
+        try:
+            return await asyncio.get_running_loop().run_in_executor(None, look)
+        except Exception:
+            logger.warning("could not read the person's words", exc_info=True)
+            return "", ""
+
+    async def _limits_file(self, session_id: str, wish: str,
+                           persons_word: str = "") -> tuple:
+        """The Chief Agent files one wish. The answer is no
+        (`chief.RAISE_REFUSAL`) unless the person's own sentence asking for it
+        stands in his chat, or it was let in before. That sentence opens only
+        the question; the words, the two answers and the lane are Dark
+        Army's, so a yes is a yes to exactly these numbers. A refusal changes
+        nothing."""
         if not self._is_chief_session(session_id):
             return False, "only the Chief Agent can do that"
         said = _WISH.fullmatch(" ".join(str(wish or "").split()))
@@ -235,18 +317,49 @@ class TestLimitsMixin:
                 branch.startswith(OWN_BRANCHES)
                 or branch not in (await self._limits_unmerged() or ())):
             return False, NO_BRANCH_REFUSAL
-        # Read after the await, and used with none before it is stored.
+        sentence, digest = (await self._limits_quote(session_id, persons_word)
+                            if persons_word.strip() else ("", ""))
+        # Read after the awaits, and used with none before it is stored.
         state = self._chief_state()
         mine = [r for r in self._limits()
                 if (r["branch"], r["suite"]) == (branch, suite)]
         if any(r["stage"] == "asking" and r["id"] == a.get("id")
                for r in mine for a in state.get("open_asks") or []):
             return False, "that question is already waiting for the person"
-        row = {"id": secrets.token_hex(4),
-               "card": NO_CARD if card is None else str(card["id"]),
+        card_id = NO_CARD if card is None else str(card["id"])
+        same = next((r for r in mine
+                     if (r["card"], r["tests"]) == (card_id, said[5])), None)
+        covered = bool(same) and (same["cases"] >= int(said[2])
+                                  and same["seconds"] >= float(said[3]))
+        if covered and same["stage"] == "allowed":
+            return False, ("the person already said yes to exactly this; "
+                           "nothing to file")
+        lower = bool(same) and same["stage"] == "asking" and (
+            int(said[2]) <= same["cases"]
+            and float(said[3]) <= same["seconds"])
+        # Sentences the person has already said no over.
+        spent = [w for r in mine for w in [
+            r.get("word") if r["stage"] == "refused" else "",
+            *(r.get("spent") or ())] if w]
+        if not lower:
+            if not sentence or digest in spent or any(
+                    r.get("word") == digest
+                    and (r["branch"] != branch or r["stage"] == "refused")
+                    or digest in (r.get("spent") or ())
+                    for r in self._limits()):
+                return False, self._refuse_raise("filed")
+        row = {"id": secrets.token_hex(4), "card": card_id,
                "branch": branch, "suite": suite, "cases": int(said[2]),
                "seconds": float(said[3]), "tests": said[5],
                "stage": "asking", "at": time.time()}
+        word = digest or str((same or {}).get("word") or "")
+        if word:
+            row["word"] = word
+        if spent:
+            row["spent"] = spent[-20:]
+        about = f"The agent's reason: {plain(reason)}"
+        if sentence:
+            about = f"You wrote: {chief._clip(plain(sentence), 110)} {about}"
         if card is None:
             named = f"the branch \u201c{branch}\u201d, which has no card"
             other = "The branch takes other tests out."
@@ -264,8 +377,7 @@ class TestLimitsMixin:
                 f"Raise the test limit for {PARTS[suite]} by {row['cases']} "
                 f"tests and {row['seconds']:g} seconds, for {named}?"),
             # Its own line under the question, in both apps.
-            "about": chief._clip(f"The agent's reason: {plain(reason)}",
-                                 chief.GIST_CHARS),
+            "about": chief._clip(about, chief.GIST_CHARS),
             "options": [
                 {"label": YES, "detail": "Once, for these tests only."},
                 {"label": NO, "detail": other}],
@@ -277,6 +389,25 @@ class TestLimitsMixin:
             [r for r in self._limits() if r not in mine] + [row])
         await self._publish_board()
         return True, row["id"]
+
+    def _limits_dismissed(self, ask_id: str) -> None:
+        """A Dismiss is a no, kept at once: the question is never filed again
+        as a lost one."""
+        if not self._limits_asking(ask_id):
+            return
+        self.__dict__["_limit_raises"] = [
+            {**r, "stage": "refused", "at": time.time()}
+            if r["id"] == ask_id else r for r in self._limits()]
+
+        async def save():
+            # The list as it stands then: a later yes or no is kept.
+            await self._limits_save(self._limits())
+
+        try:
+            loop = asyncio.get_running_loop()
+        except RuntimeError:
+            return
+        self.__dict__["_limits_dismiss_task"] = loop.create_task(save())
 
     async def _limits_answered(self, ask_id: str, *, option: int, typed: bool,
                                bulk: bool) -> None:
