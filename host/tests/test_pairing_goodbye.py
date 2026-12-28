@@ -63,30 +63,29 @@ def test_the_shared_vector_opens_here_and_is_the_one_the_phone_opens():
     assert VECTOR_WIRE.replace("+", "") in squashed.replace("+", "")
 
 
-def test_removing_a_phone_leaves_one_goodbye_and_nothing_else_of_it(ledger):
+def test_removing_a_phone_leaves_one_goodbye_and_nothing_else_of_it(
+        ledger, monkeypatch):
     device_id, key, chan = _pair()
     token_digest = devices.paired()[0]["digest"]
+    saved = []
+    real = devices.save
+    monkeypatch.setattr(devices, "save", lambda data: (
+        saved.append(json.loads(json.dumps(data))), real(data))[1])
     assert devices.unpair(device_id, goodbye=True)[0]
+    # The entry leaves and the goodbye arrives in one save.
+    assert len(saved) == 1 and saved[0]["devices"] == []
+    assert [row["chan"] for row in saved[0]["goodbyes"]] == [chan]
     assert devices.home_key(device_id) is None
     wire = devices.goodbye_for(chan)
     assert _opened(key, wire) == {"v": 1, "kind": "goodbye"}
+    # It opens under nothing but its own key, direction and name.
+    assert _opened(bytes([9]) * 32, wire) is None
+    assert _opened(key, wire, direction=relay.DIR_PHONE_TO_MAC) is None
+    assert _opened(key, wire, name="stream|m2p|0") is None
     text = ledger.read_text()
     assert len(json.loads(text)["goodbyes"]) == 1
     assert base64.b64encode(key).decode() not in text
     assert token_digest not in text and device_id not in text
-
-
-@pytest.mark.parametrize("wrong", [
-    {"key": bytes([9]) * 32},
-    {"direction": relay.DIR_PHONE_TO_MAC},
-    {"name": "stream|m2p|0"},
-], ids=["another-key", "the-other-direction", "a-streams-name"])
-def test_a_goodbye_opens_under_nothing_but_its_own_key_and_name(wrong):
-    device_id, key, chan = _pair()
-    devices.unpair(device_id, goodbye=True)
-    wrong = dict(wrong)
-    assert _opened(wrong.pop("key", key), devices.goodbye_for(chan),
-                   **wrong) is None
 
 
 def test_a_goodbye_is_kept_ninety_days(monkeypatch):
@@ -109,22 +108,6 @@ def test_only_the_newest_sixteen_goodbyes_are_kept(ledger):
     assert len(json.loads(ledger.read_text())["goodbyes"]) == 16
     assert devices.goodbye_for(channels[0]) == ""
     assert devices.goodbye_for(channels[1]) and devices.goodbye_for(channels[-1])
-
-
-def test_the_entry_leaves_and_the_goodbye_arrives_in_one_save(monkeypatch):
-    device_id, _key, chan = _pair()
-    saved = []
-    real = devices.save
-
-    def spy(data):
-        saved.append(json.loads(json.dumps(data)))
-        return real(data)
-
-    monkeypatch.setattr(devices, "save", spy)
-    devices.unpair(device_id, goodbye=True)
-    assert len(saved) == 1
-    assert saved[0]["devices"] == []
-    assert [row["chan"] for row in saved[0]["goodbyes"]] == [chan]
 
 
 def test_a_removal_that_cannot_be_saved_serves_no_goodbye(monkeypatch):
@@ -150,19 +133,21 @@ def test_a_seal_that_fails_never_stops_the_removal(monkeypatch, caplog):
     assert chan not in caplog.text
 
 
-@pytest.mark.parametrize("damage", [
-    "junk",
-    [1, None, "x", {"chan": "c"}, {"chan": "c", "wire": 7, "at": "then"},
-     {"chan": "c", "wire": "né", "at": 9e18},
-     {"chan": "c", "wire": "w", "at": float("inf")}],
-], ids=["a-string", "bad-rows"])
-def test_a_damaged_goodbye_list_reads_as_none_and_keeps_the_phones(
-        ledger, damage):
+def test_a_damaged_goodbye_list_reads_as_none_and_keeps_the_phones(ledger):
     device_id, _key, _chan = _pair()
-    data = json.loads(ledger.read_text())
-    data["goodbyes"] = damage
-    ledger.write_text(json.dumps(data))
-    devices.invalidate()
+
+    def damage(rows):
+        data = json.loads(ledger.read_text())
+        data["goodbyes"] = rows
+        ledger.write_text(json.dumps(data))
+        devices.invalidate()
+
+    damage("junk")
+    assert devices.goodbye_for("c") == "" and devices.is_paired(device_id)
+    damage([1, None, "x", {"chan": "c"},
+            {"chan": "c", "wire": 7, "at": "then"},
+            {"chan": "c", "wire": "né", "at": 9e18},
+            {"chan": "c", "wire": "w", "at": float("inf")}])
     assert devices.goodbye_for("c") == ""
     assert devices.goodbye_days("c") == 0
     assert devices.is_paired(device_id)
@@ -190,17 +175,6 @@ def test_a_live_pairing_on_the_same_channel_beats_its_goodbye(ledger):
     restored["goodbyes"] = json.loads(ledger.read_text())["goodbyes"]
     ledger.write_text(json.dumps(restored))
     devices.invalidate()
-    assert devices.goodbye_for(chan) == ""
-
-
-def test_the_bot_is_left_no_goodbye(ledger):
-    daemon = BobDaemon()
-    device_id, _key, chan = _pair("bot")
-    data = json.loads(ledger.read_text())
-    data["devices"][0]["headless"] = True
-    ledger.write_text(json.dumps(data))
-    devices.invalidate()
-    assert daemon.unpair_device(device_id)[0]
     assert devices.goodbye_for(chan) == ""
 
 

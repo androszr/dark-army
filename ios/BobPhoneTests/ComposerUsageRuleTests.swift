@@ -69,6 +69,7 @@ final class ComposerUsageRuleTests: XCTestCase {
     func testSpokenForFullClaudeGrokAndStale() throws {
         let decoded = try bars("""
         [
+          {"kind":"weekly_scoped","group":"weekly","provider":"claude","title":"Current week (Fable)","percent":61,"stale":false},
           {"kind":"session","group":"session","provider":"claude","percent":18,"stale":false},
           {"kind":"weekly_all","group":"weekly","provider":"claude","percent":42,"stale":false},
           {"kind":"grok_weekly","group":"weekly","provider":"grok","percent":55,"stale":true}

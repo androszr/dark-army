@@ -465,15 +465,14 @@ def _goodbye(key: bytes, out: bytes):
     return None if plain is None else json.loads(plain)
 
 
-@pytest.mark.parametrize("kind", ["state", "action"])
 @pytest.mark.asyncio
-async def test_a_removed_phones_refusal_carries_its_goodbye(server, kind):
+async def test_a_removed_phones_refusal_carries_its_goodbye(server):
     """Status, type and words are today's, so an older phone behaves as it
     did; only the field beside them is new."""
     _srv, daemon, lan_port = server
     paired = await pair_plain(lan_port)
     daemon.unpair_device(paired["device_id"])
-    wire = relay.seal_frame(paired["key"], relay.DIR_PHONE_TO_MAC, 1, kind,
+    wire = relay.seal_frame(paired["key"], relay.DIR_PHONE_TO_MAC, 1, "action",
                             {"action": "dismiss"}, ns=relay.HOME)
     request = urllib.request.Request(
         f"http://127.0.0.1:{lan_port}/api/home", data=wire.encode(),

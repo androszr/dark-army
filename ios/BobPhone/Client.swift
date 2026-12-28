@@ -4319,8 +4319,8 @@ final class PhoneClient: ObservableObject {
     }
 
     /// One page of the watched conversation, home or away. Returns the
-    /// page's `more`. The sealed
-    /// goodbye un-pairs; a 404 latches `conversationUnsupported`.
+    /// page's `more`. The sealed goodbye un-pairs; a 404 latches
+    /// `conversationUnsupported`.
     @discardableResult
     func fetchConversation(host: String? = nil) async -> Bool {
         guard let record, !backgroundRun, !conversationUnsupported,
