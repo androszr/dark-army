@@ -384,20 +384,13 @@ private struct Typing: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 16) {
             CyberTextField(text: $words, placeholder: "Message", focused: $focused,
-                           font: CyberTextField.scaledMono(15), textColor: UIColor(Theme.text),
-                           placeholderColor: UIColor(Theme.muted), fill: UIColor(Theme.well))
+                           textColor: UIColor(Theme.text),
+                           placeholderColor: UIColor(Theme.muted))
                 .padding(10)
                 .background(Theme.well)
                 .onAppear {
                     DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) { focused = true }
                 }
-            // One moment of the rain, drawn still.
-            Canvas { ctx, size in
-                CyberDockRain.paint(&ctx, size: size, cell: CGSize(width: 7.8, height: 17.5),
-                                    ground: Theme.well, elapsed: 0.45)
-            }
-            .frame(height: 220)
-            .background(Theme.well)
         }
     }
 }

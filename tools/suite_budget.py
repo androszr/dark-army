@@ -146,12 +146,21 @@ PROTECTED_RETIRED: dict = {
     "tests/test_card_sections.py::test_closing_the_card_window_disarms_the_tiles_slots":
         "no press is armed any more: test_closing_a_card_puts_its_question_away, same file",
     "tests/test_cyber_field.py::test_a_send_stamps_the_episode_and_clears_it_after":
-        "the Mac's field plays no episode: test_only_the_phone_keeps_the_effects, same file",
+        "neither field plays an episode: test_neither_app_keeps_the_effects, same file",
     "tests/test_cyber_field.py::test_both_comm_composers_are_the_cyber_field":
         "the Mac has its own field: test_the_phones_message_field_is_the_cyber_field_plain, "
         "same file, and test_mac_message_field.py::test_one_field_in_every_chat",
     "tests/test_cyber_field.py::test_the_mac_and_the_phone_share_one_file":
-        "the Mac's copy is deleted: test_only_the_phone_keeps_the_effects, same file",
+        "both copies are deleted: test_neither_app_keeps_the_effects, same file",
+    "tests/test_cyber_field.py::test_the_overlays_take_no_touch_and_respect_reduce_motion":
+        "the effects are gone from the phone: "
+        "test_neither_app_keeps_the_effects, same file",
+    "tests/test_cyber_field.py::test_the_layer_ticks_only_while_there_is_something_to_draw":
+        "the effects are gone from the phone: "
+        "test_neither_app_keeps_the_effects, same file",
+    "tests/test_cyber_field.py::test_the_rules_run":
+        "the effects are gone from the phone: "
+        "test_neither_app_keeps_the_effects, same file",
     "tests/test_delivery_lead.py::test_a_reply_at_either_door_is_turned_away":
         "the person may write to the Delivery Agent now (plans/2026-12-27-scout-agent- "
         "delivery-agent-2-mac-window-and-writing.md)",

@@ -25,8 +25,6 @@ TYPED = {
     "Theme.swift": ("the helper monitor's black", "dark's value, light is the look's"),
     "Glass.swift": ("the glass's deep green and black well",
                     "dark's value, light is the look's fill"),
-    "CyberComposer.swift": ("the typing effect's greens and white letter",
-                            "dark's value, light is the look's"),
     "Markdown.swift": ("the six monitor tints", "drawn on the dark monitor"),
     "CommChatView.swift": ("the chat's green and blue", "step 7 gives both a light partner"),
     "FleetMapScreen.swift": ("eight lane colours", "the new Map replaces the file"),

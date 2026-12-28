@@ -265,12 +265,12 @@ struct MessageField: View {
 
     private var words: some View {
         CyberTextField(text: text, placeholder: placeholder, focused: $focused,
-                       busy: false, sentAt: nil, font: font,
+                       font: font,
                        textColor: Look.text.uiColor,
                        placeholderColor: Look.muted.uiColor,
-                       fill: .clear, maxLines: shownLines,
+                       maxLines: shownLines,
                        accessibilityLabel: "Message for \(name)",
-                       plain: true, fillHeight: full)
+                       fillHeight: full)
             // No hide button in here: nothing shares a row with the words,
             // and the strip's chevron puts the keyboard away.
             // 14 outside the shell, 9 inside it and 1 here: 24 from the edge.

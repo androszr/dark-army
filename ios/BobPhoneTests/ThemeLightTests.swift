@@ -187,17 +187,11 @@ final class ThemeLightTests: XCTestCase {
                        rgba(Look.glassFill.color(.light, moreContrast: false), light))
         XCTAssertEqual(rgba(GlassTint.accent.color!, light),
                        rgba(Look.accentSoft.color(.light, moreContrast: false), light))
-        XCTAssertEqual(rgba(CyberInk.cursor, light),
+        // The message field's caret: the one ink typing has.
+        XCTAssertEqual(rgba(Look.accent.uiColor, light),
                        rgba(Look.accent.color(.light, moreContrast: false), light))
-        XCTAssertEqual(rgba(CyberInk.rain, light), rgba(CyberInk.cursor, light))
-        XCTAssertEqual(rgba(CyberInk.trail, light),
-                       rgba(Look.muted.color(.light, moreContrast: false), light))
-        XCTAssertEqual(rgba(CyberInk.head, light),
-                       rgba(Look.text.color(.light, moreContrast: false), light))
-        XCTAssertEqual(rgba(CyberInk.head, dark), rgba(UIColor.white, dark))
-        XCTAssertEqual(rgba(CyberInk.cursor, dark),
-                       rgba(UIColor(red: 0x50 / 255, green: 0xe0 / 255, blue: 0x80 / 255,
-                                    alpha: 1), dark))
+        XCTAssertEqual(rgba(Look.accent.uiColor, dark),
+                       rgba(Look.accent.color(.dark, moreContrast: false), dark))
     }
 
     /// A colour resolved too early would keep the look of that moment.

@@ -80,7 +80,6 @@ INVARIANT_PINS: dict[str, tuple[str, ...]] = {
     ),
     "CommRules": (_T + "test_comm_rules.py",),
     "CommChat": (_T + "test_comm_chat.py",),
-    "CyberField": (_T + "test_cyber_field.py",),
     "RunFigures": (_T + "test_run_figures.py",),
     "CardMerge": (_T + "test_card_merge_rule.py",),
     "CardStateRule": (_T + "test_mac_board_cards.py",),

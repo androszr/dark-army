@@ -633,7 +633,7 @@ def test_the_largest_text_is_drawn_whole():
     # The plus, the round button and the full-height button: each drawn to
     # its target, never to the text size.
     assert field.count("glyph(") == 4
-    plain = _code("CyberComposer.swift").split("private func plainHeight(", 1)[1]
+    plain = _code("CyberComposer.swift").split("func fittingHeight(", 1)[1]
     assert "placeholder.sizeThatFits(" in plain.split("\n    }\n", 1)[0]
     panel = _code("TalkPanel.swift").split("struct MicNotice", 1)[0]
     scroll = panel.split("ScrollView {", 1)[1].split(".scrollBounceBehavior", 1)[0]
