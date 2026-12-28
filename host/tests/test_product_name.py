@@ -481,12 +481,13 @@ def _python_surface_literals(path: Path):
     """(lineno, value) for every non-docstring string constant."""
     tree = ast.parse(path.read_text())
     docstrings = set()
+    # A parent is walked before its children, so one walk knows a docstring
+    # before it meets it.
     for node in ast.walk(tree):
         if isinstance(node, (ast.Module, ast.ClassDef, ast.FunctionDef, ast.AsyncFunctionDef)):
             if node.body and ast.get_docstring(node, clean=False) is not None:
                 docstrings.add(id(node.body[0].value))
-    for node in ast.walk(tree):
-        if isinstance(node, ast.Constant) and isinstance(node.value, str):
+        elif isinstance(node, ast.Constant) and isinstance(node.value, str):
             if id(node) not in docstrings:
                 yield node.lineno, node.value
 

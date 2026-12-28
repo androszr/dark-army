@@ -156,14 +156,15 @@ final class LookRulesTests: XCTestCase {
     }
 
     func testTheSameIdPressedAgainDropsTheFirstAndTheWaitSendsTheSecond() async {
-        let presses = LookPresses()
+        let presses = LookPresses(hold: VerdictHold(seconds: 0.05))
         var first = 0, second = 0
         presses.press(id: "a", words: "One") { first += 1 }
         presses.press(id: "a", words: "Two", expiresIn: 60) { second += 1 }
         XCTAssertEqual(first, 0)
         XCTAssertEqual(second, 0)
         XCTAssertEqual(presses.current?.words, "Two")
-        await settle { second > 0 }
+        for _ in 0..<1_000 where second == 0 { try? await Task.sleep(nanoseconds: 10_000_000) }
+        try? await Task.sleep(nanoseconds: 100_000_000)
         XCTAssertEqual(first, 0)
         XCTAssertEqual(second, 1)
         XCTAssertNil(presses.current)

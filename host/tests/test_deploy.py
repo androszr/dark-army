@@ -417,8 +417,8 @@ def test_the_map_follows_the_deploy_reading(daemon, project):
     out = box()
     assert out["known"] and [c["id"] for c in out["cards"]] == [card["id"]]
     assert [c["id"] for c in daemon.deploy_snapshot()["projects"][0]["cards"]] == [card["id"]]
-    _git(project, "push", "-q", "origin", "HEAD:main")
-    _git(project, "fetch", "-q", "origin")
+    # What a push leaves behind here: the reading asks no other machine.
+    _git(project, "update-ref", "refs/remotes/origin/main", "HEAD")
     out = box()
     assert (out["known"], out["count"]) == (True, 0)
 
