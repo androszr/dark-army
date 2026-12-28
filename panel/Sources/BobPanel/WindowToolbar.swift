@@ -339,10 +339,10 @@ struct WindowToolbar: View {
         VStack(alignment: .leading, spacing: 2) {
             moreRow("Keyboard Shortcuts", WindowCommands.glyph(.shortcuts), onShortcuts)
             moreRow("Flags", "", onFlags)
+            moreRow("Settings…", WindowCommands.glyph(.settings), onSettings)
             moreRow("Show Setup Again", "") {
                 NotificationCenter.default.post(name: .panelShowSetup, object: nil)
             }
-            moreRow("Settings…", WindowCommands.glyph(.settings), onSettings)
             moreRow("Stop Everything…", "", WindowMenus.postStopAsk)
         }
         .padding(6)

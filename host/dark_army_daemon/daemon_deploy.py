@@ -344,7 +344,15 @@ class DeployVerbsMixin:
                         remote_url="", vis=vis, commits=[], total=0,
                         changed=0, cards_by_short={})
             base.update(kw)
-            return deploys.build_entry(**base)
+            out = deploys.build_entry(**base)
+            if base.get("refusal") == deploys.NO_REMOTE_REFUSAL:
+                # Nowhere to send and nothing merged: not the Deploy
+                # section's news, only the reason if asked.
+                ok, raw, _why = self._git_blocking(
+                    deploys.argv_merged_card(canonical), canonical)
+                if ok and not raw.strip():
+                    out["news"] = False
+            return out
 
         ok, raw, _why = self._git_blocking(
             deploys.argv_head_branch(canonical), canonical)
@@ -367,15 +375,7 @@ class DeployVerbsMixin:
         remote, refusal = deploys.resolve_remote(
             setting.get("remote", ""), remotes, upstream, branch)
         if refusal:
-            out = entry(branch=branch, changed=changed, refusal=refusal)
-            if refusal == deploys.NO_REMOTE_REFUSAL:
-                # Nowhere to send and nothing merged: not the Deploy
-                # section's news, only the reason if asked.
-                ok, raw, _why = self._git_blocking(
-                    deploys.argv_merged_card(canonical), canonical)
-                if ok and not raw.strip():
-                    out["news"] = False
-            return out
+            return entry(branch=branch, changed=changed, refusal=refusal)
         url = remotes.get(remote, "")
         trunk = ""
         trunk_of = getattr(self, "_merge_trunk_sync", None)

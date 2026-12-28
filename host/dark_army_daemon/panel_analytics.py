@@ -248,10 +248,11 @@ PANEL_EVENTS: dict = {
     "comm_stop_pressed": {"surface": _set(COMM_SURFACES)},
     # The New terminal window opened from the top bar's "+"
     # (`plans/2026-12-22-new-terminal-plus-in-top-bar.md`).
-    "new_terminal_opened": {"place": _set(("top_bar", "setup"))},
+    "new_terminal_opened": {"place": _set(("top_bar",))},
     # The first hour (`docs/first-run-checklist.md`): the quiet terminal's
     # **Open terminal**, **Show setup again** and an agent's first **Open**.
     "quiet_terminal_opened": {},
+    "setup_terminal_opened": {},
     "setup_reopened": {},
     "agent_first_visit_opened": {
         "agent": _set(("chief", "delivery", "support", "scout"))},

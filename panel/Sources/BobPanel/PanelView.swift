@@ -1637,24 +1637,6 @@ struct PanelView: View {
     }
 
     /// Open Scout's conversation beside his list, which shows meanwhile.
-    private func agentTabOpen(_ place: WindowPlace) -> Bool {
-        let mission = client.snapshot.mission
-        switch place {
-        case .chief: return ProjectRailRules.chiefTab(in: mission) != nil
-        case .delivery: return ProjectRailRules.deliveryTab(in: mission) != nil
-        case .support: return ProjectRailRules.supportTab(in: mission) != nil
-        case .scout: return ProjectRailRules.scoutTab(in: mission) != nil
-        default: return false
-        }
-    }
-
-    private func visited(_ place: WindowPlace) {
-        guard FirstVisit.places.contains(place),
-              !agentsVisited.contains(place.rawValue) else { return }
-        agentsVisited.append(place.rawValue)
-        PanelPlacement.saveAgentsVisited(agentsVisited)
-    }
-
     private func openScout() {
         guard !scoutOpening else { return }
         scoutOpening = true
@@ -3265,7 +3247,7 @@ struct PanelView: View {
         adhocRoot = onboarding.selectedRoot ?? ""
         adhocRefusal = ""
         adhocSheetShown = true
-        PanelAnalytics.track("new_terminal_opened", ["place": "setup"])
+        PanelAnalytics.track("setup_terminal_opened")
     }
 
     /// **Show setup again**: the list is drawn whatever was recorded.
@@ -3278,6 +3260,24 @@ struct PanelView: View {
         onboarding.placement = .checklist
         nav.go(.dashboard)
         advanceChecklist()
+    }
+
+    private func agentTabOpen(_ place: WindowPlace) -> Bool {
+        let mission = client.snapshot.mission
+        switch place {
+        case .chief: return ProjectRailRules.chiefTab(in: mission) != nil
+        case .delivery: return ProjectRailRules.deliveryTab(in: mission) != nil
+        case .support: return ProjectRailRules.supportTab(in: mission) != nil
+        case .scout: return ProjectRailRules.scoutTab(in: mission) != nil
+        default: return false
+        }
+    }
+
+    private func visited(_ place: WindowPlace) {
+        guard FirstVisit.places.contains(place),
+              !agentsVisited.contains(place.rawValue) else { return }
+        agentsVisited.append(place.rawValue)
+        PanelPlacement.saveAgentsVisited(agentsVisited)
     }
 
     /// The strip over the page: a quiet launch anywhere, what the Mac lacks
