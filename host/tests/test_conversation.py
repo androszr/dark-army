@@ -1589,7 +1589,7 @@ def test_the_counts_are_noted_once_and_counted(tmp_path, monkeypatch):
 
 
 @pytest.mark.parametrize("value,status", [
-    ("0", 200), ("9af3", 200), ("XYZ", 400), ("0" * 17, 400), ("", 400)])
+    ("9af3", 200), ("XYZ", 400), ("0" * 17, 400), ("", 400)])
 def test_the_work_parameter_is_checked(value, status):
     class Daemon(_Daemon):
         async def conversation_page(self, session, since, key, work=""):

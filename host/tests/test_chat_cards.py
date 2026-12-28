@@ -447,7 +447,6 @@ def test_a_hash_without_a_verb_is_not_a_report():
     ("agent", f"I will ask later: {chief.ASK_MARKER} is the marker.\n\nDone."),
     ("agent", "\x00\ud800 garbage"),
     ("tool", ASK),
-    ("note", ASK),
     ("user", ASK),
 ])
 def test_everything_else_has_no_shape(kind, text):

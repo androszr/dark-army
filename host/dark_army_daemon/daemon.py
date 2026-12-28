@@ -16740,7 +16740,8 @@ class BobDaemon(BoardVerbsMixin, CardSizeMixin, IssueVerbsMixin,
         only surface left.
 
         The banner leg receives the whole batch, at once. The phone leg is
-        handed the same batch and filters, gates and holds it on its own
+        handed the same batch and filters (a finished turn, a parked
+        decision, an unlisted session), gates and holds it on its own
         (`_start_phone_leg`): the one place a drained alert is looked at
         again, stated in `docs/session-state-contract.md`, *Alerts*.
         """
@@ -16853,6 +16854,86 @@ class BobDaemon(BoardVerbsMixin, CardSizeMixin, IssueVerbsMixin,
             self._ledger_quietly([alert], "withheld:unlisted", banner=banner)
         return rest
 
+    #: The session's own asks and nudges, quieted while its card waits on a
+    #: decision. `permission`, `picks` and the machine kinds keep their buzz
+    #: (the person's answer, 16 Dec 2026); `finished` never reaches this rung.
+    _DECISION_QUIET_KINDS = ("question", alerting.KIND_ATTENTION)
+
+    def _decision_parked_sessions(self) -> set[str] | None:
+        """The sessions whose card waits on a decision: the published board,
+        `decision_due` read verbatim, bound by `session_id` alone (only that
+        session may park a question). ``None`` when it cannot be read gates
+        nothing: a fault never silences the phone."""
+        try:
+            cards = (getattr(self, "_board_state", None) or {}).get("cards")
+            return {str(card["session_id"]) for card in cards or []
+                    if isinstance(card, dict) and card.get("decision_due")
+                    and str(card.get("session_id") or "")}
+        except Exception:
+            logger.debug("decision-parked sessions unreadable; not gating",
+                         exc_info=True)
+            return None
+
+    @staticmethod
+    def _split_decision(pending: list, parked) -> tuple[list, list]:
+        """`(quiet, rest)` — a `question` or `attention` alert about a parked
+        session, unless the prompt route raised it (`rule == "permission"`: a
+        live dialog, a relayed `AskUserQuestion` included) or it is a
+        question blocking the person's queue. ``parked`` of ``None`` or empty
+        quiets nothing. Identity-preserving; order kept."""
+        if not parked:
+            return [], list(pending)
+        quiet, rest = [], []
+        for alert in pending:
+            if (isinstance(alert, dict)
+                    and alert.get("kind") in BobDaemon._DECISION_QUIET_KINDS
+                    and alert.get("rule") not in
+                    ("permission", alerting.QUEUE_BLOCKING_RULE)
+                    and str(alert.get("session_id") or "") in parked):
+                quiet.append(alert)
+            else:
+                rest.append(alert)
+        return quiet, rest
+
+    def _withhold_decision(self, pending: list, *, banner: bool,
+                           held_seconds: float = 0.0) -> list:
+        """The decision rung of both phone legs: the card's decision has its
+        own buzz, so write each quieted alert down `withheld:decision`, count
+        it, and return the rest. A climbed question (a Lead or the Chief Agent
+        passed it up) is that buzz, so its `card`-rule alert passes. So does
+        the error card of a session whose routed question reached the person:
+        it is never marked climbed, and no decision buzz went out for it."""
+        parked = self._decision_parked_sessions()
+        if not parked:
+            return list(pending)
+        cards = getattr(self, "_active_notifications", None) or {}
+        passed_up = self._lead_route_persons()
+        others = []
+        for alert in pending:
+            if isinstance(alert, dict) and alert.get("rule") == "card":
+                sid = str(alert.get("session_id") or "")
+                card = cards.get(sid) or {}
+                if card.get("climbed") or (
+                        sid in passed_up and card.get("hook") == "StopFailure"):
+                    continue
+            others.append(alert)
+        quiet, _ = self._split_decision(others, parked)
+        for alert in quiet:
+            self._ledger_quietly([alert], "withheld:decision", banner=banner,
+                                 held_seconds=held_seconds)
+            tracker = getattr(self, "_analytics", None)
+            if tracker is None:
+                continue
+            try:
+                rule = str(alert.get("rule") or "")
+                tracker.track("phone_buzz_quieted", {
+                    "kind": str(alert.get("kind")),
+                    "rule": rule if rule in ("card", "waiting") else "other",
+                    "held": held_seconds > 0})
+            except Exception:
+                logger.debug("phone_buzz_quieted not counted", exc_info=True)
+        return [a for a in pending if not any(a is q for q in quiet)]
+
     def _ledger_quietly(self, pending: list, outcome, *, banner: bool,
                         idle_seconds=None, held_seconds: float = 0.0) -> None:
         """`_ledger_buzz`, never a reason for the phone leg to fail: the
@@ -16891,7 +16972,10 @@ class BobDaemon(BoardVerbsMixin, CardSizeMixin, IssueVerbsMixin,
 
         1. A `finished` alert is written down `withheld:finished` and goes
            no further; the phone's Needs you list and badge still show it.
-        2. An alert whose session the phone's Needs you list does not show
+        2. A session's own question or nudge while its card waits on a
+           decision is written down `withheld:decision` and goes no further:
+           the card's decision buzzes for it (`_withhold_decision`).
+        3. An alert whose session the phone's Needs you list does not show
            (`live_activity.listed_sessions`: a live row waiting, prompted
            or carded, or a prompt with no row — less the entries the person
            dismissed, `live_activity.shown_sessions`) is written down
@@ -16899,14 +16983,15 @@ class BobDaemon(BoardVerbsMixin, CardSizeMixin, IssueVerbsMixin,
            it away at its next check-in (`clearDeliveredIfQuiet`). A stall or
            context warning on a busy agent stops here; a `security` or
            `battery` row never does.
-        3. Every other alert that is not `rule == "card"` — a permission
+        4. Every other alert that is not `rule == "card"` — a permission
            ask, a security row, a signal on a listed session — meets the
            presence gate at once, so a permission ask is never delayed by
            a card's grace.
-        4. A `card`-rule alert is held `PUSH_GRACE_SECONDS`, then dropped
+        5. A `card`-rule alert is held `PUSH_GRACE_SECONDS`, then dropped
            when its session holds no card any more (`dropped:card_gone`) or
-           was muted (`dropped:muted`); the rest meet the presence gate. A
-           grace of zero holds nothing.
+           was muted (`dropped:muted`); rule 2 is then asked again, for a
+           decision parked during the grace, and the rest meet the presence
+           gate. A grace of zero holds nothing.
 
         The presence reading is taken on the executor at the moment of
         sending, never on the loop. A cancelled leg (shutdown) writes
@@ -16916,6 +17001,7 @@ class BobDaemon(BoardVerbsMixin, CardSizeMixin, IssueVerbsMixin,
         finished, rest = self._split_finished(pending)
         for alert in finished:
             self._ledger_quietly([alert], "withheld:finished", banner=banner)
+        rest = self._withhold_decision(rest, banner=banner)
         # Before any await: the phone's list as it stands at the drain, read
         # once; a held card alert is listed by construction.
         rest = self._withhold_unlisted(rest, banner=banner)
@@ -16947,6 +17033,8 @@ class BobDaemon(BoardVerbsMixin, CardSizeMixin, IssueVerbsMixin,
                                      banner=banner, held_seconds=grace)
             else:
                 survivors.append(alert)
+        survivors = self._withhold_decision(survivors, banner=banner,
+                                            held_seconds=grace)
         if survivors:
             idle = await self._mac_idle_on_executor(loop)
             self._send_or_withhold(survivors, idle, banner=banner,
@@ -16975,13 +17063,14 @@ class BobDaemon(BoardVerbsMixin, CardSizeMixin, IssueVerbsMixin,
 
     def _phone_leg_now(self, pending: list, *, banner: bool) -> None:
         """`_phone_leg` with no running loop — plain sync code in a test:
-        the finished filter, the unlisted rung (`withheld:unlisted`) and
-        the presence gate, read directly (there is no loop to block), and no
+        the finished filter, the decision rung (`withheld:decision`), the
+        unlisted rung (`withheld:unlisted`) and the presence gate, read directly (there is no loop to block), and no
         grace, because there is nothing to wait on. `_push_phone_alerts`
         answers `no_loop` here as it always has."""
         finished, rest = self._split_finished(pending)
         for alert in finished:
             self._ledger_quietly([alert], "withheld:finished", banner=banner)
+        rest = self._withhold_decision(rest, banner=banner)
         rest = self._withhold_unlisted(rest, banner=banner)
         if not rest:
             return
