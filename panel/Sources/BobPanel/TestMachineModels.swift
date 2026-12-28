@@ -761,6 +761,9 @@ enum TestMachineWords {
 
     static func percent(_ value: Int) -> String { "\(value) percent" }
     static func goOn(_ name: String) -> String { "Go on setting up \(name)" }
+    static func tryKind(_ kind: String, _ name: String) -> String { "Try the \(kindSetting(kind)) on \(name)" }
+    static func checkAgain(_ name: String, _ words: String) -> String { "Check \(name) again for the \(words)" }
+    static func stopTrial(_ kind: String) -> String { "Stop the trial of the \(kindSetting(kind))" }
 
     static func minutes(_ seconds: Double) -> String {
         guard seconds.isFinite, seconds >= 0 else { return "" }
