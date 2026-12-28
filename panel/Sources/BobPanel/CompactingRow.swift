@@ -20,8 +20,8 @@ struct CompactingRow: View {
                 Self.painted(context.date.timeIntervalSince1970 - since, still: reduceMotion)
             }
             if midTurn {
-                // Left out where the chat is too narrow; it is still in the
-                // help and the VoiceOver label.
+                // Left out where the chat is too narrow; the VoiceOver label
+                // still says it.
                 ViewThatFits(in: .horizontal) {
                     Text(CompactingRule.carries)
                         .font(Theme.mono(10))
@@ -33,7 +33,6 @@ struct CompactingRow: View {
             }
         }
         .padding(.top, 4)
-        .help(CompactingRule.spoken(name: name, midTurn: midTurn))
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(CompactingRule.spoken(name: name, midTurn: midTurn))
     }
