@@ -791,14 +791,16 @@ class MergeLanesMixin:
 
     def _merge_goal_runs(self, card) -> bool:
         """A running goal's finished card: Dark Army's own to merge, so no
-        Lead is asked for it. **Executor** (reads the goal card)."""
+        Lead is asked for it, until its goal will not press it again.
+        **Executor** (reads the goal card)."""
         gid = str((card or {}).get("goal_id") or "")
         if (card or {}).get("goal_merging"):
             return True
         if not gid or self._board is None:
             return False
         goal = self._board.get(gid)
-        return goals.goal_merges_on(goal) and goals.auto_merge_ready(card)
+        return (goals.goal_merges_on(goal) and goals.auto_merge_ready(card)
+                and not self._goal_merge_left_to_person(card))
 
     def _merge_root(self, cid: str, card) -> str:
         """The project a card's place in line is in."""

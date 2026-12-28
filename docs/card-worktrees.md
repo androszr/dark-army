@@ -1627,7 +1627,8 @@ shows on a card already looked at.
 (`merge_card_next`) puts it first in the hand order, presses nothing and never
 touches a card under way. For a held card the Lead is told once (the
 `merge_first` milestone), so it is refused for the paired bot, with a hand
-check open, for a running goal's card, and where no Lead can be told. The
+check open, for a running goal's card (until its goal will not press it
+again), and where no Lead can be told. The
 milestone is sent only while the card still waits for its press; a STOP, a
 stopped merge, a press or leaving Done drops it. A card only being reviewed
 keeps its place.
