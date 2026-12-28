@@ -1286,8 +1286,7 @@ async def _limit_chat(chat, monkeypatch, tmp_path):
     monkeypatch.setattr(paths, "TEST_LIMITS_PATH", tmp_path / "limits.json")
     c = chat()
     for name, stub in (("_pty_handle_for", lambda sid: "h-bob"),
-                       ("_pty_exited", lambda handle: False),
-                       ("_delivery_typing_refusal", lambda handle, text: "")):
+                       ("_pty_exited", lambda handle: False)):
         monkeypatch.setattr(c.d, name, stub)
     c.typed = AsyncMock(return_value=(True, ""))
     monkeypatch.setattr(c.d, "_terminal_line_now", c.typed)
