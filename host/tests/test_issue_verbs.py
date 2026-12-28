@@ -4,16 +4,22 @@
 from __future__ import annotations
 
 import asyncio
+import base64
 import json
 import os
 import sqlite3
+import threading
+from pathlib import Path
 
 import pytest
 
 from dark_army_daemon import channel_server as cs
 from dark_army_daemon import daemon_issues
+from dark_army_daemon import devices
 from dark_army_daemon import enrollment
 from dark_army_daemon import issue_report as ir
+from dark_army_daemon import paths
+from dark_army_daemon import relay
 from dark_army_daemon.api_server import ApiServer
 from dark_army_daemon.board import BoardStore
 from dark_army_daemon.daemon import BobDaemon
@@ -132,6 +138,46 @@ def _bug_cards(store):
     return [c for c in store.cards() if c["title"].startswith("Bug: ")]
 
 
+def _plant_keys(monkeypatch, root) -> dict:
+    """Keys on disk as an agent could paste them: two folders of one project,
+    a second project, the relay store and the device store. Fake values."""
+    second = Path(root).parent / "second"
+    planted = {"new": "fake-enrolment-key-new-0001",
+               "old": "fake-enrolment-key-old-0002",
+               "other": "fake-enrolment-key-other-0003",
+               "password": "fake-relay-push-password-04",
+               "push": "fake-apns-push-token-000005",
+               "activity": "fake-apns-activity-token-06"}
+    for folder, rel, name in ((root, enrollment.KEY_RELATIVE, "new"),
+                              (root, enrollment.LEGACY_KEY_RELATIVE, "old"),
+                              (second, enrollment.KEY_RELATIVE, "other")):
+        path = Path(folder) / rel
+        path.parent.mkdir(parents=True)
+        path.write_text(planted[name] + "\n")
+    monkeypatch.setattr(enrollment, "enrolled_roots",
+                        lambda: {str(root), str(second)})
+    raw = {"channel": b"\x07" * 32, "home": b"\x0b" * 32}
+    b64 = {k: base64.b64encode(v).decode() for k, v in raw.items()}
+    for name, value in raw.items():
+        planted[name + "_padded"] = b64[name]
+        planted[name + "_bare"] = b64[name].rstrip("=")
+        planted[name + "_hex"] = value.hex()
+    paths.RELAY_PATH.write_text(json.dumps({
+        "version": 1, "push_secret": planted["password"],
+        "channels": {"phone-1": {"key_b64": b64["channel"],
+                                 "push_token": planted["push"],
+                                 "activity_token": planted["activity"]}}}))
+    paths.DEVICES_PATH.write_text(json.dumps({"version": 1, "devices": [
+        {"id": "phone-1", "home_key_b64": b64["home"]}]}))
+    relay.invalidate()
+    devices.invalidate()
+    return planted
+
+
+def _quoted(planted) -> str:
+    return "\n".join("saw %s once" % v for v in planted.values())
+
+
 # --- the handler ---------------------------------------------------------------
 
 @pytest.mark.asyncio
@@ -217,14 +263,24 @@ async def test_a_near_duplicate_adds_one_seen_again_note_and_no_card(world):
 
 
 @pytest.mark.asyncio
-async def test_a_planted_secret_never_reaches_the_card(world):
-    d, store, _root, _gh = world
+async def test_a_planted_secret_never_reaches_the_card(world, monkeypatch):
+    d, store, root, _gh = world
     token = "ghp_" + "Z" * 36
+    planted = _plant_keys(monkeypatch, root)
+    read_on = []
+    real_read = daemon_issues._stored_secrets
+
+    def read():
+        read_on.append(threading.current_thread())
+        return real_read()
+    monkeypatch.setattr(daemon_issues, "_stored_secrets", read)
     reply = await _file(
-        d, evidence="log\nexport API_KEY=abc\nused %s and %s\nat /Users/x/y" % (
-            token, SECRET))
+        d, evidence="log\nexport API_KEY=abc\nused %s and %s\nat /Users/x/y\n%s" % (
+            token, SECRET, _quoted(planted)))
     assert reply["ok"]
     prompt = _bug_cards(store)[0]["prompt"]
+    assert [v for v in planted.values() if v in prompt] == []
+    assert read_on and threading.current_thread() not in read_on
     assert token not in prompt and SECRET not in prompt
     assert "API_KEY" not in prompt and "/Users/x" not in prompt
     assert "things were removed before filing" in prompt
@@ -429,14 +485,37 @@ async def test_a_gh_error_is_the_first_line_redacted(world):
 
 
 @pytest.mark.asyncio
-async def test_the_edited_prompt_is_what_is_sent_and_it_is_redacted_again(world):
+async def test_the_edited_prompt_is_what_is_sent_and_it_is_redacted_again(
+        world, monkeypatch):
     d, store, root, gh = world
     card = await _filed(d, store)
-    store.update(card["id"], {"prompt": "Edited by me\npassword=hunter2\n%s/x.py" % root})
+    planted = _plant_keys(monkeypatch, root)
+    store.update(card["id"], {"prompt": "Edited by me\npassword=hunter2\n%s/x.py\n%s"
+                              % (root, _quoted(planted))})
     await d.open_issue(card["id"])
     await _drain(d)
     assert gh.body_seen.startswith("Edited by me")
     assert "hunter2" not in gh.body_seen and "<project>/x.py" in gh.body_seen
+    assert [v for v in planted.values() if v in gh.body_seen] == []
+
+
+@pytest.mark.asyncio
+async def test_a_damaged_key_store_stops_no_report_and_logs_no_key(
+        world, monkeypatch, caplog):
+    d, store, root, _gh = world
+    planted = _plant_keys(monkeypatch, root)
+    paths.DEVICES_PATH.write_text("not json")
+    devices.invalidate()
+
+    def broken():
+        raise ValueError("bad store near %s" % planted["password"])
+    monkeypatch.setattr(relay, "load", broken)
+    caplog.set_level("DEBUG")
+    reply = await _file(d, evidence="saw %s once" % planted["new"])
+    assert reply["ok"]
+    assert planted["new"] not in _bug_cards(store)[0]["prompt"]
+    assert "relay unreadable (ValueError)" in caplog.text
+    assert [v for v in planted.values() if v in caplog.text] == []
 
 
 @pytest.mark.asyncio

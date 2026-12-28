@@ -410,9 +410,9 @@ USER_PROFILES_PATH = STATE_DIR / "profiles"
 # third party (SQLite) creates at 0644. This one names nothing, its only writer
 # already passes mode=0o600, and it sits inside a 0700 directory.
 RESTART_WATCH_PATH = STATE_DIR / "restart-watch.json"
-# Phones paired for LAN read access (devices.py). Holds one SHA-256 digest
-# per device and never a token, but it also names every paired phone — 0600
-# on the same re-check as `enrollment.json`.
+# Phones paired for LAN read access (devices.py). Holds each device's token
+# as a SHA-256 digest, never the token, but its home key in the clear, and it
+# names every paired phone — 0600 on the same re-check as `enrollment.json`.
 DEVICES_PATH = STATE_DIR / 'devices.json'
 # The away-path key store (relay.py). Unlike `devices.json`, this one holds
 # the shared secret itself in the clear — the relay key is symmetric and the

@@ -14,6 +14,7 @@ character, search words of `[a-z0-9 ]` only, and a body path inside
 """
 from __future__ import annotations
 
+import base64
 import json
 import os
 import re
@@ -167,13 +168,38 @@ _ENV_LINE = re.compile(r"(?m)^[ \t]*(?:export[ \t]+)?[A-Z][A-Z0-9_]{2,}=.*$")
 _OUTSIDE_TAIL = r"[^\s'\"`)\]>,;]*"
 
 
+# `Basic <credential>`, with or without its `Authorization:` label. Markdown and
+# quotes may sit around the scheme or in front of the value, and stay. Group 3
+# is a placeholder already there, group 4 the value, which a closing tag ends.
+# Every run is taken whole (possessive), so the scan stays linear.
+_BASIC = re.compile(
+    r"(?i)(?<![A-Za-z0-9])(authorization[\"'`]?\s*[:=]\s*[\"'`]?)?"
+    r"(basic[`*]*+[ \t]+[`*\"']*+)"
+    r"(\[secret removed\]|<[^<>\s]*>)?+"
+    r"((?:[^\s\"'`\\<]|<(?!/))*+)")
+#: Punctuation and markdown that may follow a value without being part of it.
+_BASIC_TAIL = ".,;:!?|)]}>*\u2026\u201d\u2019\u00bb"
+_BASE64_RUN = re.compile(r"[A-Za-z0-9+/_-]*+=*+")
+
+
+def _is_basic(run: str) -> bool:
+    """Whether a bare word is base64 of readable `user:password` text."""
+    word = run.rstrip("=").replace("-", "+").replace("_", "/")
+    try:
+        plain = base64.b64decode(word + "=" * (-len(word) % 4),
+                                 validate=True).decode("utf-8")
+    except ValueError:  # binascii.Error and UnicodeDecodeError are ValueErrors
+        return False
+    return ":" in plain and plain.isprintable()
+
+
 def _sub(pattern, repl, text):
     new, n = pattern.subn(repl, text)
     return new, n
 
 
 def redact(text, *, root: str = "", home: str = "", known_secrets=()) -> tuple:
-    """`(text, count)`: what is left after the seven rungs, and how many
+    """`(text, count)`: what is left after the eight rungs, and how many
     replacements it took. Never raises; if a rung somehow fails the whole text
     is withheld, because a half-redacted report is the one thing to avoid."""
     original = str(text if text is not None else "")
@@ -190,6 +216,25 @@ def redact(text, *, root: str = "", home: str = "", known_secrets=()) -> tuple:
         for shape in _TOKEN_SHAPES:
             out, n = _sub(shape, SECRET_MARK, out)
             count += n
+
+        def basic(m):
+            label, scheme, mark, value = m.groups("")
+            if label:
+                # Loose: whatever follows goes, bar the closing punctuation.
+                taken = value.rstrip(_BASIC_TAIL)
+            else:
+                # With no label, "Basic" is an ordinary English word, so the
+                # base64 run must decode to readable `user:password` text.
+                taken = _BASE64_RUN.match(value).group(0)
+                if not _is_basic(taken):
+                    taken = ""
+            if not taken:
+                return m.group(0)
+            basic.n += 1
+            return label + scheme + SECRET_MARK + value[len(taken):]
+        basic.n = 0
+        out = _BASIC.sub(basic, out)
+        count += basic.n
         # Whole assignment lines first, so one line is one replacement and
         # the keyword rung only meets what is left mid-line.
         out, n = _sub(_ENV_LINE, ENV_MARK, out)
