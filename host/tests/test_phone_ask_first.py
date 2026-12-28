@@ -69,8 +69,7 @@ def test_needs_you_has_no_search_line_and_no_groups():
 
 def test_the_dashboard_drops_the_old_boxes():
     dashboard = _text("DashboardView.swift")
-    for word in ("PhoneProjectStrip", "DashTile", "FleetMapScreen",
-                 "PromptLine", "AgentChatterView"):
+    for word in ("DashTile", "FleetMapScreen", "PromptLine", "AgentChatterView"):
         assert word not in dashboard, word
 
 
@@ -84,6 +83,12 @@ def test_nothing_is_counted_a_second_way():
     assert "client.needsYouCount" in press
     # The waiting number is the client's one list, never a second filter.
     assert "snapshot.permissions.count" not in dashboard + needs
+    # The project switch is the Board's own strip, pinned, and what waits
+    # for the person never reads the choice.
+    assert dashboard.count("PhoneProjectStrip(") == 1 and "pinned: true" in dashboard
+    for name in ("asks", "decide"):
+        block = dashboard.split(f"private func {name}(", 1)[1].split("\n    }\n", 1)[0]
+        assert not re.search(r"\bactive\b|choice\.name\b", block), name
 
 
 def test_no_new_copy_of_a_shared_part():

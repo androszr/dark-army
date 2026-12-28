@@ -208,7 +208,9 @@ struct MacSilentCard: View {
 /// It decides nothing and opens nothing its own way: an ask is pressed
 /// through `AskPress`, a row opens through `PhoneInboxRoute`, a tab through
 /// `PhoneRouter`. The full Needs you list is pushed on this tab's own stack.
-/// It follows no project choice: a waiting agent is never hidden.
+/// The Board's project strip is pinned on top: the road and who is working
+/// follow the choice. What waits for the person, the limits and the Mac never
+/// do, so a waiting agent is never hidden.
 struct DashboardView: View {
     @EnvironmentObject private var sheets: PhoneSheetRouter
     @EnvironmentObject private var choice: PhoneProjectChoice
@@ -235,23 +237,28 @@ struct DashboardView: View {
     private var snapshot: Snapshot { client.snapshot }
 
     var body: some View {
-        ScrollView {
-            ClockReader(clock: client.clock) {
-                TimelineView(.periodic(from: .now, by: 5)) { context in
-                    content(now: context.date)
+        // Read once a body and handed down, never inside a filter's closure.
+        let active = Self.shownProject(choice, board: snapshot.board)
+        return VStack(spacing: 0) {
+            projectStrip(active: active)
+            ScrollView {
+                ClockReader(clock: client.clock) {
+                    TimelineView(.periodic(from: .now, by: 5)) { context in
+                        content(now: context.date, active: active)
+                    }
                 }
+                .padding(Look.Size.edge)
+                // The column is the screen's width, never its widest row's: a
+                // vertical ScrollView sizes a VStack to its widest child and
+                // centres it, so one row too wide for the phone pushed the whole
+                // page off the left edge and left a gap on the right.
+                .containerRelativeFrame(.horizontal, alignment: .leading)
             }
-            .padding(Look.Size.edge)
-            // The column is the screen's width, never its widest row's: a
-            // vertical ScrollView sizes a VStack to its widest child and
-            // centres it, so one row too wide for the phone pushed the whole
-            // page off the left edge and left a gap on the right.
-            .containerRelativeFrame(.horizontal, alignment: .leading)
+            // A wider frame once must not leave a sideways offset behind.
+            .scrollBounceBehavior(.basedOnSize, axes: .horizontal)
+            // The pull every other tab has: one fresh poll of the Mac.
+            .refreshable { PhoneAnalytics.shared.pulled(); await client.refreshNow() }
         }
-        // A wider frame once must not leave a sideways offset behind.
-        .scrollBounceBehavior(.basedOnSize, axes: .horizontal)
-        // The pull every other tab has: one fresh poll of the Mac.
-        .refreshable { PhoneAnalytics.shared.pulled(); await client.refreshNow() }
         .background(Look.canvas)
         .navigationDestination(isPresented: $showingInbox) {
             NeedsYouView(client: client)
@@ -267,7 +274,7 @@ struct DashboardView: View {
             roadCard = nil
             sheets.show(.card(card))
         }) { stage in
-            RoadStageSheet(stage: stage, client: client, project: choice.name,
+            RoadStageSheet(stage: stage, client: client, project: active,
                            onCard: { card in
                 roadCard = card
                 roadStage = nil
@@ -283,7 +290,53 @@ struct DashboardView: View {
         .accessibilityLabel("Dashboard")
     }
 
-    private func content(now: Date) -> some View {
+    // MARK: - the project switch
+
+    /// The project the page narrows to. All with no usable board, where no
+    /// strip is drawn to switch back; the stored choice is kept.
+    static func shownProject(_ choice: PhoneProjectChoice, board: Board) -> String {
+        board.available ? choice.active(board: board) : ""
+    }
+
+    /// The Board's own strip, outside the scroll and the five-second clock. It
+    /// counts live agents, and is never dimmed with an old picture.
+    @ViewBuilder
+    private func projectStrip(active: String) -> some View {
+        let board = snapshot.board
+        let names = choice.names(board: board)
+        if board.available && (!names.isEmpty || !active.isEmpty) {
+            let surface = PhoneTab.dashboard.rawValue
+            let live = Self.rows(snapshot, project: "")
+            let leads = Set(MacNowView.missionRows(snapshot).map(\.agent.sessionId))
+            PhoneProjectStrip(names: names, active: active,
+                              total: live.count,
+                              counts: BoardProjects.counts(live
+                                  .filter { !leads.contains($0.agent.sessionId) }
+                                  .map(\.agent.project)),
+                              live: snapshot.projectChipFacts,
+                              noun: (one: "agent", many: "agents"),
+                              addable: PhoneProjectShow.addable(board: board, choice: choice),
+                              onShow: PhoneProjectShow.onShow(board: board, client: client,
+                                                              choice: choice, surface: surface),
+                              onHide: PhoneProjectShow.onHide(board: board, client: client,
+                                                              choice: choice, surface: surface),
+                              surface: surface,
+                              pinned: true,
+                              press: { press in
+                                  noteProjectPress(press, active: active)
+                                  choice.handle(press, on: .dashboard)
+                              })
+            .background(Look.canvas)
+        }
+    }
+
+    /// A chip tap that changes the project is counted: one or ALL, never a name.
+    private func noteProjectPress(_ press: ProjectChipFacts.Press, active: String) {
+        guard case .choose(let name) = press, name != active else { return }
+        PhoneAnalytics.shared.dashboardProjectChosen(scope: name.isEmpty ? "all" : "one")
+    }
+
+    private func content(now: Date, active: String) -> some View {
         let silent = MacSilent.now(client, at: now)
         let count = press.waitingCount(client)
         let increased = contrast == .increased || lookOptions.moreContrast
@@ -295,17 +348,26 @@ struct DashboardView: View {
                 .foregroundStyle(Look.text)
                 .fixedSize(horizontal: false, vertical: true)
                 .accessibilityAddTraits(.isHeader)
+            if !active.isEmpty { caption("Across all projects") }
             if silent { MacSilentCard(client: client) }
             VStack(alignment: .leading, spacing: Look.Size.gap) {
                 PhoneSpeedUpStrip(client: client)
                 asks(now: now)
                 decide(waiting: count)
-                road(now: now)
-                workingNow
+                road(now: now, project: active)
+                workingNow(project: active)
+                if !active.isEmpty { caption("The whole Mac, all projects") }
                 rows
             }
             .opacity(opacity)
         }
+    }
+
+    private func caption(_ words: String) -> some View {
+        Text(words)
+            .lookFont(.detail)
+            .foregroundStyle(Look.muted)
+            .fixedSize(horizontal: false, vertical: true)
     }
 
     // MARK: - what waits
@@ -371,8 +433,8 @@ struct DashboardView: View {
     /// road*). Unlike the asks it follows the project choice: it is about the
     /// work, and a chosen project's pile would drown in the others'.
     @ViewBuilder
-    private func road(now: Date) -> some View {
-        if let road = RoadStageSheet.road(snapshot, project: choice.name) {
+    private func road(now: Date, project: String) -> some View {
+        if let road = RoadStageSheet.road(snapshot, project: project) {
             LookCard {
                 WorkRoadView(road: road, now: now.timeIntervalSince1970, chosen: nil,
                              mayStandWide: false,
@@ -383,12 +445,26 @@ struct DashboardView: View {
 
     // MARK: - working now
 
-    /// The live fleet, Lead Agents left out (`FleetView.rows`' rule).
-    private var liveRows: [FleetView.Row] {
-        FleetView.rows(snapshot: snapshot).filter {
+    /// Who the page calls live under a choice, newest first. Under All: the
+    /// fleet (`FleetView.rows`' rule) plus Lead Agents' own, each session once
+    /// (one with live helpers is on both lists), so it and its helpers count
+    /// as working. Under a project: that project's rows, and no Lead Agents,
+    /// which belong to none.
+    static func rows(_ snapshot: Snapshot, project: String) -> [FleetView.Row] {
+        let live = FleetView.rows(snapshot: snapshot).filter {
             $0.category == .waiting || $0.category == .running || $0.category == .sleeping
         }
         .sorted { ($0.agent.startedAt ?? 0) > ($1.agent.startedAt ?? 0) }
+        let mission = MacNowView.missionRows(snapshot)
+        guard project.isEmpty else {
+            let leads = Set(mission.map(\.agent.sessionId))
+            return live.filter {
+                !leads.contains($0.agent.sessionId)
+                    && BoardProjects.matches(project: $0.agent.project, active: project)
+            }
+        }
+        let seen = Set(live.map(\.agent.sessionId))
+        return live + mission.filter { !seen.contains($0.agent.sessionId) }
     }
 
     /// Working agents plus their helpers — the one working number
@@ -398,19 +474,12 @@ struct DashboardView: View {
             + rows.reduce(0) { $0 + max(0, $1.agent.subagents) }
     }
 
-    /// The fleet rows plus Lead Agents' own, each session once: a
-    /// Lead Agents with live helpers is on both lists. The working
-    /// count reads this, so Lead Agents and its helpers are working too.
-    private func withMission(_ rows: [FleetView.Row]) -> [FleetView.Row] {
-        let seen = Set(rows.map(\.agent.sessionId))
-        return rows + MacNowView.missionRows(snapshot).filter {
-            !seen.contains($0.agent.sessionId)
-        }
-    }
-
     @ViewBuilder
-    private var workingNow: some View {
-        let live = withMission(liveRows)
+    private func workingNow(project: String) -> some View {
+        let live = Self.rows(snapshot, project: project)
+        if live.isEmpty && !project.isEmpty {
+            caption("No agent in \(project) right now")
+        }
         if !live.isEmpty {
             let faces = Array(live.filter { $0.category == .running }.prefix(4))
             let working = workingCount(live)

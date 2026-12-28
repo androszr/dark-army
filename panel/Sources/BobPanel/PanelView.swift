@@ -3914,7 +3914,7 @@ struct PanelView: View {
             // The rail's own All and Show only, so the board and every other
             // page keep the project picked here.
             onScope: { name in
-                if name.isEmpty { board.clearProjectFilter() } else { board.soloProjectFilter(name) }
+                if let name { board.soloProjectFilter(name) } else { board.clearProjectFilter() }
             },
             mapAsked: $nav.mapAsked,
             band: askBand,

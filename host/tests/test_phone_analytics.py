@@ -139,15 +139,16 @@ def test_a_board_project_choice_is_counted_without_the_name(tmp_path):
     daemon = _Daemon(tmp_path)
     events = [
         {"event": "phone_board_project_chosen",
-         "props": {"scope": "one", "scrolled": True}},
+         "props": {"scope": "one", "scrolled": True, "where": "dashboard"}},
         {"event": "phone_board_project_chosen",
-         "props": {"scope": "dark-army", "scrolled": False}},
+         "props": {"scope": "dark-army", "scrolled": False, "where": "dark-army"}},
     ]
     status, reply, _ = _send(daemon, events)
     assert status == 200 and reply["accepted"] == 2
     rows = [r["properties"] for r in daemon.rows()]
     assert rows[0]["scope"] == "one" and rows[0]["scrolled"] is True
     assert "scope" not in rows[1] and rows[1]["scrolled"] is False
+    assert rows[0]["where"] == "dashboard" and "where" not in rows[1]
 
 
 @pytest.mark.parametrize("how", ["no_key", "switched_off", "environment"])

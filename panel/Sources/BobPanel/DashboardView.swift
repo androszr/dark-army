@@ -39,13 +39,14 @@ struct DashboardView: View {
     /// (`dashboard`).
     var mapPane: (_ expanded: Bool) -> AnyView = { _ in AnyView(EmptyView()) }
     /// The project rail's choice (`BoardPanelMirror.projectFilter`): empty
-    /// is All. The band writes it back through `onScope`, never keeping a
-    /// copy of its own.
+    /// is All. The band's picker and its "elsewhere" button write it back
+    /// through `onScope`; the page keeps no copy of its own.
     var scope: Set<String> = []
     /// Every project the board knows, for `DashboardRules.scopeLabel`.
     var projectNames: [String] = []
-    /// The band's "+2 elsewhere": `""` is All, the rail's own choice.
-    var onScope: (String) -> Void = { _ in }
+    /// The band's picker and "+2 elsewhere": `nil` is All, a name that one
+    /// project alone (`""` is "Other"), in the rail's own choice.
+    var onScope: (String?) -> Void = { _ in }
     /// Set by ⇧⌘M: the Map opens expanded, once.
     var mapAsked: Binding<Bool> = .constant(false)
     /// A box's laid-out width ("cell.working", "machine"), for the test that
@@ -229,13 +230,35 @@ struct DashboardView: View {
     private func askBand(_ f: Figures) -> some View {
         AskBand(items: f.shownInbox,
                 elsewhere: max(0, inbox.count - f.shownInbox.count),
+                project: projectPicker(f),
                 snapshot: f.snapshot, link: client.link,
                 working: max(0, f.tileWorking - f.tileHelpers),
                 nextFinish: AskBandRules.nextFinish(f.cards),
                 headOnly: mapExpanded, dismiss: dismiss, state: band, presses: presses,
                 onOpen: { open($0, place: "needs_you_row") },
                 onBoard: onBoard, onNext: onNextWaiting, onAll: onAllWaiting,
-                onEverywhere: { onScope("") })
+                onEverywhere: { onScope(nil) })
+    }
+
+    /// Nothing to choose from draws nothing, as on the phone. A pick is counted
+    /// here, never in `onScope`: "elsewhere" uses that too.
+    private func projectPicker(_ f: Figures) -> ProjectScopePicker? {
+        let names = f.snapshot.board.openProjectNames
+        guard !names.isEmpty || !scope.isEmpty else { return nil }
+        return ProjectScopePicker(
+            selected: scope, names: names, allNames: projectNames
+        ) { name in
+            let picked: Set<String> = name.map { [$0] } ?? []
+            let waiting = picked.isEmpty ? inbox
+                : DashboardRules.scoped(inbox, selected: picked)
+            let shown = picked.isEmpty ? live : DashboardRules.scoped(live, selected: picked)
+            PanelAnalytics.track("project_selected", [
+                "waiting": !waiting.isEmpty,
+                "working": shown.contains { $0.category == .running },
+                "where": "dashboard",
+            ])
+            onScope(name)
+        }
     }
 
     // MARK: - machine: the last hour

@@ -319,7 +319,8 @@ at the ordinary text size: chips in the new look, `All` first, a chevron on
 the chosen project (pressed again it opens its screen); with no project
 listed nothing is pinned. A change of project or stage lands the list at its
 top. A chip tap that changes the project counts `phone_board_project_chosen`
-(`scope`, `scrolled`; never a name). The Mac's refusal of a + or a hide is
+(`scope`, `scrolled`, `where`; never a name; the Dashboard's strip sends the
+same event with `where` `dashboard` and no `scrolled`). The Mac's refusal of a + or a hide is
 drawn under the row. The project outcomes block is on the project's own
 screen.
 
@@ -438,8 +439,8 @@ only where the Mac sets `project_show_writable`, absent against an older Mac
 
 `PhoneProjectChoice` (`ProjectChoice.swift`, 1 Dec 2026) is the one stored
 choice, `""` for ALL, kept under one `UserDefaults` key across a relaunch and
-injected from `ContentView` into every tab and the sheet frame. Agents, Board
-and the card sheet's swipe lane read it; none keeps
+injected from `ContentView` into every tab and the sheet frame. Dashboard,
+Agents, Board and the card sheet's swipe lane read it; none keeps
 a `@SceneStorage("…project")` of its own. **Names are the board's open
 projects** (`Board.projects`, the Mac rail's own list) on every tab. A live
 session in a folder not on that list is drawn under ALL only, as on the Mac
@@ -977,8 +978,14 @@ The Menu has no Review and no Worktrees tile. A `review_picks` Needs you entry o
 
 **The Dashboard is the first tab** (`DashboardView.swift`; a fresh launch
 opens it, `PhoneTab.launch`), and it is one column: a headline, what waits,
-who is working, the limits and the Mac (*The answer comes first*, below). It
-follows no project choice: a waiting agent is never hidden. The **full
+who is working, the limits and the Mac (*The answer comes first*, below). The
+Board's project strip is pinned on top (28 Dec 2026, reversing an assumption of
+22 Dec that took it off), counting live agents: the road and **Working now**
+follow the choice (`DashboardView.rows`; under a project, no Lead Agents),
+while the asks, the decisions, the limits and the Mac never do, so a waiting
+agent is never hidden. With a project chosen the page says "Across all
+projects" under the headline and "The whole Mac, all projects" above the limits
+and the Mac. The **full
 Needs you list** is pushed on the Dashboard's own stack; a buzz or
 `bobphone://needs` lands on the Dashboard with the first ask at its top. It
 decides nothing itself (`DashboardRules`, `AskRules`) and the limits row
@@ -1017,7 +1024,7 @@ read (`AskCards.swift`, `AskRules.swift`, `AskPress.swift`).
   `RemoteAuth.passedAtLeaving` keeps the pass for a held press that goes
   through `enqueue`; `enqueueHeld` needs none.
 - **The Dashboard's road** stands under the asks: where work waits, top to
-  bottom; a stage opens `RoadStageSheet`, which opens cards and the Board and
+  bottom, of the chosen project or of all; a stage opens `RoadStageSheet`, which opens cards and the Board and
   sends nothing (`docs/fleet-map-contract.md`, *The road*).
 - **The Dashboard** shows the pressed asks, the lead ask's card, then up to
   five rows and "All in Needs you"; with nothing waiting it offers the

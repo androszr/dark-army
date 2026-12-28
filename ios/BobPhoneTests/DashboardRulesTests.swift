@@ -88,4 +88,51 @@ final class DashboardRulesTests: XCTestCase {
         XCTAssertEqual(DashboardRules.missionTab(sessionId: "m", mainSessionId: "m",
                                                  mainName: "", tabs: []), "main")
     }
+
+    @MainActor
+    func testAChosenProjectNarrowsTheWorkAndNeverAnAsk() throws {
+        let raw = """
+        {"generated_at": 1,
+         "agents": {"waiting": [{"session_id":"ask","project":"beta","question":{"id":"q","text":"Which?","options":["A","B"]}}],
+                    "running": [{"session_id":"a","project":"alpha"},
+                                {"session_id":"b","project":"beta"},
+                                {"session_id":"lead","project":"alpha"}]},
+         "mission": {"available": true, "session_id": "lead"},
+         "inbox": {"available": true},
+         "work_road": {"available": true, "projects": [
+             {"project": "alpha", "queue": {"count": 1}},
+             {"project": "beta", "queue": {"count": 2}}]},
+         "board": {"available": true, "projects": [
+             {"name": "alpha", "root": "/a"}, {"name": "beta", "root": "/b"}]}}
+        """
+        let client = PhoneClient()
+        client.snapshot = try JSONDecoder().decode(Snapshot.self, from: Data(raw.utf8))
+        let suite = "dashboard-project-switch"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let choice = PhoneProjectChoice(defaults: defaults)
+        func shown(_ stored: String) -> (rows: Set<String>, queued: Int?) {
+            choice.name = stored
+            let active = DashboardView.shownProject(choice, board: client.snapshot.board)
+            let rows = DashboardView.rows(client.snapshot, project: active)
+            XCTAssertEqual(rows.count, Set(rows.map(\.agent.sessionId)).count)
+            return (Set(rows.map(\.agent.sessionId)),
+                    RoadStageSheet.road(client.snapshot, project: active)?.queue.count)
+        }
+        let all = shown("")
+        XCTAssertEqual(all.rows, ["ask", "a", "b", "lead"])
+        XCTAssertEqual(all.queued, 3)
+        let alpha = shown("alpha")
+        XCTAssertEqual(alpha.rows, ["a"], "no other project and no Lead Agents")
+        XCTAssertEqual(alpha.queued, 1)
+        XCTAssertTrue(client.decisionItems.contains { $0.sessionId == "ask" },
+                      "beta's ask stands with alpha chosen")
+        let gone = shown("gone")
+        XCTAssertEqual(gone.rows, all.rows)
+        XCTAssertEqual(gone.queued, 3, "never the empty road")
+        choice.name = "alpha"
+        XCTAssertEqual(DashboardView.shownProject(choice, board: Board()), "",
+                       "no board, no strip to switch back with")
+        XCTAssertEqual(choice.name, "alpha", "the choice is kept")
+    }
 }

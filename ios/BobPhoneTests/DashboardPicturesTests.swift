@@ -26,12 +26,14 @@ final class DashboardPicturesTests: XCTestCase {
         /// The road of a busy day, and one of its stages pressed open.
         var road = false
         var stage: WorkRoad.Stage?
+        /// The project chosen on the switch, `""` for All.
+        var project = ""
     }
 
     private static let glass: [Shot] = [
         Shot(name: "dashboard"),
         Shot(name: "dashboard-road", waiting: 0, road: true),
-        Shot(name: "dashboard-road-asks", waiting: 1, road: true),
+        Shot(name: "dashboard-road-asks", waiting: 2, road: true, project: "pocket-weather"),
         Shot(name: "road-stage", waiting: 0, road: true, stage: .merge),
         Shot(name: "dashboard-speed-up", waiting: 1, speedUp: true),
         Shot(name: "dashboard-nothing", waiting: 0),
@@ -135,7 +137,10 @@ final class DashboardPicturesTests: XCTestCase {
          "inbox": {"available": true},
          "power": {"available": true, "present": true, "percent": 82, "source": "ac"},
          "vitals": {"available": true, "cpu_pct": 23, "ram_pct": 61, "online": true, "ping_ms": 18},
-         "board": {"available": true\(cards)\(speed)}}
+         "board": {"available": true,
+                    "projects": [{"name": "inkwell", "root": "/sample/inkwell"},
+                                 {"name": "pocket-weather", "root": "/sample/weather"},
+                                 {"name": "trailhead-api", "root": "/sample/trailhead"}]\(cards)\(speed)}}
         """
         return try JSONDecoder().decode(Snapshot.self, from: Data(raw.utf8))
     }
@@ -165,6 +170,12 @@ final class DashboardPicturesTests: XCTestCase {
 
     private func render(_ shot: Shot, light: Bool, solid: Bool, contrast: Bool,
                         to url: URL) async throws {
+        // The page reads the stored choice; put back what was there.
+        let defaults = UserDefaults.standard
+        let kept = defaults.string(forKey: PhoneProjectChoice.storeKey)
+        defaults.set(shot.project, forKey: PhoneProjectChoice.storeKey)
+        defer { defaults.set(kept, forKey: PhoneProjectChoice.storeKey) }
+
         let client = PhoneClient()
         client.receipts.forget()
         client.snapshot = try snapshot(shot)

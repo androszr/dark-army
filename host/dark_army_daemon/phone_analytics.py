@@ -170,9 +170,11 @@ PHONE_EVENTS: dict = {
         "verb": frozenset({"refine", "start", "startUnplanned", "done", "answer",
                            "reviewMerge", "fix", "sooner", "take_out", "remove",
                            "clear"})},
-    # A chip tap on the Board changed the project; `scope`, never a name.
+    # A chip tap on the Board or the Dashboard changed the project; `scope`,
+    # never a name. `scrolled` is the Board's alone.
     "phone_board_project_chosen": {"scope": frozenset({"one", "all"}),
-                                   "scrolled": bool},
+                                   "scrolled": bool,
+                                   "where": frozenset({"board", "dashboard"})},
     # History's insights (`docs/phone-contract.md`, *History*): a range chip
     # pressed; the one finding button the phone has (Open the board).
     "phone_history_range_changed": {"range": frozenset({"7d", "30d", "90d"})},

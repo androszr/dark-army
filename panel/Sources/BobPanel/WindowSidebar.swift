@@ -523,6 +523,7 @@ struct WindowSidebar: View {
         PanelAnalytics.track("project_selected", [
             "waiting": (shown?.needsYou ?? 0) > 0,
             "working": (shown?.working ?? 0) > 0,
+            "where": "sidebar",
         ])
         let flags = NSEvent.modifierFlags
         let kind: ProjectRailRules.Press =

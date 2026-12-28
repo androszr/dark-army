@@ -103,9 +103,17 @@ enum AskBandRules {
     /// picture that replaced the one it was hidden with leads.
     static let reopenSettle: TimeInterval = 0.3
 
-    static func headline(count: Int, silent: Bool) -> String {
-        silent && count == 0 ? "Dark Army is not answering"
-            : AskRules.headline(count: count, offline: false)
+    static func headline(count: Int, silent: Bool, elsewhere: Int = 0) -> String {
+        if count == 0 && silent { return "Dark Army is not answering" }
+        if count == 0 && elsewhere > 0 { return "Nothing needs you here" }
+        return AskRules.headline(count: count, offline: false)
+    }
+
+    /// The press that shows all projects; said in full when nothing waits here.
+    static func elsewhereTitle(count: Int, elsewhere: Int) -> String {
+        guard count == 0 else { return "+\(elsewhere) elsewhere" }
+        return elsewhere == 1 ? "1 waiting in another project"
+            : "\(elsewhere) waiting in other projects"
     }
 
     /// The oldest answerable ask first, else the list's own order.
@@ -186,6 +194,95 @@ enum AskBandRules {
     }
 }
 
+/// The Dashboard's own project switch: it names what the page shows and writes
+/// the sidebar's choice through `pick` (`nil` is All projects; `""` is the
+/// "Other" pile).
+struct ProjectScopePicker: View {
+    static let labelMaxWidth: CGFloat = 220
+
+    let selected: Set<String>
+    /// The projects offered.
+    let names: [String]
+    /// Every project the page can hold, card-only ones too.
+    let allNames: [String]
+    let pick: (String?) -> Void
+
+    /// Nothing is left out. One chosen project is always named, not called All.
+    private var showsAll: Bool {
+        selected.isEmpty
+            || (selected.count > 1 && projectFilterShowsAll(selected: selected,
+                                                            allNames: allNames))
+    }
+
+    /// Read off the same rule as the All tick, so the two never disagree.
+    var label: String {
+        if showsAll { return "All projects" }
+        if selected.count == 1, let only = selected.first {
+            return projectFilterDisplayName(only)
+        }
+        return "\(selected.count) projects"
+    }
+
+    /// The menu's rows, the All row ticked while everything is shown.
+    var rows: [ProjectFilterItem] {
+        projectFilterItems(selected: selected, allNames: names).map { item in
+            guard item.name == nil else { return item }
+            return ProjectFilterItem(title: item.title, name: nil, ticked: showsAll)
+        }
+    }
+
+    var body: some View {
+        WidthCap(width: Self.labelMaxWidth) {
+            Menu {
+                ForEach(Array(rows.enumerated()), id: \.offset) { _, item in
+                    Toggle(item.title, isOn: Binding(
+                        get: { item.ticked }, set: { _ in pick(item.name) }))
+                }
+            } label: {
+                HStack(spacing: 4) {
+                    Text(label)
+                        .lineLimit(1)
+                        .truncationMode(.middle)
+                    Image(systemName: "chevron.down")
+                        .imageScale(.small)
+                        .accessibilityHidden(true)
+                }
+                .lookFont(.strong)
+                .foregroundStyle(Look.accent)
+                .frame(minHeight: 24)
+                .contentShape(Rectangle())
+            }
+            .menuStyle(.button)
+            .buttonStyle(.plain)
+            .menuIndicator(.hidden)
+            .clickable()
+            .accessibilityLabel("Project")
+            .accessibilityValue(label)
+        }
+    }
+}
+
+/// Offers its one view no more than `width`, and takes only what it uses
+/// (a `maxWidth` frame would take all of it).
+private struct WidthCap: Layout {
+    let width: CGFloat
+
+    private func offer(_ proposal: ProposedViewSize) -> ProposedViewSize {
+        ProposedViewSize(width: min(proposal.width ?? width, width), height: proposal.height)
+    }
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews,
+                      cache: inout ()) -> CGSize {
+        subviews.first?.sizeThatFits(offer(proposal)) ?? .zero
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize,
+                       subviews: Subviews, cache: inout ()) {
+        subviews.first?.place(at: bounds.origin, anchor: .topLeading,
+                              proposal: ProposedViewSize(bounds.size))
+    }
+}
+
 /// The leading card at the left, the rest stacked beside it; all in one
 /// column where the pane is narrow.
 struct AskBandLayout: Layout {
@@ -240,6 +337,7 @@ struct AskBand: View {
     let items: [InboxItem]
     /// What waits outside that choice.
     var elsewhere = 0
+    var project: ProjectScopePicker?
     let snapshot: Snapshot
     var link: WindowLink = .live
     var working = 0
@@ -363,19 +461,39 @@ struct AskBand: View {
 
     // MARK: - the head
 
+    /// The picker stands after the words, or on a line of its own where the
+    /// pane is too narrow for one.
+    @ViewBuilder
     private var head: some View {
+        if let project {
+            ViewThatFits(in: .horizontal) {
+                headLine(picker: project)
+                VStack(alignment: .leading, spacing: 4) {
+                    headLine(picker: nil)
+                    project
+                }
+            }
+        } else {
+            headLine(picker: nil)
+        }
+    }
+
+    private func headLine(picker: ProjectScopePicker?) -> some View {
         HStack(alignment: .firstTextBaseline, spacing: 10) {
-            Text(AskBandRules.headline(count: count, silent: silent))
+            Text(AskBandRules.headline(count: count, silent: silent, elsewhere: elsewhere))
                 .lookFont(.headline)
                 .foregroundStyle(Look.text)
                 .fixedSize(horizontal: false, vertical: true)
                 .accessibilityAddTraits(.isHeader)
+            if let picker { picker }
             Spacer(minLength: 8)
             if elsewhere > 0 {
                 let heard = "Show all projects, \(elsewhere) more waiting"
-                LookVerbButton(verb: LookVerb(id: "elsewhere", title: "+\(elsewhere) elsewhere",
-                                              role: .quiet, spoken: heard,
-                                              action: onEverywhere))
+                LookVerbButton(verb: LookVerb(
+                    id: "elsewhere",
+                    title: AskBandRules.elsewhereTitle(count: count, elsewhere: elsewhere),
+                    role: count == 0 ? .outlined : .quiet, spoken: heard,
+                    action: onEverywhere))
             }
             if count > 1 + AskBandRules.besideCap {
                 LookVerbButton(verb: LookVerb(id: "all", title: "All \(count)", role: .quiet,
@@ -401,6 +519,7 @@ struct AskBand: View {
                 .foregroundStyle(Look.text)
                 .fixedSize(horizontal: false, vertical: true)
                 .accessibilityAddTraits(.isHeader)
+            if let project { project }
             Spacer(minLength: 8)
             LookVerbButton(verb: LookVerb(id: "board", title: "Open the board",
                                           role: .outlined, action: onBoard))

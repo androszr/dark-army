@@ -207,7 +207,7 @@ anonymous `distinct_id`.
 | `phone_board_fitted` | the Mac answers a phone check-in with a board, once a day per step (daemon) | `step` (`whole` / `short` / `left_out`), `cards` (count sent), `left_out` (count of open cards the check-in had no room for) | How close is a real board to outgrowing one phone check-in? | live |
 | `phone_board_stage_chosen` | another stage of the phone's Board is pressed | `stage`, `previous` (`prep` \| `backlog` \| `queue` \| `active` \| `done`), `first` | Is Active the stage people need when they open the Board? | live |
 | `phone_board_card_swiped` | a verb behind a swipe on the phone's Board is pressed | `stage`, `side` (`next` \| `rest`), `verb` (a card verb, `sooner`, `take_out`, `remove`, `clear`) | Do people find the swipes, and which side? | live |
-| `phone_board_project_chosen` | a chip tap on the phone's Board changes the project (not the second tap that opens it, not a change on another tab) | `scope` (`one` \| `all`), `scrolled` | Do people change project from the Board, and do they do it while scrolled down, which is what the pinned row is for? | live |
+| `phone_board_project_chosen` | a chip tap on the phone's Board or Dashboard changes the project (not the second tap that opens it, not a change on another tab) | `scope` (`one` \| `all`), `scrolled`, `where` (`board` \| `dashboard`; planned) | Do people change project from the Board, and do they do it while scrolled down, which is what the pinned row is for? | live |
 | `phone_history_range_changed` | a range chip (7, 30 or 90 days) is pressed on the phone's History | `range` | Which ranges are read on the phone? | live |
 | `phone_history_finding_pressed` | Open the board is pressed under What to do next on the phone's History | `kind` | Does the phone's one to-do button get used? | live |
 | `phone_comm_fold_expanded` | a folded line Dark Army typed itself is opened in a phone chat | `kind` | The phone twin of `comm_fold_expanded`: are the folded lines ever opened on the phone? | live |
@@ -359,7 +359,7 @@ An enum, a count and a duration only; never a link, a question or an answer
 | `session_unread_cleared` | an unread session is seen (diary `session_seen`) | `via`, `duration_seconds` | How long does a finished turn sit unread? | planned |
 | `session_unread_toggled` | Mark as unread / read from a session's right-click menu | `unread` | Do people mark sessions unread by hand? | planned |
 | `ui_check_attached` | a UI check folder is attached to a card (diary `card_ui_check`) | `platform`, `status`, `count` | Do agents check screens themselves instead of leaving manual checks? | planned |
-| `project_selected` | a project tile is chosen on the Mac rail | `waiting`, `working` | Do people go to the projects whose tile shows ! or ▸? | live |
+| `project_selected` | a project is chosen on the Mac rail or in the Dashboard's picker | `waiting`, `working`, `where` (`sidebar` \| `dashboard`; planned) | Do people go to the projects whose tile shows ! or ▸? | live |
 | `terminal_tab_selected` | a terminal tab is chosen in the Terminals view | `unread` | Do people switch to the tabs drawn in bold? | planned |
 | `run_polls_flagged` | a card run's poll count crosses the threshold (diary `card_polls_flagged`) | `count` | How many card runs poll wastefully? | planned |
 | `agent_pack_synced` | the agent pack installs or re-syncs into a project (diary `agent_pack_synced`) | `provider`, `count`, `full` | How many roles run on the lean brief? | planned |

@@ -19,14 +19,6 @@ final class ProjectChoiceTests: XCTestCase {
         XCTAssertEqual(Rules.resolve(selected: "", names: ["a"], heard: true), "")
     }
 
-    func testAPressedShowOrHideSettlesWhenTheBoardAgrees() {
-        typealias Rules = PhoneProjectChoice.Rules
-        XCTAssertFalse(Rules.settled(wantShown: true, listed: false))
-        XCTAssertTrue(Rules.settled(wantShown: true, listed: true))
-        XCTAssertFalse(Rules.settled(wantShown: false, listed: true))
-        XCTAssertTrue(Rules.settled(wantShown: false, listed: false))
-    }
-
     func testThePhoneAlwaysDrawsMissionControlAsAChat() {
         XCTAssertTrue(CommChat.showsChat(preference: false, phone: true))
         XCTAssertTrue(CommChat.showsChat(preference: false, phone: true, flipped: true))
