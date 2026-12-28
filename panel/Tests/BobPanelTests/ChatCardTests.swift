@@ -1,3 +1,4 @@
+import SwiftUI
 import XCTest
 @testable import BobPanel
 
@@ -54,7 +55,7 @@ final class ChatCardTests: XCTestCase {
         XCTAssertTrue(env.cardsNamed(in: "Push now?").isEmpty)
     }
 
-    func testTheButtonsAreTheQueueItemsOptionsInOnePlace() throws {
+    func testTheButtonsAreTheQueueItemsOptions() throws {
         let ask = try JSONDecoder().decode(ChiefAsk.self, from: Data("""
             {"id": "a", "who": "Lead Agents (Alpha)", "question": "What next?", "lane": "blocking",
              "options": [{"label": "Push", "detail": "push main"}]}
@@ -65,32 +66,52 @@ final class ChatCardTests: XCTestCase {
         XCTAssertEqual(found?.options,
                        [CommChat.ShapeOption(label: "Push", detail: "push main")])
 
-        // On a page the queue leads where it draws the answers, then the work
-        // card's row, then this card.
-        let places = QuestionPlaces()
-        func away(_ kind: String) -> String? { ChatQuestionBox.elsewhere("a", kind: kind, places) }
-        XCTAssertNil(away("question"))
-        let row = UUID()
-        places.claim(["a"], at: .work, by: row)
-        XCTAssertEqual(away("question"), ChatQuestionBox.answerBelow)
-        XCTAssertNil(away("work"))
-
-        // The queue itself says what it answers: all of it, or nothing while
-        // it is folded behind his own question.
-        for (behindHis, line) in [(false, CommChat.answerInQueueLine), (true, nil)] as [(Bool, String?)] {
-            let window = DemoWindow(size: NSSize(width: 360, height: 400)) {
-                ChiefQueueList(asks: [ask], snoozeChoices: [], behindHis: behindHis,
-                               onSnooze: { _, _ in "" }, onDismiss: { _ in "" }, onChat: { _ in },
-                               presses: AskPresses(), places: places)
+        // The card and the queue offer them at once, through one holder: what
+        // two places press goes once. Put off, the queue offers only Wake and
+        // the card still answers.
+        var asleep = ask
+        asleep.snoozedUntil = 5_000
+        for (item, buttons) in [(ask, 2), (asleep, 1)] {
+            var picture = Snapshot()
+            picture.mission.chiefAsks = [item]
+            var sent: [AskWire] = []
+            let presses = AskPresses(
+                seconds: 60, send: { sent.append($0); return ActionResult(ok: true, detail: "") },
+                snapshot: { picture }, track: { _, _ in }, countUndo: { _ in })
+            let env = ChatCardEnv(session: "s", speaker: "Chief", entries: entries,
+                                  selection: CommTranscriptSelection(), openCard: { _ in },
+                                  ask: { ChatCardEnv.ask($0, among: [item]) })
+            let window = DemoWindow(size: NSSize(width: 360, height: 700)) {
+                VStack {
+                    ChatQuestionBox(key: "test|\(buttons)", question: "What next?", written: [],
+                                    entry: found, note: "", kind: "question", env: env,
+                                    presses: presses)
+                    ChiefQueueList(asks: [item], snoozeChoices: [], onSnooze: { _, _ in "" },
+                                   onDismiss: { _ in "" }, onChat: { _ in }, presses: presses)
+                }
             }
-            window.settle(0.2)
-            XCTAssertEqual(away("work"), line)
-            window.window.contentView = nil
-            window.window.close()
-            XCTAssertTrue(PumpWait.until { away("work") == nil }, "the column closed")
+            func offered() -> Int {
+                window.elements().filter { $0.accessibilityRole?() == .button
+                    && DemoWindow.label($0).contains("Push") }.count
+            }
+            // A queue of only snoozed items is one line until it is opened.
+            XCTAssertEqual(window.press { $0 == "Show the queue" }, item == asleep)
+            XCTAssertTrue(window.comes {
+                (window.first { DemoWindow.label($0).hasPrefix("Wake ") } != nil) == (item == asleep)
+            }, "Wake, and only on what is put off")
+            XCTAssertTrue(window.comes { offered() == buttons }, "\(offered()) of \(buttons)")
+            XCTAssertFalse(window.says(AgentAskView.elsewhere))
+            XCTAssertTrue(window.press { $0.contains("Push") }, "the card's own, which is first")
+            presses.answer(AskModel.ask(queue: ask), option: 0, from: .queue, byKey: false)
+            XCTAssertEqual(presses.held.count, 1)
+            XCTAssertEqual(presses.place(of: .queue(id: "a")), .chat)
+            presses.flush()
+            XCTAssertTrue(PumpWait.until { !sent.isEmpty })
+            PumpWait.turn(0.02)
+            XCTAssertEqual(sent, [.queue(id: "a", option: 1, text: "")], "one press, one answer")
+            window.close()
         }
-        places.claim([], at: .work, by: row)
-        XCTAssertNil(away("question"), "answered here again")
+        DemoWindow.stopAccessibility()
     }
 
     func testAPageTurnCarriesItsShape() throws {

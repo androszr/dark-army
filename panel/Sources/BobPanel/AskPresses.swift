@@ -309,10 +309,16 @@ final class AskPresses: ObservableObject {
         }
     }
 
+    /// The slot's ask as it stands. A question put off is still there for the
+    /// answer given on a chat's card.
+    private func stands(_ slot: Slot, in picture: Snapshot) -> Ask? {
+        AskModel.current(slot.ask.id, in: picture, asleepToo: slot.from == .chat)
+    }
+
     /// The wait ended: send only what is still the same ask.
     private func fire(_ key: Ask.Key) {
         guard let slot = slots[key] else { return }
-        let current = AskModel.current(key, in: snapshot())
+        let current = stands(slot, in: snapshot())
         guard let current, current.proof == slot.ask.proof else {
             var why = AskRules.answeredAlready
             if case .queueGroup = slot.wire { why = ChiefQueueRules.listChanged }
@@ -471,7 +477,7 @@ final class AskPresses: ObservableObject {
 
     func retry(_ key: Ask.Key) {
         guard canRetry(key), let slot = slots[key],
-              let current = AskModel.current(key, in: snapshot()),
+              let current = stands(slot, in: snapshot()),
               current.proof == slot.ask.proof else { return }
         hold(slot.ask, wire: slot.wire, words: slot.words, from: slot.from,
              byKey: false, answerable: true, typed: slot.typed)
@@ -530,7 +536,7 @@ final class AskPresses: ObservableObject {
         guard !slots.isEmpty else { return }
         let picture = snapshot()
         for (key, slot) in slots {
-            let current = AskModel.current(key, in: picture)
+            let current = stands(slot, in: picture)
             let same = current?.proof == slot.ask.proof
             switch slot.state {
             case .sending where slot.confirmed && !same:

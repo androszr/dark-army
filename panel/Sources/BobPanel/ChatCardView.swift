@@ -68,6 +68,12 @@ struct ChatCardEnv {
     var openSession: (String) -> Void = { _ in }
     var openBoard: () -> Void = {}
 
+    /// The queue item a card answers. One put off is answered here with one
+    /// press; the queue itself offers only Wake for it.
+    static func ask(_ id: String, among asks: [ChiefAsk]) -> Ask? {
+        asks.first { $0.id == id }.map { AskModel.ask(queue: $0, asleepToo: true) }
+    }
+
     static func entries(_ asks: [ChiefAsk]) -> [CommChat.QueueEntry] {
         asks.map { ask in
             CommChat.QueueEntry(
@@ -275,55 +281,6 @@ enum ChatGiven {
     }
 }
 
-/// **Which queued questions are answerable where**, so that one question has
-/// one set of answers on a page. A place lists the ids whose answers it draws
-/// and takes the list back when it leaves the screen. Each place lists under
-/// a key of its own: a new copy of a view may appear before the old one goes.
-@MainActor
-final class QuestionPlaces: ObservableObject {
-    static let shared = QuestionPlaces()
-
-    enum Place { case queue, work }
-    private struct Claim: Equatable {
-        var place: Place
-        var ids: Set<String>
-    }
-
-    @Published private var claims: [UUID: Claim] = [:]
-
-    func claim(_ ids: Set<String>, at place: Place, by owner: UUID) {
-        let next = ids.isEmpty ? nil : Claim(place: place, ids: ids)
-        if claims[owner] != next { claims[owner] = next }
-    }
-
-    func answers(_ id: String, at place: Place) -> Bool {
-        claims.values.contains { $0.place == place && $0.ids.contains(id) }
-    }
-}
-
-private struct ClaimsQuestions: ViewModifier {
-    let ids: Set<String>
-    let place: QuestionPlaces.Place
-    let places: QuestionPlaces
-    @State private var owner = UUID()
-
-    func body(content: Content) -> some View {
-        content
-            .onAppear { places.claim(ids, at: place, by: owner) }
-            .onChange(of: ids) { _, now in places.claim(now, at: place, by: owner) }
-            .onDisappear { places.claim([], at: place, by: owner) }
-    }
-}
-
-extension View {
-    /// The answers to `ids` are drawn here while this is on screen.
-    @MainActor
-    func answersQuestions(_ ids: Set<String>, at place: QuestionPlaces.Place,
-                          places: QuestionPlaces = .shared) -> some View {
-        modifier(ClaimsQuestions(ids: ids, place: place, places: places))
-    }
-}
-
 /// The question and its answers, shared by the question card, a briefing's
 /// asking row and the work card. While the queue holds it, it is the one
 /// question view; after that, the words with what was answered.
@@ -339,27 +296,19 @@ struct ChatQuestionBox: View {
     let note: String
     let kind: String
     let env: ChatCardEnv
-    @ObservedObject private var presses = AskPresses.shared
-    @ObservedObject private var places = QuestionPlaces.shared
+    /// The one holder every place answers through: what is pressed here shows
+    /// as held in the queue too, and the other way round, so it goes once.
+    @ObservedObject var presses: AskPresses = .shared
     @State private var given = ""
-
-    static let answerBelow = "Answer this under Work in hand"
-
-    /// Where the question is answered instead, nil for here: one question has
-    /// one set of answers on a page. The queue leads where it draws the
-    /// answers (not while it is folded), then the work card's unfolded row,
-    /// then the chat's own card.
-    static func elsewhere(_ id: String, kind: String, _ places: QuestionPlaces) -> String? {
-        if places.answers(id, at: .queue) { return CommChat.answerInQueueLine }
-        return kind != "work" && places.answers(id, at: .work) ? answerBelow : nil
-    }
+    /// The answer waiting now was pressed on a chat's card.
+    @State private var pressedHere = false
 
     var body: some View {
         let ask = entry.flatMap { env.ask($0.id) }
-        let away = ask == nil ? nil : entry.flatMap { Self.elsewhere($0.id, kind: kind, places) }
         VStack(alignment: .leading, spacing: 8) {
-            if let ask, away == nil {
-                AgentAskView(ask: ask, from: .chat, keyboard: false, ownWords: .hidden)
+            if let ask {
+                AgentAskView(ask: ask, from: .chat, keyboard: false, ownWords: .hidden,
+                             presses: presses)
                     .equatable()
                 Text(CommChat.otherAnswersLine)
                     .lookFont(.detail)
@@ -370,8 +319,8 @@ struct ChatQuestionBox: View {
                     .lookFont(.strong)
                     .foregroundStyle(Look.text)
                     .fixedSize(horizontal: false, vertical: true)
-                if given.isEmpty || away != nil {
-                    plain(away ?? note)
+                if given.isEmpty {
+                    plain
                 } else {
                     Label(given, systemImage: "checkmark")
                         .lookFont(.detail, .semibold)
@@ -381,15 +330,15 @@ struct ChatQuestionBox: View {
             }
         }
         .onChange(of: ask.map { presses.state(of: $0) } ?? .open) { old, new in
-            moved(old, new, queued: entry.map { env.ask($0.id) != nil } ?? false, here: away == nil)
+            if new != .open, let ask { pressedHere = presses.place(of: ask.id) == .chat }
+            moved(old, new, queued: entry.map { env.ask($0.id) != nil } ?? false)
         }
         .onAppear { given = ChatGiven.words[key] ?? "" }
     }
 
-    private func moved(_ old: AskPresses.State, _ new: AskPresses.State, queued: Bool,
-                       here: Bool) {
-        if here, new == .sending { trackCard(kind, "option") }
-        if here, case .held = old, new == .open, queued { trackCard(kind, "undo") }
+    private func moved(_ old: AskPresses.State, _ new: AskPresses.State, queued: Bool) {
+        if pressedHere, new == .sending { trackCard(kind, "option") }
+        if pressedHere, case .held = old, new == .open, queued { trackCard(kind, "undo") }
         guard let words = ChatGiven.keep(old, new, queued: queued, had: ChatGiven.words[key])
         else { return }
         ChatGiven.words[key] = words.isEmpty ? nil : words
@@ -397,7 +346,7 @@ struct ChatQuestionBox: View {
     }
 
     @ViewBuilder
-    private func plain(_ note: String) -> some View {
+    private var plain: some View {
         ForEach(Array(written.enumerated()), id: \.offset) { index, option in
             VStack(alignment: .leading, spacing: 1) {
                 Text(env.linked("\(index + 1). \(option.label)"))
@@ -437,7 +386,6 @@ struct ChatCardView: View {
     var raw = false
     var toggleRaw: () -> Void = {}
 
-    @ObservedObject private var places = QuestionPlaces.shared
     @State private var hovering = false
     @State private var updatesOpen = false
     @State private var rulesOpen = false
@@ -707,10 +655,7 @@ struct ChatCardView: View {
         let entry = CommChat.queueMatch(question: shape.question, who: shape.who,
                                         prefix: false, among: env.entries)
         // The question view names who asks by itself.
-        let live = entry.flatMap { entry in
-            ChatQuestionBox.elsewhere(entry.id, kind: "question", places) == nil
-                ? env.ask(entry.id) : nil
-        }
+        let live = entry.flatMap { env.ask($0.id) }
         return VStack(alignment: .leading, spacing: 8) {
             if !raw, !shape.above.isEmpty {
                 ChatProseView(source: shape.above, base: 13, messageId: bubble.id,

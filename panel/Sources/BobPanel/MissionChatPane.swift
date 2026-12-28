@@ -1359,8 +1359,7 @@ struct MissionChatPane: View {
                 selection: selection,
                 openCard: { [client] id in Self.showCard(id, client: client) },
                 ask: { [client] id in
-                    client.snapshot.mission.chiefAsks.first { $0.id == id }
-                        .map { AskModel.ask(queue: $0) }
+                    ChatCardEnv.ask(id, among: client.snapshot.mission.chiefAsks)
                 },
                 names: bubble.names,
                 titles: titles(for: bubble.names),

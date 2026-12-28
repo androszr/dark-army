@@ -600,12 +600,11 @@ The words an agent receives do not change.
   A press is `chief_queue_answer` and nothing else, held five seconds with
   Undo. On the Mac the card draws the one question view and its press is
   `AskPresses`', so an answer held anywhere shows as held here; once the item
-  leaves the queue the card says what was answered (`ChatGiven`). **On the Mac
-  one question has one set of answers on a page** (`ChatQuestionBox.elsewhere`):
-  while the queue in the Chief Agent's column draws its answers (not while it
-  is folded), every chat card about it is its words over "Answer this in the
-  question queue"; else a row unfolded under Work in hand leads and the chat's
-  own card points there. Each place lists what it answers in `QuestionPlaces`. The phone
+  leaves the queue the card says what was answered (`ChatGiven`). The card
+  keeps its buttons while the queue or a row under Work in hand offers the same
+  answers: one holder, so two presses send one answer. A question put off is
+  answered from the card too, while the queue shows only *Wake*
+  (`ChatCardEnv.ask`). The phone
   holds it in `ChatAnswerHold`, asks Face ID at the tap when away and sends at
   once when it leaves the foreground.
   A button and a plain option draw the name over its explanation, whole; only

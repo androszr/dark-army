@@ -114,7 +114,8 @@ enum AskModel {
     }
 
     /// `inColumn`: a question without choices is answered there in words.
-    static func ask(queue: ChiefAsk, inColumn: Bool = false) -> Ask {
+    /// `asleepToo`: a chat's card answers one put off as well.
+    static func ask(queue: ChiefAsk, inColumn: Bool = false, asleepToo: Bool = false) -> Ask {
         let several = queue.questions.count > 1
         let inWords = inColumn && queue.questions.isEmpty
         let options = queue.options.enumerated().map { index, option in
@@ -122,7 +123,8 @@ enum AskModel {
                             detail: CommChat.optionLabel(option.detail),
                             recommended: index == 0)
         }
-        let awake = queue.snoozedUntil <= 0 && !queue.id.isEmpty
+        let asleep = queue.snoozedUntil > 0
+        let awake = (asleepToo || !asleep) && !queue.id.isEmpty
         return Ask(
             id: .queue(id: queue.id), proof: queue.id, session: "", who: queue.who,
             slug: Cast.character(forNickname: queue.who), place: queue.groupLabel,
@@ -131,7 +133,7 @@ enum AskModel {
             shape: several ? .openAgent(parts: queue.questions.count)
                 : options.isEmpty && !inWords ? .row : .pickOne,
             isChoices: false, takesWords: !several,
-            canSnooze: ChiefQueueRules.canSnooze(queue),
+            canSnooze: !asleep && ChiefQueueRules.canSnooze(queue),
             risky: queue.lane == "risky", expiresAt: queue.expiresAt,
             answerableHere: awake && !several && (inWords || !options.isEmpty), note: "")
     }
@@ -157,7 +159,8 @@ enum AskModel {
 
     /// The ask a key names as it stands now, nil where it is gone: the check
     /// when a held answer's wait ends.
-    static func current(_ key: Ask.Key, in snapshot: Snapshot) -> Ask? {
+    static func current(_ key: Ask.Key, in snapshot: Snapshot,
+                        asleepToo: Bool = false) -> Ask? {
         switch key {
         case .question(let session):
             guard let (agent, _) = snapshot.agents.row(session: session),
@@ -184,8 +187,8 @@ enum AskModel {
             return now
         case .queue(let id):
             guard let queued = snapshot.mission.chiefAsks.first(where: { $0.id == id }),
-                  queued.snoozedUntil <= 0 else { return nil }
-            return ask(queue: queued)
+                  asleepToo || queued.snoozedUntil <= 0 else { return nil }
+            return ask(queue: queued, asleepToo: asleepToo)
         case .item:
             return nil
         }
