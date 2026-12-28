@@ -20,6 +20,8 @@ enum WindowBannerRules {
         let action: Action
         /// `panel_banner_pressed`'s `verb`: `fix` or `open_log`.
         let verb: String
+        /// What VoiceOver reads where the title alone would not say which.
+        var spoken = ""
     }
 
     struct Banner: Identifiable, Equatable {
@@ -182,7 +184,9 @@ enum WindowBannerRules {
                    title: trip.project.isEmpty ? "Automatic starts are paused"
                        : "Automatic starts are paused in \(trip.project)",
                    detail: trip.line,
-                   buttons: [Button(title: "Resume", action: .resume(root: trip.root), verb: "")])
+                   buttons: [Button(title: "Resume", action: .resume(root: trip.root), verb: "",
+                                    spoken: "Resume automatic starts"
+                                        + (trip.project.isEmpty ? "" : " in \(trip.project)"))])
         }
     }
 
@@ -271,7 +275,8 @@ struct WindowBanners: View {
         guard index < banner.buttons.count else { return nil }
         let button = banner.buttons[index]
         return LookVerb(id: "\(banner.id):\(index)", title: button.title,
-                        role: index == 0 ? .plain : .quiet) {
+                        role: index == 0 ? .plain : .quiet,
+                        spoken: button.spoken.isEmpty ? nil : button.spoken) {
             press(banner, button)
         }
     }

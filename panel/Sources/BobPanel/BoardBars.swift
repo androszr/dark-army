@@ -232,6 +232,7 @@ struct BoardPickBar: View {
                     .disabled(held || actions.state.pickSending)
                     .fixedSize()
                     .clickable(!held && !actions.state.pickSending)
+                    .accessibilityHint(step.hint)
             } else {
                 Text(now.why)
                     .lookFont(.detail)
@@ -242,6 +243,7 @@ struct BoardPickBar: View {
                                           role: .quiet, key: "esc", action: actions.cancel))
                 .fixedSize()
                 .clickable()
+                .accessibilityHint("Leaves select mode; nothing is sent")
         }
     }
 }
@@ -450,6 +452,8 @@ struct BoardSearchField: View {
                 }),
             key: WindowCommands.glyph(.searchView), focusRequest: focusRequest,
             filter: AnyView(BoardFilterItems(client: client, board: board, needs: needs)),
+            filterHint: "Narrow the board by project or goal, who added a card, its kind, "
+                + "area or assistant, or whether it needs you",
             startsTyping: startsTyping, onFocus: onFocus)
     }
 }

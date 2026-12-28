@@ -335,6 +335,8 @@ struct CardWindowView: View {
         .fixedSize()
         .clickable()
         .accessibilityLabel("More card actions")
+        .accessibilityHint("The card's other steps, Edit, its assistant, where it goes, "
+                           + "Copy title and Remove")
         .modifier(CardAskPopover(question: slotAsks ? nil : ownAsk, actions: actions))
     }
 

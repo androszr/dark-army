@@ -27,6 +27,28 @@ enum RowSelection {
             }
         }
 
+        /// VoiceOver's explanations: *Select…*, the step itself and a tick box.
+        var selectHint: String {
+            switch self {
+            case .plan: return "Tick several cards and plan them in one session"
+            case .start: return "Tick several planned cards and start them in one session"
+            case .merge: return "Tick several finished cards and merge them together"
+            }
+        }
+
+        var hint: String {
+            switch self {
+            case .plan:
+                return "One planning session for every ticked card; each still gets its own plan"
+            case .start:
+                return "One session for every ticked card, worked one at a time; "
+                    + "each still closes as its own card"
+            case .merge: return "Every ticked card is reviewed and merged as its own card"
+            }
+        }
+
+        var tickHint: String { "Ticks this card to \(rawValue) with the others" }
+
         /// What the held press says while it can be taken back.
         func held(_ count: Int) -> String {
             switch self {

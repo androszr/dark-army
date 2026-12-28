@@ -346,15 +346,18 @@ struct LookSearchField: View {
     private let onFocus: (Bool) -> Void
     /// The list of filters, behind the button at the field's end.
     private let filter: AnyView?
+    /// What the list narrows by, for VoiceOver.
+    private let filterHint: String
     /// Whether the caret is here as soon as the field is.
     private let startsTyping: Bool
     @FocusState private var typing: Bool
 
     init(prompt: String, text: Binding<String>, tokens: Binding<[LookSearchToken]>,
          key: String? = LookSearchField.findKey, focusRequest: Int = 0,
-         filter: AnyView? = nil, startsTyping: Bool = false,
+         filter: AnyView? = nil, filterHint: String = "", startsTyping: Bool = false,
          onFocus: @escaping (Bool) -> Void = { _ in }) {
         self.filter = filter
+        self.filterHint = filterHint
         self.startsTyping = startsTyping
         self.focusRequest = focusRequest
         self.onFocus = onFocus
@@ -395,7 +398,7 @@ struct LookSearchField: View {
                         .frame(width: 24, height: 24)
                 }
                 .modifier(LookFieldMenu(words: tokens.isEmpty ? "Filter"
-                                        : "Filter, \(tokens.count) on"))
+                                        : "Filter, \(tokens.count) on", hint: filterHint))
             }
         }
         .lookFont(.body)
@@ -438,7 +441,7 @@ struct LookSearchField: View {
             .fixedSize()
         if let filter {
             Menu { filter } label: { words }
-                .modifier(LookFieldMenu(words: "\(count) more filters"))
+                .modifier(LookFieldMenu(words: "\(count) more filters", hint: filterHint))
         } else {
             words
         }
@@ -481,6 +484,7 @@ struct LookSearchField: View {
 /// A list opened from inside the search field.
 private struct LookFieldMenu: ViewModifier {
     let words: String
+    let hint: String
 
     func body(content: Content) -> some View {
         content
@@ -490,6 +494,7 @@ private struct LookFieldMenu: ViewModifier {
             .fixedSize()
             .clickable()
             .accessibilityLabel(words)
+            .accessibilityHint(hint)
     }
 }
 

@@ -1308,6 +1308,7 @@ struct BoardView: View {
                              holding: Set(visible.cards(column).map(\.id)))
             }
             .clickable()
+            .accessibilityHint(RowSelection.step(column)?.selectHint ?? "")
         }
         if mergeAll > 0 {
             Button("Review & merge \(mergeAll)") {

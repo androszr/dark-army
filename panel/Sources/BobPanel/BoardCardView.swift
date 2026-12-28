@@ -209,7 +209,7 @@ struct BoardCardView: View {
                 // Outside the layout: inline it narrowed every title in the
                 // row the moment select mode began (28 Sep 2026).
                 if facts.ticking {
-                    BoardTickBox(ticked: facts.ticked) { pressCard() }
+                    BoardTickBox(ticked: facts.ticked, hint: tickHint) { pressCard() }
                         .padding(3)
                         .background(RoundedRectangle(cornerRadius: 3).fill(Look.card))
                         .offset(x: -6, y: -6)
@@ -319,7 +319,7 @@ struct BoardCardView: View {
         VStack(alignment: .leading, spacing: 0) {
             HStack(spacing: 8) {
                 if facts.ticking {
-                    BoardTickBox(ticked: facts.ticked) { pressCard() }
+                    BoardTickBox(ticked: facts.ticked, hint: tickHint) { pressCard() }
                         .frame(width: 14)
                 }
                 portrait(size: 18)
@@ -598,6 +598,10 @@ struct BoardCardView: View {
 
     /// A click opens the card's window and leaves the keyboard on it. With ⌘ or
     /// ⇧, or where the column draws tick boxes, it picks the card.
+    private var tickHint: String {
+        RowSelection.step(BoardColumn.holding(card, supported: true))?.tickHint ?? ""
+    }
+
     private func pressCard() {
         state.disarm()
         if !state.picks(card.id, NSEvent.modifierFlags) { open() }
@@ -607,6 +611,7 @@ struct BoardCardView: View {
 /// The box that picks a card for a step with others.
 struct BoardTickBox: View {
     let ticked: Bool
+    var hint = ""
     let press: () -> Void
 
     var body: some View {
@@ -620,6 +625,7 @@ struct BoardTickBox: View {
         .clickable()
         .accessibilityLabel("Pick this card")
         .accessibilityValue(ticked ? "selected" : "not selected")
+        .accessibilityHint(hint)
     }
 }
 
