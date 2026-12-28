@@ -1480,7 +1480,8 @@ prompt keeps its name.
   `question_answered_own_words` (`door`, `outcome`, `chars_bucket`) counts every
   own-words answer, never the words.
 - `queue_item_filed` (`source`, `lane`, `parts`, `ready`),
-  `queue_item_withdrawn` (`reason`), `queue_item_reminded` (`count`),
+  `queue_item_notified` (`source`, `outcome`: `raised`, `muted`, `quiet` or
+  `repeat`), `queue_item_withdrawn` (`reason`), `queue_item_reminded` (`count`),
   `queue_item_answered`
   (`surface`, `lane`, `source`, `recommended`, `other`, `bulk`, `age_minutes`,
   `parts`, `was_snoozed`), `queue_item_expired` (`reason`),
@@ -1681,8 +1682,13 @@ Screen's first Blocking item, and its reminder is held: the hour starts again
 when the snooze ends. The Chief Agent
 hears one `💤` line (`chief.snooze_line`, through `_chief_note`; class `now`,
 so it goes on the pass that sees it) and does not ask again. `_queue_item_awake(item, reason)`
-(`time` or `pressed`) is a no-op hook kept for the notification a question
-joining the queue may send; a snoozed item sends nothing while snoozed.
+(`time` or `pressed`) is a no-op: a woken item is not announced again, and a
+snoozed item sends nothing while snoozed.
+
+**A Blocking item is announced once** (`_queue_notify`): one Mac banner and
+phone buzz for a question a Lead or the Chief Agent filed in the `blocking`
+lane. The rules are `docs/session-state-contract.md`, *Alerts*, *A blocking
+question in the queue is its own alert*.
 
 **Several questions in one item.** The Chief Agent only: `dark_army_queue_ask`
 takes `questions` (1 to `chief.MAX_PARTS` = 4 parts of `{question, header ≤ 12,

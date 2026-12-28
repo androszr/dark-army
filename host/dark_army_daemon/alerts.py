@@ -36,6 +36,12 @@ The rules, in the order they matter:
   (`alerts_quiet_by_root`, handed in each tick through `set_project_quiet`)
   mutes every agent working in it the same way; the agent still lands in
   Needs you and still counts, only the delivery is withheld.
+* **A blocking question in the queue is its own alert.** When a question that
+  has stopped an agent joins the person's queue, `queue_alert` composes one
+  `question`-kind row under `QUEUE_BLOCKING_RULE`, outside `evaluate`
+  (`daemon_chief._queue_notify`, once per question across restarts). The
+  question rides `body` (the Mac only); `need` is fixed words. No reply is
+  offered: the answer is given in the queue.
 * **A review waiting on picks is its own alert.** A run in the `picks`
   state (the published `review` section, `docs/review-runs.md`) raises one
   `picks`-kind alert (`REVIEW_PICKS_RULE`), once per entry into `picks`
@@ -132,6 +138,11 @@ KIND_FINISHED = "finished"
 
 #: The rule a review run waiting on picks raises its one buzz under.
 REVIEW_PICKS_RULE = "review_picks"
+
+#: The rule a blocking question joining the queue raises its one alert under.
+QUEUE_BLOCKING_RULE = "queue_blocking"
+#: The most of the question the Mac banner carries.
+QUEUE_BODY_CHARS = 200
 
 #: The rule a finished work report raises its one quiet banner under.
 REPORT_RULE = "report"
@@ -911,9 +922,38 @@ def battery_alert(percent, now) -> dict:
     }
 
 
+def queue_alert(item: dict, *, nickname: str, character: str, now: float,
+                need: str) -> dict:
+    """The alert row for a blocking question in the person's queue:
+    `Alert.as_dict()`'s keys. `need` is the caller's fixed words; the
+    question itself rides `body`, which the phone push never reads."""
+    sid = str(item.get("session_id") or "")
+    question = " ".join(str(item.get("question") or "").split())
+    if len(question) > QUEUE_BODY_CHARS:
+        question = question[:QUEUE_BODY_CHARS - 1].rstrip() + "\u2026"
+    key = str(item.get("notify_key") or "")
+    return Alert(
+        id=f"{sid}:{QUEUE_BLOCKING_RULE}:{key[:8]}",
+        session_id=sid,
+        nickname=nickname,
+        title=f"{nickname or 'An agent'} is waiting on your answer",
+        subtitle="In the Chief Agent's question queue",
+        body=question,
+        severity="warn",
+        rule=QUEUE_BLOCKING_RULE,
+        kind="question",
+        actions=("reveal", "mute") if sid else (),
+        character=character,
+        answerable=False,
+        need=need,
+        created_at=now,
+    ).as_dict()
+
+
 __all__ = ["Alert", "AlertPolicy", "battery_buzz", "battery_alert",
            "KIND_BATTERY", "MACHINE_KINDS", "BATTERY_REARM_RISE", "clear_resolved", "PER_SESSION_COOLDOWN",
            "INTERRUPT_RULES", "INTERRUPT_SEVERITIES", "NEVER_INTERRUPT",
            "KINDS", "KIND_FINISHED", "KIND_PICKS", "REPORT_RULE",
-           "REVIEW_PICKS_RULE", "marker_current",
+           "REVIEW_PICKS_RULE", "QUEUE_BLOCKING_RULE", "queue_alert",
+           "marker_current",
            "offered_reply"]
