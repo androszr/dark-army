@@ -75,15 +75,24 @@ struct FleetMapScreen: View {
     @State private var handoffSeen: [String: Double] = [:]
     @State private var measured: Double = 0
 
+    /// Lines and dots only. On a light page each is half as bright.
     private static let palette: [Color] = [
-        Color(red: 0.30, green: 0.80, blue: 0.95),
-        Color(red: 0.62, green: 0.50, blue: 0.95),
-        Color(red: 0.90, green: 0.40, blue: 0.80),
-        Color(red: 0.60, green: 0.90, blue: 0.35),
-        Color(red: 0.25, green: 0.85, blue: 0.65),
-        Color(red: 0.35, green: 0.55, blue: 1.00),
-        Color(red: 1.00, green: 0.60, blue: 0.75),
-        Color(red: 0.85, green: 0.88, blue: 0.90),
+        Color(red: 0.30, green: 0.80, blue: 0.95)
+            .inLight(LookColor(lane: 0x266679)),
+        Color(red: 0.62, green: 0.50, blue: 0.95)
+            .inLight(LookColor(lane: 0x4F4079)),
+        Color(red: 0.90, green: 0.40, blue: 0.80)
+            .inLight(LookColor(lane: 0x733366)),
+        Color(red: 0.60, green: 0.90, blue: 0.35)
+            .inLight(LookColor(lane: 0x4C732D)),
+        Color(red: 0.25, green: 0.85, blue: 0.65)
+            .inLight(LookColor(lane: 0x206C53)),
+        Color(red: 0.35, green: 0.55, blue: 1.00)
+            .inLight(LookColor(lane: 0x2D4680)),
+        Color(red: 1.00, green: 0.60, blue: 0.75)
+            .inLight(LookColor(lane: 0x804C60)),
+        Color(red: 0.85, green: 0.88, blue: 0.90)
+            .inLight(LookColor(lane: 0x6C7073)),
     ]
 
     private static let sidePadding: Double = 14
@@ -405,7 +414,7 @@ struct FleetMapScreen: View {
                     Text(note.isEmpty ? " " : note)
                         .font(Theme.mono(11))
                         .foregroundStyle(key == "in_progress" && plan.laneNoteFull
-                                         ? Theme.attention : Theme.subtle)
+                                         ? Theme.attention : Theme.muted)
                         .lineLimit(1)
                         .minimumScaleFactor(0.6)
                 }
@@ -847,7 +856,7 @@ struct FleetMapScreen: View {
         case .chief: return "Chief Agent, "
         case .lead: return "Lead Agents, "
         case .support: return "Support Agents, "
-        case .delivery: return "Delivery Lead, "
+        case .delivery: return "Delivery Agent, "
         case .agent: return ""
         }
     }
@@ -928,5 +937,12 @@ struct FleetFeedView: View {
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(.top, 6)
+    }
+}
+
+private extension LookColor {
+    init(lane: UInt32) {
+        self.init(dark: LookRGBA(lane), light: LookRGBA(lane),
+                  darkContrast: LookRGBA(lane), lightContrast: LookRGBA(lane))
     }
 }

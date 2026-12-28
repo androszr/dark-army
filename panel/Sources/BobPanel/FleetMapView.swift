@@ -35,14 +35,15 @@ private struct FleetChartPlan {
     var laneNoteFull: Bool
 }
 
-/// The map and the feed beneath it. `agents` are the tab's live rows in
-/// `byStart` order; the colour slot is the index in that order.
+/// The map and the feed beneath it. `agents` are the rows of the projects in
+/// view (`DashboardRules.mapRows`), in `byStart` order; the colour slot is the index in that order.
 struct FleetMapPane: View {
     let agents: [SectionRow]
     let activity: FleetActivitySection
     let board: Board
     let mission: MissionSection
-    let project: String?
+    /// The projects chosen on the rail; none is every project.
+    let scope: Set<String>
     let visible: Bool
     let reduceMotion: Bool
     let selected: String?
@@ -90,7 +91,7 @@ struct FleetMapPane: View {
     private func now() -> Double { Date().timeIntervalSince1970 }
 
     private var columnsNow: [String: String] {
-        FleetMap.columns(cards: board.cards, project: project)
+        FleetMap.columns(cards: DashboardRules.scoped(board.cards, selected: scope), project: nil)
     }
 
     private var anyInFlight: Bool {
@@ -286,8 +287,7 @@ struct FleetMapPane: View {
     /// is the board's own rule (`running(in:)`, `queued(in:)`,
     /// `BoardProjectControls.resolvedLimit`); nothing is counted here.
     private var flow: (running: Int, queued: Int, limit: Int?) {
-        let projects: [String] = project.map { [$0] }
-            ?? Array(Set(board.cards.map(\.project).filter { !$0.isEmpty })).sorted()
+        let projects = DashboardRules.mapProjects(board.cards, selected: scope)
         let running = projects.reduce(0) { $0 + board.running(in: $1).count }
         let queued = projects.reduce(0) { $0 + board.queued(in: $1).count }
         guard projects.count == 1, let only = projects.first else {
@@ -905,7 +905,7 @@ struct FleetMapPane: View {
         case .chief: return "Chief Agent, "
         case .lead: return "Lead Agents, "
         case .support: return "Support Agents, "
-        case .delivery: return "Delivery Lead, "
+        case .delivery: return "Delivery Agent, "
         case .agent: return ""
         }
     }

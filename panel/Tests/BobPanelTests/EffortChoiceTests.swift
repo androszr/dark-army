@@ -75,24 +75,6 @@ final class EffortChoiceTests: XCTestCase {
 
     // MARK: - The chip's label
 
-    func testTheChipAppendsTheEffortAfterTheModel() {
-        XCTAssertEqual(
-            BoardCardView.toolChipLabel(tool: "claude", model: "opus", effort: "high"),
-            "claude · opus · high")
-        XCTAssertEqual(
-            BoardCardView.toolChipLabel(tool: "grok", model: "", effort: "low"),
-            "grok · low")
-    }
-
-    func testADefaultEffortLeavesTheChipExactlyAsItWas() {
-        XCTAssertEqual(BoardCardView.toolChipLabel(tool: "claude", model: "opus", effort: ""),
-                       "claude · opus")
-        XCTAssertEqual(BoardCardView.toolChipLabel(tool: "claude", model: "opus"),
-                       "claude · opus")
-        XCTAssertEqual(BoardCardView.toolChipLabel(tool: "", model: "", effort: "high"),
-                       "assign…")
-    }
-
     // MARK: - The draft
 
     func testADraftOpenedOnACardCopiesItsEffort() throws {

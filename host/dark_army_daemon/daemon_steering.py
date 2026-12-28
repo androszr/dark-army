@@ -387,11 +387,24 @@ class SteeringMixin:
             if not arrived:
                 self._chief_waiting_heard(entry)
                 self._lead_person_words(entry.session_id)
-            elif entry.kind == "reply":
-                self.note_person_reply(entry.session_id)
+            else:
+                if entry.kind == "reply":
+                    self.note_person_reply(entry.session_id)
+                self._standing_message_count(entry)
         except Exception:
             logger.warning("steering: could not note the person's words",
                            exc_info=True)
+
+    def _standing_message_count(self, entry: steering.Entry) -> None:
+        """Count a person's message to the Delivery or the Scout Agent, never
+        its words or their length."""
+        if entry.kind not in steering.MESSAGE_KINDS:
+            return
+        for kind in ("delivery", "scout"):
+            if entry.session_id in self._standing_session_ids(kind):
+                self.track_event("standing_agent_messaged", {
+                    "agent": kind,
+                    "surface": "phone" if entry.source == "phone" else "mac"})
 
     async def _steer_settle(self, entry: steering.Entry, state: str, ok: bool,
                             detail: str) -> None:

@@ -369,15 +369,13 @@ final class BoardCardActionsTests: XCTestCase {
 
     func testAQuestionInAFoldedSectionIsNotAtATile() {
         let epic = card("e") { $0.epicId = "ep" }
-        let goal = card("g") { $0.goalId = "goal" }
         let loose = card("l")
-        let all = [epic, goal, loose]
+        let all = [epic, loose]
         func folded(_ card: BoardCard, _ folds: Set<String>, searching: Bool = false) -> Bool {
             BoardView.foldedAway(card, row: .backlog, cards: all, epicIds: ["ep"],
                                  folds: folds, searching: searching)
         }
         XCTAssertTrue(folded(epic, ["ep"]))
-        XCTAssertTrue(folded(goal, [BoardAutopilot.foldKey(goal: "goal", row: "backlog")]))
         XCTAssertTrue(folded(loose, [BoardEpics.looseKey("backlog")]))
         XCTAssertFalse(folded(epic, []))
         XCTAssertFalse(folded(epic, ["ep"], searching: true))
@@ -455,9 +453,11 @@ final class BoardCardActionsTests: XCTestCase {
     func testMoveUpAndDownStayInTheCardsOwnSection() {
         let cards = [card("a") { $0.position = 1 },
                      card("g") { $0.position = 2; $0.goalId = "goal" },
-                     card("b") { $0.position = 3 }]
+                     card("b") { $0.position = 3 }, card("w") { $0.position = 4 }]
         let d = desk(cards)
-        XCTAssertEqual(d.actions.facts(cards[2]).column.map(\.id), ["a", "b"])
-        XCTAssertEqual(d.actions.facts(cards[1]).column.map(\.id), ["g"])
+        d.state.waitingCards = ["w"]
+        // A goal's cards stand among the others; those that wait, above them.
+        XCTAssertEqual(d.actions.facts(cards[2]).column.map(\.id), ["a", "g", "b"])
+        XCTAssertEqual(d.actions.facts(cards[3]).column.map(\.id), ["w"])
     }
 }

@@ -34,6 +34,10 @@ struct DeployRemoteSetting: Equatable {
         if typed.unicodeScalars.contains(where: { $0.value < 33 || $0.value == 127 }) {
             return "A remote cannot hold spaces or control characters."
         }
+        if holdsSecret(typed) {
+            return "Leave out the name, password or token before the @: this "
+                + "address is shown in Settings."
+        }
         let shapes = [
             #"^[A-Za-z0-9][A-Za-z0-9._/-]{0,63}$"#,
             #"^(?i:https?|ssh|git|file)://\S+$"#,
@@ -49,8 +53,30 @@ struct DeployRemoteSetting: Equatable {
         return nil
     }
 
+    private static let userInfo = #"^((?i:https?)://)[^/?#]*@"#
+    /// Any other address with a password; `ssh://git@host` has none.
+    /// The name before the colon may itself hold an `@`.
+    private static let password = #"^((?i:ssh|git|file)://[^/?#:]*):[^/?#]*@"#
+
+    /// A web address with a name, a password or a token in it, or any other
+    /// address with a password. The same rule as
+    /// the app's `deploys.holds_secret`.
+    static func holdsSecret(_ address: String) -> Bool {
+        [userInfo, password].contains {
+            address.range(of: $0, options: .regularExpression) != nil
+        }
+    }
+
+    /// The address as it may be drawn: one an older build kept with a password
+    /// goes on working, and is shown without it.
+    static func shown(_ address: String) -> String {
+        address.replacingOccurrences(of: userInfo, with: "$1", options: .regularExpression)
+            .replacingOccurrences(of: password, with: "$1@", options: .regularExpression)
+    }
+
     /// The Remote line on the project's Deploy page.
     var remoteLine: String {
-        remote.isEmpty ? "Remote: the branch's own upstream" : "Remote: \(remote)"
+        remote.isEmpty ? "Remote: the branch's own upstream"
+            : "Remote: \(Self.shown(remote))"
     }
 }

@@ -64,7 +64,7 @@ def test_the_phone_copy_is_written_exactly_as_the_panels():
 
 
 def test_both_board_views_ask_the_rule_and_re_derive_nothing():
-    mac = _code(_read(BOARD_VIEW))
+    mac = _code(_read(BOARD_VIEW)) + _code(_read(PANEL / "BoardVisible.swift"))
     for needle in ("BoardEpics.sections(", "BoardEpics.drawnFolded(",
                    "BoardEpics.groups("):
         assert needle in mac, needle

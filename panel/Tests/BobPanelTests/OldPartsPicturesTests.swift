@@ -253,28 +253,9 @@ final class OldPartsPicturesTests: XCTestCase {
         .padding(20)
     }
 
-    private struct RainMoment: View {
-        @Environment(\.colorScheme) private var scheme
-
-        var body: some View {
-            let atlas = CommMatrixRain.atlas(font: Theme.mono(CommMatrixRain.glyphSize),
-                                             head: Theme.text, trail: CommChatLook.cyber,
-                                             scheme: scheme)
-            Canvas { context, size in
-                CommMatrixRain.paint(&context, size: size, time: 100, atlas: atlas)
-            }
-        }
-    }
-
     private var chatMarks: some View {
         VStack(alignment: .leading, spacing: 12) {
             Text("Working: reading made-up.swift").foregroundStyle(CommChatLook.cyber)
-            Text("Your turn").foregroundStyle(CommChatLook.turn)
-            HStack(spacing: 10) {
-                CommChatClock(ts: 1_800_000_000, mine: true)
-                CommChatClock(ts: 1_800_000_000, mine: false)
-            }
-            RainMoment().frame(width: 700, height: 340)
         }
         .font(Theme.mono(13, weight: .semibold))
         .padding(20)

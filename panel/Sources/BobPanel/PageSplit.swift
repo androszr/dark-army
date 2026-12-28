@@ -81,6 +81,8 @@ struct PageSplit<Sources: View, List: View, Reader: View>: View {
     private let id: String
     private let sourcesWidth: CGFloat?
     private let listWidth: CGFloat
+    /// The reader takes the list's place where the list has one row.
+    private let hidesList: Bool
     private let sources: Sources
     private let list: List
     private let reader: Reader
@@ -90,13 +92,14 @@ struct PageSplit<Sources: View, List: View, Reader: View>: View {
     @State private var savedList: CGFloat?
     @State private var dragFrom: CGFloat?
 
-    init(id: String, sources: CGFloat?, list: CGFloat,
+    init(id: String, sources: CGFloat?, list: CGFloat, hidesList: Bool = false,
          @ViewBuilder sources sourcesContent: () -> Sources,
          @ViewBuilder list listContent: () -> List,
          @ViewBuilder reader readerContent: () -> Reader) {
         self.id = id
         self.sourcesWidth = sources
         self.listWidth = list
+        self.hidesList = hidesList
         self.sources = sourcesContent()
         self.list = listContent()
         self.reader = readerContent()
@@ -124,20 +127,24 @@ struct PageSplit<Sources: View, List: View, Reader: View>: View {
                                 range: PageSplitRule.sourcesRange, other: widths.list,
                                 saved: $savedSources, label: "Sources width")
                     }
-                    list
-                        .frame(width: widths.list)
-                        .frame(maxHeight: .infinity, alignment: .top)
-                    divider(key: "list", width: widths.list,
-                            range: PageSplitRule.listRange, other: widths.sources,
-                            saved: $savedList, label: "List width")
+                    if !hidesList {
+                        list
+                            .frame(width: widths.list)
+                            .frame(maxHeight: .infinity, alignment: .top)
+                        divider(key: "list", width: widths.list,
+                                range: PageSplitRule.listRange, other: widths.sources,
+                                saved: $savedList, label: "List width")
+                    }
                     reader.frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
                 }
             case .stacked:
                 VStack(spacing: 0) {
-                    list.frame(maxWidth: .infinity)
-                        .frame(height: PageSplitRule.stackedList, alignment: .top)
-                        .clipped()
-                    Rectangle().fill(Look.line).frame(height: 1)
+                    if !hidesList {
+                        list.frame(maxWidth: .infinity)
+                            .frame(height: PageSplitRule.stackedList, alignment: .top)
+                            .clipped()
+                        Rectangle().fill(Look.line).frame(height: 1)
+                    }
                     reader.frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
                 }
             }

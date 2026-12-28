@@ -211,7 +211,7 @@ enum FleetMap {
     /// The session ids of a tier's open tabs, `""` for one that has not named
     /// its session yet. "Open" is the tab's `alive`, as everywhere else; an
     /// exited main tab keeps its session id, so it is judged by the section's
-    /// `alive` and `exited`, never by the id. Scout is an `.agent` (`role`),
+    /// `alive` and `exited`, never by the id. The Scout Agent is an `.agent` (`role`),
     /// so his tab is no tier's.
     static func openTabs(_ role: FleetRole, mission: MissionSection) -> [String] {
         switch role {
@@ -233,7 +233,7 @@ enum FleetMap {
 
     /// The rows a Map draws. **A Map calls this one, with every live bucket
     /// and `finished`**: a finished Chief, Lead, Support Agent or
-    /// Delivery Lead stays while its tab is open (and has no live row under
+    /// Delivery Agent stays while its tab is open (and has no live row under
     /// the same id), a finished card agent and an abandoned row never do, and
     /// the rest goes through the four-argument `mapRows`, order kept.
     static func mapRows<Row>(_ rows: [Row], sessionId: (Row) -> String,
@@ -259,7 +259,7 @@ enum FleetMap {
 
     /// The words under an empty tier. "Not open" and "none open" only when no
     /// tab of the tier is open; the Lead row of the chart holds Support and the
-    /// Delivery Lead too.
+    /// Delivery Agent too.
     static func emptyTierWords(_ role: FleetRole, mission: MissionSection) -> String {
         if role == .chief {
             return openTabs(.chief, mission: mission).isEmpty
@@ -288,6 +288,8 @@ enum FleetMap {
     /// Agents grouped under the card they work on: the board's binding
     /// (`card(forSession:)`), else the row's `originCard`. Singles are kept,
     /// groups stay in row order, and rows with no card form one last group.
+    /// A card in Done whose session is still open says so before its title and
+    /// stands after the cards under way: it is not one of them.
     static func groups(rows: [Agent], board: Board) -> [FleetGroup] {
         var order: [String] = []
         var members: [String: [String]] = [:]
@@ -302,13 +304,18 @@ enum FleetMap {
             if members[key] == nil { order.append(key) }
             members[key, default: []].append(agent.sessionId)
         }
-        var out: [FleetGroup] = order.map { key in
+        var out: [FleetGroup] = []
+        var done: [FleetGroup] = []
+        for key in order {
             let card = board.cards.first { $0.id == key }
             let title = card.map { $0.title.isEmpty ? "card \(key.prefix(6))" : $0.title }
                 ?? "card \(key.prefix(6))"
-            return FleetGroup(key: key, title: title, column: card?.column ?? "",
-                              sessionIds: members[key] ?? [])
+            let finished = card?.column == "done"
+            let group = FleetGroup(key: key, title: finished ? "Done · \(title)" : title,
+                                   column: card?.column ?? "", sessionIds: members[key] ?? [])
+            if finished { done.append(group) } else { out.append(group) }
         }
+        out += done
         if !noCard.isEmpty {
             out.append(FleetGroup(key: "", title: "no card", column: "", sessionIds: noCard))
         }

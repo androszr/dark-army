@@ -102,7 +102,7 @@ def test_a_held_answer_goes_with_the_question_it_was_pressed_on():
 def test_hiding_the_window_lets_a_card_go():
     main = _code(_read("main.swift"))
     body = main[main.index("func releaseSwitcherFocus("):][:600]
-    assert "|| AskBandState.keyboardHeld else { return }" in body
+    assert "|| AskBandState.keyboardHeld || keys.askHeld" in body
     assert "makeFirstResponder(nil)" in body
 
 

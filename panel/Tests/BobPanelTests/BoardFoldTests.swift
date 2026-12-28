@@ -50,35 +50,40 @@ final class BoardFoldTests: XCTestCase {
         XCTAssertEqual(Set(body["board_projects"] as? [String] ?? []), ["p", "q"])
     }
 
-    /// The row flips ride `board_row_flips`: an unknown id in the file is
-    /// dropped on read, a toggle writes the set back in row order, and the
-    /// other keys — the ticks and the stale lanes key — survive the write.
+    /// The folds ride a key of their own. Never saved, or nothing in it a
+    /// column, is every column open, Done too; an empty list is Done folded.
+    /// The older build's key and the others survive every write.
     @MainActor
-    func testRowFlipsAreReadDroppedAndWrittenInRowOrderBesideTheOtherKeys() throws {
-        try writeRaw(["board_row_flips": ["done", "bogus"],
-                      "board_projects": ["p"],
+    func testColumnFoldsAreReadAndWrittenBesideTheOtherKeys() throws {
+        for body: [String: Any] in [[:], ["board_column_flips": "damaged"],
+                                    ["board_column_flips": ["bogus"]]] {
+            try writeRaw(body)
+            let fresh = BoardState()
+            XCTAssertTrue(BoardColumn.allCases.allSatisfy { !fresh.rowFolded($0) }, "\(body)")
+        }
+        try writeRaw(["board_row_flips": ["backlog"], "board_projects": ["p"],
                       "board_folded_lanes": ["x"]])
         let state = BoardState()
-        XCTAssertEqual(state.rowFlips, ["done"])
-        // Done flipped is open; Backlog unflipped is open.
-        XCTAssertFalse(state.rowFolded(.done))
-        XCTAssertFalse(state.rowFolded(.backlog))
-        state.toggleRowFold(.backlog)
-        XCTAssertTrue(state.rowFolded(.backlog))
-        let body = try readRaw()
-        XCTAssertEqual(body["board_row_flips"] as? [String], ["backlog", "done"])
-        XCTAssertEqual(body["board_projects"] as? [String], ["p"])
-        XCTAssertEqual(body["board_folded_lanes"] as? [String], ["x"])
-        // A search draws every row open without touching the record.
-        state.query = "x"
-        XCTAssertFalse(state.rowFolded(.backlog))
-        XCTAssertEqual(try readRaw()["board_row_flips"] as? [String], ["backlog", "done"])
-        // Flipping both back to the defaults removes the key rather than
-        // leaving an empty array — the empty set needs no record.
-        state.query = ""
         state.toggleRowFold(.backlog)
         state.toggleRowFold(.done)
-        XCTAssertNil(try readRaw()["board_row_flips"])
-        XCTAssertEqual(try readRaw()["board_projects"] as? [String], ["p"])
+        XCTAssertEqual(try readRaw()["board_column_flips"] as? [String], ["backlog"])
+        state.toggleRowFold(.backlog)
+        XCTAssertEqual(try readRaw()["board_column_flips"] as? [String], [],
+                       "Done alone is folded, and that is written down")
+        let later = BoardState()
+        XCTAssertTrue(later.rowFolded(.done))
+        XCTAssertFalse(later.rowFolded(.backlog))
+        // A search draws every column open without touching the record.
+        later.query = "x"
+        XCTAssertFalse(later.rowFolded(.done))
+        later.query = ""
+        // Asked for, it opens for good.
+        later.show(stage: .done)
+        XCTAssertFalse(later.rowFolded(.done))
+        XCTAssertEqual(later.stage, .done)
+        let body = try readRaw()
+        XCTAssertEqual(body["board_row_flips"] as? [String], ["backlog"])
+        XCTAssertEqual(body["board_projects"] as? [String], ["p"])
+        XCTAssertEqual(body["board_folded_lanes"] as? [String], ["x"])
     }
 }

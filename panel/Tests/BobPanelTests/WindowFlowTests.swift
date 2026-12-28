@@ -121,6 +121,28 @@ final class WindowFlowTests: XCTestCase {
             press(.window(.back))
             XCTAssertEqual(nav.spot, WindowSpot(.leads))
         }
+        // A card's Terminal, then its Chat over the terminal it opened: the
+        // page shows the chat, not the terminal asked for before.
+        client.snapshot.agents.running[0].ownTerminal = true
+        window.settle(0.2)
+        func jump(_ door: CardSessionDoors.Door, opens place: WindowPlace) {
+            NotificationCenter.default.post(name: .panelShowSession, object: openAgentId,
+                                            userInfo: CardSessionDoors.userInfo(door))
+            window.settle(0.4)
+            XCTAssertEqual(nav.spot, WindowSpot(place, agent: openAgentId))
+        }
+        jump(.terminal, opens: .terminals)
+        jump(.chat, opens: .board)
+        XCTAssertEqual(tabShown(), "Chat")
+    }
+
+    /// The tab an agent's page has chosen.
+    private func tabShown() -> String? {
+        window.elements().first {
+            let label = ($0.accessibilityLabel?() ?? nil) ?? ""
+            return DetailTab.allCases.map(\.title).contains(label)
+                && ($0.isAccessibilitySelected?() ?? false)
+        }.flatMap { $0.accessibilityLabel?() ?? nil }
     }
 
     // MARK: - every press opens the session it names
@@ -257,7 +279,7 @@ final class WindowFlowTests: XCTestCase {
         return nil
     }
 
-    /// With the Delivery Lead's tab chosen last, every kind of row and link
+    /// With the Delivery Agent's tab chosen last, every kind of row and link
     /// opens the session it names, whichever page it is pressed from.
     func testEveryPressOpensTheSessionItNames() throws {
         XCTAssertTrue(URLProtocol.registerClass(CensusProtocol.self))
@@ -366,8 +388,8 @@ final class WindowFlowTests: XCTestCase {
 
         // The tiles beside the Chief Agent: everybody but himself.
         if !nav.column.isOpen(.chief) { nav.column.toggle(.chief, overlay: false) }
-        ChiefTeamChoice.shared.openBands = Set(FleetTileBand.allCases)
-        defer { ChiefTeamChoice.shared.openBands = [] }
+        AgentsColumnState.shared.open = Set(AgentGroup.allCases)
+        defer { AgentsColumnState.shared.open = [] }
         // A tile tells a Lead, a Support Agent and any other session apart.
         for one in Self.named where ["Charlie", "Helpdesk", "Scoutly", "Cardy"].contains(one.name) {
             nav.go(.chief)
@@ -375,6 +397,22 @@ final class WindowFlowTests: XCTestCase {
             PumpWait.turn(0.05)
             XCTAssertTrue(pressSoon { $0.hasPrefix("\(one.name), ") }, "tile: \(one.name)")
             expect(one, "tile: \(one.name)")
+        }
+
+        // A message not sent opens the chat it was written in, and its chat
+        // rather than its terminal. Charlie's was kept under his tab's name.
+        let preference = client.context.settings.commChat
+        for one in Self.named {
+            nav.go(.library)
+            MissionTabChoice.shared.selected = "delivery"
+            MissionTabChoice.shared.flipped = ChiefPlacement.flippedForTerminal(preference: preference)
+            ChatNames.open(one.tab == "charlie" ? ChatUnsent.lead("charlie") : one.session,
+                           client: client)
+            expect(one, "a message not sent: \(one.name)")
+            if one.tab != nil {
+                XCTAssertTrue(CommChat.showsChat(preference: preference, phone: false,
+                                                 flipped: MissionTabChoice.shared.flipped), one.name)
+            }
         }
 
         // The talk bubble: the words went to the main Lead, or to the Chief.
@@ -395,7 +433,7 @@ final class WindowFlowTests: XCTestCase {
         XCTAssertEqual(nav.spot, WindowSpot(.library))
 
         let closed = "This conversation has closed."
-        // A conversation closed meanwhile: Back skips its place…
+        // A conversation closed meanwhile:
         func close(_ tab: String) {
             client.snapshot.mission.tabs.removeAll { $0.id == tab }
             PumpWait.turn(0.1)
@@ -412,7 +450,9 @@ final class WindowFlowTests: XCTestCase {
         nav.go(.history)
         close("delivery")
         press(.window(.back))
-        XCTAssertEqual(nav.spot, WindowSpot(.library))
+        // …the Delivery Agent's says itself that he is not running…
+        XCTAssertEqual(nav.spot, WindowSpot(.delivery))
+        nav.go(.library)
         // …or, on Lead Agents, says so and offers no other Lead's composer…
         show("s-charlie", at: .leads)
         XCTAssertTrue(PumpWait.until(timeout: 3) { nav.commandState.closableTab })
@@ -445,6 +485,22 @@ final class WindowFlowTests: XCTestCase {
         XCTAssertEqual(nav.spot.place, .dashboard)
     }
 
+    func testAConversationThatEndedByItselfIsNoMove() {
+        let nav = WindowNav()
+        nav.go(.sessions)
+        nav.openAgent("one")
+        let moves = nav.moves
+        nav.closeAgent(byPerson: false)
+        XCTAssertEqual(nav.moves, moves)
+        XCTAssertNil(nav.spot.agent)
+        nav.openAgent("two")
+        nav.closeAgent()
+        XCTAssertEqual(nav.moves, moves + 2)
+        // Neither closed conversation is a step.
+        nav.back()
+        XCTAssertNil(nav.spot.agent)
+    }
+
     func testCommandFOpensFindWhereTheToolbarDrawsNoSearchField() throws {
         // Docked column and full sidebar: the toolbar is compact on its own.
         try mount(width: 1_100, height: 700)
@@ -452,6 +508,11 @@ final class WindowFlowTests: XCTestCase {
         window.settle(0.3)
         XCTAssertTrue(nav.toolbarCompact)
         XCTAssertFalse(nav.sidebarFolded)
+        // The Board keeps its own search there too.
+        press(.window(.searchView))
+        XCTAssertFalse(CommandPaletteKeys.isOpen)
+        nav.go(.history)
+        window.settle(0.3)
         press(.window(.searchView))
         XCTAssertTrue(CommandPaletteKeys.isOpen)
     }
@@ -537,6 +598,14 @@ final class WindowFixRuleTests: XCTestCase {
                            place.isTerminalPlace ? .terminals : page ? .board : place)
             XCTAssertEqual(PanelView.placeForAgent(from: place, hosted: false),
                            place.isTerminalPlace || page ? .board : place)
+            // A card's two jumps. Chat is the agent's page, which alone draws
+            // one; Terminal is that page's tab or the Terminals view.
+            let chat = WindowSpot(PanelView.placeForAgent(from: place, hosted: true, chat: true),
+                                  agent: "a")
+            XCTAssertEqual(RailLayout.pane(for: chat), .detail("a"), "\(place)")
+            let terminal = WindowSpot(PanelView.placeForAgent(from: place, hosted: true), agent: "a")
+            XCTAssertTrue(terminal.place == .terminals || RailLayout.pane(for: terminal) == .detail("a"),
+                          "\(place)")
         }
     }
 
@@ -592,6 +661,19 @@ final class WindowFixRuleTests: XCTestCase {
         facts = WindowBannerRules.Facts()
         facts.openRefusal = "No."
         XCTAssertEqual(WindowBannerRules.all(facts).first?.title, "No.")
+    }
+
+    func testOnlyARefusalByMacOSSaysNotificationsAreOff() {
+        let client = DaemonClient()
+        for (status, says) in [("unknown", false), ("authorized", false), ("denied", true)] {
+            client.context.settings.notificationStatus = status
+            let banner = WindowBannerRules.all(WindowBanners(client: client).facts)
+                .first { $0.id == "notifications_off" }
+            XCTAssertEqual(banner != nil, says, status)
+            if let banner {
+                XCTAssertEqual(banner.buttons.map(\.action), [.notificationSettings])
+            }
+        }
     }
 
     func testAQuitWaitsForAHeldPressToGoAndNoLonger() async throws {

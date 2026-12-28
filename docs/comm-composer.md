@@ -23,23 +23,14 @@ chat (`CommRecall`, kept for the panel's run, images expanded to their
 paths), ↓ on that same text empties it; both only when nothing else wants
 the key (`CyberKey`, `CyberTextFieldMac.onKey`).
 
-**The "…" menu.** Once the chat holds any bubble or echo
-(`CommRules.showsChips(messageCount:)`, byte-pinned with the phone) the chip
-row is not drawn; a 28 px "…" (hairline, radius 8) left of the pill opens
-`CommRules.menuLines(mission:)` — Needs me (Lead Agents only), Continue —
-a divider and *Clear chat* (danger), which types `/clear` at once on the
-Mac — picking it from the menu is the confirmation (18 Dec 2026); the phone
-still confirms with `CommRules.clearQuestion`. The phone has no chips and
-no "…": its phrases, pictures and *Clear chat…* are behind the plus of its
-message field (`docs/phone-contract.md`, *The Comm tab talks to Lead Agents*). Agent Terminal-tab chats get it
-too, without Needs me, which asks about the fleet. An empty chat keeps the
-chips. Stop is the send button.
+**Clear chat.** The Mac's `···` on the chat's top line (`ChatStatusLine`) holds *Clear chat…*, which
+asks (`CommRules.clearQuestion`) and then types `/clear`. The phone's is
+behind the plus of its message field (`docs/phone-contract.md`, *The Comm tab
+talks to Lead Agents*). Stop is the send button.
 
 **`/` and `@` completion** (`CommCompletion.swift`). `/` at the start of the
-field, or `@` after whitespace, raises a popover over the pill (raised fill,
-radius 10, hairline, up to 8 rows, mono 12 name and muted sans 11
-description, the selected row mint at 14%, footer "↑↓ choose · ⏎ insert ·
-esc"); ↑↓ move, ⏎ / Tab insert, Esc dismisses without stopping. In the Chief
+field, or `@` after whitespace, raises a list over the field (up to 8 rows
+under a heading per kind, its keys at the foot; a word nothing matches is said); ↑↓ move, ⏎ / Tab insert, Esc dismisses without stopping. In the Chief
 Agent's chat his phrases head the `/` list and are sent, not inserted
 (*The Chief Agent's quick commands*). Rows come
 from loopback `GET /api/comm/complete` through `DaemonClient.commComplete`
@@ -47,8 +38,8 @@ from loopback `GET /api/comm/complete` through `DaemonClient.commComplete`
 Event `comm_completion_used {kind}`.
 
 **Picture tiles.** An `[image-N]` token the chat holds a file for draws as a
-44 px tile (radius 8, hairline, an × that takes the picture and its token out
-of the draft) in a strip above the pill; the send is unchanged
+tile (an × that takes the picture and its token out
+of the draft) in a strip above the words; the send is unchanged
 (`CommImageRefs.expand`), which puts a space between the path and any
 neighbour that is not white space; the space counts against the length limit.
 
@@ -63,7 +54,7 @@ words with whatever held only it (quotes, backticks, brackets, an emptied
 left). The name ends at the first picture extension, so a path glued to the
 next word is still found; a word stuck in front stays. It runs on the person's
 messages only, never a fold or a card line, and everything that compares or
-sends (echo matching, `chipLabel`, folds, recall, restore) keeps the original
+sends (echo matching, `chipLabel`, folds, recall, *Messages not sent*) keeps the original
 text; copying a selection gives the words shown.
 
 On the Mac the pictures sit above the words (`CommSentFiles`), with no bubble
@@ -78,14 +69,87 @@ Escape reaches nothing else, the arrows walk the same message's pictures, and
 hiding the panel closes it. Pictures an agent sent open the same way. Events
 `comm_picture_opened` and `phone_comm_picture_opened`.
 
+## One message field (27 Dec 2026)
+
+Every chat on the Mac, the Chief Agent's, a lead's and any agent's Chat tab,
+draws the same `MessageField` (`MessageField.swift`), and nothing else in a
+chat takes words. What it offers, says and leaves out is `MessageFieldDesk`
+(`MessageFieldDesk.swift`, Foundation only, `MessageFieldDeskTests`).
+
+- **Where a message goes** is `MessageRoute.of(...)`: `terminal` (typed into
+  the terminal Dark Army holds), `reply` (the channel, `sendReply`), `later`
+  (the channel takes words only once the agent has stopped, or only after its
+  question: the words are kept and Send waits, saying why) or `none` (the
+  field cannot be written, says why and keeps its words; *Jump to terminal*
+  stands beside it where there is one). `opening` holds one message for a
+  conversation that is not up (*Messages not sent*). Stop is only ever on
+  `terminal`.
+- **It grows by whole lines** (`FieldLines.swift`, the phone's file byte for
+  byte): 12 in the column, 14 elsewhere, fewer in a short pane, never half a
+  line. From the second line the words take the full width and the buttons go
+  under them. ⤢ or ⌥⌘E makes it six tenths of the pane and small again;
+  Escape makes it small first, and a question ends it. One text view lives
+  through all of it, so the words, the caret and the undo history stay.
+- **The briefcase** (`BriefcaseMenu`) attaches a file (⇧⌘A) or a picture,
+  pastes a screenshot and lists up to five drafts left in other chats
+  (`CommDrafts.others(than:)`); picking one opens the chat it was written in
+  and moves nothing.
+- **The two keys** are rows of `WindowCommands`, on only while a message
+  field has the caret (`MessageFieldFocus`), no sheet is up and no terminal
+  holds the keyboard.
+- **The microphone's last second**: let go, the field and Send stay locked
+  (`MessageMicModel.finishing`) until the last words are in, then it goes once.
+  Escape, another agent or tab, or a field that goes meanwhile sends nothing:
+  the words are that chat's draft (`CommDrafts.keepSpoken`). A hold ends, and
+  takes nothing back, when another part writes the draft (**Edit**, a quote, a
+  drop).
+- **The count** shows once the field scrolls and turns to `1,840 / 2,000` near
+  the limit; over it, Send waits and the field points at the briefcase.
+- Events `comm_field_expanded {surface}` and `comm_attach_used {how}`.
+
+**What stands round the field** is one block, `ChatFoot`: the agent's verbs, a
+line that is always 28 pt high (`ChatFootLine`: *Status & next* at the left,
+the way to the newest at the right), then one glass bar with the open question
+above the field (*The question above the field*). The column is 640 pt wide,
+and the bar ends where the words do (`ChatColumn`). The field tells the rest
+through `FieldHandle`, which the pane never observes.
+
+**What the chat shows** (`MessageFieldDesk.showing`): loading; "This chat did
+not load" with *Try again*; an empty chat with the agent's face and up to three
+phrases to start with (his and a lead's, never an agent's, none where the chat
+cannot be written to); or the conversation. Its first line says that the
+session starts there.
+
+## Jump to the newest (27 Dec 2026)
+
+A chat scrolled up shows *↓ Newest*, or *↓ 2 new*, on the line above the bar;
+⌘↓ does the same (`WindowCommand.newestMessage`). The numbers are `ChatJump`'s,
+byte for byte the phone's: from any distance the chat glides at most three
+quarters of a screen in 0.25 s, or stands at the end at once with Reduce
+Motion. `ChatJumper` sets the scroll view's own offset on every frame and reads
+the end again each time, so a message arriving on the way is reached. A wheel
+still running from before the press is swallowed; the reader's own turn of the
+wheel ends the glide. While it runs `CommReader.jumping` is true and nothing
+the geometry says is taken for the reader's.
+
+⌘↓ is for the chat whose field has the caret, else the main pane's chat, else
+the Chief Agent's column (`ChatNewest`). While words stand after the caret the
+key goes to the end of the words, as in any text. The person's own message
+sent from further up jumps the same way. Event `comm_newest_pressed
+{surface, kind, distance, via}`.
+
 ## Reading and history (13 Dec 2026)
 
-**Copy, Mac** (`CommReading.swift`). Hovering an agent run reveals under its
-last paragraph `copy · copy markdown · HH:mm` (mono 10 muted; the row's height
-is always kept, so it moves nothing). *copy* is the run's plain text
-(`CommChat.plainText`), *copy markdown* its raw markdown
-(`CommChat.runMarkdown`, the run's replies joined by a blank line); the word
-becomes mint "copied" for `CommChat.copiedHold` (1 s). A **run** is the
+**Copy, Mac** (`CommReading.swift`). Hovering an agent run reveals a copy
+button and `HH:mm` under its last paragraph (the row's height is always kept,
+so it moves nothing), and hovering a person's message the same beside it. It
+copies the plain text (`CommChat.plainText`) and says "Copied" for a moment
+over the chat's lower edge (`ChatCopied`). A **right-click on a message**
+offers *Copy* (⌘C), *Copy as Markdown* (⌥⌘C), *Quote in reply* where the chat
+can be written to, and *Show what was received*, the words exactly as Dark Army
+got them (`ChatMenuRow`), then the system's own rows; with words or messages
+selected the first two copy the selection. VoiceOver, which never points or
+right-clicks, has the same rows as the message's actions (`ChatMessageActions`). A **run** is the
 agent's consecutive replies (`CommChat.endsRun`); the pane holds the hovered
 run in `CommHover`, which it never observes. Every rendered code block
 (`MarkdownCodeBlock` in the byte-pinned `Markdown.swift`, drawn by every
@@ -139,7 +203,7 @@ offset is not reported). The 400-turn tail is unchanged.
 
 **Day dividers.** `CommChat.startsDay` / `dayLabel` (pure, byte-equal on both
 clients, `test_comm_chat.py`): a centred mono 10 subtle label between hairlines
-above the first bubble of a new calendar day — "Today", "Yesterday", else "Fri
+above the first bubble of a new calendar day (on the Mac no hairlines) — "Today", "Yesterday", else "Fri
 11 Dec" — judged against the nearest earlier bubble that has a time.
 
 **Files an agent sends are drawn** (19 Dec 2026). The chat folds every tool
@@ -325,7 +389,7 @@ closure; never the words, the reply, the locale or the key. Pinned by
 `test_mac_talk.py`, `TalkRulesTests`, `TalkShortcutTests` and
 `TalkControllerTests`.
 
-## The question dock (21 Dec 2026)
+## The question above the field (21 Dec 2026)
 
 His questions and permissions no longer insert and remove a card between the
 messages and the composer (the Mac) or sit inside the scroll's last rows (the
@@ -345,26 +409,85 @@ first line); a status that merely quotes the question draws in full. The Mac cou
 once per question id. Pinned by `test_chief_voice.py` (`-k dock`) and
 `ChiefTalkTests`. What no test sees: whether the motion feels steady.
 
+On the Mac the question is a solid card inside the glass bar, above the field
+(`ChatAskBar`, `ChatAskBarTests`), and is the one question view
+(`AgentAskView`, `docs/panel-window-contract.md`). Its keys rest while the
+field has the caret, and *Something else…* gives the field the caret. A new
+question is spoken once.
+
 **The Chief Agent raises no dialogs** (21 Dec 2026): `AskUserQuestion` is denied
 to him at launch, so his dock shows only permissions. A decision he needs from
 the person is filed in the question queue with `dark_army_queue_ask`; he asks
 no "what next" (`docs/chief-agent.md`, *The question queue*). Lead tabs' docks
 are unchanged.
 
-## Talk in the Chief Agent's chat (21 Dec 2026)
+## One microphone in every chat (27 Dec 2026)
 
-A hold-to-talk microphone (`ChiefTalkButton`, `ChiefTalk.swift`) sits in his
-Mac composer, an AppKit mouseDown / mouseUp probe, one `.clickable()`. It owns
-one `TalkListening` (on device, no network); live words go to the draft; on
-release the three-way `ChiefTalkDecision.after` runs: send through `submit()`,
-pick his open single-choice question's option through `answerQuestion`, answer
-it in own words (`.other`, below) or keep the words in the field when the ask is
-one voice cannot answer. A multi-question or multi-select
-ask is never answered by voice. `TalkMic.chatBusy` and the global hold refuse
-each other (one microphone); every end path clears it. Event
-`comm_mic_used {outcome: sent | picked | other | kept | empty | refused}`, never the
+A hold-to-talk microphone (`MessageMic`, `ChiefTalk.swift`) stands in every
+chat's message field; there is no Dictate button in a chat. It owns one
+`TalkListening` (on device, no network). While it is held the words appear in
+the field, `TalkLevelBars` stand in the buttons' place and the line under the
+field says how to send and how to cancel. Letting go runs
+`ChiefTalkDecision.after`: send through the field's own submit, pick the open
+single-choice question's option, answer it in own words (`.other`, below), or
+keep the words with the reason when the ask is one voice cannot answer. A
+multi-question or multi-select ask is never answered by voice. A pick that is
+refused puts the spoken words in the field with the reason.
+
+- **Cancelled**: letting go more than 80 pt away, Escape (before anything else
+  Escape does, `KeyMonitor`), leaving the chat, hiding the window, a sheet or
+  the time limit. What was typed before comes back and nothing is sent
+  (`TalkMic.cancelHold`).
+- **Off**: the note under the field offers **Open Settings**, for the
+  microphone's permission alone.
+- **From the keyboard** and for VoiceOver one *Talk* action starts, and the
+  same one sends.
+
+`TalkMic.chatBusy` and the global hold refuse each other (one microphone);
+every end path clears it. Event `comm_mic_used {outcome, target}`, never the
 words. The phone's equivalent is in `docs/phone-contract.md`, *Talk to the Chief
 Agent*.
+
+## Messages not sent (27 Dec 2026)
+
+No written message is lost on the Mac (`ChatUnsent.swift`,
+`ChatUnsentTests`). A send writes the message to disk (`comm.unsent`, beside
+the drafts), then the field lets go of it, then it goes out with its bubble in
+the chat. Taken: the record goes. Refused, or no answer: the bubble leaves and
+the message stands above the field in `NotSentStrip`, word for word with its
+reason, through a relaunch.
+
+- **Try again** sends it once more by the route of the moment; an answer in own
+  words only while that same question is open. **Edit** puts it after what is
+  typed, its pictures attached again. **Remove** has Undo. Nothing is ever sent
+  again by itself.
+- A record holds each picture's path, never `[image-N]`: those numbers start
+  again after a send.
+- No answer may mean it arrived: the reason says so, and the record goes when
+  the journal shows the message at or after the time it was sent
+  (`CommChat.heard`): one turn for one message, and none that is a bubble's.
+  A message sent again is timed by the press, not by the answer.
+- Too long with its pictures' paths: it stays in the field with the reason
+  under it, and nothing is recorded.
+- **A conversation that is not up** (`MessageRoute.opening`, `ChatOpener`): the
+  Chief Agent off duty, or a lead that is starting. One message waits above the
+  field, a second joins it, and it goes in once when he is ready by the talk
+  key's rules (`TalkRules.decision`). Writing to the Chief Agent opens him once;
+  Lead Agents is opened only by its own button (`ClosedChatPage`). Until a
+  session exists the words are kept under `chief` or `lead:<tab>` and move to
+  the session when it appears.
+- **A standing chat outlives its sessions** (`ChatUnsent.stands`, the place
+  each was last seen in under `comm.places`): the Chief Agent back from off
+  duty, a lead's fresh start or a cleared chat brings the messages not sent and
+  the draft along, and his off-duty page shows them meanwhile. None of them is
+  sent by it: **Try again** is a press.
+- An agent that is gone has no chat to show them in, so every other chat's
+  briefcase lists them under **Not sent** (`ofGone`, up to five, also those an
+  older build kept); picking one puts it in that field and sends nothing.
+- Under it stand the messages Dark Army itself holds (`MessageQueueBand`,
+  `docs/steering-queue.md`).
+
+Event `comm_message_rescued {action, reason}`.
 
 ## Answer in your own words (21 Dec 2026)
 
@@ -374,7 +497,7 @@ Chief Agent's chat or Lead Agents', on the Mac (`MissionChatPane.send`) and the
 phone (`CommView.send`; the phone also offers **Say something else…** under a
 question standing in the field's place, which brings the field back), posts `answer_question` with `other_text` instead of
 `terminal_input`; the placeholder reads `CommChat.ownWordsPlaceholder`. The
-echo, the settle and the restore-on-refusal are the typed route's own. A line
+echo, the settle and *Messages not sent* are the typed route's own. A line
 with a pasted picture or staged photos keeps the typed route, which the daemon
 refuses in words. `terminal_input` never changes meaning: its
 `TERMINAL_QUESTION_REFUSAL` stands. The words stay in the chat as the person's
@@ -386,7 +509,8 @@ several-question answer draw none). Daemon side and refusals:
 
 ## The Chief Agent's quick commands open on "/" (22 Dec 2026)
 
-No row stands above his message box. Typing "/" in the box lists **Status &
+On the Mac only **Status & next** stands above his message field, while the
+field is empty and he asks nothing (`MessageFieldDesk.showsStatus`). Typing "/" in the box lists **Status &
 next** first, then **Go**, **Fix it**, **Leads?** and **Lineup**; letters
 after the slash narrow the list to the labels with a word starting with them
 ("l" leaves Leads? and Lineup). The rule is `CommRules.phraseQuery(in:)`
@@ -395,12 +519,14 @@ away) and `CommRules.chiefPhrases(matching:)`, over `CommRules.chiefChips`
 (`(key, label, question)`), byte-pinned across the Mac and the phone and
 restated by the host's `chief.STATUS_LINE` and `chief.CHIEF_CHIPS`
 (`test_comm_rules.py`). Picking one sends its line at once and empties the
-box; only his chat lists them.
+box, except **Fix it** on the Mac, which puts its line in the field to finish
+(`MessageFieldDesk.Phrase.fills`). A lead's chat on the Mac lists Needs me and
+Continue, any other agent's Continue (`MessageFieldDesk.phrases(chat:)`).
 
 - **Mac.** The phrases join the `/` list above the commands, eight rows in
   all (`CommComplete.merged`); a command typed in full stands above them.
-  Phrases and commands arrive together, and the footer reads "⏎ send" while
-  a phrase is selected.
+  Phrases and commands arrive together, and the foot reads "send" while
+  a phrase that goes at once is selected.
 - **Phone.** A list floats over the chat with its bottom edge on the dock's
   top edge (`CommView.phraseList`), so the chat does not move; a tap sends,
   and staged photos stay staged. The phone has no command or file completion.
@@ -462,11 +588,17 @@ The words an agent receives do not change.
   question the name its tab has in the queue, served as the shape's `who`;
   once the asker asks again, only the later card has buttons
   (`CommChat.openEntries`); two matches are none; a several-part item is answered on the queue).
-  A press is `chief_queue_answer` and nothing else, held with Undo (three
-  seconds on the Mac, five on the phone, which asks Face ID at the tap when away
-  and writes the answer down without a task) (`CommChat.AnswerHold`, one shared `ChatAnswerHold` per client, so
-  hiding the panel or changing tabs cancels nothing; quitting inside the hold
-  sends nothing, and the phone sends at once when it leaves the foreground).
+  A press is `chief_queue_answer` and nothing else, held five seconds with
+  Undo. On the Mac the card draws the one question view and its press is
+  `AskPresses`', so an answer held anywhere shows as held here; once the item
+  leaves the queue the card says what was answered (`ChatGiven`). **On the Mac
+  one question has one set of answers on a page** (`ChatQuestionBox.elsewhere`):
+  while the queue in the Chief Agent's column draws its answers (not while it
+  is folded), every chat card about it is its words over "Answer this in the
+  question queue"; else a row unfolded under Work in hand leads and the chat's
+  own card points there. Each place lists what it answers in `QuestionPlaces`. The phone
+  holds it in `ChatAnswerHold`, asks Face ID at the tap when away and sends at
+  once when it leaves the foreground.
   A button and a plain option draw the name over its explanation, whole; only
   the first option, which wears the tag, drops "(recommended)" or a leading
   "Recommended:" from its words (`CommChat.optionLabel`). A briefing row the
@@ -490,11 +622,14 @@ The words an agent receives do not change.
   several commits each comma part speaks for its own. SHIP and STOP come
   from a `VERDICT:` line alone, conflict and failed check from `Merge stopped
   on …`. The ticked checks end at the Verified list. A chip copies the
-  hash; no chip merges, pushes or starts. The phone adds one verb under the
+  hash; no chip merges, pushes or starts. The Mac adds **Review & merge** when
+  the report names exactly one card that offers it (`ChatMerge`, the card's own
+  press with its Undo). The phone adds one verb under the
   report: **Merge** when it names exactly one card the Mac offers Review &
   merge for (held five seconds with Undo), else **Open card**.
 
-**Raw** on every card shows the verbatim words. A card chip is drawn when
+**Raw** (on the Mac a quiet `{}` under the pointer, or the message's
+right-click) shows the verbatim words. A card chip is drawn when
 exactly one board card has that title and project, or the row names the card's
 code (*Names instead of codes*). Presses are
 `comm_card_action` / `phone_comm_card_action`. Pinned by `test_chat_cards.py`,

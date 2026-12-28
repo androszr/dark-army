@@ -85,6 +85,11 @@ enum CommImageRefs {
         load()[scope]?[String(number)].map(unescaped)
     }
 
+    /// The same as it stands in a sent message.
+    static func typed(_ number: Int, scope: String) -> String? {
+        load()[scope]?[String(number)]
+    }
+
     /// `typed` as the file name it spells: a quoted path loses its quotes,
     /// a backslash gives way to the character after it.
     static func unescaped(_ typed: String) -> String {

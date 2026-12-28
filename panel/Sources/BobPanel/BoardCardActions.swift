@@ -100,7 +100,8 @@ enum CardSend: Equatable {
     case reset(String, fields: [String: String])
     case reorder(String, column: String, beforeId: String, skipPlanGate: Bool)
     case delete(String)
-    case merge(String)
+    /// `tip` is the branch the person read, empty where none was read.
+    case merge(String, tip: String = "")
     case fix(String)
     case reviewMerge(String)
     case reviewRun(String)
@@ -109,6 +110,9 @@ enum CardSend: Equatable {
     case unqueue(String)
     case queueMove(String, beforeId: String)
     case startWhenPlanned(String, on: Bool)
+    case approve(String, planPath: String, digest: String)
+    case check(path: String, status: String, note: String)
+    case checked(String)
 }
 
 /// The one question a card is asking before a press that cannot be taken
@@ -177,6 +181,17 @@ struct BoardCardActions {
     let state: BoardState
     let client: DaemonClient
     var presses: LookPresses = .shared
+    /// The card's own window: its question is asked there, and a press on it
+    /// never opens the card again.
+    var inWindow = false
+    /// Entries of the list this place does not offer, by id.
+    var leavesOut: Set<String> = []
+    /// Whether the list opens with the card's own verb. Not where that verb
+    /// stands beside it already.
+    var leadsWithMain = true
+    /// The tip of the branch whose changes are on show, so a merge is refused
+    /// once the branch has moved under them.
+    var readTip = ""
     /// Stands in for the daemon in a test; nil sends for real.
     var transport: (@MainActor (CardSend) async -> ActionResult)? = nil
 
@@ -196,6 +211,8 @@ struct BoardCardActions {
         board.cards.first { $0.id == id }
     }
 
+    private var from: CardVia { inWindow ? .cardWindow : .tile }
+
     // MARK: - A press
 
     /// `CardVerbWords.confirm` says whether the press is held with Undo,
@@ -204,7 +221,11 @@ struct BoardCardActions {
         guard Self.sendable.contains(verb) else { return }
         state.disarm()
         if verb == .answer {
-            state.openEditor(card, client: client)
+            // Sends nothing: the window shows the question and asks for the
+            // keyboard.
+            if !inWindow { state.openEditor(card, client: client) }
+            state.cardModel(card.id)?.page = .tab(.summary)
+            state.cardModel(card.id)?.focusQuestion += 1
             return
         }
         if (verb == .start || verb == .startHere) && card.planPath.isEmpty && !card.isScout {
@@ -305,6 +326,52 @@ struct BoardCardActions {
         }
     }
 
+    /// The plan on screen approved, held under the one id every surface that
+    /// approves uses. The wording is what the person read at the press.
+    func approve(_ card: BoardCard, digest: String) {
+        guard !digest.isEmpty else { return }
+        state.disarm()
+        let id = card.id
+        let path = card.planPath
+        hold(id, CardVerb.approve.rawValue, verb: .approve,
+             words: CardVerbWords.held(.approve), counts: .other) {
+            count(.approve, card, via: from)
+            await plainSend(id, .approve(id, planPath: path, digest: digest),
+                            verb: .approve, daemon: "plan_approve")
+        }
+    }
+
+    /// The person's own check: Passed or Failed of its file, or Mark as
+    /// checked where the card has none. One id, so the last press is meant.
+    func check(_ verb: CardVerb, _ card: BoardCard, note: String = "",
+               sent: @escaping @MainActor (ActionResult) -> Void = { _ in }) {
+        state.disarm()
+        let id = card.id
+        let write: CardSend
+        let event: CardVerbEvent
+        switch verb {
+        case .passed:
+            write = .check(path: card.manualCheckPath, status: "passed", note: note)
+            event = .manualPassed
+        case .failed:
+            write = .check(path: card.manualCheckPath, status: "failed", note: note)
+            event = .manualFailed
+        case .markChecked:
+            write = .checked(id)
+            event = .manualClear
+        default: return
+        }
+        hold(id, "check", verb: verb, words: CardVerbWords.held(verb), counts: .other) {
+            count(event, card, via: .cardWindow)
+            let result = await send(write)
+            if !result.ok {
+                state.noteRefusal(id, verb: "board_manual", result: result, press: verb)
+            }
+            await refresh()
+            sent(result)
+        }
+    }
+
     /// Sends one verb now, against the card as it stands.
     private func fire(_ verb: CardVerb, _ id: String, via: CardVia) async {
         guard let card = current(id) else {
@@ -334,7 +401,7 @@ struct BoardCardActions {
             await verbSend(card, .reviewMerge(id), verb: verb, daemon: "board_review_merge")
         case .merge:
             count(.merge, card, via: via)
-            await verbSend(card, .merge(id), verb: verb, daemon: "board_merge")
+            await verbSend(card, .merge(id, tip: readTip), verb: verb, daemon: "board_merge")
         case .fix:
             count(.fix, card, via: via)
             await verbSend(card, .fix(id), verb: verb, daemon: "board_merge_fix")
@@ -360,6 +427,8 @@ struct BoardCardActions {
                 // The card is staying, so the fade goes with it.
                 state.deleting.remove(id)
                 state.noteRefusal(id, verb: "board_delete", result: result, press: .remove)
+            } else if inWindow {
+                state.closeCard(id, gone: true)
             }
             await refresh()
         default:
@@ -374,7 +443,7 @@ struct BoardCardActions {
                      ownTerminal: Bool = false) {
         state.askCard(BoardCardAsk(cardId: cardId, verb: verb, via: via,
                                    planChanged: planChanged, move: move,
-                                   ownTerminal: ownTerminal))
+                                   ownTerminal: ownTerminal), inWindow: inWindow)
     }
 
     /// The question's own answer. Once per question, whatever called it.
@@ -387,7 +456,7 @@ struct BoardCardActions {
     }
 
     func cancelAsk(_ question: BoardCardAsk) {
-        if state.cardAsk?.seq == question.seq { state.cardAsk = nil }
+        state.dropAsk(question)
     }
 
     /// The question as the shared pop-up draws it.
@@ -533,7 +602,7 @@ struct BoardCardActions {
                 // The daemon gated what `planPath` alone could not see (the
                 // plan file is gone, or was edited since approval).
                 ask(result.isPlanChangedRefusal ? .startChanged : .startUnplanned,
-                    id, via: .tile, planChanged: result.isPlanChangedRefusal,
+                    id, via: from, planChanged: result.isPlanChangedRefusal,
                     move: place.map {
                         PendingMove(cardId: id, column: BoardColumn.inProgress.rawValue,
                                     beforeId: $0, dispatches: true)
@@ -579,7 +648,7 @@ struct BoardCardActions {
         case .queue: return
         }
         clearRefusal(card.id, column == .done ? .done : .moveUp)
-        let press = state.markVerb(card)
+        let press = state.markVerb(card, verb: column == .done ? .done : nil)
         let fields = ["column_name": column.rawValue]
         let write: CardSend
         if let beforeId {
@@ -619,24 +688,24 @@ struct BoardCardActions {
         await refresh()
     }
 
-    /// The cards drawn in this card's own section of its column (a goal's
-    /// autopilot band, an epic, or the loose cards), top first: a move past a
-    /// card drawn elsewhere would change nothing on screen. A band's goal
-    /// card is drawn first whatever its place, so it takes no part.
+    /// The cards drawn in this card's own section of its column (an epic, or
+    /// the loose cards), top first: a move past a card drawn elsewhere would
+    /// change nothing on screen.
     private func columnPlaces(_ card: BoardCard) -> [BoardCardMenu.Place] {
         let column = BoardColumn(rawValue: card.column) ?? .backlog
-        func goal(_ c: BoardCard) -> String {
-            BoardAutopilot.goal(of: BoardAutopilot.Member(id: c.id, kind: c.kind,
-                                                          goalId: c.goalId))
-        }
         let known = BoardEpics.groups(card.column) ? Set(board.epics.map(\.id)) : []
         func epic(_ c: BoardCard) -> String { known.contains(c.epicId) ? c.epicId : "" }
-        let band = goal(card)
+        let waits = state.waitingCards
+        let done = state.finishedCards
+        // Done's end stands by the day each card finished.
+        if done.contains(card.id) { return [] }
         return board.cards(in: card.column)
+            // Those that wait stand above the rest, in a half of their own.
+            .filter { waits.contains($0.id) == waits.contains(card.id) }
+            .filter { !done.contains($0.id) }
             .filter { !$0.isQueued && state.showsProject($0.project)
                 && state.keepsFacets($0) && state.matches($0) }
-            .filter { goal($0) == band && (band.isEmpty ? epic($0) == epic(card)
-                                                        : $0.id != band) }
+            .filter { epic($0) == epic(card) }
             .sorted { BoardVisible.cardOrder($0, $1, column: column) }
             .map { BoardCardMenu.Place(id: $0.id, priority: $0.priority) }
     }
@@ -680,9 +749,19 @@ struct BoardCardActions {
     /// The right-click list of a card, as it stands now.
     func menu(_ card: BoardCard) -> [BoardCardMenu.Entry] {
         let card = current(card.id) ?? card
-        return BoardCardMenu.rightClick(
-            card: card, facts: facts(card),
-            main: CardMainVerb.of(card, board: BoardChrome(board)))
+        let facts = facts(card)
+        let main = CardMainVerb.of(card, board: facts.chrome)
+        let entries = leadsWithMain
+            ? BoardCardMenu.rightClick(card: card, facts: facts, main: main)
+            : BoardCardMenu.entries(card: card, facts: facts)
+        let shown = entries.filter { !leavesOut.contains($0.id) }
+        // The board's keys do nothing in a card's own window.
+        if inWindow { return shown }
+        return BoardKeys.keyed(
+            shown,
+            main: main.map(CardMainVerb.word),
+            column: BoardColumn.holding(card, supported: board.queueColumnSupported),
+            shown: BoardColumn.shown(for: board))
     }
 
     /// One entry of the list, pressed.
@@ -692,9 +771,20 @@ struct BoardCardActions {
         switch act {
         case .open:
             state.disarm()
+            state.pick.choose(id)
             state.openEditor(card, client: client)
+        case .select:
+            state.disarm()
+            state.pickOne(card)
         case .verb(let verb):
             press(verb, card, via: via)
+        case .edit:
+            state.disarm()
+            if inWindow {
+                state.cardModel(id)?.page = .edit
+            } else {
+                state.openEditor(card, client: client, page: .edit)
+            }
         case .jump:
             jump(card)
         case .showWaitedOn:
@@ -734,7 +824,11 @@ struct BoardCardActions {
         case .reopen:
             // Opens the card window on the question; the order matters, as
             // `openEditor` disarms.
-            state.openEditor(card, client: client)
+            if inWindow {
+                state.cardModel(id)?.page = .tab(.summary)
+            } else {
+                state.openEditor(card, client: client)
+            }
             state.askReopen(card)
         case .epicMove(let epicId, let before):
             state.moveCardToEpic(id, epicId: epicId, before: before, client: client)
@@ -802,29 +896,35 @@ struct BoardCardActions {
         }
     }
 
-    /// The session a card's jump reaches: the reviewing helper first, then
-    /// the planner while it is planning, else the session bound to it.
+    /// The session a card's jump reaches (`CardSessionDoors.candidates`).
     func jumpRow(_ card: BoardCard) -> Agent? {
         let agents = client.snapshot.agents
-        for id in [card.reviewSessionId, card.mergeFixSessionId]
-        where card.column == BoardColumn.done.rawValue && !id.isEmpty {
-            if let row = agents.row(session: id)?.0, row.isJumpable { return row }
+        return CardSessionDoors.candidates(card)
+            .compactMap { agents.row(session: $0)?.0 }
+            .first(where: \.isJumpable)
+    }
+
+    /// What the card's window offers: its agent's chat and terminal.
+    func sessionDoors(_ card: BoardCard) -> CardSessionDoors {
+        let agents = client.snapshot.agents
+        return CardSessionDoors.read(card, known: client.snapshot.generatedAt != 0) {
+            agents.row(session: $0)?.0
         }
-        let id = card.isRefining ? card.refineSessionId : card.sessionId
-        guard !id.isEmpty, let row = agents.row(session: id)?.0, row.isJumpable
-        else { return nil }
-        return row
     }
 
-    /// Whose page the card window opens: the jump's own session, else the one
-    /// the card names while the snapshot still lists it, terminal or not.
-    func sessionRow(_ card: BoardCard) -> Agent? {
-        if let row = jumpRow(card) { return row }
-        let id = card.isRefining ? card.refineSessionId : card.sessionId
-        return id.isEmpty ? nil : client.snapshot.agents.row(session: id)?.0
+    /// The agent's Chat in the main window, whatever terminal it runs in.
+    func openChat(_ card: BoardCard) {
+        let doors = sessionDoors(card)
+        guard doors.standing == .open else { return }
+        state.disarm()
+        putAway(card.id)
+        NotificationCenter.default.post(name: .panelShowSession, object: doors.session,
+                                        userInfo: CardSessionDoors.userInfo(.chat))
     }
 
-    func jump(_ card: BoardCard) {
+    /// `raw` is the card window's Terminal: the agent's Terminal tab, whichever
+    /// it was left on.
+    func jump(_ card: BoardCard, raw: Bool = false) {
         guard let row = jumpRow(card) else { return }
         state.disarm()
         putAway(card.id)
@@ -832,7 +932,8 @@ struct BoardCardActions {
             // The agent's full pane, which is the live terminal.
             NotificationCenter.default.post(
                 name: .panelShowSession, object: row.sessionId,
-                userInfo: ["terminal": true])
+                userInfo: raw ? CardSessionDoors.userInfo(.terminal)
+                    : ["terminal": true, "front": true])
             return
         }
         Task { @MainActor in
@@ -860,12 +961,13 @@ struct BoardCardActions {
         // about as its first press was.
         if verb == .start || verb == .startHere {
             dropHeld(id)
-            LastSends.run { await fire(verb, id, via: .tile) }
+            LastSends.run { await fire(verb, id, via: from) }
         } else if let card = current(id) {
-            press(verb, card, via: .tile)
+            press(verb, card, via: from)
         }
     }
 
+    /// The card's refusal put away by hand.
     func putAway(_ cardId: String) {
         state.refusals[cardId] = ""
         state.refusedVerbs[cardId] = nil
@@ -875,6 +977,8 @@ struct BoardCardActions {
     /// A press of the refused verb (or a refusal that named none) clears it;
     /// another verb's press leaves it standing.
     private func clearRefusal(_ cardId: String, _ verb: CardVerb) {
+        // A card that is tried again keeps no old word in the merge's result.
+        state.mergeRun?.notes[cardId] = nil
         if let refused = state.refusedVerbs[cardId], refused != verb { return }
         putAway(cardId)
     }
@@ -890,7 +994,7 @@ struct BoardCardActions {
 
     private func verbSend(_ card: BoardCard, _ write: CardSend, verb: CardVerb,
                           daemon: String) async {
-        let press = state.markVerb(card)
+        let press = state.markVerb(card, verb: verb)
         let result = await send(write)
         if !result.ok {
             state.releaseVerb(card.id, press)
@@ -932,7 +1036,7 @@ struct BoardCardActions {
             return await client.boardReorder(id, column: column, beforeId: beforeId,
                                              skipPlanGate: skip)
         case .delete(let id): return await client.boardDelete(id)
-        case .merge(let id): return await client.boardMerge(id)
+        case .merge(let id, let tip): return await client.boardMerge(id, expectedTip: tip)
         case .fix(let id): return await client.boardMergeFix(id)
         case .reviewMerge(let id): return await client.boardReviewMerge(id)
         case .reviewRun(let id): return await client.boardReviewRun(id)
@@ -943,6 +1047,11 @@ struct BoardCardActions {
             return await client.boardQueueMove(id, beforeId: beforeId)
         case .startWhenPlanned(let id, let on):
             return await client.boardStartWhenPlanned(id, on: on)
+        case .approve(let id, let path, let digest):
+            return await client.approvePlan(cardId: id, planPath: path, digest: digest)
+        case .check(let path, let status, let note):
+            return await client.boardManualOutcome(path: path, status: status, note: note)
+        case .checked(let id): return await client.boardManualClear(id)
         }
     }
 }

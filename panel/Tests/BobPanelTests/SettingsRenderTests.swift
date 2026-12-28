@@ -41,9 +41,55 @@ final class SettingsRenderTests: XCTestCase {
         var devices = SettingsInventories.pairedEverything()
         devices.devices[0].name = "A phone with a long name somebody gave it"
         snapshot.devices = devices
-        snapshot.security = SecuritySection(available: true, alerts: [AccessAlert(id: "a")])
+        snapshot.security = SecuritySection(available: true, alerts: [
+            AccessAlert(id: "a", ts: 1_800_000_000, door: "lan",
+                        text: "5 refused tries in 10 minutes on Wi-Fi, from one device"),
+        ])
         client.snapshot = snapshot
         return client
+    }
+
+    /// Made-up refused tries: no picture and no test reads the real list.
+    private static let tries: AccessLogReport = {
+        let rows = [
+            #"{"id": "1", "ts": 1800000000, "kind": "refusal", "door": "lan", "device_id": "gone", "text": "Its key is no longer known here"}"#,
+            #"{"id": "2", "ts": 1799999000, "kind": "refusal", "door": "pairing", "text": "Wrong pairing code"}"#,
+            #"{"id": "3", "ts": 1799998000, "kind": "burst", "door": "lan", "text": "5 refused tries in 10 minutes on Wi-Fi"}"#,
+            #"{"id": "4", "ts": 1799997000, "kind": "refusal", "door": "relay", "device_id": "abc", "text": "Its clock is too far from this Mac's"}"#,
+        ]
+        let json = #"{"available": true, "generated_at": 1800000100, "entries": ["#
+            + rows.joined(separator: ",") + "]}"
+        return (try? JSONDecoder().decode(AccessLogReport.self, from: Data(json.utf8)))
+            ?? AccessLogReport()
+    }()
+
+    /// The pairing window in one of its five states, made of made-up values.
+    private func pairing(_ state: String, client: DaemonClient,
+                         appearance: NSAppearance.Name) -> DemoWindow {
+        let model = PairingModel { _ in PairingResult(ok: false, detail: "") }
+        let start = Date().timeIntervalSince1970
+        var devices = client.snapshot.devices
+        devices.pairingOpen = true
+        model.open(PairingResult(ok: true, detail: "", code: "SAMPLE22", host: "192.0.2.5",
+                                 hosts: ["192.0.2.5"], port: 19875, expiresAt: start + 102,
+                                 homeKey: "sample code", allowTyped: state == "typed"),
+                   devices: devices)
+        switch state {
+        case "paired":
+            devices.devices.append(PairedDevice(id: "new", name: "iPhone 17 Pro"))
+            model.look(devices)
+        case "ran-out": model.look(devices, now: start + 102)
+        case "stopped":
+            devices.pairingOpen = false
+            model.look(devices, now: start + 10)
+            model.look(devices, now: start + 13)
+        default: break
+        }
+        let window = DemoWindow(size: PairingView.size, appearance: appearance) {
+            PairingView(client: client, model: model, onClose: {})
+        }
+        window.settle(0.5)
+        return window
     }
 
     private struct Shot {
@@ -61,6 +107,7 @@ final class SettingsRenderTests: XCTestCase {
     ) -> Shot {
         let state = SettingsWindowState()
         let actions = SettingsActions(client: client, state: state)
+        actions.accessLog.fetch = { Self.tries }
         prepare(state, actions)
         // A pop-up is its own window and no off-screen picture holds it, so
         // the question's card is drawn over the page.
@@ -85,6 +132,52 @@ final class SettingsRenderTests: XCTestCase {
         }
         window.settle(0.5)
         return Shot(window: window, state: state, actions: actions)
+    }
+
+    private func needsWindow(client: DaemonClient,
+                             appearance: NSAppearance.Name) -> DemoWindow {
+        let actions = SettingsActions(client: client, state: SettingsWindowState())
+        SettingProposalNeeds.shared.actions = actions
+        let needs = NeedsYou(items: Inbox.items(
+            rows: [], prompts: [], cards: [],
+            proposals: client.snapshot.settingAsks.proposals))
+        let window = DemoWindow(size: NSSize(width: NeedsYouList.width, height: 380),
+                                appearance: appearance) {
+            NeedsYouList(needs: needs, agents: client.snapshot.agents, open: { _ in },
+                         close: {}, snapshot: client.snapshot)
+                .background(Look.bar)
+        }
+        // Apply looks its row up through the actions, which the shared part
+        // only borrows.
+        withExtendedLifetime(actions) { window.settle(0.5) }
+        return window
+    }
+
+    /// The four sheets, one refused; no list of models; a failed rebuild.
+    private func writeTheStates(
+        client: DaemonClient,
+        write: (String, String, NSAppearance.Name, SettingsSectionID, SettingsSheet?) throws -> Void
+    ) throws {
+        let kept = client.context
+        defer { client.context = kept }
+        let root = "/Users/me/proj"
+        for (suffix, appearance): (String, NSAppearance.Name)
+            in [("dark", .darkAqua), ("light", .aqua)] {
+            let light = suffix == "light" ? "--light" : ""
+            try write("sheet-account-\(suffix)", "", appearance, .accounts, .account)
+            try write("sheet-deploy-\(suffix)", "pages-settings-alerts" + light, appearance,
+                      .projects, .deployRemote(root: root, current: "two words"))
+            try write("sheet-models-\(suffix)", "", appearance, .models,
+                      .routerModels(current: "provider/model"))
+            try write("sheet-key-\(suffix)", "", appearance, .models, .routerKey)
+            client.context.rebuildOutcome = "failed"
+            client.context.rebuildError = "The build stopped: no space left on the disk.\nmore"
+            try write("rebuild-failed-\(suffix)", "pages-settings-advanced" + light, appearance,
+                      .thisMac, nil)
+            client.context.settings.agentModels = DaemonClient.AgentModels()
+            try write("models-missing-\(suffix)", "", appearance, .models, nil)
+            client.context = kept
+        }
     }
 
     private func views(_ view: NSView) -> [NSView] {
@@ -241,6 +334,20 @@ final class SettingsRenderTests: XCTestCase {
         }
     }
 
+    /// Drawn: the button that opened a sheet takes the keyboard back.
+    func testAClosedSheetGivesTheKeyboardToItsRow() throws {
+        let shot = open(client: try client()) { state, _ in state.section = .accounts }
+        defer { shot.window.close() }
+        shot.actions.handleCustom(.addAccount)
+        shot.window.settle(0.3)
+        XCTAssertNotNil(shot.state.sheet)
+        let focus = shot.state.focusRequest
+        shot.state.escape()
+        shot.window.settle(0.3)
+        XCTAssertNil(shot.state.returnRow)
+        XCTAssertEqual(shot.state.focusRequest, focus)
+    }
+
     func testAJumpIntoAProjectScrollsItsPage() throws {
         let shot = open(client: try fullClient()) { state, _ in state.section = .projects }
         defer { shot.window.close() }
@@ -395,6 +502,7 @@ final class SettingsRenderTests: XCTestCase {
             .accounts: "pages-settings-board--accounts", .models: "pages-settings-models",
             .projects: "pages-settings-projects", .devices: "pages-settings-devices",
             .security: "pages-settings-security", .advanced: "pages-settings-advanced",
+            .thisMac: "pages-settings-window",
         ]
         for section in SettingsSectionID.allCases {
             for (suffix, appearance): (String, NSAppearance.Name)
@@ -464,7 +572,64 @@ final class SettingsRenderTests: XCTestCase {
                       })
         }
 
-        XCTAssertGreaterThanOrEqual(made.count, 32)
+        try writeTheStates(client: client, write: { name, drawing, appearance, section, sheet in
+            try write(name, drawing: drawing, appearance: appearance,
+                      prepare: { state, _ in state.section = section; state.sheet = sheet })
+        })
+        client.snapshot = proposed
+        for (suffix, appearance): (String, NSAppearance.Name)
+            in [("dark", .darkAqua), ("light", .aqua)] {
+            let window = needsWindow(client: client, appearance: appearance)
+            defer { window.close() }
+            let name = "needs-proposal-\(suffix).png"
+            try window.write(to: folder.appendingPathComponent(name))
+            made.append((name, ""))
+        }
+        client.snapshot = plain
+
+        for (suffix, appearance): (String, NSAppearance.Name)
+            in [("dark", .darkAqua), ("light", .aqua)] {
+            let light = suffix == "light" ? "--light" : ""
+            for state in ["scan", "typed", "paired", "ran-out", "stopped"] {
+                let window = pairing(state, client: client, appearance: appearance)
+                defer { window.close() }
+                let name = "pairing-\(state)-\(suffix).png"
+                try window.write(to: folder.appendingPathComponent(name))
+                made.append((name, "pages-pairing-window" + light))
+            }
+            try write("device-open-\(suffix)", drawing: "pages-settings-devices" + light,
+                      appearance: appearance, prepare: { state, _ in
+                          state.section = .devices
+                          state.openBlocks = [SettingsDeviceRules.fold("abc"),
+                                              SettingsDeviceRules.detailsFold("abc"),
+                                              SettingsDeviceRules.awayFold]
+                      })
+            try write("devices-solid-\(suffix)", appearance: appearance, solid: true,
+                      prepare: { state, _ in state.section = .devices })
+            client.snapshot.devices.relayURL = "https://relay.example"
+            client.snapshot.devices.relayHealth.stated = true
+            client.snapshot.devices.relayHealth.state = "failing"
+            client.snapshot.devices.relayHealth.status = 401
+            try write("sheet-relay-\(suffix)", drawing: "pages-relay-sheet" + light,
+                      appearance: appearance, prepare: { state, _ in
+                          state.section = .devices
+                          state.sheet = .relay(openLive: false)
+                      })
+            client.snapshot = plain
+            client.snapshot.security = SecuritySection(available: true)
+            try write("security-empty-\(suffix)", appearance: appearance,
+                      prepare: { state, actions in
+                          state.section = .security
+                          actions.accessLog.fetch = {
+                              var none = AccessLogReport()
+                              none.available = true
+                              return none
+                          }
+                      })
+            client.snapshot = plain
+        }
+
+        XCTAssertGreaterThanOrEqual(made.count, 64)
         let drawn = environment["DARK_ARMY_LOOK_DRAWINGS"] ?? ""
         var html = "<!doctype html><meta charset=utf-8><title>Settings</title>"
             + "<style>body{font:14px -apple-system;background:#222;color:#eee}"

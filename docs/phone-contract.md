@@ -300,8 +300,10 @@ draft; a card changed on the Mac too shows only the parts that differ, each as
 "On this phone" or "On your Mac". The priority slider moves in fives, never
 rewrites a number nobody moved, and No opinion is its own button.
 
-**The recorded exception:** the Mac keeps `CardSections.tabs(for:)` and its
-five tabs; the phone does not draw them. `CardSections` stays byte-equal, and
+**One set of tabs:** `CardSections.Tab` is Summary, Work and Plan on both, and
+`PhoneCardLayout.Tab` is that type; Messages and Edit are pages, not tabs. The
+Mac counts work and says a plan's state in its tab words (`tabText`); the
+phone shows the bare names. `CardSections` stays byte-equal, and
 `PhoneCardLayout.home(of:stage:)` gives every section of it a home on the
 phone, with no `default`, so a new section does not compile without one.
 
@@ -1438,17 +1440,33 @@ list and the body are the sealed `plans` / `plan` reads
 (`docs/sealed-reads-contract.md`), relay first when away. Pinned by
 `host/tests/test_phone_plans.py`.
 
-## The Delivery Lead is read, never written to
+## The Scout Agent and the Delivery Agent
 
-A **Delivery Lead** row stands last among the Leads in Agents, open or not, and
-under *Waiting for you* while it asks (`FleetView.swift`, `DeliveryLeadView.swift`),
-its second line the slowest step of the work. It opens the Delivery Lead's own
-page: the `factory` section's steps and newest fixes in the Mac's own words,
-then its conversation (`CommChatView`), and where a message field would stand,
-**Ask the Chief Agent**, which goes to his tab. Opening the page posts
-`delivery_open`. `reply` and typing are refused by the daemon as well
-(`docs/delivery-lead.md`). Its tab is never one of the leads' pages. Pinned by
-`ios/BobPhoneTests/DeliveryLeadTests.swift`.
+Their two rows stand last among the Leads in Agents, the Delivery Agent's last,
+open or not, and under *Waiting for you* while one asks (`FleetView.swift`,
+`StandingAgent.swift`). The second line is his day (`mission.scout_line`) and the
+slowest step of the work. Each opens its own page (27 Dec 2026): `CommView` with
+`standing` set, pinned to that one conversation like the Chief Agent's tab, with
+the message field and everything around it. No +, no rename, no Close. The
+button in its top bar opens a sheet: **Scouting** (`ScoutingScreen`) or **How the work
+flows** (`DeliveryStrip`). A card opened there closes the sheet first
+(`PhoneSheetRouter.handOff`).
+
+Over the field stands one quiet line, *You can write here. Going through the
+Chief Agent is the better way.*, with **Ask the Chief Agent**, which goes to his
+tab. It stops nothing.
+
+A page with no conversation posts `delivery_open` or `scout_open`, once a visit
+or on **Open**. `scout_open` from a phone moves no setting: his daily reading
+starts at the desk (`docs/scout-agent.md`). Unsent words are kept per agent
+(`ChatDrafts.ownPages`), not per tab; what stood on the Scout Agent's old page
+among the leads moves over once. The bot is refused both verbs and both
+conversations.
+
+All of it rests on `mission.agents_writable`. Without it (an older Mac) the
+Scout Agent stays among the leads and the Delivery Agent keeps the page that
+only reads (`DeliveryLeadView`). Pinned by
+`ios/BobPhoneTests/StandingAgentTests.swift` and `DeliveryLeadTests.swift`.
 
 ## The Comm tab talks to Lead Agents
 
@@ -3757,6 +3775,7 @@ nothing for it.
 | `LookColor`, `LookRGBA`, `LookOptions` | `ios/Shared/LookColor.swift` | dark, light and two contrast sets; compiled into the app and the widget |
 | `LookType`, `lookFont` | `Look.swift` | six type roles through `Theme.prose(_:weight:as:)`, no ceiling |
 | `lookGlass`, `LookGlassGroup`, `lookSheet` | `Look.swift` | glass or solid by `LookRules.solid` |
+| `lookDarkPage`, `lookBarsOverDark` | `Look.swift` | a full-screen page that is dark on a light phone too (terminal, full-size picture), its clock included; its bars and notices wear the look of the page behind it, solid in light |
 | `.look(.main / .plain / .destructive)`, `LookVerb`, `LookSegments`, `LookTag`, `LookFace` | `LookControls.swift` | 50 or 44 points tall; segments stack at accessibility sizes; a face speaks its name and state |
 | `LookTopBar`, `LookPill` | `LookBars.swift` | lead: menu, back or close; pill: needs you, all clear, not sent, away, not answering; zero waiting reads *All clear* and is not coral |
 | `LookActionBar`, `LookBarShell`, `lookBars` | `LookBars.swift` | verbs (main, second, a menu of more), holding (Undo), waiting, refused, answers; the shell keeps its place |
@@ -3799,4 +3818,5 @@ unchanged.
 made for that run and removed after it (`gate.sh simulator-own`,
 `docs/machine-load.md`, *A phone of your own*; `--device` names the model to
 copy), in glass, solid, stronger contrast and the largest text, dark and
-light, and writes each beside its drawing.
+light, and writes each beside its drawing. With `--coverage <map.tsv>` it takes
+no picture and names every drawing that has no light one.

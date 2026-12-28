@@ -20,6 +20,8 @@ from pathlib import Path
 
 import pytest
 
+from tests import mac_card_window
+
 ROOT = Path(__file__).resolve().parents[2]
 PHONE = ROOT / "ios" / "BobPhone"
 PANEL = ROOT / "panel" / "Sources" / "BobPanel"
@@ -27,7 +29,7 @@ PANEL = ROOT / "panel" / "Sources" / "BobPanel"
 PHONE_MODELS = PHONE / "Models.swift"
 PHONE_ACTIONS = PHONE / "Actions.swift"
 PHONE_CARD = PHONE / "CardDetailView.swift"
-PANEL_SHEET = PANEL / "BoardCardSheet.swift"
+PANEL_SHEET = mac_card_window.VIEW
 PANEL_MODELS = PANEL / "Models.swift"
 PANEL_CLIENT = PANEL / "BoardClient.swift"
 
@@ -107,14 +109,13 @@ def test_the_panel_client_carries_the_verb():
 
 def test_the_panel_sheet_forks_on_one_named_predicate():
     src = _read(PANEL_SHEET)
-    assert "private var messagesTerminal: Bool" in src
+    assert "var messagesTerminal: Bool" in src
     assert "row.canMessage" in src
     assert "client.boardMessage(cardId:" in src
 
 
 @pytest.mark.parametrize("words", [
-    "Send a message to the session working this card",
-    "Send a message",
+    "Say something to this assistant",
     "Typed straight onto that terminal's input line",
 ])
 def test_the_panels_message_box_names_what_it_does(words):
@@ -122,8 +123,7 @@ def test_the_panels_message_box_names_what_it_does(words):
 
 
 @pytest.mark.parametrize("words", [
-    "Ask about this card",
-    "Ask — starts a helper session",
+    "Ask a question about this card",
     "Answered by a helper session, not by whoever is ",
 ])
 def test_the_panels_ask_box_still_names_what_it_does(words):

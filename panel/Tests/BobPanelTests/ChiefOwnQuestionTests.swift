@@ -26,6 +26,18 @@ final class ChiefOwnQuestionTests: XCTestCase {
         XCTAssertEqual(shown.count, ChiefOwnQuestionRules.maxTail + 1)
     }
 
+    /// His question is the question card's, under his own name.
+    func testHisQuestionIsAnAskOfTheChiefAgent() throws {
+        var picture = try AskFixtures.snapshot()
+        XCTAssertNil(ChiefOwnQuestionRules.ask(in: picture))
+        picture.mission.tabs = [MissionTab(id: "chief", sessionId: "cipher-1", alive: true,
+                                           chief: true)]
+        let ask = try XCTUnwrap(ChiefOwnQuestionRules.ask(in: picture))
+        XCTAssertEqual(ask.who, "The Chief Agent")
+        XCTAssertEqual(ask.id, .question(session: "cipher-1"))
+        XCTAssertTrue(ask.answerableHere)
+    }
+
     func testNoChiefTabMeansNoRow() {
         XCTAssertNil(ChiefOwnQuestionRules.row(waiting: [], chiefIds: []))
         XCTAssertNil(ChiefOwnQuestionRules.row(waiting: [], chiefIds: ["abc"]))

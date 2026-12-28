@@ -18,9 +18,8 @@ final class BoardBesideTests: XCTestCase {
         }
     }
 
-    /// The whole frame: beside, the agent's way back stands to the right of
-    /// the Board's share and the divider is there; too narrow, the agent
-    /// starts where the content starts and there is no divider.
+    /// The whole frame: beside, the Board and the divider are there; too
+    /// narrow, the agent covers the Board and there is no divider.
     func testTheAgentStandsBesideTheBoardOrOverIt() throws {
         _ = NSApplication.shared
         defer { DemoWindow.stopAccessibility() }
@@ -34,23 +33,31 @@ final class BoardBesideTests: XCTestCase {
                 client.visible = true
                 client.connected = true
                 let nav = boardNav()
+                let keys = KeyRouter()
                 nav.openAgent(agent.id)
                 let window = DemoWindow(size: NSSize(width: width, height: 900)) {
-                    PanelView(client: client, board: BoardState(), nav: nav)
+                    PanelView(client: client, keys: keys, board: BoardState(), nav: nav)
                 }
                 defer { window.close() }
                 window.settle(0.6)
-                let back = try XCTUnwrap(
-                    buttons(in: window).first { $0.label == "Back to the board" },
-                    "\(agent.id) at \(width)")
-                let content = WindowLayout.sidebar + WindowLayout.inset
-                if beside {
-                    XCTAssertGreaterThan(back.frame.minX,
-                                         content + WindowLayout.boardBeside, "\(width)")
-                } else {
-                    XCTAssertLessThan(back.frame.minX, content + 100, "\(width)")
+                let divider = window.elements().first { DemoWindow.label($0) == "Agent width" }
+                XCTAssertEqual(divider != nil, beside, "\(agent.id) at \(width)")
+                if let screen: NSRect = divider?.accessibilityFrame?() {
+                    let x = window.window.convertFromScreen(screen).midX
+                    XCTAssertGreaterThan(x, WindowLayout.sidebar + WindowLayout.inset
+                                            + WindowLayout.boardBeside, "\(width)")
+                    XCTAssertLessThanOrEqual(x, width - WindowLayout.agentBeside + 1, "\(width)")
                 }
-                XCTAssertEqual(window.labels().contains("Agent width"), beside, "\(width)")
+                // Back to the Board: Escape, or its row in the sidebar.
+                keys.send(.deselect)
+                PumpWait.until(timeout: 3) { nav.spot.agent == nil }
+                XCTAssertEqual(nav.spot, WindowSpot(.board), "Escape, \(agent.id) at \(width)")
+                nav.openAgent(agent.id)
+                window.settle(0.2)
+                XCTAssertTrue(buttons(in: window).contains { $0.label.hasPrefix("Board") })
+                XCTAssertTrue(window.press { $0.hasPrefix("Board") }, "\(width)")
+                PumpWait.until(timeout: 3) { nav.spot.agent == nil }
+                XCTAssertEqual(nav.spot, WindowSpot(.board), "\(agent.id) at \(width)")
             }
         }
     }

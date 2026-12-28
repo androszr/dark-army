@@ -91,21 +91,6 @@ final class OverlayRasterTests: XCTestCase {
         }
     }
 
-    func testVignetteOverlayLeavesReadingSurfaceUntouched() throws {
-        for scale in Self.scales {
-            for (name, ground) in Self.grounds {
-                for size in [Self.strip, Self.pane] {
-                    let plain = try render(Optional<EmptyView>.none, scale: scale,
-                                           ground: ground, size: size)
-                    let surface = try render(VignetteOverlay(), scale: scale,
-                                             ground: ground, size: size)
-                    assertSame(plain, surface,
-                               "Signal surface on \(name) \(Int(size.width))pt @\(Int(scale))x")
-                }
-            }
-        }
-    }
-
     func testTheLegacyOverlaysDrawSomethingSoTheComparisonIsNotVacuous() throws {
         for scale in Self.scales {
             let plain = try render(Optional<EmptyView>.none, scale: scale,
@@ -114,12 +99,6 @@ final class OverlayRasterTests: XCTestCase {
                                   ground: Theme.phosphor)
             XCTAssertGreaterThan(worst(plain, scan).delta, 10,
                                  "the Canvas scanlines barely drew @\(Int(scale))x")
-            let plainPane = try render(Optional<EmptyView>.none, scale: scale,
-                                       ground: Theme.phosphor, size: Self.pane)
-            let vignette = try render(LegacyVignette(), scale: scale,
-                                      ground: Theme.phosphor, size: Self.pane)
-            XCTAssertGreaterThan(worst(plainPane, vignette).delta, 10,
-                                 "the multiply vignette barely drew @\(Int(scale))x")
         }
     }
 
@@ -141,19 +120,6 @@ private struct LegacyScanlines: View {
                 y += 3
             }
         }
-        .allowsHitTesting(false)
-    }
-}
-
-/// `VignetteOverlay` before it dropped the multiply blend, verbatim.
-private struct LegacyVignette: View {
-    var body: some View {
-        RadialGradient(
-            colors: [Color.clear, Color.black.opacity(0.45)],
-            center: .center,
-            startRadius: 40,
-            endRadius: 720)
-        .blendMode(.multiply)
         .allowsHitTesting(false)
     }
 }

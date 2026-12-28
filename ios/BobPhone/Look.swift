@@ -24,7 +24,7 @@ extension LookColor {
 
 /// The look's colours as plain `Color`s, by the names the chat's parts were
 /// drawn with: the Chief Agent's and the leads' screens follow the phone's
-/// light or dark. `Theme` is the old dark set and never turns light.
+/// light or dark. `Theme` keeps the old names, with a light partner each.
 enum ChatInk {
     static let bg = Look.canvas.adaptive
     static let text = Look.text.adaptive
@@ -292,5 +292,100 @@ extension View {
 
     func lookSheet(fitted: CGFloat? = nil) -> some View {
         modifier(LookSheetModifier(fitted: fitted))
+    }
+}
+
+extension LookOptions {
+    /// A bar over a page that stays dark: solid while the app is light, since
+    /// light glass over black turns grey under its words.
+    func overDark(app: ColorScheme) -> LookOptions {
+        var options = self
+        if app == .light { options.solidBars = true }
+        return options
+    }
+}
+
+extension View {
+    /// A full-screen page that is dark on a light phone too (the terminal, a
+    /// full-size picture), the clock above it included.
+    func lookDarkPage() -> some View {
+        preferredColorScheme(.dark)
+    }
+
+    /// The bars and notices of such a page: the look of the page that opened
+    /// it. `app` is read there; inside the cover it is always dark.
+    func lookBarsOverDark(app: ColorScheme) -> some View {
+        transformEnvironment(\.lookOptions) { $0 = $0.overDark(app: app) }
+            .environment(\.colorScheme, app)
+    }
+
+    /// A row that waits, was answered or cannot be chosen. In dark it fades
+    /// to `dark`; in light it turns grey instead, since any fade takes
+    /// `subtle` words under 4.5:1.
+    func lookQuiet(_ on: Bool, dark: Double) -> some View {
+        modifier(LookQuiet(on: on, dark: dark))
+    }
+
+    /// A pressable card or row whose words stay readable while it is off
+    /// (an idea's page during its Undo). The system's plain button fades
+    /// them; light greys them instead, dark keeps the system's.
+    func lookPress() -> some View { modifier(LookPress()) }
+
+    /// The same for a menu's own label.
+    func lookMenuPress() -> some View { modifier(LookMenuPress()) }
+}
+
+private struct LookPress: ViewModifier {
+    @Environment(\.colorScheme) private var scheme
+
+    @ViewBuilder
+    func body(content: Content) -> some View {
+        if scheme == .light {
+            content.buttonStyle(LookSteadyStyle())
+        } else {
+            content.buttonStyle(.plain)
+        }
+    }
+}
+
+private struct LookMenuPress: ViewModifier {
+    @Environment(\.colorScheme) private var scheme
+
+    @ViewBuilder
+    func body(content: Content) -> some View {
+        if scheme == .light {
+            content.menuStyle(.button).buttonStyle(LookSteadyStyle())
+        } else {
+            content
+        }
+    }
+}
+
+private struct LookSteadyStyle: ButtonStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        Face(configuration: configuration)
+    }
+
+    private struct Face: View {
+        @Environment(\.isEnabled) private var isEnabled
+        let configuration: Configuration
+
+        var body: some View {
+            configuration.label
+                .saturation(isEnabled ? 1 : 0)
+                .opacity(configuration.isPressed ? 0.7 : 1)
+        }
+    }
+}
+
+private struct LookQuiet: ViewModifier {
+    @Environment(\.colorScheme) private var scheme
+    let on: Bool
+    let dark: Double
+
+    func body(content: Content) -> some View {
+        content
+            .saturation(on && scheme == .light ? 0 : 1)
+            .opacity(on && scheme == .dark ? dark : 1)
     }
 }

@@ -371,20 +371,6 @@ enum ScanlineTile {
     }
 }
 
-/// Soft CRT falloff. Static, board window only.
-///
-/// **Normal blending, deliberately.** This used the multiply blend mode, which
-/// forces an offscreen pass over the whole pane on every redraw — and buys
-/// nothing here: multiply with a source colour of pure black is
-/// `(1 − αs)·Cd`, which is exactly normal compositing of black at `αs`. That
-/// holds **only while the gradient is black**: tint it and the blend mode
-/// matters again, so put it back if you do.
-struct VignetteOverlay: View {
-    var body: some View {
-        EmptyView()
-    }
-}
-
 /// The one button chrome, in four variants (F5). Not `.borderedProminent`.
 ///
 /// - `.primary` — filled accent, `accentInk` words: the one verb a surface

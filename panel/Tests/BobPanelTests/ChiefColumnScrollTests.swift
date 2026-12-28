@@ -4,7 +4,7 @@ import XCTest
 @testable import BobPanel
 
 /// The column has one scroll (`plans/2026-12-22-queue-shares-one-scroll.md`):
-/// the queue is as tall as its questions, it moves with the team below, every
+/// the queue is as tall as its questions, it moves with the list below, every
 /// answer wraps, and his chat is never mounted twice. Views mounted in an
 /// `NSHostingView` at a fixed size and laid out in the test process.
 @MainActor
@@ -22,7 +22,6 @@ final class ChiefColumnScrollTests: XCTestCase {
         CommDrafts.reset()
         MissionTabChoice.shared.selected = "chief"
         MissionTabChoice.shared.flipped = false
-        ChiefTeamChoice.shared.chatHere = false
     }
 
     override func tearDown() async throws {
@@ -34,7 +33,6 @@ final class ChiefColumnScrollTests: XCTestCase {
         windows = []
         MissionTabChoice.shared.selected = ""
         MissionTabChoice.shared.flipped = false
-        ChiefTeamChoice.shared.chatHere = false
         CommDrafts.defaults.removePersistentDomain(forName: suite)
         CommDrafts.defaults = .standard
         CommDrafts.reset()
@@ -100,10 +98,9 @@ final class ChiefColumnScrollTests: XCTestCase {
     }
 
     private func list(_ asks: [ChiefAsk]) -> ChiefQueueList {
-        ChiefQueueList(asks: asks, snoozeChoices: [],
-                       onSnooze: { _, _ in "" }, onParts: { _, _ in "" },
-                       onOption: { _, _ in "" }, onText: { _, _ in "" },
-                       onGroup: { _ in "" }, onChat: { _ in }, onDismiss: { _ in })
+        ChiefQueueList(asks: asks, snoozeChoices: [.init(key: "hour", label: "For an hour")],
+                       onSnooze: { _, _ in "" }, onDismiss: { _ in "" }, onChat: { _ in },
+                       presses: AskPresses())
     }
 
     private func mission(_ asks: [ChiefAsk]) -> MissionSection {
@@ -131,13 +128,18 @@ final class ChiefColumnScrollTests: XCTestCase {
     private typealias Column = ChiefColumn<ChiefQueueList, Probe, AnyView>
 
     private func column(_ client: DaemonClient, missionShown: Bool,
-                        missionOpen: Bool? = nil, team: AnyView? = nil) -> Column {
+                        agents: AnyView? = nil) -> Column {
         ChiefColumn(client: client, missionShown: missionShown,
-                    missionOpen: missionOpen ?? missionShown,
                     hasOwnQuestion: false, onOpenChief: {},
                     asks: { [unowned client] in self.list(client.snapshot.mission.chiefAsks) },
                     chat: { Probe(name: "chat") },
-                    team: { team ?? AnyView(Color.clear.frame(height: 700)) })
+                    agents: { _, _ in agents ?? AnyView(Color.clear.frame(height: 700)) })
+    }
+
+    private func agents(_ client: DaemonClient) -> AgentsColumn {
+        AgentsColumn(client: client, board: BoardState(), needs: NeedsYou(items: []),
+                     sessionCards: [:], width: 360, onOpen: { _ in }, onShowCard: { _ in },
+                     onJump: { _ in }, state: AgentsColumnState(), presses: LookPresses())
     }
 
     // MARK: - The queue
@@ -160,8 +162,8 @@ final class ChiefColumnScrollTests: XCTestCase {
 
     // MARK: - One scroll
 
-    func testTheQueueAndTheTeamShareOneScroll() throws {
-        // His terminal in the middle: the slot is the team.
+    func testTheQueueAndTheListShareOneScroll() throws {
+        // His own page: the list, whichever the middle shows.
         MissionTabChoice.shared.flipped = ChiefPlacement.flippedForTerminal(preference: true)
         let asks = (1...5).map { ask($0) }
         for width: CGFloat in [360, 400] {
@@ -172,15 +174,15 @@ final class ChiefColumnScrollTests: XCTestCase {
                 XCTAssertEqual(scrolls.count, 1, "at \(width)x\(tall)")
                 let document = try XCTUnwrap(scrolls.first?.documentView)
                 let queue = height(list(asks), width: width)
-                XCTAssertEqual(document.frame.height, queue + 1 + 700, accuracy: 4,
+                XCTAssertEqual(document.frame.height, queue + 700, accuracy: 4,
                                "at \(width)x\(tall)")
             }
         }
     }
 
-    /// The real tiles in the slot: as tall as they need, under the queue, in
-    /// the column's one scroll.
-    func testTheFleetTilesMoveWithTheQueueInTheOneScroll() throws {
+    /// The real list: as tall as it needs, under the queue, in the column's
+    /// one scroll.
+    func testTheAgentsMoveWithTheQueueInTheOneScroll() throws {
         MissionTabChoice.shared.flipped = ChiefPlacement.flippedForTerminal(preference: true)
         let asks = (1...5).map { ask($0) }
         let c = client(asks)
@@ -193,28 +195,25 @@ final class ChiefColumnScrollTests: XCTestCase {
             return agent
         }
         c.apply(snap, normalized: "scroll-tiles", via: "test")
-        let tiles = ChiefTeamPanel(client: c, needsYou: [], sessionCards: [:],
-                                   onPress: { _ in }, onShowCard: { _ in }, onJump: { _ in },
-                                   onRestartCard: { _ in }, onBringChatHere: {})
+        let tiles = agents(c)
         for width: CGFloat in [360, 400] {
             let fleet = height(tiles, width: width)
             XCTAssertGreaterThan(fleet, 12 * 40, "at \(width)")
             let queue = height(list(asks), width: width)
             for tall: CGFloat in [400, 900] {
-                let host = mount(column(c, missionShown: true, team: AnyView(tiles)),
+                let host = mount(column(c, missionShown: true, agents: AnyView(tiles)),
                                  width: width, height: tall)
                 let scrolls = all(NSScrollView.self, in: host)
                 XCTAssertEqual(scrolls.count, 1, "at \(width)x\(tall)")
                 let document = try XCTUnwrap(scrolls.first?.documentView)
-                XCTAssertEqual(document.frame.height, queue + 1 + fleet, accuracy: 4,
+                XCTAssertEqual(document.frame.height, queue + fleet, accuracy: 4,
                                "at \(width)x\(tall)")
             }
         }
     }
 
-    /// The footer link is in the one scroll's document, and the wheel over a
-    /// tile's words moves the column.
-    func testTheWheelOverATilesWordsMovesTheColumnDownToTheFooterLink() throws {
+    /// The wheel over a tile's words moves the column.
+    func testTheWheelOverATilesWordsMovesTheColumn() throws {
         MissionTabChoice.shared.flipped = ChiefPlacement.flippedForTerminal(preference: true)
         let c = client((1...5).map { ask($0) })
         var snap = c.snapshot
@@ -226,11 +225,7 @@ final class ChiefColumnScrollTests: XCTestCase {
             return agent
         }
         c.apply(snap, normalized: "scroll-wheel", via: "test")
-        var chatHere = 0
-        let tiles = ChiefTeamPanel(client: c, needsYou: [], sessionCards: [:],
-                                   onPress: { _ in }, onShowCard: { _ in }, onJump: { _ in },
-                                   onRestartCard: { _ in }, onBringChatHere: { chatHere += 1 })
-        let host = mount(column(c, missionShown: true, team: AnyView(tiles)),
+        let host = mount(column(c, missionShown: true, agents: AnyView(agents(c))),
                          width: 360, height: 400)
         let scroll = try XCTUnwrap(all(NSScrollView.self, in: host).first)
         let words = try XCTUnwrap(all(ChatProseTextView.self, in: host)
@@ -243,21 +238,6 @@ final class ChiefColumnScrollTests: XCTestCase {
         words.scrollWheel(with: try XCTUnwrap(NSEvent(cgEvent: wheel)))
         settle(host)
         XCTAssertNotEqual(scroll.contentView.bounds.minY, top, "the column did not move")
-        // To the end, and press the link that brings the chat back.
-        let document = try XCTUnwrap(scroll.documentView)
-        document.scroll(NSPoint(x: 0, y: document.frame.height))
-        settle(host)
-        let window = try XCTUnwrap(host.window)
-        let end = scroll.convert(scroll.bounds, to: nil)
-        for type: NSEvent.EventType in [.leftMouseDown, .leftMouseUp] {
-            window.sendEvent(try XCTUnwrap(NSEvent.mouseEvent(
-                with: type, location: NSPoint(x: end.minX + 40, y: end.minY + 21),
-                modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime,
-                windowNumber: window.windowNumber, context: nil, eventNumber: 0,
-                clickCount: 1, pressure: 1)))
-        }
-        settle(host)
-        XCTAssertEqual(chatHere, 1)
     }
 
     func testTheChatKeepsAUsableHeightUnderALongQueue() throws {
@@ -279,7 +259,9 @@ final class ChiefColumnScrollTests: XCTestCase {
         let host = mount(column(c, missionShown: false), width: 360, height: 900)
         let scroll = try XCTUnwrap(all(NSScrollView.self, in: host).first)
         let chat = try XCTUnwrap(probe("chat", in: host))
-        XCTAssertEqual(chat.frame.height, scroll.frame.height, accuracy: 1)
+        let quiet = height(list([]), width: 360)
+        XCTAssertLessThan(quiet, 60, "an empty queue is one quiet sentence")
+        XCTAssertEqual(chat.frame.height, scroll.frame.height - quiet, accuracy: 1)
         XCTAssertEqual(try XCTUnwrap(scroll.documentView).frame.height, scroll.frame.height,
                        accuracy: 1)
         feed(c, [ask(1)])
@@ -290,20 +272,6 @@ final class ChiefColumnScrollTests: XCTestCase {
         feed(c, [])
         settle(host)
         XCTAssertTrue(try XCTUnwrap(probe("chat", in: host)) === chat)
-    }
-
-    func testThePinOutlivesTheDashboardAndNotTheLeave() {
-        MissionTabChoice.shared.flipped = ChiefPlacement.flippedForTerminal(preference: true)
-        let c = client([])
-        let host = mount(column(c, missionShown: true), width: 360, height: 600)
-        ChiefTeamChoice.shared.chatHere = true
-        settle(host)
-        host.rootView = column(c, missionShown: false, missionOpen: true)
-        settle(host)
-        XCTAssertTrue(ChiefTeamChoice.shared.chatHere, "the dashboard forgot the pin")
-        host.rootView = column(c, missionShown: false, missionOpen: false)
-        settle(host)
-        XCTAssertFalse(ChiefTeamChoice.shared.chatHere)
     }
 
     // MARK: - Answers wrap
@@ -324,6 +292,41 @@ final class ChiefColumnScrollTests: XCTestCase {
                                  height(list([parts(short)]), width: width) + 10,
                                  "part at \(width)")
         }
+        // Several questions at once, in the narrowest column and a short
+        // window: every button keeps the height of its words.
+        MissionTabChoice.shared.flipped = ChiefPlacement.flippedForTerminal(preference: true)
+        defer { DemoWindow.stopAccessibility() }
+        for width in [WindowLayout.columnSqueezed, WindowLayout.columnMin] {
+            for more in ["", " The little station stays closed until every train is counted twice."] {
+                let options = (1...4).flatMap { i in ["Keep", "Drop"].map {
+                    LookOption(id: "\(i)\($0)", label: "\($0) plan \(i) as it is",
+                               detail: "\($0) \(i): it takes an afternoon." + more,
+                               recommended: false)
+                } }
+                let client = client((1...4).map { severalAsks($0, options) })
+                let window = DemoWindow(size: NSSize(width: width, height: 400)) {
+                    self.column(client, missionShown: more.isEmpty)
+                }
+                window.settle(0.4)
+                window.answersAreWhole(options, select: true, "\(width), \(more.count) more letters")
+                window.close()
+            }
+        }
+    }
+
+    /// One that waits, one that spends, and two suggestions of one agent.
+    private func severalAsks(_ i: Int, _ options: [LookOption]) -> ChiefAsk {
+        var one = ask(i)
+        one.about = "The toy station is half built."
+        one.at = Date().timeIntervalSince1970 - 300
+        one.lane = ["blocking", "risky", "next", "next"][i - 1]
+        one.group = i > 2 ? "Hex" : "Lead \(i)"
+        one.groupLabel = one.group
+        one.groupBulk = i > 2
+        one.expiresAt = i > 2 ? Date().timeIntervalSince1970 + 7_200 : 0
+        one.options = options.filter { $0.id.hasPrefix("\(i)") }
+            .map { ChiefAsk.Option(label: $0.label, detail: $0.detail) }
+        return one
     }
 
     private func parts(_ label: String) -> ChiefAsk {

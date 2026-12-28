@@ -15,7 +15,8 @@ PANEL = ROOT / "panel" / "Sources" / "BobPanel"
 
 PAGE_FILES = ("LibraryView.swift", "LibraryReaders.swift", "LibraryState.swift",
               "LibraryRules.swift", "ScoutReportsPane.swift",
-              "FetchedPage.swift", "PageSplit.swift")
+              "FetchedPage.swift", "PageSplit.swift", "LibraryNotes.swift",
+              "LibraryWindow.swift", "MagpieLinks.swift")
 
 
 def _read(path: pathlib.Path) -> str:
@@ -44,39 +45,38 @@ def test_the_plan_models_are_the_iphones_from_their_marker():
             == _from(PHONE / "Plans.swift", "struct PlanRow"))
 
 
-def test_the_page_draws_with_the_new_look_only():
-    for name in PAGE_FILES:
-        code = _code(PANEL / name)
-        assert "Theme." not in code, name
-        assert "LoadingLine(" not in code and "Blankslate(" not in code, name
-        assert "armed" not in code.lower(), name
-        assert "ProgressView" not in code, name
-
 
 def test_each_read_has_only_the_callers_named_here():
     callers: dict[tuple[str, str], int] = {}
     for path in sorted(PANEL.glob("*.swift")):
         code = _code(path)
-        for name in ("plansIndex", "scoutReportsIndex", "scoutReportBody"):
+        for name in ("plansIndex", "scoutReportsIndex", "scoutReportBody",
+                     "knowledgeReport", "hardRulesReport"):
             count = len(re.findall(r"\.%s\(" % name, code))
             if count:
                 callers[(path.name, name)] = count
     assert callers == {
         ("LibraryView.swift", "plansIndex"): 1,
         ("LibraryView.swift", "scoutReportsIndex"): 2,
-        ("LibraryView.swift", "scoutReportBody"): 1,
+        ("LibraryReaders.swift", "scoutReportBody"): 1,
+        ("LibraryView.swift", "knowledgeReport"): 1,
+        ("LibraryView.swift", "hardRulesReport"): 1,
+        ("LibraryWindow.swift", "knowledgeReport"): 1,
+        ("LibraryWindow.swift", "hardRulesReport"): 1,
     }, callers
 
 
 def test_the_plan_is_hashed_from_the_text_that_is_drawn():
     state = _code(PANEL / "LibraryState.swift")
-    assert state.count("BoardCardSheet.digest(") == 1
+    assert state.count("CardWindowView.digest(") == 1
     assert "/api/plan?" not in "".join(_code(p) for p in PANEL.glob("*.swift"))
 
 
 def test_the_library_is_the_reports_case_of_the_wide_pane():
     panel = _code(PANEL / "PanelView.swift")
     assert "LibraryView(" in panel
+    # Its pages hold a press with Undo; none asks for a second one.
+    assert not [name for name in PAGE_FILES if "armed" in _code(PANEL / name).lower()]
     for gone in ("ScoutReportsRail", "leaveReports", "walkReports",
                  "openHighlightedReport", "openReportPath"):
         assert gone not in panel, gone
@@ -94,7 +94,7 @@ def test_the_page_button_waits_under_everything_drawn_over_the_page():
     covered = panel.split("private var pageCovered: Bool {", 1)[1].split("}", 1)[0]
     for over in ("needsShown", "paletteShown", "bands.overlayColumn"):
         assert over in covered, over
-    assert ".onChange(of: pageCovered)" in panel
+    assert ".onChange(of: [pageCovered," in panel
 
 
 def test_the_new_widths_and_source_keys_are_the_named_ones():
@@ -108,8 +108,33 @@ def test_the_new_analytics_words_are_on_both_sides():
     swift = (_read(PANEL / "PanelUsageRules.swift")
              + _read(PANEL / "WindowCommands.swift"))
     events = _read(ROOT / "analytics" / "events.md")
-    for word in ("library_plans", "approve", "library", "follow_up", "plans",
+    for word in ("library_plans", "library_knowledge", "library_rules",
+                 "library_magpie", "knowledge", "hard_rules", "approve", "library", "follow_up", "plans",
                  "refresh", "main_press"):
         assert f'"{word}"' in python, word
         assert f'"{word}"' in swift, word
     assert "library_plans" in events
+
+
+def test_one_library_window_replaces_the_two_old_ones():
+    main = _code(PANEL / "main.swift")
+    for gone in ("KnowledgeView.swift", "KnowledgeWindow.swift", "HardRulesWindow.swift"):
+        assert not (PANEL / gone).exists(), gone
+    assert main.count("libraryWindow?.forceClose()") == 2
+    assert "libraryWindow?.applyScale(percent)" in main
+    assert "libraryWindow?.isVisiblyOnScreen" in main
+    keys = _code(PANEL / "KeyMonitor.swift")
+    assert "libraryWindow?.owns(event.window) == true" in keys
+    assert "libraryWindow?.isKey == true" in keys
+
+
+def test_settings_still_opens_a_projects_notes_and_rules():
+    main = _code(PANEL / "main.swift")
+    assert "actions.onKnowledge = {" in main and "actions.onHardRules = {" in main
+    assert "openLibrary(.knowledge, root: root" in main
+    assert main.count("openLibrary(.rules, root: root, via: via)") == 2
+
+
+def test_a_sent_address_is_opened_in_one_place():
+    assert "NSWorkspace.shared.open(" not in _code(PANEL / "MagpieLinks.swift")
+    assert "ScoutingPane.sourceLink(" in _code(PANEL / "MagpieLinks.swift")

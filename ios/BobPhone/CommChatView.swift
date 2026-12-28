@@ -46,9 +46,6 @@ struct CommChatView: View {
     /// working sign over it (the Chief's and a lead's chat). False, the
     /// agent sheet: its own dock, permission card and working line.
     var asksInField: Bool = false
-    /// A page of the look around the chat, which keeps its own ask cards.
-    var followsLook: Bool = false
-    @Environment(\.colorScheme) private var scheme
     /// The chat's reply size: the body type, growing with the person's text.
     @ScaledMetric(relativeTo: .body) private var replyBase: CGFloat = 17
     /// Whose message field folds the bar into the strip over this chat.
@@ -414,8 +411,6 @@ struct CommChatView: View {
             })
         }
         .background(ChatInk.bg)
-        // The agent sheet around this chat is the old dark one.
-        .environment(\.colorScheme, asksInField || followsLook ? scheme : .dark)
         .overlay(alignment: .top) {
             if copied {
                 Text(Self.copiedWord)
@@ -2178,7 +2173,7 @@ struct ChatReceiptLine: View {
     var body: some View {
         Text(text)
             .font(Theme.Text.micro.mono())
-            .foregroundStyle(CommPhoneLook.turn.opacity(0.85))
+            .foregroundStyle(CommPhoneLook.turn)
             .frame(maxWidth: .infinity, alignment: .leading)
             .accessibilityLabel(text.replacingOccurrences(of: "✓ ", with: ""))
     }
@@ -2339,7 +2334,7 @@ struct ChatPersonBubble: View {
                 if let label {
                     Text(label)
                         .font(Theme.Text.meta.mono(.medium))
-                        .foregroundStyle(ChatInk.accent.opacity(pending ? 0.7 : 1))
+                        .foregroundStyle(ChatInk.accent)
                         .padding(.horizontal, 12)
                         .padding(.vertical, 7)
                         .background(RoundedRectangle(cornerRadius: 18, style: .continuous)
@@ -2353,7 +2348,7 @@ struct ChatPersonBubble: View {
                     // agent's replies, which quote paths and commands.
                     Text(CommChat.linked(text, names: names, titles: titles))
                         .font(Theme.Text.body.prose())
-                        .foregroundStyle(ChatInk.text.opacity(pending ? 0.7 : 1))
+                        .foregroundStyle(pending ? ChatInk.dim : ChatInk.text)
                         .textSelection(.enabled)
                         .fixedSize(horizontal: false, vertical: true)
                         .padding(.horizontal, 14)
@@ -2413,7 +2408,7 @@ struct ChatHelperLine: View {
                     CommPhoneCaret()
                     Text(CommChat.helperLine(helper))
                         .font(Theme.Text.micro.mono())
-                        .foregroundStyle(CommPhoneLook.cyber.opacity(0.85))
+                        .foregroundStyle(CommPhoneLook.cyber)
                         .fixedSize(horizontal: false, vertical: true)
                         .multilineTextAlignment(.leading)
                     Text(open ? "▾" : "▸")

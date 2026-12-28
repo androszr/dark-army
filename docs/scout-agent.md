@@ -1,6 +1,6 @@
-# Scout
+# Scout Agent
 
-Scout is a standing agent beside the Chief Agent. Once a day Dark Army collects
+The Scout Agent is a standing agent beside the Chief Agent. Once a day Dark Army collects
 what is new on his sources, he reads the best of it, compares it with what Dark
 Army has and writes a short brief. Built 26 Dec 2026
 (`plans/2026-12-26-scout-agent.md`). Code: `scout_sources.py` (the list, the
@@ -16,8 +16,13 @@ is `docs/scout-agent-brief.md`. The list he fills is `docs/scouting.md`.
 hand-off and by a clear on old rules. `_is_mission_session` is false for him, so
 no verb that acts on the person's word is his. He wears an ordinary cast name.
 
-**The person talks to him directly**: his terminal and chat take typing like a
-Lead's. The Chief Agent reaches him with `dark_army_delegate`, `target:
+He and the Delivery Agent open when the Chief Agent is started
+(`docs/delivery-lead.md`, *Opened with the Chief Agent*): a greeting, no reading. That leaves `on` as it was.
+
+**The person may write to him** in his chat or his terminal; a quiet line in the
+window says the Chief Agent is the better way. The paired bot may not
+(`chief_owns`), and whose words they are is decided by the door
+(`docs/delivery-lead.md`, *Who talks to whom*). The Chief Agent reaches him with `dark_army_delegate`, `target:
 "scout"` (one tab, never cleared, no cards). His daily brief goes back to the
 Chief Agent as any delegate's answer, and a question he asks is the Chief
 Agent's to settle (`_question_owner`).
@@ -45,6 +50,10 @@ Agent's to settle (`_question_owner`).
   lost record holds the card, and a card filed by a reading or planning run he
   caused carries it too (`scout_stamp_for`). The stages of a card split after
   a Start are new plans, so each waits for its own press.
+- **No name a run chose reaches his terminal unless it is plain**: a report's
+  path is typed only when its folder is letters, digits, `-`, `_` and `.`
+  (`PLAIN_FOLDER_RE`), else its date alone, and every line loses its control
+  characters (`typed_line`).
 - **His words reach the Chief Agent marked** as from the web (`FROM_THE_WEB`),
   and a question of his that names spending, deleting or publishing is the
   person's (`chief.names_risk`).
@@ -53,7 +62,10 @@ What is left. A `read` and a planning run are ordinary card sessions that read
 the page themselves, with more tools than the reader has; nothing is built from
 either before the person has seen it. And a page that steers him could have the
 reader fetch an address carrying words from this checkout: his brief forbids it
-and the reader takes one link at a time, but no wall stops it. A papercut card such a run
+and the reader takes one link at a time, but no wall stops it. The person's
+last word there is a right for the conversation, not for one idea: until another
+prompt comes, he may put any idea on the board on it, not only the one they
+meant. A papercut card such a run
 files is not stamped; it has no plan and waits in Prep.
 
 ## His day
@@ -84,7 +96,7 @@ His alone, resolved from the channel port and its secret; one call at a time.
 |---|---|
 | `brief` | Checks the day's `findings.json` (`daily_problems`: up to six ideas, each with its link and a `path:line`, at most one must-steal with its five answers), records the day's line and orders a must-steal's plan when he may |
 | `read` | One link read in depth by its own scouting run (`scouting_add`); at most ten a day. He is told when it is finished |
-| `plan` | Plans for ideas the person asked for in his chat, refused in a turn Dark Army's own line opened; at most five a day |
+| `plan` | Plans for ideas asked for in his chat: only when the person wrote last or a hand-off of the Chief Agent's stands unanswered (`_scout_was_asked`), so never in a turn Dark Army's own line opened nor, until somebody writes again, after a restart; at most five a day |
 | `sources`, `add_source`, `drop_source` | His list. A pasted repository becomes its releases, a page the feed it names, else the page itself |
 
 **He orders a plan himself** only while the person's switch is on
@@ -95,17 +107,19 @@ page's own **Create plans** (`scouting_plan`): a Prep card and a planning run.
 ## His record
 
 `~/.dark-army/scout-agent.json` (0600, `_PRIVATE_FILES`): `on` (null until the person
-first opens him, which turns the daily reading on), `orders`, `hour`, `sources`,
+first comes to him on the Mac, open already or not, which turns the daily reading on), `orders`, `hour`, `sources`,
 `seen`, `health`, `days`, `ordered`, `reads`, `lines`. Unknown keys are kept.
 
 ## Where he is seen
 
-The Mac's sidebar has **Scout** under Agents, after the Chief Agent. The place
+The Mac's sidebar has **Scout Agent** under Agents, after the Chief Agent. The place
 holds his conversation and, beside it, the Scouting list with his day, his
 switches and his sources above it. The old Scouting row under More is gone; its
-page is this one. `scout_open` and `scout_set` are desk only. On the phone his
-open tab stands with the other conversations, named Scout, and his ideas are in
-**Ideas to borrow**.
+page is this one. `scout_set` is desk only. On the phone he has a row and a page of his own
+with a message field, his ideas behind the button at the top
+(`docs/phone-contract.md`, *The Scout Agent and the Delivery Agent*).
+`scout_open` from a phone opens his tab or finds it alive
+(`open_mission_tab(scout=True)`) and never turns the daily reading on.
 
 ## Counted
 

@@ -38,8 +38,9 @@ enum FleetRailLayout {
     static let grabWidth: CGFloat = 7
 
     /// The toolbar button's hover and spoken words.
-    static func tooltip(hidden: Bool) -> String {
-        (hidden ? "Show the Chief Agent column" : "Hide the Chief Agent column") + " — ⌥⌘0"
+    static func tooltip(hidden: Bool, at place: WindowPlace) -> String {
+        (hidden ? "Show " : "Hide ")
+            + (AgentSide(place)?.title ?? "the Chief Agent column") + " — ⌥⌘0"
     }
 }
 
@@ -50,6 +51,8 @@ enum FleetRailLayout {
 struct FleetRailDivider: View {
     @Binding var width: CGFloat
     let commit: (CGFloat) -> Void
+    /// What stands right of it (`AgentSide.title(at:)`).
+    let holds: String
     @State private var start: CGFloat?
 
     var body: some View {
@@ -70,7 +73,7 @@ struct FleetRailDivider: View {
             }
             .zIndex(1)
             .accessibilityElement()
-            .accessibilityLabel("Chief Agent column width")
+            .accessibilityLabel("\(holds) width")
             .accessibilityValue("\(Int(width)) points")
             .accessibilityAdjustableAction { direction in
                 switch direction {

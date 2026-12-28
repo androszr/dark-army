@@ -2,7 +2,7 @@ import XCTest
 @testable import BobPanel
 
 /// `reply_via` is the daemon's word for which route the next reply takes.
-/// The panel reads it verbatim and names it in the reply box; it decides
+/// The panel reads it verbatim and names it on Send; it decides
 /// nothing from it. An older daemon sends no key, and Swift's synthesized
 /// `Decodable` would throw on that — so the tolerant default is the point.
 final class ReplyViaDecodeTests: XCTestCase {
@@ -27,16 +27,12 @@ final class ReplyViaDecodeTests: XCTestCase {
     func testUnknownValueIsKeptAndReadsAsTheChannel() throws {
         let a = try agent(#"{"session_id": "s1", "reply_via": "pigeon"}"#)
         XCTAssertEqual(a.replyVia, "pigeon")
-        XCTAssertEqual(ReplyBar.placeholder(replyVia: a.replyVia), "Reply…")
-        XCTAssertEqual(ReplyBar.sendHelp(replyVia: a.replyVia),
+        XCTAssertEqual(MessageRoute.reply(via: a.replyVia).help,
                        "Sent through Dark Army's channel")
     }
 
-    func testTypedNamesTheTerminalInPlaceholderAndHelp() {
-        XCTAssertEqual(ReplyBar.placeholder(replyVia: "typed"),
-                       "Reply — typed into its terminal…")
-        XCTAssertTrue(ReplyBar.sendHelp(replyVia: "typed").contains("input line"))
-        XCTAssertEqual(ReplyBar.placeholder(replyVia: ""), "Reply…")
-        XCTAssertEqual(ReplyBar.placeholder(replyVia: "channel"), "Reply…")
+    func testTypedNamesTheTerminalInTheHelp() {
+        XCTAssertTrue(MessageRoute.reply(via: "typed").help.contains("input line"))
+        XCTAssertTrue(MessageRoute.reply(via: "codex").help.contains("Codex"))
     }
 }

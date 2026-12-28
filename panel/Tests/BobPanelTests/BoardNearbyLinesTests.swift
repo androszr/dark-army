@@ -59,7 +59,7 @@ final class BoardNearbyLinesTests: XCTestCase {
         let state = BoardState()
         state.projectFilter = []
         state.query = ""
-        state.rowFlips = []
+        state.columnFlips = []
         state.epicFolds = []
         #if DEBUG
         BoardCardView.bodyEvaluations = 0

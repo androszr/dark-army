@@ -1,10 +1,10 @@
 # host/tests/test_cyber_field.py
 """The cyber composer (5 Dec 2026, plans/2026-12-05-comm-cyber-composer.md).
 
-`CyberField.swift` is one Foundation-only file, byte-equal on the Mac and the
-phone, run here under `swiftc`. The field draws the hosted terminal's cyber
-cursor and decrypting letters; a send plays the terminal's Enter episode over
-the whole dock; the chats no longer draw a "thinking" row under the replies.
+`CyberField.swift` is the phone's Foundation-only rule for the effects of the
+field in an agent's chat, run here under `swiftc`. The Mac's message field and
+the phone's draw none (`test_mac_message_field.py`); the chats draw no
+"thinking" row under the replies.
 """
 
 import shutil
@@ -20,18 +20,16 @@ PANEL = REPO / "panel" / "Sources" / "BobPanel"
 PHONE = REPO / "ios" / "BobPhone"
 
 
-def test_the_mac_and_the_phone_share_one_file():
-    panel = (PANEL / "CyberField.swift").read_text()
+def test_only_the_phone_keeps_the_effects():
+    assert not (PANEL / "CyberField.swift").exists()
     phone = (PHONE / "CyberField.swift").read_text()
-    assert panel == phone, (
-        "ios/BobPhone/CyberField.swift has drifted from the panel's copy — "
-        "mirror the edit onto the other side; never re-baseline one side.")
-    assert "import Foundation" in panel
-    assert "SwiftUI" not in panel.split("enum CyberField")[1]
-    assert "import AppKit" not in panel and "import UIKit" not in panel
+    assert "import Foundation" in phone and "import UIKit" not in phone
+    mac = (PANEL / "CyberComposer.swift").read_text()
+    for word in ("CyberFieldOverlay", "CyberDockRain", "CyberEdgeSweep", "CADisplayLink"):
+        assert word not in mac, word
 
 
-def test_both_comm_composers_are_the_cyber_field():
+def test_the_phones_message_field_is_the_cyber_field_plain():
     # The phone's message field is the same UIKit field, plain: the system's
     # caret and no letter effects, rain or edge sweep.
     field = (PHONE / "MessageField.swift").read_text()
@@ -41,22 +39,9 @@ def test_both_comm_composers_are_the_cyber_field():
     assert "var plain: Bool = false" in composer
     assert "textView.hidesCaret = false" in composer
     assert "if !view.plain { view.layer2.typed(old: old, new: text) }" in composer
-    mac = (PANEL / "MissionChatPane.swift").read_text()
-    assert "CyberTextFieldMac(text: $draft" in mac
-    assert "CyberDockRainMac(sentAt: sentAt" in mac
-    assert "CyberEdgeSweepMac(sentAt: sentAt)" in mac
     # An agent's chat on the phone writes through that same message field.
     assert "MessageField(" in (PHONE / "ConversationView.swift").read_text()
     assert "CyberTextField(" not in (PHONE / "AnswerBox.swift").read_text()
-
-
-def test_a_send_stamps_the_episode_and_clears_it_after():
-    # The phone's plain message field plays no episode.
-    for path in (PANEL / "MissionChatPane.swift",):
-        text = path.read_text()
-        assert "sentAt = stamp" in text
-        assert "CyberField.enterTime + 0.1" in text
-        assert "if sentAt == stamp { sentAt = nil }" in text
 
 
 def test_the_thinking_row_under_the_replies_is_gone():
@@ -68,22 +53,16 @@ def test_the_thinking_row_under_the_replies_is_gone():
 
 def test_the_overlays_take_no_touch_and_respect_reduce_motion():
     phone = (PHONE / "CyberComposer.swift").read_text()
-    mac = (PANEL / "CyberComposer.swift").read_text()
     assert phone.count(".allowsHitTesting(false)") == 2
-    assert mac.count(".allowsHitTesting(false)") == 2
     assert "layer2.isUserInteractionEnabled = false" in phone
-    assert "override func hitTest(_ point: NSPoint) -> NSView? { nil }" in mac
     assert phone.count("if let sentAt, !reduceMotion") == 2
-    assert mac.count("if let sentAt, !reduceMotion") == 2
     assert "UIAccessibility.isReduceMotionEnabled" in phone
-    assert "accessibilityDisplayShouldReduceMotion" in mac
 
 
 def test_the_layer_ticks_only_while_there_is_something_to_draw():
     phone = (PHONE / "CyberComposer.swift").read_text()
-    mac = (PANEL / "CyberComposer.swift").read_text()
     wanted = ("caret && !reduced || !decodes.isEmpty || scatterStart != nil")
-    assert wanted in phone and wanted in mac
+    assert wanted in phone
 
 
 SWIFT_HARNESS = r'''
@@ -103,7 +82,7 @@ def test_the_rules_run(tmp_path):
     main = tmp_path / "main.swift"
     main.write_text(SWIFT_HARNESS)
     out = tmp_path / "cyber"
-    swift_build.build([PANEL / "CyberField.swift"], name=out.name,
+    swift_build.build([PHONE / "CyberField.swift"], name=out.name,
                       harness=main.read_text(), flags=("-O",), timeout=300,
                       missing="skip", into=out.parent)
     assert subprocess.run([str(out)], capture_output=True, text=True,

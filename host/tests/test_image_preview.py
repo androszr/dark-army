@@ -683,9 +683,8 @@ def test_closing_a_picture_returns_to_the_same_conversation():
     assert ".picturePopup($picture, client: client)" in pane
     popup = view[view.index("struct PicturePopup"):
                  view.index("struct PhoneImageSheetView")]
-    assert "fullScreenCover(item: pick)" in view and "dismiss()" in popup
-    assert 'Image(systemName: "xmark")' in popup
-    assert 'accessibilityLabel("Close picture")' in popup
+    assert "fullScreenCover(item: $pick)" in view and "dismiss()" in popup
+    assert 'LookRoundButton(symbol: "xmark", label: "Close picture") { dismiss() }' in popup
 
 
 def test_the_chats_show_pictures_as_thumbnails_both_sides():

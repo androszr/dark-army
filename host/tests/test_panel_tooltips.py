@@ -57,13 +57,12 @@ def test_icon_only_controls_keep_a_spoken_label():
         assert f'accessibilityLabel("{label}")' in card, label
 
     # History is the insights page (20 Dec 2026): each figure speaks one
-    # sentence the daemon composed (`figure.spoken`), and the project picker
-    # keeps its label. The per-tile words and the person switch are gone.
+    # sentence the daemon composed (`figure.spoken`). The project is the
+    # sidebar's. The per-tile words and the person switch are gone.
     history = _read("HistoryView.swift")
     insights = _read("HistoryInsightsViews.swift")
     views = _read("HistoryDeskViews.swift")
     assert ".accessibilityLabel(figure.spoken)" in insights
-    assert 'accessibilityLabel("Project")' in history
     assert 'accessibilityLabel("Person")' not in history
     assert '"On the cards"' not in views + history
     assert HELP not in history

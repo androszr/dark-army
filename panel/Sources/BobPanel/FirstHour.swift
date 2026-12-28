@@ -79,61 +79,28 @@ struct FirstHourStrip: View {
         if !rows.isEmpty || !quiet.isEmpty {
             VStack(alignment: .leading, spacing: 8) {
                 ForEach(quiet) { launch in
-                    HStack(alignment: .firstTextBaseline, spacing: 8) {
-                        mark
-                        VStack(alignment: .leading, spacing: 2) {
-                            said(QuietLaunch.line, Theme.phosphorBright)
-                            said(launch.subject, Theme.muted)
-                        }
-                        Spacer(minLength: 8)
-                        Button(QuietLaunch.action) { onOpen(launch) }
-                            .clickable()
-                    }
+                    LookBanner(tone: .warning, title: QuietLaunch.line, detail: launch.subject,
+                               verb: LookVerb(id: "quiet:\(launch.id)", title: QuietLaunch.action,
+                                              role: .outlined) { onOpen(launch) })
                 }
                 ForEach(rows) { row in
-                    HStack(alignment: .firstTextBaseline, spacing: 8) {
-                        mark
-                        VStack(alignment: .leading, spacing: 2) {
-                            said(row.title, Theme.phosphorBright)
-                            if !row.detail.isEmpty { said(row.detail, Theme.muted) }
-                            if !row.command.isEmpty {
-                                Text(row.command)
-                                    .font(Theme.mono(11))
-                                    .foregroundStyle(Theme.phosphorBright)
-                                    .textSelection(.enabled)
-                            }
-                        }
-                        Spacer(minLength: 8)
-                        if !row.command.isEmpty {
-                            Button("Copy") {
-                                NSPasteboard.general.clearContents()
-                                NSPasteboard.general.setString(row.command,
-                                                               forType: .string)
-                            }
-                            .clickable()
-                        }
-                    }
+                    LookBanner(tone: .warning, title: row.title,
+                               detail: [row.detail, row.command].filter { !$0.isEmpty }
+                                   .joined(separator: "\n"),
+                               verb: row.command.isEmpty ? nil : LookVerb(
+                                   id: "copy:\(row.id)", title: "Copy", role: .outlined,
+                                   spoken: "Copy the command") {
+                                       NSPasteboard.general.clearContents()
+                                       NSPasteboard.general.setString(row.command,
+                                                                      forType: .string)
+                                   })
                 }
             }
-            .font(.caption)
             .padding(.horizontal, 12)
             .padding(.vertical, 8)
             .frame(maxWidth: .infinity, alignment: .leading)
-            .background(Theme.bg)
-            .overlay(alignment: .bottom) { Divider() }
+            .background(Look.canvas)
         }
-    }
-
-    private var mark: some View {
-        Image(systemName: "exclamationmark.circle")
-            .foregroundStyle(Theme.amber)
-            .accessibilityHidden(true)
-    }
-
-    private func said(_ words: String, _ colour: Color) -> some View {
-        Text(words)
-            .foregroundStyle(colour)
-            .fixedSize(horizontal: false, vertical: true)
     }
 }
 
@@ -147,17 +114,17 @@ struct QuietTerminalSheet: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
             HStack {
-                Text(launch.subject).font(Theme.mono(12, weight: .semibold))
+                Text(launch.subject).lookFont(.strong, .semibold).foregroundStyle(Look.text)
                 Spacer(minLength: 8)
-                Button("Done", action: close)
+                LookVerbButton(verb: LookVerb(id: "done", title: "Done", role: .plain,
+                                              action: close))
                     .keyboardShortcut(.cancelAction)
-                    .clickable()
             }
             TerminalPane(agent: .stub(sessionId: launch.id), client: client)
         }
         .padding(12)
         .frame(width: 760, height: 480)
-        .background(Theme.bg)
+        .background(Look.canvas)
     }
 }
 
@@ -189,7 +156,8 @@ enum FirstVisit {
         switch place {
         case .chief:
             return "The Chief Agent runs on your Claude account and may start "
-                + "cards."
+                + "cards. The Scout Agent and the Delivery Agent open with him "
+                + "and wait."
         case .delivery:
             return "This agent runs on your Claude account, watches how your "
                 + "cards move and may repair small causes itself."
@@ -197,8 +165,9 @@ enum FirstVisit {
             return "Support Agents run on a smaller model on this Mac, through "
                 + "Ollama, not on your Claude account."
         case .scout:
-            return "Scout runs on your Claude account, and once you open him "
-                + "he reads every day."
+            return "The Scout Agent runs on your Claude account, and from "
+                + "your first visit here he reads every day. You can switch "
+                + "that off on his page."
         default:
             return ""
         }
@@ -290,24 +259,22 @@ struct FirstVisitSheet: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
-            Text(place.title).font(Theme.mono(14, weight: .semibold))
+            Text(place.title).lookFont(.lead, .semibold).foregroundStyle(Look.text)
                 .accessibilityAddTraits(.isHeader)
-            Text(FirstVisit.sentence(place))
-                .font(.body)
+            Text(FirstVisit.sentence(place)).lookFont(.body).foregroundStyle(Look.text)
                 .fixedSize(horizontal: false, vertical: true)
             HStack(spacing: 8) {
                 Spacer(minLength: 0)
-                Button("Not now", action: cancel)
+                LookVerbButton(verb: LookVerb(id: "not_now", title: "Not now", role: .plain,
+                                              action: cancel))
                     .keyboardShortcut(.cancelAction)
-                    .clickable()
-                Button(FirstVisit.openWord, action: open)
+                LookVerbButton(verb: LookVerb(id: "open", title: FirstVisit.openWord, role: .main,
+                                              action: open))
                     .keyboardShortcut(.defaultAction)
-                    .clickable()
             }
         }
-        .foregroundStyle(Theme.phosphorBright)
         .padding(20)
         .frame(width: 420)
-        .background(Theme.bg)
+        .background(Look.canvas)
     }
 }

@@ -1,10 +1,10 @@
-"""The Delivery Lead: who it is, what it may use and what is typed to it.
+"""The Delivery Agent: who it is, what it may use and what is typed to it.
 
 A standing agent beside the Chief Agent (`chief.py`). It watches how work
 flows through Dark Army (`factory_flow.py`), explains the worst step and
-repairs small causes in its own lane (`factory_fix.py`). It talks to the Chief
-Agent only; the person reads its conversation and never writes in it
-(`docs/delivery-lead.md`). Pure: no session, no clock, no I/O but the brief.
+repairs small causes in its own lane (`factory_fix.py`). It reports to the
+Chief Agent; the person may write to it too and is answered in its own
+conversation (`docs/delivery-lead.md`). Pure: no session, no clock, no I/O but the brief.
 """
 
 from __future__ import annotations
@@ -13,7 +13,7 @@ from pathlib import Path
 
 from . import channel_server, mission
 
-NAME = "Delivery Lead"
+NAME = "Delivery Agent"
 TAB_NAME = NAME
 DISPLAY_NAME = NAME
 AGENT_NAME = "dark-army-delivery-lead"
@@ -25,9 +25,9 @@ BRIEF_RELPATH = "docs/delivery-lead-brief.md"
 #: The hand-off target (`chief.DELEGATES`) and the tab's flag on the record.
 TARGET = "delivery"
 #: How Dark Army's lines name it in a sentence.
-WHO = "the Delivery Lead"
+WHO = "the Delivery Agent"
 
-READY_NAME = "Delivery Lead - Ready"
+READY_NAME = "Delivery Agent - Ready"
 TITLE_PREFIX = "[Delivery]: "
 
 FIX_TOOL = "mcp__%s__%s" % (channel_server.CURRENT_NAME,
@@ -45,22 +45,25 @@ DISALLOWED_TOOLS = ("AskUserQuestion",) + tuple(
     f"mcp__{name}__{channel_server.tool_name(verb, name)}"
     for name in channel_server.NAMES for verb in _DENIED_VERBS)
 
-OPENING_INTRO = "Introduce yourself as the Delivery Lead in one line"
+OPENING_INTRO = "Introduce yourself as the Delivery Agent in one line"
+#: What an older Dark Army called it: a tab saved then, and the opening of a
+#: conversation begun then.
+LEGACY_NAMES = ("Delivery Lead",)
+LEGACY_INTROS = ("Introduce yourself as the Delivery Lead in one line",)
 OPENING_PROMPT = (
     OPENING_INTRO + ", then read the factory figures and say in at most five "
     "short lines which step holds work up most and what you would look at "
-    "first. Change nothing. You report to the Chief Agent and never address "
-    "the person.")
+    "first. Change nothing. You report to the Chief Agent; when the person "
+    "writes to you here, answer them here.")
+#: Its opening when Dark Army opens it beside a newly started Chief Agent
+#: (`daemon_standing_open.py`): a greeting and no work.
+QUIET_PROMPT = OPENING_INTRO + ", and nothing else. Read nothing and start nothing."
 #: The opening of the chat that replaces it after a clear on old rules.
 REOPEN_PROMPT = (
     OPENING_INTRO + ", then say in one sentence that you run on the current "
     "rules, and nothing else.")
 
-#: Why a reply or a typed line from the person is turned away.
-READ_ONLY_REFUSAL = (
-    "The Delivery Lead only takes messages from the Chief Agent. Ask him, "
-    "and he passes it on.")
-ONLY_REFUSAL = "only the Delivery Lead may do that"
+ONLY_REFUSAL = "only the Delivery Agent may do that"
 
 
 def allowed_tools(root, _projects=()) -> tuple:
@@ -101,7 +104,7 @@ def row_name(request: str, generated: str = "") -> str:
 
 def is_ours(text) -> bool:
     """Whether a turn is one of Dark Army's own openings."""
-    return str(text or "").startswith(OPENING_INTRO)
+    return str(text or "").startswith((OPENING_INTRO, *LEGACY_INTROS))
 
 
 # --- what Dark Army types to it ----------------------------------------------
@@ -111,7 +114,7 @@ WAKE_HEAD = "FACTORY from Dark Army"
 
 def bottleneck_text(line: str) -> str:
     """The wake for a step that stays stuck."""
-    return (f"{WAKE_HEAD}: {line} Find out why. End with a short report for "
+    return (f"{WAKE_HEAD}: {line}{FIND_OUT}End with a short report for "
             "the Chief Agent: what is stuck, the numbers, the cause and one "
             "proposed fix with what it should save. If the fix is small and "
             "your lane is open, start it with dark_army_factory_fix.")
@@ -124,7 +127,19 @@ def measured_text(line: str) -> str:
             "for the Chief Agent.")
 
 
+#: What marks the watch's own two lines (`is_watch_line`).
+FIND_OUT = " Find out why. "
+DAILY = f"{WAKE_HEAD}: daily report. "
+
+
+def is_watch_line(text) -> bool:
+    """A line the watch wrote by itself, asking for work or a report: no tab
+    that opened itself is given one (`daemon_factory._delivery_untouched`)."""
+    text = str(text or "")
+    return text.startswith(DAILY) or FIND_OUT in text
+
+
 def daily_text(line: str) -> str:
-    return (f"{WAKE_HEAD}: daily report. {line} Write at most six short lines "
+    return (f"{DAILY}{line} Write at most six short lines "
             "for the Chief Agent: what flowed, what was stuck, what you "
             "changed and whether that helped.")

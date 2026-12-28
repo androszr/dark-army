@@ -37,6 +37,24 @@ final class WindowCommandTests: XCTestCase {
         }
     }
 
+    /// ⇧⌘K and ⇧⌘F open the two windows; ⌘K and ⌘F keep their own.
+    @MainActor
+    func testTheChecksAndTheFlagsHaveAKeyEach() {
+        XCTAssertEqual(press(40, "K", command: true, shift: true), .manualChecks)
+        XCTAssertEqual(press(3, "F", command: true, shift: true), .flags)
+        XCTAssertEqual(press(40, "k", command: true), .find)
+        XCTAssertEqual(press(3, "f", command: true), .searchView)
+        XCTAssertEqual(WindowCommands.glyph(.manualChecks), "⇧⌘K")
+        XCTAssertEqual(WindowCommands.glyph(.flags), "⇧⌘F")
+        let menu = NSMenu()
+        WindowMenus(nav: WindowNav(), keys: KeyRouter(), window: { nil }, show: {})
+            .addAppItems(to: menu)
+        XCTAssertTrue(menu.items.map(\.title).contains("Manual Checks"))
+        XCTAssertEqual(ChecksRules.root(["/a"], chosen: ["a"]), "/a")
+        XCTAssertEqual(ChecksRules.root(["/a", "/b"], chosen: ["a", "b"]), "")
+        XCTAssertEqual(ChecksRules.root(["/a"], chosen: []), "")
+    }
+
     func testAHostedTerminalKeepsItsControlKeys() {
         XCTAssertNil(press(WindowKey.digitCodes[1]!, "1", control: true, terminal: true))
         XCTAssertEqual(press(40, "k", command: true, terminal: true), .find)
@@ -48,16 +66,19 @@ final class WindowCommandTests: XCTestCase {
                        .app(.copy))
     }
 
-    func testTheSheetHasSixGroups() {
+    func testTheSheetHasSevenGroups() {
         XCTAssertEqual(TriageLegend.groups.map(\.title),
                        ["Places", "Projects", "Agents", "Going", "Window",
-                        "On the selected agent"])
+                        "On the chosen card", "On the selected agent"])
         XCTAssertFalse(TriageLegend.line.contains("⌘P"))
     }
 
     func testAGreyedCommandSaysSo() {
         let state = WindowCommandState()
         XCTAssertFalse(state.enabled(.back))
+        XCTAssertFalse(state.enabled(.newestMessage))
+        XCTAssertTrue(WindowCommandState(newestMessage: true).enabled(.newestMessage))
+        XCTAssertEqual(WindowCommands.glyph(.newestMessage), "⌘↓")
         XCTAssertFalse(state.enabled(.needsList))
         XCTAssertFalse(state.enabled(.project(1)))
         XCTAssertTrue(state.enabled(.go(.board)))

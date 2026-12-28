@@ -20,7 +20,7 @@ final class DaemonClient: ObservableObject {
     @Published var snapshot = Snapshot() {
         didSet {
             boardFeed.take(snapshot)
-            CommRowFeed.shared.take(snapshot, visible: visible, settings: context.settings)
+            CommRowFeed.shared.take(snapshot, visible: visible)
         }
     }
     /// The board's own feed (`BoardFeed`): the board and its cards observe
@@ -102,7 +102,7 @@ final class DaemonClient: ObservableObject {
     @Published var historyClaude = true
     @Published var historyGrok = true
     /// A held report is on screen while its range is read again
-    /// (`loadHistory`'s cache): the filter bar says "refreshing…".
+    /// (`loadHistory`'s cache): the toolbar says "reading".
     @Published var historyRefreshing = false
     /// Reports already read, by `"range\u{1}root"`, newest last: a range seen
     /// before shows at once while it is read again
@@ -116,12 +116,20 @@ final class DaemonClient: ObservableObject {
     /// When the report on screen was read; `today` is dropped on a new day.
     var historyLoadedAt: Date?
     /// A refresh over a held report failed (not merely cancelled): the
-    /// subtitle says "could not refresh" instead of dropping "refreshing…".
+    /// toolbar says "could not refresh" and the page says why.
     @Published var historyRefreshFailed = false
+    /// Why that refresh failed, in the daemon's words where it sent any.
+    var historyRefreshReason = ""
     /// History's insights (`Insights.Report`, `loadInsights`): the headline,
     /// figures, trend and to-do lines the daemon composes. Read beside the
     /// report above, for the same range and project.
     @Published var insightsLoad: InsightsLoad = .idle
+    /// `historyRefreshing`, `historyRefreshFailed` and its reason, for the
+    /// insights: each read fails alone.
+    @Published var insightsRefreshing = false
+    @Published var insightsRefreshFailed = false
+    var insightsRefreshReason = ""
+    var insightsLoadedAt: Date?
     /// The insights request actually in flight, `"range\u{1}root"` — the
     /// same re-entry guard `historyFetching` is, for the same reason.
     var insightsFetching: String?
@@ -137,7 +145,7 @@ final class DaemonClient: ObservableObject {
     /// The chat's row facts (`CommRowFeed`) read the dictation settings.
     @Published var context = PanelContext() {
         didSet {
-            CommRowFeed.shared.take(snapshot, visible: visible, settings: context.settings)
+            CommRowFeed.shared.take(snapshot, visible: visible)
             answerBars.take(context)
             // The desk token arriving frees the analytics hold (`PanelAnalytics`).
             if !context.deskToken.isEmpty { PanelAnalytics.flushHeld() }
@@ -149,6 +157,8 @@ final class DaemonClient: ObservableObject {
     private let port = 19874
     /// Set by `start()`, which the app calls once at launch, hidden or not.
     private var started = false
+    /// Whether this client talks to a daemon at all; a picture's never does.
+    var isStarted: Bool { started }
     /// The port asked. A client nobody started (a test's frame drawn off
     /// screen) asks port 0, so it never reads the running Dark Army.
     private var reach: Int { started && mayConnect(context) ? port : 0 }
@@ -201,12 +211,12 @@ final class DaemonClient: ObservableObject {
     @Published var visible = true {
         didSet {
             guard visible != oldValue else { return }
-            CommRowFeed.shared.take(snapshot, visible: visible, settings: context.settings)
+            CommRowFeed.shared.take(snapshot, visible: visible)
             if visible {
                 windowAsked()
                 if let held = pending { pending = nil; snapshot = held }
                 start()
-            } else if !boardOpen {
+            } else if !watched {
                 stop()
             }
         }
@@ -229,16 +239,61 @@ final class DaemonClient: ObservableObject {
             if boardOpen {
                 if let held = pending { pending = nil; snapshot = held }
                 start()
-            } else if !visible {
+            } else if !watched {
                 stop()
             }
         }
+    }
+
+    /// The **strip's menu is open** (`StripMenuWindowController`), a third
+    /// reader of the same picture. Never `visible`: no terminal counts as
+    /// watched and no notification is held back for a menu. A client nobody
+    /// started (a test's) opens nothing.
+    var stripMenuOpen = false {
+        didSet {
+            guard stripMenuOpen != oldValue else { return }
+            if stripMenuOpen {
+                if let held = pending { pending = nil; snapshot = held }
+                if started { start() }
+            } else if !watched {
+                stop()
+            }
+        }
+    }
+
+    /// Whether anything on screen reads the picture.
+    private var watched: Bool { visible || boardOpen || stripMenuOpen }
+
+    /// The stream has brought a picture since it was last opened. False while
+    /// it is shut, however fresh the last one looks.
+    @Published private(set) var live = false
+
+    /// The menu's Try again: a new connection now, not at the next turn.
+    func readAgain() {
+        guard started, watched, !live else { return }
+        stop()
+        start()
     }
 
     /// The newest frame that arrived while hidden — only ever one that raced the
     /// stream's own teardown. One slot: they supersede each other, and a queue
     /// would replay a fleet's whole afternoon on open.
     private var pending: Snapshot?
+
+    /// The newest picture there is, on screen or held.
+    var newest: Snapshot { pending ?? snapshot }
+
+    private var readingOnce = false
+    /// One read while no stream is open, for the Dock's menu: when the badge
+    /// moves and after the menu was opened. The answer waits in `pending`.
+    func readOnce() {
+        guard started, !watched, !readingOnce else { return }
+        readingOnce = true
+        Task { [weak self] in
+            await self?.refresh()
+            self?.readingOnce = false
+        }
+    }
     /// The last version of every omittable section the daemon actually sent,
     /// carried forward into slim frames that omitted an unchanged one. Held as
     /// a whole `Snapshot` so each section keeps its own type; only the sections
@@ -302,7 +357,7 @@ final class DaemonClient: ObservableObject {
         snap.board.cards = DoneArchive.splice(snap.board.cards,
                                               archive: doneArchive.cards)
         lastApplied = snap
-        if visible || boardOpen {
+        if watched {
             snapshot = snap
         } else {
             pending = snap
@@ -345,8 +400,7 @@ final class DaemonClient: ObservableObject {
         started = true
         // Nothing to read for a window nobody is looking at — see `visible`,
         // which is what starts this again.
-        guard visible || boardOpen, task == nil,
-              mayConnect(context) else { return }
+        guard watched, task == nil, mayConnect(context) else { return }
         task = Task { [weak self] in
             while !Task.isCancelled {
                 await self?.readEvents()
@@ -401,6 +455,13 @@ final class DaemonClient: ObservableObject {
         task = nil
         usageTask?.cancel()
         usageTask = nil
+        if live { live = false }
+    }
+
+    /// The first picture of a connection, new or the one already held.
+    private func noteLive() {
+        // A stream closed meanwhile may still bring its last line.
+        if !live, task != nil, !Task.isCancelled { live = true }
     }
 
     /// One pass of the SSE stream, ending whenever the connection does.
@@ -477,6 +538,7 @@ final class DaemonClient: ObservableObject {
             Trace.log("sse dropped: \(error.localizedDescription)")
         }
         connected = false
+        if live, task == nil || !Task.isCancelled { live = false }
     }
 
     /// One payload, normalized and decoded, ready for `apply`.
@@ -567,6 +629,7 @@ final class DaemonClient: ObservableObject {
         case .modelRouter: target.modelRouter = source.modelRouter
         case .localSplit: target.localSplit = source.localSplit
         case .factory: target.factory = source.factory
+        case .magpie: target.magpie = source.magpie
         case .testMachines: target.testMachines = source.testMachines
         }
     }
@@ -605,15 +668,28 @@ final class DaemonClient: ObservableObject {
     /// never apply a stale frame twice.
     nonisolated private func consumeStream(_ bytes: URLSession.AsyncBytes) async throws {
         var lastNormalized = await MainActor.run { lastAppliedPayload }
+        var told = false
         for try await line in bytes.lines {
             // `: keep-alive` comment frames land here too, and are skipped.
             guard line.hasPrefix("data:") else { continue }
             let text = String(line.dropFirst(5).trimmingCharacters(in: .whitespaces))
             // Dedup before decoding — see `prepareFrame` for why that is safe.
             guard let prepared = await Self.prepareFrame(
-                text, lastApplied: lastNormalized, via: "sse") else { continue }
+                text, lastApplied: lastNormalized, via: "sse") else {
+                // The picture already held is today's too; one that would not
+                // decode is none.
+                if !told, Self.strippingGeneratedAt(text) == lastNormalized {
+                    told = true
+                    await noteLive()
+                }
+                continue
+            }
             lastNormalized = prepared.normalized
             await apply(prepared.snapshot, normalized: prepared.normalized, via: "sse")
+            if !told {
+                told = true
+                await noteLive()
+            }
         }
     }
 
@@ -708,14 +784,14 @@ final class DaemonClient: ObservableObject {
         // `boardOpen` counts as looking: the board is a window in this
         // process reading the same snapshot, and holding the frame back
         // freezes it (see `boardOpen`).
-        if visible || boardOpen {
+        if watched {
             snapshot = snap
         } else {
             pending = snap
         }
         if Trace.verbose {
             Trace.log("\(source) snapshot \(snap.digest)"
-                      + (visible || boardOpen ? "" : " (held: hidden)"))
+                      + (watched ? "" : " (held: hidden)"))
         }
     }
 

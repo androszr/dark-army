@@ -19,9 +19,11 @@ from dark_army_daemon.api_server import (CARD_SYNC_MAX_BYTES,
                                          PHONE_THREAD_MAX_BYTES,
                                          PHONE_THREAD_POSTS, ApiServer)
 from dark_army_daemon.board import BoardStore
+from tests import mac_card_window
 from tests.swift_source import block, read, squashed
 
 from tests.test_lan_access import (  # noqa: F401  (fixtures)
+
     _home_post, _pair_plain, ledger, machine, ports, server, token_path,
     _no_fleet_snapshot)
 
@@ -321,7 +323,7 @@ def test_the_phone_draws_the_face_and_the_name():
 
 
 def test_the_panel_draws_through_the_rule():
-    sheet = read(ROOT / "panel/Sources/BobPanel/BoardCardSheet.swift")
+    sheet = read(mac_card_window.VIEW)
     row = squashed(block(sheet, "func threadRow("))
     assert "GoalThreadRule.isPost(" in row
     assert 'msg.via == "goal_thread"' not in row

@@ -82,11 +82,11 @@ CHIEF_DELEGATE_TARGET_REFUSAL = (
     "delegate to 'mission', 'support', 'delivery' or 'scout'")
 CHIEF_DELEGATE_EMPTY_REFUSAL = "say what the delegate should do"
 CARDS_SUPPORT_REFUSAL = ("only a Lead Agents tab holds cards; hand Support "
-                         "Agents, the Delivery Lead and Scout no cards")
+                         "Agents, the Delivery Agent and the Scout Agent no cards")
 #: The too-long refusal is `chief.too_long_line`: it names the real limit,
 #: the room left beside Dark Army's own lines (`chief.message_room`).
-CHIEF_NO_DELIVERY_REFUSAL = "the Delivery Lead could not be opened"
-CHIEF_NO_SCOUT_REFUSAL = "Scout could not be opened"
+CHIEF_NO_DELIVERY_REFUSAL = "the Delivery Agent could not be opened"
+CHIEF_NO_SCOUT_REFUSAL = "The Scout Agent could not be opened"
 CHIEF_NO_MISSION_REFUSAL = (
     "Lead Agents is not running and could not be opened")
 CHIEF_NO_SUPPORT_REFUSAL = (
@@ -167,11 +167,15 @@ class ChiefMixin:
         return ""
 
     def _delivery_session_ids(self) -> set:
-        """`_chief_session_ids` for the Delivery Lead (`delivery.py`): the
-        record and the pty table only, so it may be asked off the loop."""
+        return self._standing_session_ids("delivery")
+
+    def _standing_session_ids(self, kind: str) -> set:
+        """`_chief_session_ids` for the Delivery Agent or the Scout Agent
+        (`kind` is its mark on the record): the record and the pty table
+        only, so it may be asked off the loop."""
         out = set()
         for entry in self._mission_extras():
-            if not entry.get("delivery"):
+            if not entry.get(kind):
                 continue
             term = self._pty.get(str(entry.get("handle") or ""))
             if term is None or term.exited:
@@ -189,15 +193,17 @@ class ChiefMixin:
         return bool(session_id) and session_id in self._chief_session_ids()
 
     def chief_owns(self, session_id: str = "", handle: str = "") -> bool:
-        """Whether a terminal handle, or a session, is the Chief Agent's or
-        the Delivery Lead's, whom the paired bot may not type into either.
+        """Whether a terminal handle, or a session, is the Chief Agent's, the
+        Delivery Agent's or the Scout Agent's: the paired bot may type into
+        none of them. In each, what a person typed counts as their word.
         A session is also placed by its process, the way the typing verbs
         place it (`ptyhost.owns`): one he spawned runs under his terminal,
         and words sent to it land on his input line. A chat being opened to
         replace one, or a replaced one not yet closed (`_rules_spawned`),
         counts too: it is not on the record, and may be his."""
         held = {str(e.get("handle") or "") for e in self._mission_extras()
-                if e.get("chief") or e.get("delivery")} - {""}
+                if e.get("chief") or e.get("delivery")
+                or e.get("scout")} - {""}
         held |= self.__dict__.get("_rules_spawned") or set()
         if handle:
             return handle in held
@@ -205,12 +211,20 @@ class ChiefMixin:
             return False
         if (self._is_chief_session(session_id)
                 or self._is_delivery_session(session_id)
+                or session_id in self._standing_session_ids("scout")
                 or self._pty_handle_for(session_id) in held):
             return True
         state = self._session_states.get(session_id)
         pid = ((self._ensure_session_pid(session_id, state) if state else None)
                or self._roster_pid(session_id))
         return bool(pid) and self._pty.owns(pid) in held
+
+    def standing_tab(self, tab_id) -> bool:
+        """Whether an extra tab is the Chief Agent's, the Delivery Agent's or
+        the Scout Agent's: the paired bot closes none of them."""
+        return any(e.get("chief") or e.get("delivery") or e.get("scout")
+                   for e in self._mission_extras()
+                   if e.get("id") == str(tab_id or ""))
 
     def chief_input_target(self, payload: dict) -> bool:
         """Whether a sealed door's action would reach the Chief Agent's
@@ -1173,6 +1187,9 @@ class ChiefMixin:
         if route and kind == "milestone":
             self._lead_route_landed(route, sid)
         state["delegations"][sid] = record
+        if target == delivery.TARGET \
+                and not text.startswith(delivery.WAKE_HEAD):
+            self._delivery_written()
         if midturn:
             self._chief_state()["delegations"][sid]["midturn"] = True
         # Only when nothing else was still unanswered there: the next words
@@ -4712,7 +4729,7 @@ class ChiefMixin:
         raw = msg.get("options")
         card_id = str(msg.get("card_id") or "").strip()[:65]
         if factory_fix.is_fix(card_id):
-            # The Delivery Lead's fix, not a card: the two answers and the
+            # The Delivery Agent's fix, not a card: the two answers and the
             # lane are Dark Army's, and the first answer is the recorded yes.
             ok, detail = self._fix_file_question(
                 session_id, card_id, str(msg.get("question") or ""))
@@ -5162,8 +5179,8 @@ class ChiefMixin:
     def _question_owner(self, sid: str, words: str) -> str:
         """`chief.question_owner` with what Dark Army itself knows: whether it
         refused this tab for want of permission since its last hand-off.
-        What Scout and the Delivery Lead ask is the Chief Agent's: he settles
-        it or asks the person himself. Scout's words can be a stranger's, so
+        What the Scout Agent and the Delivery Agent ask is the Chief Agent's: he settles
+        it or asks the person himself. The Scout Agent's words can be a stranger's, so
         his spending, deleting and publishing are the person's."""
         if self._is_scout_session(sid):
             return "person" if chief.names_risk(words) else "chief"

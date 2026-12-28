@@ -1,33 +1,15 @@
 import SwiftUI
 
-/// The selected agent, drawn large in the board's place.
+/// One agent's page (`docs/panel-window-contract.md`, *One agent, four
+/// tabs*): Summary, Card, Chat and Terminal, each only where it applies, with
+/// the agent's question first. Its name, state and tabs stand in the window's
+/// toolbar (`PanelView.placeBar`), or in `AgentPaneRow` on top of the page
+/// where the toolbar has no room or belongs to another page.
 ///
-/// The rail keeps the compact process table; picking a row there hands the
-/// wide left pane to this view (`RailLayout.leftPane`). Top to bottom: a
-/// **hero band** naming the agent — a large portrait, the name at reading
-/// size, where it is working, and a reflowing grid of the same facts the
-/// phone's detail lists (context with its meter, cost, elapsed, model,
-/// tools, files, output, lines, helpers) — then the body.
-///
-/// Where Dark Army does not host a terminal there is one body and no tab bar: the
-/// `StdoutPane` (last message, answer buttons, permission bar, reply box,
-/// low-priority and wrap-up bars), under `ElsewhereTerminalBand`. Where Dark Army
-/// *does* host the terminal there are two tabs, `DetailTab`: **Details** is
-/// that same `StdoutPane`, and **Terminal** is the live screen with those
-/// bars kept as a compact strip above it, only when they have something to
-/// show. Summary also carries `HostedTerminalBand` (its jump opens the
-/// Terminal tab) and, for a session on a card, `CardBriefBand` — the card's
-/// summary, instructions and plan. Each session reopens on the tab and the
-/// Terminal view it was left on (`DetailMemory`, the panel's memory, never
-/// persisted); a session with nothing remembered lands on Details. Leaving
-/// the Terminal tab takes the pane out of the hierarchy — which is the
-/// stream's disconnect and the hand-back of the pty's width to the phone.
-///
-/// The one geometry read here takes the pane's own size to size the pty. It
-/// does not size the window — the frame stays `Placement.swift`'s, and the
-/// rail stays `PanelMetrics.width`. There is no divider: the terminal takes
-/// every point under the hero (and under the action strip, when that strip
-/// is present).
+/// Each session reopens on the tab it was left on (`DetailMemory`, never
+/// persisted). Leaving Terminal takes `TerminalPane` out of the hierarchy,
+/// which is the stream's disconnect and the hand-back of the pty's width to
+/// the phone; Chat reads the journal and never attaches it.
 struct AgentDetailPane: View {
     let agent: Agent
     let category: Category
@@ -35,248 +17,221 @@ struct AgentDetailPane: View {
     let prompt: PermissionPrompt?
     @ObservedObject var actions: RowActions
     @ObservedObject var client: DaemonClient
-    /// Where each session was left: its tab and its Terminal view. Handed
-    /// in by `PanelView`, which keeps one for the Agents detail and one for
-    /// the Terminals view; only this pane observes it.
+    /// Where each session was left. Handed in by `PanelView`, which keeps one
+    /// for the Agents detail and one for the Terminals view; only this pane
+    /// observes it.
     @ObservedObject var memory: DetailMemory
     var onJump: () -> Void = {}
     /// Reveal the board card this session is bound to. **Absent, not inert**:
-    /// `nil` where the session is bound to no card, so the chip is not drawn.
+    /// `nil` where the session is bound to no card.
     var onShowCard: (() -> Void)? = nil
-    /// The **board** card this session is on, for the header's lead line.
-    /// Not `card` above — that one is the notification. `nil` where the
-    /// session is on no card, and the header then draws no title line.
+    /// The **board** card this session is on. Not `card` above — that one is
+    /// the notification.
     var boardCard: BoardCard? = nil
     /// The session's **own** card with a manual check due (never the bound-or-
     /// refining card above) and the press that opens its check.
     var manualCheckCard: BoardCard? = nil
     var onOpenManualCheck: (() -> Void)? = nil
     var onBack: () -> Void = {}
-    /// Where `onBack` lands, for the back button's words: "Board", or
-    /// "Dashboard" when the dashboard opened this detail.
+    /// Where `onBack` lands, for the back button's words.
     var backTitle = "Board"
+    /// The window's toolbar is this page's own: it names the agent, and holds
+    /// the tabs where it is wide enough (`DetailMemory.tabsInToolbar`).
+    var toolbarOwned = false
     var collaborationHelper = ""
     var onCollaborationSession: (String, String, String) -> Void = { _, _, _ in }
     var onCollaborationCard: (BoardCard) -> Void = { _ in }
     var onReplyFocus: (Bool) -> Void = { _ in }
     var onInputFocus: (Bool) -> Void = { _ in }
     var onTerminalFocus: (Bool) -> Void = { _ in }
+    /// The question on this page has the keyboard.
+    var onAskHold: (Bool) -> Void = { _ in }
     /// Set while a Jump asked for this row's live screen: the pane opens on
-    /// Terminal instead of Details. A count, not a flag, so a second Jump
-    /// after the person went back to Details switches again.
+    /// Terminal. A count, not a flag, so a second Jump after the person went
+    /// to another tab switches again.
     var terminalRequest: Int? = nil
 
-    /// Where this session was left — derived from the session id on every
-    /// pass, never copied into `@State`: SwiftUI keeps this view's identity
-    /// when the selection moves between rows, and a copy restored in an
-    /// `onChange` would draw one frame of the new row on the old row's tab
-    /// (and, on Terminal, attach its stream for that frame).
-    private var place: DetailPlace { memory.place(for: agent.sessionId) }
+    /// The question the page opened on, or the person asked to answer: it is
+    /// given the keyboard. One that arrives later never takes it.
+    @State private var keysFor = ""
+    /// The close question of an ended terminal, and what was said about it.
+    @StateObject private var closeDesk = TerminalTabDesk()
 
-    /// The Terminal tab draws the chat: Settings' switch, unless this
-    /// session was left on the other view by hand. Never written back to
-    /// the setting.
-    private var showsChat: Bool {
-        CommChat.showsChat(preference: client.context.settings.commChat, phone: false,
-                           flipped: place.flipped(preference: client.context.settings.commChat))
+    /// The tab drawn, derived from the session id on every pass and never
+    /// copied into `@State`: a copy restored in an `onChange` would draw one
+    /// frame of the new row on the old row's tab (and, on Terminal, attach
+    /// its stream for that frame).
+    private var tab: DetailTab {
+        DetailTab.pane(hosted: agent.ownTerminal, tab: memory.place(for: agent.sessionId).tab,
+                       carded: boardCard != nil, readable: AgentPaneBar.readable(agent))
     }
 
-    /// The tab bar's binding, writing through the memory.
-    private var tabBinding: Binding<DetailTab> {
-        Binding(get: { place.tab },
-                set: {
-                    // A tab chosen by hand (click or chord) is a gesture that
-                    // may land on the chat (`CommFocusRules`).
-                    CommFocusGesture.arm()
-                    memory.setTab($0, for: agent.sessionId)
-                })
-    }
-
-    /// The chat / raw terminal flip, remembered for this session.
-    private func flipChat() {
+    private func show(_ tab: DetailTab) {
+        // A tab chosen by hand is a gesture that may land on the chat's field
+        // (`CommFocusRules`).
         CommFocusGesture.arm()
-        memory.toggleChat(for: agent.sessionId,
-                          preference: client.context.settings.commChat)
+        memory.setTab(tab, for: agent.sessionId)
+    }
+
+    private var ask: Ask? { AskModel.ask(session: agent.sessionId, in: client.snapshot) }
+
+    private static func key(_ ask: Ask) -> String { "\(ask.id)|\(ask.proof)" }
+
+    private var estimate: RunEstimate.Estimate? { (boardCard ?? originCard)?.runEstimate }
+
+    /// The way to a terminal Dark Army does not draw, where it can be raised.
+    private var jump: (() -> Void)? {
+        if agent.ownTerminal { return { show(.terminal) } }
+        return agent.canJump ? onJump : nil
     }
 
     var body: some View {
-        let terminalUp = DetailTab.terminalAttached(hosted: agent.ownTerminal, tab: place.tab)
-        return VStack(spacing: 0) {
-            // The way back and the chips, always; on the Terminal tab it also
-            // carries the card's title, since the hero is not drawn there.
-            AgentDetailHeader(agent: agent, category: category,
-                              asOf: client.snapshot.agentsStamp,
-                              ticking: client.visible,
-                              onBack: onBack, backTitle: backTitle, onJump: onJump,
-                              onShowCard: onShowCard, boardCard: boardCard,
-                              part: terminalUp ? .navWithTitle : .nav)
-            // The tabs sit at the top: Summary (the hero and the details)
-            // and Terminal, each with the pane's full height below.
-            if DetailTab.showsTabBar(hosted: agent.ownTerminal, carded: boardCard != nil) {
-                DetailTabBar(tab: tabBinding,
-                             tabs: DetailTab.tabs(hosted: agent.ownTerminal, carded: boardCard != nil))
+        let tab = self.tab
+        let ask = self.ask
+        VStack(spacing: 0) {
+            if !(toolbarOwned && memory.tabsInToolbar) {
+                AgentPaneRow(agent: agent, category: category, card: boardCard,
+                             estimate: estimate, asOf: client.snapshot.agentsStamp,
+                             ticking: client.visible, titled: !toolbarOwned,
+                             backTitle: backTitle,
+                             tab: Binding(get: { tab }, set: { show($0) }),
+                             onBack: onBack, onShowCard: onShowCard, onJump: onJump)
             }
-            Rectangle().fill(Theme.hair).frame(height: 1)
-            // What waits to be typed and what was not delivered: the daemon's
-            // own list, on both tabs, drawn verbatim.
-            if let queue = agent.messageQueue, !queue.items.isEmpty {
-                MessageQueueBand(queue: queue)
-                Rectangle().fill(Theme.hair).frame(height: 1)
+            AgentRefusal(agent: agent, ask: ask, actions: actions)
+                .padding(.horizontal, Look.Size.edge)
+            if tab == .card || tab == .terminal {
+                AgentVerbBars(agent: agent, category: category, prompt: prompt,
+                              actions: actions, client: client, place: .armed)
+                    .equatable()
             }
-            if terminalUp && showsChat {
-                // The same terminal, wrapped in the chat: the conversation
-                // the journal records, typed into the terminal underneath,
-                // with the answer bars (permission, questions, reply)
-                // above the composer. The chat is handed the plain inputs
-                // `stdout(...)` uses and skipped while they compare equal:
-                // this body runs on every frame, any agent's included.
-                VStack(spacing: 0) {
-                    viewFlip
-                    MissionChatPane(session: agent.sessionId, client: client,
-                                    status: "ready",
-                                    onInputFocus: onInputFocus,
-                                    onShowTerminal: { flipChat() },
-                                    name: chatName,
-                                    canSend: agent.canTerminalInput,
-                                    chips: false,
-                                    answers: showsActions
-                                        ? CommAnswers(
-                                            agent: agent, category: category, card: card,
-                                            prompt: prompt, actions: actions,
-                                            uncheckedFlagged: manualCheckCard != nil,
-                                            checkKey: manualCheckCard.map {
-                                                $0.id + "|" + $0.manualCheckPath } ?? "",
-                                            onReplyFocus: onReplyFocus,
-                                            onOpenCheck: onOpenManualCheck)
-                                        : nil)
-                        .equatable()
-                }
-            } else if terminalUp {
-                VStack(spacing: 0) {
-                    viewFlip
-                    if showsActions {
-                        stdout(messageHidden: true)
-                    }
-                    GeometryReader { geo in
-                        TerminalPane(agent: agent, client: client,
-                                     cols: PanelMetrics.terminalCols(forWidth: geo.size.width),
-                                     rows: PanelMetrics.terminalRows(forHeight: geo.size.height),
-                                     onInputFocus: onInputFocus,
-                                     onTerminalFocus: onTerminalFocus)
-                            .frame(width: geo.size.width, height: geo.size.height)
-                    }
-                }
-            } else if DetailTab.pane(hosted: agent.ownTerminal, tab: place.tab,
-                                     carded: boardCard != nil) == .card,
-                      let boardCard {
-                // The long reading: what the card asks for, its whole
-                // journey, every figure and who this session works with.
-                ScrollView {
-                    VStack(alignment: .leading, spacing: 0) {
-                        CardBriefBand(card: boardCard, onShowCard: onShowCard)
-                        runRails
-                        VStack(alignment: .leading, spacing: 6) {
-                            AgentModelLine(agent: agent)
-                            if !agent.originLine.isEmpty {
-                                Text(agent.originLine)
-                                    .font(Theme.mono(11))
-                                    .foregroundStyle(Theme.dim)
-                                    .fixedSize(horizontal: false, vertical: true)
-                            }
-                            if !agent.handoffLine.isEmpty {
-                                Text(agent.handoffLine)
-                                    .font(Theme.mono(11))
-                                    .foregroundStyle(Theme.accent)
-                                    .fixedSize(horizontal: false, vertical: true)
-                            }
-                            if !agent.areaLine.isEmpty {
-                                Text(agent.areaLine).font(Theme.mono(11)).foregroundStyle(Theme.dim)
-                                    .fixedSize(horizontal: false, vertical: true)
-                            }
-                            AgentFactsGrid(agent: agent, category: category,
-                                           asOf: client.snapshot.agentsStamp,
-                                           ticking: client.visible)
-                        }
-                        .padding(.horizontal, 14)
-                        .padding(.vertical, 10)
-                        Rectangle().fill(Theme.hair).frame(height: 1)
-                        CollaborationView(client: client, focus: .session(provider: agent.provider, id: agent.sessionId),
-                                          helperFocus: collaborationHelper,
-                                          onSession: onCollaborationSession, onCard: onCollaborationCard)
-                    }
-                }
-            } else {
-                // Summary: only what a decision needs, most urgent first —
-                // a column of cards, the board's and Fleet's tile shape.
-                VStack(alignment: .leading, spacing: 8) {
-                AgentDetailHeader(agent: agent, category: category,
-                                  asOf: client.snapshot.agentsStamp,
-                                  ticking: client.visible,
-                                  onShowCard: onShowCard, boardCard: boardCard,
-                                  part: .hero)
-                    .summaryTile()
-                if !agent.modelLine.isEmpty {
-                    AgentModelLine(agent: agent)
-                        .padding(.horizontal, 14)
-                        .padding(.vertical, 8)
-                        .summaryTile()
-                }
-                if needsYou {
-                    NeedsYouBand(agent: agent, prompt: prompt, card: card) {
-                        stdout(messageHidden: true, chrome: false)
-                    }
-                }
-                AgentProgressBand(agent: agent, category: category,
-                                  estimate: (boardCard ?? originCard)?.runEstimate,
-                                  asOf: client.snapshot.agentsStamp,
-                                  ticking: client.visible,
-                                  onHelpers: boardCard == nil ? nil
-                                      : { memory.setTab(.card, for: agent.sessionId) }) {
-                    runRails
-                }
-                if !agent.ownTerminal {
-                    // A hosted row needs no band: its Terminal tab is above.
-                    ElsewhereTerminalBand(agent: agent, category: category,
-                                          asOf: client.snapshot.agentsStamp,
-                                          ticking: client.visible,
-                                          onJump: onJump)
-                }
-                stdout(messageHidden: false, chrome: false, barsAbove: needsYou)
-                    .frame(maxWidth: .infinity, maxHeight: .infinity)
-                    .summaryTile()
-                AgentFactsGrid(agent: agent, category: category,
-                               asOf: client.snapshot.agentsStamp,
-                               ticking: client.visible,
-                               only: AgentFacts.vitals, lines: false)
-                    .padding(.horizontal, 14)
-                    .padding(.vertical, 10)
-                    .summaryTile()
-                if let boardCard {
-                    CardFootnote(card: boardCard,
-                                 onOpen: { memory.setTab(.card, for: agent.sessionId) })
-                }
-                }
-                .padding(10)
+            switch tab {
+            case .summary: summary(ask)
+            case .card: cardPage(ask)
+            case .chat: chat
+            case .terminal: terminal
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .background(Theme.bg)
         .onAppear {
             applyTerminalRequest()
-            PanelUsage.shared.detailTab(place.tab)
+            PanelUsage.shared.detailTab(self.tab)
+            offerKeys()
         }
-        .onChange(of: place.tab) { _, tab in PanelUsage.shared.detailTab(tab) }
+        .onDisappear { onAskHold(false) }
+        .onChange(of: tab) { _, now in PanelUsage.shared.detailTab(now) }
         .onChange(of: agent.sessionId) { _, _ in
             applyTerminalRequest()
+            offerKeys()
         }
         .onChange(of: terminalRequest) { _, _ in applyTerminalRequest() }
     }
 
-    /// The card's journey and the rail of the run this session is doing,
-    /// labelled by kind (`CardJourney.runRails`): the bound or refining
-    /// card's, else the card a Review & merge helper was started for, else
-    /// — a deploy run's terminal, whose origin names the run — the Deploy
-    /// rail alone. Absent where the session is on none of these.
+    /// A page opened on a question gives it the keyboard, unless somebody is
+    /// typing. A permission waits for the person to give it.
+    private func offerKeys(asked: Bool = false) {
+        keysFor = ""
+        guard let ask, !ask.isChoices, asked || ask.permission == nil else { return }
+        DispatchQueue.main.async {
+            guard asked || !AskBandRules.someoneTypes(in: NSApp.keyWindow) else { return }
+            keysFor = Self.key(ask)
+        }
+    }
+
+    // MARK: - the four pages
+
+    private func summary(_ ask: Ask?) -> some View {
+        AgentSummary(agent: agent, category: category, notice: card, prompt: prompt, ask: ask,
+                     estimate: estimate, actions: actions, client: client,
+                     carded: boardCard != nil, readable: AgentPaneBar.readable(agent),
+                     askTakesKeys: ask.map { keysFor == Self.key($0) } ?? false,
+                     uncheckedFlagged: manualCheckCard != nil, onOpenCheck: onOpenManualCheck,
+                     onTab: { show($0) }, onJump: jump, onReplyFocus: onReplyFocus,
+                     onAskHold: onAskHold, onSession: onCollaborationSession,
+                     onCard: onCollaborationCard) { runRails }
+            // Another agent is another page: no word or step crosses over.
+            .id(agent.sessionId)
+    }
+
+    @ViewBuilder
+    private func cardPage(_ ask: Ask?) -> some View {
+        if let boardCard {
+            AgentCardTab(agent: agent, category: category, card: boardCard, ask: ask,
+                         client: client, helperFocus: collaborationHelper,
+                         onAnswer: {
+                             show(.summary)
+                             offerKeys(asked: true)
+                         },
+                         onShowCard: onShowCard, onSession: onCollaborationSession,
+                         onCard: onCollaborationCard) { runRails }
+        }
+    }
+
+    /// The conversation the journal records, with the question and the verbs
+    /// above its field. It is handed plain inputs and skipped while they
+    /// compare equal: this body runs on every frame, any agent's included.
+    private var chat: some View {
+        MissionChatPane(session: agent.sessionId, client: client, status: "ready",
+                        onInputFocus: onInputFocus,
+                        onShowTerminal: { jump?() },
+                        name: chatName,
+                        canSend: agent.canTerminalInput,
+                        chips: false,
+                        answers: CommAnswers(
+                            agent: agent, category: category, card: card,
+                            prompt: prompt, actions: actions,
+                            uncheckedFlagged: manualCheckCard != nil,
+                            checkKey: manualCheckCard.map {
+                                $0.id + "|" + $0.manualCheckPath } ?? "",
+                            onReplyFocus: onReplyFocus,
+                            onOpenCheck: onOpenManualCheck),
+                        onAskHold: onAskHold)
+            .equatable()
+            // Another agent is another field: a draft never stands in, or
+            // goes out from, the chat of the agent chosen after it.
+            .id(agent.sessionId)
+    }
+
+    private var closer: TerminalCloser {
+        TerminalCloser(session: agent.sessionId, client: client, desk: closeDesk,
+                       actions: actions)
+    }
+
+    private var terminal: some View {
+        VStack(spacing: 0) {
+            if let said = closeDesk.refusal, said.id == agent.sessionId {
+                LookRefused(words: said.words)
+                    .padding(.horizontal, Look.Size.edge)
+                    .padding(.vertical, 6)
+            }
+            terminalFrame
+        }
+        .lookAsk(closer.question)
+        // A question left behind is not asked again on the way back.
+        .onDisappear { closeDesk.question = nil }
+        .onChange(of: agent.sessionId) { _, _ in closeDesk.question = nil }
+    }
+
+    private var terminalFrame: some View {
+        GeometryReader { geo in
+            TerminalPane(agent: agent, client: client,
+                         cols: PanelMetrics.terminalCols(forWidth: geo.size.width),
+                         rows: PanelMetrics.terminalRows(forHeight: geo.size.height),
+                         asks: true,
+                         onInputFocus: onInputFocus,
+                         onTerminalFocus: onTerminalFocus,
+                         onAskHold: onAskHold,
+                         onEnded: { [id = agent.sessionId] in closeDesk.note(id, ended: $0) },
+                         // Drawn once the session has ended: one press closes
+                         // it, or asks where its card would move with it.
+                         onClose: agent.canClose ? { closer.press(byKey: false) } : nil,
+                         onReport: { show(.summary) })
+                .frame(width: geo.size.width, height: geo.size.height)
+        }
+    }
+
+    // MARK: - facts
+
     /// The card a Review & merge (or other card-started) helper was
     /// started for, when the session is bound to none.
     private var originCard: BoardCard? {
@@ -284,37 +239,35 @@ struct AgentDetailPane: View {
             ? client.boardFeed.board.cards.first { $0.id == agent.originCard } : nil
     }
 
+    /// The card's journey and the rail of the run this session is doing,
+    /// labelled by kind (`CardJourney.runRails`): the bound or refining
+    /// card's, else the card a Review & merge helper was started for, else
+    /// — a deploy run's terminal, whose origin names the run — the Deploy
+    /// rail alone. Absent where the session is on none of these.
     @ViewBuilder private var runRails: some View {
         let board = client.boardFeed.board
         if let card = boardCard, card.isGoal {
             // A goal card's own map: its route, now, done and ahead
             // (`GoalMissionBand`), never the five-stage journey.
             GoalMissionBand(client: client, card: card)
-                .padding(.horizontal, 14)
-                .padding(.vertical, 10)
-            Rectangle().fill(Theme.hair).frame(height: 1)
         } else if let card = boardCard ?? originCard {
             CardJourneyRail(client: client, card: card)
-                .padding(.horizontal, 14)
-                .padding(.vertical, 6)
-            Rectangle().fill(Theme.hair).frame(height: 1)
         } else if agent.originBy == "review",
                   let rail = CardJourney.deployRail(runId: agent.originCard,
                                                     deploy: board.deploy) {
             RunRailFace(rail: rail)
-                .padding(.horizontal, 14)
-                .padding(.vertical, 6)
-            Rectangle().fill(Theme.hair).frame(height: 1)
         }
     }
 
     /// A Jump lands on the live screen; a plain open keeps the tab this
     /// session was left on.
     private func applyTerminalRequest() {
-        memory.setTab(AgentDetailPane.landing(hosted: agent.ownTerminal,
-                                              terminalAsked: terminalRequest != nil,
-                                              current: place.tab),
-                      for: agent.sessionId)
+        if let terminalRequest {
+            TerminalWindows.shared.jump(agent.sessionId, request: terminalRequest)
+        }
+        memory.setTab(AgentDetailPane.landing(
+            hosted: agent.ownTerminal, terminalAsked: terminalRequest != nil,
+            current: memory.place(for: agent.sessionId).tab), for: agent.sessionId)
     }
 
     /// The tab an open or a Jump leaves showing. Only a hosted row with a
@@ -323,196 +276,19 @@ struct AgentDetailPane: View {
         hosted && terminalAsked ? .terminal : current
     }
 
-    /// Permission, a question, reply, wrap-up, low-priority, or a refusal
-    /// — the bars that still do something. The last-message dump does not
-    /// count: the terminal already is that document.
-    private var showsActions: Bool {
-        if prompt != nil { return true }
-        if agent.canHide { return true }
-        if agent.canDismiss { return true }
-        let stopped = category == .waiting || category == .sleeping
-        let layout = StdoutPane.answerLayout(
-            hasOptions: !agent.question.options.isEmpty,
-            questionCount: agent.questionList.count,
-            multiSelect: agent.question.multiSelect,
-            canType: agent.canType,
-            promptUp: prompt != nil,
-            stopped: stopped,
-            channel: agent.channel)
-        if layout.options != .none { return true }
-        if layout.reply { return true }
-        if stopped, agent.canLowPriority { return true }
-        if stopped, agent.canSwitchLocal { return true }
-        if agent.rebuildOffered, client.context.canRebuild { return true }
-        if stopped, agent.canClose { return true }
-        if !actions.refusal(for: agent).isEmpty { return true }
-        return false
-    }
-
-    /// Whether Summary leads with the amber Needs you band: an open
-    /// permission prompt, a question with choices, or a session stopped and
-    /// waiting on a person — and only where there is a bar to press.
-    private var needsYou: Bool {
-        guard showsActions else { return false }
-        return prompt != nil || !agent.question.options.isEmpty || category == .waiting
-    }
-
     /// Who speaks in the chat: the agent's name and its provider.
     private var chatName: String {
         let provider = ProviderMark.displayName(agent.provider)
         return agent.nickname.isEmpty ? provider : "\(agent.nickname) · \(provider)"
     }
-
-    /// The one-press flip between the chat and the raw terminal, remembered
-    /// for this session.
-    private var viewFlip: some View {
-        HStack {
-            Spacer()
-            Button(showsChat ? "raw terminal" : "chat") { flipChat() }
-                .buttonStyle(AlarmOutline(color: Theme.phosphor, size: 10))
-                .clickable()
-                .accessibilityLabel(showsChat ? "Show the raw terminal" : "Show as a chat")
-        }
-        .padding(.horizontal, 14)
-        .padding(.vertical, 4)
-    }
-
-    private func stdout(messageHidden: Bool, chrome: Bool = true,
-                        barsAbove: Bool = false) -> some View {
-        StdoutPane(
-            agent: agent,
-            category: category,
-            card: card,
-            prompt: prompt,
-            actions: actions,
-            client: client,
-            onReplyFocus: onReplyFocus,
-            uncheckedFlagged: manualCheckCard != nil,
-            onOpenCheck: onOpenManualCheck,
-            checkKey: manualCheckCard.map { $0.id + "|" + $0.manualCheckPath } ?? "",
-            messageHidden: messageHidden,
-            chrome: chrome,
-            barsAbove: barsAbove)
-            // Redrawn only for this agent's own inputs (`StdoutPane ==`), not
-            // for the fleet frame that re-creates this pane every second.
-            .equatable()
-    }
 }
 
-/// The two labels beneath the hero band on a hosted row: **DETAILS** and
-/// **TERMINAL**.
-///
-/// `PanelView.tabs`' idiom at the detail's measure — the selected cell is
-/// *filled* as well as tinted, so the selection is form before colour.
-/// Option-Command-1 and Option-Command-2 switch the two cells
-/// (`TriageKeys.detailChords`), named on each cell's tooltip from that same
-/// list — a two-modifier chord, so the rail's single-letter verbs gain no
-/// meaning and Escape's rungs are unchanged.
-struct DetailTabBar: View {
-    @Binding var tab: DetailTab
-    /// The tabs this row offers (`DetailTab.tabs`), in order.
-    var tabs: [DetailTab] = DetailTab.allCases
-
-    var body: some View {
-        HStack(spacing: 0) {
-            ForEach(tabs, id: \.self) { item in
-                Button { tab = item } label: {
-                    Text(Self.label(item).uppercased())
-                        .font(Theme.mono(10, weight: tab == item ? .semibold : .regular))
-                        .tracking(0.8)
-                        .foregroundStyle(tab == item ? Theme.phosphor : Theme.faint)
-                        .frame(maxWidth: .infinity)
-                        .padding(.vertical, 6)
-                        .background(tab == item ? Theme.well : Color.clear)
-                        .quietHover()
-                }
-                .buttonStyle(.plain)
-                .clickable()
-                .help(Self.tooltip(item))
-                .accessibilityLabel("\(Self.label(item)) tab")
-                .accessibilityHint("Shortcut \(Self.shortcut(item))")
-                .accessibilityAddTraits(tab == item ? [.isButton, .isSelected] : .isButton)
-            }
-        }
-        .overlay(Rectangle().strokeBorder(Theme.control, lineWidth: 1))
-        .padding(.horizontal, 14)
-        .padding(.top, 2)
-        .padding(.bottom, 8)
-    }
-
-    /// The Mac's word for each tab. `DetailTab.details` is byte-pinned with
-    /// the phone, so the case keeps its name; on the Mac it holds the hero
-    /// as well as the details, and reads **Summary**.
-    static func label(_ item: DetailTab) -> String {
-        item == .details ? "Summary" : item.rawValue
-    }
-
-    /// The chord that shows `item`, from the key monitor's own list.
-    static func shortcut(_ item: DetailTab) -> String {
-        let intent: TriageIntent
-        switch item {
-        case .details: intent = .showSummary
-        case .card: intent = .showCard
-        case .terminal: intent = .showTerminal
-        }
-        return TriageKeys.detailChords.first { $0.intent == intent }?.glyph ?? ""
-    }
-
-    /// The cell's tooltip: the tab's word and its key.
-    static func tooltip(_ item: DetailTab) -> String {
-        "\(label(item)) — \(shortcut(item))"
-    }
-}
-
-/// The detail's hero: the way back to the board and the two chips that used
-/// to sit on the stdout pane's header — `card ⌗` (absent where the session
-/// is bound to no card) and `jump ↗` (absent unless the row can be jumped to
-/// an editor, and absent on a hosted session: this pane *is* that terminal)
-/// — then the agent itself, drawn at a size the wide pane can afford: a
-/// large portrait beside its name, its place, its provider and its state,
-/// over `AgentFactsGrid`.
-///
-/// The wide pane is where the facts belong. The rail's row has six narrow
-/// columns and can only say `run` and a context percentage; here there is
-/// room for everything the daemon already publishes about the session, and
-/// the phone has been showing that list for months.
-struct AgentDetailHeader: View {
-    let agent: Agent
-    let category: Category
-    /// When the fleet section this row came from was composed, and whether the
-    /// panel is on screen — both handed straight to `AgentFactsGrid`, whose
-    /// two relative figures count up on the panel's own second hand.
-    var asOf: Double = 0
-    var ticking: Bool = true
-    var onBack: () -> Void = {}
-    var backTitle = "Board"
-    var onJump: () -> Void = {}
-    var onShowCard: (() -> Void)? = nil
-    /// The board card this session is on, drawn as the header's lead line.
-    /// Named `boardCard` because the pane's `card` is the notification.
-    var boardCard: BoardCard? = nil
-    /// Which slice of the header to draw. The pane draws the navigation row
-    /// at the very top, above the tabs, and the hero only on Summary.
-    var part: Part = .full
-
-    enum Part { case full, nav, navWithTitle, hero }
-
-    /// The portrait's size in the hero. Large enough to read as a person
-    /// rather than a bullet — this is the one place a face has the room.
-    static let avatar: CGFloat = 56
-
-    private var name: String {
-        agent.nickname.isEmpty ? String(agent.sessionId.prefix(8)) : agent.nickname
-    }
-
-    private var place: String {
-        agent.branch.isEmpty ? agent.project : "\(agent.project) · \(agent.branch)"
-    }
-
-    /// The card's title as the header's lead line. A card *bound* to this
-    /// session is being worked; one only *refining* under this session is
-    /// being planned, and says so — plain words, so a reader can tell the
-    /// two apart without knowing what a refinement is. Empty for no card.
+/// The words that name an agent by its card, wherever it is listed.
+enum AgentDetailHeader {
+    /// A card *bound* to this session is being worked; one only *refining*
+    /// under this session is being planned, and says so — plain words, so a
+    /// reader can tell the two apart without knowing what a refinement is.
+    /// Empty for no card.
     static func cardLine(card: BoardCard?, sessionId: String) -> String {
         guard let card else { return "" }
         let title = card.title.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -522,137 +298,6 @@ struct AgentDetailHeader: View {
             return "Planning: " + title
         }
         return title
-    }
-
-    private var cardLine: String {
-        Self.cardLine(card: boardCard, sessionId: agent.sessionId)
-    }
-
-    /// The header's lead line: the bound card's, else the daemon's
-    /// `card_title` — the agents-list row's own order
-    /// (`ProcessRow.baseTitle`), so a card the board no longer carries
-    /// still reads the same in the row and here.
-    private var titleLine: String {
-        cardLine.isEmpty
-            ? agent.cardTitle.trimmingCharacters(in: .whitespacesAndNewlines)
-            : cardLine
-    }
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            if part != .hero { navRow }
-            if part == .full || part == .hero { hero }
-        }
-        .padding(.horizontal, 14)
-        .padding(.top, 8)
-        .padding(.bottom, part == .nav ? 6 : 10)
-    }
-
-    private var navRow: some View {
-            HStack(spacing: 10) {
-                Button(action: onBack) {
-                    Text("‹ \(backTitle)")
-                        .font(Theme.mono(11))
-                        .foregroundStyle(Theme.phosphor)
-                        .padding(.horizontal, 4)
-                        .padding(.vertical, 2)
-                        .quietHover()
-                }
-                .buttonStyle(.plain)
-                .clickable()
-                .accessibilityLabel("Back to the \(backTitle.lowercased())")
-                if part == .navWithTitle {
-                    Text(titleLine.isEmpty ? name : titleLine)
-                        .font(Theme.prose(15, weight: .semibold))
-                        .foregroundStyle(Theme.text)
-                        .truncationMode(.tail)
-                        .accessibilityLabel(titleLine.isEmpty ? name : "Card: \(titleLine)")
-                }
-                Spacer(minLength: 4)
-                if let onShowCard {
-                    Button(action: onShowCard) {
-                        Text("card ⌗")
-                            .font(Theme.mono(10))
-                            .foregroundStyle(Theme.phosphor)
-                            .padding(.horizontal, 4)
-                            .padding(.vertical, 2)
-                            .quietHover()
-                    }
-                    .buttonStyle(.plain)
-                    .clickable()
-                    .accessibilityLabel("Open this session's card")
-                }
-                if agent.canJump && !agent.ownTerminal {
-                    Button(action: onJump) {
-                        Text("jump ↗")
-                            .font(Theme.mono(10))
-                            .foregroundStyle(Theme.phosphor)
-                            .padding(.horizontal, 4)
-                            .padding(.vertical, 2)
-                            .quietHover()
-                    }
-                    .buttonStyle(.plain)
-                    .clickable()
-                    .accessibilityLabel("Jump to terminal")
-                }
-            }
-    }
-
-    /// Summary's header: the portrait, the card's title, and one line
-    /// saying who, where, on what and in which state. The cast quote, the
-    /// origin sentence, the area line and the facts moved to the Card tab
-    /// (the vitals row keeps six figures on Summary).
-    private var hero: some View {
-            HStack(alignment: .center, spacing: 14) {
-                AvatarView(character: Cast.character(for: agent),
-                           state: Cast.state(for: agent, category: category),
-                           size: Self.avatar)
-                VStack(alignment: .leading, spacing: 4) {
-                    if !titleLine.isEmpty {
-                        Button(action: { onShowCard?() }) {
-                            Text(titleLine)
-                                .font(Theme.prose(24, weight: .bold))
-                                .foregroundStyle(Theme.text)
-                                .multilineTextAlignment(.leading)
-                                .fixedSize(horizontal: false, vertical: true)
-                        }
-                        .buttonStyle(.plain)
-                        .clickable()
-                        .disabled(onShowCard == nil)
-                        .accessibilityLabel(onShowCard == nil ? "Card: \(titleLine)"
-                                            : "Card: \(titleLine). Show it on the board")
-                    }
-                    HStack(spacing: 6) {
-                        Text(name)
-                            .font(titleLine.isEmpty ? Theme.prose(22, weight: .semibold)
-                                                    : Theme.mono(11, weight: .medium))
-                            .foregroundStyle(titleLine.isEmpty ? Theme.text : Theme.muted)
-                        if !place.isEmpty {
-                            Text("·").foregroundStyle(Theme.faint)
-                            Text(place).foregroundStyle(Theme.dim)
-                        }
-                        Text("·").foregroundStyle(Theme.faint)
-                        Text(ProviderMark.displayName(agent.provider))
-                            .foregroundStyle(Theme.dim)
-                        Text("·").foregroundStyle(Theme.faint)
-                        // The shared state mark and word for a live agent; a
-                        // finished or abandoned one is a record and keeps its
-                        // plain word.
-                        if let mark = AgentStateMark(bucket: category.rawValue) {
-                            StateMarkView(mark: mark, size: 11)
-                            Text(mark.word)
-                                .font(Theme.mono(11, weight: .medium))
-                                .foregroundStyle(StateMarkView.colour(mark))
-                        } else {
-                            Text(category.rawValue)
-                                .font(Theme.mono(11, weight: .medium))
-                                .foregroundStyle(Theme.dim)
-                        }
-                        Spacer(minLength: 4)
-                    }
-                    .font(Theme.mono(11))
-                }
-            }
     }
 }
 
@@ -1007,214 +652,6 @@ enum AgentFacts {
     }
 }
 
-
-/// Where the terminal is, when it is not here.
-///
-/// A session running in another app's terminal (one started by hand, say) has no screen Dark Army can draw — the
-/// pane below it is the last message, not the live terminal — so the band
-/// says so in one line, says what the session is doing right now in a
-/// second, and offers the one route to the real screen. `jump ↗` in the
-/// hero is the same verb; this is the one a person reaches for when they
-/// have just read "runs in the editor" and want to go there.
-///
-/// **Absent, never inert**: the button is drawn only where the daemon says
-/// the editor can raise this terminal, and where it cannot, the reason is
-/// one dim line instead.
-struct ElsewhereTerminalBand: View {
-    let agent: Agent
-    let category: Category
-    /// When the fleet section this row came from was composed — the line says
-    /// how long a stopped session has been waiting, which is a relative figure
-    /// and has to keep counting (see `AgentFacts.aged`).
-    var asOf: Double = 0
-    /// Gate the 1s clock on panel visibility, `ProcessRow.ticking`'s rule.
-    var ticking: Bool = true
-    var onJump: () -> Void = {}
-
-    private var whereabouts: TerminalWhereabouts {
-        TerminalWhereabouts.of(originBy: agent.originBy, hosted: agent.ownTerminal, tabGone: agent.tabGone,
-                               terminalApp: agent.terminalApp)
-    }
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 4) {
-            HStack(spacing: 8) {
-                Text("# terminal")
-                    .foregroundStyle(Theme.faint)
-                Text("·")
-                    .foregroundStyle(Theme.faint)
-                Text(whereabouts.label)
-                    .foregroundStyle(Theme.dim)
-                Spacer(minLength: 4)
-                if agent.canJump && (whereabouts == .editor || whereabouts == .window) {
-                    Button(action: onJump) {
-                        Text("jump to terminal ↗")
-                            .font(Theme.mono(10, weight: .medium))
-                            .foregroundStyle(Theme.phosphor)
-                    }
-                    .buttonStyle(.plain)
-                    .clickable()
-                    .accessibilityLabel(whereabouts == .window
-                        ? "Jump to this session's Terminal window"
-                        : "Jump to this session's terminal in the editor")
-                }
-            }
-            .font(Theme.mono(10))
-            if ticking {
-                TimelineView(Clocks.SecondHand()) { context in
-                    happeningLine(now: context.date.timeIntervalSince1970)
-                }
-            } else {
-                happeningLine(now: Date().timeIntervalSince1970)
-            }
-            if !agent.canJump || whereabouts == .gone || whereabouts == .lost
-                || whereabouts == .window {
-                Text(whereabouts.hint)
-                    .font(Theme.mono(10))
-                    .foregroundStyle(Theme.faint)
-                    .fixedSize(horizontal: false, vertical: true)
-            }
-        }
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(.horizontal, 12)
-        .padding(.vertical, 10)
-        .summaryTile()
-        .accessibilityElement(children: .combine)
-    }
-
-    private func happeningLine(now: Double) -> some View {
-        Text(AgentFacts.happening(agent: agent, category: category,
-                                  asOf: asOf, now: now))
-            .font(Theme.mono(12))
-            .foregroundStyle(Theme.phosphorBright)
-            .fixedSize(horizontal: false, vertical: true)
-    }
-}
-
-/// Summary's terminal strip for a session Dark Army hosts: what is happening
-/// now and the way to its live screen, which is the Terminal tab. The twin of
-/// `ElsewhereTerminalBand`, whose jump raises a window somewhere else.
-struct HostedTerminalBand: View {
-    let agent: Agent
-    let category: Category
-    var asOf: Double = 0
-    var ticking: Bool = true
-    var onOpen: () -> Void = {}
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 4) {
-            HStack(spacing: 8) {
-                Text("# terminal").foregroundStyle(Theme.faint)
-                Text("·").foregroundStyle(Theme.faint)
-                Text(HostedTerminalBand.label).foregroundStyle(Theme.dim)
-                Spacer(minLength: 4)
-                Button(action: onOpen) {
-                    Text("jump to terminal ↗")
-                        .font(Theme.mono(10, weight: .medium))
-                        .foregroundStyle(Theme.phosphor)
-                }
-                .buttonStyle(.plain)
-                .clickable()
-                .accessibilityLabel("Open this session's terminal")
-            }
-            .font(Theme.mono(10))
-            if ticking {
-                TimelineView(Clocks.SecondHand()) { context in
-                    happeningLine(now: context.date.timeIntervalSince1970)
-                }
-            } else {
-                happeningLine(now: Date().timeIntervalSince1970)
-            }
-        }
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(.horizontal, 12)
-        .padding(.vertical, 8)
-        .background(Theme.bar)
-        .overlay(alignment: .bottom) {
-            Rectangle().fill(Theme.hair).frame(height: 1)
-        }
-    }
-
-    static let label = "runs in Dark Army's terminal"
-
-    private func happeningLine(now: Double) -> some View {
-        Text(AgentFacts.happening(agent: agent, category: category,
-                                  asOf: asOf, now: now))
-            .font(Theme.mono(12))
-            .foregroundStyle(Theme.phosphorBright)
-            .fixedSize(horizontal: false, vertical: true)
-    }
-}
-
-/// Summary's card section: the board card this session is on — its column,
-/// its summary, its instructions and its plan — so the pane says what the
-/// work *is*, not only who is doing it. `open card ⌗` reaches the full card.
-struct CardBriefBand: View {
-    let card: BoardCard
-    var onShowCard: (() -> Void)? = nil
-
-    /// The lines the band draws, in order, each a label and its text; empty
-    /// fields are left out. Pure, so a test holds it.
-    static func lines(_ card: BoardCard) -> [(String, String)] {
-        func clean(_ s: String) -> String {
-            s.trimmingCharacters(in: .whitespacesAndNewlines)
-        }
-        var out: [(String, String)] = []
-        if !clean(card.summary).isEmpty { out.append(("summary", clean(card.summary))) }
-        if !clean(card.prompt).isEmpty { out.append(("instructions", clean(card.prompt))) }
-        if !clean(card.planPath).isEmpty {
-            out.append(("plan", (clean(card.planPath) as NSString).lastPathComponent))
-        }
-        return out
-    }
-
-    private var columnTitle: String {
-        BoardColumn(rawValue: card.column)?.title ?? card.column
-    }
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 6) {
-            HStack(spacing: 8) {
-                Text("# card").foregroundStyle(Theme.faint)
-                Text("·").foregroundStyle(Theme.faint)
-                Text(columnTitle).foregroundStyle(Theme.dim)
-                Spacer(minLength: 4)
-                if let onShowCard {
-                    Button(action: onShowCard) {
-                        Text("open card ⌗")
-                            .font(Theme.mono(10, weight: .medium))
-                            .foregroundStyle(Theme.phosphor)
-                    }
-                    .buttonStyle(.plain)
-                    .clickable()
-                    .accessibilityLabel("Open this session's card")
-                }
-            }
-            .font(Theme.mono(10))
-            ForEach(Array(Self.lines(card).enumerated()), id: \.offset) { _, line in
-                HStack(alignment: .firstTextBaseline, spacing: 10) {
-                    Text(line.0)
-                        .font(Theme.mono(10))
-                        .foregroundStyle(Theme.faint)
-                        .frame(width: 86, alignment: .leading)
-                    Text(line.1)
-                        .font(Theme.mono(11))
-                        .foregroundStyle(Theme.text)
-                        .lineLimit(line.0 == "instructions" ? 6 : 3)
-                        .truncationMode(.tail)
-                        .fixedSize(horizontal: false, vertical: true)
-                        .textSelection(.enabled)
-                }
-            }
-        }
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(.horizontal, 12)
-        .padding(.vertical, 8)
-        .overlay(alignment: .bottom) {
-            Rectangle().fill(Theme.hair).frame(height: 1)
-        }
-    }
-}
 
 /// How many columns of the facts grid a tile takes.
 private struct FactSpanKey: LayoutValueKey {

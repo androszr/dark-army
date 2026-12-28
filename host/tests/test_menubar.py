@@ -84,7 +84,8 @@ def test_strip_never_shows_idle_sessions():
                         level=level) == [("idle", "", "")]
         groups = _compose(working=2, idle=4, attention=1, subagents=0,
                           level=level)
-        assert groups == [("work", "2", ""), ("attn", "1", "")]
+        assert groups == [("work", "2" if STRIP_LADDER[level].work_count else "", ""),
+                          ("attn", "1", "")]
         assert not any(g[0] == "idle" or str(g[0]).endswith(":idle")
                        for g in groups)
 
@@ -120,21 +121,23 @@ def test_strip_nothing_active_shows_resting_idle():
 # macOS never tells a status item that its neighbours are crowding it, so the
 # strip measures itself and steps down. What each rung gives up is the point.
 
-def test_the_ladder_gives_up_the_footnote_then_the_rings():
+def test_the_ladder_gives_up_the_footnote_the_rings_then_the_working_number():
     """The red attention count is not a ladder flag at all and cannot be
     dropped; the footnote goes first, then the second account's ring, then
-    the usage ring, and the floor is faces and counts.
+    the usage ring, then the working number; the faces and the red number
+    are the floor.
 
     Pinned by *rung order*, by name: a reordered or renamed field fails
     `_fields` below, and a reordered rung fails the concession sequence."""
     from dark_army_menubar.app import STRIP_LADDER, StripRung
-    assert StripRung._fields == ("suffix", "usage", "account_ring")
-    assert len(STRIP_LADDER) == 4
+    assert StripRung._fields == ("suffix", "usage", "account_ring", "work_count")
+    assert len(STRIP_LADDER) == 5
     # The first step down takes *exactly* the subagent suffix and nothing else.
     assert STRIP_LADDER[0].suffix is True and STRIP_LADDER[1].suffix is False
     assert STRIP_LADDER[0]._replace(suffix=False) == STRIP_LADDER[1]
-    assert [rung.usage for rung in STRIP_LADDER] == [True, True, True, False]
-    assert [rung.account_ring for rung in STRIP_LADDER] == [True, True, False, False]
+    assert [rung.usage for rung in STRIP_LADDER] == [True, True, True, False, False]
+    assert [rung.account_ring for rung in STRIP_LADDER] == [True, True, False, False, False]
+    assert [rung.work_count for rung in STRIP_LADDER] == [True] * 4 + [False]
     # The second account's ring goes before Main's, and alone.
     assert STRIP_LADDER[1]._replace(account_ring=False) == STRIP_LADDER[2]
 
@@ -184,7 +187,7 @@ def test_the_floor_still_shows_something():
     last = len(STRIP_LADDER) - 1
     assert _compose(working=0, idle=2, attention=0, subagents=0, level=last) == [("idle", "", "")]
     assert _compose(working=9, idle=9, attention=9, subagents=9, level=last) == [
-        ("work", "18", ""), ("attn", "9", "")]
+        ("work", "", ""), ("attn", "9", "")]
 
 
 def test_every_rung_only_ever_takes_away():
@@ -198,9 +201,7 @@ def test_every_rung_only_ever_takes_away():
         "the last rung must give up the usage ring")
 
 
-# --- the usage ring is given up whole -------------------------------------------
-# Its lanes share one circle, so dropping a provider buys no width; the ladder
-# gives the whole ring up in one rung.
+# --- the usage ring and its figure are given up together --------------------------
 
 
 def _three_limits(instance):
@@ -261,13 +262,13 @@ def test_animate_icon_passes_the_rungs_usage_flag():
     app._strip_key = None
     app._strip_level = 0
     app._compose_strip = MagicMock(return_value=[("work", "2", "")])
-    # Too wide until the ladder has given up three things, so it settles at
+    # Too wide until the ladder has given up four things, so it settles at
     # the floor rather than at the top.
     over, under = STRIP_BUDGET_PT + 10.0, STRIP_BUDGET_PT - 10.0
-    app._render_strip = MagicMock(side_effect=[over, over, over, under])
+    app._render_strip = MagicMock(side_effect=[over, over, over, over, under])
 
     BobCompanionApp._animate_icon(app, None)     # counts changed -> searches
-    assert app._strip_level == 3 == len(STRIP_LADDER) - 1
+    assert app._strip_level == 4 == len(STRIP_LADDER) - 1
     app._render_strip.reset_mock()
     app._render_strip.side_effect = None
     app._render_strip.return_value = under
@@ -281,15 +282,13 @@ def test_animate_icon_passes_the_rungs_usage_flag():
 
 
 def test_the_full_reading_fits_with_room_to_spare():
-    """The success criterion. Two faces with counts and a footnote and three
-    providers: about 190pt with a to-do card and a two-row stack, under 120
-    as faces, counts and one ring. Measured on a real attributed string, not
-    assumed."""
+    """Two faces with counts and a footnote, the ring and its figure, on a real
+    attributed string."""
     instance, _button = _strip_instance()
     _three_limits(instance)
     width = instance._render_strip([("work", "2", "+1"), ("attn", "1", "")],
                                    measure=True)
-    assert width <= 120.0, width
+    assert width <= 140.0, width
     # Cards count too, so the red number may grow: three digits still fit.
     from dark_army_menubar.app import STRIP_BUDGET_PT
     assert instance._render_strip(
@@ -310,7 +309,7 @@ def test_shedding_the_usage_ring_narrows_the_strip():
 
 
 def test_the_strip_speaks_its_readings():
-    """The ring has no digits, so the words are where the percentages are
+    """The ring shows one limit, so the words are where every other one is
     read — on the tooltip and on the accessibility label, which replaces the
     title for VoiceOver and so carries the counts too. Set once per change:
     a tooltip written every tick dirties the button five times a second."""
@@ -322,7 +321,8 @@ def test_the_strip_speaks_its_readings():
     assert button.setAccessibilityLabel_.call_count == 1
     for call in (button.setToolTip_.call_args, button.setAccessibilityLabel_.call_args):
         words = call[0][0]
-        assert "Claude 9% · Grok 47% · Codex 29%" in words, words
+        assert words == ("1 needs you · Grok 7 days 47% · 2 working (+1 helper) · "
+                         "Claude 9% · Codex 29%"), words
         assert "to do" not in words, words
         assert "2 working" in words and "1 needs you" in words, words
 
@@ -352,8 +352,7 @@ def test_the_strip_words_drop_what_the_strip_drops():
 
 def test_a_collapsed_strip_still_speaks_every_usage_reading():
     """The ladder's usage rung drops the ring from the strip, not from the
-    words: they are the only place the percentages are read, and a tooltip
-    is not width-bound."""
+    words: a tooltip is not width-bound."""
     instance, button = _strip_instance()
     _three_limits(instance)
     rings = []
@@ -365,33 +364,41 @@ def test_a_collapsed_strip_still_speaks_every_usage_reading():
     assert words == button.setToolTip_.call_args[0][0]
 
 
-def test_the_ring_lanes_follow_the_labels_in_a_fixed_order():
-    """Claude, Grok, Codex outside in; a stale Grok is a None lane; a Codex
-    with no reading draws no lane."""
-    from dark_army_menubar import app as A
-
-    instance, _button = _strip_instance()
-    _three_limits(instance)
-    instance._grok_limits = {"percent": 47.0, "stale": True}
-    instance._codex_limits = {}
+def _ring_spy(instance):
+    """Every reading a ring is drawn for, in order."""
     seen = []
     real = instance._usage_ring_image
 
-    def spy(rows, dark):
-        seen.append(rows)
-        return real(rows, dark)
+    def spy(reading, dark):
+        seen.append(reading)
+        return real(reading, dark)
 
     instance._usage_ring_image = spy
+    return seen
+
+
+def test_the_strip_ends_with_the_tightest_limit_and_its_figure():
+    from dark_army_menubar import app as A
+
+    instance, button = _strip_instance()
+    _three_limits(instance)
+    seen = _ring_spy(instance)
     instance._render_strip([("work", "2", "")], measure=True)
-    assert seen == [(("claude", 9.0), ("grok", None))]
+    assert [(r.brand, r.figure) for r in seen] == [("grok", 47)]
+    title = str(button.setAttributedTitle_.call_args[0][0].string())
+    assert title.endswith(" 47") and "%" not in title
     assert A.GAP_USAGE == 14.0 and not hasattr(A, "GAP_TODO")
+    # Its week has reset: the next fullest is shown.
+    instance._grok_limits = {"percent": 47.0, "stale": True}
+    instance._render_strip([("work", "2", "")], measure=True)
+    assert (seen[-1].brand, seen[-1].figure) == ("codex", 29)
 
 
-def test_the_floor_is_faces_counts_and_nothing_else():
+def test_the_floor_is_the_faces_and_the_red_number():
     """The last rung did not silently gain a column."""
     from dark_army_menubar.app import STRIP_LADDER
 
-    assert STRIP_LADDER[-1] == (False, False, False)
+    assert STRIP_LADDER[-1] == (False, False, False, False)
 
 
 # --- two Claude accounts, two rings ------------------------------------------
@@ -443,7 +450,13 @@ def test_the_full_reading_with_two_rings_fits():
     instance, _button = _two_ring_instance()
     width = instance._render_strip([("work", "2", "+1"), ("attn", "1", "")],
                                    measure=True)
-    assert width <= 145.0, width
+    assert width <= 185.0, width
+    # The widest both rings can make it stays inside the budget.
+    from dark_army_menubar.app import STRIP_BUDGET_PT
+    instance._limits = {"bars": [{"kind": "session", "percent": 100.0}]}
+    instance._account_ring = dict(_WORK_RING, usage="100%", percent=100.0)
+    assert instance._render_strip([("work", "128", ""), ("attn", "120", "")],
+                                  measure=True) <= STRIP_BUDGET_PT
 
 
 def test_shedding_the_account_ring_narrows_the_strip():
@@ -456,21 +469,13 @@ def test_shedding_the_account_ring_narrows_the_strip():
     assert width(True) >= width(False) + 16.0
 
 
-def test_the_account_ring_comes_after_mains_with_one_claude_lane():
-    instance, _button = _two_ring_instance()
-    seen = []
-    real = instance._usage_ring_image
-
-    def spy(rows, dark):
-        seen.append(rows)
-        return real(rows, dark)
-
-    instance._usage_ring_image = spy
+def test_the_account_ring_comes_after_mains_with_its_own_figure():
+    instance, button = _two_ring_instance()
+    seen = _ring_spy(instance)
     instance._render_strip([("work", "2", "")], measure=True)
-    assert seen == [(("claude", 9.0), ("grok", 47.0), ("codex", 29.0)),
-                    (("claude", 61.0),)]
-    from dark_army_menubar import app as A
-    assert A.GAP_ACCOUNT_RING == 4.0
+    assert [(r.brand, r.figure) for r in seen] == [("grok", 47), ("claude", 61)]
+    title = str(button.setAttributedTitle_.call_args[0][0].string())
+    assert title.index("47") < title.index("61")
 
 
 def test_the_usage_rung_drops_both_rings():
@@ -515,8 +520,8 @@ def test_the_strip_words_name_both_accounts_by_email():
     instance, button = _two_ring_instance()
     instance._render_strip([("work", "2", "")], measure=True)
     words = button.setToolTip_.call_args[0][0]
-    assert ("Claude main@example.com 9% · Claude work@example.org 61% · "
-            "Grok 47% · Codex 29%") in words, words
+    assert ("Grok 7 days 47% · 2 working · Claude main@example.com 9% · "
+            "Claude work@example.org 61% · Codex 29%") in words, words
     assert words == button.setAccessibilityLabel_.call_args[0][0]
 
 
@@ -608,38 +613,23 @@ def test_two_rings_never_the_account_ring_alone():
     instance._limits = {}
     instance._grok_limits = {}
     instance._codex_limits = {}
-    seen = []
-    real = instance._usage_ring_image
-
-    def spy(rows, dark):
-        seen.append(rows)
-        return real(rows, dark)
-
-    instance._usage_ring_image = spy
+    seen = _ring_spy(instance)
     instance._render_strip([("work", "2", "")], measure=True)
     assert seen == []
     strip = button.setAttributedTitle_.call_args[0][0]
     assert _attachments(strip) == 1
 
 
-def test_two_rings_never_the_account_ring_without_mains_claude_lane():
+def test_two_rings_never_the_account_ring_without_mains_claude():
     """Grok has a reading but Main's Claude has none: Grok's ring is drawn,
     the account's ring is not — beside Grok alone it would read as Main's
     Claude figure."""
     instance, button = _two_ring_instance()
     instance._limits = {}
     instance._codex_limits = {}
-    seen = []
-    real = instance._usage_ring_image
-
-    def spy(rows, dark):
-        seen.append(rows)
-        return real(rows, dark)
-
-    instance._usage_ring_image = spy
+    seen = _ring_spy(instance)
     instance._render_strip([("work", "2", "")], measure=True)
-    assert len(seen) == 1
-    assert [brand for brand, _ in seen[0]] == ["grok"]
+    assert [r.brand for r in seen] == ["grok"]
     strip = button.setAttributedTitle_.call_args[0][0]
     assert _attachments(strip) == 2
 
@@ -910,32 +900,48 @@ def _pixel(img, x_pt: float, y_from_top_pt: float):
             color.alphaComponent())
 
 
-def _on_lane(brand: str, degrees: float):
-    """A point on a provider's lane, `degrees` clockwise from twelve o'clock,
-    as (x, y from top) in points."""
-    import math
+def _on_ring(degrees: float):
+    """A point on the ring, `degrees` clockwise from twelve o'clock, as (x, y
+    from top) in points."""
     from dark_army_menubar import strip_art
-    c = strip_art.RING_PT / 2.0
-    r = strip_art.RING_RADII[brand]
-    a = math.radians(degrees)
-    return c + r * math.sin(a), c - r * math.cos(a)
+    x, y = strip_art.dot_centre(degrees / 360.0)
+    return x, strip_art.RING_PT - y
+
+
+def _reading(percent, elapsed=None):
+    from dark_army_menubar import menu_format as mf
+    return mf.StripReading("claude", "session", "5 hours",
+                           None if percent is None else int(percent), percent,
+                           mf.usage_tier(percent), elapsed)
 
 
 def _usage_arc_color(percent, dark: bool = False):
-    """The colour of a one-lane ring's arc 45 degrees in, sampled from the
-    drawing. Rendered rather than asserted on a constant: the thresholds
-    matter only if they reach the pixels."""
-    img, _ = _usage_app()._usage_ring_image((("claude", percent),), dark)
-    r, g, b, _a = _pixel(img, *_on_lane("claude", 45.0))
+    """The colour of the ring's arc 45 degrees in, sampled from the drawing.
+    Rendered rather than asserted on a constant: the thresholds matter only if
+    they reach the pixels."""
+    img, _ = _usage_app()._usage_ring_image(_reading(percent), dark)
+    r, g, b, _a = _pixel(img, *_on_ring(45.0))
     return r, g, b
 
 
-def test_a_healthy_budget_is_monochrome():
-    """Colour that is present whenever nothing is wrong has nothing left to say
-    when something is."""
-    from dark_army_menubar import menu_format as mf
-    r, g, b = _usage_arc_color(mf.USAGE_WARN_PERCENT - 1)
-    assert abs(r - g) < 0.02 and abs(g - b) < 0.02, (r, g, b)
+@pytest.mark.parametrize("dark", [True, False])
+def test_a_limit_with_room_left_is_the_windows_green(dark):
+    from dark_army_menubar import menu_format as mf, strip_art
+    got = _usage_arc_color(mf.USAGE_WARN_PERCENT - 1, dark)
+    assert all(abs(a - b) < 0.12 for a, b in zip(got, strip_art.CALM[dark])), got
+
+
+def test_the_calm_green_is_the_windows_accent():
+    """One accent, written once in Swift and once here."""
+    import re
+    from dark_army_menubar import strip_art
+    look = "".join(p.read_text() for p in sorted(
+        (Path(__file__).resolve().parents[2] / "panel/Sources/BobPanel").glob("MacLook*.swift")))
+    dark, light = re.search(
+        r"static let accent = LookColor\(dark: LookRGBA\(0x(\w{6})\), "
+        r"light: LookRGBA\(0x(\w{6})", look).groups()
+    for bar, hexed in ((True, dark), (False, light)):
+        assert "".join(f"{round(c * 255):02X}" for c in strip_art.CALM[bar]) == hexed
 
 
 def test_the_arc_turns_amber_at_the_warning_mark():
@@ -952,91 +958,87 @@ def test_the_arc_turns_red_at_the_critical_mark():
 
 def test_a_full_window_closes_the_ring_in_red():
     """100%: the arc comes all the way round to twelve o'clock, red there."""
-    img, _ = _usage_app()._usage_ring_image((("claude", 100.0),), False)
-    r, g, b, a = _pixel(img, *_on_lane("claude", 350.0))
+    img, _ = _usage_app()._usage_ring_image(_reading(100.0), False)
+    r, g, b, a = _pixel(img, *_on_ring(350.0))
     assert a > 0.5 and r > 0.8 and g < 0.4, (r, g, b, a)
 
 
 def test_the_arc_runs_clockwise_from_twelve():
     """At 25% the arc covers twelve to three o'clock and nothing past it."""
-    img, _ = _usage_app()._usage_ring_image((("claude", 25.0),), False)
-    filled = _pixel(img, *_on_lane("claude", 45.0))
-    empty = _pixel(img, *_on_lane("claude", 200.0))
+    img, _ = _usage_app()._usage_ring_image(_reading(25.0), False)
+    filled = _pixel(img, *_on_ring(45.0))
+    empty = _pixel(img, *_on_ring(200.0))
     assert filled[3] > empty[3] + 0.2, (filled, empty)
 
 
+def test_the_dot_stands_where_the_windows_time_does():
+    """A quarter gone: the dot is at three o'clock, in the bar's own ink."""
+    img, _ = _usage_app()._usage_ring_image(_reading(5.0, elapsed=3), False)
+    r, g, b, a = _pixel(img, *_on_ring(90.0))
+    assert a > 0.8 and max(r, g, b) < 0.2, (r, g, b, a)
+    bare, _ = _usage_app()._usage_ring_image(_reading(5.0), False)
+    assert _pixel(bare, *_on_ring(90.0))[3] < 0.5
+
+
 def test_the_usage_ring_fits_the_menu_bar():
-    """22pt is all there is, and the ring replaces a 36.5pt stack."""
     from dark_army_menubar import strip_art
-    img, _ = _usage_app()._usage_ring_image(
-        (("claude", 7.0), ("grok", 70.0), ("codex", 95.0)), False)
+    img, _ = _usage_app()._usage_ring_image(_reading(7.0), False)
     assert img.size().height == img.size().width == strip_art.RING_PT <= 20.0
 
 
-def test_each_provider_keeps_its_own_lane():
-    """The lane is the legend: Grok is drawn in the middle lane whether or not
-    Claude has a reading, so a missing provider never shifts another."""
-    app_ = _usage_app()
-    alone, _ = app_._usage_ring_image((("grok", 51.0),), False)
-    assert _pixel(alone, *_on_lane("grok", 45.0))[3] > 0.5
-    assert _pixel(alone, *_on_lane("claude", 45.0))[3] < 0.05
-
-
-def test_a_stale_lane_is_a_dashed_track_with_no_tier_hue():
-    """A reset window holds its lane and promises nothing: no arc, so no
-    colour, but the lane is still drawn."""
-    app_ = _usage_app()
-    stale, _ = app_._usage_ring_image((("grok", None),), False)
-    blank, _ = app_._usage_ring_image((), False)
-    assert stale.TIFFRepresentation() != blank.TIFFRepresentation()
-    for degrees in range(0, 360, 15):
-        r, g, b, a = _pixel(stale, *_on_lane("grok", degrees))
+def test_a_ring_with_no_live_figure_is_dashed_with_no_tier_hue():
+    """A reset window holds its slot and promises nothing: no arc, so no
+    colour, but the ring is still drawn."""
+    img, _ = _usage_app()._usage_ring_image(_reading(None), False)
+    alphas = []
+    for degrees in range(0, 360, 5):
+        r, g, b, a = _pixel(img, *_on_ring(degrees))
+        alphas.append(a)
         if a > 0.05:
             assert abs(r - g) < 0.05 and abs(g - b) < 0.05, (degrees, r, g, b)
+    assert max(alphas) > 0.15 > min(alphas), alphas
 
 
-def test_the_ring_is_cached_per_lanes_and_appearance():
+def test_the_ring_is_cached_per_reading_and_appearance():
     app = _usage_app()
-    rows = (("claude", 8.0), ("grok", 30.0))
-    first = app._usage_ring_image(rows, False)
-    assert app._usage_ring_image(rows, False) is first
-    assert app._usage_ring_image(rows, True) is not first                 # appearance
-    assert app._usage_ring_image((("claude", 9.0), ("grok", 30.0)),
-                                 False) is not first                      # a percent
+    first = app._usage_ring_image(_reading(8.0, 3), False)
+    assert app._usage_ring_image(_reading(8.0, 3), False) is first
+    assert app._usage_ring_image(_reading(8.0, 3), True) is not first      # appearance
+    assert app._usage_ring_image(_reading(9.0, 3), False) is not first     # percent
+    assert app._usage_ring_image(_reading(8.0, 4), False) is not first     # the clock
 
 
 def test_the_ring_cache_stays_bounded():
-    """The key is three readings together, so a long-running app meets new
-    keys forever; the cache must not grow with them."""
+    """A long-running app meets new keys forever; the cache must not grow
+    with them."""
     from dark_army_menubar.app import USAGE_RING_CACHE_MAX
     app = _usage_app()
     for pct in range(0, 101):
-        app._usage_ring_image((("claude", float(pct)), ("grok", 100.0 - pct)), False)
+        app._usage_ring_image(_reading(float(pct)), False)
         assert len(app._usage_cache) <= USAGE_RING_CACHE_MAX
 
 
 def test_crossing_a_tier_inside_one_rounded_percent_redraws():
-    """74.6% and 75.2% both round to 75, but one is plain and one amber;
+    """74.6% and 75.2% both round to 75, but one is green and one amber;
     89.6% and 90.2% both round to 90, but one is amber and one red. The
     cached image must follow the tier, not the rounded figure."""
     app = _usage_app()
-    below, _ = app._usage_ring_image((("claude", 74.6),), False)
-    above, _ = app._usage_ring_image((("claude", 75.2),), False)
+    below, _ = app._usage_ring_image(_reading(74.6), False)
+    above, _ = app._usage_ring_image(_reading(75.2), False)
     assert below is not above
-    r, g, b, _a = _pixel(above, *_on_lane("claude", 45.0))
+    r, g, b, _a = _pixel(above, *_on_ring(45.0))
     assert r > 0.8 and b < 0.3 and g > b, (r, g, b)            # amber
 
-    app._usage_ring_image((("claude", 89.6),), False)
-    red, _ = app._usage_ring_image((("claude", 90.2),), False)
-    r, g, b, _a = _pixel(red, *_on_lane("claude", 45.0))
+    app._usage_ring_image(_reading(89.6), False)
+    red, _ = app._usage_ring_image(_reading(90.2), False)
+    r, g, b, _a = _pixel(red, *_on_ring(45.0))
     assert r > 0.8 and g < 0.4 and r > g, (r, g, b)            # red
 
 
 def test_the_ring_baseline_centres_on_the_cap_height():
     """_render_strip sets the attachment at -baseline, so the ring's centre
     lands on the counts' cap-height centre, as the faces do."""
-    img, baseline = _usage_app()._usage_ring_image(
-        (("claude", 8.0), ("grok", 30.0), ("codex", 50.0)), False)
+    img, baseline = _usage_app()._usage_ring_image(_reading(8.0), False)
     assert 0 <= baseline < img.size().height
 
 
@@ -1075,7 +1077,7 @@ def test_strip_words_spells_every_reading():
     words = mf.strip_words(
         [("work", "3", "+2"), ("cast:relay:attn", "1", "")],
         [("claude", "7%"), ("grok", "70%"), ("codex", "95%")])
-    assert words == ("3 working (+2 helpers) · 1 needs you · "
+    assert words == ("1 needs you · 3 working (+2 helpers) · "
                      "Claude 7% · Grok 70% · Codex 95%")
     assert mf.strip_words([("attn", "2", "")], []) == "2 need you"
     assert mf.strip_words(

@@ -1,7 +1,7 @@
 import XCTest
 @testable import BobPanel
 
-/// The Delivery Lead on the Mac (`docs/delivery-lead.md`): its own place and
+/// The Delivery Agent on the Mac (`docs/delivery-lead.md`): its own place and
 /// strip, never counted as a Lead, and a section that decodes tolerantly.
 final class DeliveryLeadTests: XCTestCase {
     private var mission: MissionSection {
@@ -59,7 +59,7 @@ final class DeliveryLeadTests: XCTestCase {
     }
 
     func testItIsNeverListedAsALead() {
-        XCTAssertEqual(ChiefTeamRules.leads(mission: mission).map(\.tabId), ["main", "t1"])
+        XCTAssertEqual(LeadTabs.leads(mission: mission).map(\.tabId), ["main", "t1"])
         XCTAssertEqual(FleetMap.role(sessionId: "del", originBy: "mission", mission: mission),
                        .delivery)
     }

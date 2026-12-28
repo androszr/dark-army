@@ -309,12 +309,14 @@ struct VitalsHistory: Decodable, Equatable {
 /// The dashboard's rules, Foundation-only so a test can table them. The
 /// view draws these and decides none of them.
 enum DashboardRules {
-    /// The dashboard Map's rows: the project's live agents, then Lead Agents'
-    /// live rows and every finished one, sorted together by start so a Lead
-    /// keeps its place when it finishes. `FleetMap.mapRows` keeps a finished
-    /// row only while its tab is open.
-    static func mapRows(project: [SectionRow], missions: [SectionRow],
+    /// The dashboard Map's rows: the live agents of the projects chosen on the
+    /// rail (none chosen is every project), then Lead Agents' live rows, which
+    /// belong to no project, and every finished one, sorted together by start
+    /// so a Lead keeps its place when it finishes. `FleetMap.mapRows` keeps a
+    /// finished row only while its tab is open.
+    static func mapRows(live: [SectionRow], missions: [SectionRow], selected: Set<String>,
                         finished: [Agent], mission: MissionSection) -> [SectionRow] {
+        let project = FleetFold.byStart(scoped(live, selected: selected))
         let upper = FleetFold.byStart(
             missions + finished.map { SectionRow(agent: $0, category: .finished) })
         return FleetMap.mapRows(project + upper,
@@ -322,6 +324,12 @@ enum DashboardRules {
                                 originBy: { $0.agent.originBy },
                                 category: { $0.category },
                                 mission: mission)
+    }
+
+    /// The projects the Map's board strip counts: the chosen ones, else every
+    /// named one on the board.
+    static func mapProjects(_ cards: [BoardCard], selected: Set<String>) -> [String] {
+        (selected.isEmpty ? Set(cards.map(\.project).filter { !$0.isEmpty }) : selected).sorted()
     }
 
     /// One meter on the machine strip.
@@ -1008,7 +1016,7 @@ struct ModelRouterSection: Decodable, Equatable {
 }
 
 /// The `factory` section of `/api/state` (`factory_flow.section`): how work
-/// flows and the Delivery Lead's fixes, every line made by the daemon and
+/// flows and the Delivery Agent's fixes, every line made by the daemon and
 /// drawn as it is. Every key tolerant; an absent section reads as unavailable.
 struct FactorySection: Decodable, Equatable {
     struct Station: Decodable, Equatable, Identifiable {

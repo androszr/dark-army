@@ -8,7 +8,7 @@ import time
 
 import pytest
 
-from dark_army_daemon import (card_source, channel_server, chief, daemon_board,
+from dark_army_daemon import (card_source, channel_server, chief, daemon_board, devices,
                               paths, scout_agent, scout_sources, scouting)
 from dark_army_daemon.api_server import ApiServer
 from tests.test_mission_control import (  # noqa: F401 - fixtures
@@ -230,11 +230,11 @@ def test_the_brief_is_in_the_repo_and_readable():
 
 def test_the_target_is_known_everywhere():
     assert scout_agent.TARGET in chief.DELEGATES
-    assert chief.who_of("scout", "x") == "Scout"
+    assert chief.who_of("scout", "x") == "the Scout Agent"
     enum = channel_server.DELEGATE_TOOL["inputSchema"]["properties"][
         "target"]["enum"]
     assert tuple(enum) == chief.DELEGATES
-    assert chief.delegation_text("scout", "hi").count("Scout")
+    assert chief.delegation_text("scout", "hi").count("the Scout Agent")
 
 
 # --- his rules ----------------------------------------------------------------------
@@ -293,7 +293,7 @@ def _idea(n, bar="nice", **over):
 
 def _findings(*ideas):
     return {"schema": 1, "source": {
-        "url": "https://a.example/1", "title": "Scout's day, 2026-12-27",
+        "url": "https://a.example/1", "title": "The Scout Agent's day, 2026-12-27",
         "fetched": "2026-12-27"},
         "inspiration": "The field is moving toward calmer agents that report "
                        "once a day and stay quiet otherwise.",
@@ -329,7 +329,7 @@ async def test_he_opens_once_as_himself_and_switches_the_day_on(
     docs = os.path.join(str(checkout), "docs")
     os.makedirs(docs, exist_ok=True)
     with open(os.path.join(docs, "scout-agent-brief.md"), "w") as handle:
-        handle.write("You are Scout.\n")
+        handle.write("You are the Scout Agent.\n")
     opened: list = []
     _enrol(monkeypatch, checkout)
     _real_spawn(monkeypatch, d, opened)
@@ -341,7 +341,7 @@ async def test_he_opens_once_as_himself_and_switches_the_day_on(
         assert "page-reader" in json.loads(argv[argv.index("--agents") + 1])
         assert (await d.scout_open())[1] == tab and len(opened) == 1
         snap = d.mission_snapshot()["tabs"]
-        assert [(t["scout"], t["name"]) for t in snap] == [(True, "Scout")]
+        assert [(t["scout"], t["name"]) for t in snap] == [(True, "Scout Agent")]
         sid = next(iter(d._scout_session_ids()))
         assert not d._is_mission_session(sid)
         assert not d._may_review_merge(sid)
@@ -379,7 +379,7 @@ def scout(setup, monkeypatch):  # noqa: F811
     monkeypatch.setattr(d, "_lead_line", line)
     monkeypatch.setattr(d, "_chief_session_id", lambda: "")
     monkeypatch.setattr(d, "_delegate_pool", lambda target: [
-        {"tab": "t", "session_id": "scout-sid", "label": "Scout"}]
+        {"tab": "t", "session_id": "scout-sid", "label": "Scout Agent"}]
         if target == "scout" else [])
     monkeypatch.setattr(d, "_delegate_free", lambda *a, **k: True)
     monkeypatch.setattr(d, "_is_scout_session", lambda sid: sid == "scout-sid")
@@ -512,10 +512,20 @@ async def test_plans_from_his_chat_are_bounded_and_stamped(scout):
     folder = _file_day(d, root, _idea(1), _idea(2))
     got = await _ask(d, "plan", ideas=[folder + "/i2"])
     assert not got["ok"] and store.cards() == [], "nobody asked"
-    d._scout_turn = ("scout-sid", 1)
-    d._prompt_submits["scout-sid"] = 1
+    # Any prompt is not enough: Dark Army's own line, or the paired bot's.
+    d._prompt_submits["scout-sid"] = 5
+    d._fast_wrote("scout-sid")
+    d._fast_prompted("scout-sid", "person")
     assert not (await _ask(d, "plan", ideas=[folder + "/i2"]))["ok"]
-    d._prompt_submits["scout-sid"] = 2
+    handed = d._chief_state()["delegations"]
+    handed["scout-sid"] = {"kind": "handoff",
+                           "text": scout_agent.HEAD + ": today's reading."}
+    assert not d._scout_was_asked()
+    handed["scout-sid"] = {"kind": "handoff", "text": "Plan the second one."}
+    assert d._scout_was_asked(), "the Chief Agent asked"
+    handed.clear()
+    assert not d._scout_was_asked()
+    d._fast_prompted("scout-sid", "person")
     assert (await _ask(d, "plan", ideas=[folder + "/i2"]))["ok"]
     assert [c["filed_by"] for c in store.cards()] == ["scout"]
     d._scout_state()["ordered"].update(
@@ -643,11 +653,67 @@ async def test_sources_are_added_and_dropped_by_word(scout, monkeypatch):
 
 
 def test_his_settings_are_the_desks_alone():
-    for action in ("scout_open", "scout_set"):
-        assert action not in ApiServer.LAN_ACTIONS
-        assert action not in ApiServer.REMOTE_ACTIONS
+    assert "scout_set" not in ApiServer.LAN_ACTIONS
+    assert "scout_set" not in ApiServer.REMOTE_ACTIONS
     assert paths.SCOUT_AGENT_PATH.name in paths._PRIVATE_FILES
     assert daemon_board.scout_mod is scout_agent
+
+
+@pytest.mark.asyncio
+async def test_a_phone_opens_him_and_starts_no_daily_reading(
+        scout, monkeypatch, caplog):
+    api, d, *_ = scout
+    for door in (ApiServer.LAN_ACTIONS, ApiServer.REMOTE_ACTIONS,
+                 ApiServer.BOT_NEVER_ACTIONS, ApiServer.MISSION_ACTIONS):
+        assert "scout_open" in door
+    d._scout_state()["on"] = None
+    asked: list = []
+
+    async def opened(**kw):
+        asked.append(kw)
+        return True, "t1"
+    monkeypatch.setattr(d, "open_mission_tab", opened)
+    status, _, body = await api._lan_run(
+        "scout_open", {"on": True, "root": "/x"}, device_id="")
+    assert status == 200 and json.loads(body) == {"ok": True, "detail": "t1"}
+    assert asked == [{"scout": True}] and d._scout_state()["on"] is None
+    monkeypatch.setattr(devices, "is_bot", lambda _id: True)
+    status, _, _ = await api._lan_run("scout_open", {}, device_id="bot")
+    assert status == 403 and len(asked) == 1
+    # Nor does the bot close a standing agent's tab; any other as before.
+    closed: list = []
+
+    async def close(tab):
+        closed.append(tab)
+        return True, "closed"
+    monkeypatch.setattr(d, "close_mission_tab", close)
+    monkeypatch.setattr(d, "_mission_extras", lambda: [
+        {"id": "c", "chief": True}, {"id": "s", "scout": True},
+        {"id": "d", "delivery": True}, {"id": "lead"}])
+    got = {tab: (await api._lan_run("mission_tab_close", {"tab": tab},
+                                    device_id="bot"))[0] for tab in "csd"}
+    assert got == {"c": 403, "s": 403, "d": 403} and closed == []
+    assert (await api._lan_run("mission_tab_close", {"tab": "lead"},
+                               device_id="bot"))[0] == 200
+    monkeypatch.setattr(devices, "is_bot", lambda _id: False)
+    assert (await api._lan_run("mission_tab_close", {"tab": "s"},
+                               device_id="p"))[0] == 200
+    assert closed == ["lead", "s"]
+
+    async def failed(**_kw):
+        return False, "OSError: /Users/x/secret"
+    monkeypatch.setattr(d, "open_mission_tab", failed)
+    status, _, body = await api._lan_run("scout_open", {}, device_id="p")
+    assert status == 409 and b"secret" not in body and b"did not open" in body
+    assert "OSError: /Users/x/secret" in caplog.text
+
+
+def test_his_line_on_a_phone_never_says_opening_him_there_starts_the_day():
+    state = scout_agent.read_state(None)
+    assert scout_agent.phone_line(None, "2026-12-27") == ""
+    assert "on the Mac" in scout_agent.phone_line(state, "2026-12-27")
+    state["on"] = False
+    assert scout_agent.phone_line(state, "2026-12-27") == "Daily reading is off."
 
 
 # --- a hostile feed, and what a stranger's words may do ---------------------------------------
@@ -782,6 +848,8 @@ async def test_an_answer_nobody_waits_for_never_keeps_him_busy(
     held["scout-sid"] = {"target": "scout"}
     monkeypatch.setattr(d, "_delegate_free",
                         lambda e, **k: e["session_id"] not in held)
-    d._scout_say(scout_agent.read_empty_text("https://a.example/" + "x" * 1900))
+    d._scout_say(scout_agent.read_empty_text("https://a.example/" + "x" * 1900)
+                 + "\r\x1b[2J\x9b")
+    assert d._scout_state()["lines"][-1].isprintable()
     await d._scout_flush()
     assert len(said) == 1 and len(said[0]) < 700

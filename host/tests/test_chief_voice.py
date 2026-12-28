@@ -112,7 +112,7 @@ def test_dock_the_phone_ask_is_drawn_outside_the_message_scroll():
 
 def test_dock_the_mac_has_one_dock_always_in_the_layout():
     pane = (PANEL / "MissionChatPane.swift").read_text(encoding="utf-8")
-    assert "CommAskDock(" in pane
+    assert "ChatAskBar(" in pane
     assert "answerCard(" not in pane and "private var askCard" not in pane
 
 
@@ -216,7 +216,7 @@ def test_the_chief_composer_names_him_not_lead_agents():
     dock = view.split("private var dock: some View", 1)[1].split("private func upload", 1)[0]
     assert "Lead Agents" not in dock
     assert "CommChat.title" not in dock
-    assert "if !chief { leadBar }" in view
+    assert "else if !chief { leadBar }" in view
 
 
 def test_no_persona_literal_in_the_new_files():
@@ -272,8 +272,8 @@ def test_a_spoken_pick_keeps_what_was_typed_before_the_hold():
     view = (PHONE / "CommView.swift").read_text(encoding="utf-8")
     assert "drafts.setText(preHold, for: draftKey)" in view
     mac = (PANEL / "ChiefTalk.swift").read_text(encoding="utf-8")
-    assert "saved = draft" in mac and "draft = before" in mac
-    assert "guard began else { return }" in mac
+    assert "saved = field.draft()" in mac and "field.write(before)" in mac
+    assert "guard talk.listening else { return }" in mac
 
 
 def test_the_docks_first_frame_sizes_to_content():

@@ -219,4 +219,115 @@ final class LibraryStateTests: XCTestCase {
         await state.loadHits { _ in asked += 1; return nil }
         XCTAssertEqual(asked, 0)
     }
+
+    // MARK: notes and rules
+
+    private let note = NoteID(root: "/w", key: "users")
+
+    private func knowledge() async -> LibraryState {
+        let state = state(.knowledge)
+        await state.loadNotes(["/w"]) {
+            LibraryFixtures.notes($0, [("purpose", "Rain."), ("users", "Walkers.")])
+        }
+        return state
+    }
+
+    func testAProjectNamedFromElsewhereStandsInTheSearchFieldAlone() {
+        let state = state(.plans)
+        state.open(.rules, project: LibraryProject(root: "/w", name: "magpie"), via: "settings")
+        XCTAssertEqual(state.source, .rules)
+        XCTAssertEqual(state.chosenRules, "/w")
+        XCTAssertEqual(state.search.tokens.map(\.words), ["magpie"])
+        XCTAssertEqual(LibraryActions(state: state, client: DaemonClient())
+            .narrowed(["pocket-weather"]), ["magpie"])
+        state.clearSearch()
+        XCTAssertNil(state.project)
+    }
+
+    func testANotePressIsHeldAndUndoSendsNothing() async {
+        let state = await knowledge()
+        var sent: [String] = []
+        let send: LibraryState.SendNote = { sent.append($0.key); return ActionResult(ok: true, detail: "") }
+        state.press(.confirm, note: note, title: "users", send: send)
+        state.presses.undo()
+        await LibraryFixtures.drain()
+        XCTAssertEqual(sent, [])
+        state.press(.confirm, note: note, title: "users", send: send)
+        // Archiving is another press: the first goes at once.
+        state.press(.archive, note: note, title: "users", send: send)
+        await LibraryFixtures.drain()
+        XCTAssertEqual(sent, ["users"])
+        XCTAssertEqual(state.kept[note], .confirm, "said only after the reply")
+        state.presses.undo()
+    }
+
+    func testAPressForANoteThatIsGoneSendsNothingAndSaysSo() async {
+        let state = await knowledge()
+        var sent = 0
+        state.press(.archive, note: note, title: "users") { _ in
+            sent += 1
+            return ActionResult(ok: true, detail: "")
+        }
+        await state.loadNotes(["/w"]) { LibraryFixtures.notes($0, [("purpose", "Rain.")]) }
+        state.presses.flush()
+        await LibraryFixtures.drain()
+        XCTAssertEqual(sent, 0)
+        XCTAssertEqual(state.refusals[note.id], LibraryState.noteGone)
+    }
+
+    func testARefusedSaveKeepsEveryWordAndEscapeKeepsTheDraft() async {
+        let state = await knowledge()
+        state.edit(note)
+        state.drafts[note]?.answer = "Hikers."
+        state.save(note) { _, _ in ActionResult(ok: false, detail: "The store is busy.") }
+        await LibraryFixtures.drain()
+        XCTAssertEqual(state.drafts[note]?.answer, "Hikers.")
+        XCTAssertEqual(state.editing, note)
+        XCTAssertEqual(state.refusals[note.id], "The store is busy.")
+        state.leaveEdit()
+        XCTAssertNil(state.editing)
+        XCTAssertEqual(state.drafts[note]?.answer, "Hikers.")
+        state.edit(note)
+        state.save(note) { _, _ in ActionResult(ok: true, detail: "") }
+        await LibraryFixtures.drain()
+        XCTAssertNil(state.drafts[note])
+        XCTAssertNil(state.editing)
+    }
+
+    func testOneProjectsFailedReadKeepsTheOthers() async {
+        let state = state(.knowledge)
+        await state.loadNotes(["/a", "/b"]) { root in
+            root == "/a" ? nil : LibraryFixtures.notes(root, [("purpose", "Rain.")])
+        }
+        XCTAssertEqual(state.notes["/a"]?.state,
+                       .failed(reason: KnowledgeReport.fetchFailedLine))
+        XCTAssertEqual(state.notes["/b"]?.value?.entries.count, 1)
+        XCTAssertTrue(state.freshness.failed)
+    }
+
+    func testAskingForAChecksTwiceIsOneCard() async throws {
+        let state = state(.rules)
+        let project = LibraryProject(root: "/w", name: "magpie")
+        await state.loadRules("/w") { LibraryFixtures.rules($0, words: 24) }
+        let card = try XCTUnwrap(HardRulesAsk(state.rules["/w"]?.value ?? HardRulesReport(),
+                                              project: project))
+        XCTAssertEqual(card.title, "Add checks for 24 rules that are only in words")
+        XCTAssertEqual(card.notes.components(separatedBy: "\n- ").count - 1, 20)
+        XCTAssertTrue(card.notes.contains("4 more left out."))
+        XCTAssertLessThan(card.notes.count, 8_000)
+        var tokens: [String] = []
+        for _ in 0..<2 {
+            state.ask(project) { card, _ in
+                tokens.append(card.token)
+                return ActionResult(ok: true, detail: "")
+            }
+            state.presses.flush()
+            await LibraryFixtures.drain()
+        }
+        XCTAssertEqual(Set(tokens), [card.token])
+        XCTAssertTrue(state.asked.contains(card.token))
+        let other = HardRulesAsk(try XCTUnwrap(LibraryFixtures.rules("/w", words: 23)),
+                                 project: project)
+        XCTAssertNotEqual(other?.token, card.token)
+    }
 }

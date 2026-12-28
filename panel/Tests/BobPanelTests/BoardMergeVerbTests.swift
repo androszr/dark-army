@@ -223,20 +223,6 @@ final class BoardMergeVerbTests: XCTestCase {
         XCTAssertEqual(bad.title, "kept")
     }
 
-    @MainActor
-    func testArmingReviewMergeDropsEveryOtherArm() {
-        let state = BoardState()
-        state.armMerge("a")
-        state.armReviewMerge("a")
-        XCTAssertNil(state.mergeArmed)
-        XCTAssertEqual(state.reviewMergeArmed, "a")
-        state.armFix("a")
-        XCTAssertNil(state.reviewMergeArmed)
-        state.armReviewMerge("a")
-        state.disarm()
-        XCTAssertNil(state.reviewMergeArmed)
-    }
-
     /// A confirmed Review & merge stays disabled until a snapshot shows the
     /// daemon took it: a frame with the same merge facts keeps the hold, a
     /// frame where the card is running releases it, and so does the card
@@ -397,24 +383,5 @@ final class BoardMergeVerbTests: XCTestCase {
         XCTAssertTrue(diff.truncated)
         XCTAssertFalse(CardChangeDiff.unreadable.available)
         XCTAssertFalse(CardChangeDiff.unreadable.reason.isEmpty)
-    }
-
-    // MARK: - The armed slots
-
-    @MainActor
-    func testMergeAndFixArmInTheirOwnSlotsAndDisarmTogether() {
-        let state = BoardState()
-        state.armMerge("a")
-        XCTAssertEqual(state.mergeArmed, "a")
-        state.armFix("a")
-        XCTAssertNil(state.mergeArmed)
-        XCTAssertEqual(state.fixArmed, "a")
-        state.arm("b")
-        XCTAssertNil(state.fixArmed)
-        state.armMerge("a")
-        state.disarm()
-        XCTAssertNil(state.mergeArmed)
-        XCTAssertNil(state.fixArmed)
-        XCTAssertNil(state.armed)
     }
 }

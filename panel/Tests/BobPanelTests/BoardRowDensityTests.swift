@@ -75,10 +75,12 @@ final class BoardRowDensityTests: XCTestCase {
 
     // MARK: - The state
 
-    /// A fresh board draws every row compact with nothing opened, and the
-    /// Settings choice turns all of them back to tiles together.
-    func testAFreshBoardIsCompactAndTheChoiceTurnsEveryRow() {
+    /// A fresh board draws cards, and the choice turns every part to lines
+    /// together.
+    func testAFreshBoardIsCardsAndTheChoiceTurnsEveryPart() {
         let state = BoardState()
+        XCTAssertFalse(state.compactCards)
+        state.compactCards = true
         for column in BoardColumn.allCases {
             XCTAssertTrue(state.rowCompact(column), column.rawValue)
         }
@@ -90,15 +92,15 @@ final class BoardRowDensityTests: XCTestCase {
     }
 
     /// The choice arrives on the context push under `board_compact`; an
-    /// absent key (an older menu bar) is compact, the default.
-    func testTheChoiceDecodesFromTheContextAndDefaultsOn() {
+    /// absent key is cards, the default.
+    func testTheChoiceDecodesFromTheContextAndDefaultsOff() {
         let base = DaemonClient.Settings()
-        XCTAssertTrue(base.boardCompact)
-        XCTAssertTrue(DaemonClient.Settings([:], base: base).boardCompact)
-        let off = DaemonClient.Settings(["board_compact": false], base: base)
-        XCTAssertFalse(off.boardCompact)
+        XCTAssertFalse(base.boardCompact)
+        XCTAssertFalse(DaemonClient.Settings([:], base: base).boardCompact)
+        let on = DaemonClient.Settings(["board_compact": true], base: base)
+        XCTAssertTrue(on.boardCompact)
         // A push that leaves the key out keeps what is held.
-        XCTAssertFalse(DaemonClient.Settings([:], base: off).boardCompact)
+        XCTAssertTrue(DaemonClient.Settings([:], base: on).boardCompact)
     }
 
     // MARK: - The board, hosted
@@ -131,11 +133,12 @@ final class BoardRowDensityTests: XCTestCase {
         var seed = Snapshot()
         seed.board = board
         client.apply(seed, normalized: "seed", via: "test")
+        client.context.settings.boardCompact = true
         let state = BoardState()
         state.projectFilter = []
         state.query = ""
         // Every row unfolded, Done included (folded by default).
-        state.rowFlips = BoardRowFold.decode(
+        state.columnFlips = BoardRowFold.decode(
             columns.filter { BoardRowFold.folded($0, flipped: []) })
         let host = NSHostingView(rootView: PanelView(client: client, keys: KeyRouter(),
                                                      focus: FocusRouter(), board: state,
@@ -186,7 +189,7 @@ final class BoardRowDensityTests: XCTestCase {
     /// Lines take less height than tiles, on the hosted board, with the
     /// Settings choice arriving the way it does: on the client's context.
     func testLinesTakeLessHeightThanTiles() {
-        let (client, state, window, host) = hostedBoard(cards: 24)
+        let (client, state, window, host) = hostedBoard(cards: 24, columns: ["in_progress"])
         defer { window.close() }
         settle(host, above: 24 * BoardCardView.lineHeight - 1)
         let lines = boardHeight(in: host)
@@ -197,20 +200,14 @@ final class BoardRowDensityTests: XCTestCase {
         XCTAssertLessThan(lines, boardHeight(in: host))
     }
 
-    /// Every row draws lines, not only Backlog: the same cards spread over
-    /// all four rows are shorter compact than standard. A tile says one
-    /// state, so several across are no longer far taller than lines.
-    func testEveryRowDrawsLines() {
-        let (client, _, window, host) = hostedBoard(
-            cards: 48, columns: ["prep", "backlog", "in_progress", "done"])
+    /// Every part draws lines, in one list. Done folds what is finished,
+    /// so its cards are not counted here.
+    func testEveryPartDrawsLines() {
+        let (_, _, window, host) = hostedBoard(
+            cards: 36, columns: ["prep", "backlog", "in_progress"])
         defer { window.close() }
-        settle(host, above: 48 * BoardCardView.lineHeight - 1)
-        let lines = boardHeight(in: host)
-        client.context.settings.boardCompact = false
-        settle(host, above: lines)
-        let tiles = boardHeight(in: host)
-        XCTAssertGreaterThan(lines, 48 * BoardCardView.lineHeight - 1)
-        XCTAssertLessThan(lines, tiles, "lines \(lines)pt against tiles \(tiles)pt")
+        settle(host, above: 36 * BoardCardView.lineHeight - 1)
+        XCTAssertGreaterThan(boardHeight(in: host), 36 * BoardCardView.lineHeight - 1)
     }
 
     /// A press on a line redraws that line: it observes nothing, so the row

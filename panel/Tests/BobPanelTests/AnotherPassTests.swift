@@ -95,10 +95,10 @@ final class AnotherPassTests: XCTestCase {
 
     func testAskingDisarmsAndTheAskGoesAwayWithAPress() {
         let state = BoardState()
-        state.armed = "other"
+        state.armClearDone(scope: BulkClearDoneScope(board: Board()), at: .foot)
         state.askReopen(card())
         XCTAssertEqual(state.reopenAsk, "c1")
-        XCTAssertNil(state.armed)
+        XCTAssertEqual(state.clearDoneGate, .idle)
         state.disarm()
         XCTAssertNil(state.reopenAsk)
     }

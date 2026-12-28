@@ -1,4 +1,4 @@
-"""Compact cards on the board: default on, storage, the panel action, no daemon verb."""
+"""The board as lines: default off, storage, the panel action, no daemon verb."""
 import inspect
 import json
 from pathlib import Path
@@ -45,10 +45,10 @@ class _RecordingPanel:
         return True
 
 
-def test_default_is_on_and_matches_the_load_literal():
-    assert DEFAULTS["board_compact"] is True
+def test_default_is_off_and_matches_the_load_literal():
+    assert DEFAULTS["board_compact"] is False
     source = inspect.getsource(BobCompanionApp.__init__)
-    assert 'prefs.get("board_compact", True)' in source
+    assert 'prefs.get("board_compact", False)' in source
 
 
 def test_set_board_compact_is_a_panel_action():
@@ -81,12 +81,12 @@ def test_set_board_compact_writes_the_key_and_leaves_the_rest(tmp_path, monkeypa
     assert stored["board_parallel"] == 2
 
 
-def test_absent_board_compact_loads_on(tmp_path):
+def test_absent_board_compact_loads_off(tmp_path):
     prefs = tmp_path / "preferences.json"
     prefs.write_text(json.dumps({"notification_sound": False}),
                           encoding="utf-8")
     loaded = load_preferences(prefs)
-    assert loaded["board_compact"] is True
+    assert loaded["board_compact"] is False
     assert loaded["notification_sound"] is False
 
 

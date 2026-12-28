@@ -30,7 +30,7 @@ AUTHOR_DARK_ARMY_NAME = "Dark Army"
 
 FILED_BY_PAPERCUT = "papercut"
 
-#: A plan Scout ordered from what he read (`docs/scout-agent.md`). It reads
+#: A plan the Scout Agent ordered from what he read (`docs/scout-agent.md`). It reads
 #: `workflow`, and only the person starts it (`scout_start_refusal`).
 FILED_BY_SCOUT = "scout"
 

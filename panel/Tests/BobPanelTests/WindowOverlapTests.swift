@@ -97,9 +97,17 @@ final class WindowOverlapTests: XCTestCase {
         let width = WindowLayout.toolbarFloor
         let size = NSSize(width: width, height: 120)
         let bar = PlaceBar(title: "Terminals", detail: "All projects · 24 open", search: .board)
+        // Ship's box and the arrow beside New card are there too.
+        var out = DeployProject()
+        out.project = "alpha"
+        out.branches = [DeployBranch()]
+        client.snapshot.board.deploy = DeployGroup(available: true, projects: [out])
+        let state = BoardState()
+        state.projectFilter = []
+        state.draftNotice = "The list changed; nothing was deleted."
         let window = DemoWindow(size: size) {
             VStack(spacing: 0) {
-                WindowToolbar(client: client, bar: bar, board: BoardState(),
+                WindowToolbar(client: client, bar: bar, board: state,
                               needs: 12, folded: false,
                               canBack: true, canForward: true, columnOpen: false,
                               columnWaiting: true, columnHint: "Show the Chief Agent",
@@ -120,6 +128,67 @@ final class WindowOverlapTests: XCTestCase {
         for button in all {
             XCTAssertGreaterThanOrEqual(button.frame.minX, -1, button.label)
             XCTAssertLessThanOrEqual(button.frame.maxX, width + 1, "\(button.label) \(button.frame)")
+        }
+    }
+
+    /// The goal, the project and Ship on the board, with names of forty
+    /// letters, at every width the plan names and at the largest text.
+    func testTheBoardsLinesAndShipHoldTogether() throws {
+        let name = "a-project-name-of-forty-letters-altogether"
+        var shown = try madeUpSnapshot().board
+        for at in shown.cards.indices {
+            shown.cards[at].project = name
+            shown.cards[at].root = "/sample/one"
+            shown.cards[at].isolation = "on"
+        }
+        for n in 1...2 {
+            var goal = BoardCard()
+            goal.id = "goal\(n)"
+            goal.title = "A goal whose name is forty letters, number \(n)"
+            goal.kind = "goal"
+            goal.goalOn = true
+            goal.project = name
+            goal.column = "in_progress"
+            shown.cards.append(goal)
+        }
+        var figures = QueueLine(project: name, queued: 3, queueLimit: 20, taken: 1, places: 4)
+        figures.root = "/sample/one"
+        shown.queueLines = [figures]
+        shown.parallelChoices = [1, 2, 3, 4]
+        var out = DeployProject()
+        out.root = "/sample/one"
+        out.project = name
+        out.mergeOffered = true
+        var branch = DeployBranch()
+        branch.name = "idea/" + name
+        branch.subject = name
+        out.branches = [branch]
+        shown.deploy = DeployGroup(available: true, projects: [out])
+        let largest = PanelScale.factor(PanelScale.steps.last?.percent ?? 100)
+        for width: CGFloat in [960, 1_100, 1_440, 960 / largest] {
+            for ship in [false, true] {
+                let client = DaemonClient()
+                client.snapshot.board = shown
+                let state = BoardState()
+                state.query = ""
+                state.projectFilter = [name]
+                state.shipOpen = ship
+                let window = DemoWindow(size: NSSize(width: width, height: 800)) {
+                    BoardView(client: client, state: state, onStartProject: { _ in },
+                              onSetLimit: { _, _ in }, onSetIsolation: { _, _ in },
+                              onOpenGoal: { _ in })
+                }
+                defer { window.close() }
+                window.settle(0.5)
+                let all = buttons(in: window)
+                XCTAssertGreaterThan(all.count, 3)
+                // Lying over the columns it covers what stands under it.
+                if !(ship && BoardShip.over(width)) { XCTAssertEqual(overlaps(all), [], "\(width) \(ship)") }
+                for button in all {
+                    XCTAssertLessThanOrEqual(button.frame.maxX, width + 1,
+                                             "\(width) \(button.label) \(button.frame)")
+                }
+            }
         }
     }
 

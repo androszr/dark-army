@@ -128,37 +128,6 @@ struct LedgerPicture: Equatable {
     var usual: Double?
 }
 
-/// How the thin columns share the pane. Thirty and ninety days fill the
-/// row; a longer history stays at `minimum` and scrolls. The hatch is drawn
-/// inside each column, so a column has to be wide enough to hold it.
-enum LedgerColumnLayout {
-    static let spacing: Double = 3
-    static let minimum: Double = 8
-
-    static func columnWidth(count: Int, available: Double) -> Double {
-        guard count > 0 else { return minimum }
-        let gaps = spacing * Double(count - 1)
-        let room = available - gaps
-        guard room > 0 else { return minimum }
-        let share = room / Double(count)
-        return share >= minimum ? share : minimum
-    }
-
-    static func scrolls(count: Int, available: Double) -> Bool {
-        guard count > 0, available > 0 else { return false }
-        let gaps = spacing * Double(count - 1)
-        return Double(count) * minimum + gaps > available
-    }
-
-    /// The month axis: the first of every five days, the last day, and the
-    /// day that is open.
-    static func showsTick(index: Int, count: Int, selected: Bool) -> Bool {
-        if selected || count <= 1 { return true }
-        if index == count - 1 { return true }
-        return index % 5 == 0
-    }
-}
-
 /// The only arithmetic the ledger draws. No SwiftUI, no daemon: a report
 /// plus the lenses, and the picture comes back already decided.
 enum LedgerFold {

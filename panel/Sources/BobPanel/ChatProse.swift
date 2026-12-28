@@ -557,11 +557,13 @@ struct ChatProseView: View, Equatable {
     var names: [CommChat.NameRef] = []
     var titles: [String: String] = [:]
     var onOpenCard: ((String) -> Void)? = nil
+    /// Be as wide as the words: the person's own bubble.
+    var hugs = false
 
     static func == (a: ChatProseView, b: ChatProseView) -> Bool {
         a.source == b.source && a.base == b.base && a.plain == b.plain
             && a.messageId == b.messageId && a.selection === b.selection
-            && a.names == b.names && a.titles == b.titles
+            && a.names == b.names && a.titles == b.titles && a.hugs == b.hugs
     }
 
     var body: some View {
@@ -575,7 +577,7 @@ struct ChatProseView: View, Equatable {
                     ChatProseRun(key: "\(base)|\(plain)|\(index)|\(naming)|" + source, text: text,
                                  codes: codes, messageId: messageId, selection: selection,
                                  onCopyCode: onCopyCode, onCopied: onCopied,
-                                 onOpenCard: onOpenCard)
+                                 hugs: hugs, onOpenCard: onOpenCard)
                 case .wall(_, let banners):
                     AgentBannerWall(banners: banners, base: base, mono: false,
                                     onCopy: onCopyCode, onOpen: onOpenBanner)
@@ -585,7 +587,7 @@ struct ChatProseView: View, Equatable {
                 }
             }
         }
-        .frame(maxWidth: .infinity, alignment: .leading)
+        .frame(maxWidth: hugs ? nil : .infinity, alignment: .leading)
         .onAppear {
             for case .text(_, let codes) in segments {
                 for code in codes where code.fallback {
@@ -994,7 +996,54 @@ final class ChatProseTextView: NSTextView {
     }
 
     override func menu(for event: NSEvent) -> NSMenu? {
-        Self.showsContextMenu ? super.menu(for: event) : nil
+        guard Self.showsContextMenu else { return nil }
+        return ownMenu(over: super.menu(for: event))
+    }
+
+    /// The message's own rows first, then the system's; words that stand
+    /// alone keep the system's menu.
+    func ownMenu(over system: NSMenu?) -> NSMenu? {
+        let rows = selection?.rows(messageId) ?? []
+        guard !rows.isEmpty else { return system }
+        let menu = NSMenu()
+        for (index, row) in rows.enumerated() {
+            let item = NSMenuItem(title: row.title, action: #selector(pickRow(_:)),
+                                  keyEquivalent: row.key.character)
+            item.keyEquivalentModifierMask = row.key.option ? [.command, .option] : .command
+            item.target = self
+            item.tag = index
+            item.representedObject = row
+            menu.addItem(item)
+        }
+        let others = (system?.items ?? []).filter { $0.action != #selector(NSText.copy(_:)) }
+        if !others.isEmpty { menu.addItem(.separator()) }
+        for item in others {
+            system?.removeItem(item)
+            menu.addItem(item)
+        }
+        return menu
+    }
+
+    @objc private func pickRow(_ item: NSMenuItem) {
+        guard let row = item.representedObject as? ChatMenuRow, let selection else { return }
+        switch row {
+        // What is marked is what is copied, as with the keys.
+        case .copy where selection.range != nil || selectedRange().length > 0: copy(item)
+        case .copyMarkdown where selection.range != nil: selection.copy(markdown: true)
+        default: selection.act(row, messageId)
+        }
+    }
+
+    /// ⌥⌘C, where ⌘C copies: selected messages, as Markdown.
+    override func performKeyEquivalent(with event: NSEvent) -> Bool {
+        let chord = event.modifierFlags.intersection([.command, .shift, .option, .control])
+        if chord == [.command, .option], event.keyCode == 8, window?.firstResponder === self,
+           let selection, selection.range != nil || selectedRange().length > 0 {
+            if selection.range != nil { selection.copy(markdown: true) }
+            else { selection.act(.copyMarkdown, messageId) }
+            return true
+        }
+        return super.performKeyEquivalent(with: event)
     }
 
     func cancelPress() {
@@ -1150,6 +1199,7 @@ final class ChatProseTextView: NSTextView {
                 .joined(separator: "\n"))
         } else {
             super.copy(sender)
+            if selectedRange().length > 0 { selection?.copied() }
         }
     }
 
@@ -1161,6 +1211,7 @@ final class ChatProseTextView: NSTextView {
     }
 
     override func validateMenuItem(_ menuItem: NSMenuItem) -> Bool {
+        if menuItem.action == #selector(pickRow(_:)) { return true }
         if menuItem.action == #selector(NSText.copy(_:)), selection?.range != nil { return true }
         return super.validateMenuItem(menuItem)
     }

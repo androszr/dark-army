@@ -122,23 +122,23 @@ enum ProjectRailRules {
         missionShown && isChief(selected, mission: mission)
     }
 
-    /// The live **Delivery Lead** tab, if one is open.
+    /// The live **Delivery Agent** tab, if one is open.
     static func deliveryTab(in mission: MissionSection) -> MissionTab? {
         mission.tabs.first { $0.delivery && $0.alive }
     }
 
-    /// Whether the chosen tab is the Delivery Lead's.
+    /// Whether the chosen tab is the Delivery Agent's.
     static func isDelivery(_ selected: String, mission: MissionSection) -> Bool {
         let id = MissionTabRules.selection(selected, tabs: mission.tabs)
         return !id.isEmpty && mission.tabs.contains { $0.id == id && $0.delivery }
     }
 
-    /// The live **Scout** tab, if one is open.
+    /// The live **Scout Agent** tab, if one is open.
     static func scoutTab(in mission: MissionSection) -> MissionTab? {
         mission.tabs.first { $0.scout && $0.alive }
     }
 
-    /// Whether the chosen tab is Scout's.
+    /// Whether the chosen tab is the Scout Agent's.
     static func isScout(_ selected: String, mission: MissionSection) -> Bool {
         let id = MissionTabRules.selection(selected, tabs: mission.tabs)
         return !id.isEmpty && mission.tabs.contains { $0.id == id && $0.scout }
@@ -147,14 +147,6 @@ enum ProjectRailRules {
     /// The live **Support Agents** tab, if one is open.
     static func supportTab(in mission: MissionSection) -> MissionTab? {
         mission.tabs.first { $0.support && $0.alive }
-    }
-
-    /// Whether Support Agents is the conversation on show: Lead
-    /// Agents' terminals fill the window and the chosen tab is a support
-    /// one.
-    static func supportShown(missionShown: Bool, selected: String,
-                             mission: MissionSection) -> Bool {
-        missionShown && isSupport(selected, mission: mission)
     }
 
     /// Whether the chosen tab is one of Support Agents'.
@@ -225,12 +217,6 @@ enum ProjectRailRules {
         }
     }
 
-    /// Whether the ALL tile is lit: nothing narrows the board, or every
-    /// project on the list is selected.
-    static func allLit(selected: Set<String>, names: [String]) -> Bool {
-        projectFilterShowsAll(selected: selected, allNames: names)
-    }
-
     /// The Fleet tab a rail selection turns to: the one project chosen, when
     /// Fleet has a tab for it; nil for several, for all, or for a project
     /// with nothing on Fleet.
@@ -253,15 +239,16 @@ enum ProjectRailRules {
     }
 
     /// One project chosen turns every view that has it to it; ALL turns the
-    /// views that have an "all" back to it; several leave everything be —
-    /// none of those views shows a set. A view never turns to a project it
+    /// views that have an "all" back to it; several leave Terminals be and turn
+    /// History to all — neither shows a set. A view never turns to a project it
     /// cannot show: Terminals needs a hosted session there.
     static func follow(selected: Set<String>, projects: [BoardProject],
                        terminalProjects: [String]) -> Follow {
         if selected.isEmpty {
             return Follow(reportsProject: "", historyRoot: "")
         }
-        guard selected.count == 1, let name = selected.first else { return Follow() }
+        // History answers for one project or for all of them.
+        guard selected.count == 1, let name = selected.first else { return Follow(historyRoot: "") }
         let root = projects.first { $0.name == name }?.root ?? ""
         return Follow(
             terminalsProject: terminalProjects.contains(name) ? name : nil,

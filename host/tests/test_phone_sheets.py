@@ -64,8 +64,10 @@ def test_one_sheet_and_one_full_screen_terminal():
     # not sent yet, and the new idea's sheet. One in
     # `LookPress.swift`: the new look's one question before something final
     # (`lookAsk`, 22 Dec 2026), a half-height sheet that is not a route.
-    # Two in `CommView.swift`: the choice of lead and "What he is doing",
-    # both half sheets that are not routes.
+    # Three in `CommView.swift`: the choice of lead and "What he is doing",
+    # and the ideas or the steps of the work over a standing agent's page. Half
+    # sheets that are not routes; a card pressed in the last goes through the
+    # router once it is gone.
     # Two more since 25 Dec 2026, both half sheets that are not routes: one
     # flag's facts under Advanced, and a rebuild's steps. One in
     # `FleetView.swift` (4b): New terminal, a half sheet that is not a route.
@@ -74,7 +76,7 @@ def test_one_sheet_and_one_full_screen_terminal():
     # once it is gone.
     assert sorted(sheets) == ["BobPhoneApp.swift", "BobPhoneApp.swift",
                               "CommView.swift", "CommView.swift",
-                              "DashboardView.swift",
+                              "CommView.swift", "DashboardView.swift",
                               "FlagsView.swift", "FleetView.swift",
                               "HistoryWeekView.swift", "LookPress.swift",
                               "PhoneTopBar.swift", "PhoneTopBar.swift",
@@ -83,7 +85,9 @@ def test_one_sheet_and_one_full_screen_terminal():
     # button. And About's *New look* sample page (22 Dec 2026): its own
     # presentation, so its Light switch stays inside it. The Comm tab has
     # none since 1 Dec 2026: Lead Agents' terminal is the tab's main view.
-    assert sorted(covers) == ["AgentDetailView.swift", "MessageField.swift",
+    # And a chat's full-size picture (`picturePopup`).
+    assert sorted(covers) == ["AgentDetailView.swift", "ConversationView.swift",
+                              "MessageField.swift",
                               "SettingsPages.swift"]
     # The composer links to the key's page ("Add a key"); Settings pushes by
     # state, not by link.

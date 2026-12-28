@@ -34,24 +34,11 @@ enum PanelMetrics {
     /// terminal at the pane's type size with the header's air.
     static let commTerminalWidth: CGFloat = 640
 
-    /// A board tile's **ceiling**. The board is four stacked rows whose
-    /// cards wrap as tiles (`BoardView.rowTiles`, an adaptive `LazyVGrid`),
-    /// and a tile is `boardTileMin`–`boardColumn` wide: the pane decides how
-    /// many share a line, and overflow is answered by wrapping onto the next
-    /// line, never by scrolling sideways. The four side-by-side columns this
-    /// used to size shared the pane (~297pt each at a 1710pt frame), which
-    /// put a card's title and summary through a keyhole; 600pt is twice
-    /// that. Nothing here measures the window.
+    /// A board tile's widest where two stand beside each other, one stage at
+    /// a time (`TileFlow`). In a column the column decides (`BoardColumnsRule`).
     static let boardColumn: CGFloat = 600
-    /// The adaptive grid's minimum tile width, `boardColumn` its maximum.
-    /// A pane narrower than this — the window's floor is the rail alone
-    /// (`PanelPlacement.minWidth`), so it can be — lays one tile this wide
-    /// and the vertical scroll clips its right edge; no sideways scroll is
-    /// added for it, because a board pane that narrow is not a board anybody
-    /// reads. If a real window shows tiles clipped at an ordinary width
-    /// (a 600pt pane or wider), this number is wrong, not the design: lower
-    /// it before reaching for a `GeometryReader`.
-    static let boardTileMin: CGFloat = 420
+    /// Its narrowest: below twice this one tile stands on a line.
+    static let boardTileMin: CGFloat = 300
 
     /// The terminal pane's type size, and the two figures derived from it
     /// and a measured glyph. The hosted terminal lives in the board's place,
@@ -147,8 +134,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     /// window with them. `KeyRouter`/`FocusRouter` are the precedent.
     /// Exactly one, for the process's life — a second would be a second draft.
     let boardState = BoardState()
-    /// The one reused card window, following `boardState.editing`.
+    /// The new-card form's one window, following `boardState.editing`.
     var cardWindow: CardWindowController!
+    /// A window for each open card.
+    var cardWindows: CardWindows!
     /// The one reused settings window. Presented only by the ⋯ button, the
     /// app menu's Settings… item and ⌘, — never by `show`.
     var settingsWindow: SettingsWindowController!
@@ -158,23 +147,26 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     var settingsInventoryPublisher: SettingsInventoryPublisher?
     var settingsOpenWatcher: SettingsOpenWatcher?
     var settingsPressWatcher: SettingsPressWatcher?
-    /// The one reused knowledge window, following Settings → Projects.
-    var knowledgeWindow: KnowledgeWindowController!
+    /// The Library's state, the main window's own: Settings, a card and a
+    /// goal open it at one project (`openLibrary`).
+    let library = LibraryState()
+    let autopilot = AutopilotPageState()
+    /// The one reused Library window: one plan, report, note, project's hard
+    /// rules or link.
+    var libraryWindow: LibraryWindowController!
     /// The one reused Flags window (feature flags), opened by the top bar's
     /// Flags button through `.panelOpenFlags`.
     var flagsWindow: FlagsWindowController!
+    let terminalWindows = TerminalWindows.shared
     /// The one reused Checks window, following Settings → Projects → Checks
     /// and a card window's Open in Checks.
     var manualChecksWindow: ManualChecksWindowController!
-    /// The one reused access-log window, following Settings → Security and
-    /// the Inbox's Open log.
-    var accessLogWindow: AccessLogWindowController!
-    /// The one reused Hard rules window (`HardRulesWindow.swift`), opened by
-    /// Settings' rows and by `requestHardRules` through `.panelOpenHardRules`.
-    var hardRulesWindow: HardRulesWindowController!
     /// The one reused New look window (`NewLookWindow.swift`), opened from
     /// Settings, General. It shows made-up data, so it joins no SSE gate.
     var newLookWindow: NewLookWindowController!
+    /// The menu a right-click on the strip opens (`StripMenuWindow.swift`). It
+    /// joins neither `publishSeen()` nor `client.visible`.
+    var stripMenu: StripMenuWindowController?
     /// The scaled AppKit host wrapping the SwiftUI tree. The window's
     /// `contentView`; its `factor` is the panel's size dial.
     private var scaleHost: ScaleHostView!
@@ -199,10 +191,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     /// from.
     private var reactivateTarget: NSRunningApplication?
 
-    /// When the app last became active — so a Dock click that pulled the
-    /// window from behind another app fronts it rather than hiding it
-    /// (`DockToggle`).
-    private var becameActiveAt: Date?
+    /// The Dock icon's menu (`applicationDockMenu`).
+    private lazy var dockMenu = DockMenu { [weak self] in self?.leaveDockMenu($0) }
 
     /// True when the menu bar launched us, rather than a person.
     private let owned = CommandLine.arguments.contains("--hidden")
@@ -236,6 +226,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         // this process's, and the windows join neither `publishSeen()` nor
         // `client.visible`.
         TalkController.shared.attach(client: client)
+        stripMenu = StripMenuWindowController(client: client)
+        stripMenu?.onLeave = { [weak self] in self?.leaveStripMenu($0) }
         TalkController.shared.mayStartChief = { [weak client] in
             FirstVisit.talkMayStart(
                 saved: PanelPlacement.agentsVisited(),
@@ -263,7 +255,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         installOrphanWatchdog()
 
         let content = PanelView(client: client, keys: keys, focus: focus,
-                                board: boardState, nav: windowNav)
+                                board: boardState, nav: windowNav, library: library,
+                                autopilot: autopilot)
             .signalLook(client)
         // A plain hosting view: first-mouse was for the non-activating panel.
         // A normal window spends the first click on activation, which is the
@@ -322,23 +315,52 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         cardWindow = CardWindowController(client: client, state: boardState)
         cardWindow.screenHint = { [weak self] in self?.panel?.screen }
         cardWindow.onOcclusionChange = { [weak self] in self?.publishSeen() }
+        cardWindows = CardWindows(client: client, state: boardState)
+        cardWindows.screenHint = { [weak self] in self?.panel?.screen }
+        cardWindows.onOcclusionChange = { [weak self] in self?.publishSeen() }
         settingsWindow = SettingsWindowController(client: client)
         settingsWindow.screenHint = { [weak self] in self?.panel?.screen }
         settingsWindow.onOcclusionChange = { [weak self] in self?.publishSeen() }
-        knowledgeWindow = KnowledgeWindowController(client: client)
-        knowledgeWindow.screenHint = { [weak self] in self?.panel?.screen }
-        knowledgeWindow.onOcclusionChange = { [weak self] in self?.publishSeen() }
+        libraryWindow = LibraryWindowController(client: client)
+        libraryWindow.screenHint = { [weak self] in self?.panel?.screen }
+        libraryWindow.onOcclusionChange = { [weak self] in self?.publishSeen() }
+        libraryWindow.onOpenCard = { [weak self] card in
+            guard let self else { return }
+            self.boardState.openEditor(card, client: self.client)
+        }
+        libraryWindow.onShowOnBoard = { [weak self] card in
+            guard let self else { return }
+            self.show(x: nil, y: nil)
+            self.boardState.requestReveal(card.id)
+        }
+        library.openWindow = { [weak self] item in
+            guard let self else { return }
+            self.libraryWindow.present(item, from: self.library)
+        }
+        library.ruleGaps = { [client] root in
+            client.snapshot.enrollment.readiness?.summary(for: root)?.rules?.proseOnly ?? 0
+        }
         flagsWindow = FlagsWindowController(client: client)
         flagsWindow.screenHint = { [weak self] in self?.panel?.screen }
         flagsWindow.onOcclusionChange = { [weak self] in self?.publishSeen() }
+        terminalWindows.screenHint = { [weak self] in self?.panel?.screen }
+        terminalWindows.onOcclusionChange = { [weak self] in self?.publishSeen() }
+        terminalWindows.onShowMain = { [weak self] in self?.panel?.makeKeyAndOrderFront(nil) }
+        terminalWindows.onCommand = { [weak self] command in
+            // New Terminal asks in the main window.
+            if command == .newTerminal { self?.panel?.makeKeyAndOrderFront(nil) }
+            self?.keys.send(.window(command))
+        }
         settingsInventoryPublisher = SettingsInventoryPublisher(
             client: client, actions: settingsWindow.actions)
         settingsOpenWatcher = SettingsOpenWatcher(client: client)
         settingsPressWatcher = SettingsPressWatcher(
             client: client, actions: settingsWindow.actions)
         settingsWindow.actions.onKnowledge = { [weak self] root in
-            self?.knowledgeWindow.present(root: root)
+            self?.openLibrary(.knowledge, root: root, via: "settings")
         }
+        SettingProposalNeeds.shared.actions = settingsWindow.actions
+        settingsWindow.actions.onMagpieLinks = { [weak self] in self?.openMagpieLinks() }
         manualChecksWindow = ManualChecksWindowController(client: client)
         manualChecksWindow.screenHint = { [weak self] in self?.panel?.screen }
         manualChecksWindow.onOcclusionChange = { [weak self] in self?.publishSeen() }
@@ -351,20 +373,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         settingsWindow.actions.onManualChecks = { [weak self] root in
             self?.manualChecksWindow.present(root: root)
         }
+        library.openChecks = { [weak self] root in
+            self?.manualChecksWindow.present(root: root)
+        }
+        libraryWindow.state.openChecks = library.openChecks
         boardState.onOpenManualCheck = { [weak self] path in
             self?.manualChecksWindow.present(path: path)
         }
-        accessLogWindow = AccessLogWindowController(client: client)
-        accessLogWindow.screenHint = { [weak self] in self?.panel?.screen }
-        accessLogWindow.onOcclusionChange = { [weak self] in self?.publishSeen() }
-        settingsWindow.actions.onAccessLog = { [weak self] in
-            self?.accessLogWindow.present()
-        }
-        hardRulesWindow = HardRulesWindowController(client: client)
-        hardRulesWindow.screenHint = { [weak self] in self?.panel?.screen }
-        hardRulesWindow.onOcclusionChange = { [weak self] in self?.publishSeen() }
         settingsWindow.actions.onHardRules = { [weak self] root, via in
-            self?.hardRulesWindow.present(root: root, via: via)
+            self?.openLibrary(.rules, root: root, via: via)
         }
         newLookWindow = NewLookWindowController(client: client)
         newLookWindow.screenHint = { [weak self] in self?.panel?.screen }
@@ -386,7 +403,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         installAccessLogObserver()
         installFlagsObserver()
         installHardRulesObserver()
+        installAutopilotObserver()
         installJumpObserver()
+        installNeedObserver()
+        installSessionObserver()
         // A boundary in the log at every launch: the app log holds every panel
         // this machine has run, and "which process wrote that line" is the first
         // thing you ask when two of them overlapped.
@@ -460,6 +480,50 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         }
     }
 
+    /// The strip's menu and the Dock's: the window on one Needs you
+    /// entry, or with the limits open. `PanelView` and the toolbar do the rest.
+    private func installNeedObserver() {
+        for name in [Foundation.Notification.Name.panelOpenNeed, .panelOpenLimits] {
+            NotificationCenter.default.addObserver(
+                forName: name, object: nil, queue: .main
+            ) { [weak self] _ in
+                MainActor.assumeIsolated { self?.show(x: nil, y: nil) }
+            }
+        }
+    }
+
+    /// A card's window opening its agent: the main window in front of it.
+    /// `PanelView` opens the agent on the same note.
+    private func installSessionObserver() {
+        NotificationCenter.default.addObserver(
+            forName: .panelShowSession, object: nil, queue: .main
+        ) { [weak self] note in
+            guard note.userInfo?["front"] as? Bool == true else { return }
+            MainActor.assumeIsolated {
+                PanelUsage.shared.stampShown(.boardRequest)
+                self?.show(x: nil, y: nil)
+            }
+        }
+    }
+
+    func toggleStripMenu() {
+        stripMenu?.toggle(anchor: anchorRect == .zero ? client.context.statusAnchor
+                              : anchorRect)
+    }
+
+    private func leaveStripMenu(_ way: StripMenuModel.Way) {
+        PanelUsage.shared.stampShown(.stripMenu)
+        switch way {
+        case .window: show(x: nil, y: nil)
+        case .need(let id): NeedsYouDoor.open(id)
+        case .limits: NotificationCenter.default.post(name: .panelOpenLimits, object: nil)
+        case .settings:
+            activateForClick()
+            settingsWindow?.present()
+        case .quit: break
+        }
+    }
+
     /// The ⋯ button's request for the settings window, `installBoardObserver`'s
     /// copy. The window is this process's, so nothing crosses to the menu bar.
     private func installSettingsObserver() {
@@ -471,9 +535,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
             let word = note.object as? String ?? ""
             MainActor.assumeIsolated {
                 guard let self else { return }
+                if SettingsHomes.isPilotLessons(word) { return self.openLessons() }
                 if let section = SettingsHomes.landing(word) {
                     self.settingsWindow?.state.section = section
-                    self.settingsWindow?.state.page = SettingsHomes.landingPage(word)
+                    self.settingsWindow?.state.page = nil
                 }
                 self.settingsWindow?.present()
                 Trace.log("settings shown")
@@ -495,6 +560,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
             let ask = note.userInfo?["ask"] as? Bool ?? false
             MainActor.assumeIsolated {
                 guard let self, let window = self.settingsWindow else { return }
+                if SettingsHomes.isPilotLessons(rowId) { return self.openLessons() }
                 if let hit = SettingsLocator.hit(rowId: rowId,
                                                  rows: window.actions.rows()) {
                     window.state.jump(to: hit)
@@ -511,20 +577,21 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         }
     }
 
-    /// The Inbox's Open log press, `installSettingsObserver`'s copy.
+    /// The refused tries: Settings, Security.
     private func installAccessLogObserver() {
         NotificationCenter.default.addObserver(
             forName: .panelOpenAccessLog, object: nil, queue: .main
         ) { [weak self] _ in
             MainActor.assumeIsolated {
                 guard let self else { return }
-                self.accessLogWindow?.present()
-                Trace.log("access log shown")
+                self.settingsWindow?.state.select(section: .security)
+                self.settingsWindow?.present()
+                Trace.log("refused tries shown")
             }
         }
     }
 
-    /// The top bar's Flags press, `installAccessLogObserver`'s copy.
+    /// The Flags and Manual Checks presses, `installAccessLogObserver`'s copy.
     private func installFlagsObserver() {
         NotificationCenter.default.addObserver(
             forName: .panelOpenFlags, object: nil, queue: .main
@@ -535,10 +602,74 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
                 Trace.log("flags shown")
             }
         }
+        NotificationCenter.default.addObserver(
+            forName: .panelOpenManualChecks, object: nil, queue: .main
+        ) { [weak self] note in
+            let root = note.object as? String ?? ""
+            MainActor.assumeIsolated {
+                guard let self else { return }
+                self.manualChecksWindow?.present(root: root)
+                Trace.log("manual checks shown")
+            }
+        }
     }
 
-    /// A tile, card window, tick or Maintenance press: open the Hard rules
-    /// window on the root in the notification's object, `via` in `userInfo`.
+    /// Settings', a card's or a goal's press: the main window comes forward
+    /// with the Library open at this source and project.
+    private func openLibrary(_ source: LibrarySource, root: String, via: String) {
+        guard !root.isEmpty else { return }
+        library.open(source, project: .named(root, in: client.snapshot), via: via)
+        show(x: nil, y: nil)
+        windowNav.noteAsked()
+        windowNav.go(.library)
+        Trace.log("library shown at \(source.rawValue)")
+    }
+
+    /// Settings ▸ This Mac's door to the links from the phone.
+    private func openMagpieLinks() {
+        library.search.text = ""
+        library.search.tokens = []
+        library.show(.magpie, via: "settings")
+        show(x: nil, y: nil)
+        windowNav.noteAsked()
+        windowNav.go(.library)
+        Trace.log("library shown at magpie")
+    }
+
+    /// The Autopilot page with *Lessons for every pilot* open: an old way to
+    /// the lessons in Settings.
+    private func openLessons() {
+        autopilot.lessonsShown = true
+        openAutopilot()
+    }
+
+    private func openAutopilot() {
+        show(x: nil, y: nil)
+        windowNav.noteAsked()
+        windowNav.go(.autopilot)
+        Trace.log("autopilot shown")
+    }
+
+    /// A goal card's *more on the Autopilot page*: that goal, also when the
+    /// sidebar shows other projects.
+    private func installAutopilotObserver() {
+        NotificationCenter.default.addObserver(
+            forName: .panelOpenAutopilot, object: nil, queue: .main
+        ) { [weak self] note in
+            let goal = note.object as? String ?? ""
+            MainActor.assumeIsolated {
+                guard let self, !goal.isEmpty else { return }
+                if let card = self.client.snapshot.board.cards.first(where: { $0.id == goal }) {
+                    self.boardState.includeProjectInFilter(card.project)
+                }
+                self.autopilot.choose(goal: goal)
+                self.openAutopilot()
+            }
+        }
+    }
+
+    /// A tile, card window, tick or Maintenance press: open the Library's hard
+    /// rules at the root in the notification's object, `via` in `userInfo`.
     private func installHardRulesObserver() {
         NotificationCenter.default.addObserver(
             forName: .panelOpenHardRules, object: nil, queue: .main
@@ -546,9 +677,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
             let root = note.object as? String ?? ""
             let via = note.userInfo?["via"] as? String ?? "settings"
             MainActor.assumeIsolated {
-                guard let self, !root.isEmpty else { return }
-                self.hardRulesWindow?.present(root: root, via: via)
-                Trace.log("hard rules shown")
+                self?.openLibrary(.rules, root: root, via: via)
             }
         }
     }
@@ -587,6 +716,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     /// the first time); the user owns the frame from there.
     func show(x: Double?, y: Double?) {
         if Date() < suppressShowUntil { return }
+        stripMenu?.close()
         // An explicit open outranks a cover's pending close: the timer must
         // not fire under a panel stdin just showed.
         cancelGrace()
@@ -688,11 +818,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
             saveFrameNow()
         }
         cardWindow?.applyScale(percent)
-        knowledgeWindow?.applyScale(percent)
+        cardWindows?.applyScale(percent)
+        libraryWindow?.applyScale(percent)
         flagsWindow?.applyScale(percent)
+        terminalWindows.applyScale(percent)
         manualChecksWindow?.applyScale(percent)
-        accessLogWindow?.applyScale(percent)
-        hardRulesWindow?.applyScale(percent)
         newLookWindow?.applyScale(percent)
     }
 
@@ -705,6 +835,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         // A held press is sent, never dropped with the window.
         LookPresses.shared.flush()
         AskPresses.shared.flush()
+        stripMenu?.close()
         // While `panel.screen` is still valid: a move followed within the
         // coalescing window by Escape would otherwise fire the save after
         // `orderOut`, find no screen, and silently lose the frame.
@@ -731,13 +862,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         // off screen and out of the Dock regardless, so nothing is stranded.
         boardState.closeEditor()
         cardWindow?.forceClose()
+        cardWindows?.closeAll()
         settingsWindow?.forceClose()
         PairingWindowController.current?.forceClose()
-        knowledgeWindow?.forceClose()
+        libraryWindow?.forceClose()
         flagsWindow?.forceClose()
+        terminalWindows.forceClose()
         manualChecksWindow?.forceClose()
-        accessLogWindow?.forceClose()
-        hardRulesWindow?.forceClose()
         newLookWindow?.forceClose()
         // Never the app-wide hide here: on a `.regular` app it takes every
         // window down, including the card window this path already closed.
@@ -761,7 +892,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     /// dictation promoted (`DictationFocus`) survive a hide exactly as they
     /// did before — neither is ever the responder this resigns.
     private func releaseSwitcherFocus(reason: String) {
-        guard boardState.switcherFocused != nil || AskBandState.keyboardHeld else { return }
+        guard boardState.switcherFocused != nil || AskBandState.keyboardHeld || keys.askHeld
+        else { return }
         Trace.log("keyboard released (\(reason))")
         panel?.makeFirstResponder(nil)
     }
@@ -794,12 +926,19 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
         LookPresses.shared.flush()
         AskPresses.shared.flush()
+        stripMenu?.close()
         guard LastSends.count > 0 else { return .terminateNow }
         LastSends.settle { sender.reply(toApplicationShouldTerminate: true) }
         return .terminateLater
     }
 
     // MARK: - The red button, the yellow button, and being covered
+
+    /// The main window has the keys: what it shows is what is read.
+    func windowDidBecomeKey(_ notification: System.Notification) {
+        _ = notification
+        TerminalBeat.shared.key("")
+    }
 
     /// The red button closes the window; it never ends the process.
     /// `panel_process.py` expects to reopen it with the next `show`, and
@@ -814,6 +953,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         windowNav.noteAway()
         LookPresses.shared.flush()
         AskPresses.shared.flush()
+        stripMenu?.close()
         flushPendingFrameSave()   // drag-then-⌘W must not lose the frame
         Trace.log("closed")
         releaseSwitcherFocus(reason: "close")
@@ -823,13 +963,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         // Same coupling, same order, as `hide()`.
         boardState.closeEditor()
         cardWindow?.forceClose()
+        cardWindows?.closeAll()
         settingsWindow?.forceClose()
         PairingWindowController.current?.forceClose()
-        knowledgeWindow?.forceClose()
+        libraryWindow?.forceClose()
         flagsWindow?.forceClose()
+        terminalWindows.forceClose()
         manualChecksWindow?.forceClose()
-        accessLogWindow?.forceClose()
-        hardRulesWindow?.forceClose()
         newLookWindow?.forceClose()
         client.visible = false
         client.boardOpen = false
@@ -919,12 +1059,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     private func seenNow() -> Bool {
         (panel?.occlusionState.contains(.visible) ?? false)
             || (cardWindow?.isVisiblyOnScreen ?? false)
+            || (cardWindows?.isVisiblyOnScreen ?? false)
             || (settingsWindow?.isVisiblyOnScreen ?? false)
-            || (knowledgeWindow?.isVisiblyOnScreen ?? false)
+            || (libraryWindow?.isVisiblyOnScreen ?? false)
             || (flagsWindow?.isVisiblyOnScreen ?? false)
+            || terminalWindows.isVisiblyOnScreen
             || (manualChecksWindow?.isVisiblyOnScreen ?? false)
-            || (accessLogWindow?.isVisiblyOnScreen ?? false)
-            || (hardRulesWindow?.isVisiblyOnScreen ?? false)
     }
 
     /// The grace ran out: write what is on screen **now**, never the value
@@ -971,28 +1111,45 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     /// is not a return to it.
     func applicationDidBecomeActive(_ notification: System.Notification) {
         _ = notification
-        becameActiveAt = Date()
         guard panel.isVisible, panel.occlusionState.contains(.visible) else { return }
         Panel.send(action: "refresh_notification_status")
     }
 
-    /// A click on the Dock icon toggles the window, like the strip: shown if
-    /// nothing of ours is on screen or it sits behind another app, put away
-    /// if it is already in front (`DockToggle`). Asked of the panel itself,
-    /// not `hasVisibleWindows`.
+    /// A click on the Dock icon shows the window and never puts it away, as in
+    /// every Mac app. ⌘H, the red button and the strip still hide it.
     func applicationShouldHandleReopen(_ sender: NSApplication,
                                        hasVisibleWindows: Bool) -> Bool {
-        let seen = panel.isVisible && panel.occlusionState.contains(.visible)
-        switch DockToggle.verdict(seen: seen, active: NSApp.isActive,
-                                  becameActive: becameActiveAt, now: Date()) {
-        case .show:
-            PanelUsage.shared.stampShown(.dock)
-            show(x: nil, y: nil)
-        case .hide:
-            PanelUsage.shared.stampHidden(.toggle)
-            hide()
-        }
+        PanelUsage.shared.stampShown(.dock)
+        show(x: nil, y: nil)
         return false
+    }
+
+    /// What waits, from what is already in memory: the Dock waits for no read.
+    /// One goes out after, for the next time.
+    func applicationDockMenu(_ sender: NSApplication) -> NSMenu? {
+        let menu = dockMenu.menu(DockMenuRules.rows(
+            in: client.newest, now: Date().timeIntervalSince1970))
+        client.readOnce()
+        return menu
+    }
+
+    private func leaveDockMenu(_ pick: DockMenuRules.Pick) {
+        PanelUsage.shared.stampShown(.dockMenu)
+        switch pick {
+        case .need(let id): NeedsYouDoor.open(id)
+        case .all: NeedsYouDoor.open(nil)
+        case .window: show(x: nil, y: nil)
+        case .next:
+            // On screen it is ⌘J, which knows where the person stands. Hidden,
+            // the window has no picture yet, so it opens on the first.
+            if client.visible {
+                show(x: nil, y: nil)
+                keys.send(.window(.nextWaiting), fromMenu: true)
+            } else {
+                NeedsYouDoor.open(NeedsYou.waiting(
+                    in: client.newest, now: Date().timeIntervalSince1970).items.first?.id)
+            }
+        }
     }
 
     private func scheduleFrameSave() {
@@ -1052,7 +1209,18 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         let menus = WindowMenus(nav: windowNav, keys: keys,
                                 window: { [weak self] in self?.panel },
                                 show: { [weak self] in self?.show(x: nil, y: nil) })
+        menus.frontCard = { [weak self] in self?.cardWindows?.frontCard }
         windowMenus = menus
+        let card = { [weak self] () -> (BoardCard, BoardCardActions)? in
+            guard let self, RailLayout.boardOnShow(self.windowNav.spot),
+                  let card = self.boardState.chosenCard(in: self.client.snapshot.board)
+            else { return nil }
+            return (card, BoardCardActions(state: self.boardState, client: self.client))
+        }
+        menus.card.entries = { card().map { $0.1.menu($0.0) } ?? [] }
+        menus.card.press = { act in
+            if let (card, actions) = card() { actions.perform(act, card, via: .menu) }
+        }
 
         let appMenu = NSMenu()
         appMenu.addItem(NSMenuItem(
@@ -1128,6 +1296,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     @objc private func quitFromMenu(_ sender: Any?) {
         LookPresses.shared.flush()
         AskPresses.shared.flush()
+        stripMenu?.close()
         PanelUsage.shared.windowHidden(how: .quit)
         PanelExit.requested("user quit")
     }

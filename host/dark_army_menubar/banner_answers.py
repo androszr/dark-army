@@ -16,7 +16,7 @@ import re
 import time
 import unicodedata
 from dataclasses import dataclass
-from typing import Callable, Optional
+from typing import Callable, NamedTuple, Optional
 
 from dark_army_daemon import alerts as alerting
 from dark_army_daemon import session_io, steering
@@ -439,6 +439,60 @@ class HeldAnswers:
         return dropped
 
 
+# ── an answer the panel holds ───────────────────────────────────────────────
+
+#: Announced at once; more than a person can press in five seconds.
+PANEL_HELD_MAX = 20
+ALREADY_SENT = "That answer was already sent."
+MAYBE_SENT = "Your answer may not have been sent"
+PANEL_WENT = "Dark Army's window stopped while it was waiting."
+PANEL_WENT_SENDING = "Dark Army's window stopped while it was being sent."
+_PANEL_ID = re.compile(r"[A-Za-z0-9-]{1,64}")
+
+
+class PanelHeld(NamedTuple):
+    ident: str
+    words: str
+    session_id: str
+    sending: bool
+
+
+class PanelHeldEnded(NamedTuple):
+    ident: str
+    outcome: str
+    sentence: str
+
+
+def _panel_id(value) -> str:
+    ident = value.get("id") if isinstance(value, dict) else None
+    return ident if isinstance(ident, str) and _PANEL_ID.fullmatch(ident) else ""
+
+
+def panel_held(value) -> Optional[PanelHeld]:
+    """A `held_press` line from the panel, or None where it is not one."""
+    ident = _panel_id(value)
+    if not ident:
+        return None
+    words, sid = value.get("words"), value.get("session_id")
+    if not (isinstance(words, str) and isinstance(sid, str)):
+        return None
+    words = plain(words, 200)
+    if not words or not sid or len(sid) > 200:
+        return None
+    return PanelHeld(ident, words, sid, value.get("sending") is True)
+
+
+def panel_held_ended(value) -> Optional[PanelHeldEnded]:
+    """A `held_press_ended` line, or None."""
+    ident = _panel_id(value)
+    outcome = value.get("outcome") if ident else None
+    if outcome not in ("sent", "undone", "refused", "shown"):
+        return None
+    sentence = value.get("sentence")
+    return PanelHeldEnded(ident, outcome,
+                          plain(sentence, 300) if isinstance(sentence, str) else "")
+
+
 # ── the send ────────────────────────────────────────────────────────────────
 
 def still_current(answer: Answer, row: Optional[dict]) -> bool:
@@ -483,9 +537,6 @@ async def send(daemon, answer: Answer) -> tuple:
             answer.session_id, answer.index, answer.choices, answer.offer)
         if not text:
             return False, refusal
-    refusal = daemon.delivery_reply_refusal(answer.session_id)
-    if refusal:
-        return False, refusal
     # A person's own door, as the panel's reply box is (`api_server._reply`):
     # unmarked, the words would be booked as a line Dark Army wrote itself.
     with steering.from_door():

@@ -6,6 +6,8 @@ the phone's; the tile has one menu at each right-click and one file that sends.
 
 from pathlib import Path
 
+from tests import mac_card_window
+
 ROOT = Path(__file__).resolve().parents[2]
 PANEL = ROOT / "panel" / "Sources" / "BobPanel"
 PHONE = ROOT / "ios" / "BobPhone"
@@ -109,6 +111,6 @@ def test_every_old_gate_is_named_once():
 
 
 def test_the_card_window_reads_what_left_the_tile():
-    sheet = read(PANEL / "BoardCardSheet.swift")
+    sheet = read(mac_card_window.VIEW)
     for field in ("live.worktreeNote", "live.goalLine", "live.goalMark"):
         assert field in sheet, field

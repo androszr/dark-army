@@ -523,38 +523,16 @@ def test_the_panel_model_decodes_the_flag_tolerantly():
     assert "multiSelect = c.value(.multiSelect, false)" in source
 
 
-def test_the_panel_routes_a_multi_select_question_to_the_batch_shape():
-    source = _panel("ProcessTable.swift")
-    assert "multiSelect: Bool = false" in source
-    assert "questionCount > 1 || multiSelect" in source
-    assert "agent.questionList.count > 1 || agent.question.multiSelect" in source
-
-
-def test_the_panel_picker_holds_sets_and_draws_boxes():
-    source = _panel("ProcessTable.swift")
+def test_the_panel_picker_holds_sets_and_says_any_apply():
+    source = _panel("AgentAskView.swift")
     assert "[Int: Set<Int>]" in source
-    assert '"☑"' in source and '"☐"' in source
-    assert "PICK ANY THAT APPLY" in source
+    assert '"Pick any that apply"' in source
     assert "formSymmetricDifference" in source
-    # The singular wording at one question, the plural literal kept above.
-    assert '"SEND THIS ANSWER?"' in source
-    assert "SEND THESE \\(questions.count) ANSWERS?" in source
-    assert '"Answer"' in source  # sentence case (UI audit F6)
-    assert "Answer all \\(questions.count)" in source
-    assert "actions.answerQuestions(agent, choices: ordered" in source
 
 
 def test_the_panel_joins_groups_with_plus():
     assert _panel("DaemonClient.swift").count('joined(separator: "+")') == 1
     assert "choices: [[Int]]" in _panel("Triage.swift")
-
-
-def test_row_bars_knows_nothing_of_multi_select():
-    """`QuestionOptionRow` keeps the one-tap pick-one shape exactly: a
-    multi-select question never reaches it, so it needs no branch."""
-    source = _panel("RowBars.swift")
-    assert "struct QuestionOptionRow" in source
-    assert "multiSelect" not in source and "multi_select" not in source
 
 
 # --- The phone, by lint ------------------------------------------------------

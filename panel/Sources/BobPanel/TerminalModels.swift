@@ -191,13 +191,13 @@ struct MissionTab: Decodable, Equatable, Identifiable {
     /// The rail's **Chief Agent** tab (`chief.py`) — one at most; false
     /// from an older Mac.
     var chief = false
-    /// Scout's tab (`scout_agent.py`), one at most; false from an older Mac.
+    /// The Scout Agent's tab (`scout_agent.py`), one at most; false from an older Mac.
     var scout = false
     /// What waits for this tab: the Chief Agent's hand-offs in its line and
     /// the terminal's own typing lane (`mission.tabs[].message_queue`); nil
     /// when nothing waits or from an older Mac.
     var messageQueue: MessageQueue?
-    /// The Delivery Lead's tab (`DeliveryLead.swift`); false from an older Mac.
+    /// The Delivery Agent's tab (`DeliveryLead.swift`); false from an older Mac.
     var delivery = false
 
     enum CodingKeys: String, CodingKey {

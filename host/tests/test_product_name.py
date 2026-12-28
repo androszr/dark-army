@@ -606,6 +606,76 @@ def test_the_prose_scan_sees_through_nothing_but_code() -> None:
     assert not _BARE_BOB.search(_FENCE.sub("", "```\nBob\n```\n"))
 
 
+# --- the two agents' names --------------------------------------------------
+_OLD_LEAD = re.compile(r"\bDelivery Lead\b(?! Agent)")
+_OLD_SCOUT = re.compile(r"\bScout\b(?! Agent)")
+#: "Scout" as a kind of work or a card's title label, never the agent.
+_SCOUT_WORK = re.compile(
+    r"\[Scout\]: |\bScout: |\bScout reports?\b|\bScout a question\b"
+    r"|Build writes code; Scout investigates|^Scout investigates and writes"
+    r"|\*\*Scout cards\.|\bBuild / Scout\b|\bScout is its own skill\b"
+    r"|\bScout: Weekly retrospective\b")
+#: The kind chip's one word, and what an open tab was saved as.
+_SCOUT_KIND_FILES = {
+    "panel/Sources/BobPanel/BoardCardSheet.swift",
+    "panel/Sources/BobPanel/BoardFacets.swift",
+    "panel/Sources/BobPanel/CardEditMode.swift",
+    "panel/Sources/BobPanel/CardSummaryTab.swift",
+    "ios/BobPhone/BoardFacets.swift", "ios/BobPhone/CardDetailsPage.swift",
+    "ios/BobPhone/IdeaPages.swift"}
+_LEGACY_FILES = {"host/dark_army_daemon/delivery.py",
+                 "host/dark_army_daemon/scout_agent.py"}
+_LEGACY_WORDS = {"Delivery Lead", "Scout",
+                 "Introduce yourself as the Delivery Lead in one line",
+                 "Introduce yourself as Scout in one line"}
+
+
+def _old_agent_name(rel: str, value: str) -> bool:
+    if rel in _LEGACY_FILES and value in _LEGACY_WORDS:
+        return False
+    if rel in _SCOUT_KIND_FILES and value == "Scout":
+        return False
+    return bool(_OLD_LEAD.search(value)
+                or _OLD_SCOUT.search(_SCOUT_WORK.sub("", value)))
+
+
+def test_the_two_agents_wear_their_new_names() -> None:
+    """The Delivery Agent and the Scout Agent, in every literal a person or a
+    model reads and in every guide. "Scout" alone is a kind of card."""
+    bad = []
+    for root, reader, glob in (
+        *((r, _python_surface_literals, "*.py") for r in PY_ROOTS),
+        *((r, _swift_surface_literals, "*.swift") for r in SWIFT_ROOTS),
+    ):
+        for path in sorted((REPO / root).rglob(glob)):
+            if "agent_pack" in path.parts:
+                continue
+            rel = path.relative_to(REPO).as_posix()
+            # Taking a file apart is dear: only one whose bare text can hold
+            # an old name, one split over two literals included.
+            if not re.search(r"(?:Delivery\W+(?:\w{1,2}\W+)?Lead|Scout)\b"
+                             r"(?! Agent)", path.read_text()):
+                continue
+            bad += [f"{rel}:{n}: {value[:90]}" for n, value in reader(path)
+                    if _old_agent_name(rel, value)]
+    guides = [rel for rel in _tracked()
+              if rel in ("CLAUDE.md", "README.md", "analytics/events.md")
+              or (rel.startswith("docs/") and rel.endswith(".md"))]
+    for rel in guides:
+        bad += [f"{rel}: {line.strip()[:90]}" for line in _prose(rel).splitlines()
+                if _old_agent_name(rel, line)]
+    assert not bad, "an agent's old name:\n" + "\n".join(bad)
+
+
+def test_the_two_agents_check_fires_on_a_doctored_line() -> None:
+    rel = "host/dark_army_daemon/delivery.py"
+    real = _text(rel)
+    assert "only the Delivery Agent may do that" in real
+    assert _old_agent_name(rel, "The Delivery Lead only takes messages")
+    assert _old_agent_name("docs/scout-agent.md", "Scout reads his sources")
+    assert not _old_agent_name("docs/scout-agent.md", "Scout: why X")
+
+
 # --- (j) the display names --------------------------------------------------
 def test_display_names() -> None:
     setup = (REPO / "host/setup.py").read_text()

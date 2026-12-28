@@ -18,9 +18,34 @@ enum LibraryFiles {
         !path.isEmpty && FileManager.default.fileExists(atPath: path)
     }
 
+    /// A web address only, and only from a press.
+    static func openInBrowser(_ link: URL) { NSWorkspace.shared.open(link) }
+
+    /// A written file in the person's own editor; anything else is shown in
+    /// Finder and never opened.
+    static func openFile(_ path: String) {
+        let url = URL(fileURLWithPath: path)
+        guard ["md", "txt", "json", "toml", "yml", "yaml"].contains(url.pathExtension.lowercased())
+        else { return showInFinder(path) }
+        NSWorkspace.shared.open(url)
+    }
+
     static func showInFinder(_ path: String) {
         NSWorkspace.shared.activateFileViewerSelecting([URL(fileURLWithPath: path)])
     }
+}
+
+/// One entry of a right-click or a ⋯.
+struct LibraryMenuItem: View {
+    let title: String
+    let press: () -> Void
+
+    init(_ title: String, _ press: @escaping () -> Void) {
+        self.title = title
+        self.press = press
+    }
+
+    var body: some View { Button(title, action: press) }
 }
 
 /// The entries of a row's right-click and of the reader's ⋯. An entry that
@@ -29,8 +54,13 @@ struct LibraryRowMenu: View {
     let path: String
     var fileAll: (() -> Void)? = nil
     var showOnBoard: (() -> Void)? = nil
+    var openWindow: (() -> Void)? = nil
 
     var body: some View {
+        if let openWindow {
+            LibraryMenuItem("Open in New Window", openWindow)
+                .keyboardShortcut("o", modifiers: [.command, .option])
+        }
         if let fileAll {
             Button("File Follow-ups as Cards", action: fileAll)
         }
@@ -182,7 +212,10 @@ struct LibraryPlanReader: View {
         VStack(alignment: .leading, spacing: Look.Size.gap) {
             LibraryReaderHead(tag: tag, tone: waiting ? .warning : .good, place: place,
                               openCard: openCard) {
-                LibraryRowMenu(path: document.path, showOnBoard: showOnBoard)
+                LibraryRowMenu(path: document.path, showOnBoard: showOnBoard,
+                               openWindow: state.openWindow.map { open in
+                                   { open(.plan(row)) }
+                               })
             }
             Text(document.title.isEmpty ? row.displayTitle : document.title)
                 .lookFont(.headline)
@@ -226,6 +259,204 @@ struct LibraryPlanReader: View {
                 LookTag(words: "Approved", symbol: "checkmark", tone: .good)
             }
             if let words = state.refusals[id] { LookRefused(words: words) }
+        }
+    }
+}
+
+/// The Library's reader: the chosen plan, report, note, rules or link. The
+/// page draws it beside its lists and the Library's own window draws it alone.
+struct LibraryReader: View {
+    @ObservedObject var state: LibraryState
+    @ObservedObject var client: DaemonClient
+    @ObservedObject private var presses: LookPresses
+    /// False draws what the state holds and reads nothing (a picture).
+    let reads: Bool
+    let now: Date
+    let onOpenCard: (BoardCard) -> Void
+    let onShowOnBoard: (BoardCard) -> Void
+    let onEditing: (Bool) -> Void
+    /// *Hard rules* of the note's project, by root.
+    let onRules: (String) -> Void
+
+    init(state: LibraryState, client: DaemonClient, reads: Bool, now: Date,
+         onOpenCard: @escaping (BoardCard) -> Void,
+         onShowOnBoard: @escaping (BoardCard) -> Void,
+         onEditing: @escaping (Bool) -> Void,
+         onRules: @escaping (String) -> Void) {
+        self.state = state
+        self.client = client
+        self.presses = state.presses
+        self.reads = reads
+        self.now = now
+        self.onOpenCard = onOpenCard
+        self.onShowOnBoard = onShowOnBoard
+        self.onEditing = onEditing
+        self.onRules = onRules
+    }
+
+    private var actions: LibraryActions { LibraryActions(state: state, client: client) }
+
+    var body: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: Look.Size.gap) {
+                switch state.source {
+                case .approve, .plans: planReader
+                case .reports: reportReader
+                case .knowledge: noteReader
+                case .rules: rulesReader
+                case .magpie: linkReader
+                }
+            }
+            .padding(Look.Size.edge)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(LibraryPager(request: state.scrollRequest))
+        }
+        // Another item starts at its top.
+        .id(actions.chosenID)
+        .task(id: "\(state.chosenReport)\u{1}\(state.reload)") { await loadReport() }
+        .task(id: "\(state.chosenPlan?.path ?? "")\u{1}\(state.reload)") { await loadPlan() }
+    }
+
+    private func loadReport() async {
+        guard reads else { return }
+        await state.loadReport { await client.scoutReportBody(path: $0) }
+    }
+
+    private func loadPlan() async {
+        guard reads else { return }
+        await state.loadPlanDocument()
+    }
+
+    private func nothingChosen(_ words: String) -> some View {
+        Text(words)
+            .lookFont(.body)
+            .foregroundStyle(Look.muted)
+            .frame(maxWidth: .infinity)
+            .padding(.vertical, Look.Size.edge)
+    }
+
+    private func showOnBoard(_ cardId: String) -> (() -> Void)? {
+        guard let card = actions.card(cardId) else { return nil }
+        return { onShowOnBoard(card) }
+    }
+
+    @ViewBuilder
+    private var planReader: some View {
+        if let row = state.chosenPlan {
+            let card = actions.card(row.cardId)
+            FetchedPage(thing: "The plan", reading: "Reading the plan",
+                        state: state.planDocument, link: client.link,
+                        empty: LookEmptyPage(symbol: "doc.text", title: "No plan here",
+                                             detail: "Agents write one before they build."),
+                        retry: {
+                            state.planDocument.retrying()
+                            Task { await loadPlan() }
+                        }) { document in
+                LibraryPlanReader(
+                    state: state, row: row, document: document, card: card,
+                    approve: actions.approveVerb, now: now,
+                    openCard: card.map { card in { onOpenCard(card) } },
+                    showOnBoard: showOnBoard(row.cardId))
+            }
+        } else {
+            nothingChosen("Choose a plan to read it here.")
+        }
+    }
+
+    @ViewBuilder
+    private var reportReader: some View {
+        if !state.chosenReport.isEmpty {
+            FetchedPage(thing: "The report", reading: "Reading the report",
+                        state: state.report, link: client.link,
+                        empty: LookEmptyPage(symbol: "books.vertical", title: "No report here",
+                                             detail: "Scout reports land here as agents write them."),
+                        retry: {
+                            state.report.retrying()
+                            Task { await loadReport() }
+                        }) { body in
+                let row = actions.reportRows.first { $0.path == body.path }
+                let card = actions.card(row?.cardId ?? "")
+                let actions = actions
+                VStack(alignment: .leading, spacing: Look.Size.gap) {
+                    LibraryReaderHead(
+                        tag: "Scout report",
+                        place: [body.project,
+                                row.map { LibraryRules.dayWords($0.day, now: now) } ?? ""]
+                            .filter { !$0.isEmpty }.joined(separator: " · "),
+                        openCard: card.map { card in { onOpenCard(card) } },
+                        unchecked: (body.checked ?? row?.checked) == false) {
+                        LibraryRowMenu(
+                            path: body.path,
+                            fileAll: actions.state.unfiled(body).isEmpty ? nil
+                                : { actions.file(actions.state.unfiled(body)) },
+                            showOnBoard: showOnBoard(row?.cardId ?? ""),
+                            openWindow: state.openWindow.map { open in
+                                { open(.report(body.path)) }
+                            })
+                    }
+                    ScoutReportAnswerReader(
+                        state: state, report: body, row: row,
+                        follow: { actions.followVerb($0, outlined: $1) })
+                }
+            }
+        } else {
+            nothingChosen("Choose a report to read it here.")
+        }
+    }
+
+    @ViewBuilder
+    private var noteReader: some View {
+        if let note = state.chosenNote, let entry = state.entry(note) {
+            let rules = client.snapshot.enrollment.readiness?.summary(for: note.root)?.rules
+            LibraryNoteReader(
+                state: state, note: note, entry: entry,
+                project: .named(note.root, in: client.snapshot), actions: actions,
+                rulesLine: rules?.line ?? "", now: now,
+                onRules: { onRules(note.root) }, onEditing: onEditing)
+        } else {
+            nothingChosen("Choose a note to read it here.")
+        }
+    }
+
+    @ViewBuilder
+    private var rulesReader: some View {
+        let root = state.chosenRules
+        if !root.isEmpty {
+            let project = LibraryProject.named(root, in: client.snapshot)
+            FetchedPage(thing: "The hard rules", reading: "Reading the hard rules",
+                        state: state.rules[root] ?? Fetched(), link: client.link,
+                        empty: noRules(project),
+                        retry: { state.refresh() }) { report in
+                LibraryRulesReader(state: state, project: project, report: report,
+                                   actions: actions)
+            }
+        } else {
+            nothingChosen("Choose a project to read its hard rules here.")
+        }
+    }
+
+    private func noRules(_ project: LibraryProject) -> LookEmptyPage {
+        let file = ["AGENTS.md", "CLAUDE.md"].lazy
+            .compactMap { BoardDocuments.resolve($0, root: project.root) }.first
+        return LookEmptyPage(
+            symbol: "shield", title: "No hard rules for \(project.name)",
+            detail: "Write what agents must never or always do in the project's rules file.",
+            verb: file.map { file in
+                LookVerb(id: "rules_file", title: "Open the rules file", role: .outlined) {
+                    LibraryFiles.openFile(file)
+                }
+            })
+    }
+
+    @ViewBuilder
+    private var linkReader: some View {
+        if client.snapshot.magpie.enabled,
+           let send = client.snapshot.magpie.sends.first(where: { $0.id == state.chosenLink }) {
+            MagpieLinkReader(send: send, now: now, openWindow: state.openWindow.map { open in
+                { open(.link(send.id)) }
+            })
+        } else {
+            nothingChosen("Choose a link to read about it here.")
         }
     }
 }

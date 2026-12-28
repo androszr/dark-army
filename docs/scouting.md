@@ -175,21 +175,28 @@ Doors: loopback `POST /api/action` behind `_authorised` (desk token and Origin),
 
 ## The pages
 
-The Mac's Scouting page is the list in Scout's place (`ScoutPlace`; `ScoutingPane`,
-`ScoutingPageState`): add line, pending rows, each source's ideas, a bar for
-**Create plans (n)** and **Delete (n)**, each armed then confirmed. The phone's
+The Mac's Scouting page is the side panel of the Scout Agent's window (`AgentSidePanel`; `ScoutingPane`,
+`ScoutingPageState`): the add line on top, the Scout Agent's day, pending rows with a button to their card, then each
+source's ideas. **⌘V anywhere on the page** fills the add line with a web address while nothing else has the caret;
+Return adds, because adding starts an agent. The toolbar's search narrows ideas by title and summary and never
+unticks one. **A floating bar** stands at the bottom while something is ticked (`ScoutingPane.barRoom` is kept under
+the last row): **Create 3 plans** (⌘⏎) waits five seconds with Undo under an id naming the ideas
+(`ScoutingPageState.planID`), sends only the ideas still open, and says "3 cards are on the board" only once the
+list, which drops a planned idea, confirms it, for at most six reads; then "Not confirmed yet". A refusal keeps the
+ticks. **Delete 3**, *Not for us* and *Delete page…* each ask once (`lookAsk`). Escape: the question, the caret, the
+search, the ticks, then Back. The phone's
 **Ideas to borrow** plans with Undo and asks before deleting
 (`docs/phone-contract.md`); its reports are in the Library. Both
 draw the daemon's words verbatim; `ScoutingRules.swift` (selectable, toggled,
-pruned, `maxPlan`, the button titles, `priorityWord`, `joined`) is byte-pinned
-between them. An open page shows its `inspiration` under **THE BIG PICTURE** above its
-ideas, and each idea shows its kind as a word beside its priority
-(`ScoutingRules.kindWord`; none on an older list). A planned idea's card
+pruned, `maxPlan`, `joined` and the phone's words) is byte-pinned
+between them. An open page shows its `inspiration` as **The big picture** above its
+ideas, and each idea wears tags for value, kind and size in the phone's words
+(`ScoutingWords`, equal to `BorrowRules`; none on an older list). A planned idea's card
 notes carry the kind on the `Scouting idea:` line and the page's
 `inspiration` as a closing `Big picture:` line. Sources are newest first (the day read, then when the list was written, then the folder); **each page folds under its heading**, every one folded on entering the page, opened by a click or tap. On the
-Mac each heading also carries **Source ↗** (opens the article's link in the
-browser, http and https only) and **Delete page** (armed, then confirmed:
-`scouting_delete` with every open idea of that page, so the page leaves the
+Mac each heading also carries **Source** (opens the article's link in the
+browser, http and https only) and, under ⋯, **Delete page…**
+(`scouting_delete` with every open idea of that page, so the page leaves the
 list). **An add never holds the add line**: the field empties as the
 link is sent (the daemon's add takes seconds, worktree included), so a second
 link can be pasted at once; a refused link returns only to an empty field
@@ -209,7 +216,9 @@ released the folder. `scouting.scan(root, side_roots_of(cards))` also reads
 the `scout/` of every page card's `worktree_path`; the main checkout's copy of
 a folder wins, and the key is the same either side, so a tick, plan or delete
 carries over when the folder comes home. An idea planned from a side folder
-names the side folder's report.
+names the side folder's report; once that folder is gone, Dark Army corrects the
+card's first line to the copy in the main checkout (`scouting_tidy.home_line`),
+without stepping its revision.
 
 **A scout card is never reviewed or merged.** It writes a report, never code,
 so `_merge_gate_sync` refuses every scout card (`merges.SCOUT_CARD_REFUSAL`,
@@ -217,21 +226,42 @@ beside the goal card's rung): `merge_offered` and `review_merge_offered` are
 false, and neither the Mac nor the phone draws REVIEW or MERGE on it.
 `CardMerge.workBranch` keeps the opened card from saying it waits for a merge.
 
-**A finished page card leaves Done by itself.** Its ideas are handled on the
-Scouting page, so when its run closes it with a report attached,
+**A finished page card leaves Done by itself** (27 Dec 2026). Its ideas are
+handled on the Scouting page, so when its run closes it with a report attached,
 `close_card_by_session` marks it reviewed at once (`_review_merged_closes`
-does the same at startup for older ones). A page card closed without a report,
-and any other scout card, stays in Done until somebody presses Reviewed.
+does the same at startup for older ones). Then a pass on every board look
+(`scouting_tidy.decide`, `daemon_scouting._tidy_scouting`) does two things:
+
+1. It closes the terminal once it has been quiet for two minutes, under *Close the
+   terminal when a card is done*. The folder is then released as after any Done.
+2. It clears the card as Clear Done does, once the folder is put away and the
+   report and the whole idea list are readable in the main checkout
+   (`home_report`). Nothing under `scout/` and nothing in `scouting.json` is
+   touched, and the diary says *Cleared the finished scouting …*.
+
+It looks at cards of any age, so an older one goes too. **In doubt the card stays**,
+also when its title, notes or pictures change between the look and the delete
+(`clear_scouted` asks for the judged `revision` in its own transaction), and the
+log says why once: no report, an incomplete idea list, a manual check, an
+open question or an error on it, anything the person wrote on it or attached to
+it, a card that waits on it, a Lead that looks after it. The terminal stays, and
+the card with it, while it works or asks, while somebody looks at it, while an idea
+is being planned from its folder, when it is not one Dark Army hosts, and **for
+good once the person has typed there**: `note_person_typed` stamps
+`person_typed_at` on the session, kept across a restart. A session Dark Army did not
+watch from its start (`typing_watched`) counts as typed in. Close such a terminal by
+hand and its card goes too. Any other scout card stays in Done until somebody
+presses Reviewed.
 
 ## Counted
 
-`scouting_page_added {ok, started, surface, source}` (`source`: `page`, `github` or `youtube`), `scouting_plans_created {ideas,
+`scouting_tidied {step, reason}` (`closed`, `cleared` or `kept`, and why it was kept), `scouting_page_added {ok, started, surface, source}` (`source`: `page`, `github` or `youtube`), `scouting_plans_created {ideas,
 refine_ok, surface}` and `scouting_ideas_deleted {ideas, surface}`, sent by the
 daemon (`analytics/events.md`, *Scouting*); never a link, a title or a key.
 `panel_screen_viewed`'s `screen` gains `scouting`, and `leave_scouting` is a
 shortcut (`PanelUsageRules.swift` and `panel_analytics.py` move together).
 
-Scout, the standing agent who reads his sources every day and sits beside this
+The Scout Agent, the standing agent who reads his sources every day and sits beside this
 list, is `docs/scout-agent.md`. His day is a folder of the same shape
 (`<day>-scouting-daily`) whose ideas each name their own `url`, `source_title`
 and `bar` (`must` or `nice`); an idea's card then names that link as its source.

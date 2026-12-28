@@ -119,17 +119,29 @@ sends.
 
 ## The menu-bar strip
 
-Both mouse buttons open the window; there is no dropdown. The strip shows a face
+A click shows or hides the window. A right-click opens a small menu under the
+strip: what needs you, answered there with five seconds to undo, who is
+working, your limits, and Settings, Quit and Stop everything. The strip shows a face
 and a count for the agents working (their helpers counted in), a red count
-for the agents waiting on you, then one usage ring with a lane each for
-Claude, Grok and Codex, amber past 75% and red past 90% — hover the strip to
-read the percentages (and every other number) in words. A second Claude
-account adds a ring of its own, and the hover names each account's email.
+for the agents waiting on you, then your tightest limit of Claude, Codex and
+Grok: a ring with its number, green, amber from 75 and red from 90, and a dot
+where the clock stands in that limit's window. Hover the strip to read every
+limit in words. A second Claude account adds a ring and a number of its own,
+and the hover names each account's email.
 Resting sessions are not drawn; when nothing is working and nobody needs you,
 one resting face holds the place. The cards still to do are on the board, not
 the strip. When the menu bar is crowded the strip measures itself and drops
-the second account's ring, then the usage ring. The contract is
-[docs/menubar-strip-contract.md](menubar-strip-contract.md).
+the second account's ring, then the first one, then the working number. The
+contract is [docs/menubar-strip-contract.md](menubar-strip-contract.md).
+
+When the window cannot open, either button says why in two lines, with the
+log, Restart, Quit and the kill switch under them.
+
+**The Dock icon** shows how many things need you. A click brings the window
+forward and never hides it; a right-click lists what waits, and each line opens
+that item. **Pause for an hour**, in Settings → General → Notifications and in
+the strip's menu, holds this Mac's agent notifications and their sound; what
+waits is still counted, and security messages still come. A restart ends it.
 
 ## The window
 
@@ -144,7 +156,7 @@ size and position are remembered per screen. The **sidebar** lists every place:
 | **Terminals** (⌘3) | The terminals Dark Army hosts, each as a chat or as the raw screen. |
 | **Library** (⌘4) | Plans, plans to approve, and reports. |
 | **Projects** | Press one to see only its work on every page; **+** enrols a folder. |
-| **Team** | The Chief Agent, the Delivery Lead, Lead Agents, Support Agents and Scout, each a conversation of its own. |
+| **Team** | The Chief Agent, the Delivery Agent, Lead Agents, Support Agents and the Scout Agent, each a conversation of its own. |
 | **Autopilot** (⌘5), **History** (⌘6), **Testing Machines** (⌘8) | Goals under way; what finished runs cost; the other Macs that run Dark Army's tests. |
 
 The toolbar carries Back and Forward, the *need you* count with its list, the
@@ -220,10 +232,11 @@ it on a terminal Dark Army hosts. **Done** on a running card moves it to Done.
 When an agent closes a card and its run built nothing, the card goes back to
 Backlog instead.
 
-Opening a card shows its name and status, its message box, then five tabs:
-**Summary**, **Work** (the session working it, what the run changed and
-cost, its timeline), **Plan** (stages and files, then the plan in full),
-**Messages** and **Edit**; Delete sits behind an arm. A running card carries
+Opening a card shows one row: its name, three tabs and the one next step.
+**Summary** says where it stands, **Work** what the run did, changed and cost,
+**Plan** the plan in full. The button beside them opens **Messages**; the ⋯
+list holds **Edit** and everything else, and Remove asks once. Most presses
+wait five seconds with **Undo**. A running card carries
 a progress ring estimated from similar finished cards.
 
 **Review & merge** on a Done card has a reviewer fill in a rubric (what the
@@ -309,7 +322,8 @@ sessions* off (Settings → **Board**) stops the ones that open a session.
 
 | What | When | What it can do | Its switch |
 |---|---|---|---|
-| **Scout's daily reading** | Once a day, after you first open Scout. Needs Dark Army's source folder on this Mac. | Reads his sources, opens him if he is closed and something is new, and he writes a brief. He can start up to ten deeper readings a day, each a card with its own session. He files a plan when you ask him, or by himself (one a day, three a week) with *Let Scout order a plan for a must-steal*, off by default. Only you start building it. | *Read every day* on Scout's page, on from the first opening |
+| **The Scout Agent and the Delivery Agent opening** | When you start the Chief Agent, each only if it is not open yet; never because Dark Army starts. One you close stays closed until you open it or next start him. | Opens one conversation each, which writes one line of greeting and does no work. | Settings → **Board** → *Dark Army may start sessions* |
+| **The Scout Agent's daily reading** | Once a day, after your first visit to the Scout Agent's page on the Mac. Needs Dark Army's source folder on this Mac. | Reads his sources, opens him if he is closed and something is new, and he writes a brief. He can start up to ten deeper readings a day, each a card with its own session. He files a plan when you ask him, or by himself (one a day, three a week) with *Let the Scout Agent order a plan for a must-steal*, off by default. Only you start building it. | *Read every day* on the Scout Agent's page, on from that first visit |
 | **Daily analytics review** | Once a day, while Lead Agents is open and quiet | Files up to three Prep cards per project | *Review the numbers daily and suggest cards*, on, but idle until you add analytics credentials |
 | **Unused tool server hint** | When a session ends | Files one Prep card a day per project | *Suggest turning off unused tool servers*, on |
 | **Night maintenance** | At night | Opens a session per chore; each may file one Prep card a day | *Run maintenance at night*, off |
@@ -320,7 +334,7 @@ sessions* off (Settings → **Board**) stops the ones that open a session.
 | **Account hand-off** | A session's account runs out | Continues it on another account | Settings → **Accounts**, off |
 | **The queue and goals** | A place is free | Starts cards you already pressed Start on, and the steps of a goal you started. A running goal's own session gets a fixed line when there is news. | *Start queued cards automatically*, on; stopping the goal |
 | **Testing machines** | A test run of Dark Army itself starts and a Mac you added is free | Copies Dark Army's code to that Mac and runs the tests there | The machine's own switch on **Testing Machines** |
-| **The Delivery Lead's repairs** | While it is open and finds a small cause | Builds a fix to Dark Army itself, with no card, and puts it on main once a check passes. It never pushes. | *Delivery Lead: puts its own fixes on main*, off |
+| **The Delivery Agent's repairs** | While it is open and finds a small cause | Builds a fix to Dark Army itself, with no card, and puts it on main once a check passes. It never pushes. | *Delivery Agent: puts its own fixes on main*, off |
 | **The Chief Agent and his team** | While they are open | Get lines about what happened and answer them, which uses your usage. They can answer a card's question that its agent marked routine, before it reaches you. A quiet Lead is closed or cleared after ten minutes. | Close their tabs |
 
 ## The channel and the board tools
@@ -359,9 +373,9 @@ Any of the three can be the assistant a card starts. Codex's rules in full are
 
 ## Costs, accounts and history
 
-- **The strip's ring** shows the Claude, Grok and Codex usage windows, one
-  lane each; the window's toolbar and Dashboard show the same readings with their
-  reset times. Both turn amber past 75% and red past 90%.
+- **The strip's ring** shows the tightest of the Claude, Codex and Grok usage
+  windows with its number, and its hover names the others; the window shows
+  every one with its reset time. Both turn amber past 75% and red past 90%.
 - **Every running card** carries cost so far, working minutes, context and
   attempts, plus a one-line reading of how the run is going (typical, large or
   worrying), on the board and in the card's window, and a progress ring
@@ -421,7 +435,7 @@ time. Comm on the phone can send Lead Agents a photo or a screenshot.
 At home it talks to the Mac over your Wi-Fi
 (*Phone access*). Away from home it goes through a relay you deploy yourself
 (*Away access*; the mailbox in `relay/`, plus the optional live line in
-`relay-ws/` behind *Socket link*). Every frame is sealed with a key only your
+`relay-ws/` behind *Live link (trial)*). Every frame is sealed with a key only your
 two devices hold; the buzzes are not, and SECURITY.md says what they carry.
 
 [ios/README.md](../ios/README.md) has the build.
@@ -528,10 +542,10 @@ switch sections.
 | **Board** | Starting (*Dark Army may start sessions*, off makes Start absent everywhere, with *Agents per project*, *Start queued cards automatically* and *Dark Army's own terminal* dimmed while it is off), what happens while agents work (*Session channel*, *Compact full sessions*), finishing, how the board looks and where it is kept. |
 | **Accounts** | The Claude accounts sessions sign in as: *Automatic* starts on Main, or on the first other account under 90% of its five-hour window; see [docs/launch-accounts.md](launch-accounts.md). |
 | **Models** | A table of which model each assistant runs on for Start, Refine and the helpers, machine-wide (each project has its own under **Projects**), the local models and the **Model router** (off until you turn it on; see [docs/local-model.md](local-model.md), *The model router*). |
-| **Projects** | Enrolled folders as a list, *Enrol a folder…*, and for the chosen one its agent pack, *Knowledge*, *Checks*, its own model table and un-enrol. |
-| **Devices** | *Pair a device…* and per phone its away window, *Answer from the lock screen* and Un-pair (for the bot its Read and Write access: Off / 1 hour / 6 hours / 24 hours / No timer), then what works on this Wi-Fi and away from home. |
-| **Security** | Refused tries on the phone doors and the *Access log…*. |
+| **Projects** | Enrolled folders as a list, *Enrol a folder…*, and for the chosen one its agent pack, *Knowledge*, *Manual Checks* (⇧⌘K), its own model table and un-enrol. |
+| **Devices** | *Pair a device…* and per phone its away window, *Answer from the Lock Screen* and Un-pair (for the bot its Read and Write access: Off / 1 hour / 6 hours / 24 hours / No timer), then what works on this Wi-Fi and away from home. |
+| **Security** | Open alerts about refused tries, each with *That was me*, and every refused try in a table. |
 | **This Mac** | The build line and *Rebuild*, *Restart*, *Quit*, **Night maintenance**, and *Stop everything…*, which asks first ([docs/kill-switch.md](kill-switch.md)). |
-| **Advanced** | *Reinstall hooks*, *Open log*, restoring settings, **Temporary folders**, the **Pilot lessons** page ([docs/pilot-lessons.md](pilot-lessons.md)) and Developer tools (the desk key and the design system). |
+| **Advanced** | *Reinstall hooks*, *Open log*, restoring settings, **Temporary folders** and Developer tools (the desk key and the design system). |
 
 A press that cannot be taken back asks one question first. A changed switch or choice offers **Undo** for five seconds.

@@ -14,7 +14,7 @@ hiking-trails service) and `inkwell` (a notes app), each at
 `/Users/you/Code/<project>`. It is a calm day seen from above: nothing waits
 for a person. Vex, Forge, Hex and Cipher build cards and Nyx reviews a finished
 one; Ledger rests and Relay has finished. The Chief Agent, a Lead Agent, the
-Delivery Lead and Scout are open and quiet, and the Chief Agent's chat says what
+Delivery Agent and the Scout Agent are open and quiet, and the Chief Agent's chat says what
 landed since yesterday and what is next. Fourteen cards stand across the four
 rows, three of them merged. Limits, spend and load are in the middle of their
 range. Three invented Macs are testing machines.

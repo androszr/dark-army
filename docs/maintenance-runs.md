@@ -303,7 +303,7 @@ to a stamp. Any other session is untouched.
   only (no "in 3 hours", no "ago"); **no handle, path or run id** rides it.
   Both clients draw `line` verbatim.
 - The Night maintenance group on Settings ▸ This Mac shows Dark Army's own checkout's
-  hard-rules line above the switch, with *See the rules*
+  hard-rules line under the chores, with *See the rules*
   (`docs/goal-readiness.md`); it warns and never gates the chores.
 - Markers in `_pipeline_writable()`: `maintenance_supported`,
   `maintenance_writable`; an older Mac sends neither, which decodes false and

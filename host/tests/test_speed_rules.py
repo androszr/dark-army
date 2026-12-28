@@ -19,10 +19,8 @@ RULES = "docs/machine-load.md, *Rules that keep Dark Army quick*"
 #: The clocks faster than twice a second, and why each may stay: every one
 #: ends by itself or draws only while the person watches that very thing.
 FAST_CLOCKS = {
-    "CyberComposer.swift": 2,    # the send's rain and edge, about a second
     "FleetMapView.swift": 1,     # the map, paused when nothing on it moves
     "Markdown.swift": 1,         # a reply being typed out, then still
-    "MissionChatPane.swift": 1,  # the empty chat's rain
 }
 CLOCK = re.compile(r"TimelineView\((?:\.animation|AnimationTimelineSchedule\()"
                    r"(?:\(?minimumInterval:\s*([^,)]+))?")
@@ -55,10 +53,8 @@ def test_no_new_fast_clock():
 
 
 def test_the_decorations_stay_with_core_animation():
-    for name in ("MissionChatPane.swift", "CommComposerSupport.swift",
-                 "WorkInHandCard.swift", "ChiefBanner.swift"):
+    for name in ("MissionChatPane.swift", "WorkInHandCard.swift", "ChiefBanner.swift"):
         assert "LayerLoop(kind:" in _code(PANEL / name), f"{name} ({RULES})"
-    assert "TimelineView" not in _code(PANEL / "ChiefOffice.swift"), RULES
 
 
 def test_the_board_sleeps_out_of_sight():

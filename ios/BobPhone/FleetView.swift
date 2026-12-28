@@ -174,7 +174,8 @@ struct FleetView: View {
     @Binding var terminalsOnly: Bool
     /// Opens a lead's chat on its tab (`""` is the main one).
     var openLeads: (String) -> Void = { _ in }
-    var openDelivery: () -> Void = {}
+    /// Opens the Scout Agent's or the Delivery Agent's own page.
+    var openStanding: (StandingAgent) -> Void = { _ in }
     var openBoard: () -> Void = {}
     /// Whether Catch up is pushed here.
     var catchUpOpen: Binding<Bool> = .constant(false)
@@ -409,7 +410,11 @@ struct FleetView: View {
             slice(AgentRow(facts: leadFacts(member, tab: tab, agent: found?.agent, asks: asks,
                                             now: now),
                            opens: {
-                               tab == DeliveryLead.rowTab ? openDelivery() : openLeads(tab)
+                               if let agent = StandingAgent.row(tab) {
+                                   openStanding(agent)
+                               } else {
+                                   openLeads(tab)
+                               }
                            }),
                   first: first, last: last)
         } else if let found {
@@ -511,8 +516,8 @@ struct FleetView: View {
 
     private func leadFacts(_ member: AgentsRules.Member, tab: String, agent: Agent?,
                            asks: [String: String], now: Double) -> AgentRowFacts {
-        if tab == DeliveryLead.rowTab {
-            return deliveryFacts(member, agent: agent, asks: asks, now: now)
+        if let standing = StandingAgent.row(tab) {
+            return standingFacts(standing, member, agent: agent, asks: asks, now: now)
         }
         let mission = snapshot.mission
         let extra = tab.isEmpty ? nil : mission.tabs.first { $0.id == tab }
@@ -541,16 +546,18 @@ struct FleetView: View {
                 tone: .needsYou))
     }
 
-    /// The Delivery Lead's row: how the factory is doing, unless it asks.
-    private func deliveryFacts(_ member: AgentsRules.Member, agent: Agent?,
-                               asks: [String: String], now: Double) -> AgentRowFacts {
+    /// The Scout Agent's row (his day) or the Delivery Agent's (how the work
+    /// flows), unless it asks.
+    private func standingFacts(_ standing: StandingAgent, _ member: AgentsRules.Member,
+                               agent: Agent?, asks: [String: String],
+                               now: Double) -> AgentRowFacts {
         let waiting = member.group == .waiting
         let ask = waiting ? asks[member.sessionId] ?? "" : ""
         return AgentRowFacts(
-            title: DeliveryLead.title,
-            detail: ask.isEmpty ? DeliveryLead.detail(snapshot.factory) : ask,
+            title: standing.title,
+            detail: ask.isEmpty ? standing.line(snapshot) : ask,
             face: agent.map { Cast.character(for: $0) }
-                ?? Cast.character(forNickname: DeliveryLead.title),
+                ?? Cast.character(forNickname: standing.title),
             state: waiting ? .needsYou : (member.bucket == "running" ? .working : .quiet),
             end: AgentsRules.EndWord(
                 words: waiting ? AskRules.waited(since: member.waitingSince, now: now) : "",
@@ -570,13 +577,17 @@ struct FleetView: View {
         var leads: [AgentsRules.Lead] = []
         if mission.available {
             leads.append(AgentsRules.Lead(tab: "", sessionId: mission.sessionId))
-            leads += mission.tabs.filter { !$0.delivery }.map {
+            leads += mission.tabs.filter { StandingAgent.of($0, in: mission) == nil }.map {
                 AgentsRules.Lead(tab: $0.id, sessionId: $0.sessionId, chief: $0.chief)
             }
-            // Always there and always last: its page is where it is started.
-            leads.append(AgentsRules.Lead(
-                tab: DeliveryLead.rowTab,
-                sessionId: mission.tabs.first { $0.delivery }?.sessionId ?? ""))
+            // Always there and always last: the page is where each is started.
+            leads += StandingAgent.rows(in: mission).map { agent in
+                AgentsRules.Lead(
+                    tab: agent.rowTab,
+                    sessionId: mission.tabs.first {
+                        StandingAgent.of($0, in: mission) == agent
+                    }?.sessionId ?? "")
+            }
         }
         // A lead's own row is off `rows` while it waits or rests, so its facts
         // are read off the buckets.

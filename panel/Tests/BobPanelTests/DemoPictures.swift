@@ -82,7 +82,7 @@ enum DemoPictures {
     /// The board with Done unfolded, so the card being merged is in view.
     private static func openBoard() -> BoardState {
         let state = BoardState()
-        state.rowFlips = ["done"]
+        state.columnFlips = ["done"]
         return state
     }
 

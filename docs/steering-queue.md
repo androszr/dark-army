@@ -146,7 +146,8 @@ exactly `{"headline", "items", "more_line"}`, items exactly `{"group"
 writes every word; the Mac's `MessageQueueBand` and the phone's
 `messageQueueBlock` draw it verbatim and derive nothing, so there is no byte-pinned
 twin (`test_message_queue_surfaces.py` pins placement and the absence of any
-client literal). The key is **absent** when there is nothing to show, an older
+client literal). In a chat the Mac's stands right above the message field,
+under the messages not sent (`docs/comm-composer.md`). The key is **absent** when there is nothing to show, an older
 client decodes it as `nil`, and a raising composition costs the field, never
 the fleet. The last three keys say what a person may do (*Taking a message
 back, and sending it again*, below); no client of today reads them, and an

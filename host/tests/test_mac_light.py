@@ -37,12 +37,11 @@ TYPED: dict[str, tuple[str, str]] = {
         "black and white round the full-size picture", "dark on purpose"),
     "TerminalPane.swift": ("the terminal's ground", "terminals stay dark"),
     "CyberCursor.swift": ("the terminal's cursor", "terminals stay dark"),
-    "CyberComposer.swift": (
-        "the rain in the message field", "replaced by the redesign's step 7b"),
     "FleetMapView.swift": ("eight lane colours", "replaced by the redesign's step 3d"),
     "BoardCardView.swift": ("a green wash at 18%", "the text on it reads in both looks"),
     "Cast.swift": ("a hairline and a shadow", "right on both grounds"),
     "WindowScaffold.swift": ("a shadow", "right on both grounds"),
+    "CardConversation.swift": ("a shadow", "right on both grounds"),
     "PanelView.swift": ("a veil and a shadow", "right on both grounds"),
     "PairingView.swift": ("white behind the square code", "right on both grounds"),
 }

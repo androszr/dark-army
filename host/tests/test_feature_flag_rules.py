@@ -110,7 +110,7 @@ def test_the_key_monitor_stands_aside_for_the_flags_window():
 
 def test_the_top_bar_has_a_flags_button_that_posts_the_notification():
     bar = (PANEL / "WindowToolbar.swift").read_text()
-    assert 'moreRow("Flags", "", onFlags)' in bar
+    assert 'moreRow("Flags", WindowCommands.glyph(.flags), onFlags)' in bar
     view = (PANEL / "PanelView.swift").read_text()
     assert "onFlags: { perform(.flags) }" in view
     assert "NotificationCenter.default.post(name: .panelOpenFlags, object: nil)" in view

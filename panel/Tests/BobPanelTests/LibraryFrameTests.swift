@@ -159,4 +159,58 @@ final class LibraryFrameTests: XCTestCase {
         XCTAssertFalse(state.sourcesInMenu)
         window.close()
     }
+
+    private let two = [(root: "/w", name: "pocket-weather"), (root: "/t", name: "trailhead-api")]
+
+    /// One press on Knowledge, wide, or its entry in the toolbar's menu where
+    /// the sources stand there, shows the notes.
+    func testOnePressOnKnowledgeShowsTheNotes() async throws {
+        for width in [CGFloat(1_200), 724] {
+            let client = DaemonClient()
+            client.snapshot.enrollment = try LibraryFixtures.enrollment(two)
+            let state = LibraryState(source: .plans, presses: LibraryFixtures.presses())
+            await state.loadPlans { try? LibraryFixtures.index([]) }
+            await state.loadNotes(["/w", "/t"]) {
+                LibraryFixtures.notes($0, [("purpose", "Rain before a walk."), ("users", "Walkers.")])
+            }
+            let window = draw(state, client, width: width)
+            if state.sourcesInMenu {
+                state.show(.knowledge)
+            } else {
+                XCTAssertTrue(window.press({ $0.hasPrefix("Knowledge") }), window.labels())
+            }
+            window.settle(0.6)
+            let words = window.labels()
+            XCTAssertTrue(words.contains("What is purpose?"), words)
+            XCTAssertTrue(words.contains("Confirm"), words)
+            XCTAssertEqual(LibraryActions(state: state, client: client).mainPress?.title, "Confirm")
+            window.close()
+        }
+    }
+
+    /// 183 rules and long notes stay inside a small page.
+    func testNotesAndRulesStayInsideASmallPage() async throws {
+        let client = DaemonClient()
+        client.snapshot.enrollment = try LibraryFixtures.enrollment(two)
+        for source in [LibrarySource.knowledge, .rules] {
+            let state = LibraryState(source: source, presses: LibraryFixtures.presses())
+            await state.loadNotes(["/w", "/t"]) {
+                LibraryFixtures.notes($0, [("purpose", String(repeating: "A long answer ", count: 60))])
+            }
+            await state.loadRules("/w") {
+                LibraryFixtures.rules($0, words: 24, enforced: 60, judgment: 99, truncated: true)
+            }
+            let window = draw(state, client, width: 724)
+            let page = window.window.frame
+            for element in window.elements() {
+                guard let frame: NSRect = element.accessibilityFrame?(), frame.width > 0
+                else { continue }
+                XCTAssertGreaterThanOrEqual(frame.minX, page.minX - 1, source.rawValue)
+                XCTAssertLessThanOrEqual(frame.maxX, page.maxX + 1, source.rawValue)
+            }
+            XCTAssertTrue(window.labels().contains(source == .rules ? "Ask for a check" : "Confirm"),
+                          window.labels())
+            window.close()
+        }
+    }
 }

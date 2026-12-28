@@ -1,7 +1,7 @@
 # Deploy
 
-The board's **Deploy** group sits under Done on the Mac's board and the
-phone's. It lists, per project, what is merged to main but not yet on the
+The board's **Deploy** group is the Mac's Ship panel (the box in the
+Board's toolbar) and the phone's Ship page, where its press reads **Ship**. It lists, per project, what is merged to main but not yet on the
 project's remote: the cards whose merge commit is unpushed, the other commits
 beside them and the files nobody has committed. One press, **DEPLOY** on a
 project or **DEPLOY ALL**, reviews it, fixes what the review finds, checks it
@@ -54,9 +54,14 @@ row, its merge commit (`Merge card/<id8>…: <title>` or git's
 is the last fetch's tracking ref.
 
 The entry: `root, project, branch, remote, remote_url, visibility, ahead,
-cards [{id, title, sha}], other [{sha, subject}], more, changed, offered,
-reason, run`. It lists at most `MAX_COMMITS` (40) commits, and `more` counts
-the rest. A project is listed while it has something unpushed or uncommitted,
+cards [{id, title, sha, at}], read_failed, other [{sha, subject}], more, changed, offered,
+reason, run`. It lists at most `MAX_COMMITS` (200) commits, and `more` counts
+the rest; a card two commits name is listed once, `at` is when it landed, and
+a joint landing ("Land two finished cards together: <id8>, <id8>") names every
+card. **A failed read is not an empty one**: when `remote -v`, the log, the
+bodies or the card lookup fails, the entry says `read_failed`, is not reused,
+is never judged by Live and never a 0 on the Map, whose *Ready for deploy* box
+reads this same cache (`docs/fleet-map-contract.md`, *The road*). A project is listed while it has something unpushed or uncommitted,
 while its deploy run is live, or for `SHOW_FINISHED_SECONDS` (15 min) after
 that run finished. A live run makes the entry `offered: false` with
 `BUSY_REFUSAL`; a finished run whose terminal is still open **and whose
@@ -89,7 +94,9 @@ The panel sends `set_deploy_remote_root` on its stdin channel. The menu bar
 cleans the value (`deploys.clean_remote`: never `-…`, no whitespace or
 control character, a remote name, an `https/ssh/git/file` URL, an scp-style
 `user@host:path` or an absolute path, at most 512 characters), stores it and
-calls `set_deploy_remote`. The startup feed is `set_deploy_remotes`.
+calls `set_deploy_remote`. A web address with a name, password or token before
+its `@`, or an `ssh://` one with a password there (plain `git@` stays), is refused (`deploys.holds_secret`): Settings shows the address. One
+kept by an older build still works and is drawn without that part. The startup feed is `set_deploy_remotes`.
 
 Unset, the remote is **only** the remote the branch already tracks; with no
 upstream the project is refused (`NO_UPSTREAM_REFUSAL`) — a Deploy press
@@ -102,7 +109,7 @@ adds a remote to a project's git config. Every published URL goes through
 `redact_url`: a scheme URL loses everything up to the last `@` before its
 path (an unencoded `@` in a password included) and its query and fragment;
 an scp-style `user@host:path` keeps its user only when it is `git`. The
-settings alert refuses a typed remote `clean_remote` would drop, in words
+settings sheet refuses a typed remote `clean_remote` would drop, in words
 (`DeployRemoteSetting.problem`, pinned against `clean_remote`).
 
 ## The deploy run
@@ -580,8 +587,11 @@ Face ID and the receipt token like every write.
 counts, the run line and its tone). It is Foundation-only and **the whole
 file** is byte-equal between `panel/Sources/BobPanel/` and `ios/BobPhone/`,
 pinned and run by `test_deploy_rules.py`. The Mac draws `DeployGroupView`
-under the last row of the board's row stack, observing `BoardFeed`; a card
-row reveals the card. The phone draws the same group on its Ship page
+in the Ship panel, one card for each project, observing `BoardFeed`, with the
+phone's words (`ShipWords`, byte-equal); a card row reveals the card. Each
+press opens one question with the destination in it, *Ship all* sends exactly
+the projects its question named, and an answer to a question whose facts have
+moved sends nothing. The phone draws the same group on its Ship page
 (`ShipView`, pushed from Done), with `deploy_writable` for the presses and
 each asked once; a card row opens the card. Neither client derives a fact. An
 armed press or an open question goes, and old refusals clear, whenever

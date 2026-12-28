@@ -58,62 +58,6 @@ final class LedgerLayoutTests: XCTestCase {
             column(claude: 3), lens: .spent, scale: 0), [])
     }
 
-    func testUsualLiftIsSpentLensOnlyAndClamped() {
-        XCTAssertNil(LedgerWeekLayout.usualLift(usual: 2, lens: .tokens, scale: 4))
-        XCTAssertNil(LedgerWeekLayout.usualLift(usual: 2, lens: .time, scale: 4))
-        XCTAssertNil(LedgerWeekLayout.usualLift(usual: nil, lens: .spent, scale: 4))
-        XCTAssertNil(LedgerWeekLayout.usualLift(usual: 2, lens: .spent, scale: 0))
-        XCTAssertEqual(LedgerWeekLayout.usualLift(usual: 9, lens: .spent, scale: 4),
-                       LedgerWeekLayout.segmentMax)
-        XCTAssertEqual(LedgerWeekLayout.usualLift(usual: 4, lens: .spent, scale: 4),
-                       LedgerWeekLayout.segmentMax)
-        XCTAssertEqual(LedgerWeekLayout.usualLift(usual: 2, lens: .spent, scale: 4), 32)
-        XCTAssertEqual(LedgerWeekLayout.usualLift(usual: -1, lens: .spent, scale: 4), 0)
-    }
-
-    func testFigureLineJoinsTokenCostReportedAndDashOnOneLine() {
-        var day = LedgerDayColumn()
-        day.figure = "$6.20"
-        day.reportedMark = "$0.60 reported"
-        day.unknown = true
-        XCTAssertEqual(LedgerWeekLayout.figureLine(day), [
-            .init(text: "$6.20", ink: .claude),
-            .init(text: "$0.60 reported", ink: .reported),
-            .init(text: LedgerFold.dash, ink: .unknown),
-        ])
-        XCTAssertFalse(LedgerWeekLayout.figureLine(day).contains { $0.text.hasPrefix("~") })
-
-        var zero = LedgerDayColumn()
-        zero.figure = "$3.00"
-        zero.reportedMark = "$0.00 reported"
-        XCTAssertEqual(LedgerWeekLayout.figureLine(zero).map(\.text),
-                       ["$3.00", "$0.00 reported"])
-
-        var empty = LedgerDayColumn()
-        empty.figure = ""
-        XCTAssertEqual(LedgerWeekLayout.figureLine(empty), [])
-
-        var unpriced = LedgerDayColumn()
-        unpriced.figure = LedgerFold.dash
-        unpriced.unknown = true
-        XCTAssertEqual(LedgerWeekLayout.figureLine(unpriced),
-                       [.init(text: LedgerFold.dash, ink: .claude)])
-
-        var plain = LedgerDayColumn()
-        plain.figure = "$1.00"
-        XCTAssertEqual(LedgerWeekLayout.figureLine(plain).map(\.text), ["$1.00"])
-    }
-
-    func testTileMetaJoinsFigureAndTurns() {
-        var card = LedgerCardLine()
-        card.figure = "$1.84"
-        card.turns = 31
-        XCTAssertEqual(LedgerWeekLayout.tileMeta(card), "$1.84 · 31 turns")
-        card.figure = LedgerFold.dash
-        card.turns = 0
-        XCTAssertEqual(LedgerWeekLayout.tileMeta(card), "— · 0 turns")
-    }
-
     func testAcceptanceSplitBoldsTheThreeCountsAndLeavesAReasonWhole() {
         let sentence = "4 accepted · 6 submitted · rework 15% · 1 manual check outstanding"
         let split = LedgerWeekLayout.acceptanceSplit(sentence)

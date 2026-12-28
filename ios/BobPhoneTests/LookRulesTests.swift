@@ -155,20 +155,21 @@ final class LookRulesTests: XCTestCase {
         XCTAssertEqual(second, 1)
     }
 
-    func testTheSameIdPressedAgainDropsTheFirstUnsent() async {
+    func testTheSameIdPressedAgainDropsTheFirstAndTheWaitSendsTheSecond() async {
         let presses = LookPresses()
         var first = 0, second = 0
         presses.press(id: "a", words: "One") { first += 1 }
-        presses.press(id: "a", words: "Two") { second += 1 }
+        presses.press(id: "a", words: "Two", expiresIn: 60) { second += 1 }
         XCTAssertEqual(first, 0)
         XCTAssertEqual(second, 0)
         XCTAssertEqual(presses.current?.words, "Two")
         await settle { second > 0 }
         XCTAssertEqual(first, 0)
         XCTAssertEqual(second, 1)
+        XCTAssertNil(presses.current)
     }
 
-    func testTheSameIdAboutToExpireStillDropsTheFirst() async {
+    func testAPressAboutToExpireGoesAtOnceAndStillDropsTheFirst() async {
         let presses = LookPresses()
         var first = 0, second = 0
         presses.press(id: "a", words: "One") { first += 1 }
@@ -240,22 +241,33 @@ final class LookRulesTests: XCTestCase {
         XCTAssertEqual(window.traitCollection.userInterfaceStyle, .dark)
     }
 
-    func testTheWaitSendsByItself() async {
-        let presses = LookPresses()
-        var sent = 0
-        presses.press(id: "a", words: "Sample", expiresIn: 60) { sent += 1 }
-        XCTAssertEqual(sent, 0)
-        await settle { sent > 0 }
-        XCTAssertEqual(sent, 1)
-        XCTAssertNil(presses.current)
-    }
+    // MARK: - bars over a page that stays dark
 
-    func testAPressAboutToExpireGoesAtOnce() {
-        let presses = LookPresses()
-        var sent = 0
-        presses.press(id: "a", words: "Sample", expiresIn: 9) { sent += 1 }
-        XCTAssertEqual(sent, 1)
-        XCTAssertNil(presses.current)
+    func testBarsOverADarkPageWearTheAppsLookAndAreSolidOnlyInLight() {
+        XCTAssertTrue(LookOptions().overDark(app: .light).solidBars)
+        XCTAssertEqual(LookOptions().overDark(app: .dark), LookOptions())
+        let more = LookOptions(solidBars: false, moreContrast: true)
+        XCTAssertTrue(more.overDark(app: .light).moreContrast)
+        XCTAssertEqual(more.overDark(app: .dark), more)
+
+        struct Seen: View {
+            @Environment(\.colorScheme) var scheme
+            @Environment(\.lookOptions) var options
+            let note: (ColorScheme, Bool) -> Void
+            var body: some View {
+                note(scheme, options.solidBars)
+                return Color.clear
+            }
+        }
+        for app in [ColorScheme.light, .dark] {
+            var seen: (ColorScheme, Bool)?
+            // Drawn, not measured: a view that only takes what it is offered
+            // can be measured without its body being read.
+            _ = ImageRenderer(content: Seen { seen = ($0, $1) }.lookBarsOverDark(app: app)
+                .environment(\.colorScheme, .dark).frame(width: 20, height: 20)).uiImage
+            XCTAssertEqual(seen?.0, app)
+            XCTAssertEqual(seen?.1, app == .light)
+        }
     }
 
     // MARK: - sizes

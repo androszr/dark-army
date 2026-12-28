@@ -22,6 +22,7 @@ PANEL = ROOT / "panel" / "Sources" / "BobPanel"
 MAIN = PANEL / "main.swift"
 CLIENT = PANEL / "DaemonClient.swift"
 PANE = PANEL / "TerminalPane.swift"
+BEAT = PANEL / "TerminalBeat.swift"
 GRACE = PANEL / "OcclusionGrace.swift"
 
 
@@ -96,8 +97,7 @@ def test_the_fire_recomputes_the_union_rather_than_trusting_the_edge():
     assert settle.index("client.visible = seen") < settle.index("GraceCover.shared.clear()")
     union = _block(code, "private func seenNow() -> Bool {")
     for window in ("panel?.occlusionState", "cardWindow?", "settingsWindow?",
-                   "knowledgeWindow?", "accessLogWindow?",
-                   "hardRulesWindow?"):
+                   "libraryWindow?"):
         assert window in union, window
 
 
@@ -152,13 +152,11 @@ def test_the_decode_runs_off_the_main_actor_on_both_paths():
 
 
 def test_the_heartbeat_sleeps_while_hidden():
-    pane = _code(_read(PANE))
-    beat = _block(pane, "private func keepFocusStated() async {")
-    assert "$visible.values" in beat
-    assert beat.count("Task.sleep") == 1
-    visible_branch = _block(beat, "if client.visible {")
-    assert "Task.sleep" in visible_branch
-    assert 'Panel.send(action: "panel_terminal", value: agent.sessionId)' in visible_branch
+    settle = _block(_code(_read(BEAT)), "private func settle() {")
+    # One task, and none while nothing is read: hidden and covered say "".
+    assert settle.count("Task.sleep") == 1
+    assert settle.index("again?.cancel()") < settle.index("guard !session.isEmpty") \
+        < settle.index("Task.sleep")
 
 
 def test_a_hidden_pane_holds_its_bytes_and_replays_them_on_the_visible_edge():
@@ -184,14 +182,10 @@ def test_a_covered_pane_stops_naming_its_session_during_the_grace():
     true; the heartbeat must not, or the daemon's alert suppression trusts a
     covered pane for four more seconds. `GraceCover` is not a second flag on
     `DaemonClient`."""
-    pane = _code(_read(PANE))
-    beat = _block(pane, "private func keepFocusStated() async {")
-    assert beat.index("if cover.inGrace {") < beat.index("if client.visible {")
-    assert "cover.$inGrace.values" in beat
-    assert ".onChange(of: cover.inGrace)" in pane
-    assert "GraceCover.stated(" in _block(pane, ".onChange(of: cover.inGrace)")
-    assert "GraceCover.stated(" in _block(pane, ".onChange(of: client.visible)")
-    stated = _block(pane, "nonisolated static func stated(")
-    assert "visible && !inGrace ? session : \"\"" in stated
+    beat = _code(_read(BEAT))
+    stated = _block(beat, "nonisolated static func stated(")
+    assert "guard visible, !inGrace else { return \"\" }" in stated
+    watch = _block(beat, "func watch(_ client: DaemonClient) {")
+    assert "client.$visible" in watch and "GraceCover.shared.$inGrace" in watch
     client = _code(_read(CLIENT))
     assert "GraceCover" not in client and "inGrace" not in client

@@ -20,6 +20,9 @@ struct CardDraft: Identifiable, Equatable {
     /// card, kept here for the same reason as the other four: closing the
     /// form must not throw away what was typed into it.
     var idea: String
+    /// The idea as it was when Prepare last wrote the boxes from it; `""`
+    /// in an older row.
+    var writtenFrom: String
     var tool: String
     /// The card's kind. `""` is a build card; `"scout"` is an investigation.
     /// Banked with the draft; decoded tolerant, default `""`.
@@ -55,7 +58,7 @@ struct CardDraft: Identifiable, Equatable {
          updatedAt: Double = 0, priority: String = "", area: String = "",
          beneficiary: String = "", intendedBenefit: String = "",
          successCriterion: String = "",
-         expanded: Bool = false, blockedBy: String = "") {
+         expanded: Bool = false, blockedBy: String = "", writtenFrom: String = "") {
         self.id = id
         self.project = project
         self.root = root
@@ -64,6 +67,7 @@ struct CardDraft: Identifiable, Equatable {
         self.prompt = prompt
         self.workflow = workflow
         self.idea = idea
+        self.writtenFrom = writtenFrom
         self.tool = tool
         self.kind = kind
         self.model = model
@@ -108,7 +112,8 @@ struct CardDraft: Identifiable, Equatable {
             intendedBenefit: dict["intended_benefit"] as? String ?? "",
             successCriterion: dict["success_criterion"] as? String ?? "",
             expanded: dict["expanded"] as? Bool ?? false,
-            blockedBy: dict["blocked_by"] as? String ?? "")
+            blockedBy: dict["blocked_by"] as? String ?? "",
+            writtenFrom: dict["written_from"] as? String ?? "")
     }
 
     var body: [String: Any] {
@@ -120,6 +125,7 @@ struct CardDraft: Identifiable, Equatable {
             "prompt": prompt,
             "workflow": workflow,
             "idea": idea,
+            "written_from": writtenFrom,
             "tool": tool,
             "kind": kind,
             "model": model,

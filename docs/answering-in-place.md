@@ -12,6 +12,7 @@ draw each entry as an `AskCard`.
 | `AskModel.swift` | one `Ask` per Needs you entry, session or queued question. `answerableHere` is decided here alone, never without a proof (question id, request id, the choices, queue id) |
 | `AskPresses.swift` | the one holding step in front of the existing answer verbs |
 | `AskCards.swift`, `AskBand.swift` | the card and the band |
+| `ChiefQueue.swift`, `ChiefOwnQuestion.swift`, `OrderHold.swift` | the queue and his own question in the Chief Agent's column; the order held still |
 | `LeadFacts.swift` | the open Lead tabs, their names and projects |
 
 - **Answerable here:** a one-choice question Dark Army can type, a permission
@@ -30,7 +31,10 @@ draw each entry as an `AskCard`.
   answer was not sent."), which is no state of the new question and goes when
   put away or when that one is answered. A refusal is kept until answered again, put away or
   gone, with *Try again* only where `RefusalRecovery.move` offers it; a lost
-  answer is never resent. The quit half of this holds only while the daemon
+  answer is never resent. **Typed words outlive their question**: when an answer
+  that was not sent loses its question, they move into that agent's chat field
+  (`CommDrafts.restore`) and the card stays to say so until it is put away; an
+  agent with no row has no chat, so the card says the words. The quit half of this holds only while the daemon
   outlives the panel.
 - **Undo:** the card's button, ⌘Z (the newest of held answers and the
   window's held press, unless the person is typing), and the window's toast
@@ -52,4 +56,16 @@ draw each entry as an `AskCard`.
   (Deny on a permission). Only fresh presses, none in the first half second.
   While a card holds it the window's key monitor stands aside
   (`keys.controlFocused`); there is no new monitor. The list takes no keys.
+- **The queue:** in the Chief Agent's column every answer goes through
+  `AskPresses` too (`from: .queue`; *Answer goes to Cipher in 4 s*), several
+  parts with their typed lines (`answer(_:parts:from:)`) and a group by its
+  exact ids (`answerAll`, else *The list changed. Look again.*). Snooze, Wake
+  and Dismiss go at once, each refusal under its item. Nothing re-sorts while
+  the pointer, a menu or an open field is on the list (`OrderHold`), a folded
+  queue still shows an item with a refusal or a waiting answer, and a
+  half-typed answer lives until its question leaves. There (`lookWordsSelect`)
+  an answer's words select and their links open (`LookOptionButton`): the button
+  lies behind them, and one plain click on the words answers once the time for
+  a second click has passed; a drag, a double click or a link never does. What was answered there
+  is not repeated on the band or the list (`kept(besides:inQueue:)`).
 - A held answer's end is counted as `ask_answered_in_place`.

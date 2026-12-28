@@ -47,6 +47,9 @@ enum SettingsModelsTable {
         var isEmpty: Bool { rows.isEmpty }
     }
 
+    /// Said where no table came.
+    static let missing = "The list of models has not arrived. Restart Dark Army to load it."
+
     static let infoPrefix = "info:agent-model:"
     static let effortInfoPrefix = "info:agent-effort:"
     static let providerPrefix = "submenu:agent-models:"

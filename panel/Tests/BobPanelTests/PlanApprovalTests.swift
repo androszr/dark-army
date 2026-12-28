@@ -80,7 +80,7 @@ final class PlanApprovalTests: XCTestCase {
     func testTheDigestMatchesTheDaemons() {
         // sha256("hello\n")
         XCTAssertEqual(
-            BoardCardSheet.digest("hello\n"),
+            CardWindowView.digest("hello\n"),
             "5891b5b522d5df086d0ff0b110fbd9d21bb4fc7163af34d08286a2e846f6be03")
     }
 }

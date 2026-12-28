@@ -716,6 +716,9 @@ against the tree on that date; the digests are the bound, the counts a reading.
 | `7e3c27c40067` | Phone sheets, detents, the terminal cover, the 4s/8s cadence | `docs/context-host.md` | 129 → 145 |
 | `3bc874381db8` | The LAN door and the relay are two sea | `docs/context-host.md` | 175 → 211 |
 | `64bda82b7bfb` | BoardCardSheet is one surface for re | `docs/context-panel.md` | 210 → 249 |
+| `3fc05a2f95b4` | The Kanban **board** is ordinary SwiftUI | `CLAUDE.md` | 81 → 80 |
+| `b79ba37518fe` | The composer is the same view with `card | `docs/context-panel.md` | 90 → 91 |
+| `dbcfa3643416` | **The return leg** — a card *arriving* i | `docs/context-board.md` | 116 → 114 |
 | `3a2cc71a589f` | Prepare writes a card's fields from plain words | `docs/context-panel.md` (the Codex helper model, 22 Sep 2026) | 554 → 554 |
 | `aefb499e503f` | A frame that says nothing is not sent | `docs/context-host.md` (the echo floor and the once-per-frame build, 23 Sep 2026) | 96 → 101 |
 | `a55e92a6b4c9` | A turn nobody is waiting on is parked | `docs/context-host.md` (one helper reader and the daemon's own re-ask, detail pointed at `docs/session-state-contract.md`, 22 Dec 2026) | 333 → 312 |
@@ -729,6 +732,7 @@ against the tree on that date; the digests are the bound, the counts a reading.
 | `6493eadfcdb8` | The product is called `Dark Army` | `CLAUDE.md` (the installed paths moved to Dark Army, 22 Sep 2026) | 166 → 155 |
 | `09d9af449624` | The build flags table | `docs/context-development.md` (the installed paths moved to Dark Army, 22 Sep 2026) | 55 → 72 |
 | `12b0deee60fe` | `enrollment.py` — which projects | `docs/context-host.md` (the installed paths moved to Dark Army, 22 Sep 2026) | 95 → 95 |
+| `3494e2ad7aac` | A half-typed composer survives its own close | `docs/context-panel.md` (the drafts are a menu, `DraftsMenu.swift`, 27 Dec 2026) | 86 → 90 |
 | `173ed4d685d0` | **A queued card is a confirmed card.** The drain's replay | `docs/context-board.md` (a landed merge is the person's review too, 7 Dec 2026) | 256 → 275 |
 | `3429cecc2fc5` | The panel is an ordinary macOS window | `docs/context-panel.md` (the installed paths moved to Dark Army, 22 Sep 2026) | 309 → 309 |
 | `30335a2130cf` | A card is never moved to Done by the daemon | `docs/context-board.md` (the channel's tools renamed `dark_army_*`, 23 Sep 2026) | 22 → 22 |
@@ -823,7 +827,7 @@ against the tree on that date; the digests are the bound, the counts a reading.
    "why": "The inbox answers since the Mac's Dashboard answers in place (Mac redesign 3a, 25 Dec 2026), as the phone's already did; the recorded opening says it does not."},
   "624fde40351a": {
    "replacement": "docs/context-host.md, '**The daemon acts on a session in exactly eight places**'",
-   "why": "The daemon acts on a session in eight places since the account hand-off, the stuck-turn nudge (13 Dec 2026), the goal-thread wake (17 Dec 2026) the Chief Agent's briefing (20 Dec 2026) and Scout's lines (26 Dec 2026); the count is inside the recorded opening, so it could not stay 'three'."},
+   "why": "The daemon acts on a session in eight places since the account hand-off, the stuck-turn nudge (13 Dec 2026), the goal-thread wake (17 Dec 2026) the Chief Agent's briefing (20 Dec 2026) and the Scout Agent's lines (26 Dec 2026); the count is inside the recorded opening, so it could not stay 'three'."},
   "91bca2b35cb8": {
    "replacement": "docs/context-host.md, '**A newcomer sees two steps first**'",
    "why": "The first-run checklist lost its middle step (Open it in VS Code) on 29 Nov 2026 with the extension; the opening word is the count, so the paragraph's opening could not stay 'three steps'."},

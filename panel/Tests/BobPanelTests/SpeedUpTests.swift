@@ -51,9 +51,4 @@ final class SpeedUpTests: XCTestCase {
         let sped = SpeedUp(project: "alpha", root: "/p", line: "Sped up")
         XCTAssertEqual(SpeedUpPillRules.shown([sped]), sped)
     }
-
-    func testStopIsAbsentWithoutTheMarker() {
-        XCTAssertFalse(SpeedUpPillRules.showsStop(writable: false))
-        XCTAssertTrue(SpeedUpPillRules.showsStop(writable: true))
-    }
 }

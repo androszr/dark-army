@@ -59,7 +59,7 @@ a parked one (`_lead_stop_was_parked`). A card's review session (`origin` `card-
 **The rule is the inbox's**, in three copies (`needs_you.entries`, `Inbox.items`, `PhoneInbox.items`) held equal by one table, `host/tests/fixtures/needs_you_cases.json`. A new kind of entry starts there. In order:
 
 1. A **session row** in `running`, `waiting` or `sleeping` is an entry when it is in `waiting`, holds an open permission prompt or has a *published* notification card (`admits`). A question decides the kind and admits nothing by itself, so a row whose question is with a Lead (`with_who`) is not counted; a finished or abandoned row never is.
-2. A **staff row** (the Chief Agent, a Lead, the Delivery Lead, Scout, Support: `origin_by == "mission"` or a Lead tab's session) needs an open prompt, a question on screen or in its last words, or a failed turn (`live_activity.asked`). A question in words raises no card and no sound (*Lead Agents' every reply is quiet*, below), but `_staff_asks` files its row under `waiting` with the reason `question`, so every surface counts it, and it is not evicted, until somebody types. Only an outright question does it (`session_stats.asks_outright`: a marker, a question mark or a sentence that opens by asking for an answer, such as "Tell me which one"), never an asking phrase ("needs you", "please") or an order alone, never another language alone. A block headed for the Chief Agent in either form (`Question for the Chief Agent:`, `For the Chief Agent to settle:`) raises none: it and what follows are not read, and a question standing before it is still the person's. A chat that has only finished talking blocks nobody. Its entry has no project: it is not work on Dark Army's own checkout.
+2. A **staff row** (the Chief Agent, a Lead, the Delivery Agent, the Scout Agent, Support: `origin_by == "mission"` or a Lead tab's session) needs an open prompt, a question on screen or in its last words, or a failed turn (`live_activity.asked`). A question in words raises no card and no sound (*Lead Agents' every reply is quiet*, below), but `_staff_asks` files its row under `waiting` with the reason `question`, so every surface counts it, and it is not evicted, until somebody types. Only an outright question does it (`session_stats.asks_outright`: a marker, a question mark or a sentence that opens by asking for an answer, such as "Tell me which one"), never an asking phrase ("needs you", "please") or an order alone, never another language alone. A block headed for the Chief Agent in either form (`Question for the Chief Agent:`, `For the Chief Agent to settle:`) raises none: it and what follows are not read, and a question standing before it is still the person's. A chat that has only finished talking blocks nobody. Its entry has no project: it is not work on Dark Army's own checkout.
 3. A **permission whose agent has no row** is an entry: it still blocks that agent.
 4. A review run in `picks` or `done` stands for its own stopped terminal.
 5. One entry per **card**, by `inbox_ack.card_kind_and_fp`; a card whose start was asked stands for no session. Then each run in `picks`, each paused project and each proposed setting.
@@ -329,7 +329,7 @@ nothing from the menu bar, spawns nothing, reads no file); the daemon half is
   `action_interrupted` and recovery never repeats a step; the person may see
   two rows and closes one (`test_crash_points.py`).
 
-## Scout's lines
+## The Scout Agent's lines
 
 The eighth place: at most one line a day naming what Dark Army collected, and
 one for each reading he asked for that has finished, typed into his own tab
@@ -356,7 +356,7 @@ minutes with nothing left, `close_mission_tab` for an extra tab or the
 running except a hand-off already given, and never touches a tab the person
 typed into (`docs/chief-agent.md`, *A new job starts afresh*).
 
-And it covers Dark Army's lines into the Delivery Lead's own tab
+And it covers Dark Army's lines into the Delivery Agent's own tab
 (`daemon_factory.py`): a step that stays stuck, a fix's outcome, a measured
 result and the day's report, each once, only while that tab is free, by the
 hand-off path. Dark Army never opens the tab for one

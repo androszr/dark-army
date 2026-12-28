@@ -4,7 +4,7 @@ import XCTest
 @testable import BobPanel
 
 /// A frame about another agent must not redraw the chat on an agent's
-/// Terminal tab (`plans/2026-12-06-chat-answer-bars-plain-inputs.md`).
+/// Chat tab (`plans/2026-12-06-chat-answer-bars-plain-inputs.md`).
 ///
 /// `PanelView.agentDetail` re-creates `AgentDetailPane` on every applied
 /// frame, and that pane re-creates `MissionChatPane`; the chat is skipped
@@ -113,9 +113,8 @@ final class AgentTabChatRedrawTests: XCTestCase {
     private func hostedAgentTab() -> (DaemonClient, NSView) {
         _ = NSApplication.shared
         let client = DaemonClient()
-        client.context.settings.commChat = true
         let memory = DetailMemory()
-        memory.setTab(.terminal, for: session)
+        memory.setTab(.chat, for: session)
         feed(client, tick: 0, ask: prompt("req-1", tool: "Bash"))
         CommChatFeed.shared.adopt(turns: turns(), session: session)
         actions = RowActions()
@@ -130,10 +129,74 @@ final class AgentTabChatRedrawTests: XCTestCase {
         return (client, host)
     }
 
+    private final class Chosen: ObservableObject { @Published var session = "" }
+
+    private struct ChoosingHost: View {
+        @ObservedObject var chosen: Chosen
+        let client: DaemonClient
+        let actions: RowActions
+        let memory: DetailMemory
+        var body: some View {
+            AgentTabHost(client: client, actions: actions, memory: memory, session: chosen.session)
+        }
+    }
+
+    private func field(in view: NSView) -> CyberFieldNSView? {
+        if let hit = view as? CyberFieldNSView { return hit }
+        for sub in view.subviews { if let hit = field(in: sub) { return hit } }
+        return nil
+    }
+
+    /// Choosing another agent with the chat open: each keeps its own words.
+    func testAnotherAgentsChatHasItsOwnDraft() throws {
+        _ = NSApplication.shared
+        let suite = "agent-drafts-\(UUID().uuidString)"
+        CommDrafts.defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        CommDrafts.reset()
+        defer {
+            CommDrafts.defaults.removePersistentDomain(forName: suite)
+            CommDrafts.defaults = .standard
+            CommDrafts.reset()
+        }
+        CommDrafts.set(session, "for the first")
+        CommDrafts.set(other, "for the second")
+        let client = DaemonClient()
+        let memory = DetailMemory()
+        for id in [session, other] {
+            memory.setTab(.chat, for: id)
+            CommChatFeed.shared.adopt(turns: turns(), session: id)
+        }
+        defer { CommChatFeed.shared.forget(other) }
+        var snap = Snapshot()
+        snap.generatedAt = 1
+        var second = Agent.stub(sessionId: other)
+        second.provider = "claude"
+        second.ownTerminal = true
+        second.canTerminalInput = true
+        snap.agents.waiting = [chatRow(idle: 5, duration: 5), second]
+        client.apply(snap, normalized: "choose", via: "test")
+        let chosen = Chosen()
+        chosen.session = session
+        let host = NSHostingView(rootView: ChoosingHost(chosen: chosen, client: client,
+                                                        actions: actions, memory: memory))
+        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 1200, height: 800),
+                              styleMask: [.borderless], backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        window.contentView = host
+        window.orderFront(nil)
+        self.window = window
+        XCTAssertTrue(PumpWait.until { self.field(in: host)?.textView.string == "for the first" })
+        chosen.session = other
+        XCTAssertTrue(PumpWait.until { self.field(in: host)?.textView.string == "for the second" },
+                      "the first agent's words stood in the second's field")
+        XCTAssertEqual(CommDrafts.text(session), "for the first")
+        XCTAssertEqual(CommDrafts.text(other), "for the second")
+    }
+
     /// The two counters the tests read, as one value to hold still.
     private func counters() -> [Int] {
         #if DEBUG
-        return [MissionChatPane.bodyEvaluations, StdoutPane.bodyEvaluations]
+        return [MissionChatPane.bodyEvaluations, AgentVerbBars.bodyEvaluations]
         #else
         return []
         #endif
@@ -143,7 +206,7 @@ final class AgentTabChatRedrawTests: XCTestCase {
     /// counters hold still.
     private func drawn(_ host: NSView) {
         #if DEBUG
-        XCTAssertTrue(PumpWait.until { host.layoutSubtreeIfNeeded(); return StdoutPane.bodyEvaluations > 0 },
+        XCTAssertTrue(PumpWait.until { host.layoutSubtreeIfNeeded(); return AgentVerbBars.bodyEvaluations > 0 },
                       "the answer bars never drew")
         #endif
         settle(host)
@@ -158,14 +221,14 @@ final class AgentTabChatRedrawTests: XCTestCase {
     private func zero() {
         #if DEBUG
         MissionChatPane.bodyEvaluations = 0
-        StdoutPane.bodyEvaluations = 0
+        AgentVerbBars.bodyEvaluations = 0
         #endif
     }
 
     private func reading(_ name: String) -> String {
         #if DEBUG
         let line = "\(name): chat=\(MissionChatPane.bodyEvaluations) "
-            + "bars=\(StdoutPane.bodyEvaluations)"
+            + "bars=\(AgentVerbBars.bodyEvaluations)"
         print("AGENT-TAB-REDRAW \(line)")
         return line
         #else
@@ -177,14 +240,14 @@ final class AgentTabChatRedrawTests: XCTestCase {
 
     /// Twenty frames that change only another agent — and re-send this one
     /// with its idle and run clocks stepped — redraw the chat zero times.
-    /// The answer bars hold the client for presses only and `StdoutPane` is
+    /// The answer bars hold the client for presses only and `AgentVerbBars` is
     /// `Equatable` (`plans/2026-12-07-answer-bars-own-agent-only.md`), so
     /// their count is zero too.
     func testOtherAgentsFramesRedrawNoChatOnTheAgentTab() throws {
         let (client, host) = hostedAgentTab()
         drawn(host)
         #if DEBUG
-        XCTAssertGreaterThan(StdoutPane.bodyEvaluations, 0, "the answer bars are drawn")
+        XCTAssertGreaterThan(AgentVerbBars.bodyEvaluations, 0, "the answer bars are drawn")
         #endif
         zero()
         let ask = prompt("req-1", tool: "Bash")
@@ -199,7 +262,7 @@ final class AgentTabChatRedrawTests: XCTestCase {
         let line = reading("other agents")
         #if DEBUG
         XCTAssertEqual(MissionChatPane.bodyEvaluations, 0, line)
-        XCTAssertEqual(StdoutPane.bodyEvaluations, 0, line)
+        XCTAssertEqual(AgentVerbBars.bodyEvaluations, 0, line)
         #endif
     }
 
@@ -215,14 +278,14 @@ final class AgentTabChatRedrawTests: XCTestCase {
         #if DEBUG
         // The witness first: this agent's own ask redraws the chat and bars.
         XCTAssertTrue(PumpWait.until { MissionChatPane.bodyEvaluations >= 1
-                                        && StdoutPane.bodyEvaluations >= 1 },
+                                        && AgentVerbBars.bodyEvaluations >= 1 },
                       "the changed ask never redrew the chat")
         #endif
         settle(host)
         let line = reading("own ask")
         #if DEBUG
         XCTAssertGreaterThanOrEqual(MissionChatPane.bodyEvaluations, 1, line)
-        XCTAssertGreaterThanOrEqual(StdoutPane.bodyEvaluations, 1, line)
+        XCTAssertGreaterThanOrEqual(AgentVerbBars.bodyEvaluations, 1, line)
         #endif
     }
 }

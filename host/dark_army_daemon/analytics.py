@@ -96,6 +96,8 @@ DIARY_EVENTS = {
     "autopilot_merge_refused": "autopilot_merge_refused",
     "autopilot_merge_started": "autopilot_merge_started",
     "autopilot_card_superseded": "autopilot_card_superseded",
+    # Sent by the pass itself, with its step (`SENT_AT_SOURCE`).
+    "card_scouting_cleared": "scouting_tidied",
     "autopilot_pilot_woken": "autopilot_pilot_woken",
     "autopilot_route_filed": "autopilot_route_filed",
     "goal_thread_post": "goal_thread_posted",
@@ -227,7 +229,7 @@ def clean_props(props: Optional[dict]) -> dict:
 #: line does not carry; mapped above for the catalogue, never sent from here.
 SENT_AT_SOURCE = frozenset({"handoff_action", "chief_card_cancelled",
                             "chief_waits_changed", "app_rebuilt",
-                            "fast_track_asked"})
+                            "fast_track_asked", "card_scouting_cleared"})
 
 
 #: Diary kinds sent with no properties at all.

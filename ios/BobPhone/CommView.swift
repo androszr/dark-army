@@ -48,6 +48,12 @@ struct CommView: View {
     /// conversation (`ChiefAgent.swift`) — no pages, no +, opened on the
     /// first visit with `chief_open`. Off, Comm leaves his tab out.
     var chief = false
+    /// The Scout Agent's or the Delivery Agent's own page: pinned to its one
+    /// conversation as the Chief Agent's is, with no + and no Close, a button
+    /// for its sheet and a quiet line over the field (`StandingAgent.swift`).
+    var standing: StandingAgent?
+    /// To the Chief Agent's tab, from that line.
+    var askChief: () -> Void = {}
     /// The lead tab to open on (`""` is the main one); an id the Mac no
     /// longer lists stays on main.
     var openTab: String = ""
@@ -74,6 +80,10 @@ struct CommView: View {
     @State private var showingMore = false
     @State private var pickingLead = false
     @State private var showingWork = false
+    @State private var showingSide = false
+    /// A card opened in that sheet, shown once the sheet has gone.
+    @State private var fromSide: PhoneSheet?
+    @EnvironmentObject private var sheets: PhoneSheetRouter
     @Environment(\.dismiss) private var dismiss
     @State private var openedThisVisit = false
     /// The helper tab showing, by agent id; `""` is Lead Agents.
@@ -117,8 +127,12 @@ struct CommView: View {
 
     /// The showing page's draft key.
     private var draftKey: String {
-        chief ? ChatDrafts.chiefKey : ChatDrafts.leadKey(terminalTab)
+        standing?.draftKey
+            ?? (chief ? ChatDrafts.chiefKey : ChatDrafts.leadKey(terminalTab))
     }
+
+    /// One agent's page: no pager, and it follows that agent's one tab.
+    private var pinned: Bool { chief || standing != nil }
 
     private var mission: MissionSection { client.snapshot.mission }
 
@@ -130,8 +144,7 @@ struct CommView: View {
     /// The session the chat talks to: the main one, or the extra tab's.
     private var activeSessionId: String {
         ChatPageRules.activeSession(
-            chief: chief,
-            chiefTab: mission.tabs.first { $0.chief && $0.alive }?.sessionId,
+            chief: pinned, chiefTab: pinnedTab?.sessionId,
             extra: extraTab?.sessionId, main: mission.sessionId)
     }
 
@@ -145,8 +158,8 @@ struct CommView: View {
     /// One page's status word, `CommRules`' own: main's, or that extra tab's.
     private func status(for id: String) -> String {
         if opening { return "starting" }
-        if chief, chiefTabId.isEmpty { return "off" }
-        let id = chief ? chiefTabId : id
+        if pinned, pinnedTabId.isEmpty { return "off" }
+        let id = pinned ? pinnedTabId : id
         let extra = id.isEmpty ? nil : mission.tabs.first { $0.id == id }
         let rowState = client.snapshot.agents.row(
             session: extra?.sessionId ?? mission.sessionId)?.1 ?? ""
@@ -164,21 +177,28 @@ struct CommView: View {
 
     /// Whom this chat speaks to in its labels: the Chief Agent in his tab,
     /// Lead Agents everywhere else (21 Dec 2026).
-    private var who: String { chief ? ChiefAgent.role : CommChat.title }
-
-    /// The extra tabs' ids, in the Mac's order. The Chief Agent's tab is
-    /// his own tab's page, never one of Comm's.
-    private var extraIds: [String] { mission.tabs.filter { !$0.chief && !$0.delivery }.map(\.id) }
-
-    /// The Chief Agent's live tab id, `""` while he is not running.
-    private var chiefTabId: String {
-        mission.tabs.first { $0.chief && $0.alive }?.id ?? ""
+    private var who: String {
+        standing?.title ?? (chief ? ChiefAgent.role : CommChat.title)
     }
 
-    /// The pager's pages: Comm's terminals, or the Chief Agent's one.
+    /// The extra tabs' ids, in the Mac's order. The Chief Agent's tab and a
+    /// standing agent's have pages of their own, never one of Comm's.
+    private var extraIds: [String] {
+        mission.tabs.filter { !$0.chief && StandingAgent.of($0, in: mission) == nil }.map(\.id)
+    }
+
+    /// The one tab a pinned page follows, `nil` while its agent is not running.
+    private var pinnedTab: MissionTab? {
+        if let standing { return standing.tab(in: mission) }
+        return chief ? mission.tabs.first { $0.chief && $0.alive } : nil
+    }
+
+    private var pinnedTabId: String { pinnedTab?.id ?? "" }
+
+    /// The pager's pages: Comm's terminals, or the pinned agent's one.
     private var pageIds: [String] {
-        guard chief else { return MissionPages.ids(extra: extraIds) }
-        return chiefTabId.isEmpty ? [] : [chiefTabId]
+        guard pinned else { return MissionPages.ids(extra: extraIds) }
+        return pinnedTabId.isEmpty ? [] : [pinnedTabId]
     }
 
     private var helperTabs: [CommHelperTabs.Tab] {
@@ -186,7 +206,7 @@ struct CommView: View {
         return CommHelperTabs.tabs(
             live: live, selected: helper, selectedLabel: helperLabel,
             supported: client.snapshot.board.subagentConversationSupported
-                && mission.alive && (chief || terminalTab.isEmpty))
+                && (standing != nil || mission.alive) && (pinned || terminalTab.isEmpty))
     }
 
     private var selectedHelper: SubagentRow? {
@@ -198,7 +218,7 @@ struct CommView: View {
     private func outgoing(for id: String) -> [ChatOutgoing.Bubble] {
         let session = pageSession(id)
         let page = pageKey(id)
-        let pages = chief ? [ChatDrafts.chiefKey]
+        let pages = pinned ? [pageKey("")]
             : MissionPages.ids(extra: extraIds).map { ChatDrafts.leadKey($0) }
         let homes = Self.pageHomes
         let records = client.receipts.receipts
@@ -248,7 +268,7 @@ struct CommView: View {
     }
 
     private func pageKey(_ id: String) -> String {
-        chief ? ChatDrafts.chiefKey : ChatDrafts.leadKey(id)
+        standing?.draftKey ?? (chief ? ChatDrafts.chiefKey : ChatDrafts.leadKey(id))
     }
 
     /// Which page each session has served, kept across a relaunch so words
@@ -345,17 +365,16 @@ struct CommView: View {
     /// more than Xcode 26 can type-check (GitHub's second TestFlight machine).
     private var pageStack: some View {
         VStack(alignment: .leading, spacing: 0) {
-            // The Chief Agent's bar is the tab root's (`PhoneTopBar`); a
-            // lead's page draws its own.
-            if !chief { leadBar }
+            // The Chief Agent's bar is the tab root's (`PhoneTopBar`); every
+            // other page draws its own.
+            if let standing { standingBar(standing) } else if !chief { leadBar }
             let tabs = helperTabs
-            // The Chief Agent reaches his helpers through "What he is doing";
+            // A pinned page reaches its helpers through "What he is doing";
             // the strip shows there only as the way back.
-            if !tabs.isEmpty, !chief || !helper.isEmpty {
+            if !tabs.isEmpty, !pinned || !helper.isEmpty {
                 tabStrip(tabs)
             }
             if !helper.isEmpty, tabs.contains(where: { $0.id == helper }) {
-                // The helper's own pane is the old dark one, whole.
                 HelperConversationPane(
                     client: client,
                     session: activeSessionId,
@@ -363,15 +382,14 @@ struct CommView: View {
                     label: CommHelperTabs.label(helperLabel, id: helper),
                     row: selectedHelper,
                     selected: selected)
-                    .environment(\.colorScheme, .dark)
                     .id(helper)
             } else {
                 // One page per terminal, tagged by tab id so a tab closing in
                 // front of the showing one never moves the person; a swipe
                 // writes `terminalTab` straight through the binding, so every
                 // side effect of a page change lives in its `.onChange`.
-                if chief && chiefTabId.isEmpty {
-                    chiefClosed
+                if pinned && pinnedTabId.isEmpty {
+                    pinnedClosed
                 } else {
                     TabView(selection: $terminalTab) {
                         ForEach(pageIds, id: \.self) { id in
@@ -385,7 +403,13 @@ struct CommView: View {
                 // and swaps its words with the page.
                 if mission.available,
                    !CommRules.showsOpen(status: status) || status == "starting",
-                   !(chief && chiefTabId.isEmpty && !opening) {
+                   !(pinned && pinnedTabId.isEmpty && !opening) {
+                    if standing != nil, showsAdvice {
+                        AskChiefLine {
+                            dismiss()
+                            askChief()
+                        }
+                    }
                     dock
                         .layoutPriority(1)
                 }
@@ -399,9 +423,10 @@ struct CommView: View {
         })
         .onAppear {
             client.openChatDrafts()
+            moveScoutWords()
             openedThisVisit = false
-            if chief, !chiefTabId.isEmpty { terminalTab = chiefTabId }
-            if !chief, let lead = AgentsRules.leadToOpen(openTab, taken: openTabTaken,
+            if pinned, !pinnedTabId.isEmpty { terminalTab = pinnedTabId }
+            if !pinned, let lead = AgentsRules.leadToOpen(openTab, taken: openTabTaken,
                                                          extra: extraIds) {
                 openTabTaken = true
                 pendingTab = lead
@@ -418,7 +443,7 @@ struct CommView: View {
     private var pageAsked: some View {
         pageStack
         .onChange(of: router.talkSignal) { _, _ in armTalkIfAsked() }
-        .onChange(of: chiefTabId) { _, _ in armTalkIfAsked() }
+        .onChange(of: pinnedTabId) { _, _ in armTalkIfAsked() }
         .onChange(of: composerFocused) { _, focused in
             chrome.field(chromeOwner, focused: focused)
         }
@@ -460,6 +485,19 @@ struct CommView: View {
                          })
                 .lookSheet()
         }
+        .sheet(isPresented: $showingSide, onDismiss: {
+            guard let entry = fromSide else { return }
+            fromSide = nil
+            sheets.show(entry)
+        }) {
+            if let standing {
+                AgentSideSheet(agent: standing, client: client) { entry in
+                    fromSide = entry
+                    showingSide = false
+                }
+                .lookSheet()
+            }
+        }
         .confirmationDialog(leadName, isPresented: $showingMore, titleVisibility: .visible) {
             moreVerbs
         }
@@ -490,6 +528,8 @@ struct CommView: View {
             } else {
                 arm.disarm()
                 composerFocused = false
+                // Something in it went to another tab.
+                showingSide = false
             }
         }
         .onDisappear {
@@ -516,9 +556,10 @@ struct CommView: View {
             // The vanish rule first (byte-pinned), then a terminal opened
             // with + becomes the showing page once the Mac lists it. An
             // ordinary update moves nobody.
-            if chief {
-                // The Chief Agent tab follows the Chief Agent's one tab.
-                if terminalTab != chiefTabId { terminalTab = chiefTabId }
+            moveScoutWords()
+            if pinned {
+                // A pinned page follows its agent's one tab.
+                if terminalTab != pinnedTabId { terminalTab = pinnedTabId }
                 return
             }
             let kept = MissionTabRules.selection(terminalTab, tabs: mission.tabs)
@@ -538,7 +579,7 @@ struct CommView: View {
             composerFocused = false
             // His one page landing is no page change: a talk link's reason
             // for not listening, said on arrival, stays.
-            if !(chief && old.isEmpty) {
+            if !(pinned && old.isEmpty) {
                 note = ""
                 dismissedAsk = ""
             }
@@ -617,7 +658,9 @@ struct CommView: View {
         }
     }
 
-    private var mainTabName: String { chief ? ChiefAgent.role : "Lead Agents" }
+    private var mainTabName: String {
+        standing?.title ?? (chief ? ChiefAgent.role : "Lead Agents")
+    }
 
     /// One page's session: main's, or that extra tab's.
     private func pageSession(_ id: String) -> String {
@@ -641,7 +684,7 @@ struct CommView: View {
             || client.snapshot.permissions.contains { $0.sessionId == session && !session.isEmpty }
     }
 
-    private var chromeOwner: String { chief ? "chief" : "lead" }
+    private var chromeOwner: String { standing?.rawValue ?? (chief ? "chief" : "lead") }
 
     /// The names of the leads' terminals, by tab id.
     private func leadLabel(_ id: String) -> String {
@@ -659,6 +702,7 @@ struct CommView: View {
     }
 
     private var leadName: String {
+        if let standing { return standing.title }
         let nickname = row?.0.nickname ?? ""
         return nickname.isEmpty ? leadLabel(terminalTab) : nickname
     }
@@ -674,6 +718,43 @@ struct CommView: View {
                 name: slug.isEmpty ? leadLabel(id) : slug.capitalized,
                 slug: slug, waiting: waiting,
                 line: waiting ? "Asks you something" : resting ? "Resting" : leadLabel(id))
+        }
+    }
+
+    /// Whether the quiet line has room over the field: never at full height,
+    /// nor with the keyboard up at the largest text sizes.
+    private var showsAdvice: Bool {
+        !fullHeight && helper.isEmpty && !(composerFocused && dynamicTypeSize.isAccessibilitySize)
+    }
+
+    /// The Scout Agent had a page among the leads: what stood unsent there
+    /// moves to his own, before anything may drop it.
+    private func moveScoutWords() {
+        for tab in mission.tabs where StandingAgent.of(tab, in: mission) == .scout {
+            drafts.move(from: ChatDrafts.leadKey(tab.id), to: ChatDrafts.scoutKey)
+        }
+    }
+
+    /// A standing agent's bar: back, its face and name, and its sheet's button.
+    @ViewBuilder
+    private func standingBar(_ agent: StandingAgent) -> some View {
+        let waiting = waits(activeSessionId)
+        let face = LookTopFace(slug: row?.0.nickname.lowercased() ?? "",
+                               state: waiting ? .needsYou
+                                   : status == "thinking" || status == "ready" ? .working : .quiet)
+        if composerFocused {
+            FocusStrip(face: face, name: agent.title,
+                       state: ChatPageRules.stateWords(
+                           status: status, waiting: waiting, silent: client.silentWords(),
+                           working: client.workingSeconds(activeSessionId)),
+                       count: 0)
+        } else {
+            ChatHeader(lead: .back({ dismiss() }), name: agent.title, face: face,
+                       status: mission.available ? status : "older", waiting: waiting,
+                       session: activeSessionId,
+                       buttons: [LookBarButton(id: "side", symbol: agent.sideSymbol,
+                                               label: agent.sideTitle) { showingSide = true }],
+                       client: client)
         }
     }
 
@@ -882,8 +963,8 @@ struct CommView: View {
     private func missionPage(_ id: String) -> some View {
         VStack(alignment: .leading, spacing: 0) {
             CommPhoneSweep(phase: phase(for: id), ticking: selected && id == terminalTab)
-            if status(for: id) == "starting", chief {
-                ScrollView { ChiefAgentIntro(page: .starting) }
+            if status(for: id) == "starting", pinned {
+                ScrollView { pinnedIntro(starting: true) }
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
             } else if CommRules.showsOpen(status: status(for: id)) || !mission.available {
                 closed(id)
@@ -894,7 +975,8 @@ struct CommView: View {
                              outgoing: outgoing(for: id),
                              retry: retryMessage, edit: editMessage,
                              // The Chief Agent's own conversation speaks as him.
-                             name: chief ? ChiefAgent.title : CommChat.title,
+                             name: standing?.title
+                                 ?? (chief ? ChiefAgent.title : CommChat.title),
                              asksInField: true,
                              chromeOwner: chromeOwner,
                              emptyPage: chief ? AnyView(emptyChief) : nil,
@@ -1087,9 +1169,8 @@ struct CommView: View {
                                      spoken: "Checking with the Mac")
                         .id("refresh")
                 }
-                if chief {
-                    ChiefAgentIntro(page: mission.available ? .off : .older,
-                                    start: { openIfNeeded(force: true) })
+                if pinned {
+                    pinnedIntro(starting: false)
                 } else if !mission.available {
                     LookEmptyPage(symbol: "desktopcomputer", title: CommChat.title,
                                   detail: Self.olderMacSentence)
@@ -1152,8 +1233,8 @@ struct CommView: View {
     /// and never gated on the visit.
     private func openIfNeeded(force: Bool) {
         guard selected || force else { return }
-        if chief {
-            openChief(force: force)
+        if pinned {
+            openPinned(force: force)
             return
         }
         guard mission.available, !mission.alive, !opening else { return }
@@ -1171,10 +1252,10 @@ struct CommView: View {
         }
     }
 
-    /// The Chief Agent tab's open: `chief_open` once per visit while the Chief
-    /// Agent is not running, or on the person's press.
-    private func openChief(force: Bool) {
-        guard mission.available, chiefTabId.isEmpty, !opening else { return }
+    /// A pinned page's open: once per visit while its agent is not running, or
+    /// on the person's press.
+    private func openPinned(force: Bool) {
+        guard mission.available, pinnedTabId.isEmpty, !opening else { return }
         if !force {
             guard !openedThisVisit else { return }
             openedThisVisit = true
@@ -1182,24 +1263,42 @@ struct CommView: View {
         opening = true
         note = ""
         Task { @MainActor in
-            let result = await client.post(action: PhoneActions.chiefOpen)
+            let result = await client.post(
+                action: standing?.openAction ?? PhoneActions.chiefOpen)
             opening = false
             if !result.ok {
                 say(result.detail, for: terminalTab)
-            } else if !chiefTabId.isEmpty {
-                // The post's own refresh already listed him, when it could.
-                terminalTab = chiefTabId
+            } else if !pinnedTabId.isEmpty {
+                // The post's own refresh already listed it, when it could.
+                terminalTab = pinnedTabId
             }
         }
     }
 
-    /// The Chief Agent tab while the Chief Agent is not running: his off,
-    /// starting or older-Mac page.
-    private var chiefClosed: some View {
+    /// What a pinned page says while there is no conversation: off, opening,
+    /// or a Mac too old.
+    @ViewBuilder
+    private func pinnedIntro(starting: Bool) -> some View {
+        if let standing {
+            LookEmptyPage(
+                symbol: standing.sideSymbol,
+                title: starting ? StandingAgent.startingTitle : standing.offTitle,
+                detail: mission.available ? standing.offLine : Self.olderMacSentence,
+                verb: starting || !mission.available ? nil
+                    : LookVerb(id: "open", title: standing.openVerb, role: .main) {
+                        openIfNeeded(force: true)
+                    })
+        } else {
+            ChiefAgentIntro(page: !mission.available ? .older : starting ? .starting : .off,
+                            start: { openIfNeeded(force: true) })
+        }
+    }
+
+    /// A pinned page while its agent is not running.
+    private var pinnedClosed: some View {
         ScrollView {
             VStack(spacing: Look.Size.gap) {
-                ChiefAgentIntro(page: !mission.available ? .older : opening ? .starting : .off,
-                                start: { openChief(force: true) })
+                pinnedIntro(starting: mission.available && opening)
                 if mission.available, !opening { refusal }
             }
         }
@@ -1291,7 +1390,7 @@ struct CommView: View {
     /// he is running. The microphone never starts behind the face check:
     /// this view exists only once the app is unlocked.
     private func armTalkIfAsked() {
-        guard chief, selected, !chiefTabId.isEmpty, !opening else { return }
+        guard chief, selected, !pinnedTabId.isEmpty, !opening else { return }
         guard router.takeTalk() else { return }
         guard ChiefTalkRules.armsOnArrival(talk: true, listening: voice.isListening("comm.ask")) else { return }
         switch ChatPageRules.talkArrival(over: ask) {

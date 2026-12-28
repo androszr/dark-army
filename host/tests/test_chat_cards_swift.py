@@ -343,12 +343,13 @@ def test_the_pair_is_byte_equal():
         PHONE / "CompactingRule.swift").read_bytes()
 
 
-@pytest.mark.parametrize("path", [PANEL / "ChatCardView.swift",
-                                  PHONE / "ChatCardPhoneView.swift"],
-                         ids=["mac", "phone"])
-def test_a_card_answers_through_the_question_queue_alone(path):
+@pytest.mark.parametrize("path,way", [
+    # The Mac's card draws the one question view, whose press is AskPresses'.
+    (PANEL / "ChatCardView.swift", "AgentAskView(ask: ask, from: .chat"),
+    (PHONE / "ChatCardPhoneView.swift", "chiefQueueAnswer")], ids=["mac", "phone"])
+def test_a_card_answers_through_the_question_queue_alone(path, way):
     text = path.read_text()
-    assert "chiefQueueAnswer" in text
+    assert way in text
     for word in ("terminal_input", "terminalInput", "sendText", "merge_card",
                  "dispatch_card"):
         assert word not in text, word

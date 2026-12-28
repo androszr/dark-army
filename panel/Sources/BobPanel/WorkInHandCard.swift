@@ -82,23 +82,18 @@ struct WorkInHandCard: View {
         let reading = newest ? env.work : nil
         let live = Self.shownLive(reading, newest: newest, linkDown: env.linkDown, now: now)
         let urgent = reading.map { Self.urgent($0.body, newest: newest) } ?? false
-        return VStack(alignment: .leading, spacing: 10) {
-            header(live: live, at: reading?.at ?? turnAt)
-            if !newest {
-                note(WorkInHand.foldedNote(at: turnAt))
-            } else if let lost = Self.linkNote(newest: newest, linkDown: env.linkDown) {
-                note(lost)
+        return LookCard(needsYou: urgent) {
+            VStack(alignment: .leading, spacing: 10) {
+                header(live: live, at: reading?.at ?? turnAt)
+                if !newest {
+                    note(WorkInHand.foldedNote(at: turnAt))
+                } else if let lost = Self.linkNote(newest: newest, linkDown: env.linkDown) {
+                    note(lost)
+                }
+                chips(reading?.body.counts ?? counts, stale: !newest)
+                if let body = reading?.body { sections(body, now: now) }
             }
-            chips(reading?.body.counts ?? counts, stale: !newest)
-            if let body = reading?.body { sections(body, now: now) }
         }
-        .padding(12)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .background(RoundedRectangle(cornerRadius: 10, style: .continuous)
-            .fill(Theme.raised.opacity(newest ? 0.55 : 0.3)))
-        .overlay(RoundedRectangle(cornerRadius: 10, style: .continuous)
-            .stroke(urgent ? Theme.needsYou.opacity(0.7) : Theme.line,
-                    style: StrokeStyle(lineWidth: 1, dash: newest ? [] : [4, 3])))
         .animation(Motion.animation(.easeInOut(duration: 0.15), reduced: reduceMotion), value: reading?.rev ?? "")
     }
 
@@ -109,20 +104,20 @@ struct WorkInHandCard: View {
                                                  reduceMotion: reduceMotion))
             }
             Text(WorkInHand.title)
-                .font(Theme.prose(13, weight: .semibold))
-                .foregroundStyle(newest ? Theme.text : Theme.dim)
+                .lookFont(.strong)
+                .foregroundStyle(newest ? Look.text : Look.muted)
             Spacer(minLength: 0)
             Text(WorkInHand.stamp(live: live, at: at))
-                .font(Theme.mono(10))
-                .foregroundStyle(Theme.dim)
+                .lookFont(.detail)
+                .foregroundStyle(Look.muted)
         }
         .accessibilityElement(children: .combine)
     }
 
     private func note(_ words: String) -> some View {
         Text(words)
-            .font(Theme.mono(10, weight: .semibold))
-            .foregroundStyle(Theme.text)
+            .lookFont(.detail, .semibold)
+            .foregroundStyle(Look.text)
             .fixedSize(horizontal: false, vertical: true)
     }
 
@@ -132,18 +127,8 @@ struct WorkInHandCard: View {
         if !chips.isEmpty {
             HStack(spacing: 6) {
                 ForEach(chips, id: \.kind) { chip in
-                    let tint = chip.kind == "needs" && !stale ? Theme.needsYou : Theme.dim
-                    HStack(spacing: 4) {
-                        Text(chip.label)
-                        Text(chip.value).fontWeight(.bold)
-                    }
-                    .font(Theme.mono(10))
-                    .foregroundStyle(tint)
-                    .padding(.horizontal, 7)
-                    .padding(.vertical, 2)
-                    .overlay(RoundedRectangle(cornerRadius: 6)
-                        .stroke(chip.kind == "needs" && !stale ? Theme.needsYou : Theme.line,
-                                lineWidth: 1))
+                    LookTag(words: "\(chip.label) \(chip.value)",
+                            tone: chip.kind == "needs" && !stale ? .needsYou : .plain)
                     .accessibilityElement(children: .combine)
                 }
             }
@@ -157,8 +142,8 @@ struct WorkInHandCard: View {
         if !body.unreadable.isEmpty {
             VStack(alignment: .leading, spacing: 6) {
                 Text(body.unreadable)
-                    .font(Theme.prose(12.5, weight: .semibold))
-                    .foregroundStyle(Theme.text)
+                    .lookFont(.body, .semibold)
+                    .foregroundStyle(Look.text)
                     .fixedSize(horizontal: false, vertical: true)
                 openBoard(WorkInHand.openBoardWord, wide: false)
             }
@@ -166,11 +151,11 @@ struct WorkInHandCard: View {
         if let empty = body.empty {
             VStack(alignment: .leading, spacing: 4) {
                 Text(WorkInHand.emptyTitle)
-                    .font(Theme.prose(12.5, weight: .semibold))
-                    .foregroundStyle(Theme.text)
+                    .lookFont(.body, .semibold)
+                    .foregroundStyle(Look.text)
                 Text(WorkInHand.emptyLine(empty))
-                    .font(Theme.mono(10))
-                    .foregroundStyle(Theme.dim)
+                    .lookFont(.detail)
+                    .foregroundStyle(Look.muted)
                 openBoard(WorkInHand.openBoardWord, wide: false)
             }
         }
@@ -226,10 +211,10 @@ struct WorkInHandCard: View {
     private func section<Content: View>(_ heading: String,
                                         @ViewBuilder content: () -> Content) -> some View {
         VStack(alignment: .leading, spacing: 4) {
-            Rectangle().fill(Theme.line).frame(height: 1)
-            Text(heading.uppercased())
-                .font(Theme.mono(10, weight: .bold))
-                .foregroundStyle(Theme.dim)
+            Rectangle().fill(Look.line).frame(height: 1)
+            Text(heading)
+                .lookFont(.detail, .semibold)
+                .foregroundStyle(Look.muted)
                 .fixedSize(horizontal: false, vertical: true)
                 .padding(.top, 4)
                 .accessibilityAddTraits(.isHeader)
@@ -247,19 +232,13 @@ struct WorkInHandCard: View {
         VStack(alignment: .leading, spacing: 2) {
             HStack(alignment: .firstTextBaseline, spacing: 6) {
                 Text(WorkInHand.groupHeading(group))
-                    .font(Theme.mono(10.5))
-                    .foregroundStyle(Theme.dim)
+                    .lookFont(.detail)
+                    .foregroundStyle(Look.muted)
                     .fixedSize(horizontal: false, vertical: true)
                     .frame(maxWidth: .infinity, alignment: .leading)
                 let unblocks = WorkInHand.unblocks(group.unblocks)
                 if !unblocks.isEmpty {
-                    Text(unblocks)
-                        .font(Theme.mono(10, weight: .bold))
-                        .foregroundStyle(Theme.attention)
-                        .padding(.horizontal, 6)
-                        .padding(.vertical, 1)
-                        .overlay(RoundedRectangle(cornerRadius: 6)
-                            .stroke(Theme.attention.opacity(0.6), lineWidth: 1))
+                    LookTag(words: unblocks, tone: .warning)
                 }
             }
             if !group.rows.isEmpty {
@@ -269,7 +248,7 @@ struct WorkInHandCard: View {
                 // The tree line: what these rows wait for, drawn, not coloured.
                 .padding(.leading, 16)
                 .overlay(alignment: .leading) {
-                    Rectangle().fill(Theme.control).frame(width: 1).padding(.leading, 4)
+                    Rectangle().fill(Look.line).frame(width: 1).padding(.leading, 4)
                 }
             }
         }
@@ -284,25 +263,25 @@ struct WorkInHandCard: View {
             HStack(alignment: .center, spacing: 10) {
                 if number > 0 {
                     Text("\(number)")
-                        .font(Theme.mono(10, weight: .bold))
-                        .foregroundStyle(Theme.text)
-                        .padding(.horizontal, 5)
+                        .lookFont(.fine, .semibold)
+                        .foregroundStyle(Look.text)
+                        .padding(.horizontal, 6)
                         .padding(.vertical, 2)
-                        .overlay(RoundedRectangle(cornerRadius: 5)
-                            .stroke(Theme.control, lineWidth: 1))
+                        .background(RoundedRectangle(cornerRadius: 6, style: .continuous)
+                            .fill(Look.raised))
                 }
                 VStack(alignment: .leading, spacing: 3) {
                     Text(verbatim: row.title)
-                        .font(Theme.prose(12.5, weight: .medium))
-                        .foregroundStyle(Theme.text)
+                        .lookFont(.body, .medium)
+                        .foregroundStyle(Look.text)
                         .fixedSize(horizontal: false, vertical: true)
                     HStack(alignment: .firstTextBaseline, spacing: 6) {
                         statePill(row.state, section: section)
                         let meta = WorkInHand.meta(row, section: section, now: now)
                         if !meta.isEmpty {
                             Text(verbatim: meta)
-                                .font(Theme.mono(10.5))
-                                .foregroundStyle(Theme.dim)
+                                .lookFont(.detail)
+                                .foregroundStyle(Look.muted)
                                 .fixedSize(horizontal: false, vertical: true)
                         }
                     }
@@ -317,6 +296,7 @@ struct WorkInHandCard: View {
                     key: "work|\(row.askId)", question: row.title, written: [],
                     entry: Self.entry(for: row.askId, among: env.entries),
                     note: WorkInHand.answerElsewhere, kind: "work", env: env)
+                    .answersQuestions([row.askId], at: .work)
             }
         }
         .padding(.vertical, 3)
@@ -327,25 +307,18 @@ struct WorkInHandCard: View {
     private func statePill(_ state: String, section: String) -> some View {
         let word = WorkInHand.stateWord(state)
         if !word.isEmpty, section != "needs" {
-            let tint: Color = state == "needs" ? Theme.needsYou
-                : state == "fixing" ? Theme.attention
-                : state == "building" ? Theme.accent : Theme.dim
-            HStack(spacing: 4) {
-                Image(systemName: WorkInHand.symbol(state))
-                Text(word)
-            }
-            .font(Theme.mono(10, weight: .bold))
-            .foregroundStyle(tint)
-            .padding(.horizontal, 6)
-            .padding(.vertical, 1)
-            .overlay(RoundedRectangle(cornerRadius: 6).stroke(tint.opacity(0.7), lineWidth: 1))
+            LookTag(words: word, symbol: WorkInHand.symbol(state),
+                    tone: state == "needs" ? .needsYou : state == "fixing" ? .warning
+                        : state == "building" ? .good : .plain)
         }
     }
 
     private func press(_ row: WorkInHandRow) -> some View {
         let answer = row.press == "answer"
         let word = Self.word(for: row)
-        return ChatCardButton {
+        return LookVerbButton(verb: LookVerb(
+            id: "press", title: word, role: answer ? .main : .outlined,
+            spoken: "\(word) \(row.title)") {
             if answer {
                 trackCard("work", "answer")
                 if !row.askId.isEmpty {
@@ -360,18 +333,7 @@ struct WorkInHandCard: View {
             } else {
                 open(row, count: true)
             }
-        } label: {
-            Text(word)
-                .font(Theme.prose(11.5, weight: .semibold))
-                .foregroundStyle(answer ? Theme.accentInk : Theme.text)
-                .padding(.horizontal, 10)
-                .frame(minHeight: 24)
-                .background(RoundedRectangle(cornerRadius: 8)
-                    .fill(answer ? Theme.accent : Color.clear))
-                .overlay(RoundedRectangle(cornerRadius: 8)
-                    .stroke(answer ? Theme.accent : Theme.control, lineWidth: 1))
-        }
-        .accessibilityLabel("\(word) \(row.title)")
+        }, size: .small)
     }
 
     /// The card where there is one, else the session.
@@ -386,19 +348,10 @@ struct WorkInHandCard: View {
     }
 
     private func openBoard(_ words: String, wide: Bool) -> some View {
-        ChatCardButton {
+        LookVerbButton(verb: LookVerb(id: "board", title: words, role: wide ? .quiet : .outlined) {
             trackCard("work", "open_board")
             env.openBoard()
-        } label: {
-            Text(words)
-                .font(Theme.prose(11.5, weight: .semibold))
-                .foregroundStyle(wide ? Theme.dim : Theme.text)
-                .padding(.horizontal, 10)
-                .frame(maxWidth: wide ? .infinity : nil, minHeight: 24, alignment: .leading)
-                .overlay(RoundedRectangle(cornerRadius: 8)
-                    .stroke(Theme.control,
-                            style: StrokeStyle(lineWidth: 1, dash: wide ? [4, 3] : [])))
-        }
+        }, size: .small, wide: wide)
     }
 }
 

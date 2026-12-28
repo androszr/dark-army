@@ -370,9 +370,14 @@ final class ChatPicturesTests: XCTestCase {
             .deletingLastPathComponent().deletingLastPathComponent()
             .deletingLastPathComponent()
             .appendingPathComponent("Sources/BobPanel/KeyMonitor.swift"), encoding: .utf8)
-        let viewer = try XCTUnwrap(source.range(of: "ChatPictureViewer.shared.handle("))
-        let composer = try XCTUnwrap(source.range(of: "field.onEscape()"))
-        let terminal = try XCTUnwrap(source.range(of: "TerminalFocus.holdsCaret("))
+        // The helpers above the reader are called from it.
+        let start = try XCTUnwrap(source.range(of: "addLocalMonitorForEvents")).lowerBound
+        let reader = source[start...]
+        let viewer = try XCTUnwrap(reader.range(of: "ChatPictureViewer.shared.handle("))
+        let composer = try XCTUnwrap(reader.range(of: "field.onEscape()"))
+        // The last one is the main window's; a terminal in its own window
+        // has no picture over it.
+        let terminal = try XCTUnwrap(reader.range(of: "terminalKey(", options: .backwards))
         XCTAssertLessThan(viewer.lowerBound, terminal.lowerBound)
         XCTAssertLessThan(viewer.lowerBound, composer.lowerBound)
     }
