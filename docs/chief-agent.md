@@ -972,7 +972,7 @@ never wakes itself.
 | ⚠ | a run turned worrying |
 | ⇠ | cards a full Lead let go: his to hand over again, drawn quietly |
 | − | a card removed |
-| ↩ | a delegate's answer, or the person's own answer already delivered |
+| ↩ | a delegate's answer, a later report on the same hand-off, or the person's own answer already delivered |
 | ❓ | a delegate's question for the person |
 | ⇢ | a coordinated card's milestone handed to its Lead Agents tab |
 | ⏳ NEEDS AN ANSWER | a routed question no Lead settled, his to settle |
@@ -1282,6 +1282,13 @@ spellings); a report that merely quotes the words is a `↩`, never a `❓`.
 A delegation's answer that carries it is split into a `↩` line and a `❓`
 line (`_delegate_lines`); a turn the person sent a tab directly is watched
 by `_chief_asks`, which takes a baseline when Bob first appears.
+After a delegation's report is in, a later turn in that conversation that a
+background hand-back started (no typed prompt since, `_prompt_submits`) is
+carried once as a `↩`, and a `❓` where it closes on a question
+(`_chief_follow_up`, `state["follow_ups"]`, memory only; ended by a typed
+prompt, a gone row or a `/clear`, a new delegation,
+`DELEGATION_TTL_SECONDS` or `chief.MAX_LATER_REPORTS`). A turn the person
+typed carries only a closing question, as before.
 **A question reaches him once per tab** (`state["told"]`, `{session id:
 [chief.ask_digest]}`, at most `chief.MAX_TOLD_PER_TAB` a tab, persisted in
 `chief-lines.json` as one optional key an older build skips): a Lead's
@@ -1439,6 +1446,8 @@ prompt keeps its name.
 - `chief_card_reviewed`.
 - `chief_card_done` (`manual_check`).
 - `chief_delegated` (`kind`).
+- `chief_report_carried` (`turn`: `first` / `later`) and `chief_ask_carried`
+  (`via`: `delegation` / `direct` / `after_restart` / `follow_up`).
 - `chief_waits_changed` (`outcome`, `added`, `removed`).
 - `lead_job_started` (`how`, `why`, `named`, `cards`, `waited_minutes`) and
   `lead_rested` (`act`, `hours`).

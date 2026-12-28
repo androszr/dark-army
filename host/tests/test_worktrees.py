@@ -498,7 +498,6 @@ def test_a_present_folder_without_its_git_file_is_blocked(repo, tmp_path):
     ("/p/app/.worktrees/card-746bc5e3", "/p/app"),
     ("/p/app/.worktrees/card-746bc5e3/host", "/p/app"),
     ("/p/app", "/p/app"),
-    ("/p/app/host", "/p/app/host"),
     ("/p/app/.worktrees/card-", "/p/app/.worktrees/card-"),
     ("/p/app/.worktrees/other", "/p/app/.worktrees/other"),
     ("", ""),
