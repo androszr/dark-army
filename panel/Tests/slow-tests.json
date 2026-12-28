@@ -175,7 +175,6 @@
 "BobPanelTests.LookTests/testTwoQuickReturnsActOnce": 3.1,
 "BobPanelTests.LookTests/testTwoThenReturnSendsTheSecondAnswer": 1.0,
 "BobPanelTests.LookTests/testUndoDropsThePressAndIsCounted": 0.3,
-"BobPanelTests.NewLookRenderTests/testEveryPartDrawsSolidInDarkAndLight": 13.1,
 "BobPanelTests.OverlayRasterTests/testTheLegacyOverlaysDrawSomethingSoTheComparisonIsNotVacuous": 1.1,
 "BobPanelTests.PanelIdleRedrawTests/testAnIdlePanelStopsAnnouncingKeyFlags": 1.7,
 "BobPanelTests.ReviewFixTests/testTheSettledSignalIsBuiltOnceAndFollowsAPause": 0.3,
