@@ -248,7 +248,8 @@ TEST_LIMITS_PATH = STATE_DIR / 'test-limits.json'
 REVIEW_MERGE_STATE_PATH = STATE_DIR / 'review-merge.json'
 # The merge-conflict trip (merge_trip.py, daemon_merge_trip.py): per project
 # root, the last five merge verdicts and whether its automatic starts are
-# paused until a person's Resume. Roots and card ids, never a title, so 0600 in
+# paused (until a person's Resume, or until the cards that stopped have
+# landed and stops are rare again). Roots and card ids, never a title, so 0600 in
 # the private ring below; a missing or damaged file reads as nothing paused.
 # Not in the nightly backup: losing it only forgets a pause.
 MERGE_TRIP_PATH = STATE_DIR / 'merge-trip.json'

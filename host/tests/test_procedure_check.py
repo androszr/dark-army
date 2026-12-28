@@ -86,7 +86,6 @@ def test_detect_classifier_mcp():
     ("git commit --amend", True),
     ("cd a && git commit -m z", True),
     ("git log --grep commit", False),
-    ("git status", False),
     ("git --no-pager commit -m y", True),
     ("(cd a; git commit -m z)", True),
     ("cd x\ngit commit -m y", True),

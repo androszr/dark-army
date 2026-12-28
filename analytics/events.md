@@ -86,6 +86,7 @@ anonymous `distinct_id`.
 | `card_merge_blocked` | a merge stops | `state`, `reason` (`red` / `lock_wait` / `rounds`, where it is one of those) | Why do merges stop: conflict, checks, a busy test queue, or too many rounds? | mapped |
 | `merge_trip_raised` | a project's merges keep stopping and its automatic starts pause (diary `merge_trip`) | `count`, `state` | How often does a project pause because its merges keep conflicting, and is it conflicts or failed checks? | mapped |
 | `merge_trip_resumed` | a person presses Resume on a paused project (diary `merge_trip_resumed`) | `duration_seconds`, `count` | How long does a paused project wait for Resume? | mapped |
+| `merge_trip_healed` | a paused project's automatic starts resume by themselves (diary `merge_trip_healed`) | `duration_seconds`, `count` | How often does a pause end by itself, after how long, and does the project pause again soon after? | mapped |
 | `branch_merge_all_started` | a person presses Review & merge all on a project's unmerged branches (diary `branch_merge_all`) | `count` | Do people clear a pile of loose branches in one press, and how big is the pile? | mapped |
 | `autopilot_merge_started` | a running goal presses Review & merge itself | — | How much merging does autopilot do? | mapped |
 | `autopilot_merge_refused` | autopilot's merge is refused | `reason` | Why does autopilot stall on merges? | mapped |

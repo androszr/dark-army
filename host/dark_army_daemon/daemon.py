@@ -3204,6 +3204,9 @@ class BobDaemon(BoardVerbsMixin, CardSizeMixin, IssueVerbsMixin,
         # reference. Taken back from `merge-trip.json` in `run()`.
         self._merge_trips: dict = {}
         self._merge_trip_file_lock = threading.Lock()
+        # `(root, cause card ids)` the last board pass found landed, for
+        # `_flush_merge_trip_landings`.
+        self._merge_trip_looks: list = []
         # Serialises the *read-then-write* of a board mutation, and nothing
         # more. `update_card` and `reorder_card` both have to know which column
         # a card was in immediately before the write in order to tell an
@@ -16467,6 +16470,12 @@ class BobDaemon(BoardVerbsMixin, CardSizeMixin, IssueVerbsMixin,
                     await self._publish_board()
             except Exception:
                 logger.warning("deploy reconcile failed", exc_info=True)
+        # A paused project whose cause has landed, before the drain so its
+        # waiting cards start on this pass.
+        try:
+            await self._flush_merge_trip_landings()
+        except Exception:
+            logger.debug("merge trip landings failed", exc_info=True)
         # The queue the reconcile just decided on. Immediately after it and
         # before everything else here, because it is the only one of these
         # flushes that opens a window on somebody's screen — a person watching
@@ -19709,7 +19718,8 @@ class BobDaemon(BoardVerbsMixin, CardSizeMixin, IssueVerbsMixin,
             await self._standing_start()
         except Exception:
             logger.warning("rebuild record not read", exc_info=True)
-        # Paused projects stay paused across a restart until a Resume.
+        # Paused projects stay paused across a restart, until a Resume or
+        # until the cards that stopped have landed.
         self._restore_merge_trips()
 
         self._staleness_task = asyncio.create_task(self._staleness_checker())
