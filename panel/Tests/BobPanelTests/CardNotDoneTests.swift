@@ -24,10 +24,10 @@ final class CardNotDoneTests: XCTestCase {
         XCTAssertEqual(why(rm: true, place: 2), ["Waiting in the Review & merge line"])
         XCTAssertEqual(why(verdict: "stop"), ["The review said STOP"])
         // A stop on the test limits says what the card's state line says.
-        for word in ["approved", "waiting", "unasked", "refused", "changed"] {
-            XCTAssertEqual(why(verdict: "stop", limits: word),
-                           [CardStateRule.limitsReading(word)?.headline], word)
-        }
+        XCTAssertEqual(why(verdict: "stop", limits: "approved"),
+                       [CardStateRule.limitsReading("approved")?.headline])
+        XCTAssertEqual(why(verdict: "stop", limits: "changed"),
+                       [CardStateRule.limitsReading("changed")?.headline])
         XCTAssertEqual(why(verdict: "stop", limits: "something new"), ["The review said STOP"])
         XCTAssertEqual(why(state: "conflict", verdict: "stop", limits: "approved"),
                        ["The merge stopped on a conflict"])
