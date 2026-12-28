@@ -11,6 +11,7 @@ final class OutsidePicturesTests: XCTestCase {
 
     private enum Shot: String, CaseIterable {
         case lock, connecting, pairing
+        case refused
         case cameraOff = "camera-off"
         case badCode = "bad-code"
         case notify = "notification-page"
@@ -45,6 +46,11 @@ final class OutsidePicturesTests: XCTestCase {
             return AnyView(LockedView(busy: false, error: "") {})
         case .connecting:
             return AnyView(ConnectingView(phase: "Trying home Wi-Fi", onRetry: {}))
+        case .refused:
+            var link = LinkAttempt()
+            link.failures = 2
+            return AnyView(ConnectingView(link: link, sentence: DoorRefusal.words,
+                                          onRetry: {}, doorRefuses: true, onForget: {}))
         case .pairing:
             return AnyView(PairingView(store: PairingStore(),
                                        still: Image(systemName: "qrcode.viewfinder")))

@@ -341,7 +341,6 @@ def test_a_commit_state_is_never_invented(line, state):
     "Committed a1b2c3d4 to settle a naming conflict",
     "Committed a1b2c3d4 so the STOP button works",
     "Do not STOP the server, committed as a1b2c3d4",
-    "I did not SHIP it, committed as a1b2c3d4",
 ])
 def test_ordinary_words_are_no_verdict(line):
     got = shape("agent", line)

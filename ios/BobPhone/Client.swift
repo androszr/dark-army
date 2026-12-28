@@ -221,6 +221,11 @@ final class PhoneClient: ObservableObject {
     /// How the reconnection is going, for the screen to read. Written only
     /// by `noteAttempt` and cleared by `stop()`.
     @Published private(set) var link = LinkAttempt()
+    /// The last check-in reached nothing and something at the home address
+    /// refused this phone without proof (`DoorRefusal`).
+    @Published private(set) var doorRefuses = false
+    /// Whether this check-in's home look met that refusal.
+    private var doorRefusalMet = false
     /// What the running check-in is doing right now, in words, or "" between
     /// check-ins. Stamped by `notePhase` at each rung of `pollOnce` /
     /// `pollDirect` / `pollViaRelay` and cleared when `poll` finishes; the
@@ -981,6 +986,8 @@ final class PhoneClient: ObservableObject {
         restarting = true
         stop()
         restarting = false
+        doorRefusalMet = false
+        doorRefuses = false
         // Forget the throttle's figures, not its clock: the first check-in
         // of a fresh session counts as changed, so a warm return does not
         // sit behind a dimmed tile because the numbers happen to match.
@@ -1275,6 +1282,8 @@ final class PhoneClient: ObservableObject {
 
     /// A live check-in landed, by either road.
     private func noteLanded(_ route: Via) {
+        if doorRefuses { doorRefuses = false }
+        doorRefusalMet = false
         landings += 1
         if route == .lan { homeLandings += 1; landedViaLine = false }
         throttled = false
@@ -1888,11 +1897,9 @@ final class PhoneClient: ObservableObject {
                 // the host, keep the pairing, promote nothing.
                 if answer.misdirected || answer.unverified { continue }
                 if index > 0 { onPromote?(host) }
-                // Only the door's own 403 — an unknown channel — means this
-                // phone is no longer paired; an inner 403 is one verb's own
-                // refusal and is shown, never acted on.
-                if answer.refusedAtTheDoor, answer.status == 403 {
-                    forgetPairing()
+                // Only the Mac's sealed goodbye means this phone is no
+                // longer paired; a verb's own 403 is shown, never acted on.
+                if forgetOnProof(answer.goodbye) {
                     return PhoneActionResult(ok: false, detail: "no longer paired")
                 }
                 guard answer.failure.isEmpty else {
@@ -2818,8 +2825,7 @@ final class PhoneClient: ObservableObject {
             }
             if answer.misdirected || answer.unverified { continue }
             if index > 0 { onPromote?(host) }
-            if answer.refusedAtTheDoor, answer.status == 403 {
-                forgetPairing()
+            if forgetOnProof(answer.goodbye) {
                 return PhoneActionResult(ok: false, detail: "no longer paired")
             }
             guard answer.failure.isEmpty else {
@@ -2914,8 +2920,7 @@ final class PhoneClient: ObservableObject {
                 }
                 if answer.misdirected || answer.unverified { continue }
                 if index > 0 { onPromote?(host) }
-                if answer.refusedAtTheDoor, answer.status == 403 {
-                    forgetPairing()
+                if forgetOnProof(answer.goodbye) {
                     return PhonePrepareResult(ok: false, detail: "no longer paired",
                                               prompt: "", workflow: "")
                 }
@@ -3010,6 +3015,9 @@ final class PhoneClient: ObservableObject {
         opening.attempt()
         await work.value
         pollsCompleted += 1
+        if polling == work, status == .unreachable {
+            setIfChanged(\.doorRefuses, doorRefusalMet)
+        }
         // A check-in that finished in the seconds after `.background`
         // bumped a counter after `suspend()`'s flush; landing it again
         // keeps the Keychain current if iOS then kills the app.
@@ -3029,6 +3037,7 @@ final class PhoneClient: ObservableObject {
     private func pollOnce(_ record: PairingRecord, probeHome: Bool = true) async {
         let waking = wakeCheckIn
         wakeCheckIn = false
+        doorRefusalMet = false
         let candidates = hostCandidates(record)
         let route = CheckInRoute.decide(
             live: status == .live, away: knowsItIsAway, waitedOn: waking,
@@ -3097,7 +3106,8 @@ final class PhoneClient: ObservableObject {
             }
             if status != .unpaired {
                 setIfChanged(\.status, .unreachable)
-                setIfChanged(\.lastError, attempted ? "Could not reach the Mac." : "Bad address.")
+                setIfChanged(\.lastError, doorRefusalMet ? DoorRefusal.words
+                             : attempted ? "Could not reach the Mac." : "Bad address.")
             }
         }
     }
@@ -3943,20 +3953,26 @@ final class PhoneClient: ObservableObject {
             // never promote it over the address that works.
             if answer.misdirected { continue }
             // Something answered that did not prove it is the Mac (a hotel
-            // page): the walk moves on, and away access is still asked.
+            // page, or its "forbidden"): the walk moves on, and away access
+            // is still asked.
             if answer.unverified {
-                opening.note(trouble: .foreignHome)
+                switch answer.status {
+                case 403:
+                    doorRefusalMet = true
+                    opening.note(trouble: .homeRefused)
+                default:
+                    opening.note(trouble: .foreignHome)
+                }
                 continue
             }
-            // Reached is reached: any answer is the Mac, so the walk stops
-            // here and the address is worth keeping. Treating a 403 as "try
-            // the next one" would draw a real unpairing as unreachability
-            // and knock on every address every poll.
+            // This is the Mac, so the walk stops here and the address is
+            // worth keeping. A removal the Mac cannot prove does look like a
+            // Mac that cannot be reached, on purpose: the screen then offers
+            // Connect again as the person's press.
+            // An earlier address's unproven refusal says nothing now.
+            doorRefusalMet = false
             if index > 0 { onPromote?(host) }
-            if answer.refusedAtTheDoor, answer.status == 403 {
-                forgetPairing()
-                return true
-            }
+            if forgetOnProof(answer.goodbye) { return true }
             // A sealed refusal (a skewed clock, a replay the Mac could not
             // fast-forward) is worded, not acted on: the pairing stands.
             guard answer.failure.isEmpty else {
@@ -4109,7 +4125,7 @@ final class PhoneClient: ObservableObject {
 
     /// Same host, key and timeout as the state 200 that just landed — a
     /// sealed `usage` frame, never a POST. 404 / 5xx / timeout / decode fail
-    /// keep the last bars. Only 403 un-pairs.
+    /// keep the last bars. Only the sealed goodbye un-pairs.
     private func pollUsage(host: String, record: PairingRecord,
                            timeout: TimeInterval) async {
         guard let home = homeChannel else { return }
@@ -4120,10 +4136,7 @@ final class PhoneClient: ObservableObject {
         // new pairing while we awaited. Do not publish Mac A's bars
         // under Mac B's token.
         guard record.token == self.record?.token else { return }
-        if answer.refusedAtTheDoor, answer.status == 403 {
-            forgetPairing()
-            return
-        }
+        if forgetOnProof(answer.goodbye) { return }
         guard answer.failure.isEmpty, answer.status == 200 else { return }
         guard let report = try? JSONDecoder().decode(
             UsageReport.self, from: answer.body) else { return }
@@ -4139,8 +4152,8 @@ final class PhoneClient: ObservableObject {
     /// The diary, on the leg the last state poll used — relay when the phone
     /// knows it is away, else the home address just answered (`host`), else
     /// the one on file. `since=` the newest entry held keeps the delta small;
-    /// the page is merged by id, sorted newest first and pruned. Only a 403
-    /// un-pairs, exactly as `pollUsage` does; every other failure keeps the
+    /// the page is merged by id, sorted newest first and pruned. Only the
+    /// sealed goodbye un-pairs, as in `pollUsage`; every failure keeps the
     /// last list. Never called from `backgroundRefresh`.
     /// False when the Mac did not answer with a diary.
     @discardableResult
@@ -4164,8 +4177,7 @@ final class PhoneClient: ObservableObject {
         }
         guard record.token == self.record?.token else { return false }
         guard let answer else { return false }
-        if answer.status == 403 {
-            forgetPairing()
+        if forgetOnProof(answer.goodbye) {
             return false
         }
         guard answer.failure.isEmpty, answer.status == 200,
@@ -4265,7 +4277,8 @@ final class PhoneClient: ObservableObject {
     }
 
     /// One page of the watched conversation, home or away. Returns the
-    /// page's `more`. A 403 un-pairs; a 404 latches `conversationUnsupported`.
+    /// page's `more`. The sealed
+    /// goodbye un-pairs; a 404 latches `conversationUnsupported`.
     @discardableResult
     func fetchConversation(host: String? = nil) async -> Bool {
         guard let record, !backgroundRun, !conversationUnsupported,
@@ -4294,8 +4307,7 @@ final class PhoneClient: ObservableObject {
             noteConversationMiss(sid, status: 0, words: ReadTrouble.noAnswer, away: away)
             return false
         }
-        if answer.status == 403 {
-            forgetPairing()
+        if forgetOnProof(answer.goodbye) {
             return false
         }
         // An unsealed home answer could be anybody's, a 421 included: none of
@@ -4424,10 +4436,10 @@ final class PhoneClient: ObservableObject {
                                        port: record.port)
     }
 
-    /// The stream came back a plain 403: not paired here, the same verdict
-    /// every other route draws from that code.
-    func noteTerminalStreamRefused() {
-        forgetPairing()
+    /// The stream's plain 403 carried the Mac's goodbye: the same rule
+    /// every other route asks.
+    func noteTerminalGoodbye(_ proof: PairingGoodbye.Proof) {
+        forgetOnProof(proof)
     }
 
     /// The away feed: the bytes the watched terminal printed since the
@@ -4464,8 +4476,7 @@ final class PhoneClient: ObservableObject {
         let answer = await channel.request(kind: "terminal", body: body,
                                            timeout: AwayRules.followLimit)
         guard record.token == self.record?.token else { return }
-        if answer.status == 403 {
-            forgetPairing()
+        if forgetOnProof(answer.goodbye) {
             return
         }
         if answer.status == 404 { terminalUnsupported = true }
@@ -4531,8 +4542,7 @@ final class PhoneClient: ObservableObject {
         }
         guard record.token == self.record?.token else { return nil }
         guard let answer else { return nil }
-        if answer.status == 403 {
-            forgetPairing()
+        if forgetOnProof(answer.goodbye) {
             return nil
         }
         guard answer.failure.isEmpty, answer.status == 200,
@@ -4599,8 +4609,7 @@ final class PhoneClient: ObservableObject {
         }
         guard record.token == self.record?.token else { return nil }
         guard let answer else { return nil }
-        if answer.status == 403 {
-            forgetPairing()
+        if forgetOnProof(answer.goodbye) {
             return nil
         }
         guard answer.failure.isEmpty, answer.status == 200 else { return nil }
@@ -4640,8 +4649,7 @@ final class PhoneClient: ObservableObject {
         }
         guard record.token == self.record?.token else { return nil }
         guard let answer else { return nil }
-        if answer.status == 403 {
-            forgetPairing()
+        if forgetOnProof(answer.goodbye) {
             return nil
         }
         guard answer.failure.isEmpty, answer.status == 200 else { return nil }
@@ -4673,8 +4681,7 @@ final class PhoneClient: ObservableObject {
         }
         guard record.token == self.record?.token else { return nil }
         guard let answer else { return nil }
-        if answer.status == 403 {
-            forgetPairing()
+        if forgetOnProof(answer.goodbye) {
             return nil
         }
         guard answer.failure.isEmpty, answer.status == 200 else { return nil }
@@ -4716,8 +4723,7 @@ final class PhoneClient: ObservableObject {
         }
         guard record.token == self.record?.token else { return nil }
         guard let answer else { return nil }
-        if answer.status == 403 {
-            forgetPairing()
+        if forgetOnProof(answer.goodbye) {
             return nil
         }
         // A 404 is a Mac that has never heard of this kind, and it will keep
@@ -4894,16 +4900,17 @@ final class PhoneClient: ObservableObject {
                     guard !Task.isCancelled, historyGeneration == generation else { return nil }
                     answer = await home.request(kind: "catch_up", body: body, host: host, port: record.port,
                                                 timeout: index == 0 ? 8 : Self.directProbe)
-                    if answer != nil { break }
+                    // A stranger's answer does not end the walk.
+                    if let answer, !answer.unverified { break }
                 }
             }
-            if answer == nil, !Task.isCancelled, historyGeneration == generation, let channel {
+            if answer?.unverified != false, !Task.isCancelled, historyGeneration == generation, let channel {
                 answer = await channel.request(kind: "catch_up", body: body, timeout: Self.relayLegCap)
             }
         }
         guard !Task.isCancelled, historyGeneration == generation, record.token == self.record?.token,
               let answer else { return nil }
-        if answer.status == 403 { forgetPairing(); return nil }
+        if forgetOnProof(answer.goodbye) || answer.unverified { return nil }
         if answer.status == 404 {
             var page = CatchUpPage()
             page.reason = "This Mac needs an update before decision history can be opened."
@@ -4959,8 +4966,8 @@ final class PhoneClient: ObservableObject {
         if merged != log { log = merged }
     }
 
-    /// The explicit un-pair press, from the profile screen. The 403 path
-    /// below is the *involuntary* one and does the same work; this is the
+    /// The explicit un-pair press, from the profile screen. The sealed
+    /// goodbye's path below is the *involuntary* one and does the same work; this is the
     /// deliberate one, and both have to drop the two pairing-scoped stores
     /// or a re-pair against another Mac reads its cards and replays its
     /// presses. Public because `ContentView.forget()` is outside this class.
@@ -4969,7 +4976,17 @@ final class PhoneClient: ObservableObject {
         forgetPairing()
     }
 
-    /// Un-pair: the fleet *and* the bars. A 403 that blanks only the
+    /// The only way a pairing ends without the person's press: the Mac's
+    /// sealed goodbye, for the pairing held now. A late answer from an
+    /// earlier pairing names another channel and ends nothing.
+    @discardableResult
+    func forgetOnProof(_ proof: PairingGoodbye.Proof?) -> Bool {
+        guard let proof, proof.channelId == homeChannel?.channelId else { return false }
+        forgetPairing()
+        return true
+    }
+
+    /// Un-pair: the fleet *and* the bars. A forget that blanks only the
     /// snapshot leaves Mac A's percentages on the Usage tab.
     private func forgetPairing() {
         catchUpRequests.cancel()
@@ -4978,6 +4995,8 @@ final class PhoneClient: ObservableObject {
         PhonePlaceStore.shared.forget()
         status = .unpaired
         lastError = "no longer paired"
+        doorRefusalMet = false
+        doorRefuses = false
         snapshot = Snapshot()
         // The digest outlives nothing: a stale one is never dangerous (it
         // simply fails to match), but one outliving its Mac is confusing.

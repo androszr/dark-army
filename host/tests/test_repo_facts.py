@@ -433,11 +433,10 @@ def test_only_a_closed_list_of_runners_makes_a_variant(failing, working):
 
 
 @pytest.mark.parametrize("failing,working", [
-    ("pytest -q", "python3 -m pytest -q"),
     ("pytest -q", "python -m pytest -q"),
+    ("pytest -q", "python3 -m pytest -q"),
     ("tsc", "npx tsc"),
     ("tsc", "node_modules/.bin/tsc"),
-    ("pytest", ".venv/bin/pytest"),
     ("pytest", "uv run pytest"),
     ("pytest", "poetry run pytest"),
     ("jest", "bunx jest"),

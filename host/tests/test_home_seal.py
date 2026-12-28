@@ -454,6 +454,86 @@ async def test_unpair_deletes_the_home_key_and_the_next_frame_is_403(
     status, out = await home_post(lan_port, paired["key"], "state", {}, 2)
     assert status == 403
     assert json.loads(out)["error"] == "that phone is not paired"
+    assert _goodbye(paired["key"], out) == {"v": 1, "kind": "goodbye"}
+
+
+def _goodbye(key: bytes, out: bytes):
+    """The refusal's goodbye, opened, or None."""
+    plain = relay.open_blob(
+        key, relay.DIR_MAC_TO_PHONE, "pairing-ended|v1",
+        base64.b64decode(json.loads(out)["goodbye"]), ns=relay.HOME)
+    return None if plain is None else json.loads(plain)
+
+
+@pytest.mark.parametrize("kind", ["state", "action"])
+@pytest.mark.asyncio
+async def test_a_removed_phones_refusal_carries_its_goodbye(server, kind):
+    """Status, type and words are today's, so an older phone behaves as it
+    did; only the field beside them is new."""
+    _srv, daemon, lan_port = server
+    paired = await pair_plain(lan_port)
+    daemon.unpair_device(paired["device_id"])
+    wire = relay.seal_frame(paired["key"], relay.DIR_PHONE_TO_MAC, 1, kind,
+                            {"action": "dismiss"}, ns=relay.HOME)
+    request = urllib.request.Request(
+        f"http://127.0.0.1:{lan_port}/api/home", data=wire.encode(),
+        headers={"X-Bob-Channel": relay.channel_id(paired["key"],
+                                                   ns=relay.HOME)})
+
+    def knock():
+        try:
+            urllib.request.urlopen(request, timeout=30)
+        except urllib.error.HTTPError as exc:
+            return exc.code, exc.headers["Content-Type"], exc.read()
+
+    status, ctype, out = await asyncio.to_thread(knock)
+    assert (status, ctype) == (403, "application/json")
+    assert set(json.loads(out)) == {"error", "goodbye"}
+    assert json.loads(out)["error"] == "that phone is not paired"
+    assert _goodbye(paired["key"], out) == {"v": 1, "kind": "goodbye"}
+
+
+@pytest.mark.asyncio
+async def test_no_other_refusal_carries_a_goodbye_or_moves_anything(server):
+    srv, daemon, lan_port = server
+    gone = await pair_plain(lan_port, "gone")
+    kept = await pair_plain(lan_port, "kept")
+    daemon.unpair_device(gone["device_id"])
+    before = (devices.last_home_recv_ctr(kept["device_id"]),
+              dict(srv._device_last_seen), relay.load())
+    # A browser at the removed phone's channel.
+    status, out = await home_post(lan_port, gone["key"], "state", {}, 1,
+                                  headers={"Origin": "http://evil.example"})
+    assert (status, out) == (403, b'{"error":"forbidden"}')
+    # A bad seal on a live pairing, and a channel nobody ever had.
+    status, out = await home_post(
+        lan_port, gone["key"], "state", {}, 1,
+        chan=relay.channel_id(kept["key"], ns=relay.HOME))
+    assert status == 403 and "goodbye" not in json.loads(out)
+    status, out = await home_post(lan_port, bytes(32), "state", {}, 1)
+    assert (status, out) == (403, b'{"error": "that phone is not paired"}')
+    status, out = await home_post(lan_port, gone["key"], "state", {}, 2)
+    assert status == 403 and "goodbye" in json.loads(out)
+    assert before == (devices.last_home_recv_ctr(kept["device_id"]),
+                      dict(srv._device_last_seen), relay.load())
+
+
+@pytest.mark.asyncio
+async def test_a_goodbye_handed_over_is_counted_once(server, monkeypatch):
+    _srv, daemon, lan_port = server
+    paired = await pair_plain(lan_port)
+    events = []
+    monkeypatch.setattr(daemon, "track_event",
+                        lambda name, props=None, **_kw: events.append(
+                            (name, props)))
+    daemon.unpair_device(paired["device_id"])
+    first, _ = await home_post(lan_port, paired["key"], "state", {}, 1)
+    again, _ = await home_post(lan_port, paired["key"], "state", {}, 2)
+    assert (first, again) == (403, 403)
+    assert events == [
+        ("phone_unpaired", {"terminals": 0, "uploads": 0, "bot": False,
+                            "goodbye": True}),
+        ("phone_goodbye_sent", {"days": 0})]
 
 
 # --- replay ---------------------------------------------------------------------

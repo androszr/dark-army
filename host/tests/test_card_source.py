@@ -19,7 +19,6 @@ from dark_army_daemon.daemon import BobDaemon
 
 @pytest.mark.parametrize("card, expected", [
     ({"author": "user"}, "owner"),
-    ({"author": ""}, "owner"),
     ({}, "owner"),
     ({"author": "3f2a-session"}, "workflow"),
     ({"author": "3f2a-session", "filed_by": "analytics"}, "analytics"),

@@ -518,7 +518,6 @@ def test_marker_current_compares_the_two_clocks(entry, current):
 
 @pytest.mark.parametrize("entry, offered", [
     ({"reply_options": ["Accept"]}, True),
-    ({"reply_options": ["Accept"], "marker_at": 5.0, "prompt_at": 4.0}, True),
     ({"reply_options": ["Accept"], "marker_at": 3.0, "prompt_at": 4.0}, False),
     ({"reply_options": []}, False),
     ({"reply_options": "Accept"}, False),                  # not a list

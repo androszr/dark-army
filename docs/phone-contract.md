@@ -1115,10 +1115,16 @@ seconds.
   (the Mac's or the relay's own words where there are some; a silent Mac is
   titled and worded by `MacSilence`, as the Dashboard is), when it was last
   heard, the `AwaySpan` line, how many presses wait, and **Check again**.
+  Where the last check-in reached nothing and something at the home address
+  refused the phone without proof (`client.doorRefuses`), a connecting or
+  silent panel adds `DoorRefusal.words` (once, when it is already the reason)
+  and a plain **Connect again** under **Check again**, which asks first
+  (*A lost pairing*). The connecting page does the same under **Try again**.
 - The plus hides when `away.canAct` is false; while the Mac is not answering a
   refresh button takes its place. A lost pairing is said once on a
   half-height sheet over whatever is in front (`UnpairedSheet`, *Outside the
-  app*); the label says `Not paired`, with no plus, and its panel shows the
+  app*); only the Mac's proof puts it there, so the label says `Not paired`
+  for nothing else, with no plus, and its panel shows the
   broken-link icon, **Connect again**, no line about waiting presses and no
   **Check again**.
 
@@ -1181,7 +1187,8 @@ its words.
 - **About**: the version, the design system and **New look**.
 - **Forget this Mac…** is the last row and, while paired, the only call of
   `onForget` (the top bar's *connect again* also calls it once the phone is
-  already unpaired). Every
+  already unpaired, and after its own confirmation when something refuses the
+  phone without proof). Every
   question that cannot be taken back, this one included, is one `lookAsk`
   sheet with the destructive button and a filled button that keeps things.
 
@@ -1912,8 +1919,8 @@ keeps. An un-pair drops the banked list with the log
 there, the next unlock would file the old Mac's buzzes under the new
 pairing's token — and the unlock gate's `else` (no Keychain record after
 `pairing.load()`) drops it again, because `bank` keeps accepting while the
-phone is unpaired (an old Mac pushes until its own un-pair; the 403 paths
-unregister nothing) and a guard inside `bank` would lose the cold launch's
+phone is unpaired (an old Mac pushes until its own un-pair; the proven-goodbye
+path unregisters nothing) and a guard inside `bank` would lose the cold launch's
 tray, whose read runs before `pairing.load()`. A pairing becoming current
 drops it a third time: `start(record:)` calls `PushRegistrar.forgetBanked()`
 when the token differs from `client.record`'s (compared before `stop()`
@@ -2095,7 +2102,7 @@ next unlock, `PhoneRouter.restore`'s rule), `adopt`s the pairing right after
 `PhoneRouter.shared.pair(token:)` — another Mac's place is deleted, file and
 all — and only then `arm`s it; a pairing made while unlocked is adopted in
 the record's change handler, and `forgetPairing()` (the deliberate un-pair
-and the 403 alike) and an unpaired gate delete it. **Applied once per
+and the Mac's proven goodbye alike) and an unpaired gate delete it. **Applied once per
 unlock, after Face ID**: `ContentView`'s one arrival runs `applyPlace()`,
 then the draft's tab, then the router's slot. The tab and section land at
 once; the trail waits for a picture (`generatedAt != 0`, the held one or the
@@ -3540,10 +3547,24 @@ What the phone says before the app opens and while it is closed.
   real expiry; its tap (its local identifier, never a `PushRoute` word) lands
   on the Dashboard with the connection panel open (`PhoneLanding`'s
   `connection`).
-- **A lost pairing:** `UnpairedSheet`, once: "Your Mac no longer knows this
-  phone", "New cards you wrote are kept. Presses that were not sent are gone."
-  and **Connect again**, which forgets the dead record. Forgetting returns the
-  client to idle, so the next pairing is not told it is lost.
+- **A lost pairing:** the phone forgets its pairing by itself **only on the
+  Mac's sealed goodbye** (`docs/transport-contract.md`, *The LAN door is
+  sealed*), through the one rule `PhoneClient.forgetOnProof`, or when the
+  record has no home key at all. Every other 403, plain or a verb's own sealed
+  one, on any read, write, upload or terminal stream, forgets nothing: the
+  picture, the caches, unsent presses and the record stay, the address is not
+  promoted, the walk moves on and the relay is asked. Proven, `UnpairedSheet`
+  is shown once: "Your Mac no longer knows this phone", "New cards you wrote
+  are kept. Presses that were not sent are gone." and **Connect again**, which
+  forgets the dead record. Forgetting returns the client to idle, so the next
+  pairing is not told it is lost. Unproven, the status stays unreachable and
+  never `unpaired`; with no relay channel the reason is `DoorRefusal.words`,
+  and the connecting page and connection panel offer **Connect again** in the
+  plain role. It opens "Connect this phone again?" with **Connect again**
+  (destructive) and **Keep trying**, because the pairing may be perfectly good
+  and away from the Mac cannot be made again. A landing clears it. The
+  terminal pane shows the same words, never the stranger's. Pinned by
+  `StrangerRefusalTests`, `PairingGoodbyeTests` and `TerminalFramingTests`.
 - **An old Lock Screen card** with somebody waiting says "Last heard … ago"
   and offers no button.
 - **Tiles:** small (face, number, "<name> asks"), medium, large (the number,

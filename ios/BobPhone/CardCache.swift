@@ -304,8 +304,8 @@ final class CardCacheStore: ObservableObject {
         persist()
     }
 
-    /// Forget everything. Called on an explicit un-pair and on a 403 at the
-    /// door: a cache filled from another Mac must never be read as this
+    /// Forget everything. Called on an explicit un-pair and on the Mac's
+    /// sealed goodbye: a cache filled from another Mac must never be read as this
     /// one's.
     func forget() {
         cards = [:]
