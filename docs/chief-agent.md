@@ -1858,15 +1858,17 @@ exempt: an option line he quotes, or a list he printed changed, is his own. So
 does the code in the words of any question on the list, or shown since the
 filing, which an agent filed. The last 200 returned texts are kept in memory
 for this; after a restart an old one he printed may read as his own, which only
-refuses. **Not read**: a chat before this one. A code he named there, before
-his tab was opened afresh, is not noticed. A letter attached, in brackets or after a dash, colon, dot, slash, comma or
+refuses. A chat
+before this one is not read, so a question filed before this chat's first
+dated line is answered on the Mac or phone too (`older`). A letter attached, in brackets or after a dash, colon, dot, slash, comma or
 `=` counts in either case; after
 a space only capitals do (one per part), and a number inside a word, a hash or
 a version never does (`chief_waiting.named_code`). And the line must not equal any `bob-actions` choice he has written
 since the question was filed. `_chief_waiting_spend` then spends the note in
 the same step the question leaves the queue, so one line answers once and a
 refused delivery needs a new line. Anything else is asked again with the
-reason (`chief_waiting.ALONE_WHY`: `not_alone`, `no_door`, `not_shown`, `named`). Event:
+reason (`chief_waiting.ALONE_WHY`: `not_alone`, `no_door`, `not_shown`, `named`,
+`older`). Event:
 `risky_chat_reply_read`.
 
 **A test limit in the chat.** A question about test limits

@@ -40,6 +40,8 @@ ALONE_WHY = {
                   "drew it; type /waiting again"),
     "named": ("not answered; an agent wrote that code in its own words, so "
               "answer this one on the Mac or phone"),
+    "older": ("not answered; this question is older than this chat, so answer "
+              "this one on the Mac or phone"),
 }
 #: How long a line Dark Army carried in can answer a risky question.
 HEARD_SECONDS = 600.0
@@ -214,6 +216,12 @@ def newest_person_line(lines) -> Optional[PersonLine]:
     return best
 
 
+def began_at(lines) -> float:
+    """When this chat's record starts: its first dated line, 0 with none."""
+    return next((at for _offset, obj in _records(lines)
+                 if (at := _when(obj.get("timestamp")))), 0.0)
+
+
 def said_records(lines, since: float, before: int) -> list:
     """`(at, text)` of each thing the Chief Agent wrote from `since` up to the
     record at byte `before` (the person's reply)."""
@@ -262,7 +270,7 @@ def _bare(text) -> str:
 _HIDDEN = "\0"
 #: A code fence's opening line with words after it: they are not drawn, or
 #: only as a small label.
-_FENCE_WORDS_RE = re.compile(r"[\s>*+\-0-9.)]*(?:```|~~~)[`~]*\s*[^\s`~]")
+_FENCE_WORDS_RE = re.compile(r"[\s>*+\-0-9.)]*(?:```|~~~)(?=.*[^\s`~])")
 #: A comment closed on its own line, by every reader's rules: no `--` in it
 #: and no `>` or `->` at its start.
 _MARKER_RE = re.compile(r"\s*<!--(?!-?>)(?:(?!--|<!).)*-->\s*")
@@ -289,7 +297,7 @@ def _seen_lines(said: str) -> list:
 
 def _raw_lines(text) -> list:
     """The lines of `text` as they are, without blank ends."""
-    return [line.rstrip() for line in str(text or "").strip().splitlines()]
+    return [line.rstrip() for line in str(text or "").strip().split("\n")]
 
 
 def shown_in(number: int, entry: dict, said: str) -> bool:
@@ -349,11 +357,11 @@ def named_code(number: int, said: str, texts, letters: int = 1) -> bool:
     after a space only capitals are, so an article or a word is not. A number
     inside a word, a hash or a version is not. Each line is searched with its
     Markdown marks taken out and again with them as spaces."""
-    mark = r"[:\-\u2010-\u2015]"
+    mark = r"[:,=\-\u2010-\u2015]"
     most = max(1, letters)
     code = re.compile(
         rf"(?<![0-9A-Za-z])(?<![0-9]\.){number}"
-        rf"(?:(?:{mark}|[./=,]|\s*\(\s*)?[A-Da-d]{{1,{most}}}"
+        rf"(?:(?:{mark}|[./]|\s*\(\s*)?[A-Da-d]{{1,{most}}}"
         rf"|(?:\s+{mark}?\s*|{mark}\s+)[A-D]{{1,{most}}})(?![A-Za-z0-9])")
 
     def plain(line) -> str:

@@ -405,8 +405,10 @@ class ChiefWaitingMixin:
             float(a.get("at") or 0)
             for a in self._chief_state().get("open_asks") or []
             if a.get("id") in risky_ids])
-        records = await asyncio.get_running_loop().run_in_executor(
-            None, chief_waiting.said_records, lines, since, line.offset)
+        records, began = await asyncio.get_running_loop().run_in_executor(
+            None, lambda: (
+                chief_waiting.said_records(lines, since, line.offset),
+                chief_waiting.began_at(lines)))
         said = chief_waiting.said_text(records, listed["made_at"])
         noted = self._chief_waiting_newest(session_id)
         sent = None
@@ -466,6 +468,9 @@ class ChiefWaitingMixin:
                 if not why and self._chief_waiting_named(
                         number, float(item.get("at") or 0), records, listed):
                     why = "named"
+                # What he wrote in the chat before this one is not read.
+                if not why and float(item.get("at") or 0) < began:
+                    why = "older"
                 if entry.get("limit"):
                     self._chief_waiting_limit(why or "counted")
                 else:

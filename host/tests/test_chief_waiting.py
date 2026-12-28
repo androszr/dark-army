@@ -51,7 +51,9 @@ class Chat:
     def __init__(self, d, monkeypatch, tmp_path, *items):
         self.d = d
         self.path = tmp_path / "chief.jsonl"
-        self.path.write_text("")
+        # A chat that began before every question in it was filed.
+        self.path.write_text(json.dumps(
+            {"type": "system", "timestamp": "1970-01-01T00:00:00.5Z"}) + "\n")
         _pool(d, monkeypatch, {"main": "l1"}, {"l1": "sleeping"})
         monkeypatch.setattr(d, "_mission_session_ids", lambda: set())
         monkeypatch.setattr(d, "_chief_session_id", lambda: "bob")
@@ -1695,7 +1697,7 @@ async def test_a_question_the_person_could_not_read_as_drawn_is_not_answered(
         reworded(" waits for", " waits <!-- x --> for"),  # beside a comment
         reworded(" asks \u00b7 ", " asks \u00b7 not "),  # another reason
         reworded(" waits for this", " waits"),        # what it holds up
-        lambda t: re.sub(r"(?m)^(.* asks \u00b7 .*)$", r"```\1\n```", t)]
+        lambda t: re.sub(r"(?m)^(.* asks \u00b7 .*)$", r"``` `\1\n```", t)]
     linked = [reworded("example.com", "example.org")]
     alone = [lambda t: "It only tidies up.\n" + t,   # a line of his own
              reworded("\n- **1B", "\nIt only tidies up.\n- **1B"),
@@ -1789,3 +1791,14 @@ async def test_a_code_suggested_since_the_question_was_filed_does_not_count(
     got = await c.call("answer")
     assert "in its own words" in got["detail"], got
     assert c.open_ids() == ["t", "v"]
+    # In a chat begun after the filing nobody can say what he wrote before.
+    c.d._chief_state()["open_asks"][0]["at"] = 0.25
+    c.d.__dict__["_chief_waiting_words_shown"].clear()
+    c.d._chief_state()["open_asks"].pop()
+    c.path.write_text(c.path.read_text().splitlines()[0] + "\n")
+    c.d.__dict__.pop("_chief_waiting_list")
+    await _again(c)
+    await _sends(c, "3A")
+    got = await c.call("answer")
+    assert "older than this chat" in got["detail"], got
+    assert c.open_ids() == ["t"]
