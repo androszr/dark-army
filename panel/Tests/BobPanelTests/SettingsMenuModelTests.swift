@@ -372,7 +372,7 @@ final class SettingsMenuModelTests: XCTestCase {
         XCTAssertNotNil(pending)
         guard case .info = pending?.kind else { return XCTFail("launch row is not info") }
         XCTAssertEqual(pending?.title,
-                       "This launch: hooks checking…; login item checking….")
+                       "This launch: Claude Code connection checking…; start at login checking….")
         settings = DaemonClient.Settings(
             ["launch": ["hooks": ["status": "unchanged"],
                         "login_item": ["status": "failed",
@@ -381,8 +381,8 @@ final class SettingsMenuModelTests: XCTestCase {
         let settled = SettingsMenuModel.flattened(rows(settings: settings))
             .first { $0.id == SettingsMenuModel.launchRowId }
         XCTAssertEqual(settled?.title,
-                       "This launch had a problem: hooks current; "
-                       + "login item failed — login item written but launchd did not register it.")
+                       "This launch had a problem: Claude Code connection in place; "
+                       + "start at login failed — login item written but launchd did not register it.")
     }
 
     func testEnrollmentThreeState() {

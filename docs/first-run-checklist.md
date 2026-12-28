@@ -8,31 +8,40 @@ page is what must hold. Evidence from a real clean-account walk goes in
 
 ## What a newcomer sees
 
-One page of five rows (`FirstRunChecklist.welcomeSteps`): hooks installed,
-enrol a folder, start a session, write the first card, and pair an iPhone
-(optional). Completion is still two of them, a folder and a session. It is
-drawn above the Dashboard until setup completes, and centred on the Board
-**while no folder of the person's own is enrolled**
+One page of five rows (`FirstRunChecklist.welcomeSteps`): connected to Claude
+Code, add a project folder, start an assistant, write the first card, and pair
+an iPhone (optional). Completion is still two of them, a folder and a session.
+It is drawn above the Dashboard until setup completes, and centred on the
+Board **while no folder of the person's own is enrolled**
 (`FirstRunChecklist.centred`), at most 520pt; never in the Chief Agent's
 column. A failed hook install offers *Open the log*. The two completion steps:
 
-1. **Enrol a folder**
-2. **Start a session**
+1. **Add a project folder**
+2. **Start an assistant**
 
 Exactly one step is labelled *Current step* until both are *Done*; the
 rest are *Next*. The words are the accessibility labels
-(`Step.accessibleLabel`, "Done: Enrol a folder"); colour is never the only
-signal. Under the current step is one instruction: step 1 explains that
-enrolling writes a private key file into the folder (and starts git there, with a first commit, when the folder has none) and offers **Enrol a
-folder…** (the settings window's own `NSOpenPanel`, through
+(`Step.accessibleLabel`, "Done: Add a project folder"); colour is never the
+only signal. Under the current step is one instruction: step 1 explains that
+adding writes a private key file into the folder (and starts git there, with a
+first commit, when the folder has none) and offers **Add a folder…** (the
+settings window's own `NSOpenPanel`, through
 `SettingsActions.enrolChosenFolder`; a cancel is inert, a refusal is drawn
 in the daemon's words, a success ticks nothing itself — the next snapshot
-listing the folder is the tick); step 2 says to start a
-Claude Code, Codex or Grok session in a terminal inside that folder and that
-no prompt has to be sent. Step 2 names the terminal route only: "write a card
-and press Start" would lead a newcomer to a composer before any session has
-shown the folder is watched. (Until 29 Nov 2026 there was a middle step, *Open
-it in VS Code*, and a *Not needed* state for it; both went with the extension.)
+listing the folder is the tick). What the success said beyond *done* (no first
+commit because git has no name and email, files left out as secrets, a GitHub
+refusal) is drawn under the steps (`SettingsActions.enrolNote`), and Settings'
+own **Enrol a folder…** shows it in an alert. Step 2 says Claude Code must be
+installed and signed in once (`claude` in Terminal), offers **New terminal…**
+with the followed folder chosen, and says an assistant started in any terminal
+there counts, with no prompt sent. It names no card: "write a card and press
+Start" would lead a newcomer to a composer before any session has shown the
+folder is watched. Step 5 says the iPhone app is not on the App Store and is
+built with Xcode. The board's source (local or remote) is not asked here; it
+lives in Settings ▸ Board.
+
+**Show Setup Again** is in the window's **More** menu: it clears the completion
+flag and draws the list, whatever is already running.
 
 When both steps are done the heading reads *Setup complete*, the line under
 it names the next move — write your first card, refine it in Prep, press Start
@@ -73,7 +82,8 @@ It is published inside the existing `enrollment` section:
   `""` with no source tree, which marks nothing). The checklist never
   follows that root and the folder picker never offers it: a newcomer who
   built from source has not enrolled *their* project yet. An older daemon
-  omits the key; the panel reads it as false.
+  omits the key; the panel reads it as false. A session there does not skip
+  a newcomer's setup either.
 - No key, digest, session id, pid or session content rides here.
 - `_handle_message`'s admission gate is untouched; there is no second filter.
 - The 10 s `SNAPSHOT_REFRESH_SECONDS` refresh is the cadence; there is no
@@ -91,7 +101,7 @@ reset it. The decision (`FirstRunChecklist.decide`):
 |---|---|
 | no `checklist` on the wire / no enrolment section | `unsupported` — ordinary UI, untouched |
 | `first_run_checklist_completed` already true | `alreadyDone` — ordinary UI (a completed install with no roots keeps the plain enrolment prompt; completion is never cleared) |
-| any root has `session_observed` | `skipAndComplete` — nothing drawn, completion recorded: the install is already monitoring |
+| any root that is not `own_checkout` has `session_observed` | `skipAndComplete` — nothing drawn, completion recorded: the install is already monitoring |
 | otherwise | `show` |
 
 While shown, every snapshot recomputes the steps for **one root**, chosen
@@ -100,11 +110,8 @@ minus every root marked `own_checkout`, sorted — by `selectRoot` (the
 followed root while it stays a candidate, else the first by canonical sort;
 a picker listing the candidates appears with two or more, and a pick
 recomputes every tick from that root alone). With Dark Army's checkout the
-only enrolled folder there is no candidate, so step 1 stays current. `decide`
-is unchanged on purpose: a session already running in the checkout on the
-first snapshot still means this install is monitoring and skips the
-tutorial — excluding the checkout there would draw a tutorial over a working
-fleet on every developer's Mac. No step from root A may combine with root
+only enrolled folder there is no candidate, so step 1 stays current, and a
+session in it does not skip the list. No step from root A may combine with root
 B.
 
 When both are settled for the followed root the placement becomes
@@ -173,10 +180,10 @@ a path) for two fields. Statuses: `pending`, `changed`, `unchanged`,
 | `login_item` | `first_run.apply_first_run()` → `FirstRunReport`, then `app._repair_login_item_if_stale` in `__init__` | **Writing never loads** (`launchd.py`): the job is `RunAtLoad` and the app is running, so a bootstrap would start a second copy. An installed app's item is `/usr/bin/open -g -a <bundle>` (its own interpreter run with `-m` finds no module and exits 1); a source run's is `-m dark_army_menubar.app` with `host/` as the working folder. A write is `changed`, its detail naming the next login and drawn verbatim (*login item set up, starts at your next login*; *updated* for a repair, which `is_stale()` asks for when the command or folder differs). A translocated copy records nothing: `skipped`, *move Dark Army to Applications first*, and a `.pending` marker beside the plist makes the next launch from a real place write it. A write that raises is `failed` and the app keeps starting; a plist already there is `unchanged`; a stub returning `None` is `unknown`. `FIRST_RUN_PREFERENCES` holds `channel_enabled: true` alone. |
 
 It rides the context push as `settings["launch"]` and is drawn by
-`FirstRunChecklist.launchLine`: *This launch: hooks current; login item
-enabled.* A `changed` login item whose
+`FirstRunChecklist.launchLine`: *This launch: Claude Code connection in place;
+start at login turned on.* A `changed` login item whose
 detail names the next login (every write) is drawn in those words instead of
-*enabled*.
+*turned on*.
 A pending field reads *checking…*;
 a failed one leads the sentence with *This launch had a problem:* and
 carries its detail; nothing here ever calls an attempt a success. It sits
@@ -218,6 +225,28 @@ install marker, registers the server without a restart.
 read from it and connects to nothing, because the holder (another account's
 Dark Army) would answer its ungated reads. Empty or absent, it connects as
 usual. The panel's `client.context.apiBlocked` is that string.
+
+The panel draws them in one strip over the page (`FirstHourStrip`,
+`FirstHour.swift`), on the Dashboard and the welcome, after setup is finished
+too. With `api_blocked` set the window says so in place of every page.
+
+## A Claude that has not reported in
+
+Claude Code's own theme, sign-in and folder-trust screens fire no hook, so a
+terminal Dark Army opened would show nothing. `quiet_launch.py` publishes such
+a launch after 20 s (`enrollment.quiet`), and the same strip says, on every
+page, *Claude has not reported in yet. It may be waiting for you to sign in.*
+with **Open terminal**, which opens that very terminal. The line goes when the
+session reports or the terminal ends. Dark Army writes nothing into Claude's
+own files to get past those screens.
+
+## An agent's first press
+
+The first press on the Chief Agent, the Delivery Lead, Support Agents or Scout
+says what it runs on and may do, with an **Open** button
+(`FirstVisit`, `panel-position.json` key `agents_visited`). An agent whose tab
+is already there opens at once. An install whose setup was already complete
+when the key was first written counts as having opened all four.
 
 ## Denied notifications
 

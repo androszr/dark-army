@@ -267,6 +267,9 @@ extension DaemonClient {
         /// older menu bar omits the block and every field stays `pending`,
         /// which draws as "checking…", never as a claim.
         var launch = LaunchReport()
+        /// What this Mac still lacks (`setup_rows`); empty from an older menu
+        /// bar or before its first look.
+        var setupRows: [SetupRow] = []
         /// The last-good copy of the settings file: whether it exists, reads,
         /// its key count against the current file's. An older menu bar omits
         /// the block and the restore row is absent.
@@ -390,6 +393,9 @@ extension DaemonClient {
             }
             if AgentModels.carried(raw) {
                 agentModels = AgentModels(raw)
+            }
+            if let rows = raw["setup_rows"] as? [Any] {
+                setupRows = SetupRow.decode(rows)
             }
             if let block = raw["launch"] as? [String: Any] {
                 launch = LaunchReport(block, base: launch)

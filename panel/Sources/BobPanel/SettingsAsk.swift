@@ -52,6 +52,15 @@ enum SettingsAsks {
         "Dark Army stops watching this project and it leaves the list. Its cards "
         + "stay on the board; enrol it again from + or Settings."
 
+    /// What an install really does (`pack_install`,
+    /// `enrollment.commit_new_files`).
+    static let packInstallDetail = "Adds about 180 to 200 files: agent "
+        + "instructions, skills and checks; the iOS and web packs also add "
+        + "GitHub workflows that build and deploy. New files are committed to "
+        + "the current branch. Files of yours are kept: Dark Army only adds "
+        + "its own section to CLAUDE.md and AGENTS.md and its entries to "
+        + ".claude/settings.json, and leaves those for you to commit."
+
     private static func packKind(_ profile: String) -> String {
         switch profile {
         case "web": return "a web app"
@@ -90,7 +99,7 @@ enum SettingsAsks {
             guard let label = facts.projects[root] else { return nil }
             return make("install_pack",
                         "Install the agent pack for \(packKind(profile)) in \(label)?",
-                        "It writes over files with the same names.", "Install", "Not now")
+                        packInstallDetail, "Install", "Not now")
         case .stopPackSync(let root):
             guard let label = facts.projects[root], facts.installedPacks.contains(root)
             else { return nil }

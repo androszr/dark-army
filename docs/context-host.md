@@ -552,8 +552,7 @@ its submodules, and the session state model. `board.py`, `dispatch.py` and
     The hook socket authenticates nothing. Enrolling a project writes
     `<root>/.dark-army/key` (0600, in a 0700 folder whose own `.gitignore`
     is `*`, plus a `.dark-army/` line appended once to that project's
-    `.gitignore` where it is a git repository with no commit yet; a project
-    with history is left as clean as it was) and records its **SHA-256 digest** — never the
+    `.gitignore` where it is a git repository with no commit yet) and records its **SHA-256 digest** — never the
     key — in `~/.dark-army/enrollment.json` (`paths._PRIVATE_FILES`).
     **Enrolling starts git** (`_start_git`, `_first_commit`): a root in no
     work tree gets `git init -b main` (never nested) and, with no commit yet,
@@ -596,13 +595,8 @@ its submodules, and the session state model. `board.py`, `dispatch.py` and
     and `_refine_card_locked` refuse an unenrolled root at the instant of the
     press, and `_known_project_roots()` is intersected with the ledger.
 
-    **A started Claude that says nothing** (`quiet_launch.py`): its theme,
-    sign-in and trust screens fire no hook. A Claude started on a terminal
-    Dark Army owns is remembered until the terminal is named for a session or
-    ends; after 20 s it rides `enrollment.quiet` (`id`, `project`, `card_id`,
-    `title`), and `launch:…` resolves in `_pty_handle_for`, so the ordinary
-    terminal reads and writes open it. Nothing is written into Claude's own
-    files.
+    **A started Claude that says nothing** is `quiet_launch.py`
+    (`docs/first-run-checklist.md`).
 
     **A quiet machine says why.** `enrollment_snapshot()` feeds both
     `ApiServer.state()["enrollment"]` and the panel; **no key and no digest
@@ -623,7 +617,7 @@ its submodules, and the session state model. `board.py`, `dispatch.py` and
     synced-profile row — Dark Army's own checkout is refused in the row,
     never silently missing).
 
-    **A newcomer sees two steps first** — Enrol a folder → Start a session —
+    **A newcomer sees two steps first** — Add a project folder → Start an assistant —
     above every tab, decided once per opening from
     `enrollment.checklist` (per-root `session_observed`,
     built by `_observe_checklist` on the snapshot executor). In full in

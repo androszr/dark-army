@@ -51,7 +51,7 @@ final class FirstRunChecklistTests: XCTestCase {
     func testTheTwoStepsHaveExactlyTheseTitles() throws {
         let snap = try frame(roots: ["/p/a"])
         let progress = FirstRunChecklist.progress(root: "/p/a", enrollment: snap.enrollment)
-        XCTAssertEqual(progress.steps.map(\.title), ["Enrol a folder", "Start a session"])
+        XCTAssertEqual(progress.steps.map(\.title), ["Add a project folder", "Start an assistant"])
         XCTAssertEqual(FirstRunChecklist.titles.count, 2)
     }
 
@@ -159,6 +159,11 @@ final class FirstRunChecklistTests: XCTestCase {
             completed: false), .show)
         XCTAssertEqual(FirstRunChecklist.decide(
             enrollment: try frame(roots: []).enrollment, completed: false), .show)
+        // A session in Dark Army's own checkout does not skip a newcomer's setup.
+        XCTAssertEqual(FirstRunChecklist.decide(
+            enrollment: try frame(roots: ["/src/da"], facts: [("/src/da", true)],
+                                  own: ["/src/da"]).enrollment,
+            completed: false), .show)
     }
 
     // MARK: - the opening
@@ -362,6 +367,16 @@ final class FirstRunChecklistTests: XCTestCase {
     }
 
     func testCompletionDefaultsFalseAndRoundTrips() throws {
+        // An agent asks first only for somebody who has never opened it: a
+        // set-up install counts as having opened them all.
+        XCTAssertEqual(FirstVisit.seeded(saved: nil, setUp: true),
+                       FirstVisit.places.map(\.rawValue))
+        XCTAssertEqual(FirstVisit.seeded(saved: nil, setUp: false), [])
+        XCTAssertEqual(FirstVisit.seeded(saved: ["scout"], setUp: true), ["scout"])
+        XCTAssertTrue(FirstVisit.asks(.chief, visited: [], open: false))
+        XCTAssertFalse(FirstVisit.asks(.chief, visited: ["chief"], open: false))
+        XCTAssertFalse(FirstVisit.asks(.chief, visited: [], open: true))
+        XCTAssertFalse(FirstVisit.asks(.leads, visited: [], open: false))
         XCTAssertFalse(PanelPlacement.checklistCompleted())
         PanelPlacement.saveChecklistCompleted(true)
         XCTAssertTrue(PanelPlacement.checklistCompleted())
@@ -414,16 +429,16 @@ final class FirstRunChecklistTests: XCTestCase {
     func testLaunchLineNamesBothAndNeverClaimsAnAttempt() {
         XCTAssertEqual(
             FirstRunChecklist.launchLine(report("unchanged", "changed")),
-            "This launch: hooks current; login item enabled.")
+            "This launch: Claude Code connection in place; start at login turned on.")
         XCTAssertEqual(
             FirstRunChecklist.launchLine(report("pending", "pending")),
-            "This launch: hooks checking…; login item checking….")
+            "This launch: Claude Code connection checking…; start at login checking….")
         XCTAssertEqual(
             FirstRunChecklist.launchLine(report("changed", "unchanged")),
-            "This launch: hooks installed; login item unchanged.")
+            "This launch: Claude Code connection set up; start at login unchanged.")
         XCTAssertEqual(
             FirstRunChecklist.launchLine(report("unknown", "unknown")),
-            "This launch: hooks unknown; login item unknown.")
+            "This launch: Claude Code connection unknown; start at login unknown.")
     }
 
     func testALoginItemWaitingForTheNextLoginNeverSaysEnabled() {
@@ -432,10 +447,10 @@ final class FirstRunChecklistTests: XCTestCase {
                             detail: "login item updated, effective at the next login")
         XCTAssertEqual(
             FirstRunChecklist.launchLine(r),
-            "This launch: hooks current; "
+            "This launch: Claude Code connection in place; "
                 + "login item updated, effective at the next login.")
         r.loginItem = .init(status: "changed", detail: "login item enabled")
-        XCTAssertTrue(FirstRunChecklist.launchLine(r).hasSuffix("login item enabled."))
+        XCTAssertTrue(FirstRunChecklist.launchLine(r).hasSuffix("start at login turned on."))
     }
 
     func testAFailureOutranksTheSuccessWordingAndCarriesItsDetail() {
@@ -444,8 +459,8 @@ final class FirstRunChecklistTests: XCTestCase {
                             detail: "login item written but launchd did not register it")
         let line = FirstRunChecklist.launchLine(r)
         XCTAssertTrue(line.hasPrefix("This launch had a problem: "))
-        XCTAssertTrue(line.contains("login item failed — login item written but launchd did not register it"))
-        XCTAssertFalse(line.contains("login item enabled"))
+        XCTAssertTrue(line.contains("start at login failed — login item written but launchd did not register it"))
+        XCTAssertFalse(line.contains("start at login turned on"))
     }
 
     func testAnUnknownStatusWordDecodesAsUnknownNotSuccess() {
@@ -463,11 +478,11 @@ final class FirstRunChecklistTests: XCTestCase {
     func testAPendingResultUpdatesInPlaceThroughTheContext() {
         var settings = DaemonClient.Settings(
             ["launch": ["login_item": ["status": "pending"]]], base: DaemonClient.Settings())
-        XCTAssertTrue(FirstRunChecklist.launchLine(settings.launch).contains("login item checking…"))
+        XCTAssertTrue(FirstRunChecklist.launchLine(settings.launch).contains("start at login checking…"))
         settings = DaemonClient.Settings(
             ["launch": ["login_item": ["status": "changed", "detail": "login item enabled"]]],
             base: settings)
-        XCTAssertTrue(FirstRunChecklist.launchLine(settings.launch).contains("login item enabled"))
+        XCTAssertTrue(FirstRunChecklist.launchLine(settings.launch).contains("start at login turned on"))
         // An older daemon's extension block is ignored, and an absent block
         // keeps what was held.
         settings = DaemonClient.Settings(["launch": ["extension": ["status": "failed"]]], base: settings)
@@ -487,6 +502,13 @@ final class FirstRunChecklistTests: XCTestCase {
     }
 
     func testNotificationStatusRidesTheContextAndDefaultsUnknown() {
+        // The setup rows ride the same push: drawn only when a problem.
+        let rows = DaemonClient.Settings(["setup_rows": [
+            ["id": "claude_code", "state": "problem", "title": "Claude Code was not found"],
+            ["id": "apple_tools", "state": "ok", "title": ""]]],
+            base: DaemonClient.Settings())
+        XCTAssertEqual(SetupRow.problems(rows.setupRows).map(\.id), ["claude_code"])
+        XCTAssertEqual(DaemonClient.Settings([:], base: rows).setupRows, rows.setupRows)
         XCTAssertEqual(DaemonClient.Settings().notificationStatus, "unknown")
         let denied = DaemonClient.Settings(["notification_status": "denied"],
                                            base: DaemonClient.Settings())
@@ -505,6 +527,15 @@ final class FirstRunChecklistTests: XCTestCase {
         XCTAssertEqual(checklist.facts(for: "/p/a")?.ownCheckout, false)
         XCTAssertEqual(checklist.facts(for: "/src/dark-army")?.ownCheckout, true)
         XCTAssertEqual(checklist.ownCheckoutRoots, ["/src/dark-army"])
+        // What enrolling said beyond "done", and a Claude that has said
+        // nothing, both reach the window.
+        XCTAssertEqual(SettingsActions.enrolNote("a is enrolled — no first commit made"),
+                       "no first commit made")
+        XCTAssertEqual(SettingsActions.enrolNote("a is already enrolled"), "")
+        let told = try JSONDecoder().decode(Enrollment.self, from: Data(
+            #"{"quiet": [{"id": "launch:1", "project": "acme", "card_id": "c"}]}"#.utf8))
+        XCTAssertEqual(told.quiet.map(\.id), ["launch:1"])
+        XCTAssertEqual(told.quiet.first?.subject, "acme")
         let explicit = try JSONDecoder().decode(ChecklistRootFacts.self, from: Data(
             #"{"root": "/p/b", "own_checkout": false}"#.utf8))
         XCTAssertFalse(explicit.ownCheckout)
@@ -556,6 +587,7 @@ final class FirstRunChecklistTests: XCTestCase {
         let start = FirstRunChecklist.Step(id: 1, title: "", state: .current)
         let terminal = FirstRunChecklist.instruction(for: start, folderLabel: "acme")
         XCTAssertTrue(terminal.contains("in a terminal inside acme"))
+        XCTAssertTrue(terminal.contains("installed and signed in once"))
         XCTAssertFalse(terminal.contains("VS Code"))
         XCTAssertFalse(terminal.contains("board"))
         XCTAssertFalse(terminal.contains("START"))
@@ -596,7 +628,8 @@ final class FirstRunChecklistTests: XCTestCase {
         XCTAssertEqual(progress.steps.count, 2)
         let fresh = FirstRunChecklist.welcomeSteps(progress: progress, hooks: "changed",
                                                    hasCard: false, paired: false)
-        XCTAssertEqual(fresh.map(\.title), ["Hooks installed", "Enrol a folder", "Start a session",
+        XCTAssertEqual(fresh.map(\.title), ["Connected to Claude Code",
+                                            "Add a project folder", "Start an assistant",
                                             "Write your first card", "Pair an iPhone (optional)"])
         XCTAssertEqual(fresh.map(\.state), [.done, .current, .next, .next, .next])
         let failed = FirstRunChecklist.welcomeSteps(progress: progress, hooks: "failed",
