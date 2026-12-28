@@ -1,9 +1,9 @@
 """Lines Dark Army types as itself are not the person typing.
 
 The hook handler marks them `own_prompt`, which the account hand-off's count
-and lead question routing read. Each line here is built by its real producer and read by both copies of
-the rule (`protocol.py` and the installed script), so rewording one without
-moving the mark fails.
+and lead question routing read. Each line here is built by its real producer
+and read by both copies of the rule (`protocol.py` and the installed script),
+so rewording one without moving the mark fails.
 """
 
 from dark_army_daemon import (account_handoff, analytics_review, chief,
@@ -77,7 +77,5 @@ def test_the_persons_lines_and_the_ask_are_not_own():
         "leading space": " please",
     }
     assert _marked(lines) == dict.fromkeys(lines, (False, False))
-
-
-def test_a_machine_prompt_is_not_also_own():
+    # A helper's hand-back stays a machine prompt, whatever it quotes.
     assert _marks("<task-notification>\nBRIEFING from Dark Army") == (False, True)
