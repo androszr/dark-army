@@ -390,8 +390,9 @@ line's order is `merge_order.py`'s: what most cards wait for, then priority,
 then time, or a Lead's order by hand:
 `docs/card-worktrees.md`, *Review and merge*.
 
-**A project whose merges keep stopping starts nothing by itself** until a
-person's Resume, nor while more than four of its cards wait to merge or a
+**A project whose merges keep stopping starts nothing by itself** until the
+cards that stopped have merged and stops are rare again, or a person's Resume,
+nor while more than four of its cards wait to merge or a
 landing is being tested (`_auto_start_hold`, asked by every automatic start):
 `docs/card-worktrees.md`, *Merges that keep stopping*.
 

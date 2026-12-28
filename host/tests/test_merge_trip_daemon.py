@@ -9,7 +9,8 @@ import time
 
 import pytest
 
-from dark_army_daemon import board, dispatch, merge_trip, paths
+from dark_army_daemon import (board, dispatch, fast_track, merge_trip, merges,
+                              paths)
 from dark_army_daemon.board import BoardStore
 from dark_army_daemon.daemon import BobDaemon
 from dark_army_daemon.event_log import EventLog
@@ -501,3 +502,233 @@ def test_nothing_starts_while_a_landing_is_tested(daemon):
     assert d._auto_start_hold("/tmp/beta") == merge_trip.LANDING_REASON
     d._merging = {}
     assert d._auto_start_hold("/tmp/beta") == ""
+
+
+_LANDED = merges.MERGED_NOTE.format("main", "abcd1234")
+
+
+async def _land(d, store, card, note=_LANDED):
+    """A merge recorded and heard by the counter, as `_merge_land` does."""
+    store.record_merge(card["id"], "merged", note)
+    await d._note_merge_outcome(store.get(card["id"]), "merged")
+
+
+async def _paused_with_a_waiting_card(d, store, monkeypatch):
+    cards = await _trip(d, store, "alpha")
+    waiting = _card(store, "alpha", "waiting")
+    _queue(store, waiting)
+    started: list = []
+
+    async def fake_dispatch(card_id, **kw):
+        started.append(card_id)
+        return True, ""
+    monkeypatch.setattr(d, "dispatch_card", fake_dispatch)
+    return cards, waiting, started
+
+
+async def _look(d, store):
+    d._consider_merge_trips(store.cards())
+    await d._flush_merge_trip_landings()
+
+
+def _row(d, store):
+    return d._merge_trips_snapshot([], store.cards())[0]
+
+
+@pytest.mark.asyncio
+async def test_the_pause_ends_by_itself_and_the_queue_drains(
+        daemon, monkeypatch):
+    d, store = daemon
+    (a, b, c), waiting, started = await _paused_with_a_waiting_card(
+        d, store, monkeypatch)
+    root = dispatch.normalise_root("/tmp/alpha")
+    await _land(d, store, a)
+    await _land(d, store, b)
+    assert d._auto_start_hold("/tmp/alpha") and started == []
+    assert [r["state"] for r in _row(d, store)["cards"]] == [
+        "merged", "merged", "conflict"]
+    await _land(d, store, c)
+    assert not d._auto_start_hold("/tmp/alpha")
+    assert started == [waiting["id"]]
+    assert len(d._merge_trips[root]["results"]) == 3          # kept
+    assert "p:" + root not in d._inbox_live_keys()
+    await asyncio.sleep(0.2)
+    healed = _events(d, "merge_trip_healed")
+    assert len(healed) == 1 and healed[0]["detail"]["count"] == 1
+    assert _events(d, "merge_trip_resumed") == []
+
+
+@pytest.mark.asyncio
+async def test_other_stops_during_the_pause_hold_it_until_the_count_falls(
+        daemon, monkeypatch):
+    d, store = daemon
+    (a, b, c), waiting, started = await _paused_with_a_waiting_card(
+        d, store, monkeypatch)
+    x, y, z = (_done(store, "alpha", n) for n in "xyz")
+    await _land(d, store, a)
+    await d._merge_stop(x["id"], "conflict", "x")
+    await _land(d, store, b)
+    await d._merge_stop(y["id"], "conflict", "y")
+    await d._merge_stop(z["id"], "checks_failed", "z")
+    await _land(d, store, c)
+    assert d._auto_start_hold("/tmp/alpha") and started == []
+    root = dispatch.normalise_root("/tmp/alpha")
+    assert [r["card"] for r in d._merge_trips[root]["results"]] == [
+        x["id"], b["id"], y["id"], z["id"], c["id"]]
+    await _land(d, store, _done(store, "alpha", "d"))
+    assert not d._auto_start_hold("/tmp/alpha")
+    assert started == [waiting["id"]]
+
+
+@pytest.mark.asyncio
+async def test_a_cause_sent_back_or_deleted_keeps_the_pause(
+        daemon, monkeypatch):
+    d, store = daemon
+    (a, b, c), waiting, started = await _paused_with_a_waiting_card(
+        d, store, monkeypatch)
+    await _land(d, store, a)
+    await _land(d, store, b)
+    store.record_merge(c["id"], "", "")
+    store.update(c["id"], {"column_name": "backlog"})
+    await _look(d, store)
+    assert d._auto_start_hold("/tmp/alpha") and started == []
+    store.delete(c["id"])
+    await _look(d, store)
+    assert d._auto_start_hold("/tmp/alpha")
+    assert "A deleted card can no longer merge" in _row(d, store)["line"]
+    ok, detail = await d.resume_merge_trip("/tmp/alpha")
+    assert ok, detail
+    assert started == [waiting["id"]]
+
+
+@pytest.mark.asyncio
+async def test_a_landing_the_counter_never_heard_ends_it_on_the_next_pass(
+        daemon, monkeypatch):
+    d, store = daemon
+    (a, b, c), waiting, started = await _paused_with_a_waiting_card(
+        d, store, monkeypatch)
+    await _land(d, store, a)
+    await _land(d, store, b)
+    store.record_merge(c["id"], "merged", _LANDED)
+    d._consider_merge_trips(store.cards())
+    store.record_merge(c["id"], "", "")             # lifted before the flush
+    await d._flush_merge_trip_landings()
+    assert d._auto_start_hold("/tmp/alpha") and started == []
+    store.record_merge(c["id"], "merged", _LANDED)
+    d._consider_merge_trips(store.cards())
+    store.update(c["id"], {"root": "/tmp/beta"})    # moved before the flush
+    await d._flush_merge_trip_landings()
+    assert d._auto_start_hold("/tmp/alpha") and started == []
+    d._consider_merge_trips(store.cards())          # landed in another project
+    assert d._merge_trip_looks == []
+    await d._flush_merge_trip_landings()
+    assert d._auto_start_hold("/tmp/alpha") and started == []
+    store.update(c["id"], {"root": "/tmp/alpha"})
+    await _look(d, store)
+    assert not d._auto_start_hold("/tmp/alpha")
+    assert started == [waiting["id"]]
+
+
+@pytest.mark.asyncio
+async def test_a_merged_mark_without_a_landing_keeps_the_pause(
+        daemon, monkeypatch):
+    d, store = daemon
+    (a, b, c), waiting, started = await _paused_with_a_waiting_card(
+        d, store, monkeypatch)
+    await _land(d, store, a)
+    await _land(d, store, b)
+    await _land(d, store, c, merges.ALREADY_MERGED_NOTE)
+    await _look(d, store)
+    assert d._auto_start_hold("/tmp/alpha") and started == []
+    await _land(d, store, c,
+                fast_track.NOTE_TAKEN_BACK.format("main", "abcd1234"))
+    await _look(d, store)
+    assert d._auto_start_hold("/tmp/alpha") and started == []
+    assert _row(d, store)["line"].endswith(
+        "Dark Army did not merge alpha-done-2 itself, so they resume only "
+        "when you press Resume.")
+    ok, detail = await d.resume_merge_trip("/tmp/alpha")
+    assert ok, detail
+    assert started == [waiting["id"]]
+
+
+@pytest.mark.asyncio
+async def test_a_cause_taken_back_after_landing_keeps_the_pause(
+        daemon, tmp_path, monkeypatch):
+    d, store = daemon
+    monkeypatch.setattr(paths, "FAST_TRACKS_PATH", tmp_path / "fast.json")
+    (a, b, c), waiting, started = await _paused_with_a_waiting_card(
+        d, store, monkeypatch)
+    root = dispatch.normalise_root("/tmp/alpha")
+    commit = "abcd1234" * 5
+    landed = fast_track.NOTE_LANDED.format("main", merges.sha8(commit), 4)
+    await _land(d, store, a, landed)
+    d._fast_tracks = {a["id"]: {
+        "card": a["id"], "root": "/tmp/alpha", "path": "", "branch": "",
+        "commit": commit, "stage": "landed"}}
+
+    async def _noop(*args, **kw):
+        return None
+    for name in ("_fast_move_branch", "_fast_tidy", "_lead_note",
+                 "_fast_say"):
+        monkeypatch.setattr(d, name, _noop)
+    await d._fast_took_back(a["id"], "main", "ef567890" * 5)
+    assert d._merge_trips[root]["landed"] == []
+    # A quit before the board or the counter heard it: the pass neither
+    # counts the old landing nor leaves it counted.
+    store.record_merge(a["id"], "merged", landed)
+    await _look(d, store)
+    assert d._merge_trips[root]["landed"] == []
+    d._merge_trips = merge_trip.saw_landed(d._merge_trips, root, [a["id"]])
+    await _look(d, store)
+    assert d._merge_trips[root]["landed"] == []
+    store.record_merge(
+        a["id"], "merged", fast_track.NOTE_TAKEN_BACK.format("main", "ef567890"))
+    await _land(d, store, b)
+    await d._merge_stop(b["id"], "conflict", "again")   # stays counted
+    await _land(d, store, c)
+    await _look(d, store)
+    assert d._merge_trips[root]["landed"] == [b["id"], c["id"]]
+    assert d._auto_start_hold("/tmp/alpha") and started == []
+    assert _row(d, store)["line"].endswith(
+        "so they resume only when you press Resume.")
+
+
+@pytest.mark.asyncio
+async def test_a_restart_in_the_middle_keeps_what_landed(
+        daemon, tmp_path, monkeypatch):
+    d, store = daemon
+    a, b, c = await _trip(d, store, "alpha")
+    await _land(d, store, a)
+    await _land(d, store, b)
+    fresh = BobDaemon(sessions_path=tmp_path / "sessions2.json")
+    fresh._board = store
+    fresh._event_log = d._event_log
+
+    async def _noop(*args, **kw):
+        return None
+    monkeypatch.setattr(fresh, "_publish_board", _noop)
+    monkeypatch.setattr(fresh, "_drain_queue_now", _noop)
+    fresh._restore_merge_trips()
+    assert fresh._auto_start_hold("/tmp/alpha")
+    await _land(fresh, store, c)
+    assert not fresh._auto_start_hold("/tmp/alpha")
+
+
+@pytest.mark.asyncio
+async def test_an_old_cause_card_keeps_its_title(daemon):
+    d, store = daemon
+    await _trip(d, store, "alpha")
+    row = d._merge_trips_snapshot([], [])[0]          # none of them published
+    assert [c["title"] for c in row["cards"]] == [
+        "alpha-done-0", "alpha-done-1", "alpha-done-2"]
+    assert "deleted" not in row["line"]
+    # A published card never carries `merge_note`: a landing the counter has
+    # not heard yet must not read as somebody else's merge.
+    first = d._merge_trips_snapshot([], store.cards())[0]["cards"][0]["id"]
+    store.record_merge(first, "merged", _LANDED)
+    published = d._decorate_card_for_snapshot(store.get(first), {})
+    assert published["merge_state"] == "merged"
+    assert "merge_note" not in published
+    row = d._merge_trips_snapshot([], [published])[0]
+    assert "did not merge" not in row["line"]

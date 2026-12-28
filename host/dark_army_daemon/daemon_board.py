@@ -1336,7 +1336,8 @@ class BoardVerbsMixin:
             # The projects whose automatic starts are paused because their
             # merges keep stopping (`merge_trip.py`): composed once here and
             # drawn verbatim by both clients, which count nothing
-            # themselves. `[]` when none; changes on a trip or a Resume only.
+            # themselves. `[]` when none; changes on a trip, a counted result
+            # or the pause's end.
             "merge_trips": self._merge_trips_snapshot(projects, cards),
             # The live speed-up, composed once (`speed_up.wire`) and drawn
             # verbatim by both clients; `[]` when none (`docs/speed-up.md`).
@@ -11636,6 +11637,9 @@ class BoardVerbsMixin:
         self._consider_pending_merges(cards, active=active, snapshot=snapshot)
         self._bind_merge_helpers(cards)
         self._consider_settled_fixes(cards)
+        # A paused project's cause cards landed with the counter not hearing,
+        # for `_flush_merge_trip_landings` (`daemon_merge_trip.py`).
+        self._consider_merge_trips(cards)
         changed |= self._bind_consults(snapshot, now)
         changed |= self._manual_due_drifted(cards, snapshot, active=active)
         changed |= self._needs_you_drifted(cards, active=active)
