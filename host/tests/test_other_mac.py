@@ -1,4 +1,4 @@
-"""`tools/other_mac.py`: a whole run on another Mac, against a stand-in.
+"""`tools/other_mac.py`: a run on another Mac, against a stand-in.
 
 The stand-in is this Mac: the one ssh command is replaced by `/bin/sh` running
 the same constant words with a home folder of its own, a small repository and a
@@ -13,6 +13,7 @@ import json
 import os
 import re
 import shutil
+import stat
 import subprocess
 import sys
 import time
@@ -20,13 +21,16 @@ from pathlib import Path
 
 import pytest
 
-from dark_army_daemon import enrollment
+from dark_army_daemon import enrollment, machine_runner, machine_watch
 
 REPO = Path(__file__).resolve().parents[2]
 ID = "0a1b2c3d"
 #: What a quiet, plugged-in Mac answers, and no waiting.
 CALM = '''
-power = lambda text=None: (True, 99)
+def power(text=None):
+    there = lambda name: os.path.exists(os.path.expanduser("~/" + name))
+    return (False, 9 if there("flat") else 26) if there("cable-out") else (True, 99)
+stays_awake = lambda: True
 on_screen = lambda: True
 thermal = lambda: "normal"
 disk_gb = lambda: 80
@@ -36,10 +40,45 @@ _said = said
 said = lambda *argv: "yes" if "xcrun" in argv[0] else _said(*argv)
 '''
 SPEEDY = '''
-LOOK, BEAT, GIT = 0.0, 0.1, %r
+LOOK, BEAT, POWER_EVERY, GIT = 0.0, 0.1, 0.0, %r
 PATH = %r
 find = lambda tool: "/bin/" + tool
+xcode, metal = lambda: ("27.3", "27C47"), lambda: True
+iphones = lambda: {"com.apple.CoreSimulator.SimRuntime.iOS-27-2": {"iPhone Air": "A-1"}}
+swift_command = lambda kind, build, only, udid, real=swift_command: \\
+    real(kind, build, only, udid).replace("swift build", "/bin/sh ../swift " + kind) \\
+    .replace("xcodebuild test", "/bin/sh ../swift phone")
 ''' % (shutil.which("git"), os.environ["PATH"])
+#: What stands for Swift and Xcode there: what was compiled before is still
+#: beside it, and the words are the real tools' own.
+SWIFT = r"""echo "$*" >> "$HOME/swift-said"
+if [ -e "$HOME/pull" ]; then touch "$HOME/cable-out"; sleep 0.2; fi
+if [ "$1" = panel ]; then
+  [ ! -e "$HOME/broken" ] || echo "/x/A.swift:3:5: error: no such thing"
+  [ ! -e "$HOME/broken" ] && [ ! -e "$HOME/no-net" ] && [ ! -e "$4/spoilt" ]; exit; fi
+say() { echo "Test Case '-[BobPhoneTests.ArmTests $1]' started."
+        [ "$2" != skipped ] || echo "x.swift:1: -[BobPhoneTests.ArmTests $1] : Test skipped - $3"
+        echo "Test Case '-[BobPhoneTests.ArmTests $1]' $2 (0.1 seconds)."; }
+say testA passed; say testB skipped "Set DARK_ARMY_LOOK_OUT to draw."
+if [ -e "$HOME/red" ]; then say testC failed; fi
+echo "Test Suite 'BobPhoneTests.xctest' passed at x."; echo " Executed 9 tests, with 0 failures (0 unexpected) in 1 s"
+echo "Test Suite 'All tests' passed at x."; echo " Executed 3 tests, with 1 test skipped and 0 failures (0 unexpected) in 1 s"
+[ ! -e "$HOME/red" ] || exit 65
+"""
+PANEL = r'''import os, sys
+print("panel tests: 4 tests in 1 processes - logs in x")
+print("panel tests: 2 of 4 after 10s")
+print("panel class: BoardTests 0.1 4")
+print("panel skip: -[BobPanelTests.BoardTests testPicture] : Test skipped - DARK_ARMY_LOOK_OUT is unset")
+red, blind = (os.path.exists(os.path.expanduser("~/" + n)) for n in ("red", "blind"))
+if blind:
+    print("panel skip: -[BobPanelTests.BoardTests testRead] : Test skipped - Vision read no text")
+if red:
+    print("panel tests: failed: BobPanelTests.BoardTests/testA")
+    print("panel tests: process 1 ended with code 1")
+print("Executed 4 tests, with %d tests skipped and %d failures in 0.1 seconds" % (1 + blind, red))
+sys.exit(red)
+'''
 #: What a run finds around it, and a red one when `$HOME/red` is there.
 LOOKS = """{ umask; stat -f %Lp tests/test_a.py ../..; echo "${DARK_ARMY_ANALYTICS-unset}"; } > "$HOME/saw"
 if [ -e "$HOME/red" ]; then
@@ -82,7 +121,13 @@ def ground(tmp_path_factory):
     root, home = base / "p/.worktrees/card-0123abcd", base / "away"
     for name, text in (("host/requirements.txt", "a\n"), ("host/requirements-dev.txt", "b\n"),
                        ("host/tests/test_a.py", "x = 1\n"), (".gitignore", ".venv\nsecret\n"),
-                       ("tools/suite_lock.py", "import os, sys\nos.execv(sys.argv[2], sys.argv[2:])\n")):
+                       ("tools/panel_tests.py", PANEL), ("swift", SWIFT),
+                       ("panel/Tests/BobPanelTests/BoardTests.swift", "final class BoardTests {\n" + "".join(
+                           "    func test%s() {}\n" % n for n in ("A", "B", "Read", "Picture"))),
+                       ("ios/BobPhoneTests/ArmTests.swift", "class ArmTests {\n" + "".join(
+                           "    func test%s() {}\n" % n for n in "ABC")),
+                       ("tools/suite_lock.py", "import os, sys\ndel sys.argv[:sys.argv.index('--')]\n"
+                        "os.execvp(sys.argv[1], sys.argv[1:])\n")):
         (root / name).parent.mkdir(parents=True, exist_ok=True)
         (root / name).write_text(text)
     _git(base, "init", "-q", "-b", "main", str(root))
@@ -199,6 +244,186 @@ def test_cleared_told_to_stop_in_the_middle_leaves_nothing_there(ground, away, m
         os.kill(int((home / "pid").read_text()), 0)
 
 
+def test_swift_a_run_goes_there_and_a_few_red_ones_run_again_in_this_line(
+        ground, away, said, monkeypatch, capfd, tmp_path):
+    root, home, sources = ground
+    om, tool, folder, _says = away
+    monkeypatch.setattr(om, "_xcode_here", lambda: ("27.3", "27C47"))
+    sim = "com.apple.CoreSimulator.SimRuntime.iOS-27-"
+    monkeypatch.setattr(om, "_ask_xcode", lambda *_: json.dumps({"runtimes": [
+        {"version": "27.2", "isAvailable": True, "identifier": sim + end}
+        for end in ("1", "2", "2-iPhone19-4")]}))  # the last holds one model only
+    (folder / "test-machines.json").write_text(json.dumps({"machines": [_machine(
+        kinds={"cards": True, "panel": True, "phone": True})]}))
+    # One copy of the folder for every run, which does not change meanwhile.
+    frozen = om.Copy(root).freeze()
+    close = frozen.close
+    monkeypatch.setattr(frozen, "close", lambda: None)
+    monkeypatch.setattr(frozen, "freeze", lambda: frozen)
+    monkeypatch.setattr(om, "Copy", lambda _root: frozen)
+    here = tmp_path / "bin"
+    monkeypatch.setenv("PATH", "%s:%s" % (here, os.environ["PATH"]))
+    marks = [home / n for n in ("red", "blind", "broken", "no-net", "pull", "flat", "cable-out")]
+
+    def run(kind="panel", swift_here="exit 1", there=()):
+        for mark in marks:
+            mark.touch() if mark.name in there else mark.unlink(missing_ok=True)
+        for name in ("swift", "xcodebuild"):
+            _script(here / name, swift_here)
+        text = tool.PANEL_SUITE if kind == "panel" else (
+            'cd ios && xcodebuild test -project BobPhone.xcodeproj -scheme BobPhone '
+            '-destination "platform=iOS Simulator,name=iPhone Air" '
+            "-skipPackagePluginValidation -derivedDataPath x")
+        monkeypatch.chdir(root / ("panel" if kind == "panel" else "."))
+        code = tool.main(["--label", kind, "--", "sh", "-c", text])
+        out = capfd.readouterr()
+        return code, out.out.splitlines(), out.err
+
+    assert om.link.not_now(_machine(kinds={"panel": True}), om.link.state_of({}, ID), "panel",
+                           0, True) == "kind_off"  # switched on, but never tried
+    om.link.change_state(folder, ID, lambda s: s.update(proved=["panel", "phone"]))
+    kept = home / ".dark-army-tests/swift/tree"
+    kept.mkdir(parents=True)
+    (kept / "left.txt").write_text("of an earlier run")
+    (kept / "swift").write_text("another's")
+    shutil.copytree(root / "tools", kept / "tools")
+    # What an earlier run's tests could plant: a filter that changes each file.
+    repo = home / ".dark-army-tests/repo.git"
+    (repo / "info").mkdir(exist_ok=True)
+    (repo / "info/attributes").write_text("* filter=x\n")
+    _git(repo, "config", "filter.x.smudge", "sed s/a/b/")
+    # And a word that sends git to settings elsewhere, which start a program.
+    shutil.copytree(repo, home / "planted", dirs_exist_ok=True)
+    _git(home / "planted", "config", "core.fsmonitor", "touch %s; false" % (home / "ran"))
+    _git(home / "planted", "config", "filter.x.smudge", "touch %s; cat" % (home / "ran"))
+    (repo / "commondir").write_text(str(home / "planted"))
+    same = (kept / "tools/panel_tests.py").stat().st_mtime_ns
+    # The cable is pulled out meanwhile: the run goes on, and so does the machine.
+    code, out, err = run("phone", there=["pull"])
+    assert not err and (home / "cable-out").exists(), err
+    assert (code, out[-1], out[-3]) == (
+        0, "** TEST SUCCEEDED **", "Test Suite 'All tests' passed on the other Mac")
+    assert out[-2].startswith("Executed 3 tests, with 1 tests skipped and 0 failures")
+    assert "id=A-1" in (home / "swift-said").read_text()
+    state = om.link.read_state(folder)[ID]
+    assert (len(state["swift_times"]["phone"]), state["times"], state["rest_until"]) == (1, [], 0)
+    # The kept folder holds exactly the copy, and an equal file keeps its date.
+    assert (kept / "tools/panel_tests.py").stat().st_mtime_ns == same
+    assert not (kept / "left.txt").exists() and (kept / "swift").read_text() == SWIFT
+    # A build folder whose last build was cut off is made anew.
+    build = kept.parent / "panel"
+    build.mkdir()
+    for name in ("spoilt", machine_runner.BUILDING):
+        (build / name).write_text("")
+    # Red there, or left out for that Mac's own reason: here, and only here, it counts.
+    code, out, err = run(there=["red", "blind"], swift_here="exit 0")
+    assert code == 0 and "1 failed on the other Mac and 1 could" in err
+    assert out[-2].startswith("suite lock: tested on the other Mac: commit ")
+    assert out[-1].startswith("Executed 4 tests, with 1 tests skipped and 0 failures in ")
+    assert not (build / "spoilt").exists()
+    assert not (home / "ran").exists() and not (build / machine_runner.BUILDING).exists()
+    # A test can leave a link that leads out of it, even to nothing. A build's
+    # own links stay in it.
+    assert not machine_runner.leads_out(build)
+    (build / "out").symlink_to(home / "nowhere")
+    assert machine_runner.leads_out(build)
+    (build / "out").unlink()
+    (build / "good").write_text("")
+    (build / "debug").symlink_to("good")
+    os.link(build / "good", home / "second")
+    assert machine_runner.leads_out(build)
+    (home / "second").unlink()
+    assert not machine_runner.leads_out(build)
+    # A folder that cannot be listed, or not entered, may hide one: made new too.
+    shut, listed = build / "shut", build / "listed"
+    shut.mkdir()
+    listed.mkdir()
+    (listed / "link").symlink_to(home)
+    shut.chmod(0o000)
+    listed.chmod(0o400)
+    assert machine_runner.leads_out(build)
+    machine_watch.remove(build, "shut")
+    assert not os.path.lexists(shut) and machine_runner.leads_out(build)
+    machine_watch.remove(build, "listed")
+    assert not os.path.lexists(listed) and not machine_runner.leads_out(build)
+    # With such a link the folder is cleared before a build. A locked one outlives
+    # that: then nothing is built there, though all else in it went.
+    (build / "locked").symlink_to(home / "nowhere")
+    os.chflags(build / "locked", stat.UF_IMMUTABLE, follow_symlinks=False)
+    said_there = (home / "swift-said").read_text()
+    code, out, err = run()
+    os.chflags(build / "locked", 0, follow_symlinks=False)
+    assert code and "chflags -h nouchg" in err and (home / "swift-said").read_text() == said_there
+    assert os.listdir(build) == ["locked"]
+    (build / "locked").unlink()
+    (build / "good").write_text("")
+    # Code that does not compile comes back at once: its folder stays, and
+    # nothing rests.
+    om.link.change_state(folder, ID, lambda s: s.update(swift_rest={}))
+    code, out, err = run(there=["broken"])
+    state = om.link.read_state(folder)[ID]
+    assert code and "did not compile there" in err
+    assert (state["rest_until"], state["swift_rest"]) == (0, {})
+    assert (build / "good").exists() and not (build / machine_runner.BUILDING).exists()
+    # Any other end before a test began is that Mac's: this kind rests there.
+    code, out, err = run(there=["no-net"])
+    state = om.link.read_state(folder)[ID]
+    assert code and "did not start there" in err and list(state["swift_rest"]) == ["panel"]
+    om.link.change_state(folder, ID, lambda s: s.update(swift_rest={}))
+    said({"ready": True, "have": ""}, _done(
+        code=1, failed=1, passed=3, unrun=[], names=["BobPanelTests.BoardTests/testA"]))
+    assert run()[0] == 1
+    assert [(r["kind"], r["result"], r["why_here"]) for r in
+            _rows(folder, "test-machine-runs.jsonl")] == [
+        ("phone", "passed", ""), ("panel", "passed", ""),
+        *[("panel", "nothing", "unclear"), ("panel", "failed", "unclear")] * 3,
+        ("panel", "failed", "")]
+    close()
+    # The few count for the card as the whole run they stand for.
+    last = _rows(folder, tool.RECORD_NAME)[-1]
+    assert (last["suite"], last["few"]) == ("panel", True)
+    held = [{}]
+    monkeypatch.setattr(tool, "going_places", lambda _: dict(enumerate(held)))
+    monkeypatch.setattr(tool, "holder_kind", lambda _: "phone")
+    assert [om.would_wait(tool, folder / "l", k) for k in ("cards", "panel", "phone")] \
+        == [False, True, True]
+    om.link.rest(folder, ID, "unclear", "panel")
+    state = om.link.read_state(folder)[ID]
+    ready = om.link.read_list(folder)[0]
+    assert [om.link.not_now(ready, state, k, time.time(), True)
+            for k in ("panel", "cards")] == ["resting", ""]
+    # A class that never ran here proves nothing; one that skips here too is said.
+    log = folder / "here.log"
+    log.write_text("Test Case '-[M.A testB]' started.\n"
+                   "x: -[M.A testB] : Test skipped - why\nTest Case '-[M.A testB]' skipped (0 s)\n")
+    assert om._ran_here(str(log), "phone", ["M.A/testB"]) == 1
+    assert om._ran_here(str(log), "phone", ["M.A/testB", "M.C/testB"]) is None
+    assert not om._known(root, "phone")("BobPhoneWidgetTests.ArmTests")
+    # It has the machine to itself, and one card says so.
+    held = om.link.take_all(folder / "l", ID, {"kind": "panel"})
+    assert om.link.take_slot(folder / "l", _machine(runs_at_once=2), {}) is None
+    assert [r["kind"] for r in om.link.read_slots(folder / "l", ID, True)] == ["panel"]
+    om._free(held)
+    # A battery that is nearly flat ends it there. So does a crash count: a test
+    # that began and never ended leaves no name, and then no name is enough.
+    program = (sources / "machine_runner.py").read_text()
+    assert "<= machine_link.BATTERY_STOP" in program and om.link.BATTERY_STOP == 10
+    going = object.__new__(machine_runner.Run)
+    going.__dict__.update(kind="phone", percent=0, last="", names=[], red=0, unrun=[],
+                          top=False, strange=False, open=0, ran=set())
+    going.swift("Test Case '-[BobPhoneTests.ArmTests testD]' started.")
+    assert going.open == 1
+    tree = root / "none"
+    for name in ("BobPhoneTests", "BobPhoneWidgetTests"):
+        (tree / "ios" / name).mkdir(parents=True)
+    whole, one = {"only": []}, {"only": ["BobPhoneTests/ArmTests"]}
+    assert machine_runner.all_asked(going, tree, one)
+    assert not machine_runner.all_asked(going, tree, whole)  # a bundle never loaded
+    for end, strange in (("5 before its last test", False), ("6", True)):
+        going.swift("panel tests: process 2 ended with code " + end)
+        assert going.strange is strange
+
+
 # --- one that does not ------------------------------------------------------------
 
 
@@ -224,7 +449,7 @@ class Said:
             raise got
         return got(self.head) if callable(got) else got
 
-    first = lambda self, told=None: self.hear(0)  # noqa: E731
+    first = lambda self, *_: self.hear(0)  # noqa: E731
 
 
 @pytest.fixture
@@ -247,16 +472,16 @@ def _done(**more):
 def test_off_it_runs_here_and_is_left_alone_for_a_while(ground, away, said, capfd):
     om, tool, folder, says = away
     says("green", "red")
-    said(om.Nothing("unplugged"))
+    said(om.Nothing("battery"))
     assert _run(tool, ground[0]) == 1  # this Mac's own
-    assert "it is not on its charger); running here as usual" in capfd.readouterr().err
-    assert om.link.read_state(folder)[ID]["rest_why"] == "unplugged"
+    assert "its battery is under 25 %); running here as usual" in capfd.readouterr().err
+    assert om.link.read_state(folder)[ID]["rest_why"] == "battery"
     assert _run(tool, ground[0]) == 1 and Said.made == 1  # not asked again
     assert "other Mac" not in capfd.readouterr().err
-    assert [r["elsewhere_why"] for r in _rows(folder)] == ["unplugged", "resting"]
+    assert [r["elsewhere_why"] for r in _rows(folder)] == ["battery", "resting"]
     assert [(r["machine"], r["why_here"], r["result"]) for r in
             _rows(folder, "test-machine-runs.jsonl")] == [
-        ("", "unplugged", "failed"), ("", "resting", "failed")]
+        ("", "battery", "failed"), ("", "resting", "failed")]
 
 
 @pytest.mark.parametrize("words, why", [
@@ -435,8 +660,39 @@ def test_wanted_only_an_ordinary_whole_run_of_a_work_folder(ground, away, monkey
         return om.wanted(tool, command, Args(**{
             "front": False, "run_limit": None, "idle_limit": tool.IDLE_LIMIT,
             "memory_limit": tool.MEMORY_LIMIT, **more}))
-    assert asks() == root
+    assert asks() == {"kind": "cards", "only": []}
     assert asks(whole + ["-x"]) is asks(front=True) is asks(run_limit=9.0) is None
+    # The Mac app's tests and the iPhone's, whole or by class, as gate.sh says them.
+    panel = "swift build --build-tests && python3 ../tools/panel_tests.py"
+    phone = ('cd ios && xcodebuild test -project BobPhone.xcodeproj -scheme BobPhone '
+             '-destination "platform=iOS Simulator,name=iPhone Air" '
+             '-skipPackagePluginValidation -derivedDataPath "$SCRATCH/build/phone"')
+    few = " -parallel-testing-enabled NO '-only-testing:BobPhoneTests/ArmTests'"
+    behind = ["bash", ".claude/skills/buildidea/gate.sh", "simulator", "--", "sh", "-c"]
+    monkeypatch.setenv("SCRATCH", "/s")
+    air = {"kind": "phone", "only": [], "build": "/s/build/phone"}
+    monkeypatch.chdir(root)
+    assert asks(["sh", "-c", phone]) == asks([*behind, phone]) == air
+    assert asks(["bash", "-c", phone + few]) == {**air, "only": ["BobPhoneTests/ArmTests"]}
+    monkeypatch.setenv("IPHONE", "iPhone Air")
+    assert asks(["sh", "-c", phone.replace("iPhone Air", "$IPHONE")]) == air
+    assert asks(["sh", "-c", phone.replace("iPhone Air", "iPhone 17")]) is None
+    own = ["bash", "gate.sh", "simulator-own", "--like", "iPhone Air", "--", "sh", "-c"]
+    assert asks([*own, phone]) is None  # pictures: they land here
+    assert asks(["sh", "-c", phone + " -resultBundlePath x"]) is asks(["sh", "-c", panel]) is None
+    monkeypatch.chdir(root / "panel")
+    assert asks(["sh", "-c", panel + " --only A B"]) == {"kind": "panel", "only": ["A", "B"]}
+    assert asks(["sh", "-c", panel + " --write-times"]) is asks(["sh", "-c", phone]) is None
+    assert asks(["sh", "-c", panel], front=True) is None
+    assert om.wanted(tool, ["sh", "-c", panel], Args(
+        front=False, run_limit=None, idle_limit=tool.IDLE_LIMIT,
+        memory_limit=tool.MEMORY_LIMIT), "phone-pictures") is None
+    for name, value in (("DARK_ARMY_LOOK_OUT", "/x"), ("BOB_COMPANION_ORIGIN",
+                                                       "card-review-merge|x")):
+        with monkeypatch.context() as patch:
+            patch.setenv(name, value)
+            assert asks(["sh", "-c", panel]) is None
+    monkeypatch.chdir(root / "host")
     monkeypatch.setenv("BOB_COMPANION_ORIGIN", "card-review-merge|x")
     assert asks() is None
     monkeypatch.delenv("BOB_COMPANION_ORIGIN")
@@ -489,6 +745,16 @@ def test_choose_the_fastest_that_may_and_two_at_most(away, monkeypatch):
                 listed(m3=change), real(*args))[1])
             assert order()[0] == [4, 0]
         listed()
+    # One rule for its power: how full, and whether it would fall asleep.
+    for power, word in (((True, 24, True, True), "battery"), ((False, 25, True, True), ""),
+                        ((False, 90, True, False), "would_sleep"),
+                        ((False, None, False, True), "unplugged"),
+                        ((True, None, True, False), "")):
+        assert link.power_says(*power) == word, power
+    marks = {n: {m["id"]: m["words"] for m in om.looks({"battery": n}, "", ("27.3", "x", "iOS-27-2"))}
+             for n in (24, 25)}
+    assert (marks[24]["battery"], marks[25]["battery"], marks[25]["simulator"]) == (
+        "Battery at 24 %", "Battery at 25 %", "No iPhone simulator with iOS 27.2")
     night = link.clean(_machine(when="night"))
     noon = time.mktime((2026, 12, 27, 12, 0, 0, 0, 0, -1))
     assert link.not_now(night, link.state_of({}, ID), "cards", noon, True) == "not_now"
@@ -551,7 +817,12 @@ def test_prepare_and_the_trial_prove_a_new_machine(ground, away, tmp_path, monke
     assert om.link.read_slots(lock, ID) == [] and om.link.read_slots(lock, ID, True)
     for fd in held:
         os.close(fd)
-    assert om.prepare(folder, lock, ID, []) == 0
+    # What is left of a copy of the project is no copy: Prepare makes it anew.
+    broken = home / ".dark-army-tests.noindex/repo.git"
+    (broken / "refs").mkdir(parents=True)
+    (broken / "objects").symlink_to(mine)
+    assert om.prepare(folder, lock, ID, []) == 0 and not (broken / "objects").is_symlink()
+    assert list(mine.iterdir())
     assert json.loads(capfd.readouterr().out.splitlines()[-1]) == {"ok": True, "words": "Prepared"}
     assert os.readlink(home / ".dark-army-tests") == ".dark-army-tests.noindex"
     assert om.trial(folder, folder / "l", ID, []) == 0

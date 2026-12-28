@@ -426,10 +426,13 @@ two devices hold; the buzzes are not, and SECURITY.md says what they carry.
 
 ## Testing Machines
 
-Other Macs of yours that run Dark Army's own host tests, so this Mac's line is
-shorter. The page needs Dark Army's own checkout on this Mac and never runs
+Other Macs of yours that run Dark Army's own tests, so this Mac's line is
+shorter. Each kind (Python, Mac app, iPhone) has its own **Try** on the
+machine's card, and its switch comes once a trial has passed. While another Mac
+is free, *This Mac* says why a run stays here. The page needs Dark Army's own checkout on this Mac and never runs
 another project's tests. *Add a machine* gives you one line to paste on the
-other Mac. Each machine shows its load, chip temperature, disk and charger, what
+other Mac. Each machine shows its load, chip temperature, battery and disk
+(free room, what the tests use, when leftovers were last cleared), what
 it is testing, and how often its result matched this Mac's. A merge is tested on
 both, and this Mac alone decides. The contract is
 [docs/testing-machines.md](testing-machines.md).
