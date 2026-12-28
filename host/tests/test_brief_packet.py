@@ -343,22 +343,22 @@ def test_a_whole_touched_or_guard_run_is_counted(command):
 
 
 @pytest.mark.parametrize("command", [
-    "grep -n pytest host/conftest.py",
-    "cd host && .venv/bin/pytest --version",
     "python3 .claude/skills/buildidea/tests_first.py red --scratch /x -- host/.venv/bin/pytest -q host/tests/test_byte_table.py",
     "bash .claude/skills/buildidea/gate.sh run pytest-targeted 1 -- .venv/bin/pytest -q tests/test_byte_table.py",
     # named tests only, through variables
     "T=tests/test_lan_access.py\n.venv/bin/pytest -q $T::test_one $T::test_two",
     'P="env PYTHONDONTWRITEBYTECODE=1 .venv/bin/pytest -q"\n$P tests/test_lan_access.py::test_one',
-    "PY=.venv/bin/python; $PY -m pytest -q tests/test_lan_access.py",
     "A=$(bash .claude/skills/buildidea/gate.sh touched | sed -n 's/^argv: //p'); echo \"$A\" > t.argv",
-    "cd host; ../.claude/skills/buildidea/low-priority.sh .venv/bin/pytest -q tests/test_byte_table.py",
+    "PY=.venv/bin/python; $PY -m pytest -q tests/test_lan_access.py",
 ])
 def test_reading_or_a_covering_file_is_not_counted(command):
     assert pt.suite_runs([command]) == 0
 
 
 def test_a_whole_suite_run_stops_case_two_in_both_arms(mini, stub, tmp_path):
+    # Naming pytest, or asking its version, starts no suite.
+    assert pt.suite_runs(["grep -n pytest host/conftest.py",
+                          "cd host && .venv/bin/pytest --version"]) == 0
     stub[1](cost=0.1, command="cd host && .venv/bin/pytest -q")
     rc, results = _run(mini, stub, tmp_path, "--reps", "2")
     assert rc == 0

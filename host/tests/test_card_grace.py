@@ -138,7 +138,7 @@ def test_each_way_a_stretch_ends(msg, outcome, caplog):
     assert f"Needs-you ended for s: {outcome} after" in caplog.text
 
 
-def test_the_event_carries_only_an_enum_a_number_and_a_bool():
+def test_the_event_carries_only_closed_words_a_number_and_a_bool():
     d = _daemon()
     sent = []
 
@@ -150,7 +150,8 @@ def test_the_event_carries_only_an_enum_a_number_and_a_bool():
     d._raise_card("s", _stop())
     d._drop_card("s", "finished")
     assert sent == [("needs_you_ended", {
-        "outcome": "finished", "seconds": 0, "card_run": True})]
+        "outcome": "finished", "seconds": 0, "card_run": True,
+        "cause": "turn", "row": "card", "roster": "unknown"})]
 
 
 @pytest.mark.parametrize("late", [

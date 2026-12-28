@@ -10,7 +10,12 @@ event that ends it. Logs from a build with the `Needs-you ended` line read
 that line; older logs are rebuilt from the hook messages. How it ended:
 `finished` (the run had ended on a report), `self_resumed` (it carried on
 by itself), `machine_prompt` (a helper or task reported back), `person` (a
-person typed), `ended`, `dismissed`, `parked`.
+person typed or answered), `ended`, `dismissed`, `withdrawn` (Dark Army took
+its own card back), `parked`.
+
+"By cause" counts every wait the daemon logged with its cause: false is one
+that ended `self_resumed`, `machine_prompt`, `withdrawn` or `dismissed`, real
+one that ended `person`, the rest undecided.
 
     python3 tools/needs_you_audit.py --days 8
 
@@ -43,11 +48,16 @@ HOOK = re.compile(r"^Hook message: event=(\S*) hook=(\S*) session=(\S+)"
                   r"(?: \[([^\]]*)\])?(.*)$")
 CARD_VERDICT = re.compile(r"^(Suppressing|No) (Stop|Notification) card for (\S+?) ")
 HOLDING = re.compile(r"^Holding the (Stop|Notification) card for (\S+) ")
-ENDED = re.compile(r"^Needs-you ended for (\S+): (\w+) after (\d+)s")
+ENDED = re.compile(r"^Needs-you ended for (\S+): (\w+) after (\d+)s"
+                   r"(?: cause=(\w+) row=(\w+) roster=(\w+))?")
+RAISED = re.compile(r"^Needs-you raised for (\S+): cause=(\w+) row=(\w+) "
+                    r"roster=(\w+)")
+TOLD = re.compile(r"^Needs-you told for (\S+)")
 
 RESUME_EVENTS = {"tool_use", "tool_done", "tool_failed", "subagent_start"}
 OUTCOMES = ("finished", "self_resumed", "machine_prompt", "person", "ended",
-            "dismissed", "parked")
+            "dismissed", "withdrawn", "parked")
+FALSE_OUTCOMES = ("self_resumed", "machine_prompt", "withdrawn", "dismissed")
 
 
 def _epoch(text):
@@ -122,12 +132,12 @@ def stretches(lines, projects=None):
     carry = {}      # sid12 -> whether the last `add` landed on an open stretch
     tags = {}
 
-    def close(sid, ts, outcome):
+    def close(sid, ts, outcome, cause=""):
         item = open_.pop(sid, None)
         if item is None:
             return
         out.append({"sid": sid, "tag": item["tag"], "start": item["start"],
-                    "end": ts, "outcome": outcome,
+                    "end": ts, "outcome": outcome, "cause": cause,
                     "card_run": item["tag"].startswith("card-")})
 
     for ts, text in lines:
@@ -139,7 +149,7 @@ def stretches(lines, projects=None):
                 item = {"start": ts - secs, "tag": tags.get(sid, "")}
                 open_[sid] = item
             item["start"] = ts - secs
-            close(sid, ts, outcome)
+            close(sid, ts, outcome, m.group(4) or "")
             held.pop(sid, None)
             continue
         m = HOLDING.match(text)
@@ -255,8 +265,60 @@ def released_holds(lines):
         m = ENDED.match(text)
         if m and m.group(1)[:12] in waiting:
             waiting.discard(m.group(1)[:12])
-            alone += m.group(2) in ("machine_prompt", "self_resumed")
+            alone += m.group(2) in ("machine_prompt", "self_resumed",
+                                    "withdrawn")
     return raised, alone
+
+
+def waits(lines):
+    """Every wait logged with its cause: dicts of `cause`, `row`, `roster`,
+    `outcome` ("" while open) and `told` (briefings that carried it)."""
+    out, open_ = [], {}
+    for _ts, text in lines:
+        m = RAISED.match(text)
+        if m:
+            sid, cause, row, roster = m.groups()
+            open_[sid] = {"cause": cause, "row": row, "roster": roster,
+                          "outcome": "", "told": 0}
+            out.append(open_[sid])
+            continue
+        m = TOLD.match(text)
+        if m:
+            if m.group(1) in open_:
+                open_[m.group(1)]["told"] += 1
+            continue
+        m = ENDED.match(text)
+        if m and m.group(1) in open_:
+            open_.pop(m.group(1))["outcome"] = m.group(2)
+    return out
+
+
+def by_cause(lines, rows):
+    found = waits(lines)
+    out = ["By cause", "  %-15s %6s %6s %6s %9s %10s" % (
+        "cause", "raised", "false", "real", "undecided", "told again")]
+    if not found:
+        out.append("  (none)")
+    for cause in sorted({w["cause"] for w in found}):
+        sel = [w for w in found if w["cause"] == cause]
+        false = sum(1 for w in sel if w["outcome"] in FALSE_OUTCOMES)
+        real = sum(1 for w in sel if w["outcome"] == "person")
+        out.append("  %-15s %6d %6d %6d %9d %10d" % (
+            cause, len(sel), false, real, len(sel) - false - real,
+            sum(1 for w in sel if w["told"] > 1)))
+    unrecorded = sum(1 for r in rows
+                     if not r.get("cause") and r["outcome"] != "parked")
+    if unrecorded:
+        out.append("  cause not recorded: %d" % unrecorded)
+    seen = {}
+    for w in found:
+        key = (w["cause"], w["roster"], w["outcome"] or "open")
+        seen[key] = seen.get(key, 0) + 1
+    if seen:
+        out += ["", "The roster's word at the raise, by cause and ending"]
+        out += ["  %-15s %-8s %-14s %4d" % (key + (seen[key],))
+                for key in sorted(seen)]
+    return out
 
 
 def main(argv=None):
@@ -278,6 +340,9 @@ def main(argv=None):
         print(line)
     print()
     for line in table([r for r in rows if not r["card_run"]], "Other sessions"):
+        print(line)
+    print()
+    for line in by_cause(lines, rows):
         print(line)
     print()
     print("Raised by a released hold: %d, went on by itself %d" % (

@@ -5689,6 +5689,12 @@ class ChiefMixin:
         lines += self._lead_route_pass(state, now, bob)
         notes, state["held_notes"] = state.get("held_notes") or [], []
         lines += notes + reread
+        # The waits this look found, for the log line once he is told.
+        state.setdefault("told_wait", set()).update(
+            sid for sid in wait
+            if sid not in state["wait"]
+            or ((asks_before or {}).get(sid) and state["wait_asks"].get(sid)
+                and asks_before[sid] != state["wait_asks"][sid]))
         state["cards"], state["wait"] = cards, wait
         self._chief_gather(state, lines, now)
         if (not state["lines"]
@@ -5709,6 +5715,10 @@ class ChiefMixin:
         if not delivered:
             logger.info("the Chief Agent could not be briefed (%s)", bob[:8])
             return
+        for sid in sorted(state.pop("told_wait", ())):
+            if sid in wait:
+                # `tools/needs_you_audit.py` counts these.
+                logger.info("Needs-you told for %s", sid[:12])
         # `compose` folds equal lines, so a line left over is told by its
         # words without the count.
         kept = {chief.split_times(x)[0] for x in left}

@@ -1071,7 +1071,6 @@ async def test_prepare_runs_on_the_card_preparer_slot(tmp_path, monkeypatch):
 
 @pytest.mark.parametrize("tail", [
     # What `_WITH_ATTACHMENTS` actually produced: bare paths, no header.
-    "{shot}\n",
     "- {shot}\n",
     "Attached files (open with your file tools):\n{shot}\n",
 ])

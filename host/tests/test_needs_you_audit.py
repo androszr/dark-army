@@ -117,3 +117,46 @@ def test_the_command_reads_gz_logs_and_the_ledger_and_writes_nothing(
     assert "Raised by a released hold: 3, went on by itself 2" in out
     assert "self_resumed" in out and "false (self_resumed)" in out
     assert sorted(p.name for p in tmp_path.rglob("*")) == before
+
+
+CAUSES = [
+    _line(0, "Needs-you raised for aaaaaaaa-111: cause=question row=card "
+             "roster=busy"),
+    _line(10, "Needs-you ended for aaaaaaaa-111: person after 10s "
+              "cause=question row=card roster=busy"),
+    _line(20, "Needs-you raised for bbbbbbbb-222: cause=stuck_command "
+              "row=chat roster=idle"),
+    _line(25, "Needs-you told for bbbbbbbb-222"),
+    _line(30, "Needs-you told for bbbbbbbb-222"),
+    _line(40, "Needs-you ended for bbbbbbbb-222: self_resumed after 20s "
+              "cause=stuck_command row=chat roster=idle"),
+    _line(50, "Needs-you raised for cccccccc-333: cause=turn row=chat "
+              "roster=unknown"),
+]
+
+
+def _by_cause(lines):
+    parsed = []
+    for raw in lines:
+        m = audit.LINE.match(raw)
+        parsed.append((audit._epoch(m.group(1)), m.group(2)))
+    return "\n".join(audit.by_cause(parsed, audit.stretches(parsed)))
+
+
+def test_the_waits_are_counted_by_cause_and_an_old_log_has_none():
+    out = _by_cause(CAUSES + OLD)
+    assert "By cause" in out
+    rows = {line.split()[0]: line.split()[1:] for line in out.split("The roster")[0].splitlines()
+            if line.startswith("  ") and line.split()[0] in (
+                "question", "stuck_command", "turn", "cause")}
+    #                        raised false real undecided told-again
+    assert rows["question"] == ["1", "0", "1", "0", "0"]
+    assert rows["stuck_command"] == ["1", "1", "0", "0", "1"]
+    assert rows["turn"] == ["1", "0", "0", "1", "0"]
+    assert "cause not recorded" in out
+
+
+def test_the_roster_word_is_shown_beside_a_question_and_a_stuck_run():
+    out = _by_cause(CAUSES)
+    assert "question        busy     person" in out
+    assert "stuck_command   idle     self_resumed" in out

@@ -434,7 +434,6 @@ def test_only_a_closed_list_of_runners_makes_a_variant(failing, working):
 
 @pytest.mark.parametrize("failing,working", [
     ("pytest -q", "python3 -m pytest -q"),
-    ("pytest -q", "python -m pytest -q"),
     ("tsc", "npx tsc"),
     ("tsc", "node_modules/.bin/tsc"),
     ("pytest", "uv run pytest"),
@@ -446,6 +445,7 @@ def test_only_a_closed_list_of_runners_makes_a_variant(failing, working):
 ])
 def test_the_legitimate_variants_still_pass(failing, working):
     assert rf.is_variant(failing, working)
+    assert rf.is_variant("pytest -q", "python -m pytest -q")
 
 
 @pytest.mark.parametrize("command", [

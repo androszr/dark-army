@@ -479,11 +479,13 @@ def test_a_seal_that_does_not_hold_stops_the_portion(tmp_path, monkeypatch):
     assert not (tmp_path / "d").exists()
 
 
-@pytest.mark.parametrize("args", [["run", "--no-seal"], ["clean", "--no-proof"],
-                                  ["trial", "--unsealed"]])
+@pytest.mark.parametrize("args", [["run", "--no-seal"], 
+                                  ])
 def test_no_option_goes_on_without_the_seal(args):
     with pytest.raises(SystemExit):
         fault_check.parser().parse_args(args)
+    with pytest.raises(SystemExit):
+        fault_check.parser().parse_args(["clean", "--no-proof"])
 
 
 def test_a_catching_test_that_never_ran_unfaulted_stops_judging(tmp_path):

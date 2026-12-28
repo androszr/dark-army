@@ -782,9 +782,10 @@ hold:
   own transcript answers it: the path is composed from the hook's own
   `transcript_path`, stored **before** the card decision (`.` mangles to `-`
   too), and opened `O_NONBLOCK` on a regular-**fd** test, a hook having chosen
-  that name. The row and the rung share one helper reader, the daemon asks
+  that name. The daemon asks
   again about a held turn, and a plain-prose question can be held
-  while a helper's own command runs, at most 90 minutes (rules and bounds:
+  while a helper's own command runs, at most 90 minutes, 4 h for a command
+  seen working (`command_life`; rules:
   `docs/session-state-contract.md`, *Parked turns*). **A fourth
   rung is the shell's version of the third** (`_background_task_reason`
   over `background_watch`): a `Bash` run in the background returns at once

@@ -22,7 +22,8 @@ from pathlib import Path
 import pytest
 
 from dark_army_daemon import daemon as daemon_mod
-from dark_army_daemon import background_watch, goals, origin, subagent_watch
+from dark_army_daemon import (background_watch, command_life, goals, origin,
+                             subagent_watch)
 from dark_army_daemon.daemon import BobDaemon
 
 GRACE = 0.02
@@ -75,6 +76,30 @@ def _bg(task_id, output, at=None):
             "type": "tool_result", "tool_use_id": "toolu_1", "content": (
                 f"Command running in background with ID: {task_id}. Output is "
                 f"being written to: {output}. You will be notified.")}]}})
+
+
+def _at(line, at):
+    return json.dumps({**json.loads(line), "timestamp": _iso(at)})
+
+
+def _queued(operation, aid, at):
+    """The queue's own record of a notification: an `enqueue` delivers it, a
+    `remove` only quotes it."""
+    return json.dumps({
+        "type": "queue-operation", "operation": operation,
+        "timestamp": _iso(at),
+        "content": f"<task-notification>\n<task-id>{aid}</task-id>\n"
+                   "</task-notification>"})
+
+
+def _forked(aid, at, parked=False):
+    """A forked history holds a delivery only as an attachment."""
+    note = ("<note>This agent stopped with background work of its own still "
+            "running.</note>\n" if parked else "")
+    return json.dumps({"type": "attachment", "timestamp": _iso(at),
+                       "attachment": {"type": "queued_command", "prompt": (
+                           f"<task-notification>\n<task-id>{aid}</task-id>\n"
+                           f"{note}</task-notification>")}})
 
 
 WORKING = json.dumps({"type": "assistant",
@@ -443,7 +468,7 @@ def test_a_released_turn_still_passes_the_quiet_rungs(world, monkeypatch, who):
         _send(d, _msg(asks_person=True, asks_outright=True))
         assert not _raised(d)
         assert d._reconciled_categories()["s"] == "waiting"
-        assert line().startswith("1 question on screen waits for you")
+        assert line().startswith("1 question asked in a chat waits for you")
         # A handler from before the second verdict.
         _send(d, _msg(asks_person=True))
         assert not _raised(d)
@@ -649,27 +674,6 @@ def test_a_card_decision_reads_the_whole_parent(world, monkeypatch):
 CEILING = background_watch.PARK_MAX_SECONDS
 
 
-@pytest.mark.parametrize("whose", ["own", "helper"])
-def test_a_run_past_the_ceiling_never_holds_an_ended_turn(
-        world, monkeypatch, whose):
-    """Not even in the test line: a turn that failed or asked in another
-    language would wait there unseen."""
-    age = CEILING + 600
-    at = time.time() - age
-    launch = _bg("bg1", world.output(), at=at)
-    if whose == "own":
-        world.say(launch.replace('"isSidechain": true, ', ""))
-    else:
-        world.say(_launch("a1"))
-        world.child(launch, ENDED, age=age)
-        world.say(_note("a1", parked=True))
-    monkeypatch.setattr(BobDaemon, "_in_test_line",
-                        staticmethod(lambda state: True))
-    d = _daemon(world, pid=500)
-    _send(d, _msg())
-    assert _raised(d)
-
-
 def _taken_back_world(world, monkeypatch, between=None, asks=False):
     """A held turn released because its work was out of sight, then seen."""
     d = _daemon(world, tool_snag={"n": 2})
@@ -783,3 +787,280 @@ def test_after_compact_a_held_turn_is_still_watched(world, monkeypatch, whose):
     assert _raised(d)
     assert [p["compacted"] for e, p in tracker.sent
             if e == "parked_turn_settled"] == [True]
+
+
+# --- a helper woken again (only a delivery ends it) -----------------------------
+
+def test_a_resumed_helper_outlasts_the_old_note_the_queue_removes(world):
+    now = time.time()
+    world.say(_at(_launch("a1"), now - 90), _queued("enqueue", "a1", now - 60),
+              _at(_resume("a1"), now - 45), _queued("remove", "a1", now - 44),
+              _forked("a1", now - 60))
+    world.child(WORKING)
+    d = _daemon(world)
+    _send(d, _msg())
+    assert not _raised(d)
+    world.say(_queued("enqueue", "a1", time.time()))
+    _send(d, _msg())
+    assert _raised(d)
+
+
+@pytest.mark.parametrize("fresh", [True, False])
+def test_a_resumed_or_parked_helper_returns_only_on_a_newer_note(world, fresh):
+    now = time.time()
+    world.say(_at(_launch("a1"), now - 90), _forked("a1", now - 60),
+              _forked("a1", now - (30 if fresh else 70), parked=True))
+    world.child(WORKING)
+    d = _daemon(world)
+    _send(d, _msg())
+    assert _raised(d) is not fresh
+
+
+# --- a real ask while the turn is held ------------------------------------------
+
+def test_a_real_ask_calls_while_a_helper_works(world):
+    world.say(_launch("a1"))
+    world.child(WORKING)
+    d = _daemon(world, subagents={"a1"}, subagent_event_at=time.time())
+    _send(d, _msg(closing="ask"))
+    assert _raised(d)
+    state = d._session_states["s"]
+    assert state["state"] == "working" and state["turn_parked_at"]
+
+
+def test_a_real_ask_stands_through_its_helpers_events(world):
+    world.say(_launch("a1"))
+    world.child(WORKING)
+    d = _daemon(world, subagents={"a1"}, subagent_event_at=time.time())
+    _send(d, _msg(closing="ask"))
+    _send(d, _msg("tool_use", "PreToolUse", tool_name="Bash", agent_id="a1"),
+          _msg("subagent_start", "SubagentStart", agent_id="a2"),
+          _msg("subagent_stop", "SubagentStop", agent_id="a2"))
+    assert _raised(d) and d._session_states["s"]["state"] == "working"
+    # The wait kept its clock through them, so the hysteresis lets it show.
+    assert "wait_stood_monotonic" in d._session_states["s"]
+    d._session_states["s"]["wait_stood_monotonic"] = 0.0
+    assert d._reconciled_categories()["s"] == "waiting"
+    _send(d, _msg("tool_use", "PreToolUse", tool_name="Bash"))
+    assert not _raised(d)
+
+
+@pytest.mark.parametrize("msg", [
+    _msg("permission", "PermissionRequest", tool_name="Bash"),
+    _msg("add", "StopFailure"),
+])
+def test_a_real_ask_of_another_shape_still_calls_beside_a_helper(world, msg):
+    world.say(_launch("a1"))
+    world.child(WORKING)
+    d = _daemon(world, subagents={"a1"}, subagent_event_at=time.time())
+    _send(d, _msg(), msg)
+    assert d._session_states["s"]["state"] in ("waiting", "error")
+
+
+# --- a long command, held only on proof of life ---------------------------------
+
+class Procs:
+    """An injected process table and clock: shell 501 is a child of 500."""
+
+    def __init__(self, born, cpu=5.0, shells=1):
+        self.now = time.time()
+        self.cpu, self.broken = cpu, False
+        self.rows = {500: (1, born - 1000, 0.0)}
+        for pid in range(501, 501 + shells):
+            self.rows[pid] = (500, born - 1, 0.0)
+
+    def table(self):
+        if self.broken:
+            raise OSError("no process table")
+        return {pid: (ppid, born, self.cpu if pid != 500 else 0.0)
+                for pid, (ppid, born, _cpu) in self.rows.items()}
+
+    def life(self):
+        return command_life.ProofOfLife(
+            table=self.table, clock=lambda: self.now,
+            in_line=lambda pid: False)
+
+
+def _command(world, whose, launched):
+    """A background command of the session's own, or of its helper."""
+    launch = _bg("bg1", world.output(), at=launched)
+    if whose == "own":
+        world.say(launch.replace('"isSidechain": true, ', ""))
+        return
+    world.say(_launch("a1"))
+    world.child(launch, ENDED, age=time.time() - launched)
+    world.say(_note("a1", parked=True))
+
+
+def _held_command(world, monkeypatch, *, whose="own", age=100 * 60,
+                  asked=False, **procs):
+    launched = time.time() - age
+    _command(world, whose, launched)
+    table = Procs(launched, **procs)
+    extra = {"turn_asked": True} if asked else {}
+    d = _daemon(world, pid=500, turn_parked_at=time.time(), **extra)
+    d._command_life = table.life()
+    _release_now(monkeypatch)
+    return d, table
+
+
+def _later(d, table, minutes=6, times=1):
+    for _ in range(times):
+        table.now += minutes * 60
+        d._life_sampled_at = None
+        _recheck(d)
+
+
+@pytest.mark.parametrize("whose,age", [("own", 100), ("helper", 150)])
+def test_proof_of_life_holds_a_command_seen_working(world, monkeypatch, whose,
+                                                    age):
+    d, table = _held_command(world, monkeypatch, whose=whose, age=age * 60)
+    _recheck(d)
+    table.cpu += 2.0
+    _later(d, table, times=1)
+    assert not _raised(d)
+    assert _row_helpers(d) == ([] if whose == "own" else ["a1"])
+
+
+STUCK = "Its background command is still open but has stopped working."
+LOST = "Its background command is gone and never reported back."
+HELPER_LOST = "A helper it was waiting for is gone and never reported back."
+LONG = "Its background command has been running for more than four hours."
+
+
+@pytest.mark.parametrize("how,note", [
+    ("stuck", STUCK), ("lost", LOST), ("four hours", LONG), ("asked", ""),
+    ("unreadable", ""), ("two shells", ""), ("lost helper", HELPER_LOST)])
+def test_proof_of_life_calls_when_it_cannot_be_given(world, monkeypatch, how,
+                                                     note):
+    if how == "lost helper":
+        _parked_helper(world, task="none")
+        d = _daemon(world)
+        _send(d, _msg())
+        assert not _raised(d)
+        _age(world.child_path(), 3 * 3600)
+        _release_now(monkeypatch)
+        _recheck(d, 2)
+    else:
+        d, table = _held_command(
+            world, monkeypatch, asked=how == "asked",
+            shells=2 if how == "two shells" else 1)
+        table.broken = how == "unreadable"
+        _recheck(d)
+        if how == "stuck":
+            assert not _raised(d)
+            _later(d, table)
+        elif how == "lost":
+            del table.rows[501]
+            _later(d, table)
+        elif how == "four hours":
+            world.parent.write_text("")
+            _command(world, "own", time.time() - 4 * 3600 - 600)
+            _later(d, table)
+    assert _raised(d)
+    assert d._session_states["s"].get("ask_note", "") == note
+    _send(d, _msg("dismiss", "UserPromptSubmit"))
+    assert d._session_states["s"]["ask_note"] == ""
+
+
+# --- the day the list was wrong ---------------------------------------------------
+
+DAY = Path(__file__).parent / "fixtures" / "needs_you_day.json"
+
+
+def _replay(world, monkeypatch, wait):
+    """One ended turn of 28 Dec, rebuilt from record kinds alone."""
+    now = time.time()
+    kind = wait["records"]
+    if kind == "long_command":
+        d, table = _held_command(world, monkeypatch)
+        _recheck(d)
+        return _raised(d)
+    closing = {}
+    if kind.startswith("resumed_helper"):
+        world.say(_at(_launch("a1"), now - 90),
+                  _queued("enqueue", "a1", now - 60),
+                  _at(_resume("a1"), now - 45),
+                  _queued("remove", "a1", now - 44))
+        world.child(WORKING)
+        if kind.endswith("ask"):
+            closing = {"closing": "ask"}
+    d = _daemon(world)
+    _send(d, _msg(**closing))
+    return _raised(d)
+
+
+def test_day_of_28_december(tmp_path, monkeypatch):
+    waits = json.loads(DAY.read_text())["waits"]
+    called = {}
+    for i, wait in enumerate(waits):
+        root = tmp_path / str(i)
+        root.mkdir()
+        called[wait["at"]] = _replay(World(root), monkeypatch, wait)
+    assert called == {w["at"]: w["needed"] for w in waits}
+    assert (list(called.values()).count(False),
+            list(called.values()).count(True)) == (11, 7)
+
+
+# --- nothing is needed ------------------------------------------------------------
+
+def test_nothing_needed_is_quiet_and_stays_quiet_at_the_reminder(world, caplog):
+    d = _daemon(world)
+    d._board_state = {"cards": []}
+    with caplog.at_level("INFO"):
+        _send(d, _msg(closing="clear"), _msg("add", "Notification"))
+    assert "No card for s \u2014 it said nothing is needed" in caplog.text
+    assert not _raised(d)
+    assert d._session_states["s"]["state"] == "idle"
+
+
+@pytest.mark.parametrize("why", ["card not done", "held turn released"])
+def test_nothing_needed_does_not_hide_unfinished_work(world, monkeypatch, why):
+    d = _daemon(world)
+    d._board_state = {"cards": []}
+    if why == "card not done":
+        d._board_state = {"cards": [{
+            "id": "c1", "column_name": "in_progress", "session_id": "s",
+            "link_state": "live"}]}
+        _send(d, _msg(closing="clear"))
+    else:
+        _parked_helper(world)
+        _held_then_gone(world, monkeypatch, d, closing="clear")
+    assert _raised(d)
+
+
+# --- the count by cause -----------------------------------------------------------
+
+@pytest.mark.parametrize("how,cause,row,roster", [
+    ("card", "turn", "card", "busy"),
+    ("permission", "permission", "chat", "unknown"),
+    ("staff", "asked", "staff", "idle")])
+def test_each_published_wait_is_logged_with_its_cause(world, caplog, how,
+                                                      cause, row, roster):
+    from dark_army_daemon import agents_poll
+
+    caplog.set_level("INFO", logger="dark-army")
+    extra = {}
+    if how == "card":
+        extra["origin"] = origin.stamp("card-start", "abc", "build")
+    elif how == "staff":
+        extra["origin"] = origin.stamp("mission")
+    d = _daemon(world, **extra)
+    d._analytics = tracker = _Tracker()
+    if roster != "unknown":
+        d._on_agent_records([agents_poll.AgentRecord(
+            session_id="s", kind="interactive", activity=roster)])
+    if how == "permission":
+        _send(d, _msg("permission", "PermissionRequest", tool_name="Bash"),
+              _msg("tool_use", "PreToolUse", tool_name="Bash"))
+    else:
+        asks = {"asks_person": True, "asks_outright": True}
+        _send(d, _msg(**(asks if how == "staff" else {})))
+        _send(d, _msg("dismiss", "UserPromptSubmit"))
+    words = f"cause={cause} row={row} roster={roster}"
+    assert f"Needs-you raised for s: {words}" in caplog.text
+    assert f"Needs-you ended for s: person after 0s {words}" in caplog.text
+    ended = [p for e, p in tracker.sent if e == "needs_you_ended"]
+    assert ended == [{"outcome": "person", "seconds": 0, "cause": cause,
+                      "row": row, "roster": roster,
+                      "card_run": row == "card"}]

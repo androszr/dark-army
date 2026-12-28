@@ -2985,19 +2985,26 @@ def _open_asks_words(permissions: int, questions: int) -> str:
             (max(0, int(questions)), "question", " on screen")) if count)
 
 
-def waiting_line(items, permissions: int = 0, questions: int = 0) -> str:
+def waiting_line(items, permissions: int = 0, questions: int = 0,
+                 chat: int = 0) -> str:
     """How many decisions wait for the person, from the queue's awake items
     (`chief_queue_awake`), and what is open on screen
-    (`BobDaemon.open_asks_for_person`), which only an app can answer."""
+    (`BobDaemon.open_asks_for_person`), which only an app can answer; `chat`
+    are questions written in a chat, answered there."""
     items = list(items or ())
     asks = _open_asks_words(permissions, questions)
     it = "it" if permissions + questions == 1 else "them"
     there = f"answer {it} on the Mac or phone."
+    one = chat == 1
+    said = (f"{chat} question{'' if one else 's'} asked in a chat "
+            f"{'waits' if one else 'wait'} for you: answer "
+            f"{'it' if one else 'them'} there.") if chat > 0 else ""
     if not items:
         if not asks:
-            return "No decisions wait for you."
+            return said or "No decisions wait for you."
         verb = "waits" if permissions + questions == 1 else "wait"
-        return f"{asks} {verb} for you: {there}"
+        line = f"{asks} {verb} for you: {there}"
+        return f"{line} {said}" if said else line
     ready = [str(i.get("ready") or "") for i in items]
     ready = [r if r in ("merge", "design", "plan") else "" for r in ready]
     kinds = ", ".join(
@@ -3006,7 +3013,9 @@ def waiting_line(items, permissions: int = 0, questions: int = 0) -> str:
     head = ("1 decision waits" if len(items) == 1
             else f"{len(items)} decisions wait")
     line = f"{head} for you: {kinds}. Type /waiting to answer."
-    return f"{line} Also {asks}: {there}" if asks else line
+    if asks:
+        line = f"{line} Also {asks}: {there}"
+    return f"{line} {said}" if said else line
 
 
 def compose(lines: list, limit: int = BRIEFING_CHARS,
