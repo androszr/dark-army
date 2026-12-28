@@ -1224,7 +1224,11 @@ struct PhoneCardDetailView: View {
                           // would stand taller than the screen.
                           lines: dynamicTypeSize.isAccessibilitySize ? 2...3 : 4...8)
                     .focused($changeFocused)
-                prose(AnotherPass.example, ink: Look.muted)
+                // The field's hint alone at the largest sizes: these lines were
+                // nearly half the box, which stood taller than a small screen.
+                if !dynamicTypeSize.isAccessibilitySize {
+                    prose(AnotherPass.example, ink: Look.muted)
+                }
                 if let excess = AnotherPass.tooLong(changeText.wrappedValue) {
                     prose(excess, ink: Look.warning)
                 }
