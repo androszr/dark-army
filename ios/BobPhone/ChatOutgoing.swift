@@ -52,6 +52,11 @@ enum ChatOutgoing {
     /// The ids of the records the person's turns recorded (`CommChat.heard`:
     /// one turn records one record, so two equal messages need two turns).
     private static func landed(_ records: [Record], turns: [CommChat.Turn]) -> Set<String> {
+        Set(zip(records, heard(records, turns: turns))
+            .compactMap { record, found in found == nil ? nil : record.id })
+    }
+
+    private static func heard(_ records: [Record], turns: [CommChat.Turn]) -> [CommChat.Heard?] {
         let sent = records.map { record -> CommChat.Sent in
             let want = CommChat.normalised(record.text)
             let file = record.paths.first.map { ($0 as NSString).lastPathComponent } ?? ""
@@ -64,8 +69,36 @@ enum ChatOutgoing {
             return CommChat.Sent(needle: down ? "" : want.isEmpty ? file : want,
                                  at: record.createdAt, loose: taken || want.isEmpty)
         }
-        return Set(zip(records, CommChat.heard(sent, turns: turns))
-            .compactMap { record, found in found == nil ? nil : record.id })
+        return CommChat.heard(sent, turns: turns)
+    }
+
+    /// The messages the Mac took that this session recorded with their words
+    /// in another order: drawn as a mark under the turn, never at the foot.
+    static func changed(records: [Record], turns: [CommChat.Turn],
+                        now: Double) -> [CommChat.Changed] {
+        let here = records.filter {
+            !($0.mayHaveArrived && !$0.earlierSession.isEmpty) && $0.state != "queued"
+        }
+        let found = heard(here, turns: turns)
+        let recorded = Set(zip(here, found).compactMap { $1 == nil ? nil : $0.id })
+        // Still waiting for its turn: queued or sending, or taken and young.
+        let waiting = records.compactMap { record -> CommChat.Echo? in
+            let taken = record.state == "accepted" || record.state == "done"
+            guard !recorded.contains(record.id),
+                  ["queued", "sending", "sent"].contains(record.state)
+                    || (taken && now - record.createdAt < CommChat.echoLifetime)
+            else { return nil }
+            return CommChat.Echo(id: record.id, text: record.text, sentAt: record.createdAt)
+        }
+        return zip(here, found).compactMap { record, found in
+            guard let found, found.changed,
+                  record.state == "accepted" || record.state == "done" else { return nil }
+            let turn = turns[found.turn]
+            guard !CommChat.madeGood(record.text, after: turn.seq, turns: turns) else { return nil }
+            return CommChat.Changed(
+                id: record.id, seq: turn.seq, typed: record.text, arrived: turn.text,
+                resending: CommChat.resending(record.text, after: record.createdAt, in: waiting))
+        }
     }
 
     static func shape(of record: Record, macSilent: Bool, now: Double) -> Shape {

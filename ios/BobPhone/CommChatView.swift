@@ -31,6 +31,12 @@ struct CommChatView: View {
     /// Messages the journal has not recorded yet (`ChatOutgoing`), with the
     /// two presses a message that did not go offers.
     var outgoing: [ChatOutgoing.Bubble] = []
+    /// Messages recorded with their words in another order, and the send
+    /// that puts the typed words again.
+    var changed: [CommChat.Changed] = []
+    var resend: (CommChat.Changed) -> Void = { _ in }
+    /// The ones the person said were fine (record ids, never words).
+    @State private var keptChanged = ChatChangedKept.all()
     var retry: (String) -> Void = { _ in }
     var edit: (String) -> Void = { _ in }
     /// Whose chat this is: Lead Agents by default; an agent's sheet
@@ -278,6 +284,13 @@ struct CommChatView: View {
                                    run: (all, start + offset))
                             .id(bubble.id)
                             .background(ChatPlaceMark(id: bubble.id, keeper: keeper))
+                        if bubble.role == .person, let change = changeUnder(bubble) {
+                            ChatChangedRow(change: change,
+                                           canAsk: CommRules.canAsk(status: status)
+                                               && !change.resending,
+                                           resend: { resend(change) },
+                                           keep: { keptChanged = ChatChangedKept.add(change.id) })
+                        }
                         if bubble.role == .agent, let receipt = shownReceipts[bubble.id] {
                             ChatReceiptLine(text: receipt)
                         }
@@ -881,6 +894,12 @@ struct CommChatView: View {
             .modifier(CommPhoneArrival(
                 arrived: CommChat.animates(bubble, baseline: baseline) ? arrived[bubble.id] : nil,
                 edged: edged))
+    }
+
+    /// The mark for this bubble, unless the person said it is fine.
+    private func changeUnder(_ bubble: CommChat.Bubble) -> CommChat.Changed? {
+        changed.last { $0.seq == bubble.id && !keptChanged.contains($0.id)
+            && CommChat.normalised($0.arrived) == CommChat.normalised(bubble.text) }
     }
 
     private func echoView(_ echo: CommChat.Echo) -> some View {
@@ -2301,6 +2320,86 @@ struct ChatPersonMessage: View {
             }
         }
         .frame(maxWidth: .infinity, alignment: .trailing)
+    }
+}
+
+/// *It is fine*, remembered across a relaunch: the last 64 record ids.
+enum ChatChangedKept {
+    private static let key = "chat_changed_kept"
+
+    static func all() -> Set<String> {
+        Set(UserDefaults.standard.stringArray(forKey: key) ?? [])
+    }
+
+    static func add(_ id: String) -> Set<String> {
+        var list = (UserDefaults.standard.stringArray(forKey: key) ?? []).filter { $0 != id }
+        list.append(id)
+        UserDefaults.standard.set(Array(list.suffix(64)), forKey: key)
+        return all()
+    }
+}
+
+/// A message that arrived changed, under the bubble that recorded it: the
+/// mark, the two versions with the moved words lit, and the two ways on.
+struct ChatChangedRow: View {
+    let change: CommChat.Changed
+    let canAsk: Bool
+    let resend: () -> Void
+    let keep: () -> Void
+    @State private var open = false
+
+    var body: some View {
+        VStack(alignment: .trailing, spacing: 8) {
+            DecryptButton(action: { open.toggle() }) {
+                HStack(spacing: 5) {
+                    Image(systemName: open ? "chevron.down" : "chevron.right")
+                    Text(CommChat.changedMark)
+                }
+                .font(Theme.Text.micro.mono())
+                .foregroundStyle(ChatInk.attention)
+                .frame(minHeight: 44)
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel("Your message \(CommChat.changedMark), "
+                                + (open ? "both versions shown" : "show both versions"))
+            if open {
+                let marks = CommChat.wordMarks(typed: change.typed, arrived: change.arrived)
+                version(CommChat.typedTitle, marks.typed)
+                version(CommChat.receivedTitle, marks.arrived)
+                DecryptButton(CommChat.resendTitle) { resend() }
+                    .buttonStyle(.look(.plain, .small))
+                    .disabled(!canAsk)
+                DecryptButton(CommChat.keepTitle) { keep() }
+                    .buttonStyle(.look(.plain, .small))
+            }
+        }
+        .padding(.leading, 44)
+        .frame(maxWidth: .infinity, alignment: .trailing)
+    }
+
+    private func version(_ title: String, _ words: [CommChat.WordMark]) -> some View {
+        var line = AttributedString()
+        for word in words {
+            var part = AttributedString(word.word)
+            if word.moved {
+                part.foregroundColor = ChatInk.attention
+                part.underlineStyle = .single
+            }
+            line.append(part)
+            line.append(AttributedString(" "))
+        }
+        return VStack(alignment: .leading, spacing: 3) {
+            Text(title.uppercased())
+                .font(Theme.Text.micro.mono(.semibold))
+                .foregroundStyle(ChatInk.faint)
+            Text(line)
+                .font(Theme.Text.body.prose())
+                .foregroundStyle(ChatInk.dim)
+                .textSelection(.enabled)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
     }
 }
 

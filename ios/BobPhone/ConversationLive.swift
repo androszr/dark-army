@@ -98,6 +98,43 @@ enum ConversationLive {
         }
     }
 
+    /// The messages the Mac took that the agent recorded with their words in
+    /// another order (`CommChat.heard`), however old.
+    static func changed(receipts: [Receipt], sessionId: String,
+                        turns: [ConversationTurn], now: Double) -> [CommChat.Changed] {
+        guard !sessionId.isEmpty else { return [] }
+        let live: Set<Receipt.State> = [.queued, .sending, .sent, .accepted, .done]
+        let mine = receipts
+            .filter { r in
+                r.action == PhoneActions.reply
+                    && (r.fields["session_id"] ?? "") == sessionId && live.contains(r.state)
+            }
+            .sorted { $0.createdAt < $1.createdAt }
+            .map { r in
+                (r, (r.fields["text"] ?? "").trimmingCharacters(in: .whitespacesAndNewlines))
+            }
+        guard !mine.isEmpty else { return [] }
+        let all = said(turns)
+        let heard = CommChat.heard(mine.map { r, text in
+            CommChat.Sent(needle: normalised(text), at: r.createdAt, loose: r.state != .queued)
+        }, turns: all)
+        let waiting = zip(mine, heard).compactMap { pair, found -> CommChat.Echo? in
+            let (r, text) = pair
+            guard found == nil, !taken(r.state) || now - r.createdAt < echoLifetime
+            else { return nil }
+            return CommChat.Echo(id: r.id, text: text, sentAt: r.createdAt)
+        }
+        return zip(mine, heard).compactMap { pair, found in
+            let (r, text) = pair
+            guard let found, found.changed, taken(r.state) else { return nil }
+            let turn = all[found.turn]
+            guard !CommChat.madeGood(text, after: turn.seq, turns: all) else { return nil }
+            return CommChat.Changed(
+                id: r.id, seq: turn.seq, typed: text, arrived: turn.text,
+                resending: CommChat.resending(text, after: r.createdAt, in: waiting))
+        }
+    }
+
     /// The Mac answered 200 for it.
     static func taken(_ state: Receipt.State) -> Bool {
         state == .accepted || state == .done

@@ -43,6 +43,28 @@ final class ChatOutgoingTests: XCTestCase {
         let got = O.bubbles(records: [record("a", "done"), record("b", "done", at: 1001)],
                             turns: [said(1, "hello", 1002)], macSilent: false, now: 1003)
         XCTAssertEqual(got.map(\.id), ["b"])
+        // Recorded with its words in another order: no bubble at the foot, a
+        // mark under the turn, only for a press the Mac took.
+        let typed = "please look at the whole of the release notes, which I pressed"
+        let damaged = "please look at the whole of the release noteshich I pressed, w"
+        let turns = [said(4, damaged, 1002)]
+        XCTAssertEqual(O.changed(records: [record("c", "done", typed)], turns: turns, now: 1003).map(\.seq), [4])
+        XCTAssertTrue(O.changed(records: [record("c", "sending", typed)], turns: turns, now: 1003).isEmpty)
+        // A resend on its way holds the button; a refused one frees it.
+        do {
+            let line = CommChat.resendLine(typed, limit: 2000)
+            let waiting = O.changed(records: [record("c", "done", typed),
+                                              record("d", "queued", line, at: 1003)],
+                                    turns: turns, now: 1004)
+            let refused = O.changed(records: [record("c", "done", typed),
+                                              record("d", "refused", line, at: 1003)],
+                                    turns: turns, now: 1004)
+            XCTAssertEqual(waiting.map(\.resending) + refused.map(\.resending), [true, false])
+        }
+        XCTAssertTrue(O.bubbles(records: [record("c", "done", typed)], turns: turns,
+                                macSilent: false, now: 1003).isEmpty)
+        let resent = turns + [said(6, CommChat.resendLine(typed, limit: 2000), 1004)]
+        XCTAssertTrue(O.changed(records: [record("c", "done", typed)], turns: resent, now: 1005).isEmpty)
     }
 
     // MARK: - the ledger itself

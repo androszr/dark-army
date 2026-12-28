@@ -406,7 +406,10 @@ on a real CLI, `DARK_ARMY_REAL_CLAUDE=1`) and `test_terminal_line_enter.py`.
 
 *The words.* A tab outside a bracketed paste is typed as four spaces (`typed_line.spell_tabs`): Claude
 Code 2.1.352 draws an unfenced tab as four but moves its cursor by one, so the
-pieces after it land early and the message arrives reordered. Pieces of
+pieces after it land early and the message arrives reordered. So no tab key is ever sent for words, and
+the phone's line takes a tab like the desk's (every other C0 byte and DEL is still refused from the
+phone). A chat that still finds a message in another order says so (`docs/comm-composer.md`, *A
+message that arrived changed*). Pieces of
 `PTY_WRITE_CHUNK` (256); a leading Ctrl-U stays on the first piece. After each
 piece it looks every 20 ms until the box shows the words so far. A box that is
 empty or shows an earlier point is a program behind: after `BEHIND_SECONDS`

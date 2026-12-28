@@ -148,7 +148,7 @@ def spell_tabs(text: str) -> str:
 
 
 def clean(text: str) -> str:
-    return "".join(c for c in str(text or "")
+    return "".join(c for c in str(text or "").replace("\t", " ")
                    if c == "\n" or (c >= " " and c != "\x7f"))
 
 
