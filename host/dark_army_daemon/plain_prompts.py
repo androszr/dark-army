@@ -13,6 +13,10 @@ import os
 
 from . import scout_report
 
+#: The runs that are not written out: they are refused before anything opens.
+NEEDS_PACK = ("This needs the agent pack. Add it on the project's page under "
+              "Settings ▸ Projects.")
+
 #: Where each assistant reads a skill from, under the project and under home.
 _SKILL_DIRS = {
     "claude": (".claude/skills",),

@@ -16,6 +16,7 @@ import time
 
 import pytest
 
+from dark_army_daemon import plain_prompts
 from dark_army_daemon import (daemon_review, devices, dispatch, enrollment,
                               inbox_ack, origin, paths, review_run, steering)
 from dark_army_daemon.api_server import ApiServer, _Request, _OMITTABLE_SECTIONS
@@ -251,11 +252,25 @@ def test_the_pack_ledger_row_supplies_a_projects_own_steps(daemon, project):
 
 
 @pytest.mark.asyncio
-async def test_start_is_refused_with_the_launcher_off(daemon, project):
+async def test_start_is_refused_with_the_launcher_off(
+        daemon, project, monkeypatch):
     daemon.board_dispatch_enabled = False
     ok, detail = await daemon.start_review(str(project), "claude", [])
     assert not ok
     assert detail == "Dark Army is not allowed to start sessions (turn it on under Settings ▸ Board)"
+    # Without the pack no review run opens, and no goal's pilot: both are a
+    # skill of the project's, so the press says what is needed instead.
+    daemon.board_dispatch_enabled = True
+    monkeypatch.setattr(plain_prompts, "has_skill", lambda *a: False)
+    ok, detail = await daemon.start_review(str(project), "claude", [])
+    assert (ok, detail) == (False, plain_prompts.NEEDS_PACK)
+    goal, why = daemon._board.create({
+        "title": "Goal: ship it", "project": project.name, "kind": "goal",
+        "root": str(project), "tool": "claude", "column_name": "backlog"})
+    assert goal is not None, why
+    ok, detail = await daemon.dispatch_card(goal["id"],
+                                            allow_unplanned=True)
+    assert (ok, detail) == (False, plain_prompts.NEEDS_PACK)
     assert daemon.opened == []
 
 

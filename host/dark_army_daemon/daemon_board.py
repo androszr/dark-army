@@ -7014,6 +7014,13 @@ class BoardVerbsMixin:
         cwd = str(card.get("root") or "")
         head = batch[0] if batch else card
         resume = ""
+        # A goal's pilot is run by the pack's skills alone.
+        if str(card.get("kind") or "") == goals.KIND_GOAL \
+                and await self._lacks_skill(
+                    cwd, card["tool"],
+                    "autopilot" if card.get("plan_path") else "goal"):
+            return await self._queue_hard_refusal(
+                card, plain_prompts.NEEDS_PACK, queued_replay)
         # A goal card's pilot plans and never builds: it writes only the
         # goal's own notes and plans, so it works in the project folder, not
         # a card worktree. In one, its branch was later put through Review &

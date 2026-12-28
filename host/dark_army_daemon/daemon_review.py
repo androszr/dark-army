@@ -36,6 +36,7 @@ from . import dispatch
 from . import enrollment
 from . import origin
 from . import paths
+from . import plain_prompts
 from . import review_run
 from . import steering
 from . import scout_report
@@ -362,6 +363,10 @@ class ReviewVerbsMixin:
                 last_attempt=self._review_attempt or None)
             if not ok:
                 return False, detail
+            # A review, deploy or branch merge run opens on the project's
+            # review skill, and none of them is written out without it.
+            if await self._lacks_skill(canonical, str(tool), "review"):
+                return False, plain_prompts.NEEDS_PACK
             executable = await loop.run_in_executor(
                 None, dispatch.resolve_executable, str(tool))
             if not executable:
