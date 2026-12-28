@@ -14,13 +14,12 @@ from __future__ import annotations
 import os
 import shutil
 import subprocess
-import time
 from pathlib import Path
 from typing import Optional
 
 from dark_army_daemon import agents_poll, subprocess_env
 
-from . import dev_build
+from . import dev_build, launchd
 
 APPLE_TOOLS = "apple_tools"
 CLAUDE_CODE = "claude_code"
@@ -40,8 +39,14 @@ PYTHON_CANDIDATES = (
     "/Library/Frameworks/Python.framework/Versions/Current/bin/python3",
 )
 
-_shell_python = ""
-_shell_python_asked_at: Optional[float] = None
+_shell_python = subprocess_env.ShellAsk("python3")
+
+
+def look_again() -> None:
+    """A person opened Dark Army: the login shell may be asked once more for
+    whatever it has not found."""
+    agents_poll.claude_shell.look_again()
+    _shell_python.look_again()
 
 
 def _row(ident: str, problem: str = "", detail: str = "",
@@ -71,19 +76,13 @@ def apple_tools_missing() -> bool:
     """True when the only `python3` is Apple's stub with nothing behind it.
     The login shell is asked last, and only on such a Mac: its PATH is the one
     a session's hooks run with."""
-    global _shell_python, _shell_python_asked_at
     if _real_python(shutil.which("python3")):
         return False
     if any(_real_python(path) for path in PYTHON_CANDIDATES):
         return False
     if _developer_folder():
         return False
-    now = time.monotonic()
-    if _shell_python_asked_at is None or \
-            now - _shell_python_asked_at >= agents_poll.SHELL_ASK_AGAIN_SECONDS:
-        _shell_python_asked_at = now
-        _shell_python = subprocess_env.login_shell_which("python3")
-    return not _real_python(_shell_python)
+    return not _real_python(_shell_python.ask())
 
 
 def location_problem(bundle: Optional[Path]) -> dict:
@@ -91,12 +90,34 @@ def location_problem(bundle: Optional[Path]) -> dict:
     bundle and no problem."""
     if bundle is None:
         return _row(APP_LOCATION)
-    homes = (Path("/Applications"), Path.home() / "Applications")
-    if any(home in bundle.parents for home in homes):
+    if launchd.in_applications(bundle):
         return _row(APP_LOCATION)
     return _row(APP_LOCATION, "Move Dark Army to Applications",
                 "Quit it, drag Dark Army into the Applications folder and open "
-                "it from there, so that it keeps starting with your Mac.")
+                "it from there. This copy cannot be set to start with your "
+                "Mac.")
+
+
+#: Where `find_claude_binary` looks whatever the shell.
+LINK_CLAUDE = ('mkdir -p ~/.local/bin && '
+               'ln -s "$(command -v claude)" ~/.local/bin/claude')
+
+
+def claude_missing_row() -> dict:
+    """The words depend on whether the login shell can be asked at all (zsh
+    and bash only, `subprocess_env.user_shell`)."""
+    title = "Claude Code was not found"
+    if subprocess_env.user_shell():
+        return _row(
+            CLAUDE_CODE, title,
+            "Install Claude Code (code.claude.com). In the usual place it is "
+            "noticed within a minute. Elsewhere, open Dark Army again after "
+            "five minutes, or relaunch it.")
+    return _row(
+        CLAUDE_CODE, title,
+        "Install Claude Code (code.claude.com). Already installed? Dark Army "
+        "cannot ask your shell where it is. Run this in Terminal to link it "
+        "where Dark Army looks.", LINK_CLAUDE)
 
 
 def rows() -> tuple:
@@ -110,10 +131,7 @@ def rows() -> tuple:
             "xcode-select --install")
     claude = _row(CLAUDE_CODE)
     if not agents_poll.ask_login_shell_for_claude():
-        claude = _row(
-            CLAUDE_CODE, "Claude Code was not found",
-            "Install Claude Code (code.claude.com). Dark Army notices by "
-            "itself within a few minutes.")
+        claude = claude_missing_row()
     bundle = dev_build.bundle_path() if dev_build.is_frozen() else None
     return (tools, claude, location_problem(bundle))
 
@@ -123,7 +141,7 @@ def port_row(blocked: str) -> dict:
     daemon's words or ""."""
     if not blocked:
         return _row(DAEMON_PORT)
-    return _row(DAEMON_PORT, "Another Dark Army is running on this Mac",
+    return _row(DAEMON_PORT, "Dark Army's address on this Mac is taken",
                 blocked)
 
 

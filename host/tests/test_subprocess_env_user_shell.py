@@ -6,6 +6,7 @@ was missing in every card's session, because the broker and its terminals
 start under launchd and no profile ever ran."""
 import asyncio
 import os
+import signal
 import subprocess
 import sys
 
@@ -62,50 +63,90 @@ def test_an_unreadable_account_entry_means_no_shell(monkeypatch):
 
 def test_claude_is_found_where_only_the_login_shell_finds_it(
         monkeypatch, tmp_path, shell_on):
-    """A version manager's install: the answer is untrusted text, kept once,
-    read by every later lookup, and its folder joins PATH (`node` is there)."""
+    """A version manager's install: the answer is untrusted text, read as soon
+    as its line is in (a helper the profile left running holds the pipe open),
+    every wait is bounded, the profile is not run for ever, and the folder
+    joins PATH (`node` is there)."""
     from dark_army_daemon import agents_poll
     bin_dir = tmp_path / "nvm" / "bin"
     bin_dir.mkdir(parents=True)
     claude = bin_dir / "claude"
     claude.write_text("#!/bin/sh\n")
     claude.chmod(0o755)
-    answer = []
+    answer, held, killed, asks = [], [], [], []
 
     class Shell:
-        """What a login shell prints, a profile's own noise first."""
+        """A login shell whose output pipe never closes."""
+        pid = 4242
 
         def __init__(self, argv, **kwargs):
             assert argv[1:4] == ["-l", "-i", "-c"]
             assert kwargs["start_new_session"] is True
+            assert kwargs["cwd"] == os.path.expanduser("~")
+            asks.append(argv)
+            read, write = os.pipe()
+            held.append(write)
+            os.write(write, f"noise\n{answer[-1]}\n".encode())
+            self.stdout = os.fdopen(read, "rb")
 
-        def communicate(self, timeout=None):
-            return f"noise\n{answer[-1]}\n".encode(), None
+        def wait(self, timeout=None):
+            assert timeout is not None
+            if answer[-1] == "":
+                raise subprocess.TimeoutExpired("shell", timeout)
 
     monkeypatch.setattr(subprocess_env.subprocess, "Popen", Shell)
+    monkeypatch.setattr(subprocess_env.os, "killpg",
+                        lambda pid, sig: killed.append(pid))
     monkeypatch.setattr(subprocess_env, "user_shell", lambda: "/bin/zsh")
+    monkeypatch.setattr(subprocess_env, "SHELL_WHICH_SECONDS", 0.05)
 
     def said(text):
-        answer.append(f"dark-army-which:{text}")
+        answer.append(f"dark-army-which:{text}" if text is not None else "")
         return subprocess_env.login_shell_which("claude")
 
     assert said("claude: aliased to x") == said("claude") == ""
     assert said(tmp_path / "gone") == said(bin_dir) == ""
-    answer.append(f"dark-army-which:{claude}")
+    real = os.path.realpath(claude)
+    assert said(claude) == real and killed == []
+    bin_dir.chmod(0o777)  # anybody could swap the program
+    assert said(claude) == ""
+    bin_dir.chmod(0o755)
+    assert said(None) == "" and killed == [4242]  # silent: ended, not waited on
+
+    asks.clear()
+    clock = [0.0]
+    monkeypatch.setattr(subprocess_env.time, "monotonic", lambda: clock[0])
+    monkeypatch.setattr(subprocess_env, "SHELL_WHICH_SECONDS", 1.0)
+    remembered = subprocess_env.ShellAsk("claude")
+    answer.append("dark-army-which:")
+
+    def later():
+        clock[0] += subprocess_env.SHELL_ASK_AGAIN_SECONDS
+        return remembered.ask()
+
+    later(), later(), later(), later(), later()
+    assert len(asks) == subprocess_env.SHELL_MISSES
+    remembered.look_again()
+    later(), later()
+    assert len(asks) == subprocess_env.SHELL_MISSES + 1
+    monkeypatch.undo()
+
+    monkeypatch.setattr(subprocess_env, "login_shell_which", lambda name: real)
     monkeypatch.setenv("PATH", "/nowhere")
     monkeypatch.setattr(agents_poll, "CLAUDE_CANDIDATES", ())
-    monkeypatch.setattr(agents_poll, "_from_shell", "")
-    monkeypatch.setattr(agents_poll, "_shell_asked_at", None)
+    monkeypatch.setattr(agents_poll, "claude_shell",
+                        subprocess_env.ShellAsk("claude"))
     assert agents_poll.find_claude_binary() is None  # never asks by itself
-    real = os.path.realpath(claude)
     assert agents_poll.ask_login_shell_for_claude() == real
     assert os.environ["PATH"] == f"/nowhere:{os.path.dirname(real)}"
+    for write in held:
+        os.close(write)
 
 
 @pytest.mark.slow
 @pytest.mark.skipif(not os.access("/bin/zsh", os.X_OK), reason="no zsh")
 def test_the_profile_export_reaches_the_agent_and_the_pid_is_kept(
-        tmp_path, shell_on):
+        tmp_path, shell_on, monkeypatch):
     """A real zsh, a throwaway profile: the export the profile computes is
     in the program's environment, and the pid is the program's own."""
     (tmp_path / ".zshrc").write_text(
@@ -121,6 +162,36 @@ def test_the_profile_export_reaches_the_agent_and_the_pid_is_kept(
     pid, value = out.strip().splitlines()[-1].split(" ", 1)
     assert int(pid) == proc.pid
     assert value == "from-profile"
+
+    # The lookup, against the two profiles that leave something holding the
+    # output open: an ordinary `&`, and a helper in a session of its own.
+    bin_dir = tmp_path / "bin"
+    bin_dir.mkdir()
+    claude = bin_dir / "claude"
+    claude.write_text("#!/bin/sh\n")
+    claude.chmod(0o755)
+    pids = tmp_path / "pids"
+    monkeypatch.setenv("HOME", str(tmp_path))
+    monkeypatch.setenv("ZDOTDIR", str(tmp_path))
+    monkeypatch.setattr(subprocess_env, "user_shell", lambda: "/bin/zsh")
+    own_session = (f"{sys.executable} -c 'import subprocess; print(subprocess"
+                   ".Popen([\"sleep\", \"30\"], start_new_session=True).pid)'")
+    try:
+        for_both = f'export PATH="{bin_dir}:$PATH"\n'
+        (tmp_path / ".zshrc").write_text(
+            f'{for_both}sleep 30 &\necho $! >> "{pids}"\n')
+        ordinary = subprocess_env.login_shell_which("claude")
+        (tmp_path / ".zshrc").write_text(f'{for_both}{own_session} >> "{pids}"\n')
+        detached = subprocess_env.login_shell_which("claude")
+    finally:
+        started = pids.read_text().split() if pids.exists() else []
+        for helper in started:  # this test's own two sleeps
+            try:
+                os.kill(int(helper), signal.SIGKILL)
+            except ProcessLookupError:
+                pass
+    assert ordinary == detached == os.path.realpath(claude)
+    assert len(started) == 2
 
 
 def test_the_broker_is_sent_the_shell_wrapped_argv(monkeypatch, shell_on):

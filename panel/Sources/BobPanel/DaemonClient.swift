@@ -141,9 +141,7 @@ final class DaemonClient: ObservableObject {
             answerBars.take(context)
             // The desk token arriving frees the analytics hold (`PanelAnalytics`).
             if !context.deskToken.isEmpty { PanelAnalytics.flushHeld() }
-            if context.apiBlocked.isEmpty != oldValue.apiBlocked.isEmpty {
-                apiBlockedChanged()
-            }
+            if mayConnect(context) != mayConnect(oldValue) { connectionChanged() }
         }
     }
 
@@ -153,7 +151,16 @@ final class DaemonClient: ObservableObject {
     private var started = false
     /// The port asked. A client nobody started (a test's frame drawn off
     /// screen) asks port 0, so it never reads the running Dark Army.
-    private var reach: Int { started && context.apiBlocked.isEmpty ? port : 0 }
+    private var reach: Int { started && mayConnect(context) ? port : 0 }
+    /// Run by hand (`swift run`): no menu bar will ever vouch for the port.
+    var byHand = false
+    /// **Closed until the menu bar says the port is this account's own**,
+    /// which a desk token means: before the bind is tried, another account's
+    /// daemon may be the one answering.
+    private func mayConnect(_ context: PanelContext) -> Bool {
+        context.apiBlocked.isEmpty
+            && (byHand || context.olderApp || !context.deskToken.isEmpty)
+    }
     private var task: Task<Void, Never>?
     /// The limit-bar poll, which the stream cannot stand in for — see `start`.
     private var usageTask: Task<Void, Never>?
@@ -339,7 +346,7 @@ final class DaemonClient: ObservableObject {
         // Nothing to read for a window nobody is looking at — see `visible`,
         // which is what starts this again.
         guard visible || boardOpen, task == nil,
-              context.apiBlocked.isEmpty else { return }
+              mayConnect(context) else { return }
         task = Task { [weak self] in
             while !Task.isCancelled {
                 await self?.readEvents()
@@ -366,10 +373,10 @@ final class DaemonClient: ObservableObject {
         }
     }
 
-    /// Whoever holds the port is not this account's Dark Army: drop the stream
-    /// and everything read from it. Free again, attach as usual.
-    private func apiBlockedChanged() {
-        if context.apiBlocked.isEmpty {
+    /// Attach once the port is vouched for; when it stops being, drop the
+    /// stream and everything read from it.
+    private func connectionChanged() {
+        if mayConnect(context) {
             if started { start() }
             return
         }
@@ -380,6 +387,13 @@ final class DaemonClient: ObservableObject {
         carried = Snapshot()
         carriedStamps = [:]
         snapshot = Snapshot()
+        doneArchive.reset()
+        cardHold.reset()
+        usage = []
+        historyHeld = []
+        insightsHeld = []
+        historyLoad = .idle
+        insightsLoad = .idle
     }
 
     func stop() {

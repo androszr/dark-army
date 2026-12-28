@@ -22,7 +22,6 @@ import logging
 import os
 import shutil
 import signal
-import threading
 import time
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -126,13 +125,8 @@ class AgentRecord:
         return Path(self.cwd).name if self.cwd else ""
 
 
-#: What the login shell answered when the list missed, and when it was asked.
-_from_shell = ""
-_shell_asked_at: Optional[float] = None
-_shell_lock = threading.Lock()
-
-#: A miss is asked again no sooner than this (installed since).
-SHELL_ASK_AGAIN_SECONDS = 300.0
+#: Claude Code as the login shell finds it, when the list misses.
+claude_shell = subprocess_env.ShellAsk("claude")
 
 
 def ask_login_shell_for_claude() -> Optional[str]:
@@ -142,23 +136,16 @@ def ask_login_shell_for_claude() -> Optional[str]:
     `find_claude_binary` reads it, so a session starts from it too. Its folder
     is appended to this process's PATH: an npm install is a `node` script and
     `node` sits beside it."""
-    global _from_shell, _shell_asked_at
-    with _shell_lock:
-        found = find_claude_binary()
-        if found:
-            return found
-        now = time.monotonic()
-        if _shell_asked_at is not None \
-                and now - _shell_asked_at < SHELL_ASK_AGAIN_SECONDS:
-            return None
-        _shell_asked_at = now
-        _from_shell = subprocess_env.login_shell_which("claude")
-        if _from_shell:
-            os.environ["PATH"] = subprocess_env.with_login_path(
-                os.environ.get("PATH", ""), [os.path.dirname(_from_shell)])
-            logger.info("Claude Code found through the login shell at %s",
-                        _from_shell)
-        return _from_shell or None
+    found = find_claude_binary()
+    if found:
+        return found
+    found = claude_shell.ask()
+    if not found:
+        return None
+    os.environ["PATH"] = subprocess_env.with_login_path(
+        os.environ.get("PATH", ""), [os.path.dirname(found)])
+    logger.info("Claude Code found through the login shell at %s", found)
+    return found
 
 
 def find_claude_binary() -> Optional[str]:
@@ -173,9 +160,9 @@ def find_claude_binary() -> Optional[str]:
         if os.path.isfile(path) and os.access(path, os.X_OK):
             return path
     # Never asks here: this is called on the event loop.
-    if _from_shell and os.path.isfile(_from_shell) \
-            and os.access(_from_shell, os.X_OK):
-        return _from_shell
+    shell = claude_shell.found
+    if shell and os.path.isfile(shell) and os.access(shell, os.X_OK):
+        return shell
     return None
 
 

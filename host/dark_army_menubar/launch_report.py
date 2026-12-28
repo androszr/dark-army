@@ -110,6 +110,6 @@ def login_outcome(result, *, already: bool = False,
     if written:
         # Written, never loaded: the detail says it starts at the next login.
         return CHANGED, detail or "login item set up, starts at your next login"
-    if getattr(result, "deferred", False):
-        return SKIPPED, detail
+    # A copy outside Applications lands here too: `failed` is what draws the
+    # detail ("move Dark Army to Applications first").
     return FAILED, detail or "login item not written"

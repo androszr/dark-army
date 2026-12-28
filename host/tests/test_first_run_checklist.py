@@ -413,8 +413,9 @@ def test_login_outcome_table():
     assert lr.login_outcome(EnableResult(True, "starts at your next login")) == \
         ("changed", "starts at your next login")
     assert lr.login_outcome(EnableResult(False, ""))[0] == "failed"
+    # Outside Applications: the sentence must survive the panel's line.
     assert lr.login_outcome(EnableResult(False, "move it", deferred=True)) == \
-        ("skipped", "move it")
+        ("failed", "move it")
     assert lr.login_outcome(None, already=True) == ("unchanged", "login item already set up")
     assert lr.login_outcome(None) == ("unknown", "login item result not reported")
     assert lr.login_outcome(None, error=OSError("x"))[0] == "failed"
@@ -620,13 +621,19 @@ def test_claude_code_arriving_later_clears_its_row_and_registers_once(
         start=lambda: started.append(kw["name"])))
     app = object.__new__(A.BobCompanionApp)
     app._settings = {"channel_enabled": True}
+    pushed = []
+    monkeypatch.setattr(A, "callAfter", lambda *args: pushed.append(args))
     app._check_setup()
     assert not sc.found(app._setup_rows, sc.CLAUDE_CODE) and started == []
+    # A shell Dark Army cannot ask (fish) is told what to do instead.
+    monkeypatch.setattr(sc.subprocess_env, "user_shell", lambda: "")
+    assert sc.claude_missing_row()["command"] == sc.LINK_CLAUDE
     there.append(True)
     app._check_setup()
     app._check_setup()
     assert sc.found(app._setup_rows, sc.CLAUDE_CODE)
     assert started == ["channel-install-found"]
+    assert len(pushed) == 2  # once per change, never for the same answer
 
 
 # ── the context push carries both facts ──────────────────────────────────────

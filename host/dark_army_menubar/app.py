@@ -2024,11 +2024,6 @@ class BobCompanionApp(rumps.App, DaemonObserver):
             # never has to: `check_staleness` is a glob+stat file-tree walk,
             # and it used to run on the AppKit thread on this same 30s cadence.
             probes = self._compute_panel_probes()
-            # Before the hand-back below, whose context push carries the rows.
-            try:
-                self._check_setup()
-            except Exception:
-                logger.warning("could not check the setup", exc_info=True)
             # Each extra account's folder, read here off the main thread,
             # and the daemon's per-account readings (in-memory dicts).
             statuses, readings = self._read_account_facts(accounts)
@@ -2045,6 +2040,7 @@ class BobCompanionApp(rumps.App, DaemonObserver):
                           helpers)
 
         threading.Thread(target=work, daemon=True).start()
+        self._start_setup_check()
 
     @staticmethod
     def _enrollment_mtime() -> int:
@@ -4159,6 +4155,7 @@ class BobCompanionApp(rumps.App, DaemonObserver):
         just allowed notifications expects the warning to go. Coalesced in
         the notifier; the answer arrives through `_on_notification_status`.
         Never a second authorization request."""
+        setup_checks.look_again()
         n = getattr(self, "_notifier", None)
         if n is None:
             return
@@ -5547,14 +5544,33 @@ class BobCompanionApp(rumps.App, DaemonObserver):
         value = read() if callable(read) else ""
         return value if isinstance(value, str) else ""
 
+    def _start_setup_check(self) -> None:
+        """`_check_setup` on a thread of its own, one at a time: it may wait on
+        a login shell, and the limit bars must not."""
+        if self.__dict__.get("_setup_checking"):
+            return
+        self._setup_checking = True
+
+        def work():
+            try:
+                self._check_setup()
+            except Exception:
+                logger.warning("could not check the setup", exc_info=True)
+            finally:
+                self._setup_checking = False
+
+        threading.Thread(target=work, name="setup-check", daemon=True).start()
+
     def _check_setup(self) -> None:
         """What this Mac still lacks (`setup_checks`), for the panel's rows,
         and the board server registered once Claude Code turns up.
 
-        The limits worker's, never the AppKit thread's: it asks a login shell
-        and `xcode-select`."""
+        Never the AppKit thread's: it asks a login shell and `xcode-select`."""
         rows = setup_checks.rows()
+        changed = rows != self.__dict__.get("_setup_rows")
         self._setup_rows = rows
+        if changed:
+            callAfter(self._push_panel_context, False)
         if not setup_checks.found(rows, setup_checks.CLAUDE_CODE):
             self._claude_was_missing = True
         elif self.__dict__.pop("_claude_was_missing", False):
