@@ -181,7 +181,7 @@ OUTSIDE_DRAWINGS = {
 #: What no test can draw: named in the index beside its drawing.
 DRAWN_BY_IOS = {
     "OutsidePictures": ("out-notification", "out-notification-actions", "out-controls",
-                        "out-island-compact", "out-lease-reminder", "out-siri"),
+                        "out-lease-reminder", "out-siri"),
 }
 
 #: The system's own menus: a test cannot open one. The rows are checked by test.
