@@ -164,6 +164,12 @@ _TOOL_NAMES = {
     "web": frozenset({"webfetch", "websearch", "web_fetch", "web_search"}),
 }
 
+#: The Mac's own note beside a shape-2 state it sent: the working sessions
+#: without their helpers, so a change in helpers alone can be told from a
+#: session starting or stopping. In no key tuple, so `same` ignores it and
+#: the connector, which names every field it posts, never sends it.
+SESSIONS_KEY = "_sessions"
+
 #: Which card a phone draws. 1 is the face-only card (an older phone, and
 #: the default for an entry that never said); 2 is the fleet card.
 SHAPES = (1, 2)
@@ -189,7 +195,8 @@ def is_up(counts) -> bool:
 
     A fleet of only standing-by agents is not up — a session left open for
     hours would otherwise pin a card until the eight-hour cap. A missing
-    key is zero, not an error.
+    key is zero, not an error. Sessions and waiters alone decide it: helpers
+    alone never put it up.
     """
     if not isinstance(counts, dict):
         return False
@@ -259,7 +266,10 @@ def queue_fields(items) -> dict:
 def fleet_state(counts, figures, face, queue=None, needs_you=None) -> dict:
     """One shape-2 content state: the face, the three counts, the figures.
 
-    Exactly `STATE_KEYS`. ``needs_you`` is the one need-you number the
+    Exactly `STATE_KEYS`. ``working`` is working agents and their helpers
+    (``counts["working"] + counts["subagents"]``, the menu-bar strip's rule,
+    `_compose_strip`, and the phone's `Counts.workingWithHelpers`).
+    ``needs_you`` is the one need-you number the
     caller hands in, else ``counts["attention"]``, and
     ``standing_by`` is ``counts["idle"]``. ``cost_usd`` is the figure
     rounded to the cent **only when it is not None** — the key is absent
@@ -280,7 +290,8 @@ def fleet_state(counts, figures, face, queue=None, needs_you=None) -> dict:
         "since": base.get("since", 0),
         "session_id": str(base.get("session_id") or ""),
         "run_id": str(base.get("run_id") or ""),
-        "working": _as_int(counts.get("working")),
+        "working": (max(0, _as_int(counts.get("working")))
+                    + max(0, _as_int(counts.get("subagents")))),
         "needs_you": _as_int(
             counts.get("attention") if needs_you is None else needs_you),
         "standing_by": _as_int(counts.get("idle")),
@@ -833,17 +844,25 @@ def same(a: dict | None, b: dict | None) -> bool:
 
 
 def figures_only_change(a: dict | None, b: dict | None) -> bool:
-    """True when two states differ, and only in the figures (or `since`).
+    """True when two states differ only in what may wait: the figures,
+    `since`, or helpers.
 
     Equal on every key but ``since`` and `FIGURE_KEYS`, and not `same`.
-    A count, the face or the event is not this — those send at once. A
-    dime of cost, or a quantised token step, is.
+    ``working`` is skipped too when both states carry an equal
+    `SESSIONS_KEY`: the sum moved and the sessions did not, so only helpers
+    did. A missing note on either side makes it a plain count change. A
+    session starting or stopping, another count, the face, the ask or the
+    queue is not this — those send at once. A dime of cost, a quantised
+    token step or a helper is.
     """
     if not isinstance(a, dict) or not isinstance(b, dict):
         return False
     if same(a, b):
         return False
     figures = set(FIGURE_KEYS)
+    sessions = a.get(SESSIONS_KEY)
+    if sessions is not None and sessions == b.get(SESSIONS_KEY):
+        figures.add("working")
     for key in STATE_KEYS + ACTION_KEYS + ASK_KEYS + QUEUE_KEYS:
         if key == "since" or key in figures:
             continue
@@ -853,7 +872,7 @@ def figures_only_change(a: dict | None, b: dict | None) -> bool:
 
 
 __all__ = ["KINDS", "LIVE_BUCKETS", "FACE_KEYS", "COUNT_KEYS", "FIGURE_KEYS",
-           "STATE_KEYS", "ACTION_KEYS", "ASK_KEYS", "QUEUE_KEYS", "QUEUE_SOURCES",
+           "STATE_KEYS", "SESSIONS_KEY", "ACTION_KEYS", "ASK_KEYS", "QUEUE_KEYS", "QUEUE_SOURCES",
            "QUEUE_COUNT_MAX", "queue_fields", "TOOL_CLASSES", "SHAPES", "SINCE_TOLERANCE_SECONDS",
            "listed_sessions", "shown_sessions", "waiters", "subject", "carded_sessions", "content_state", "same",
            "title_key", "tool_class", "is_up", "empty_face", "fleet_state",
