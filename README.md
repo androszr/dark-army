@@ -102,7 +102,7 @@ You need:
    dark-army`) and with Codex when it is installed (`dark-army-board`), which
    every new session starts; a login item (`~/Library/LaunchAgents`), which
    starts Dark Army each time you log in (switch it off in Settings; in
-   0.13.0 it does not work yet, so open the app yourself); and a
+   0.13.0 and 0.14.0 it does not work yet, so open the app yourself); and a
    log folder, `~/Library/Logs/DarkArmy`. Dark Army also keeps its own state
    in `~/.dark-army`. The full list, including the title keys in
    `~/.codex/config.toml` and `~/.grok/config.toml`, is in
