@@ -13,6 +13,7 @@ import json
 import os
 import re
 import shutil
+import stat
 import subprocess
 import sys
 import time
@@ -20,7 +21,7 @@ from pathlib import Path
 
 import pytest
 
-from dark_army_daemon import enrollment, machine_runner
+from dark_army_daemon import enrollment, machine_runner, machine_watch
 
 REPO = Path(__file__).resolve().parents[2]
 ID = "0a1b2c3d"
@@ -325,6 +326,28 @@ def test_swift_a_run_goes_there_and_a_few_red_ones_run_again_in_this_line(
     assert machine_runner.leads_out(build)
     (home / "second").unlink()
     assert not machine_runner.leads_out(build)
+    # A folder that cannot be listed, or not entered, may hide one: made new too.
+    shut, listed = build / "shut", build / "listed"
+    shut.mkdir()
+    listed.mkdir()
+    (listed / "link").symlink_to(home)
+    shut.chmod(0o000)
+    listed.chmod(0o400)
+    assert machine_runner.leads_out(build)
+    machine_watch.remove(build, "shut")
+    assert not os.path.lexists(shut) and machine_runner.leads_out(build)
+    machine_watch.remove(build, "listed")
+    assert not os.path.lexists(listed) and not machine_runner.leads_out(build)
+    # A locked link outlives the clearing: then nothing is built there.
+    (build / "locked").symlink_to(home / "nowhere")
+    os.chflags(build / "locked", stat.UF_IMMUTABLE, follow_symlinks=False)
+    said_there = (home / "swift-said").read_text()
+    code, out, err = run()
+    os.chflags(build / "locked", 0, follow_symlinks=False)
+    assert code and "needs Prepare" in err and (home / "swift-said").read_text() == said_there
+    (build / "locked").unlink()
+    (build / "good").write_text("")
+    om.link.change_state(folder, ID, lambda s: s.update(swift_rest={}))
     code, out, err = run(there=["broken"])
     state = om.link.read_state(folder)[ID]
     assert code and "did not compile there" in err
@@ -342,6 +365,7 @@ def test_swift_a_run_goes_there_and_a_few_red_ones_run_again_in_this_line(
             _rows(folder, "test-machine-runs.jsonl")] == [
         ("phone", "passed", ""), ("panel", "passed", ""), ("panel", "passed", ""),
         ("panel", "passed", ""),
+        *[("panel", "nothing", "not_ready"), ("panel", "failed", "not_ready")],
         *[("panel", "nothing", "unclear"), ("panel", "failed", "unclear")] * 2,
         ("panel", "failed", "")]
     # The few count for the card as the whole run they stand for.

@@ -494,7 +494,8 @@ def keep(commit: str) -> None:
 def leads_out(build: Path) -> bool:
     """Whether a link in a kept build folder leads out of it, or a file has a
     second name that may be outside: the next build would write there. A build of
-    either app leaves only links inside (`debug`), and no second names."""
+    either app leaves only links inside (`debug`), and no second names. What
+    cannot be read may hide one."""
     inside = os.path.realpath(str(build)) + os.sep
 
     def out(path: str) -> bool:
@@ -502,8 +503,15 @@ def leads_out(build: Path) -> bool:
         if stat.S_ISLNK(info.st_mode):
             return not os.path.realpath(path).startswith(inside)
         return stat.S_ISREG(info.st_mode) and info.st_nlink > 1
-    return any(out(os.path.join(where, name)) for where, folders, files in os.walk(str(build))
-               for name in folders + files)
+
+    def closed(error: OSError) -> None:
+        raise error
+    try:
+        return any(out(os.path.join(where, name))
+                   for where, folders, files in os.walk(str(build), onerror=closed)
+                   for name in folders + files)
+    except OSError:
+        return True
 
 
 def testing(tree: Path, folder: Path, head: dict) -> tuple:
@@ -527,6 +535,8 @@ def testing(tree: Path, folder: Path, head: dict) -> tuple:
     build = shared(head["kind"])
     if os.path.lexists(str(build / BUILDING)) or leads_out(build):
         machine_watch.remove(home().resolve(), "swift", head["kind"])
+        if os.path.lexists(str(build)):  # something in it is locked
+            raise Stop("not_ready")
         build = shared(head["kind"])
     machine_watch.write_new(build, BUILDING, "")
     os.utime(str(build))  # used now: the oldest goes first when room is short

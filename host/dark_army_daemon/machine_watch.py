@@ -192,9 +192,10 @@ def _take_out(at: int, name: str) -> None:
         return
     if info.st_dev != os.fstat(at).st_dev:
         raise OSError("another disk")  # something is mounted there: not ours
+    # One that lets nobody in goes as well.
+    os.chmod(name, 0o700, dir_fd=at, follow_symlinks=False)
     fd = os.open(name, _FOLDER, dir_fd=at)
     try:
-        os.fchmod(fd, 0o700)
         _empty(fd)
     finally:
         os.close(fd)

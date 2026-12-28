@@ -159,7 +159,8 @@ the one before, a link is taken away itself, never followed, and a disk mounted
 there is left alone. Every folder that stays between runs is looked at before it
 is used, and made new when a link stands in its place. A build folder is
 also walked through before each build: with a link in it that leads out, or a file
-that has a second name, it is made new, for a build would write there. Builds of
+that has a second name, or a folder that cannot be read, it is made new, for a build
+would write there. When something locked keeps it from going, nothing is built there. Builds of
 both apps leave only links inside. The iPhone app stays installed in the simulator, once: each run replaces it.
 
 ## A merge, tested on both
