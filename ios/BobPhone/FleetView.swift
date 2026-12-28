@@ -754,7 +754,7 @@ struct FleetView: View {
     }
 }
 
-/// The project chip strip, the Board's filter: `ALL` pinned outside the sideways scroll, one chip per name,
+/// The project chip strip, the Board's and the Dashboard's switch: `ALL` pinned outside the sideways scroll, one chip per name,
 /// the highlighted chip always the one resolved by `FleetProjects.resolve`.
 /// It owns no selection — the one shared `PhoneProjectChoice` holds it and
 /// passes the resolved name in as `active`; a press hands the facts back
@@ -784,7 +784,7 @@ struct PhoneProjectStrip: View {
     /// Which surface this strip is (`PhoneTab.rawValue`): the Mac's refusal of
     /// a + is drawn only on the surface whose press raised it.
     var surface = ""
-    /// The strip pinned above a list (the Board's): a row as tall as one
+    /// The strip pinned above a page (the Board's, the Dashboard's): a row as tall as one
     /// 44pt tap target, the chips drawn slimmer inside it, and the chosen
     /// chip brought into view. Off everywhere else.
     var pinned = false

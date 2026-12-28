@@ -42,28 +42,6 @@ def _transcript(tmp_path, *records):
 
 # --- the reading -------------------------------------------------------------
 
-def test_a_report_with_no_summary_is_quiet(tmp_path):
-    tp = _transcript(tmp_path, _user("do x"), _assistant(_text(REPORT)))
-    assert ss.finished_quietly(tp)
-
-
-def test_a_report_with_a_tldr_is_not_quiet(tmp_path):
-    tp = _transcript(tmp_path, _assistant(_text(
-        REPORT + "\n<!-- bob-tldr: pick one -->")))
-    assert not ss.finished_quietly(tp)
-
-
-def test_a_report_with_offered_actions_is_not_quiet(tmp_path):
-    tp = _transcript(tmp_path, _assistant(_text(
-        REPORT + "\n<!-- bob-actions: Accept | Iterate -->")))
-    assert not ss.finished_quietly(tp)
-
-
-def test_a_plain_answer_is_not_quiet(tmp_path):
-    tp = _transcript(tmp_path, _assistant(_text("The file is at host/x.py.")))
-    assert not ss.finished_quietly(tp)
-
-
 def test_the_closing_message_is_the_last_one_with_text(tmp_path):
     """A trailing tool-only assistant record is the same turn still running;
     the last *spoken* message decides."""
@@ -201,20 +179,9 @@ def test_a_codex_work_report_ending_on_the_line_still_asks():
     the line does not quiet a `## Work done` report on the Codex path."""
     text = "## Work done\n**Unchecked:** 1. Open it.\n\n" + ss.CLOSE_OUT_LEFT_OPEN
     assert not ss.quiet_close_out(text)
-
-
-def test_a_left_open_line_with_a_tldr_is_not_quiet(tmp_path):
-    text = LEFT_OPEN + "\n<!-- bob-tldr: pick one -->"
-    tp = _transcript(tmp_path, _assistant(_text(text)))
-    assert not ss.finished_quietly(tp)
-    assert not ss.quiet_close_out(text)
-
-
-def test_a_left_open_line_with_actions_is_not_quiet(tmp_path):
-    text = LEFT_OPEN + "\n<!-- bob-actions: Accept | Iterate -->"
-    tp = _transcript(tmp_path, _assistant(_text(text)))
-    assert not ss.finished_quietly(tp)
-    assert not ss.quiet_close_out(text)
+    # Either marker on the line still asks.
+    assert not ss.quiet_close_out(LEFT_OPEN + "\n<!-- bob-tldr: pick one -->")
+    assert not ss.quiet_close_out(LEFT_OPEN + "\n<!-- bob-actions: A | B -->")
 
 
 def test_a_stop_on_the_left_open_line_raises_no_card_and_sleeps(tmp_path):

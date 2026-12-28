@@ -1225,7 +1225,158 @@ def test_open_asks_counts_what_only_the_person_can_answer(daemon, monkeypatch):
             ("q2", "question", {"with_who": "Lead Agents"}),
             ("bob", "question", {}),
             ("t1", "turn", {}))]}
-    assert d.open_asks_for_person() == (2, 1)
+    assert d.open_asks_for_person() == (2, 1, 0)
+
+
+def test_quoted_title_never_leaves_a_chat_question_called_on_screen(
+        daemon, monkeypatch):
+    d, _store = daemon
+    monkeypatch.setattr(d, "_chief_session_id", lambda: "bob")
+    monkeypatch.setattr(d, "_permission_snapshot", lambda: [])
+    d._agents_snapshot_cache = {"waiting": [
+        {"session_id": sid, "waiting_reason": "question", **more}
+        for sid, more in (
+            ("dialog", {"question": {"text": "Which?"}, "_staff_asks": True}),
+            ("textless", {"state": "waiting"}),
+            ("chat", {"state": "idle", "_staff_asks": True}))]}
+    assert d.open_asks_for_person() == (0, 2, 1)
+    assert chief.waiting_line([], *d.open_asks_for_person()) == (
+        "2 questions on screen wait for you: answer them on the Mac or phone. "
+        "1 question asked in a chat waits for you: answer it there.")
+    assert chief.waiting_line([], 0, 0, 1) == (
+        "1 question asked in a chat waits for you: answer it there.")
+
+
+ASKED_CHIEF = "Done. Shall I also rename it, or leave it to you?"
+
+
+def _staff_tab(d, monkeypatch, *, chief="bob", midturn=False, typed=0.0,
+               state="idle"):
+    """A staff tab the Chief Agent's line was typed into `typed` seconds ago
+    (`None`: it never reached a terminal)."""
+    from dark_army_daemon import input_draft, origin
+
+    monkeypatch.setattr(d, "_chief_session_id", lambda: chief)
+    d._active_notifications.pop("dl", None)
+    d._prompt_submits.pop("dl", None)
+    d.__dict__.get("_hand_typed", {}).pop("dl", None)
+    d._session_states["dl"] = {
+        "state": state, "last_event": time.time(), "prompted": True,
+        "subagents": set(), "origin": origin.stamp("mission")}
+    record = {"target": "support", "at": time.time(), "seen_working": True,
+              "before": "", "submits": 0, "typed": "t1"}
+    if midturn:
+        record["midturn"] = True
+    d._chief_state()["delegations"]["dl"] = record
+    if typed is None:
+        return
+    d.__dict__.setdefault("_typed_delegate", {})["dl"] = {
+        "token": "t1", "kind": "handoff", "route": "",
+        "text": input_draft.fold("go")}
+    d._line_stamp(SimpleNamespace(composed=True, words="go", handle="h",
+                                  at=0.0), "dl")
+    token, at = d._hand_typed["dl"]
+    d._hand_typed["dl"] = (token, at - typed)
+
+
+async def _prompted(d):
+    await d._handle_message({
+        "event": "dismiss", "hook": "UserPromptSubmit", "session_id": "dl"})
+
+
+async def _ends_asking(d):
+    await d._route_lifecycle({
+        "event": "add", "hook": "Stop", "session_id": "dl",
+        "message": "Waiting for input", "asks_person": True,
+        "asks_outright": True})
+
+
+def _waits(d):
+    d._session_states["dl"]["last_event_monotonic"] -= 10
+    return d._reconciled_categories()["dl"] == "waiting"
+
+
+@pytest.mark.asyncio
+async def test_asked_chief_keeps_the_row_quiet_and_the_report_reaches_him(
+        daemon, monkeypatch):
+    d, _store = daemon
+    _staff_tab(d, monkeypatch)
+    await _prompted(d)
+    await _ends_asking(d)
+    assert not _waits(d)
+    d._agents_snapshot_cache = {"sleeping": [
+        {"session_id": "dl", "last_text": ASKED_CHIEF}]}
+    assert ASKED_CHIEF in " ".join(
+        d._chief_answers(d._chief_state(), time.time()))
+    # The record is gone; the stamp read before it went still holds, and so
+    # does a later check-in that no prompt started.
+    assert not _waits(d)
+    await _ends_asking(d)
+    assert not _waits(d)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("wait", ["turn", "permission", "question"])
+async def test_asked_chief_never_hides_a_wait_for_the_person(
+        daemon, monkeypatch, wait):
+    d, _store = daemon
+    # A turn's ask calls whenever it is not provably his; a prompt on screen
+    # calls even when it is.
+    tabs = ((
+        ("typed since", {}), ("no chief", {"chief": ""}),
+        ("his line was queued into the running turn", {"midturn": True}),
+        ("typed into a running turn", {"state": "working"}),
+        ("his line never reached the terminal", {"typed": None}),
+        ("his line never submitted a prompt", {"typed": 600.0}))
+        if wait == "turn" else (("on screen", {}),))
+    hidden = []
+    for how, tab in tabs:
+        _staff_tab(d, monkeypatch, **tab)
+        await _prompted(d)
+        if how == "typed since":
+            await _prompted(d)
+        if wait == "turn":
+            await _ends_asking(d)
+        else:
+            await d._route_lifecycle({
+                "event": "permission" if wait == "permission" else "tool_use",
+                "hook": "PreToolUse", "session_id": "dl",
+                "tool_name": ("Bash" if wait == "permission"
+                              else "AskUserQuestion")})
+        if not _waits(d):
+            hidden.append(how)
+    assert hidden == []
+    if wait != "turn":
+        return
+    # The person writes from the app: a channel push, which no prompt hook
+    # reports. It ends the stamp already set and any later proof.
+    monkeypatch.setattr(d, "_channel_for_session", lambda sid: {"port": 1})
+
+    async def sent(port, payload):
+        return True
+
+    monkeypatch.setattr(d, "_send_to_channel", sent)
+    d.typed_reply_enabled = False
+    _staff_tab(d, monkeypatch)
+    await _prompted(d)
+    await _ends_asking(d)
+    assert not _waits(d)
+    assert (await d.reply_to_session("dl", "Which one did you mean?"))[0]
+    assert _waits(d)
+    await _ends_asking(d)
+    assert _waits(d)
+
+
+def test_a_staff_tab_calls_only_on_a_real_ask(daemon, monkeypatch):
+    d, _store = daemon
+    monkeypatch.setattr(d, "_is_staff", lambda sid, msg=None: True)
+    parked = {"state": "working", "turn_parked_at": 1.0}
+    assert d._staff_asks("dl", {"state": "idle", "turn_asked": True})
+    assert d._staff_asks("dl", {**parked, "turn_closing": "ask"})
+    for quiet in ({"state": "idle", "turn_closing": "ask"},
+                  {**parked, "turn_asked": True},
+                  {**parked, "turn_asked": True, "turn_closing": "clear"}):
+        assert not d._staff_asks("dl", quiet), quiet
 
 
 @pytest.mark.asyncio

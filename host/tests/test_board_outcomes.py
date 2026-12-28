@@ -173,6 +173,7 @@ def test_first_missing_unknown_and_restart_partial(store):
 
 
 def test_cost_cumulative_zero_null_conflict_and_duplicate(store):
+    assert m.cost_reading(float('nan'),'USD','meter') is None
     c=card(store);store.record_outcome_run(c['id'],'claude','s','implementation')
     def cost(n,source='meter'):
         store.observe_outcome(c['id'],set(),costs=[dict(session_id='s',provider='claude',amount=n,currency='USD',source=source,complete=True)])
@@ -189,7 +190,7 @@ def test_cost_cumulative_zero_null_conflict_and_duplicate(store):
     assert len(report(store,c)['runs'])==1
 
 
-@pytest.mark.parametrize('amount',[None,-1,float('nan'),float('inf'),True])
+@pytest.mark.parametrize('amount',[None,-1,float('inf'),True])
 def test_bad_cost_unknown(amount):
     assert m.cost_reading(amount,'USD','meter') is None
 

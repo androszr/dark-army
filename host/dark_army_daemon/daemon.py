@@ -127,6 +127,7 @@ from . import input_draft, session_io
 from . import background_watch
 from . import suite_line
 from . import subagent_watch
+from . import command_life
 from . import workspace
 from . import subprocess_env
 from .paths import PREFS_PATH
@@ -1646,6 +1647,23 @@ CARD_GRACE_SECONDS = ss.WAITING_HYSTERESIS_SECONDS
 #: How long a held turn must keep reading as not parked before the daemon's
 #: own re-ask releases it (`_recheck_parked_turns`).
 PARK_RELEASE_SECONDS = 30
+#: A held command this old is sampled for proof of life (`command_life`),
+#: ten minutes before `PARK_MAX_SECONDS` would give it up.
+LIFE_SAMPLE_FROM_SECONDS = 80 * 60
+#: How long after the Chief Agent's line is typed its own prompt hook may come.
+HAND_OFF_PROMPT_SECONDS = 60
+#: Read a transcript as far back as a proven command may be.
+_WIDE = SimpleNamespace(wide=True)
+#: What a row says when a held turn is given up on without a report.
+_HELD_NOTES = {
+    "stuck_command": "Its background command is still open but has stopped "
+                     "working.",
+    "lost_command": "Its background command is gone and never reported back.",
+    "lost_helper": "A helper it was waiting for is gone and never reported "
+                   "back.",
+    "time_limit": "Its background command has been running for more than four "
+                  "hours.",
+}
 
 # What a subagent's own hook event is allowed to do to its parent's row.
 #
@@ -3061,6 +3079,7 @@ class BobDaemon(BoardVerbsMixin, CardSizeMixin, IssueVerbsMixin,
         # enrich pass and the card rung, and the Stops held back as parked,
         # kept for the re-ask (`_recheck_parked_turns`). Memory only.
         self._background_spawns = subagent_watch.BackgroundSpawns()
+        self._command_life = command_life.ProofOfLife()
         self._parked_turns: dict = {}
         # The per-account readings ledger (`account-readings.json`), loaded
         # on the snapshot executor by `_observe_account_readings` and
@@ -3597,26 +3616,34 @@ class BobDaemon(BoardVerbsMixin, CardSizeMixin, IssueVerbsMixin,
             asks=self.open_asks_for_person(),
         )
 
-    def open_asks_for_person(self) -> "tuple[int, int]":
-        """`(permission prompts, questions on screen)` that wait for the
-        person outside the question queue. Loop only (the prompts are reaped
-        by reading). Every open prompt counts, whoever's tab it is in: no Lead
-        may answer one. A question counts on a published waiting row that has
-        no prompt too, is with nobody else and is not the Chief Agent's (his
-        are in the queue)."""
+    def open_asks_for_person(self) -> "tuple[int, int, int]":
+        """`(permission prompts, questions on screen, questions asked in a
+        chat)` that wait for the person outside the question queue. Loop only
+        (the prompts are reaped by reading). Every open prompt counts, whoever's
+        tab it is in: no Lead may answer one. A question counts on a published
+        waiting row that has no prompt too, is with nobody else and is not the
+        Chief Agent's (his are in the queue). A staff chat's written ask has
+        no dialog anywhere: it is answered in the chat."""
         prompts = self._permission_snapshot()
         prompted = {str(p.get("session_id") or "") for p in prompts}
         chief_alive = getattr(self, "_chief_session_id", None)
         chief_sid = str(chief_alive() or "") if chief_alive else ""
         agents = getattr(self, "_agents_snapshot_cache", None)
         rows = agents.get("waiting") if isinstance(agents, dict) else None
-        questions = sum(
-            1 for row in rows or ()
-            if isinstance(row, dict)
-            and row.get("waiting_reason") == "question"
-            and not row.get("with_who")
-            and str(row.get("session_id") or "") not in prompted | {chief_sid})
-        return len(prompts), questions
+        screen = chat = 0
+        for row in rows or ():
+            if (not isinstance(row, dict)
+                    or row.get("waiting_reason") != "question"
+                    or row.get("with_who")
+                    or str(row.get("session_id") or "")
+                    in prompted | {chief_sid}):
+                continue
+            if (row.get("_staff_asks") and row.get("state") != "waiting"
+                    and not row.get("question") and not row.get("questions")):
+                chat += 1
+            else:
+                screen += 1
+        return len(prompts), screen, chat
 
     def _inbox_live_keys(self) -> set[str]:
         keys: set[str] = set()
@@ -4283,22 +4310,61 @@ class BobDaemon(BoardVerbsMixin, CardSizeMixin, IssueVerbsMixin,
         self._active_notifications.pop(session_id, None)
         self._end_needs_you(session_id, outcome)
 
+    def _begin_wait(self, session_id: str, cause: str,
+                    msg: Optional[dict] = None) -> None:
+        """One published wait opens: a card, a failure, a permission prompt,
+        a question or a staff chat's ask. A wait already open keeps its start,
+        cause and words."""
+        raised = self.__dict__.setdefault("_card_raised_at", {})
+        if not session_id or session_id in raised:
+            return
+        state = self._session_states.get(session_id) or {}
+        stamp = str(state.get("origin") or (msg or {}).get("origin") or "")
+        card_run = str(origin.parse(stamp).get("by") or "").startswith("card-")
+        row = ("staff" if self._is_staff(session_id, msg)
+               else "card" if card_run else "chat")
+        roster = self._roster_word(session_id)
+        raised[session_id] = (time.monotonic(), card_run, cause, row, roster)
+        logger.info("Needs-you raised for %s: cause=%s row=%s roster=%s",
+                    session_id[:12], cause, row, roster)
+
+    def _wait_cause(self, session_id: str) -> str:
+        entry = self.__dict__.get("_card_raised_at", {}).get(session_id)
+        return entry[2] if entry else ""
+
+    def _roster_word(self, session_id: str) -> str:
+        """What `claude agents --json` last called this session: `busy`,
+        `idle`, or `unknown` (not listed, or the reading is old)."""
+        record = (self.__dict__.get("_agent_records") or {}).get(session_id)
+        at = self.__dict__.get("_agent_records_at")
+        if record is None or at is None or time.monotonic() - at > 60:
+            return "unknown"
+        return (record.activity
+                if record.activity in (agents_poll.BUSY, agents_poll.IDLE)
+                else "unknown")
+
     def _end_needs_you(self, session_id: str, outcome: str) -> None:
-        """Record how a raised Stop / Notification card ended, once: a log
-        line and the anonymous `needs_you_ended` event
-        (`tools/needs_you_audit.py` reads the line). Reads and writes nothing
-        else; a session with no recorded raise leaves nothing."""
+        """Record how a wait ended, once: a log line and the anonymous
+        `needs_you_ended` event (`tools/needs_you_audit.py` reads the line).
+        Reads and writes nothing else; a session with no recorded raise leaves
+        nothing."""
         raised = self.__dict__.setdefault("_card_raised_at", {})
         entry = raised.pop(session_id, None)
         if entry is None:
             return
-        seconds = max(0, int(round(time.monotonic() - entry[0])))
-        logger.info("Needs-you ended for %s: %s after %ss",
-                    session_id[:12], outcome, seconds)
+        started, card_run, cause, row, roster = entry
+        # A prompt or a question only goes on once somebody answers it.
+        if outcome == "self_resumed" and cause in ("permission", "question"):
+            outcome = "person"
+        seconds = max(0, int(round(time.monotonic() - started)))
+        logger.info("Needs-you ended for %s: %s after %ss cause=%s row=%s "
+                    "roster=%s", session_id[:12], outcome, seconds, cause, row,
+                    roster)
         try:
             self.analytics().track("needs_you_ended", {
                 "outcome": outcome, "seconds": seconds,
-                "card_run": bool(entry[1]),
+                "card_run": bool(card_run), "cause": cause, "row": row,
+                "roster": roster,
             })
         except Exception:  # pragma: no cover - a count never breaks a hook
             logger.debug("needs_you_ended not counted", exc_info=True)
@@ -4366,6 +4432,10 @@ class BobDaemon(BoardVerbsMixin, CardSizeMixin, IssueVerbsMixin,
             entry["turn_parked_at"] = time.time()
             self._lead_stop_was_parked(session_id)
             self._keep_parked_turn(session_id, msg, parked)
+            # It asked: held as working, and in front of the person too.
+            if (self._calls_while_held(session_id, msg)
+                    and not self._lead_route_stop(session_id, msg)):
+                self._raise_card(session_id, msg)
         elif quiet:
             logger.info("No %s card for %s — the turn ended on a work report "
                         "(re-check)", hook, session_id[:12])
@@ -4394,12 +4464,29 @@ class BobDaemon(BoardVerbsMixin, CardSizeMixin, IssueVerbsMixin,
                            or {}).get("climbed")):
             msg = {**msg, "climbed": True}
         self._active_notifications[session_id] = msg
-        if fresh and msg.get("hook") in PARKED_CARD_HOOKS:
-            # The stretch's start, for `_end_needs_you`; a refresh keeps it.
-            stamp = str(self._session_states.get(session_id, {}).get("origin")
-                        or msg.get("origin") or "")
-            self.__dict__.setdefault("_card_raised_at", {})[session_id] = (
-                time.monotonic(), str(origin.parse(stamp).get("by") or "").startswith("card-"))
+        hook = msg.get("hook")
+        limited = (hook == "StopFailure"
+                   and msg.get("error_kind") == "rate_limit")
+        if fresh and limited:
+            self.__dict__.setdefault("_limit_card_at", {})[session_id] = (
+                time.monotonic())
+        if fresh and limited:
+            stops = self.__dict__.setdefault("_limit_stops", {})
+            stops[session_id] = stops.get(session_id, 0) + 1
+        if self._limit_will_resume(session_id):
+            # Dark Army ends this one by itself: no wait, no chime. Marked,
+            # so that giving up later opens the wait (`_surface_limit_waits`).
+            if state is not None:
+                state["limit_hidden"] = True
+            return
+        cause = str(msg.get("wait_cause") or "")
+        if not cause:
+            if hook == "StopFailure":
+                cause = "limit" if limited else "failure"
+            else:
+                cause = ("asked" if msg.get("closing") == "ask"
+                         or (state or {}).get("turn_asked") else "turn")
+        self._begin_wait(session_id, cause, msg)
         if fresh:
             self._pending_sound_sessions.add(session_id)
             self._schedule_notification_sound()
@@ -4411,6 +4498,8 @@ class BobDaemon(BoardVerbsMixin, CardSizeMixin, IssueVerbsMixin,
         card = self._active_notifications.get(session_id)
         if card and card.get("hook") in PARKED_CARD_HOOKS:
             self._drop_card(session_id, "self_resumed")
+            (self._session_states.get(session_id) or {}).pop(
+                "turn_closing", None)
             logger.info("Dismissing stale %s card for %s — %s",
                         card.get("hook"), session_id[:12], why)
 
@@ -4522,7 +4611,13 @@ class BobDaemon(BoardVerbsMixin, CardSizeMixin, IssueVerbsMixin,
                 if event == "permission" and parent in self._session_states:
                     self._session_states[parent]["ask_note"] = (
                         "Raised inside a helper agent — answer it in the terminal.")
-        if session_id and (
+        # A helper's own traffic beside a turn that asked and is held on it.
+        helper_beside_ask = (
+            (event in ("subagent_start", "subagent_stop")
+             or (bool(msg.get("agent_id"))
+                 and event in ("tool_use", "tool_done", "tool_failed")))
+            and self._held_ask_stands(session_id))
+        if session_id and not helper_beside_ask and (
                 event in ("add", "tool_failed", "subagent_start", "permission")
                 or (event == "tool_use"
                     and not is_ask_user_question(msg.get("tool_name", "")))
@@ -4537,6 +4632,14 @@ class BobDaemon(BoardVerbsMixin, CardSizeMixin, IssueVerbsMixin,
                 and msg.get("machine_prompt") is not True):
             self._prompt_submits[session_id] = (
                 self._prompt_submits.get(session_id, 0) + 1)
+            # Read before the step moves the state (`_turn_is_hand_off`).
+            held = self._session_states.get(session_id) or {}
+            self.__dict__.setdefault("_turn_prompt", {})[session_id] = (
+                self._prompt_submits[session_id], time.time(),
+                # Dark Army's own line is never the hand-off's.
+                msg.get("own_prompt") is True
+                or (held.get("state") in ("working", "thinking")
+                    and not held.get("turn_parked_at")))
             if msg.get("own_prompt") is True:
                 self._own_submits[session_id] = (
                     self._own_submits.get(session_id, 0) + 1)
@@ -4554,7 +4657,9 @@ class BobDaemon(BoardVerbsMixin, CardSizeMixin, IssueVerbsMixin,
         if ((event == "dismiss" and hook == "UserPromptSubmit")
                 or event == "tool_use"):
             state = self._session_states.get(session_id)
-            if state is not None:
+            if state is not None and not (
+                    msg.get("agent_id")
+                    and state.get("ask_note") in _HELD_NOTES.values()):
                 state["ask_note"] = ""
         # Store project name on session if provided. Whether it *differed* is
         # remembered: this early write happens before `_update_session_state`
@@ -4617,6 +4722,12 @@ class BobDaemon(BoardVerbsMixin, CardSizeMixin, IssueVerbsMixin,
             # WHICH session is asking. Cached, mtime-invalidated.
             msg["session_title"] = self._session_title(
                 session_id, msg.get("transcript_path", ""))
+            if hook == "Stop":
+                if (self._wait_cause(session_id)
+                        in ("permission", "question")):
+                    self._end_needs_you(session_id, "self_resumed")
+                # Before anything takes the hand-off's record.
+                self._stamp_asked_chief(session_id, msg)
             parked, quiet = self._card_verdict(session_id, msg)
             if parked:
                 logger.info(
@@ -4624,6 +4735,10 @@ class BobDaemon(BoardVerbsMixin, CardSizeMixin, IssueVerbsMixin,
                     hook, session_id[:12], parked,
                 )
                 self._keep_parked_turn(session_id, msg, parked)
+                if (self._calls_while_held(session_id, msg)
+                        and not self._defer_card(session_id, msg)
+                        and not self._lead_route_stop(session_id, msg)):
+                    self._raise_card(session_id, msg)
             elif quiet:
                 logger.info(
                     "No %s card for %s — the turn ended on a work report "
@@ -4632,7 +4747,10 @@ class BobDaemon(BoardVerbsMixin, CardSizeMixin, IssueVerbsMixin,
                 )
                 # An earlier Stop's card for the same session is the same
                 # turn's earlier draft: the report supersedes it.
-                self._drop_card(session_id, "finished")
+                # A reminder about a staff ask still up ends nothing.
+                if not (hook == "Notification"
+                        and self._wait_cause(session_id) == "asked"):
+                    self._drop_card(session_id, "finished")
             elif hook in PARKED_CARD_HOOKS and self._defer_card(session_id, msg):
                 logger.info("Holding the %s card for %s for %ss", hook,
                             session_id[:12], CARD_GRACE_SECONDS)
@@ -4643,6 +4761,8 @@ class BobDaemon(BoardVerbsMixin, CardSizeMixin, IssueVerbsMixin,
                 outcome = "ended"
             elif msg.get("machine_prompt") is True:
                 outcome = "machine_prompt"
+            elif msg.get("own_prompt") is True:
+                outcome = "own_prompt"
             else:
                 outcome = "person"
             self._drop_card(session_id, outcome)
@@ -4652,7 +4772,8 @@ class BobDaemon(BoardVerbsMixin, CardSizeMixin, IssueVerbsMixin,
             # a subagent just came alive, so the parent isn't idle after all.
             # Dismiss the stale card. (A session can only spawn a subagent while
             # running, so this never clears a legitimately idle session's card.)
-            self._drop_waiting_card(session_id, "a subagent started")
+            if not helper_beside_ask:
+                self._drop_waiting_card(session_id, "a subagent started")
         elif event in ("tool_use", "tool_done", "tool_failed"):
             # The same argument as subagent_start above, with a much wider proof:
             # the card claims the session is waiting for input, and a tool call
@@ -4670,8 +4791,11 @@ class BobDaemon(BoardVerbsMixin, CardSizeMixin, IssueVerbsMixin,
             # API error the human still wants to see, and the retry after it is a
             # tool call — hence PARKED_CARD_HOOKS only. And AskUserQuestion is a
             # tool call that *starts* a wait rather than ending one.
-            if not (event == "tool_use" and is_ask_user_question(msg.get("tool_name", ""))):
-                self._drop_waiting_card(session_id, f"the session resumed ({event})")
+            if not (helper_beside_ask or (
+                    event == "tool_use"
+                    and is_ask_user_question(msg.get("tool_name", "")))):
+                self._drop_waiting_card(
+                    session_id, f"the session resumed ({event})")
 
         self._track_pending_question(event, session_id, msg)
         self._note_fleet_call(event, hook, session_id, msg.get("tool_name", ""))
@@ -4730,6 +4854,23 @@ class BobDaemon(BoardVerbsMixin, CardSizeMixin, IssueVerbsMixin,
             machine_prompt=msg.get("machine_prompt") is True,
             error_kind=str(msg.get("error_kind") or ""),
         )
+
+        entry = self._session_states.get(session_id) or {}
+        if event == "permission" and entry.get("state") == "waiting":
+            self._begin_wait(session_id, "permission", msg)
+        elif (event == "tool_use"
+              and is_ask_user_question(msg.get("tool_name", ""))):
+            self._begin_wait(session_id, "question", msg)
+        elif event == "add" and self._staff_asks(session_id, entry):
+            self._begin_wait(session_id, "asked", msg)
+        elif (event in ("tool_use", "tool_done", "tool_failed")
+              and not msg.get("agent_id")
+              and entry.get("state") != "waiting"
+              and self._wait_cause(session_id)
+              in ("permission", "question", "asked")):
+            # Answered in the terminal: the session is at work again. A
+            # parallel sibling of a blocked call leaves it waiting.
+            self._end_needs_you(session_id, "self_resumed")
 
         # SessionEnd can arrive before we ever stamped provider on the
         # state (or for a roster-only row with no hook state). Remember
@@ -4898,6 +5039,11 @@ class BobDaemon(BoardVerbsMixin, CardSizeMixin, IssueVerbsMixin,
                 entry["turn_asked"] = True
             else:
                 entry.pop("turn_asked", None)
+            closing = str(msg.get("closing") or "")
+            if closing:
+                entry["turn_closing"] = closing
+            else:
+                entry.pop("turn_closing", None)
         parked = (
             self._parked_reason(self._session_states.get(session_id))
             # The live set's blind spot: an async spawn is struck from
@@ -4937,8 +5083,275 @@ class BobDaemon(BoardVerbsMixin, CardSizeMixin, IssueVerbsMixin,
                      .get(session_id) or {}).get("compacted") is True)
             # A turn whose closing words are a `## Work done` report with no
             # `bob-tldr` is finished, waiting on nobody.
-            or self._finished_quietly(session_id, msg))
+            or self._finished_quietly(session_id, msg)
+            # Or one that ends by saying nothing is needed.
+            or self._nothing_needed(session_id, msg))
         return "", bool(quiet)
+
+    def _nothing_needed(self, session_id: str, msg: dict) -> bool:
+        """The turn closed on "nothing is needed from you"
+        (`session_stats.closing_kind`) and nothing else says otherwise: Claude
+        only, never a staff row, an open prompt or question, or a card run
+        whose card is not in Done. Any doubt calls the person."""
+        state = self._session_states.get(session_id) or {}
+        clear = (state.get("turn_closing") == "clear"
+                and msg.get("provider") not in ("grok", "codex")
+                and state.get("provider") not in ("grok", "codex")
+                and not self._is_staff(session_id, msg)
+                and session_id not in self._prompts_by_session()
+                and not self.__dict__.get("_questions", {}).get(session_id)
+                and not self._run_unfinished(session_id, msg))
+        if clear:
+            logger.info("No card for %s \u2014 it said nothing is needed",
+                        session_id[:12])
+        return clear
+
+    def _run_unfinished(self, session_id: str, msg: dict) -> bool:
+        """A run that stopped before its work was over: a card run whose card
+        is not in Done, or a session a card is bound to. True when the board
+        cannot say."""
+        shown = getattr(self, "_board_state", None)
+        cards = shown.get("cards") if isinstance(shown, dict) else None
+        if not isinstance(cards, list):
+            return True
+        state = self._session_states.get(session_id) or {}
+        stamp = origin.parse(str(state.get("origin") or msg.get("origin") or ""))
+        by = str(stamp.get("by") or "")
+        if by not in ("", "adhoc", "card-start"):
+            return True
+        own = str(stamp.get("card_id") or "") if by == "card-start" else ""
+        found = not own
+        for card in cards:
+            done = card.get("column_name") == "done"
+            if own and str(card.get("id") or "") == own:
+                if not done:
+                    return True
+                found = True
+            if done:
+                continue
+            if ((card.get("session_id") == session_id
+                 and card.get("link_state") in _ACTIVE_CARD_LINKS)
+                    or (card.get("refine_session_id") == session_id
+                        and card.get("refine_state") in board.LIVE_RUN_STATES)):
+                return True
+        return not found
+
+    def _held_ask_stands(self, session_id: str) -> bool:
+        """A turn that ended asking and is held on its helpers or commands,
+        or whose card is still in its grace."""
+        state = self._session_states.get(session_id) or {}
+        return state.get("turn_closing") == "ask" and (
+            bool(state.get("turn_parked_at"))
+            or session_id in self.__dict__.get("_card_grace", {}))
+
+    def _calls_while_held(self, session_id: str, msg: dict) -> bool:
+        """Whether a parked turn's card goes up all the same: it asked
+        (`closing_kind`). A staff row never has a card."""
+        return (msg.get("hook") == "Stop" and msg.get("closing") == "ask"
+                and not self._is_staff(session_id, msg))
+
+    def _stamp_asked_chief(self, session_id: str, msg: dict) -> None:
+        """At a staff row's Stop: whether this turn provably answers the
+        Chief Agent (a live hand-off record, or a follow-up window nobody has
+        typed into). What it asks then asks him (`_staff_asks`). Read-only
+        over his records; any doubt leaves no stamp."""
+        entry = self._session_states.get(session_id)
+        if entry is None:
+            return
+        entry.pop("asked_chief", None)
+        chief_state = getattr(self, "_chief_state", None)
+        if (not callable(chief_state) or not self._is_staff(session_id, msg)
+                or session_id in self._chief_session_ids()):
+            return
+        state = chief_state()
+        typed = int((self.__dict__.get("_prompt_submits") or {})
+                    .get(session_id, 0))
+        now = time.time()
+
+        def live(record) -> bool:
+            return (record is not None and now - float(record.get("at") or 0)
+                    <= chief.DELEGATION_TTL_SECONDS)
+
+        handed = state["delegations"].get(session_id)
+        later = (state.get("follow_ups") or {}).get(session_id)
+        proven = self.__dict__.setdefault("_chief_answered", {})
+        if live(handed) and self._turn_is_hand_off(session_id, handed, typed):
+            proven[session_id] = typed
+        elif not (handed is None and live(later)
+                  and proven.get(session_id) == typed
+                  and typed <= int(later.get("typed") or 0)
+                  and later.get("count", 0) < chief.MAX_LATER_REPORTS):
+            return
+        entry["asked_chief"] = True
+
+    def _turn_is_hand_off(self, session_id: str, handed: dict,
+                          typed: int) -> bool:
+        """Whether the turn ending now is the one the Chief Agent's own line
+        started: the line was typed into the terminal (a channel push sends no
+        prompt hook), the session was not mid-turn, and the one prompt since
+        the hand-off arrived just after it."""
+        token, at = self.__dict__.get("_hand_typed", {}).get(session_id,
+                                                             ("", 0.0))
+        count, prompt_at, running = self.__dict__.get(
+            "_turn_prompt", {}).get(session_id, (-1, 0.0, True))
+        return bool(token and handed.get("typed") == token
+                    and not handed.get("midturn")
+                    and handed.get("submits") is not None
+                    and typed == int(handed["submits"]) + 1 == count
+                    and not running
+                    and 0 <= prompt_at - at <= HAND_OFF_PROMPT_SECONDS)
+
+    def _life(self) -> "command_life.ProofOfLife":
+        return self.__dict__.setdefault("_command_life",
+                                        command_life.ProofOfLife())
+
+    def _moving(self, session_id: str, state: dict):
+        """`moving(task_id)` for a held turn, or None for one that asked: a
+        turn that asked is never held past the ordinary ceiling."""
+        if state.get("turn_asked") or state.get("turn_closing") == "ask":
+            return None
+        return self._life().moving(session_id)
+
+    def _open_commands(self, transcript: str) -> list:
+        """`(task_id, launched at, transcript)` of every command this session,
+        or a helper it has not had back, launched and that has written no
+        exit marker. Reads files; any thread."""
+        if not transcript:
+            return []
+        paths = [transcript]
+        # Read first: after a restart nothing may have read this parent yet.
+        self._spawn_reader().running(transcript, catch_up=True)
+        for aid in self._spawn_reader().pending(transcript):
+            child = subagent_watch.transcript_for(transcript, aid)
+            if child is not None:
+                paths.append(str(child))
+        out, now = [], time.time()
+        for path in paths:
+            launches = background_watch.launched(path, _WIDE)
+            for task_id, (claimed, at) in launches.items():
+                # Asked as if just launched: the output file alone answers.
+                if at is not None and background_watch.still_running(
+                        task_id, claimed, now, now):
+                    out.append((task_id, at, path))
+        return out
+
+    def _sample_commands(self, looks: list) -> None:
+        """One process table for every held turn whose command is nearing the
+        ceiling. Executor only; `looks` is `(sid, transcript, pid)`."""
+        commands, now = [], time.time()
+        for sid, transcript, pid in looks:
+            for task_id, at, path in self._open_commands(transcript):
+                if not (LIFE_SAMPLE_FROM_SECONDS <= now - at
+                        <= background_watch.LINE_PARK_MAX_SECONDS):
+                    continue
+                calls = background_watch.launch_calls(path, {task_id})
+                commands.append((sid, task_id, pid, calls.get(task_id), at))
+        self._life().sample(commands)
+
+    async def _look_for_proof_of_life(self, sids: list) -> None:
+        now = time.monotonic()
+        sampled = self.__dict__.get("_life_sampled_at")
+        if sampled is not None and now - sampled < command_life.SAMPLE_SECONDS:
+            return
+        self._life_sampled_at = now
+        self._life().keep_only(sids)
+        looks = []
+        for sid in sids:
+            state = self._session_states.get(sid) or {}
+            if (state.get("provider") in ("grok", "codex")
+                    or self._moving(sid, state) is None):
+                continue
+            looks.append((sid, str(self._claude_transcript(sid)
+                                   or state.get("transcript_path") or ""),
+                          state.get("pid")))
+        if looks:
+            try:
+                await asyncio.get_running_loop().run_in_executor(
+                    None, self._sample_commands, looks)
+            except Exception:  # unproven calls the person
+                logger.warning("could not sample held commands", exc_info=True)
+
+    def _held_cause(self, session_id: str, state: dict, held_on: str) -> str:
+        """Why a held turn is being given up on without a report, or ""."""
+        if held_on not in ("helper", "task") or self._moving(
+                session_id, state) is None:
+            return ""
+        try:
+            path = str(self._claude_transcript(session_id)
+                       or state.get("transcript_path") or "")
+            now = time.time()
+            for task_id, at, _path in self._open_commands(path):
+                if now - at > background_watch.LINE_PARK_MAX_SECONDS:
+                    return "time_limit"
+                word = self._life().state(session_id, task_id)
+                if word == command_life.STUCK:
+                    return "stuck_command"
+                if word == command_life.GONE:
+                    return "lost_command"
+            if held_on == "helper" and self._spawn_reader().pending(path):
+                return "lost_helper"
+        except Exception:  # a reader must never cost a card
+            logger.debug("held cause unread", exc_info=True)
+        return ""
+
+    def _limit_will_resume(self, session_id: str) -> bool:
+        """Whether this session's usage-limit stop is one Dark Army will end
+        by itself (`limit_resume`), so it is nobody's wait meanwhile. Memory
+        only; any doubt is False."""
+        from . import limit_resume
+
+        card = self._active_notifications.get(session_id)
+        if (not limit_resume.is_limit_card(card)
+                or not getattr(self, "limit_resume_enabled", False)):
+            return False
+        state = self._session_states.get(session_id)
+        if not state or state.get("state") == "waiting":
+            return False
+        # Stopped again and again with no turn finished in between: the
+        # resume is not working, however many episodes the policy opened.
+        if (self.__dict__.get("_limit_stops", {}).get(session_id, 0)
+                > limit_resume.MAX_ATTEMPTS):
+            return False
+        metrics = self.__dict__.get("_session_metrics", {}).get(session_id) or {}
+        record = self.__dict__.get("_agent_records", {}).get(session_id)
+        handoff = self.__dict__.get("_account_handoff")
+        if (metrics.get("local_model") or metrics.get("router_model")
+                or (record is not None and record.kind == "background")
+                or (handoff is not None and handoff.owns(session_id))
+                or self._session_provider(session_id) not in (None, "", "claude")
+                or session_id in self._prompts_by_session()
+                or self.__dict__.get("_questions", {}).get(session_id)
+                or not session_io.can_send_text(state.get("pid"))):
+            return False
+        policy = self.__dict__.get("_limit_resume")
+        if policy is not None:
+            if session_id in policy.sending() or policy.due_at(session_id):
+                return True
+            if session_id in policy._episodes:
+                return False  # given up
+        # The policy has not seen the card yet: it does on the next snapshot.
+        at = self.__dict__.get("_limit_card_at", {}).get(session_id)
+        return at is not None and time.monotonic() - at <= 60
+
+    def _surface_limit_waits(self) -> bool:
+        """A usage-limit stop that was hidden and no longer is (the policy gave
+        up, the switch went off, a restart lost the card) is a wait from now:
+        logged, counted and chimed once."""
+        surfaced = False
+        for sid, state in list(self._session_states.items()):
+            if not state.get("limit_hidden") or self._limit_will_resume(sid):
+                continue
+            state.pop("limit_hidden", None)
+            if (state.get("state") not in ("error", "confused")
+                    and not limit_resume.is_limit_card(
+                        self._active_notifications.get(sid))):
+                continue  # moved on, or a prompt that opens its own wait
+            self._begin_wait(sid, "limit", self._active_notifications.get(sid))
+            self.__dict__.setdefault("_limit_surfaced", set()).add(sid)
+            self._pending_sound_sessions.add(sid)
+            self._schedule_notification_sound()
+            surfaced = True
+        return surfaced
 
     def _spawn_reader(self) -> "subagent_watch.BackgroundSpawns":
         """The shared reader (`setdefault` for a daemon built bare)."""
@@ -4980,7 +5393,8 @@ class BobDaemon(BoardVerbsMixin, CardSizeMixin, IssueVerbsMixin,
                 out = subagent_watch.helpers_out(
                     sorted(state.get("subagents") or ()),
                     state.get("subagent_event_at"), transcript, spawns,
-                    catch_up=True, park_max=SUBAGENT_PARK_MAX_SECONDS)
+                    catch_up=True, park_max=SUBAGENT_PARK_MAX_SECONDS,
+                    moving=self._moving(session_id, state))
                 named = spawns.names(transcript)
             except Exception:  # a reader must never cost a card
                 logger.debug("helpers_out failed", exc_info=True)
@@ -5046,7 +5460,8 @@ class BobDaemon(BoardVerbsMixin, CardSizeMixin, IssueVerbsMixin,
         if not state:
             return ""
         running = background_watch.running_tasks(
-            state.get("transcript_path", ""))
+            state.get("transcript_path", ""),
+            moving=self._moving(session_id, state))
         if not running:
             return ""
         state["async_park_at"] = time.monotonic()
@@ -5102,6 +5517,8 @@ class BobDaemon(BoardVerbsMixin, CardSizeMixin, IssueVerbsMixin,
                 msg[key] = state[key]
         if state.get("turn_asked"):
             msg["asks_person"] = True
+        if state.get("turn_closing") == "ask":
+            msg["closing"] = "ask"
         return msg
 
     async def _recheck_parked_turns(self) -> None:
@@ -5114,12 +5531,14 @@ class BobDaemon(BoardVerbsMixin, CardSizeMixin, IssueVerbsMixin,
         raises its card. It raises or withholds a card and does nothing else
         to a session, so the daemon's acting places are unchanged."""
         settled = await self._withdraw_released_cards()
+        settled = self._surface_limit_waits() or settled
         turns = self.__dict__.setdefault("_parked_turns", {})
         due = [sid for sid, st in list(self._session_states.items())
                if st.get("turn_parked_at")]
         for sid in set(turns) - set(due):
             turns.pop(sid, None)
         prompts = self._prompts_by_session() if due else {}
+        await self._look_for_proof_of_life(due)
         for sid in due:
             state = self._session_states.get(sid)
             if state is None or not state.get("turn_parked_at"):
@@ -5140,7 +5559,14 @@ class BobDaemon(BoardVerbsMixin, CardSizeMixin, IssueVerbsMixin,
                     "msg": self._composed_stop(sid, state),
                     "clear_since": None, "held_on": "other",
                     "at": time.monotonic()}
+            # A released turn is never made quiet by "nothing is needed":
+            # what it waited for did not report.
+            if state.get("turn_closing") == "clear":
+                state.pop("turn_closing")
             msg = record["msg"]
+            if msg.get("closing") == "clear":
+                msg = record["msg"] = {k: v for k, v in msg.items()
+                                       if k != "closing"}
             parked, quiet = self._card_verdict(sid, msg, restamp=False)
             now = time.monotonic()
             if parked:
@@ -5194,7 +5620,9 @@ class BobDaemon(BoardVerbsMixin, CardSizeMixin, IssueVerbsMixin,
             hook = str(msg.get("hook") or "")
             logger.info("Withdrawing the held %s card for %s — parked on %s",
                         hook, sid[:12], parked)
-            self._drop_card(sid, "self_resumed")
+            self._drop_card(sid, "withdrawn")
+            if state.get("ask_note") in _HELD_NOTES.values():
+                state["ask_note"] = ""
             before = state.get("state")
             state.update(record["was"])
             state["turn_parked_at"] = time.time()
@@ -5213,6 +5641,7 @@ class BobDaemon(BoardVerbsMixin, CardSizeMixin, IssueVerbsMixin,
         taken back. A turn that asked never is."""
         state = self._session_states.get(sid)
         return (state is not None and not state.get("turn_asked")
+                and record["msg"].get("closing") != "ask"
                 and sid not in self._prompts_by_session()
                 and self._active_notifications.get(sid) is record["msg"]
                 and state.get("state") == record["raised_state"]
@@ -5278,6 +5707,10 @@ class BobDaemon(BoardVerbsMixin, CardSizeMixin, IssueVerbsMixin,
         else:
             logger.info("Raising the held %s card for %s", hook,
                         session_id[:12])
+            cause = self._held_cause(session_id, state, record["held_on"])
+            if cause:
+                state["ask_note"] = _HELD_NOTES[cause]
+                msg = {**msg, "wait_cause": cause}
             if not self._lead_route_stop(session_id, msg):
                 self._raise_card(session_id, msg)
                 if not record.get("withdrawn"):
@@ -5287,6 +5720,8 @@ class BobDaemon(BoardVerbsMixin, CardSizeMixin, IssueVerbsMixin,
                             "raised_state": state["state"],
                             "at": record["at"], "raised": time.monotonic(),
                             "compacted": bool(record.get("compacted"))}
+        if self._staff_asks(session_id, state):
+            self._begin_wait(session_id, "asked", msg)
         self._record_transition(session_id, before, "add", hook, "")
         self._count_settled_turn(state, msg,
                                  "finished" if quiet else "raised",
@@ -5350,9 +5785,19 @@ class BobDaemon(BoardVerbsMixin, CardSizeMixin, IssueVerbsMixin,
         Lead, Scout or Support) that ended its turn on a question in words.
         No card and no sound (`_mission_reply`), but it
         waits for the person, so its row files under `waiting`."""
-        return (state.get("turn_asked") is True
-                and state.get("state") == "idle"
+        # Held on its own work, only the offered answers or a summary that
+        # names a step count (`closing_kind`); a plain reading of the words
+        # does not.
+        asks = (state.get("turn_asked") is True
+                and state.get("state") == "idle") or (
+                    bool(state.get("turn_parked_at"))
+                    and state.get("turn_closing") == "ask")
+        chief_alive = getattr(self, "_chief_session_id", None)
+        return (asks
                 and not state.get("with_who")
+                # It answered him, so it asks him, while he is here.
+                and not (state.get("asked_chief") and chief_alive
+                         and chief_alive())
                 and self._is_staff(session_id))
 
     def _verdict_given(self, session_id: str) -> bool:
@@ -5445,7 +5890,10 @@ class BobDaemon(BoardVerbsMixin, CardSizeMixin, IssueVerbsMixin,
         async def _fire():
             try:
                 await asyncio.sleep(NOTIFICATION_SOUND_DEBOUNCE_SECONDS)
-                survivors = self._pending_sound_sessions & self._active_notifications.keys()
+                survivors = self._pending_sound_sessions & (
+                    self._active_notifications.keys()
+                    # A restart loses the card of a limit stop, not the wait.
+                    | self.__dict__.pop("_limit_surfaced", set()))
                 # A quiet project's card chimes nothing; it still lands in
                 # Needs you. Read here, when the timer fires, like the
                 # sound switch below.
@@ -5477,6 +5925,8 @@ class BobDaemon(BoardVerbsMixin, CardSizeMixin, IssueVerbsMixin,
         snapshot = []
         withheld: Optional[float] = None
         for sid, msg in self._active_notifications.items():
+            if self._limit_will_resume(sid):
+                continue
             if msg.get("hook") in PARKED_CARD_HOOKS:
                 remaining = self._waiting_hysteresis_remaining(sid)
                 if remaining > 0:
@@ -5910,6 +6360,12 @@ class BobDaemon(BoardVerbsMixin, CardSizeMixin, IssueVerbsMixin,
         if (meta or {}).get("kind") != "user":
             # Dark Army's own words, not the person's (`_fast_typed`).
             self._fast_wrote(session_id, pushed=True)
+        # A push starts a turn no prompt hook reports, so nothing after it is
+        # provably the Chief Agent's; a person's also ends a stamp already set.
+        self.__dict__.get("_hand_typed", {}).pop(session_id, None)
+        self.__dict__.get("_chief_answered", {}).pop(session_id, None)
+        if (meta or {}).get("kind") == "user":
+            self._session_states.get(session_id, {}).pop("asked_chief", None)
         return await self._send_to_channel(
             channel["port"], {"type": "event", "content": content,
                               "meta": meta or {}})
@@ -8559,6 +9015,10 @@ class BobDaemon(BoardVerbsMixin, CardSizeMixin, IssueVerbsMixin,
                 or (event == "session_start" and step.source == "compact")):
             return was == now and (was == "error"
                                    or session_id in self._active_notifications)
+        if event in ("subagent_start", "subagent_stop") or (
+                event == "tool_use" and step.agent_id):
+            return was == now and (
+                now == "error" or session_id in self._active_notifications)
         return (event == "add" and step.hook == "Notification"
                 and not step.parked and was in ("idle", "confused", "error")
                 and session_id in self._active_notifications)
@@ -8676,7 +9136,8 @@ class BobDaemon(BoardVerbsMixin, CardSizeMixin, IssueVerbsMixin,
         asking = is_ask_user_question(step.tool_name)
         entry = self._session_states.get(session_id)
         if (step.agent_id and not asking and entry is not None
-                and entry.get("state") == "waiting"):
+                and (entry.get("state") == "waiting"
+                     or self._held_ask_stands(session_id))):
             # A background helper's tool call (it carries an `agent_id`; the
             # parent's own never does) while the parent is parked on a
             # person: the parent is still waiting. Flipping it to working
@@ -8697,6 +9158,8 @@ class BobDaemon(BoardVerbsMixin, CardSizeMixin, IssueVerbsMixin,
         self._session_states[session_id]["prompted"] = True
         if not step.agent_id:
             self._session_states[session_id].pop("turn_asked", None)
+            self._session_states[session_id].pop("turn_closing", None)
+            self._session_states[session_id].pop("limit_hidden", None)
         if not step.agent_id:
             # The session's own tool call: it is working again.
             self._session_states[session_id].pop("turn_parked_at", None)
@@ -8787,6 +9250,11 @@ class BobDaemon(BoardVerbsMixin, CardSizeMixin, IssueVerbsMixin,
         if step.hook == "Stop":
             # A later turn ended properly, parked or not.
             self._turn_failed().discard(session_id)
+            # The Stop that trails a limit stop ends no turn: its card stays.
+            if not limit_resume.is_limit_card(
+                    self._active_notifications.get(session_id)):
+                self.__dict__.get("_limit_stops", {}).pop(session_id, None)
+                entry.pop("limit_hidden", None)
         if step.parked:
             entry["turn_parked_at"] = step.now
         elif step.hook == "Stop" or step.quiet:
@@ -8822,8 +9290,14 @@ class BobDaemon(BoardVerbsMixin, CardSizeMixin, IssueVerbsMixin,
             self._forget_session(session_id, "ended")
         elif step.hook == "UserPromptSubmit":
             machine = bool(getattr(step, "machine_prompt", False))
-            who = self._lead_note_turn(
-                session_id, machine, bool(getattr(step, "own_prompt", False)))
+            own = bool(getattr(step, "own_prompt", False))
+            who = self._lead_note_turn(session_id, machine, own)
+            # Only the person's own prompt starts the count of limit stops
+            # again, never Dark Army's `continue` or a line nobody typed.
+            policy = getattr(self, "_limit_resume", None)
+            if not machine and not own and (
+                    policy is None or session_id not in policy.sending()):
+                self.__dict__.get("_limit_stops", {}).pop(session_id, None)
             self._step_prompt(session_id, step.now, machine=machine)
             self._lead_note_started(session_id, who)
             if not machine:
@@ -8861,6 +9335,11 @@ class BobDaemon(BoardVerbsMixin, CardSizeMixin, IssueVerbsMixin,
         # over (`_turn_over`).
         entry.pop("turn_parked_at", None)
         entry.pop("turn_asked", None)
+        entry.pop("turn_closing", None)
+        entry.pop("asked_chief", None)
+        entry.pop("limit_hidden", None)
+        if entry.get("ask_note") in _HELD_NOTES.values():
+            entry["ask_note"] = ""
         getattr(self, "_parked_turns", {}).pop(session_id, None)
         self._settled_turn_ends(session_id)
         # A new turn, whoever started it, takes the card and the failure.
@@ -9563,6 +10042,7 @@ class BobDaemon(BoardVerbsMixin, CardSizeMixin, IssueVerbsMixin,
         def fingerprint(by_sid):
             return {sid: (r.activity, r.name, r.kind) for sid, r in by_sid.items()}
 
+        self._agent_records_at = time.monotonic()
         new = {r.session_id: r for r in records}
         new = {sid: r for sid, r in new.items() if not self._closed_by_bob(sid)}
         changed = fingerprint(new) != fingerprint(self._agent_records)
@@ -9705,8 +10185,13 @@ class BobDaemon(BoardVerbsMixin, CardSizeMixin, IssueVerbsMixin,
                 s.get("state"), subs, has_card, seconds_since_event=since,
                 with_who=with_who
             )
-            if out[sid] == "sleeping" and self._staff_asks(sid, s):
+            if (out[sid] != "waiting" and self._staff_asks(sid, s)
+                    and (out[sid] == "sleeping"
+                         or (s.get("turn_parked_at")
+                             and s.get("turn_closing") == "ask"))):
                 out[sid] = "waiting"
+            if out[sid] == "waiting" and self._limit_will_resume(sid):
+                out[sid] = "sleeping"
             # Was `waiting` vetoed by the window? Asked by calling the single
             # source of truth a second time without the clock, rather than by
             # restating its waiting rule here — two copies of a rule is how the
@@ -11779,6 +12264,7 @@ class BobDaemon(BoardVerbsMixin, CardSizeMixin, IssueVerbsMixin,
                 "ask_note": st.get("ask_note", ""),
                 "with_who": str(st.get("with_who") or ""),
                 "_staff_asks": self._staff_asks(sid, st),
+                "_held_asked": self._moving(sid, st) is None,
                 "idle_seconds": max(0.0, now - st.get("last_event", now)),
                 "quiet_since": _quiet_stamp(st.get("last_event")),
                 "kind": rec.kind if rec else "interactive",
@@ -12525,7 +13011,9 @@ class BobDaemon(BoardVerbsMixin, CardSizeMixin, IssueVerbsMixin,
                     (self._session_states.get(sid) or {}).get(
                         "subagent_event_at"),
                     str(transcript or ""), spawns,
-                    park_max=SUBAGENT_PARK_MAX_SECONDS)
+                    park_max=SUBAGENT_PARK_MAX_SECONDS,
+                    moving=(None if stub.get("_held_asked")
+                            else self._life().moving(sid)))
                 if ids != live:
                     stub = {**stub, "subagents": len(ids), "subagent_ids": ids}
                 parsed.append((stub, transcript, stats))
@@ -12577,7 +13065,7 @@ class BobDaemon(BoardVerbsMixin, CardSizeMixin, IssueVerbsMixin,
                     name = self._review_run_name(stamped_run["card_id"]) or name
             entry = {k: v for k, v in stub.items()
                      if k not in ("_category", "_codex_stats", "_card_hook",
-                                  "_turn_failed",
+                                  "_turn_failed", "_held_asked",
                                   "_codex_metrics", "origin", "launch_plan")}
             entry["name"] = name
             # The identity, as opposed to the description above. Held separately
@@ -13158,6 +13646,9 @@ class BobDaemon(BoardVerbsMixin, CardSizeMixin, IssueVerbsMixin,
             for e in out[bucket]:
                 if self._goal_pilot_idle(str(e.get("session_id") or "")):
                     e["goal_pilot"] = True
+        # A limit stop Dark Army will resume is not finished, however quiet.
+        limited = {sid for sid in list(self._active_notifications)
+                   if self._limit_will_resume(sid)}
         promoted = [
             e for e in out["sleeping"]
             # `idle_is_age` marks a reconciler-only row whose number is age since
@@ -13167,6 +13658,7 @@ class BobDaemon(BoardVerbsMixin, CardSizeMixin, IssueVerbsMixin,
             and not e.get("goal_pilot")
             # Its question is with a Lead or the Chief Agent: not finished.
             and not e.get("with_who")
+            and e.get("session_id") not in limited
             and FINISHED_IDLE_GRACE_SECONDS < e.get("idle_seconds", 0) <= FINISHED_RETENTION_SECONDS
         ]
         if promoted:
@@ -13274,7 +13766,9 @@ class BobDaemon(BoardVerbsMixin, CardSizeMixin, IssueVerbsMixin,
         if policy is None:
             policy = self._alert_policy = alerting.AlertPolicy(
                 started_at=getattr(self, "_started_wall", 0.0))
-        cards = dict(self._active_notifications)
+        cards = {sid: card for sid, card in
+                 list(self._active_notifications.items())
+                 if not self._limit_will_resume(sid)}
         alerting.clear_resolved(policy, out, cards)
         # Open permission prompts ride into the same evaluation rather than
         # alerting from `_handle_channel_message` directly, and the detour is
@@ -15318,6 +15812,8 @@ class BobDaemon(BoardVerbsMixin, CardSizeMixin, IssueVerbsMixin,
                 line.delegate_kind = carried["kind"]
                 line.route = carried["route"]
                 del self.__dict__["_typed_delegate"][line.session_id]
+                self.__dict__.setdefault("_hand_typed", {})[line.session_id] = (
+                    carried["token"], time.time())
         else:
             line.sender = "dark_army"
         self.__dict__.setdefault("_line_typed_at", {})[line.handle] = line.at
@@ -18673,6 +19169,9 @@ class BobDaemon(BoardVerbsMixin, CardSizeMixin, IssueVerbsMixin,
         self._settled_turn_ends(sid)
         self._active_notifications.pop(sid, None)
         self._end_needs_you(sid, "ended")
+        for held in ("_limit_card_at", "_limit_stops", "_turn_prompt",
+                     "_hand_typed", "_chief_answered"):
+            self.__dict__.get(held, {}).pop(sid, None)
         self._low_priority_sent.pop(sid, None)
         self.__dict__.get("_prompt_submits", {}).pop(sid, None)
         self.__dict__.get("_own_submits", {}).pop(sid, None)

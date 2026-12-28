@@ -678,8 +678,7 @@ never the tab chosen last.
 site keeps its pinned spelling. There is no scope control and no persisted key of the dashboard's own: the choice survives a relaunch because it is the rail's
 (`board_projects`). `DashboardRules.inScope` is the board's sentence — nothing chosen shows everything, so a nameless row shows only under All — and `scoped`
 filters Needs you, the live fleet and the cards, order kept. `PanelView`'s `inbox` and `liveRows` stay whole: the bar's count, the attention dwell and the rail
-read them, so the dashboard filters its own copy and never the source. The top bar's prompt names the scope as on the board, `~/dashboard/` +
-`ProjectScopeLabel`.
+read them, so the dashboard filters its own copy and never the source. The toolbar's line under the title names the scope, as on every page.
 
 **What stays fleet-wide, and says so.** The machine charts, the limits, the spend cell and Lead Agents have no project on the wire (spend is priced store-wide,
 limits are per account). While a scope narrows the page (`DashboardRules.scopeLabel` is not "All projects") each carries the small words "all projects". The
@@ -699,8 +698,9 @@ not the Chief column, so it opens with that column hidden, and each open sends `
 segment folds them into one menu (the shown view ticked, the terminals count kept while it fits, else one glyph); there the tally shortens, Rebuild becomes a
 glyph and the speed-up pill cuts its line, then keeps only Stop, rather than push ⋯ off or run under the window's own buttons.
 
-**Nothing waiting is hidden silently.** The band lists the chosen project's asks and says "+2 elsewhere", whose press shows all projects; the needs-you cell
-counts every project and says "2 elsewhere", stays amber while anything waits anywhere, and the bar's count stays fleet-wide.
+**Nothing waiting is hidden silently.** The band lists the chosen project's asks and says "+2 elsewhere", whose press shows all projects; with none of its
+own it reads "Nothing needs you here" beside a plain "2 waiting in other projects" button; the needs-you cell counts every project and says "2 elsewhere", stays
+amber while anything waits anywhere, and the bar's count stays fleet-wide.
 
 **The clock is a leaf.** Each wait (a card's age from `InboxItem.since`; undated draws nothing), each running age (the fleet, from `Agent.startedAt`; undated
 draws the table's dash) and each held answer's seconds left are one `Text` inside its own `TimelineView`; a card's age stands still while the window cannot be
