@@ -22,7 +22,7 @@ import secrets
 import time
 import unicodedata
 
-from . import chief, merges, paths
+from . import chief, dispatch, git_fingerprint, merges, paths
 
 logger = logging.getLogger(__name__)
 
@@ -33,6 +33,9 @@ RAISES_ENV = "DARK_ARMY_TEST_RAISES"
 YES, NO = "Yes, raise it", "No, keep the limit"
 MAX_RAISES = 50
 PARTS = merges.LIMIT_PARTS
+#: A raise's life: asked, then the person's yes or no.
+STAGES = ("asking", "allowed", "refused")
+STOP_CAUSE = merges.STOP_CAUSE
 _WISH = re.compile(
     r"(host|panel|phone|other) \+(\d{1,4}) tests \+(\d{1,4}\.\d\d) s "
     r"on (\S{1,200}) as ([0-9a-f]{64}) because (.+)")
@@ -52,13 +55,90 @@ def plain(words) -> str:
     return " ".join(kept.split())
 
 
+def stop_wishes(text, branch) -> list:
+    """The raises a STOP names as its only cause, or `[]`: one `STOP_CAUSE`
+    line, and every line under it to the first blank one an `ask-raise` line
+    for this branch, one a suite. The tool's own "commit budget.json" line,
+    printed under each, is passed over. Prose is never read."""
+    if merges.parse_verdict(text) != "stop":
+        return []
+    lines = [line.strip() for line in str(text or "").splitlines()]
+    at = [i for i, line in enumerate(lines)
+          if line.lower().startswith("stop cause")]
+    if len(at) != 1 or lines[at[0]] != STOP_CAUSE:
+        return []
+    wishes: list = []
+    for line in lines[at[0] + 1:]:
+        if not line:
+            break
+        if line.startswith("test budget: commit "):
+            continue
+        said = _WISH.fullmatch(" ".join(line.split()))
+        if (said is None or said[4] != branch
+                or not (int(said[2]) or float(said[3]))
+                or any(w["suite"] == said[1] for w in wishes)):
+            return []
+        wishes.append({"suite": said[1], "cases": int(said[2]),
+                       "seconds": float(said[3]), "tests": said[5]})
+    return wishes
+
+
+def _amount(value, kinds=(int, float)) -> bool:
+    return type(value) in kinds and math.isfinite(value) and value >= 0
+
+
+def declared(card) -> list:
+    """The stored STOP's own raises, or `[]`; one damaged entry voids all."""
+    if str(card.get("review_verdict") or "") != "stop":
+        return []
+    try:
+        record = json.loads(str(card.get("review_rubric") or ""))
+    except (ValueError, RecursionError):
+        return []
+    tip = str(card.get("review_tip") or "")
+    if not tip or not isinstance(record, dict) or record.get("tip") != tip:
+        return []
+    rows = record.get("limits")
+    if not isinstance(rows, list) or not all(
+            isinstance(r, dict) and isinstance(r.get("suite"), str)
+            and r["suite"] in PARTS and isinstance(r.get("tests"), str)
+            and r["tests"] and _amount(r.get("cases"), (int,))
+            and _amount(r.get("seconds")) for r in rows):
+        return []
+    return rows
+
+
+def stop_state(card, raises, open_ids, tip) -> str:
+    """What a stopped card's limits wait for (`merges.LIMITS_STOP_WORDS`), or
+    `""` for an ordinary stop. `tip` is the branch as it stands. Pure."""
+    wishes = declared(card)
+    if not wishes:
+        return ""
+    if tip != card.get("review_tip"):      # "" (unreadable) included
+        return "changed"
+    found = set()
+    for wish in wishes:
+        row = next((r for r in raises
+                    if (r["card"], r["branch"], r["suite"], r["tests"])
+                    == (str(card.get("id")), str(card.get("worktree_branch")),
+                        wish["suite"], wish["tests"])
+                    and r["cases"] >= wish["cases"]
+                    and r["seconds"] >= wish["seconds"]), None)
+        stage = row["stage"] if row else ""
+        found.add({"allowed": "approved", "refused": "refused"}.get(stage)
+                  or ("waiting" if row and row["id"] in open_ids
+                      else "unasked"))
+    return next(s for s in ("refused", "unasked", "waiting", "approved")
+                if s in found)
+
+
 def read_raises(data) -> list:
     """The record's rows; anything damaged is no yes."""
     rows = data.get("raises") if isinstance(data, dict) else None
     return [r for r in rows if isinstance(r, dict)
             and all(isinstance(r.get(k), str) and r[k] for k in (
                 "id", "card", "branch", "tests", "suite", "stage"))
-            and r["suite"] in PARTS and r["stage"] in ("asking", "allowed")
+            and r["suite"] in PARTS and r["stage"] in STAGES
             and all(type(r.get(k)) in (int, float) and math.isfinite(r[k])
                     and r[k] >= 0
                     for k in ("cases", "seconds"))][-MAX_RAISES:] \
@@ -138,17 +218,38 @@ class TestLimitsMixin:
             "link": "", "ready_key": ""})
         await self._limits_save(
             [r for r in self._limits() if r not in mine] + [row])
+        await self._publish_board()
         return True, row["id"]
 
     async def _limits_answered(self, ask_id: str, *, option: int, typed: bool,
                                bulk: bool) -> None:
-        """Only a press on the first answer is a yes; a typed line is none."""
+        """Only a press on the first answer is a yes; a typed line is none.
+        Anything else is kept as `refused`, so the card can say so."""
         if not any(r["id"] == ask_id for r in self._limits()):
             return
         yes = option == 1 and not typed and not bulk
+        stage = "allowed" if yes else "refused"
         await self._limits_save([
-            {**r, "stage": "allowed", "at": time.time()} if r["id"] == ask_id
-            else r for r in self._limits() if yes or r["id"] != ask_id])
+            {**r, "stage": stage, "at": time.time()} if r["id"] == ask_id
+            else r for r in self._limits()])
+        await self._publish_board()
+
+    def _limits_stop(self, card: dict) -> str:
+        """`stop_state` of one card now, for the snapshot. Executor: at most
+        two ref files and, before the Chief Agent's state is loaded, the
+        queue's file; only for a stop that named its raises."""
+        if str(card.get("merge_state") or "") == "merged" or not declared(card):
+            return ""
+        state = self.__dict__.get("_chief")
+        asks = (list(state.get("open_asks") or []) if state is not None
+                else chief.load_queue(paths.CHIEF_QUEUE_PATH))
+        root = str(card.get("root") or "")
+        return stop_state(
+            card, self._limits(),
+            {a.get("id") for a in asks if isinstance(a, dict)},
+            git_fingerprint.branch_tip(
+                dispatch.normalise_root(root) if root else "",
+                str(card.get("worktree_branch") or "")))
 
     def _limits_yes(self, card_id: str) -> bool:
         """Whether this card holds a yes: its merge is then judged alone."""

@@ -1140,7 +1140,8 @@ named again until it leaves Done or its merge state or verdict changes
 (`chief.latch_pressable`, memory only). A running goal's card is Dark Army's
 to merge: its Lead gets no `finished` milestone for it. "Pressable" is one rule,
 `merges.awaits_press`: in Done, Review & merge offered, no merge recorded, no
-STOP, no hand check open (the press would record it as not checked; the Lead
+STOP (one on the test limits alone, every raise approved, is none:
+`merges.stopped`), no hand check open (the press would record it as not checked; the Lead
 is told once the person settles it), not a running goal's card. The first look is a baseline, so older
 unmerged cards are not swept up. He does not press it himself.
 
@@ -1151,7 +1152,10 @@ question.
 
 **What stays the person's.** A STOP, a conflict or a failed check the review
 helper could not repair in its three rounds, and a card they asked to see first. A Lead does not
-press such a card again by itself.
+press such a card again by itself. A STOP on the test limits alone stops being
+one once the person approved every raise it named (`limits_stop` is
+`approved`, `docs/test-budget.md`): the Lead following it then gets its
+`finished` milestone and presses.
 
 **A review that ended without a verdict** and will not repeat reaches him
 once, as the same `⛔ Merge stopped on …` line, saying a usage limit, a
