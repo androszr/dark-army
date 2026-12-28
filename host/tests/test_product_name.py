@@ -651,6 +651,11 @@ def test_the_two_agents_wear_their_new_names() -> None:
             if "agent_pack" in path.parts:
                 continue
             rel = path.relative_to(REPO).as_posix()
+            # Taking a file apart is dear: only one whose bare text can hold
+            # an old name, one split over two literals included.
+            if not re.search(r"(?:Delivery\W+(?:\w{1,2}\W+)?Lead|Scout)\b"
+                             r"(?! Agent)", path.read_text()):
+                continue
             bad += [f"{rel}:{n}: {value[:90]}" for n, value in reader(path)
                     if _old_agent_name(rel, value)]
     guides = [rel for rel in _tracked()

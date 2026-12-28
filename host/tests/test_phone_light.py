@@ -230,6 +230,6 @@ def test_the_contrast_tool_and_its_exceptions():
         pass
     if probe is None or probe.returncode != 0:
         pytest.skip("no Xcode toolchain")
-    ran = subprocess.run(["xcrun", "swift", "-O", str(CONTRAST), "--self-test"],
+    ran = subprocess.run(["xcrun", "swift", "-Onone", str(CONTRAST), "--self-test"],
                          capture_output=True, text=True, timeout=300)
     assert ran.returncode == 0 and "self-test: ok" in ran.stdout, ran.stdout + ran.stderr
