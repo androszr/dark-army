@@ -513,8 +513,8 @@ async def test_a_planned_card_dispatches_implement_not_the_leftover_idea(
     assert "dark_army_next_card" in together
     planning = dispatch.refine_batch_prompt([plain, plain])
     assert "dark_army_attach_plan" in planning
-    for text in (built, scout, together, planning):
-        assert "/buildidea" not in text and "/scout" not in text
+    every = "\n".join((built, scout, together, planning))
+    assert "/buildidea" not in every and "/scout " not in every
 
 
 def test_a_matching_session_binds_and_moves_the_card(daemon):

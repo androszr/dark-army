@@ -302,11 +302,10 @@ def test_no_trunk_is_a_failed_row_never_nothing_to_merge(setup):
     api, daemon, store, root = setup
     _card(store, root, "ready")
     # `master`, or the one branch that is no card's, is the main line.
-    for name in ("master", "trunk"):
-        _git(root, "branch", "-m", "main", name)
-        assert daemon._merge_trunk_read_sync(str(root)) == name
-        _git(root, "branch", "-m", name, "main")
-    _git(root, "branch", "-m", "main", "trunk")
+    _git(root, "branch", "-m", "main", "master")
+    assert daemon._merge_trunk_read_sync(str(root)) == "master"
+    _git(root, "branch", "-m", "master", "trunk")
+    assert daemon._merge_trunk_read_sync(str(root)) == "trunk"
     _git(root, "branch", "second")
     page = daemon._worktrees_sync()
     row = _by_title(page)["ready"]

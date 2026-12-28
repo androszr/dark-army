@@ -131,9 +131,9 @@ async def test_the_press_records_unchecked_spawns_and_names_the_orders(
                                worktree=str(repo)),
         dispatch.review_batch_prompt([], branch="batch/x", trunk="master",
                                      worktree=str(repo), skill_missing=True)]
-    for text in written:
-        assert "against master (`git diff master...HEAD`)" in text
-        assert "/review " not in text and "SKILL.md" not in text
+    every = "\n".join(written)
+    assert every.count("against master (`git diff master...HEAD`)") == 3
+    assert "/review " not in every and "SKILL.md" not in every
     assert "no tests is no reason to STOP" in written[0]
     entry = d._consults[card["id"]]
     assert entry["purpose"] == "review_merge" and entry["tip"] == tip
