@@ -280,6 +280,7 @@ final class WidgetTileTests: XCTestCase {
     func testTheTilesWords() {
         XCTAssertEqual(FleetSummary(needsYou: 3).oldLine, "3 needed you")
         XCTAssertEqual(FleetSummary(working: 4).oldLine, "4 were working")
+        XCTAssertEqual(FleetSummary(working: 1).oldLine, "1 was working")
         XCTAssertEqual(FleetSummary(needsYou: 3).moreWaiting, "2 more wait")
         XCTAssertEqual(FleetSummary(needsYou: 2).moreWaiting, "1 more waits")
         XCTAssertEqual(FleetSummary(needsYou: 1).moreWaiting, "")
@@ -557,6 +558,12 @@ final class WidgetTileTests: XCTestCase {
             XCTAssertEqual(first?.sessionId, "s1", "\(listed)")
             XCTAssertEqual(first?.name, listed.contains("s1") ? "Vex" : "Ledger")
         }
+        // An ask still listed while the Mac counts nobody waiting draws no row.
+        var settled = asking
+        settled.needsYou = 0
+        settled.fleet = [.init(name: "Vex", sessionId: "other")]
+        XCTAssertEqual(LargeFleetView(summary: settled, stale: false).ordered.map(\.sessionId),
+                       ["other"])
         XCTAssertEqual(FleetLinks.card("a1b2").absoluteString,
                        "bobphone://board?card=a1b2&from=widget")
         XCTAssertEqual(FleetLinks.card("a b&c").absoluteString, board)

@@ -237,7 +237,7 @@ extension FleetSummary {
     /// The same numbers once they are old: said in the past.
     var oldLine: String {
         if needsYou > 0 { return "\(needsYou) needed you" }
-        if working > 0 { return "\(working) were working" }
+        if working > 0 { return working == 1 ? "1 was working" : "\(working) were working" }
         return "Nobody was working"
     }
 
@@ -635,11 +635,17 @@ struct LargeFleetView: View {
         .widgetURL(WidgetPress.address(.large, summary, stale: stale))
     }
 
+    /// The ask this tile draws: none once old, and none while the Mac counts
+    /// nobody waiting, so no row or button argues with the heading.
+    private var ask: FleetSummary.Top? {
+        !stale && summary.heroIsNeedsYou ? summary.top : nil
+    }
+
     /// The top ask's row first, so its buttons sit under it. An asker the
     /// fleet does not list (a parked decision, or past the cap) gets a row of
     /// its own: buttons never stand under another agent's name.
     var ordered: [FleetSummary.Face] {
-        guard let top = summary.top, !stale else { return summary.fleet }
+        guard let top = ask else { return summary.fleet }
         var rows = summary.fleet
         if let at = rows.firstIndex(where: { $0.sessionId == top.sessionId }) {
             rows.insert(rows.remove(at: at), at: 0)
@@ -652,7 +658,7 @@ struct LargeFleetView: View {
     }
 
     private func page(drop: Int) -> some View {
-        let buttons = summary.buttonRow(stale: stale)
+        let buttons = ask == nil ? nil : summary.buttonRow(stale: stale)
         // One row fewer where the buttons take its place.
         let cap = min(ordered.count, buttons == nil ? Self.rows : Self.rows - 1)
         let next = ordered.count < 3 && !stale ? max(0, 3 - max(0, drop - 1)) : 0
@@ -673,12 +679,11 @@ struct LargeFleetView: View {
             }
             if stale { LastHeardLines(summary: summary) }
             ForEach(Array(ordered.prefix(shown).enumerated()), id: \.offset) { index, row in
-                let asks = summary.top?.sessionId == row.sessionId && !stale
-                    && !summary.topAsk.isEmpty
+                let asks = ask?.sessionId == row.sessionId && !summary.topAsk.isEmpty
                 WidgetFleetRow(face: row,
                                title: asks ? "\(row.name.isEmpty ? "An agent" : row.name) \(summary.topAsk)" : row.cardLine,
                                old: stale,
-                               since: asks ? summary.top?.since ?? 0 : 0,
+                               since: asks ? ask?.since ?? 0 : 0,
                                linked: !stale)
                 if index == 0, asks, let buttons { buttons }
             }
