@@ -354,8 +354,7 @@ def test_clickable_call_sites_stay_inside_the_budget():
     # 2026-12-25 reading aloud removed (the chat's Stop reading goes) and the
     # talk bubble's two presses moved to the new look's shared press chrome
     # (`TalkWindows.swift`): 371 to 368.
-    # 2026-12-28 the Dashboard's project picker (`AskBand.swift`): 368 to 369.
-    assert 80 <= count <= 369, (
+    assert 80 <= count <= 368, (
         f"{count} .clickable( call sites outside Cursor.swift; "
         "the ceiling is a budget, not a target"
     )

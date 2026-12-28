@@ -60,7 +60,7 @@ VALID = {
     "panel_opened": {"ui_look": "glass"}, "board_viewed": {}, "composer_opened": {},
     "settings_opened": {}, "card_window_opened": {"column": "backlog"},
     "terminals_toggled": {"open": True},
-    "project_selected": {"waiting": True, "working": False, "where": "dashboard"},
+    "project_selected": {"waiting": True, "working": False},
     "permission_answer_pressed": {"allow": False},
     "ask_answered_in_place": {"where": "band", "kind": "question",
                               "via": "key", "outcome": "sent"},

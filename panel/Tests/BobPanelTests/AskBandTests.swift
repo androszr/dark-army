@@ -46,8 +46,6 @@ final class AskBandTests: XCTestCase {
         var body: some View {
             ScrollView {
                 AskBand(items: model.items, elsewhere: model.elsewhere,
-                        project: ProjectScopePicker(selected: ["a"], names: ["a", "b"],
-                                                    allNames: ["a", "b"]) { _ in },
                         snapshot: model.picture, link: model.link, working: 4,
                         nextFinish: 720, headOnly: model.headOnly, state: state,
                         presses: presses, onOpen: { _ in }, onBoard: {}, onNext: {},
@@ -364,17 +362,9 @@ final class AskBandTests: XCTestCase {
         while !queue.isEmpty, seen < 20_000 {
             let element = queue.removeFirst()
             seen += 1
-            // Read as objects: a menu button answers with attributed text,
-            // which is not the `String` the accessor's type promises.
-            let said = ["accessibilityLabel", "accessibilityTitle"]
-                .compactMap { name -> String? in
-                    let selector = NSSelectorFromString(name)
-                    guard let object = element as? NSObject, object.responds(to: selector)
-                    else { return nil }
-                    let value = object.perform(selector)?.takeUnretainedValue()
-                    return (value as? NSAttributedString)?.string ?? value as? String
-                }
-                .joined(separator: " ")
+            let said = [element.accessibilityLabel?() ?? nil,
+                        element.accessibilityTitle?() ?? nil]
+                .compactMap { $0 }.joined(separator: " ")
             if said.contains(words),
                let frame = (element as? NSAccessibilityElementProtocol)?.accessibilityFrame() {
                 found.append(frame)
@@ -403,7 +393,6 @@ final class AskBandTests: XCTestCase {
     func testMoreElsewhereIsSaidAndGoesBackToAll() throws {
         let stage = try stage([], elsewhere: 2)
         defer { stage.window.window.close() }
-        XCTAssertFalse(frames("Project", in: stage.window).isEmpty, "the switch is spoken")
         try click("Show all projects, 2 more waiting", in: stage.window)
         XCTAssertEqual(desk.everywhere, 1)
     }
@@ -640,26 +629,6 @@ final class AskBandTests: XCTestCase {
         XCTAssertEqual(AskBandRules.elsewhereTitle(count: 0, elsewhere: 2),
                        "2 waiting in other projects")
         XCTAssertEqual(AskBandRules.elsewhereTitle(count: 1, elsewhere: 2), "+2 elsewhere")
-        // "cards" is a project only the cards know: listed nowhere in the menu.
-        func picker(_ selected: Set<String>,
-                    all: [String] = ["a", "b", "cards"]) -> ProjectScopePicker {
-            ProjectScopePicker(selected: selected, names: ["a", "b"], allNames: all) { _ in }
-        }
-        func rows(_ selected: Set<String>) -> [String] {
-            picker(selected).rows.map { $0.ticked ? "[\($0.title)]" : $0.title }
-        }
-        XCTAssertEqual(rows(["a"]), ["All projects", "[a]", "b"])
-        XCTAssertEqual(picker(["a"], all: ["a"]).label, "a")
-        XCTAssertEqual(picker(["a"], all: ["a"]).rows.map(\.ticked), [false, true, false])
-        XCTAssertEqual(rows(["a", "b"]), ["All projects", "[a]", "[b]"])
-        XCTAssertEqual(picker(["a", "b"]).label, "2 projects")
-        XCTAssertEqual(rows(["a", "b", "cards"]), ["[All projects]", "[a]", "[b]", "[cards]"])
-        XCTAssertEqual(picker(["a", "b", "cards"]).label, "All projects")
-        XCTAssertEqual(rows(["gone"]), ["All projects", "a", "b", "[gone]"])
-        // "Other" is a pile of its own, never All: its row picks "", All picks nil.
-        XCTAssertEqual(rows([""]), ["All projects", "a", "b", "[Other]"])
-        XCTAssertEqual(picker([""]).label, "Other")
-        XCTAssertEqual(picker([""]).rows.map(\.name), [nil, "a", "b", ""])
     }
 
     func testACardWithoutTheKeyboardIgnoresKeys() throws {
@@ -693,8 +662,6 @@ final class AskBandTests: XCTestCase {
             let band = AskBand(
                 items: [AskFixtures.question, AskFixtures.permission, AskFixtures.check],
                 elsewhere: 2,
-                project: ProjectScopePicker(selected: [long], names: [long],
-                                            allNames: [long]) { _ in },
                 snapshot: picture, state: AskBandState(), presses: presses(),
                 onOpen: { _ in }, onBoard: {}, onNext: {}, onAll: {}, onEverywhere: {})
             let host = NSHostingController(rootView: band)

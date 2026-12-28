@@ -170,8 +170,7 @@ PANEL_EVENTS: dict = {
     "terminals_toggled": {"open": bool},
     "panel_banner_pressed": {"banner": _set(BANNERS),
                              "verb": _set(BANNER_VERBS)},
-    "project_selected": {"waiting": bool, "working": bool,
-                         "where": _set(("sidebar", "dashboard"))},
+    "project_selected": {"waiting": bool, "working": bool},
     "permission_answer_pressed": {"allow": bool},
     # A held answer from a Needs you card ended (`docs/panel-window-contract.md`,
     # *Answering in place*).

@@ -934,10 +934,7 @@ in either using-this-Mac box opens the session it names, through
 
 **The scope is the rail's, and nothing else's.** `PanelView.dashboard(inbox:)`
 hands it `boardMirror.projectFilter` and `snapshot.board.projectNames`; the
-call site keeps its pinned spelling. The band's picker
-(`ProjectScopePicker`, 28 Dec 2026, reversing an assumption of 22 Dec) names
-what is shown, offers All projects and each project, and writes the rail's one
-choice through `onScope`; there is no
+call site keeps its pinned spelling. There is no scope control and no
 persisted key of the dashboard's own: the choice survives a relaunch because
 it is the rail's (`board_projects`). `DashboardRules.inScope` is the board's
 sentence — nothing chosen shows everything, so a nameless row shows only
