@@ -12,6 +12,10 @@ final class WaitingReasonTests: XCTestCase {
                        "failure")
         XCTAssertEqual(try agent(#"{"session_id":"s"}"#).waitingReason, "")
         XCTAssertEqual(try agent(#"{"waiting_reason": 3}"#).waitingReason, "")
+        // `compacting_since` decodes the same way.
+        XCTAssertEqual(try agent(#"{"compacting_since": 120.5}"#).compactingSince, 120.5)
+        XCTAssertEqual(try agent(#"{"compacting_since": "soon"}"#).compactingSince, 0)
+        XCTAssertEqual(try agent(#"{"session_id":"s"}"#).compactingSince, 0)
     }
 
     func testADecodedFailedRowDrawsTheFailedMark() throws {

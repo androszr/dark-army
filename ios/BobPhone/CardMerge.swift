@@ -181,11 +181,13 @@ enum CardMerge {
     /// not merged. Empty outside Done, and for a card whose work is on main.
     /// `mergeIsYours`: the daemon offers MERGE but not Review & merge (a
     /// stored one-way SHIP), so the next press is Merge, never Review & merge.
+    /// `limitsStop`: what a STOP on the test limits alone waits for.
     static func notDoneReasons(column: String, branch: String, mergeState: String,
                                manualDue: Bool, fixRunning: Bool,
                                reviewMergeRunning: Bool, reviewMergePlace: Int,
                                reviewRunning: Bool, verdict: String,
-                               mergeIsYours: Bool = false) -> [NotDone] {
+                               mergeIsYours: Bool = false,
+                               limitsStop: String = "") -> [NotDone] {
         guard column == "done" else { return [] }
         var why: [NotDone] = []
         if manualDue {
@@ -251,6 +253,8 @@ enum CardMerge {
                     detail: "A review of \(on) is running"
                         + (reviewMergeRunning ? "; it merges into main on a SHIP verdict." : "."),
                     next: "Nothing to press — wait for the verdict."))
+            } else if verdict == "stop", let limits = limitsReason(limitsStop) {
+                why.append(limits)
             } else if verdict == "stop" {
                 why.append(NotDone(
                     headline: "The review said STOP",
@@ -270,5 +274,33 @@ enum CardMerge {
             }
         }
         return why
+    }
+
+    /// Why a STOP on the test limits alone is not merged, and what to do;
+    /// `nil` (an unknown word too) is an ordinary stop.
+    static func limitsReason(_ word: String) -> NotDone? {
+        switch word {
+        case "approved":
+            return NotDone(headline: "Test limits approved. Waiting to merge",
+                           detail: "You said yes to the extra tests, the only thing the review stopped on.",
+                           next: "Press Review & merge: it checks the card once more and merges it.")
+        case "waiting":
+            return NotDone(headline: "A test limit waits for your yes",
+                           detail: "The review stopped only because the change adds more tests than the limit allows.",
+                           next: "Answer the question in your list.")
+        case "unasked":
+            return NotDone(headline: "A test limit needs your yes",
+                           detail: "The review stopped only on the test limits, and nobody has asked you yet.",
+                           next: "Have the Chief Agent ask you, or press Review & merge to review it again.")
+        case "refused":
+            return NotDone(headline: "You kept the test limit",
+                           detail: "The change adds more tests than the limit allows.",
+                           next: "Have other tests taken out, then press Review & merge again.")
+        case "changed":
+            return NotDone(headline: "The branch changed after its review",
+                           detail: "A yes to its test limits no longer covers it.",
+                           next: "Press Review & merge to review it again.")
+        default: return nil
+        }
     }
 }

@@ -396,6 +396,7 @@ def test_build_sh_greps():
 
 _SWIFT_STUB = r'''#!/bin/bash
 # Fake `swift build`: behaves like the real one for the freshness gate.
+if [ "${1:-}" = --version ]; then echo "Apple Swift version 6.4"; exit 0; fi
 if [ "${FAKE_SWIFT_FAIL:-0}" = 1 ]; then
     echo "error: compile failed (fake)" >&2
     exit 1
@@ -418,6 +419,8 @@ exit 0
 
 # Stands in for tools/semgrep_gate.py: a token, a headline, an exit code.
 _SCAN_STUB = b'''import os, sys
+if os.environ.get("FAKE_SCAN_EXIT") == "3":  # the real gate says it too
+    print("NOT SCANNED for security: from the gate", file=sys.stderr)
 print(os.environ.get("FAKE_SCAN_TOKEN", "clean"))
 print(os.environ.get("FAKE_SCAN_HEADLINE", "no new serious findings in 1 files"))
 sys.exit(int(os.environ.get("FAKE_SCAN_EXIT", "0")))
@@ -483,6 +486,7 @@ def fake_repo(tmp_path):
     bin_dir = tmp_path / "bin"
     bin_dir.mkdir()
     _stub(bin_dir / "swift", _SWIFT_STUB)
+    _stub(bin_dir / "xcodebuild", '#!/bin/bash\necho "Xcode ${FAKE_XCODE:-27.3}"\n')
     home = tmp_path / "home"
     home.mkdir()
     # macOS ships a `/usr/bin/swift` shim, so `/usr/bin` cannot be on PATH for
@@ -505,7 +509,7 @@ def _run(repo, *args, env=None, without=()):
     if without:
         bin_dir = repo["bin"].parent / ("bin-without-" + "-".join(without))
         bin_dir.mkdir(exist_ok=True)
-        for tool in ("swift",):
+        for tool in ("swift", "xcodebuild"):
             if tool not in without:
                 shutil.copy(repo["bin"] / tool, bin_dir / tool)
     full_env = {
@@ -646,7 +650,11 @@ def test_strict_refuses_without_swift(fake_repo):
     result = _run(fake_repo, "--check-only", without=("swift",))
     assert result.returncode == 1
     assert "REFUSED" in result.stderr and "Swift" in result.stderr
-    assert "--dev" in result.stderr
+    # A stranger gets the three real steps, never the developer's escape.
+    assert "xcode-select -s" in result.stderr and "--dev" not in result.stderr
+    old = _run(fake_repo, "--check-only", env={"FAKE_XCODE": "26.6"})
+    assert old.returncode == 1 and "version 26" in old.stderr
+    assert not (fake_repo["tree"] / "panel" / ".build").exists()
 
 
 def test_dev_warns_on_a_stale_panel_and_continues(fake_repo):
@@ -680,6 +688,8 @@ def test_check_only_stops_before_py2app(fake_repo):
     assert result.returncode == 0, result.stderr
     assert "Building .app bundle" not in result.stdout
     assert not (fake_repo["host"] / "dist").exists()
+    # No bundle, so no provenance note anywhere either.
+    assert not list(fake_repo["tree"].rglob("build-manifest.json"))
 
 
 def test_the_path_probe_finds_tools_outside_path(fake_repo):
@@ -701,14 +711,6 @@ def test_the_path_probe_skips_a_prefix_that_is_not_there(fake_repo):
     result = _run(fake_repo, "--check-only", env={"BOB_BUILD_PATH_DIRS": str(missing)})
     assert result.returncode == 0, result.stderr
     assert str(missing) not in result.stdout
-def test_check_only_writes_no_build_manifest(fake_repo):
-    """`--check-only` stops before py2app, so there is no bundle to write the
-    provenance note into — and it must not leave one lying anywhere."""
-    result = _run(fake_repo, "--check-only")
-    assert result.returncode == 0, result.stderr
-    assert not list(fake_repo["tree"].rglob("build-manifest.json"))
-
-
 def test_the_manifest_can_be_written_without_py2app(fake_repo, tmp_path):
     """The seam that keeps the provenance work off the manual list: the note
     is written by the same helper the build calls, against the same tree, with
@@ -859,10 +861,10 @@ def test_a_venv_without_py2app_is_refused_before_the_panel_compile(fake_repo):
 def test_a_first_panel_build_says_how_long_it_takes(fake_repo):
     first = _run(fake_repo, "--check-only")
     assert first.returncode == 0, first.stderr
-    assert "10 to 20 minutes" in first.stdout
+    assert "up to 20 minutes" in first.stdout
     second = _run(fake_repo, "--check-only")
     assert second.returncode == 0, second.stderr
-    assert "10 to 20 minutes" not in second.stdout
+    assert "up to 20 minutes" not in second.stdout
 
 
 def test_strip_warnings_fold_into_one_line(capsys):
@@ -1004,13 +1006,13 @@ def test_not_scanned_refuses_a_strict_build(fake_repo, reason):
 
 
 @pytest.mark.parametrize("reason", _REASONS)
-def test_not_scanned_lets_a_local_build_through_and_says_so_twice(fake_repo, reason):
+def test_not_scanned_lets_a_local_build_through_and_says_so_once(fake_repo, reason):
     result = _run(fake_repo, *_LOCAL, env={"FAKE_SCAN_TOKEN": reason,
                                            "FAKE_SCAN_EXIT": "3",
                                            "FAKE_SCAN_HEADLINE": "why it did not run"})
     assert result.returncode == 0, result.stderr
     assert _swift_ran(fake_repo)
-    assert f"==> NOT SCANNED for security: {reason}" in result.stdout
+    assert (result.stdout + result.stderr).count("NOT SCANNED") == 1
     advised = "install" if reason in ("not_installed", "wrong_version") else "scan"
     assert "a release would refuse." in result.stdout
     assert f"semgrep_gate.py {advised}" in result.stdout
@@ -1038,3 +1040,95 @@ def test_a_missing_scan_tool_is_not_scanned(fake_repo):
     refused = _run(fake_repo, *_STRICT)
     assert refused.returncode == 1
     assert "not scanned (failed)" in refused.stderr
+
+
+# -- the notarised release -----------------------------------------------------
+
+_MACHO = bytes.fromhex("cffaedfe0c000001000000000600000000000000000000000000000000000000")
+_ONE_ID = f'  1) {"A" * 40} "Developer ID Application: Someone (TEAM)"'
+_TOOL_STUB = r'''#!/bin/bash
+name="${0##*/}"
+echo "$name $*" >> "$CALLS"
+case "$name $*" in
+    security*) printf '%s\n' "$FAKE_IDENTITIES" ;;
+    *"notarytool history"*) exit "${FAKE_PROFILE_EXIT:-0}" ;;
+    *"notarytool submit"*) echo "{\"id\": \"ab-12\", \"status\": \"${FAKE_STATUS:-Accepted}\"}" ;;
+    *"notarytool log"*) echo "apple says: the binary is not signed" ;;
+    ditto*) : > "${@: -1}" ;;
+esac
+exit 0
+'''
+
+
+def _notary(tmp_path, *args, **env):
+    fake = tmp_path / "apple-tools"   # not `bin`: `fake_repo` owns that one
+    if not fake.exists():
+        fake.mkdir()
+        for tool in ("security", "codesign", "xcrun", "spctl", "ditto"):
+            _stub(fake / tool, _TOOL_STUB)
+    full = {"PATH": f"{fake}:/usr/bin:/bin", "CALLS": str(tmp_path / "calls"),
+            "HOME": str(tmp_path), "TMPDIR": str(tmp_path),
+            "FAKE_IDENTITIES": _ONE_ID, **env}
+    (tmp_path / "calls").write_text("")
+    result = subprocess.run([str(BUILD_SH.with_name("notarize.sh")), *args], env=full,
+                            cwd=tmp_path, capture_output=True, text=True, timeout=60)
+    return result, (tmp_path / "calls").read_text().splitlines()
+
+
+@pytest.mark.slow
+def test_a_notarised_release_signs_inside_out_refuses_plainly_and_stays_apart(
+        tmp_path, fake_repo):
+    app = tmp_path / "Dark Army.app"
+    res = "Contents/Resources"
+    for rel in ("Contents/MacOS/Dark Army", "Contents/MacOS/python",
+                f"{res}/BobPanel", f"{res}/Dark Army.app/Contents/MacOS/Dark Army",
+                f"{res}/lib/python3.12/lib-dynload/a.so",
+                "Contents/Frameworks/libx.dylib",
+                "Contents/Frameworks/Python.framework/Versions/3.12/Python"):
+        (app / rel).parent.mkdir(parents=True, exist_ok=True)
+        (app / rel).write_bytes(_MACHO)
+        (app / rel).chmod(0o755)
+    signed, calls = _notary(tmp_path, "sign", str(app), "A" * 40)
+    assert signed.returncode == 0, signed.stderr
+    signing = [c for c in calls if " --sign " in c]
+    assert all("--options runtime --timestamp" in c and "--deep" not in c for c in signing)
+    order = [c.split(f"{app}", 1)[1] for c in signing]
+    assert order[-5:] == ["/Contents/Frameworks/Python.framework", f"/{res}/BobPanel",
+                          f"/{res}/Dark Army.app", "/Contents/MacOS/python", ""]
+    assert sorted(order[:-5]) == sorted([f"/{res}/lib/python3.12/lib-dynload/a.so",
+                                         "/Contents/Frameworks/libx.dylib"])
+    assert [("--entitlements" in c) for c in signing] == [False] * 3 + [True] * 4
+
+    sent, calls = _notary(tmp_path, "submit", str(app), str(tmp_path / "out.zip"))
+    assert sent.returncode == 0, sent.stderr
+    steps = [" ".join(c.split()[:3]) if c.startswith("xcrun") else c.split()[0] for c in calls]
+    assert steps == ["ditto", "xcrun notarytool submit", "xcrun stapler staple",
+                     "xcrun stapler validate", "spctl", "ditto"]
+    assert "--keychain-profile dark-army-notary --wait" in calls[1]
+    rejected, calls = _notary(tmp_path, "submit", str(app), "out.zip", FAKE_STATUS="Invalid")
+    assert rejected.returncode == 1 and "apple says" in rejected.stderr
+    assert not any("stapler" in c for c in calls) and len([c for c in calls if "ditto" in c]) == 1
+
+    none, _ = _notary(tmp_path, "preflight", FAKE_IDENTITIES='  1) AB "Apple Distribution: x"')
+    assert none.returncode == 1 and "no valid" in none.stderr and not none.stdout
+    two, _ = _notary(tmp_path, "preflight",
+                     FAKE_IDENTITIES=_ONE_ID + "\n" + _ONE_ID.replace("A" * 40, "B" * 40))
+    assert two.returncode == 1 and "2 valid" in two.stderr and not two.stdout
+    unsigned_in, _ = _notary(tmp_path, "preflight", FAKE_PROFILE_EXIT="1")
+    assert unsigned_in.returncode == 1 and "store-credentials" in unsigned_in.stderr
+    assert _notary(tmp_path, "preflight")[0].stdout.strip() == "A" * 40
+
+    # The build: only --notarize reaches the script, and it takes no local flag.
+    marker = fake_repo["tree"].parent / "notary-ran"
+    _stub(fake_repo["host"] / "notarize.sh", f"#!/bin/bash\ntouch {marker}\nexit 1\n")
+    assert _git(fake_repo["tree"], "add", "-A").returncode == 0
+    assert _git(fake_repo["tree"], "commit", "-qm", "stand-in").returncode == 0
+    assert _git(fake_repo["tree"], "tag", "-f", "v9.9.9").returncode == 0
+    assert _run(fake_repo, "--check-only", "--install").returncode == 0
+    both = _run(fake_repo, "--check-only", "--notarize", "--install")
+    assert both.returncode == 1 and "release only" in both.stderr
+    assert not marker.exists()
+    text = BUILD_SH.read_text()
+    assert text.count('"$SCRIPT_DIR/notarize.sh"') == 3
+    before_preflight = text[:text.index('"$SCRIPT_DIR/notarize.sh" preflight')]
+    assert before_preflight.endswith('if [ "$NOTARIZE" = 1 ]; then\n    NOTARY_IDENTITY="$(')

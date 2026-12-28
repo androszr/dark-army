@@ -13,8 +13,9 @@ patch.
 
 ## Development setup
 
-You need Xcode (for the Swift toolchain that builds the panel) and Python 3.11+
-— the macOS system `python3` is 3.9 and cannot install `pyobjc-core`.
+You need an Apple silicon Mac on macOS 26.6 or newer, Xcode 27 (for the Swift
+toolchain that builds the panel) and Python 3.12, which releases and CI use —
+the macOS system `python3` is 3.9 and cannot install `pyobjc-core`.
 
 ```bash
 xcode-select --install          # if you don't have it already
@@ -22,13 +23,15 @@ xcode-select --install          # if you don't have it already
 # 1. The panel
 cd panel && swift build -c release && cd ..
 
-# 2. Host venv (python3 --version must say 3.11 or newer first)
-cd host && python3 -m venv .venv && .venv/bin/pip install -r requirements-dev.txt && cd ..
+# 2. Host venv (brew install python@3.12 first)
+cd host && python3.12 -m venv .venv && .venv/bin/pip install -r requirements-dev.txt && cd ..
 ```
 
-> **Python 3.11+.** The system `python3` (3.9) cannot install `pyobjc-core` — its
+> **Which Python.** The system `python3` (3.9) cannot install `pyobjc-core` — its
 > bundled pip fails with "Could not build wheels", which looks like an
-> incompatibility and isn't. `brew install python` avoids it.
+> incompatibility and isn't. `brew install python@3.12` avoids it. A newer
+> Python may build; `build.sh` runs the finished app's Python and refuses one
+> that cannot load its own code.
 
 ## Running it
 
@@ -58,7 +61,8 @@ A source launch writes into your **real** home folder, so read this first:
   dark-army-board`) when it is installed; every new session starts it.
 - `~/Library/Logs/DarkArmy`: the log folder.
 - `~/Library/LaunchAgents/com.dark-army.menubar.plist`: the login item, which
-  names the clone's venv Python when run from source.
+  names the clone's venv Python when run from source, and starts it again at
+  every login.
 - The clone itself is enrolled as a project.
 
 For a throwaway-home try, use `tools/first_run_walkthrough.py`; the README's

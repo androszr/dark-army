@@ -2284,7 +2284,8 @@ def test_a_reviews_runs_are_not_the_cards(lock, card_folder, monkeypatch):
 def test_merge_signal_a_front_runs_holder_line_has_the_documented_keys(lock):
     read = "import sys; sys.stdout.write(open(%r).read())" % str(lock)
     front = json.loads(_run("--front", "--", sys.executable, "-c", read).stdout)
-    assert set(front) == {"pid", "label", "kind", "since", "began", "cwd", "slowable", "front"}
+    assert set(front) == {"pid", "label", "kind", "since", "began", "cwd", "slowable", "front",
+                          "use"}
     assert front["front"] is True and front["slowable"] is True
     assert isinstance(front["pid"], int) and isinstance(front["since"], int)
     assert isinstance(front["began"], float) and isinstance(front["cwd"], str)

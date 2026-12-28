@@ -72,7 +72,7 @@ anonymous `distinct_id`.
 | `manual_check_flagged` | a run hands back a manual check | — | How much is left for people to check by hand? | mapped |
 | `manual_check_recorded` | a person records Passed or Failed | `status` | How often do manual checks fail? | mapped |
 | `card_work_recorded` | a run's work record is collected | `files`, `added`, `removed`, `delegations`, `research`, `risk`, `procedure`, `procedure_missed` | How big is a typical card's change, and did its run keep the procedure? | mapped |
-| `card_review_finished` | a review gives its verdict | `verdict`, `door`, `mode`, `risk` | How often does review say STOP? | mapped |
+| `card_review_finished` | a review gives its verdict | `verdict`, `door`, `mode`, `risk`, `outcome` (`test_limits`, only on a STOP that named its raises) | How often does review say STOP? | mapped |
 | `card_merged` | Review & merge lands a card | `mode` (a goal's card only: `goal_route` or `goal_cards`), `beside` (reviewed beside another card), `rounds`, `ready_seconds` (from the press to merged), `review_seconds` (Review & merge landings only), `batch` (cards joined in the landing, 0 for a card alone), `train` (cards that landed on the same check, 1 for a card alone) | How many cards reach main, how long from ready to merged, how often side by side, and how many of a goal's under a filed route? | mapped |
 | `cleanup_card_filed` | a landed merge files its cleanup card (diary `card_cleanup_filed`) | `mode` (`merged` / `already`), `door` (`two-way` / `one-way`) | Does a review's "Cleanup: needed" turn into a card on the board? | mapped |
 | `cleanup_card_skipped` | a landed merge finds a cleanup card already waiting (diary `card_cleanup_skipped`) | `reason` (`run_filed` / `same_title`) | How often had the building run already filed its own cleanup card? | mapped |
@@ -309,7 +309,8 @@ An enum, a count and a duration only; never a link, a question or an answer
 
 | Event | When it fires | Properties | Question it answers | Status |
 |---|---|---|---|---|
-| `test_machine_step` | a step of setting up another Mac ends (`daemon_test_machines.py`) | `step` (`address` / `trust` / `checks` / `prepare` / `trial` / `removed`), `ok`, `machines` | How far do people get with a second Mac? | live |
+| `test_machine_step` | a step of setting up another Mac ends (`daemon_test_machines.py`) | `step` (`address` / `trust` / `checks` / `prepare` / `trial` / `removed`), `ok`, `tests` (what a trial was of: `host` / `panel` / `phone`, else `none`; a `checks` with one means the trial did not start, for that Mac lacks something), `machines` | How far do people get with a second Mac, and which kinds of tests pass there? | live |
+| `test_machine_kind_set` | a kind of tests is switched on or off for another Mac, on its card | `kind` (`cards` / `merges` / `panel` / `phone`), `on` | Is a kind switched on once it was proved, and does it stay on? | live |
 | `test_machine_run_ended` | a run sent to another Mac has ended, or came back to this one | `kind` (`cards` / `merges` / `panel` / `phone`), `result` (`passed` / `failed` / `nothing`), `why` (`machine_link.WHY_HERE` / `none`), `compared` (`matched` / `wrong_yes` / `only_there` / `none`), `minutes` | Does a second Mac carry the work, and does it ever say yes wrongly? | live |
 
 ### Crew check
@@ -418,6 +419,7 @@ An enum, a count and a duration only; never a link, a question or an answer
 | `queue_item_woke` | a snoozed item returns to the waiting ones (daemon) | `reason` (`time` / `pressed`) | Do snoozed questions come back on time, or does the person bring them back by hand? | live |
 | `queue_item_withdrawn` | a queued item leaves without the person's answer or Dismiss (daemon) | `reason` (`lead` / `chief_answered` / `settled` / `overflow`) | Do questions get answered instead of lost, and does the queue ever overflow? | live |
 | `queue_item_reminded` | the one line naming every item unanswered for an hour is gathered for the Chief Agent (daemon) | `count` (number) | How often do items wait past an hour, and how many at once? | live |
+| `test_limit_asked` | a test-limit question is filed for the person (daemon) | `suite` (`host` / `panel` / `phone` / `other`), `owner` (`card` / `branch`) | How often does work without a card need a higher test limit, compared with cards? | live |
 | `chief_ask_carried` | a Lead or Support Agents tab's closing question goes into the Chief Agent's briefing (daemon) | `via` (`delegation` / `direct` / `after_restart`) | Do Lead tabs' questions reach the Chief Agent, and how many only because Dark Army restarted in between? | live |
 | `chief_repeat_dropped` | a Lead's question, answer or background-tick report is held out of the Chief Agent's briefing because he already has it, or it was not his answer (daemon) | `kind` (`question` / `answer` / `tick`) | How much repetition did the Chief Agent's briefing carry, and does it fall to near zero? | live |
 | `chief_held_line_returned` | waiting hand-offs for a tab are handed back to the Chief Agent instead of typed (daemon) | `why` (`cleared` / `gone` / `stayed_busy` / `draft` / `own`), `count` (number) | How often does a waiting message go stale because its tab was cleared, closed or stayed busy? | live |

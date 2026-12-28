@@ -64,6 +64,7 @@ from . import card_source
 from . import card_priority
 from . import change_risk
 from . import cpu_watch
+from . import daemon_test_limits
 from . import git_fingerprint
 from . import card_prepare
 from . import channel_server
@@ -11906,13 +11907,18 @@ class BoardVerbsMixin:
                     continue
         return out
 
-    def _stop_unwatched(self, card: dict) -> bool:
+    def _stop_unwatched(self, card: dict,
+                        limits_stop: Optional[str] = None) -> bool:
         """A review said STOP and nobody is there to carry it: the Chief Agent
         is closed and no Lead follows the card, so the card itself asks for
-        the person. The reviewer's own row is quiet (`_verdict_given`)."""
+        the person. The reviewer's own row is quiet (`_verdict_given`). A
+        stored row carries no `limits_stop`, so its caller hands it in; an
+        approved test limit asks nobody."""
         cid = str(card.get("id") or "")
         if (str(card.get("column_name") or "") != "done"
                 or str(card.get("review_verdict") or "") != "stop"
+                or (card.get("limits_stop") if limits_stop is None
+                    else limits_stop) == "approved"
                 or card.get("reviewed_at")
                 or str(card.get("merge_state") or "") in (
                     "merged", merges.SNAPSHOT_MERGING, merges.SNAPSHOT_QUEUED)):
@@ -11946,6 +11952,7 @@ class BoardVerbsMixin:
             starting = frozenset(getattr(self, "_worktree_preparing", None)
                                  or ())
             due = {}
+            words = {}
             for card in cards:
                 stopped = (card.get("column_name") == "done"
                            and card.get("review_verdict") == "stop")
@@ -11955,12 +11962,19 @@ class BoardVerbsMixin:
                     continue
                 cid = str(card.get("id") or "")
                 if cid:
+                    # A commit on the branch changes the word and no row.
+                    word = self._limits_stop(card) if stopped else ""
+                    if word:
+                        words[cid] = word
                     due[cid] = board_queue.needs_you(
                         card, active, mid_turn, starting=starting,
-                        stop_unwatched=stopped and self._stop_unwatched(card))
-            if due == self._needs_you_seen:
+                        stop_unwatched=(stopped
+                                        and self._stop_unwatched(card, word)))
+            if (due == self._needs_you_seen
+                    and words == self._limits_stop_seen):
                 return False
             self._needs_you_seen = due
+            self._limits_stop_seen = words
             return True
         except Exception:
             logger.debug("needs-you drift check failed", exc_info=True)
@@ -20339,15 +20353,22 @@ class BoardVerbsMixin:
             cancelled = True
             raise
         except Exception:
-            logger.warning("the merge of card %s failed", card_id[:8],
-                           exc_info=True)
-            try:
-                await self._merge_stop(
-                    card_id, "blocked",
-                    merges.GIT_FAILED_REFUSAL.format("an unexpected error"))
-            except Exception:
-                logger.debug("could not record the failed merge",
-                             exc_info=True)
+            entry = (getattr(self, "_merging", None) or {}).get(card_id) or {}
+            if entry.get("landed") and entry.get("token") == token:
+                # Main already holds the branch: never a stop.
+                logger.warning("card %s: merged; a step after the land failed",
+                               card_id[:8], exc_info=True)
+            else:
+                logger.warning("the merge of card %s failed", card_id[:8],
+                               exc_info=True)
+                try:
+                    await self._merge_stop(
+                        card_id, "blocked",
+                        merges.GIT_FAILED_REFUSAL.format(
+                            "an unexpected error"))
+                except Exception:
+                    logger.debug("could not record the failed merge",
+                                 exc_info=True)
         finally:
             self._pop_merging(card_id, token)
             try:
@@ -20991,6 +21012,32 @@ class BoardVerbsMixin:
             logger.info("could not delete %s (%s)", branch, why)
         return ok
 
+    @contextlib.contextmanager
+    def _after_land(self, cid: str, chore: str):
+        """One chore of a landed merge: a failure is logged and the merge
+        carries on. A cancel still passes."""
+        try:
+            yield
+        except Exception:
+            logger.warning("card %s: merged, but %s failed", cid[:8], chore,
+                           exc_info=True)
+
+    async def _merge_tidy(self, cid: str, root: str, path: str, branch: str,
+                          trunk: str, branch_tip: str) -> tuple:
+        """Remove the landed card's folder and branch: `(folder_kept,
+        branch_kept)`."""
+        await self._maybe_release_worktree({"id": cid}, merging=True)
+        after = await self._board_call("get", cid) or {}
+        if str(after.get("worktree_path") or ""):
+            await self._merge_back_to_branch(
+                str(after.get("worktree_path") or path), branch)
+            return True, True
+        tip = branch_tip or await self._merge_tip(root, f"refs/heads/{branch}")
+        if tip and await self._merge_delete_branch(root, branch, tip, trunk):
+            await self._board_call("clear_worktree", cid, branch=True)
+            return False, False
+        return False, True
+
     async def _merge_land(self, card: dict, root: str, path: str,
                           branch: str, trunk: str, note: str, *,
                           unchecked: bool = False,
@@ -20999,24 +21046,34 @@ class BoardVerbsMixin:
         """After the trunk holds the branch: remove the folder through the
         release's own gates (no `--force`), delete the branch (guarded by
         the tip merged), clear the card's memory of both, and say so. A
-        folder the release kept is put back on its branch and keeps it."""
+        folder the release kept is put back on its branch and keeps it.
+        Every chore is guarded: none of them can turn the merge into a
+        stop."""
         cid = str(card.get("id") or "")
-        await self._limits_used(branch)
-        await self._maybe_release_worktree({"id": cid}, merging=True)
-        after = await self._board_call("get", cid) or {}
-        folder_kept = bool(str(after.get("worktree_path") or ""))
-        branch_kept = folder_kept
-        if folder_kept:
-            await self._merge_back_to_branch(
-                str(after.get("worktree_path") or path), branch)
-        else:
-            tip = branch_tip or await self._merge_tip(
-                root, f"refs/heads/{branch}")
-            if tip and await self._merge_delete_branch(root, branch, tip,
-                                                       trunk):
-                await self._board_call("clear_worktree", cid, branch=True)
-            else:
-                branch_kept = True
+        entry = (getattr(self, "_merging", None) or {}).get(cid)
+        if entry:
+            self._merging = {**self._merging, cid: {**entry, "landed": True}}
+        with self._after_land(cid, "using up its test-limit answer"):
+            await self._limits_used(branch)
+        # Until the tidy-up answers, both read as kept: never claim gone what
+        # could not be confirmed.
+        kept = None
+        with self._after_land(cid, "tidying its folder"):
+            kept = await self._merge_tidy(
+                cid, root, path, branch, trunk, branch_tip)
+        folder_kept, branch_kept = kept or (True, True)
+        if kept is None:
+            after = {}
+            with self._after_land(cid, "looking at what was left"):
+                after = await self._board_call("get", cid) or {}
+                folder_kept = bool(str(after.get("worktree_path") or ""))
+                branch_kept = (folder_kept
+                               or not await self._batch_gone(root, branch))
+            if folder_kept:
+                # The merge left it on a detached commit.
+                with self._after_land(cid, "putting its folder back"):
+                    await self._merge_back_to_branch(
+                        str(after.get("worktree_path") or path), branch)
         line = note
         if unchecked:
             line += merges.MERGED_UNCHECKED_NOTE
@@ -21025,28 +21082,39 @@ class BoardVerbsMixin:
         if branch_kept:
             line += merges.BRANCH_KEPT_SUFFIX
         await self._board_call("record_merge", cid, "merged", line)
-        done = await self._board_call("get", cid)
+        # A read that fails must not skip the chores below.
+        done = dict(card, merge_state="merged", merge_note=line)
+        with self._after_land(cid, "reading the card back"):
+            done = await self._board_call("get", cid)
         if done is not None:
-            # A goal's child says which walk it was under, so wakes per merged
-            # step can be split by it; absent for an ordinary card.
-            merged_extra = ({"mode": ("goal_route"
-                                      if goals.route_place(done) is not None
-                                      else "goal_cards")}
-                            if str(done.get("goal_id") or "") else {})
-            figures = self._lane_figures(cid)
+            figures: dict = {}
+            with self._after_land(cid, "the landing's figures"):
+                figures = self._lane_figures(cid)
             if not note.startswith(merges.ALREADY_MERGED_NOTE):
-                await self._lane_log_timing(cid, root, figures)
+                with self._after_land(cid, "the timing line"):
+                    await self._lane_log_timing(cid, root, figures)
             else:
                 figures = {}  # nothing landed now, so nothing to time
-            self._lane_suite_skipped_set(cid, False)
-            self._lane_drop_kept(cid)
-            self._log_card_event(done, "card_merged", trunk=trunk,
-                                 batch=int(batch), train=int(
-                                     ((self._merging or {}).get(cid) or {})
-                                     .get("train") or 1),
-                                 **merged_extra, **figures)
-            self._standing_merge_landed()
-            await self._note_merge_outcome(done, "merged")
+            with self._after_land(cid, "clearing the skipped-suite mark"):
+                self._lane_suite_skipped_set(cid, False)
+            with self._after_land(cid, "dropping the kept review"):
+                self._lane_drop_kept(cid)
+            with self._after_land(cid, "the diary line"):
+                # A goal's child says which walk it was under, so wakes per
+                # merged step can be split by it; absent for an ordinary card.
+                merged_extra = ({"mode": ("goal_route"
+                                          if goals.route_place(done)
+                                          is not None else "goal_cards")}
+                                if str(done.get("goal_id") or "") else {})
+                self._log_card_event(
+                    done, "card_merged", trunk=trunk, batch=int(batch),
+                    train=int(((self._merging or {}).get(cid) or {})
+                              .get("train") or 1),
+                    **merged_extra, **figures)
+            with self._after_land(cid, "marking the running build stale"):
+                self._standing_merge_landed()
+            with self._after_land(cid, "counting the outcome"):
+                await self._note_merge_outcome(done, "merged")
         logger.info("card %s: merged %s into %s", cid[:8], branch, trunk)
         if isinstance(done, dict) \
                 and str(done.get("merge_state") or "") == "merged":
@@ -22408,7 +22476,9 @@ class BoardVerbsMixin:
         rubric, missing = merges.parse_rubric(text)
         plan_door = await self._consult_plan_door(card, entry)
         settled = merges.settle_door(rubric, plan_door)
-        stored = (merges.rubric_json(settled, tip, plan_door)
+        # A STOP on the test limits alone keeps the raises it named.
+        limits = daemon_test_limits.stop_wishes(text, branch)
+        stored = (merges.rubric_json(settled, tip, plan_door, limits=limits)
                   if tip and not missing else "")
         # The door is the settled answer's whenever the block is complete —
         # never "" because the store write failed, which would let a one-way
@@ -22425,6 +22495,8 @@ class BoardVerbsMixin:
             self._note_verdict_given((entry or {}).get("session_id"))
         # A SHIP stopped for a missing field says so, never "ship it" alone.
         gaps = {"missing": ", ".join(missing)} if missing else {}
+        if recorded and stored and limits:
+            gaps["outcome"] = "test_limits"
         risk = await self._stored_change_risk(card_id)
         self._log_card_event(card, "card_review_verdict", verdict=verdict,
                              door=door, risk=risk, **gaps)
@@ -23258,6 +23330,12 @@ class BoardVerbsMixin:
         stored = merges.fix_state(out.get("merge_state"),
                                   out.get("merge_note"))
         line = self._merge_line(out)
+        # Before the pops below: it reads the reviewed tip and the form.
+        limits = self._limits_stop(out)
+        if limits:
+            out["limits_stop"] = limits
+        else:
+            out.pop("limits_stop", None)
         cause = merges.unjudged_cause(out.pop("merge_note", None))
         out.pop("review_tip", None)
         out.pop("review_rubric", None)

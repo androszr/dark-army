@@ -20,10 +20,12 @@ which a caller treats as "changed".
 from __future__ import annotations
 
 import os
+import re
 from typing import Optional
 
 _GITDIR_FILES = ("HEAD", "logs/HEAD", "ORIG_HEAD", "index.lock")
 _COMMON_FILES = ("packed-refs", "FETCH_HEAD", "config", "logs/refs")
+_SHA = re.compile(r"[0-9a-f]{40}(?:[0-9a-f]{24})?")
 #: A runaway refs tree is not walked forever; past this many folders the
 #: fingerprint gives up and says "changed" every time.
 MAX_REF_DIRS = 2000
@@ -52,6 +54,27 @@ def git_dirs(root: str) -> Optional[tuple[str, str]]:
         return gitdir, common
     except (OSError, ValueError):
         return None
+
+
+def branch_tip(root: str, branch: str) -> str:
+    """The commit `branch` stands on, off git's own files: the ref, then
+    `packed-refs`. No git process. `""` when it cannot be read."""
+    dirs = git_dirs(root) if root else None
+    if dirs is None or not branch or ".." in branch.split("/"):
+        return ""
+    name = "refs/heads/" + branch
+    try:
+        try:
+            with open(os.path.join(dirs[1], name), encoding="utf-8") as fh:
+                found = fh.read(100).strip()
+        except FileNotFoundError:
+            with open(os.path.join(dirs[1], "packed-refs"),
+                      encoding="utf-8") as fh:
+                found = next((line.split(" ")[0] for line in fh
+                              if line.rstrip("\n").endswith(" " + name)), "")
+    except (OSError, ValueError):
+        return ""
+    return found if _SHA.fullmatch(found) else ""
 
 
 def _stamp(path: str):

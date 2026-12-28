@@ -19,7 +19,7 @@ The bundle's interpreter is run as its own and nothing else's: the bare
 site-packages, so a module present on this Mac would pass. With a clean
 environment, `PYTHONHOME` at `Contents/Resources`, `-S` (no site-packages)
 and `-P` (no current directory in front), `sys.path` is the bundle's
-`python312.zip`, `lib/python3.12` and `lib-dynload` alone — the same library
+`python3XY.zip`, `lib/python3.X` and `lib-dynload` alone — the same library
 the launcher's `__boot__.py` resolves. The app's main executable is
 never started: it would launch a second live menu-bar app.
 
@@ -46,6 +46,7 @@ import json
 import marshal
 import re
 import subprocess
+import sys
 import zipfile
 from pathlib import Path
 
@@ -60,8 +61,13 @@ LAUNCHER = HOST / "launcher.py"
 APP = HOST / "dist" / "Dark Army.app"
 RESOURCES = APP / "Contents" / "Resources"
 LIB = RESOURCES / "lib"
-TREE = LIB / "python3.12"
-ZIP = LIB / "python312.zip"
+#: The Python this bundle was built with, read off the bundle: whoever builds
+#: it chooses the version, and a fixed one would judge a folder that is not
+#: there. 3.12 (releases, CI) stands in when there is no build.
+MINOR = next((int(p.name.split(".")[1]) for p in sorted(LIB.glob("python3.*"))
+              if p.is_dir()), 12)
+TREE = LIB / f"python3.{MINOR}"
+ZIP = LIB / f"python3{MINOR}.zip"
 DYNLOAD = TREE / "lib-dynload"
 INTERPRETER = APP / "Contents" / "MacOS" / "python"
 GENERATOR = REPO / "tools" / "frozen_components.py"
@@ -237,7 +243,14 @@ def test_build_recompiles_the_bundle_before_signing():
     text = BUILD_SH.read_text(encoding="utf-8")
     assert "--invalidation-mode unchecked-hash" in text
     assert "-m compileall" in text
-    assert '-s "$SCRIPT_DIR/dist/"' in text
+    # The build runs the finished bundle's own interpreter before "Built".
+    smoke = text.index('"$SCRIPT_DIR/$APP/Contents/MacOS/python" -B -S -P')
+    assert text.index('echo "==> Signing..."') < smoke < text.index('echo "==> Built: $APP"')
+    imports = text[text.index('SMOKE_IMPORTS="'):smoke]
+    assert all(m in imports for m in (*APP_MODULES, *_includes()))
+    # py2app misses this one on 3.15; older Pythons do not have it.
+    assert 'find_spec("_math_integer")' in SETUP.read_text(encoding="utf-8")
+    assert '-s "$SCRIPT_DIR/dist" "$BUNDLE_LIB"' in text
     at = text.index("compileall")
     assert text.index("setup.py py2app") < at < text.index('echo "==> Signing..."')
 
@@ -396,7 +409,12 @@ def test_frozen_interpreter_loads_the_app_from_the_bundle_alone():
 
 # ------------------------------------------------ the bundle's bytecode
 
-CACHE_TAG = "cpython-312"
+same_python = pytest.mark.skipif(
+    sys.version_info[:2] != (3, MINOR),
+    reason=f"the bundle carries Python 3.{MINOR}; its bytecode can only be "
+           f"read by the same one, and these tests run {sys.version.split()[0]}")
+
+CACHE_TAG = f"cpython-3{MINOR}"
 #: PEP 552: bit 0 says hash-based, bit 1 says check the source. `0b01` is an
 #: unchecked-hash cache, the one kind CPython never regenerates.
 UNCHECKED_HASH = 0b01
@@ -413,6 +431,7 @@ def _cache_for(source: Path) -> Path:
 
 
 @bundle
+@same_python
 def test_every_shipped_module_has_unchecked_hash_bytecode():
     sources = _shipped_sources()
     assert len(sources) > 100, "found too few shipped modules to judge"
@@ -434,6 +453,7 @@ def test_every_shipped_module_has_unchecked_hash_bytecode():
 
 
 @bundle
+@same_python
 def test_version_bytecode_matches_the_stamped_source():
     package = TREE / "dark_army_menubar"
     source = package / "_version_info.py"
@@ -453,6 +473,7 @@ def _pyc_code(path: Path):
 
 
 @bundle
+@same_python
 def test_no_orphan_bytecode_ships():
     orphans = []
     for cache in sorted(TREE.rglob("__pycache__/*.pyc")):
