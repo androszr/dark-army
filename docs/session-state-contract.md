@@ -272,7 +272,9 @@ nothing from the menu bar, spawns nothing, reads no file); the daemon half is
   for the new session's first hook (`NEW_SESSION_TIMEOUT_SECONDS`), bind by
   `board.hand_over_run` (or Lead Agents' record), then `close` by
   identity — the recorded handle, not exited, same pid; never as a person, so
-  no card is finished. Rebind first, close second.
+  no card is finished. Rebind first, close second. A card run's card is
+  re-read at the ask, before the brief and under the lock before the spawn;
+  Done ends the episode as `card_done`.
 - **Precedence with `limit_resume`.** While the hand-off owns a sid
   (`HandoffPolicy.owns`) `_decide_limit_resumes` opens no episode and the row
   carries no `limit_resume_at`. When the hand-off gives up, `owns` turns False

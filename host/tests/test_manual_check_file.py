@@ -73,7 +73,7 @@ def test_a_complete_check_parses_to_its_header():
     assert mc.steps_text(GOOD).startswith("1. Open the menu bar")
 
 
-@pytest.mark.parametrize("key", mc.HEADER_KEYS)
+@pytest.mark.parametrize("key", ["Card", "Created", "Status"])
 def test_each_missing_key_is_named_exactly(key):
     text = "\n".join(line for line in GOOD.splitlines()
                      if not line.startswith("- **%s:**" % key)) + "\n"

@@ -1516,6 +1516,11 @@ class LeadRouteMixin:
                 continue
             state.pop("with_who", None)
             if state.get("state") in ("working", "thinking"):
+                # Nothing is raised over a working row and the restart lost
+                # the route: a decision still waiting buzzes here.
+                if any(c.get("decision_due")
+                       for c in self._lead_session_cards(sid)):
+                    route_push.send(self, "needs")
                 self._lead_publish()
                 continue
             self._lead_route_count("lead_route_climbed", {

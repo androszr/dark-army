@@ -225,7 +225,7 @@ async def test_the_kill_line_routes_write_nothing(daemon, monkeypatch, route):
     elif route == "limit_resume":
         result = await d._limit_resume_now("l1", 4242)
     elif route == "handoff_ask":
-        result = await d._handoff_ask_now("l1", SimpleNamespace())
+        result = await d._handoff_ask_now("l1", SimpleNamespace(kind="adhoc"))
     else:
         result = await d._analytics_review_now("l1", "review")
     assert result == (False, dm.TERMINAL_DRAFT_REFUSAL)

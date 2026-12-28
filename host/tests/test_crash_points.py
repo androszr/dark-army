@@ -220,8 +220,12 @@ async def _account_handoff(w: World, variant: str):
     w.d._prompts_by_session = lambda: {}
     w.d._pending_questions = {}
     w.d._ensure_session_pid = lambda sid, st: 4242
+    # The ask re-reads its card, so there is one, bound to the session.
+    card = w.card()
+    w.store.bind_session(card["id"], "sess-1")
     ep = account_handoff.Episode(
-        sid="sess-1", kind="card", mode="five_hour", lineage="card:c1",
+        sid="sess-1", kind="card", mode="five_hour",
+        lineage=f"card:{card['id']}",
         to_id="ab12", to_label="Work", from_id="main", from_label="Main",
         pct=91.0, opened_at=time.time())
     await w.d._handoff_ask_now("sess-1", ep)

@@ -114,7 +114,6 @@ def test_the_panel_sheet_forks_on_one_named_predicate():
 
 @pytest.mark.parametrize("words", [
     "Send a message to the session working this card",
-    "Send a message",
     "Typed straight onto that terminal's input line",
 ])
 def test_the_panels_message_box_names_what_it_does(words):

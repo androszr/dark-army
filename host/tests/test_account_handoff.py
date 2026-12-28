@@ -537,6 +537,9 @@ def test_the_new_failure_reasons_have_words():
     for reason in ("switched_off", "prompt_open"):
         assert reason in ah.FAIL_REASONS
         assert ah.line("failed", to_label="Work", reason=reason)
+    assert "card_done" in ah.FAIL_REASONS
+    assert ah.line("failed", to_label="Work", reason="card_done") == (
+        "Hand-off to Work stopped: the card is already finished")
 
 
 def test_switching_off_does_not_drop_a_launch_in_flight():

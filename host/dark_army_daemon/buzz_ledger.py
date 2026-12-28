@@ -44,7 +44,12 @@ after-measure tells it from a busy agent),
 `withheld:mac_active` (the Mac was touched inside
 `MAC_PRESENT_SECONDS`), `dropped:card_gone` and `dropped:muted` (a card
 buzz held for the grace whose card went, or whose session was muted, before
-it ran out). `phone.held_seconds` is how long the leg held the alert before
+it ran out), and `withheld:decision` (since 28 Dec 2026: a `question` or
+`attention` alert, not from the prompt route and not a blocking queue
+question, whose session's published card has `decision_due`, and which is
+not the climbed question itself or the error card standing in for it; the
+card's own decision buzz covers it).
+`phone.held_seconds` is how long the leg held the alert before
 that verdict, `0.0` for one sent at once (`docs/transport-contract.md`,
 *The phone leg is filtered, gated and held*). A schema-1 line on disk has
 no `held_seconds` and is kept as data all the same.

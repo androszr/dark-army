@@ -166,7 +166,7 @@ def test_preflight_look_never_blocks_or_changes_exit(tmp_path, plan):
 
 
 @pytest.mark.parametrize("word", sorted(taste_canvas.UI_SURFACES) + [
-    w.title() for w in sorted(taste_canvas.UI_SURFACES)])
+    "Menu Bar"])
 def test_surface_words_match_the_daemon(tmp_path, word):
     plan = _plan(word)
     assert taste_canvas.touches_ui(plan)

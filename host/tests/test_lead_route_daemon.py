@@ -483,6 +483,17 @@ async def test_restart_leaves_a_working_session_alone(world):
     world.d._session_states["s-card"].update(state="working", with_who="Bravo")
     world.tick()
     assert world.card() is None and not world.with_who()
+    assert world.buzzes == []
+
+
+@pytest.mark.asyncio
+async def test_restart_buzzes_a_decision_left_on_a_working_session(world):
+    """Nothing is raised over a working row, and no other buzz is coming."""
+    world.d._board_state["cards"][0]["decision_due"] = True
+    world.d._session_states["s-card"].update(state="working", with_who="Bravo")
+    world.tick()
+    world.tick()
+    assert world.buzzes == ["needs"] and world.card() is None
 
 
 # --- one ask, both directions ---------------------------------------------------
