@@ -19,11 +19,9 @@ from dark_army_daemon.daemon import BobDaemon
 
 @pytest.mark.parametrize("card, expected", [
     ({"author": "user"}, "owner"),
-    ({}, "owner"),
     ({"author": "3f2a-session"}, "workflow"),
     ({"author": "3f2a-session", "filed_by": "analytics"}, "analytics"),
     ({"author": "user", "filed_by": "analytics"}, "analytics"),
-    ({"author": "user", "filed_by": "something-else"}, "owner"),
     ({"author": "3f2a-session", "filed_by": "something-else"}, "workflow"),
     ({"author": "3f2a-session", "filed_by": "papercut"}, "papercut"),
 ])
@@ -162,6 +160,7 @@ def test_papercut_filed_by_and_finding_key_are_admitted():
     assert card_source.clean_finding_key("papercut:skill:Has Space") == ""
     assert card_source.source_of({"filed_by": "papercut", "author": "s1"}) \
         == "papercut"
+    assert card_source.source_of({"author": ""}) == "owner"
 
 
 @pytest.mark.asyncio

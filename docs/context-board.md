@@ -36,10 +36,10 @@ phone's board — and always on the conservative fallback
   In-progress rule; the snapshot adds `no_work_due`, and both clients list
   *Nothing to do — <reason>* with `CardActionWeight`'s `deleteOffered`
   outlining Delete over Refine. The store clears the note on a Refine or a
-  column write. A Done card whose review said STOP needs the person too while
-  nobody carries it (`_stop_unwatched`: the Chief Agent closed, no Lead on the
-  card, no review or merge running, and not a test limit the person has
-  approved, `docs/test-budget.md`); its mark names the version judged. **Delete closes the planning terminal**
+  column write. A Done card whose merge or review stopped needs the person
+  while nobody carries it (`_stop_unwatched`: the Chief Agent closed, no Lead
+  told of it, Dark Army no longer trying, and not a test limit the person has
+  approved, `docs/test-budget.md`); its mark names the stop. **Delete closes the planning terminal**
   (`_close_no_work_terminal`: the session by `refine_session_id`, never
   `refine_state`, through `_close_session_terminal`'s identity re-check; a
   refusal is logged, not blocking), and `delete(no_work_ok=True)` is the one
@@ -491,22 +491,22 @@ it. `board_unqueue` and `board_queue_move` are on both phone tuples and in
 `_LAN_BOARD` too, both clear-never-set.
 
 **A claim ends when the work does, not when the terminal closes.** It is a
-card of the same project whose `link_state` is `dispatching` or `live`, minus
+card of the same project whose `link_state` is `dispatching` or `live`, not
+parked on a question while its agent rests (an answer waits for a place), minus
 three releases: **`ended` holds nothing**; **a card in `done` holds nothing**;
 **a `live` card whose session Dark Army can no longer hear holds nothing** — a
 dispatched session that finishes and goes quiet is evicted from the hook
 stream after the staleness window and comes *back* as a roster stub in
 `running` while its terminal stays open, so `link_state` never reached
-`ended` (`CLAIMING_LINK_STATES`' own argument one rung on). That holds for runs
+`ended`. That holds for runs
 outside a terminal Dark Army hosts: one inside is not evicted while the
 terminal runs (`_hosted_and_running`), so it keeps its place until its card
 moves on or the terminal closes (`docs/chief-agent.md`, *Held run places*).
 `_claiming_session_ids()` is **pipeline main agents only** — the hook stream
 minus any stray Grok child a parent already claims, plus the Grok roster
 whole and Codex roots only; background agents are *out entirely*, and
-`_bindable_candidate` keeps one from ever being paired with a card. The panel
-re-derives none of this — what a queued card waits on arrives as
-`queue_reason`, composed per frame and never a column.
+`_bindable_candidate` keeps one from ever being paired with a card. What a queued
+card waits on arrives as `queue_reason`, composed per frame.
 
 The gate lives inside `_dispatch_card_locked` — one function, both gestures —
 after the plan gate and *before* `dispatch.guard`; after the place gate, the

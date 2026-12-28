@@ -19,9 +19,10 @@ from types import SimpleNamespace
 import psutil
 import pytest
 
-from dark_army_daemon import pty_broker, ptyhost
+from dark_army_daemon import app_group, pty_broker, ptyhost
 from dark_army_daemon.paths import PTY_PID_PATH, PTY_SOCK_PATH
 from dark_army_daemon.ptyhost import PtyHost
+from tests import keeper_processes
 
 # Never the real fleet's socket: every broker this file starts is killed at
 # teardown, so the path it kills has to be the temp one.
@@ -98,6 +99,15 @@ def _short_sock() -> str:
     return os.path.join(tempfile.mkdtemp(prefix="bobpty-"), "s.sock")
 
 
+def _assert_none_left(sock: str) -> None:
+    # Unread children first: the other way round, one refused during the walk
+    # and readable a moment later is missed by both.
+    unread = keeper_processes.unread_children()
+    assert unread == [], (f"children of this test process that macOS will not "
+                          f"describe: {unread}")
+    assert _brokers_on(sock) == []
+
+
 @pytest.fixture
 def persist_host(tmp_path):
     _kill_broker()
@@ -108,7 +118,7 @@ def persist_host(tmp_path):
     ptyhost.install(None)
     _kill_broker()
     # A failing test used to leave a broker running for the rest of the day.
-    assert _brokers_on(str(PTY_SOCK_PATH)) == []
+    _assert_none_left(str(PTY_SOCK_PATH))
 
 
 @pytest.mark.asyncio
@@ -335,7 +345,8 @@ async def test_the_listener_logs_an_oversized_line_and_reattaches(
 
 
 @pytest.mark.asyncio
-async def test_the_fixture_leaves_no_broker_behind(persist_host, tmp_path):
+async def test_the_fixture_leaves_no_broker_behind(
+        persist_host, tmp_path, monkeypatch):
     """Deliberately no `stop_broker()`: the fixture's teardown is what kills
     the broker, and it asserts nothing on this machine still names the
     socket. Four brokers from 6 Sep 2026 were this bug."""
@@ -343,6 +354,13 @@ async def test_the_fixture_leaves_no_broker_behind(persist_host, tmp_path):
     assert ok
     assert _brokers_on(str(PTY_SOCK_PATH))
     assert _broker_pid() > 0
+
+    broker = _broker_pid()
+    with monkeypatch.context() as m:
+        m.setattr(keeper_processes, "RETRY_SECONDS", 0.1)
+        keeper_processes.refuse(m, {broker: float("inf")})
+        with pytest.raises(AssertionError, match=str(broker)):
+            _assert_none_left(str(PTY_SOCK_PATH))
 
 
 @pytest.mark.asyncio
@@ -1039,6 +1057,8 @@ def test_the_daemon_asks_for_own_groups_and_counts_each_terminal(monkeypatch):
     daemon = BobDaemon()
     try:
         assert daemon._pty.own_groups is True
+        assert daemon._pty.keeper_job is True
+        assert PtyHost().keeper_job is False
         sent = []
         monkeypatch.setattr(
             daemon, "track_event",
@@ -1046,6 +1066,9 @@ def test_the_daemon_asks_for_own_groups_and_counts_each_terminal(monkeypatch):
         daemon._pty.on_started("shared", "timed_out")
         assert sent == [("terminal_group_set",
                          {"outcome": "shared", "reason": "timed_out"})]
+        daemon._pty.on_keeper("apart", "job", "none")
+        assert sent[1:] == [("keeper_group_read", {
+            "outcome": "apart", "started": "job", "reason": "none"})]
         monkeypatch.setattr(daemon._pty, "carrier_pids", lambda: [777])
         roots = []
         daemon.__dict__["_process_census"] = SimpleNamespace(
@@ -1054,3 +1077,126 @@ def test_the_daemon_asks_for_own_groups_and_counts_each_terminal(monkeypatch):
         assert roots == [[os.getpid(), 777]]
     finally:
         ptyhost.install(None)
+
+
+# ── the keeper starts as a launchd job of its own ────────────────────────
+
+
+def _job_host(monkeypatch, fail, hello=None):
+    """A host whose job starter and old way are both recorded stand-ins. The
+    start puts a stand-in keeper on the socket, then does what `fail` says."""
+    sock = _short_sock()
+    calls: list = []
+    servers: list = []
+
+    async def started(argv, cwd, env, slave, folder, **kw):
+        calls.append(("job", kw["label_prefix"], folder == os.path.dirname(sock),
+                      kw["job_env"] is env))
+        await asyncio.sleep(0.05)
+        servers.append(await _fake_keeper(
+            sock, hello or {"hello": True, "pid": 4141, "terminals": []}))
+        if fail is not None:
+            raise fail
+        return SimpleNamespace(let_go=lambda: calls.append("let_go"))
+
+    monkeypatch.setattr(ptyhost.terminal_carrier, "start", started)
+    host = PtyHost(persist=True, sock_path=sock, keeper_job=True)
+    host._swept = True
+    monkeypatch.setattr(host, "_spawn_broker", lambda: calls.append("old_way"))
+    read: list = []
+    host.on_keeper = lambda *said: read.append(said)
+    return host, calls, servers, read
+
+
+async def _drop(host, servers) -> None:
+    await host.disconnect()
+    for server in servers:
+        server.close()
+
+
+_JOB = ("job", "com.dark-army.keeper.", True, True)
+
+
+@pytest.mark.asyncio
+async def test_keeper_job_refused_starts_the_old_way_exactly_once(
+        monkeypatch, caplog):
+    reason = "bad_peer"  # the carrier's word, passed on as it is
+    host, calls, servers, read = _job_host(
+        monkeypatch, ptyhost.terminal_carrier.CarrierUnavailable(reason))
+    try:
+        with caplog.at_level("WARNING", logger="dark-army.ptyhost"):
+            assert await host.attach()
+    finally:
+        await _drop(host, servers)
+    assert calls == [_JOB, "old_way"]
+    assert [(e[1], e[2]) for e in read] == [("old_way", reason)]
+    said = [r for r in caplog.records
+            if "could not start as a job" in r.getMessage()]
+    assert len(said) == 1 and reason in said[0].getMessage()
+
+
+@pytest.mark.asyncio
+async def test_keeper_job_handed_over_is_never_started_twice(monkeypatch):
+    host, calls, servers, read = _job_host(monkeypatch, OSError("silent"))
+    try:
+        assert await host.attach()
+    finally:
+        await _drop(host, servers)
+    assert calls == [_JOB]
+    assert [(e[1], e[2]) for e in read] == [("job", "no_answer")]
+
+
+@pytest.mark.asyncio
+async def test_keeper_job_is_started_once_for_two_askers(monkeypatch):
+    host, calls, servers, _read = _job_host(monkeypatch, None)
+    try:
+        assert await asyncio.gather(host.attach(), host.attach()) == [True, True]
+    finally:
+        await _drop(host, servers)
+    assert calls == [_JOB, "let_go"]
+
+
+@pytest.mark.asyncio
+async def test_keeper_job_group_is_read_once_per_keeper(monkeypatch, caplog):
+    """A reading, never a flag: it changes nothing about what is attached."""
+    answers = {4141: True, 5151: False, 6161: None}
+    monkeypatch.setattr(app_group, "shared", lambda _a, pid: answers[pid])
+    hello = {"hello": True, "pid": 4141, "terminals": [
+        {"handle": "pty-old", "pid": 4242, "name": "a"}]}
+    host, _calls, servers, read = _job_host(monkeypatch, None, hello)
+    with caplog.at_level("WARNING", logger="dark-army.ptyhost"):
+        try:
+            servers.append(await _fake_keeper(host.sock_path, hello))
+
+            async def meet(pid):
+                hello["pid"] = pid
+                assert await host.attach()
+                assert host.owns(4242) == "pty-old"
+                await host.disconnect()
+
+            await meet(4141)
+            await meet(4141)
+            await meet(5151)
+            await meet(6161)
+        finally:
+            await _drop(host, servers)
+    assert read == [("shared", "found", "none"), ("apart", "found", "none"),
+                    ("unknown", "found", "none")]
+    assert len([r for r in caplog.records
+                if "in Dark Army's own app group" in r.getMessage()]) == 1
+
+
+@pytest.mark.asyncio
+async def test_keeper_job_is_not_started_over_a_live_unreadable_keeper(
+        monkeypatch):
+    monkeypatch.setattr(ptyhost, "BROKER_LINE_LIMIT", 1024)
+    monkeypatch.setattr(ptyhost, "RECONNECT_FIRST_SECONDS", 30.0)
+    host, calls, servers, _read = _job_host(
+        monkeypatch, None, {"hello": True, "pad": "x" * 4096})
+    try:
+        servers.append(await _fake_keeper(host.sock_path,
+                                          {"pad": "x" * 4096}))
+        assert await host.attach() is False
+    finally:
+        await _drop(host, servers)
+    assert calls == []

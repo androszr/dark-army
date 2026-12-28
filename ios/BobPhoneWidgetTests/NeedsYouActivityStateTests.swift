@@ -235,6 +235,15 @@ final class NeedsYouLockScreenLayoutTests: XCTestCase {
     }
 
     fileprivate static var states: [(String, NeedsYouAttributes.ContentState, Bool)] { [
+        ("nobody-working", .init(working: 0, needsYou: 0, standingBy: 2, updatedAt: ago(0.2),
+                                 queueCount: 2), false),
+        ("nobody-unknown", .init(working: nil, needsYou: 1, standingBy: nil,
+                                 updatedAt: ago(0.2)), false),
+        ("nobody-old", .init(working: 6, needsYou: 0, standingBy: 2, updatedAt: ago(125)), true),
+        ("question-buttons", .init(nickname: "Nyx", slug: "nyx", kind: "question",
+                                   work: "Card screen", since: ago(75), sessionId: "s-7",
+                                   working: 12, needsYou: 11, standingBy: 10,
+                                   updatedAt: ago(0.2), queueCount: 12), false),
         ("nobody-waiting", .init(working: 3, needsYou: 0, standingBy: 2,
                                  costUsd: 6.04, tokensK: 640, updatedAt: ago(0.2)), false),
         ("waiting", .init(nickname: "Canon", slug: "canon", kind: "attention",
@@ -247,7 +256,7 @@ final class NeedsYouLockScreenLayoutTests: XCTestCase {
                    .prefix(80).description,
                since: ago(75), sessionId: "s-2", working: 12, needsYou: 11,
                standingBy: 10, costUsd: 1234.56, tokensK: 98_765,
-               costUsdHour: 42.1, tokensKHour: 9_999), false),  // unstamped: a dash
+               costUsdHour: 42.1, tokensKHour: 9_999), false),  // unstamped
         ("permission-buttons-worst-case",
          .init(nickname: "Nyx", slug: "nyx", kind: "permission",
                work: String(repeating: "Rename the strip ladder and every label ", count: 2)
@@ -384,74 +393,5 @@ final class NeedsYouLockScreenLayoutTests: XCTestCase {
                 print("lockscreen \(name) @\(Int(width)): \(h)pt")
             }
         }
-    }
-}
-
-/// The real home-screen tiles, written only when `BOB_LOCKSCREEN_SNAPSHOTS`
-/// names a folder. The layout tests above already write the Lock Screen
-/// card and the island into that same folder. Nothing here runs in CI.
-@MainActor
-final class FleetWidgetSurfaceShots: XCTestCase {
-
-    func testWriteTheHomeScreenTiles() throws {
-        guard let dir = ProcessInfo.processInfo.environment["BOB_LOCKSCREEN_SNAPSHOTS"],
-              !dir.isEmpty else {
-            throw XCTSkip("Set BOB_LOCKSCREEN_SNAPSHOTS to write the tiles.")
-        }
-        let folder = URL(fileURLWithPath: dir, isDirectory: true)
-        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
-        let now = Date().timeIntervalSince1970
-        let bars = [
-            FleetSummary.Bar(provider: "claude", label: "5h", percent: 62),
-            FleetSummary.Bar(provider: "grok", label: "5h", percent: 18),
-            FleetSummary.Bar(provider: "codex", label: "5h", percent: 34),
-        ]
-        let alarm = FleetSummary(
-            needsYou: 1, working: 2, todo: 5, generatedAt: now, dimAfter: 600,
-            bars: bars,
-            faces: [.init(slug: "cipher", name: "Cipher", doing: "needs you",
-                          rule: "alert", sessionId: "s-cipher")])
-        let quiet = FleetSummary(
-            needsYou: 0, working: 3, todo: 5, generatedAt: now, dimAfter: 600,
-            bars: bars,
-            faces: [.init(slug: "vex", name: "Vex", doing: "working",
-                          rule: "work", sessionId: "s-vex")])
-        let date = Date(timeIntervalSince1970: now)
-        try write(medium(alarm, date: date), "widget-medium-alarm.png", folder, 364, 170)
-        try write(medium(quiet, date: date), "widget-medium-quiet.png", folder, 364, 170)
-        try write(small(alarm), "widget-small-alarm.png", folder, 170, 170)
-        try write(small(quiet), "widget-small-quiet.png", folder, 170, 170)
-        try write(circle(alarm), "widget-circle-alarm.png", folder, 76, 76)
-        try write(circle(quiet), "widget-circle-quiet.png", folder, 76, 76)
-    }
-
-    private func medium(_ summary: FleetSummary, date: Date) -> some View {
-        MediumFleetView(summary: summary, stale: false,
-                        face: summary.faces.first)
-            .padding(14)
-            .frame(width: 364, height: 170, alignment: .topLeading)
-            .background(WidgetTheme.bg)
-    }
-
-    private func small(_ summary: FleetSummary) -> some View {
-        SmallFleetView(summary: summary, stale: false)
-            .padding(16)
-            .frame(width: 170, height: 170, alignment: .topLeading)
-            .background(WidgetTheme.bg)
-    }
-
-    private func circle(_ summary: FleetSummary) -> some View {
-        CircularFleetView(summary: summary, stale: false)
-            .frame(width: 76, height: 76)
-            .environment(\.colorScheme, .dark)
-            .background(Color.black)
-    }
-
-    private func write<V: View>(_ view: V, _ name: String, _ folder: URL,
-                                _ width: CGFloat, _ height: CGFloat) throws {
-        let renderer = ImageRenderer(content: view.frame(width: width, height: height))
-        renderer.scale = 3
-        let data = try XCTUnwrap(renderer.uiImage?.pngData(), "no pixels for \(name)")
-        try data.write(to: folder.appendingPathComponent(name))
     }
 }

@@ -98,6 +98,47 @@ Each job's outcome is counted as `terminal_group_set`. `tools/force_quit_test_ap
 is the harmless window for the one check by hand. Pinned by
 `test_terminal_carrier.py`.
 
+## The keeper has its own group too
+
+A terminal's own group protects it from what its agent opens. The keeper that
+holds every terminal was still born in Dark Army's group, so a Force Quit of
+Dark Army itself ended the keeper and every agent.
+
+So the daemon's host (`PtyHost(keeper_job=True)`; off for every other caller)
+starts the keeper through the same carrier as a terminal:
+`terminal_carrier.start`, with `/dev/null` in place of a terminal, the label
+`com.dark-army.keeper.<token>` and the keeper's usual command line. The
+keeper's parent is that helper (about 8 MB more, once per keeper) and both are
+in a group of their own. The environment crosses the 0600 socket; the plist
+names only the four Python variables. The daemon then lets go of the helper
+(`CarriedProc.let_go`). One attach runs at a time, and a keeper is started
+only on `refused`, so two callers cannot start two.
+
+- **launchd refuses** (`CarrierUnavailable`: nothing was handed over): one
+  WARNING with the reason, and the keeper starts the old way once, in Dark
+  Army's group. An unprotected keeper beats no terminal.
+- **Handed over and silent** (`OSError`): nothing else is started in that
+  attempt. The wait that follows finds the keeper, or the attach fails as
+  before.
+- **launchd never restarts it.** The job is `LaunchOnlyOnce` with no
+  `KeepAlive`: a keeper that closes itself (idle, stranded, `shutdown`), is
+  stopped by the kill switch or crashes stays gone until Dark Army needs one.
+- **The stop record** (*When it stops*) rests on `broker_stop.ExitWatch`,
+  which reads the status of a process that is not Dark Army's child. The old
+  `Popen.poll()` leg exists only for a keeper started the old way. Where macOS
+  refuses the watch the cause is `unknown`, never guessed.
+- **The reading, not a flag.** Once per keeper pid, `app_group.shared` compares
+  the daemon's groups with the keeper's. Shared is one WARNING and changes
+  nothing else; unreadable is `unknown`. Each reading is counted as
+  `keeper_group_read`.
+- **An older keeper** is found by its socket, used as it is and never
+  replaced. One the app started directly shares Dark Army's group only until
+  Dark Army is next restarted from its bundle, which gives the app a new group.
+  The next keeper to start (a Mac restart, login or the kill switch) is the
+  first to use the job.
+- **Logout ends it**, as it ends each terminal's job; the next login starts a
+  new keeper on demand.
+
 ## Connecting, and never doubling up
 
 `_broker_connect()` answers `connected` / `refused` / `unreadable`, and
@@ -481,8 +522,33 @@ inverse cell, so they read as empty (measured on 2.1.352 at 100 columns).
 scrolled off, indented rows with content are a draft. Anything else is
 unread (a picker, history search).
 
-*Which way it fails.* A sure draft holds; a sure empty box types; an unread
-box types as before, unless the person's keys say words are open (a printable
+*A window over the box* (`input_draft.window_over_box`, 28 Dec 2026). An
+unread box whose screen shows one of Claude Code's own windows takes no words:
+it would swallow them. A window is a footer naming how to leave it (`esc to
+cancel` / `close` / `go back` / `exit`, never `esc to interrupt`) under a
+full-width rule of `─` or `▔`, holding the cursor or ending the screen. Nothing
+of Dark Army's is typed into one, on either typing route
+(`PTY_WINDOW_REFUSAL`), and the answer hint is true while it is up, so no
+Enter or Ctrl-U reaches it; one that opens between pieces stops the line. One
+window is closed first: Claude Code's offer to set auto mode up, matched whole
+(its title as the block's first words, then exactly one of its two screens'
+rows and footer, folded so a narrow screen reads the same). `_clear_the_way`
+writes one Esc per screen of it, at most two, never an Enter, a digit or an
+arrow, so nothing is chosen, and only with no permission prompt, no question
+and no key of the person's within `KEYS_FRESH_SECONDS`; if the box does not
+read empty within `WINDOW_CLOSE_SECONDS`, the line is refused. A footer that
+wraps on a narrow screen is read over its last three rows. A waiting hand-off
+refused by a window goes back on its Lead's line (held as `window`) and is not
+tried again while a window is up, so one hand-off counts and presses once. The first
+screen is raised by Claude Code itself, so its match rests on measurements of
+2.1.352; the second is checked against the real program
+(`DARK_ARMY_REAL_CLAUDE=1`). `typed_line_window_met` counts each meeting.
+Dark Army also launches its own sessions with the offer switched off
+(`dispatch.offer_off_argv`); this reading covers tabs started by hand or
+before that.
+
+*Which way it fails.* A sure draft holds; a sure empty box types; a window
+over the box refuses; any other unread box types as before, unless the person's keys say words are open (a printable
 key or a paste since the last Enter, Ctrl-U or Ctrl-C; terminal reports are
 not keys). A key under `KEYS_FRESH_SECONDS` (2) old holds too, since the echo
 may trail. Codex and Grok terminals are not judged. `input_box_unread` counts

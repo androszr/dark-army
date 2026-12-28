@@ -84,7 +84,7 @@ def test_lifetime_only_baseline_then_delta_and_reset(tmp_path):
     assert report["partial"]
 
 
-@pytest.mark.parametrize("bad", [True, -1, 1.5, "20", 2**64])
+@pytest.mark.parametrize("bad", [True, -1, 1.5, "20", None, 2**64])
 def test_invalid_counters_do_not_become_usage(tmp_path, bad):
     event = count(NOW - 10, (1, 2), (1, 2))
     event["payload"]["info"]["total_token_usage"]["input_tokens"] = bad

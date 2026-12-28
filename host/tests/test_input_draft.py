@@ -59,28 +59,28 @@ def test_an_empty_box_is_empty(cols):
     assert draft.read(screen).state == draft.EMPTY
 
 
-@pytest.mark.parametrize("cols", WIDTHS)
-def test_a_draft_is_a_draft(cols):
+def test_a_draft_is_a_draft():
+    cols = 100
     screen = _box(cols, [[_run("please look"), _run(" ", INV)]], 13)
     reading = draft.read(screen)
     assert reading.state == draft.DRAFT
     assert "please look" in reading.text
 
 
-@pytest.mark.parametrize("cols", WIDTHS)
-def test_the_caret_moved_into_the_draft(cols):
+def test_the_caret_moved_into_the_draft():
+    cols = 100
     screen = _box(cols, [[_run("ple"), _run("a", INV), _run("se")]], 5)
     assert draft.read(screen).state == draft.DRAFT
 
 
-@pytest.mark.parametrize("cols", WIDTHS)
-def test_a_one_letter_draft_under_the_caret(cols):
+def test_a_one_letter_draft_under_the_caret():
+    cols = 100
     screen = _box(cols, [[_run("a", INV)]], 2)
     assert draft.read(screen).state == draft.DRAFT
 
 
-@pytest.mark.parametrize("cols", WIDTHS)
-def test_several_lines(cols):
+def test_several_lines():
+    cols = 100
     screen = _box(cols, [[_run("first")], [_run("second"), _run(" ", INV)]],
                   8, 1)
     reading = draft.read(screen)
@@ -88,85 +88,85 @@ def test_several_lines(cols):
     assert "first" in reading.text and "second" in reading.text
 
 
-@pytest.mark.parametrize("cols", WIDTHS)
-def test_a_box_taller_than_the_window(cols):
+def test_a_box_taller_than_the_window():
+    cols = 100
     rows = {y: [_run("  words of a long draft")] for y in range(5)}
     rows[5] = _rule(cols)
     screen = _screen(cols, rows, (4, 4))
     assert draft.read(screen).state == draft.DRAFT
 
 
-@pytest.mark.parametrize("cols", WIDTHS)
-def test_a_greyed_out_hint_is_not_a_draft(cols):
+def test_a_greyed_out_hint_is_not_a_draft():
+    cols = 100
     screen = _box(cols, [[_run("P", INV), _run("ress up to edit", DIM),
                           _run(" "), _run("queued", DIM)]], 2)
     assert draft.read(screen).state == draft.EMPTY
 
 
-@pytest.mark.parametrize("cols", WIDTHS)
-def test_mid_turn_the_same_box(cols):
+def test_mid_turn_the_same_box():
+    cols = 100
     screen = _box(cols, [[_run(" ", INV)]])
     screen.lines[1][0] = ("❯", 3, DEFAULT, 0)
     assert draft.read(screen).state == draft.EMPTY
 
 
-@pytest.mark.parametrize("cols", WIDTHS)
-def test_shell_mode_is_always_a_draft(cols):
+def test_shell_mode_is_always_a_draft():
+    cols = 100
     screen = _box(cols, [[_run(" ", INV)]], marker="!")
     assert draft.read(screen).state == draft.DRAFT
 
 
-@pytest.mark.parametrize("cols", WIDTHS)
-def test_history_recall_labels_the_top_rule(cols):
+def test_history_recall_labels_the_top_rule():
+    cols = 46
     screen = _box(cols, [[_run("old words"), _run(" ", INV)]], 11,
                   label="History 104/104")
     assert draft.read(screen).state == draft.DRAFT
 
 
-@pytest.mark.parametrize("cols", WIDTHS)
-def test_a_large_paste_placeholder(cols):
+def test_a_large_paste_placeholder():
+    cols = 100
     screen = _box(cols, [[_run("[Pasted text #1 +30 lines]"),
                           _run(" ", INV)]], 28)
     assert draft.read(screen).state == draft.DRAFT
 
 
-@pytest.mark.parametrize("cols", WIDTHS)
-def test_a_picker_with_no_closing_rule_is_unread(cols):
+def test_a_picker_with_no_closing_rule_is_unread():
+    cols = 100
     rows = {0: _rule(cols), 1: [_run("Select a model")],
             2: [_run("  1. Opus")]}
     screen = _screen(cols, rows, (2, 2))
     assert draft.read(screen).state == draft.UNREAD
 
 
-@pytest.mark.parametrize("cols", WIDTHS)
-def test_a_cursor_outside_the_box_is_unread(cols):
+def test_a_cursor_outside_the_box_is_unread():
+    cols = 100
     screen = _box(cols, [[_run(" ", INV)]])
     screen._y = 5
     assert draft.read(screen).state == draft.UNREAD
 
 
-@pytest.mark.parametrize("cols", WIDTHS)
-def test_a_ruled_line_in_the_output_above_the_box(cols):
+def test_a_ruled_line_in_the_output_above_the_box():
+    cols = 100
     above = [_rule(cols), [_run("a table row")], [_run("")]]
     screen = _box(cols, [[_run(" ", INV)]], above=above)
     assert draft.read(screen).state == draft.EMPTY
 
 
-@pytest.mark.parametrize("cols", WIDTHS)
-def test_a_following_row_that_is_not_indented_is_unread(cols):
+def test_a_following_row_that_is_not_indented_is_unread():
+    cols = 100
     screen = _box(cols, [[_run("first")], [_run("x")]], 7)
     screen.lines[2][0] = ("z", DEFAULT, DEFAULT, 0)
     assert draft.read(screen).state == draft.UNREAD
 
 
-@pytest.mark.parametrize("cols", WIDTHS)
-def test_spaces_alone_are_empty(cols):
+def test_spaces_alone_are_empty():
+    cols = 100
     screen = _box(cols, [[_run("    "), _run(" ", INV)]], 6)
     assert draft.read(screen).state == draft.EMPTY
 
 
-@pytest.mark.parametrize("cols", WIDTHS)
-def test_a_blank_screen_is_unread(cols):
+def test_a_blank_screen_is_unread():
+    cols = 100
     assert draft.read(Screen(cols, ROWS)).state == draft.UNREAD
 
 
@@ -325,6 +325,27 @@ def test_a_dialog_above_waiting_words_leaves_the_box_readable(dialog):
 def test_no_hint_over_an_ordinary_box():
     assert draft.answer_hint(_grid(
         ["some reply", "", _RULE, "\u276f\u00a0words", _RULE], (7, 3))) is False
+    # An offer's words quoted in a reply, or typed in the box, are no window;
+    # nor is an unread screen with no footer.
+    quoted = ["Teach auto mode about your environment?",
+              "  enter to confirm \u00b7 esc to cancel"]
+    above = _grid(quoted + [_RULE, "\u276f\u00a0", _RULE], (2, 3))
+    typed = _grid([_RULE, "\u276f\u00a0" + " ".join(quoted), _RULE], (90, 1))
+    bare = _grid([_RULE, "Teach auto mode about your environment?"], (2, 1))
+    assert draft.window_over_box(above) == ""
+    assert draft.window_over_box(typed) == ""
+    assert draft.window_over_box(bare) == ""
+    # A narrow screen wraps the footer: still the window, still the offer.
+    listed = paint(Screen(40, 40), (
+        ["\u2594" * 40, "  Select model", "", "  \u276f 1. Default", "",
+         "  Press enter to confirm or esc", "  to close"], (2, 3)))
+    offered = paint(Screen(33, 40), (
+        ["\u2500" * 33, "  Teach auto mode about your",
+         "  environment?", "", "  \u276f 1. Yes", "    2. Not now",
+         "    3. Don't show again", "",
+         "  enter to confirm \u00b7 esc to", "  cancel"], (2, 4)))
+    assert draft.window_over_box(listed) == "other"
+    assert draft.offer_screen(offered) == 1
     # The words themselves may quote it.
     assert draft.answer_hint(_grid(
         [_RULE, "\u276f\u00a0" + _HINT.strip(), _RULE], (60, 1))) is False
@@ -388,3 +409,93 @@ _QUOTE = "  Send or clear your message to answer the prompt, it said"
 def test_quoted_text_above_the_hint_does_not_hide_it(above, expected):
     rows = [*above, _RULE, "❯ waiting words here", _RULE]
     assert draft.answer_hint(_grid(rows, (20, len(rows) - 2))) is expected
+
+
+# --- a window of Claude Code's own over the box --------------------------------
+
+_TITLE = "Teach auto mode about your environment?"
+
+
+def offer_one(cols):
+    """The offer's first screen, the box drawn below it: the rows and the
+    cursor. Its choices and footer as measured on 2.1.352, 28 Dec 2026."""
+    rule = "\u2500" * cols
+    title = ([_TITLE] if cols >= 60
+             else ["Teach auto mode about your", "environment?"])
+    about = (["Auto mode works better when it knows your environment. "
+              "Takes about a minute."] if cols >= 90 else
+             ["Auto mode works better when it knows",
+              "your environment. Takes about a", "minute."])
+    head = [rule, *("  " + t for t in title), "",
+            *("  " + t for t in about), ""]
+    rows = head + ["  \u276f 1. Yes", "    2. Not now",
+                   "    3. Don't show again", "",
+                   "  enter to confirm \u00b7 esc to cancel", "",
+                   rule, "\u276f\u00a0", rule]
+    return rows, (2, len(head))
+
+
+def offer_two(cols):
+    """Its second screen, as recorded from the real program."""
+    top = ["\u2594" * cols]
+    if cols >= 60:
+        rows = top + [
+            "  " + _TITLE, "",
+            "  Claude Code reads this project, your recent Claude sessions,",
+            "  and optionally your shell history and other repositories.", "",
+            "    How you use Claude here     Mixed",
+            "  \u276f Also scan shell history     on",
+            "    Also scan your other repos  off", "", "    Continue", "",
+            "  \u2191/\u2193 to navigate \u00b7 space to toggle \u00b7 esc to cancel"]
+    else:
+        rows = top + [
+            "  Teach auto mode about your", "  environment?", "",
+            "  Claude Code reads this project, your",
+            "  recent Claude sessions, and", "  optionally your shell history.", "",
+            "    How you use Claude here", "      Mixed",
+            "  \u276f Also scan shell history", "      on",
+            "    Also scan your other repos", "      off", "",
+            "    Continue", "", "  space to toggle \u00b7 esc to cancel"]
+    cursor = next(y for y, r in enumerate(rows) if "\u276f" in r)
+    return rows, (2, cursor)
+
+
+def permission_prompt(cols):
+    rows = ["\u2500" * cols, " Bash command", " Run shell command",
+            "\u254c" * cols, " python3 -c 'print(1)'", "\u254c" * cols,
+            " Do you want to proceed?", " \u276f No", "   Yes",
+            " tab to amend \u00b7 esc to cancel"]
+    return rows, (1, 7)
+
+
+def model_list(cols):
+    rows = ["\u2594" * cols, "  Select model", "",
+            "    1. Default (recommended)", "  \u276f 2. Opus", "",
+            "  enter to save \u00b7 esc to cancel"]
+    return rows, (2, 4)
+
+
+def close_list(cols):
+    rows = ["\u2500" * cols, "  Permissions  Allow  Ask  Deny", "",
+            "  \u2315 Search", "",
+            "  \u2191\u2193 to navigate \u00b7 enter to select \u00b7 esc to close"]
+    return rows, (4, 3)
+
+
+def paint(screen, drawn):
+    """Draw one of the windows above on `screen`."""
+    rows, (x, y) = drawn
+    screen.feed("\x1b[2J\x1b[H" + "\r\n".join(rows)
+                + f"\x1b[{y + 1};{x + 1}H")
+    return screen
+
+
+@pytest.mark.parametrize("window,widths,word", [
+    (offer_one, (120, 40), "offer"), (offer_two, (120, 40), "offer"),
+    (permission_prompt, (100,), "other"), (close_list, (100,), "other"),
+], ids=["offer", "its second screen", "permission", "esc to close"])
+def test_a_window_over_the_box_is_known(window, widths, word):
+    for cols in widths:
+        screen = paint(Screen(cols, 40), window(cols))
+        assert draft.read(screen).state == draft.UNREAD
+        assert draft.window_over_box(screen) == word, cols

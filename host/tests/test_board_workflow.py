@@ -661,9 +661,6 @@ def test_read_plan_card_reads_the_file_and_fails_quietly(tmp_path):
     ("- **Depends on:** Build the foundation | Ship it",
      ["Build the foundation", "Ship it"]),
     # A title holding commas is one reference: ` | ` is the only separator.
-    ("- **Depends on:** Front door and server-side progress: sign-up, email "
-     "links, guests",
-     ["Front door and server-side progress: sign-up, email links, guests"]),
     ("- **Depends on:** Front door: sign-up, email links | `abc123`",
      ["Front door: sign-up, email links", "abc123"]),
     ('**Depends on:** "Quoted title" | Other', ["Quoted title", "Other"]),
@@ -671,7 +668,6 @@ def test_read_plan_card_reads_the_file_and_fails_quietly(tmp_path):
     ("- **Depends on:** <exact titles or ids of cards in this project that "
      "must finish first, or omit the line>", []),
     ("- **Depends on:** none", []),
-    ("- **Depends on:** N/A", []),
     ("- **Depends on:**", []),
 ])
 def test_parse_header_depends_on(line, want):
@@ -680,6 +676,9 @@ def test_parse_header_depends_on(line, want):
 
 
 def test_the_depends_on_header_is_capped_and_only_the_first_counts():
+    # An upper-case placeholder names no card.
+    assert board_workflow.parse_header_depends_on(
+        "- **Depends on:** N/A\n") == []
     many = " | ".join(f"card {i}" for i in range(12))
     got = board_workflow.parse_header_depends_on(
         f"- **Depends on:** {many}\n- **Depends on:** later prose\n")

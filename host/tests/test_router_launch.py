@@ -7,6 +7,7 @@ the status-line seam, the board snapshot and the key's secrecy
 The router is never reached: every reading is injected into the daemon."""
 
 import json
+import stat
 import os
 import time
 
@@ -197,6 +198,38 @@ async def test_account_wrap_router_adds_the_settings_path_when_the_file_exists(
     assert argv[len(LEAD):] == ["/bin/claude", "--settings",
                                 str(paths.ROUTER_SETTINGS_PATH), "p"]
     assert KEY not in " ".join(argv)
+
+
+@pytest.mark.asyncio
+async def test_an_older_router_file_gains_the_offer_switch(
+        daemon, caplog, monkeypatch):
+    d, _ = daemon
+    caplog.set_level("DEBUG")
+    old = {"env": {"ANTHROPIC_AUTH_TOKEN": KEY}, "theme": "dark"}
+    paths.ROUTER_SETTINGS_PATH.write_text(json.dumps(old))
+    # Another writer's temp file is never ours to truncate.
+    other = paths.ROUTER_SETTINGS_PATH.with_name(
+        f"{paths.ROUTER_SETTINGS_PATH.name}.{os.getpid()}.tmp")
+    other.write_text("theirs")
+    argv, _ = await d._account_wrap(
+        "claude", ["/bin/claude", "p"], router=NAME)
+    assert str(paths.ROUTER_SETTINGS_PATH) in argv
+    assert json.loads(paths.ROUTER_SETTINGS_PATH.read_text()) == {
+        **old, "skillOverrides": {"auto-mode-setup": "off"}}
+    assert stat.S_IMODE(paths.ROUTER_SETTINGS_PATH.stat().st_mode) == 0o600
+    assert KEY not in caplog.text
+    assert other.read_text() == "theirs"
+    # A key cleared while the file was being rewritten stays cleared.
+    paths.ROUTER_SETTINGS_PATH.write_text(json.dumps(old))
+    dump = json.dump
+
+    def cleared(*a, **kw):
+        paths.ROUTER_SETTINGS_PATH.unlink()
+        dump(*a, **kw)
+
+    monkeypatch.setattr(router_models.json, "dump", cleared)
+    assert router_models.ensure_offer_off(paths.ROUTER_SETTINGS_PATH) is False
+    assert not paths.ROUTER_SETTINGS_PATH.exists()
 
 
 # --- starting a card ---------------------------------------------------------------

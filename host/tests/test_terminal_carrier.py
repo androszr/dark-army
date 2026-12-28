@@ -22,7 +22,7 @@ import time
 import psutil
 import pytest
 
-from dark_army_daemon import pty_broker, ptyhost, terminal_carrier
+from dark_army_daemon import broker_stop, pty_broker, ptyhost, terminal_carrier
 from dark_army_daemon.ptyhost import PtyHost
 
 HOST_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -96,6 +96,7 @@ def _folder() -> str:
 def folder(monkeypatch):
     path = _folder()
     monkeypatch.setattr(terminal_carrier, "LABEL_PREFIX", PREFIX)
+    monkeypatch.setattr(ptyhost, "KEEPER_LABEL_PREFIX", PREFIX)
     # The job's interpreter has to find this package, as `_spawn_broker`
     # arranges for a real keeper.
     monkeypatch.setenv("PYTHONPATH", HOST_DIR)
@@ -226,35 +227,6 @@ async def _pids_from(path) -> list:
     assert await _wait_for(lambda: os.path.exists(path))
     with open(path) as fh:
         return json.load(fh)
-
-
-@needs_launchd
-@pytest.mark.asyncio
-async def test_an_app_started_in_a_terminal_shares_no_group_with_the_rest(
-        keeper, tmp_path):
-    host = await _host(keeper)
-    seen = []
-    for name in ("one", "two"):
-        out = str(tmp_path / name)
-        term = await _open(host, keeper, tmp_path, _py(_PARENT, out), name)
-        agent, child = await _pids_from(out)
-        keeper.pids.extend([agent, child])
-        assert agent == term.pid
-        seen.append((term, agent, child))
-    broker = _coalition(keeper.proc.pid)
-    test = _coalition(os.getpid())
-    groups = []
-    for term, agent, child in seen:
-        mine = _coalition(child)
-        assert mine == _coalition(agent) == _coalition(term.carrier_pid)
-        for index in (0, 1):
-            assert mine[index] != broker[index]
-            assert mine[index] != test[index]
-        groups.append(mine)
-    assert groups[0][0] != groups[1][0]
-    assert groups[0][1] != groups[1][1]
-    assert host.carrier_pids() and len(host.carrier_pids()) == 2
-    await _finish(host)
 
 
 @needs_launchd
@@ -431,6 +403,252 @@ async def test_a_program_that_is_not_there_opens_nothing(keeper, tmp_path):
     assert detail.startswith("could not start program")
     assert host.terminals() == []
     await _finish(host)
+
+
+# ── a keeper that is itself a launchd job ──────────────────────────────────
+
+# A keeper that closes itself within the test's patience.
+_IDLE_KEEPER = _KEEPER.replace(
+    "sys.exit(pty_broker.main",
+    "pty_broker.IDLE_EXIT_SECONDS = 0.5\n"
+    "pty_broker.ORPHAN_CHECK_SECONDS = 0.05\n"
+    "sys.exit(pty_broker.main")
+
+
+class _JobKeeper:
+    """A test's own keeper started the daemon's way: own socket, pid file and
+    label prefix. Only processes it can prove are its own are ever ended."""
+
+    def __init__(self, folder: str):
+        self.sock = os.path.join(folder, "s.sock")
+        self.pidfile = os.path.join(folder, "s.pid")
+        self.pids: list = []
+        self.hosts: list = []
+
+    def command(self, wrapper: str = _KEEPER) -> tuple:
+        return ([sys.executable, "-c", wrapper, PREFIX, "--sock", self.sock,
+                 "--pidfile", self.pidfile, "--port", "0", "--own-groups"],
+                dict(os.environ, PYTHONPATH=HOST_DIR))
+
+    def host(self, wrapper: str | None = _KEEPER) -> PtyHost:
+        host = PtyHost(persist=True, sock_path=self.sock,
+                       pid_path=self.pidfile, own_groups=True,
+                       keeper_job=True)
+        if wrapper is not None:  # None: the daemon's own command line
+            host._keeper_command = lambda: self.command(wrapper)
+        self.hosts.append(host)
+        return host
+
+    def pid(self) -> int:
+        try:
+            with open(self.pidfile) as fh:
+                return int(fh.read().strip())
+        except (OSError, ValueError):
+            return 0
+
+    def stop(self) -> None:
+        pid = self.pid()
+        try:
+            mine = pid > 0 and self.sock in psutil.Process(pid).cmdline()
+        except psutil.Error:
+            mine = False
+        if mine:
+            os.kill(pid, signal.SIGTERM)
+            deadline = time.time() + 10.0
+            while time.time() < deadline and _alive(pid):
+                time.sleep(0.02)
+            if _alive(pid):
+                os.kill(pid, signal.SIGKILL)
+        for held in self.pids:  # only processes these tests started
+            if held > 0 and _alive(held):
+                try:
+                    os.kill(held, signal.SIGKILL)
+                except OSError:
+                    pass
+
+
+@pytest.fixture
+def job_keeper(folder, monkeypatch):
+    # The link drops at teardown; nothing may start another keeper then.
+    monkeypatch.setattr(ptyhost, "RECONNECT_FIRST_SECONDS", 60.0)
+    k = _JobKeeper(folder)
+    yield k
+    k.stop()
+
+
+@needs_launchd
+@pytest.mark.asyncio
+async def test_keeper_job_shares_no_group_with_its_starter(job_keeper):
+    host = job_keeper.host(None)
+    read = []
+    host.on_keeper = lambda *said: read.append(said)
+    assert await host.attach()
+    pid = job_keeper.pid()
+    assert pid and pid == host._broker_pid
+    mine, keeper = _coalition(os.getpid()), _coalition(pid)
+    assert keeper[0] != mine[0] and keeper[1] != mine[1]
+    parent = psutil.Process(pid).parent()
+    assert terminal_carrier.MODULE in parent.cmdline()
+    assert read == [("apart", "job", "none")]
+    await host.disconnect()
+
+
+@needs_launchd
+@pytest.mark.asyncio
+async def test_keeper_job_gives_each_terminal_its_own_group(
+        job_keeper, tmp_path):
+    keeper = job_keeper
+    host = keeper.host()
+    assert await host.attach()
+    seen = []
+    for name in ("one", "two"):
+        out = str(tmp_path / name)
+        term = await _open(host, keeper, tmp_path, _py(_PARENT, out), name)
+        agent, child = await _pids_from(out)
+        keeper.pids.extend([agent, child])
+        assert agent == term.pid
+        seen.append((term, agent, child))
+    broker = _coalition(keeper.pid())
+    test = _coalition(os.getpid())
+    groups = []
+    for term, agent, child in seen:
+        mine = _coalition(child)
+        assert mine == _coalition(agent) == _coalition(term.carrier_pid)
+        for index in (0, 1):
+            assert mine[index] != broker[index]
+            assert mine[index] != test[index]
+        groups.append(mine)
+    assert groups[0][0] != groups[1][0]
+    assert groups[0][1] != groups[1][1]
+    assert host.carrier_pids() and len(host.carrier_pids()) == 2
+    await _finish(host)
+
+
+_STAND_IN = (
+    "import asyncio, json, os, sys\n"
+    "from dark_army_daemon import ptyhost\n"
+    "ptyhost.KEEPER_LABEL_PREFIX = sys.argv[1]\n"
+    "async def run():\n"
+    "    want = json.loads(sys.argv[2])\n"
+    "    host = ptyhost.PtyHost(persist=True, sock_path=want['sock'],\n"
+    "        pid_path=want['pidfile'], own_groups=True, keeper_job=True)\n"
+    "    host._keeper_command = lambda: (want['argv'], dict(os.environ))\n"
+    "    ok, detail, pid = await host.start(want['cwd'], ['/bin/cat'], 'cat')\n"
+    "    assert ok, detail\n"
+    "    print(json.dumps({'handle': host.owns(pid), 'pid': pid,\n"
+    "                      'keeper': host._broker_pid}), flush=True)\n"
+    "    await asyncio.sleep(60)\n"
+    "asyncio.run(run())\n")
+
+
+@needs_launchd
+@pytest.mark.asyncio
+async def test_keeper_job_and_its_agent_outlive_a_killed_starter(
+        job_keeper, tmp_path, monkeypatch):
+    argv, env = job_keeper.command()
+    want = {"sock": job_keeper.sock, "pidfile": job_keeper.pidfile,
+            "argv": argv, "cwd": str(tmp_path)}
+    stand_in = subprocess.Popen(
+        [sys.executable, "-c", _STAND_IN, PREFIX, json.dumps(want)], env=env,
+        stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
+        stderr=subprocess.DEVNULL, text=True)
+    try:
+        said = json.loads(await asyncio.wait_for(
+            asyncio.to_thread(stand_in.stdout.readline), 60.0))
+    finally:
+        stand_in.kill()  # this test's own stand-in, without warning
+        stand_in.wait(10)
+        stand_in.stdout.close()
+    job_keeper.pids.append(said["pid"])
+    assert _alive(said["keeper"]) and _alive(said["pid"])
+    host = job_keeper.host()
+    monkeypatch.setattr(host, "_keeper_command",
+                        lambda: pytest.fail("a second keeper was started"))
+    assert await host.attach()
+    assert host._broker_pid == said["keeper"]
+    assert host.owns(said["pid"]) == said["handle"]
+    await _finish(host)
+
+
+@needs_launchd
+@pytest.mark.asyncio
+async def test_keeper_job_that_idles_out_stays_gone(job_keeper):
+    host = job_keeper.host(_IDLE_KEEPER)
+    assert await host.attach()
+    pid = job_keeper.pid()
+    watch = broker_stop.ExitWatch(pid)
+    await host.disconnect()
+    status = None
+
+    def _ended() -> bool:
+        nonlocal status
+        if status is None:
+            status = watch.poll()
+        return status is not None
+
+    assert await _wait_for(_ended)
+    watch.close()
+    assert broker_stop.decode_status(status) == (None, 0)
+    stops = broker_stop.load(broker_stop.beside(job_keeper.pidfile))
+    assert [(s["pid"], s["cause"]) for s in stops] == [(pid, "idle")]
+    await asyncio.sleep(0.1)  # two checks later
+    assert not _alive(pid) and job_keeper.pid() in (0, pid)
+    assert await _wait_for(lambda: not _labels())
+
+
+@needs_launchd
+@pytest.mark.asyncio
+async def test_keeper_job_ended_by_a_signal_is_still_reported(job_keeper):
+    host = job_keeper.host()
+    stops = []
+    host.on_broker_stop = stops.append
+    assert await host.attach()
+    pid = job_keeper.pid()
+    os.kill(pid, signal.SIGKILL)  # this test's own keeper
+    assert await _wait_for(lambda: stops)
+    assert stops[0]["pid"] == pid and stops[0]["signal"] == signal.SIGKILL
+    await host.disconnect()
+
+
+@needs_launchd
+@pytest.mark.asyncio
+async def test_keeper_job_started_over_a_live_one_leaves_it_alone(job_keeper):
+    host = job_keeper.host()
+    assert await host.attach()
+    pid = job_keeper.pid()
+    await host.disconnect()
+    await host._start_keeper()
+    assert await _wait_for(lambda: len(_labels()) == 1)
+    assert job_keeper.pid() == pid and _alive(pid)
+    assert await host.attach()
+    assert host._broker_pid == pid
+    await host.disconnect()
+
+
+@needs_launchd
+@pytest.mark.asyncio
+async def test_keeper_job_gets_the_environment_over_the_socket_only(
+        job_keeper, folder, monkeypatch):
+    seen = os.path.join(folder, "seen.plist")
+    monkeypatch.setattr(terminal_carrier, "LAUNCHCTL", _stub(folder, (
+        "import os, shutil, sys\n"
+        "if sys.argv[1] == 'bootstrap':\n"
+        f"    shutil.copy(sys.argv[3], {seen!r})\n"
+        f"os.execv({_LAUNCHCTL!r}, [{_LAUNCHCTL!r}, *sys.argv[1:]])\n")))
+    marker = "s3cr3t-marker-" + "y" * 8
+    monkeypatch.setenv("BOB_TEST_SECRET", marker)
+    host = job_keeper.host()
+    assert await host.attach()
+    keeper = psutil.Process(job_keeper.pid())
+    assert keeper.environ()["BOB_TEST_SECRET"] == marker
+    with open(seen, "rb") as fh:
+        raw = fh.read()
+    job = plistlib.loads(raw)
+    assert marker.encode() not in raw
+    assert set(job["EnvironmentVariables"]) <= set(terminal_carrier.ENV_KEYS)
+    assert job["Label"].startswith(PREFIX)
+    assert marker not in " ".join(keeper.parent().cmdline())
+    await host.disconnect()
 
 
 # ── launchd says no: the terminal opens the old way, once ──────────────────

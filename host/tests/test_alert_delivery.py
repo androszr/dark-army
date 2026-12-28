@@ -489,7 +489,6 @@ def test_the_compose_helpers_never_read_the_alerts_own_words():
 @pytest.mark.parametrize("alert,expected", [
     (dict(rule="permission", kind="permission", tool="Bash"), "Approve running Bash"),
     (dict(rule="permission", kind="permission", tool=""), "Approve a tool call"),
-    (dict(rule="card", kind="question", need="Which database?"), "Which database?"),
     (dict(rule="card", kind="question", need=""), "Answer the question it asked"),
     # A relayed AskUserQuestion: a permission *rule* with kind `question`
     # — the question branch must win, or the phone reads "Approve running
@@ -499,7 +498,6 @@ def test_the_compose_helpers_never_read_the_alerts_own_words():
     (dict(rule="permission", kind="question", tool="AskUserQuestion"),
      "Answer the question it asked"),
     (dict(rule="waiting", kind="attention", need=""), ""),
-    (dict(rule="card", kind="finished", need=""), ""),
     (dict(rule="card", kind="finished", need="Done with the strip."), "Done with the strip."),
     (dict(rule="security", kind="security", need="1.2.3.4 knocked"), ""),
     (dict(rule="card", kind="question", need="  Which   one\n please? "), "Which one please?"),
@@ -615,7 +613,6 @@ def test_a_permission_prompt_names_the_verb_not_the_tool():
     ("question", "Vex asked you a question"),
     ("permission", "Vex wants to run a tool"),
     ("finished", "Vex finished"),
-    ("attention", "Vex needs you"),
     ("", "Vex needs you"),
 ])
 def test_the_title_says_which_kind(kind, expected):
@@ -632,13 +629,12 @@ def test_the_title_reads_the_kind_not_the_rule():
     assert BobDaemon._compose_push_title([alert]) == "Vex asked you a question"
 
 
-@pytest.mark.parametrize("kind", ["attention", "finished"])
+@pytest.mark.parametrize("kind", ["attention"])
 def test_a_single_kind_round_trips(kind):
     assert BobDaemon._compose_push_kind([dict(_alert(), kind=kind)]) == kind
 
 
 @pytest.mark.parametrize("kinds,expected", [
-    (["finished", "permission"], "permission"),
     (["finished", "question"], "question"),
     (["finished", "attention"], "attention"),
     (["question", "permission", "finished"], "permission"),
@@ -1649,3 +1645,179 @@ async def test_a_review_run_entering_picks_buzzes_once_and_the_live_card_names_i
     assert cards[0]["kind"] == "picks" and cards[0]["run_id"] == "r-1"
     assert cards[0]["session_id"] == "s1" and cards[0]["nickname"] == "Vex"
     assert "token" not in json.dumps(cards[0])
+
+
+# ── the card's decision has already buzzed ───────────────────────────────────
+#
+# `docs/transport-contract.md`, *A buzz waits behind its card's decision*.
+
+
+def _parked(d, sid="s1", due=True):
+    """A published board card holding `sid`, waiting on a decision or not."""
+    d._board_state = {"cards": [{"id": "c1", "session_id": sid,
+                                 "decision_due": due,
+                                 "decision_question": "Keep or drop?"}]}
+
+
+def _ask(sid="s1", rule="card", kind="question"):
+    return dict(_alert(sid, rule=rule), kind=kind, nickname="Vex")
+
+
+def _words(calls):
+    return [(ids, got) for ids, got, _ in calls]
+
+
+@pytest.mark.asyncio
+async def test_a_closing_question_on_a_decision_parked_session_does_not_buzz(
+        monkeypatch):
+    d = _pushable(monkeypatch)
+    _parked(d)
+    seen = _banner_seen(d)
+    calls = _outcomes(d, monkeypatch)
+    d._undelivered = [_ask()]
+    d._deliver_alerts()
+    await _settle(d)
+    assert d._relay_connector.pushed == []
+    assert [a["session_id"] for a in seen] == ["s1"]   # the Mac still says it
+    assert calls == [(["s1:card:1"], "withheld:decision",
+                      {"banner": True, "idle_seconds": None,
+                       "held_seconds": 0.0})]
+
+
+@pytest.mark.asyncio
+async def test_a_permission_ask_on_a_decision_parked_session_still_buzzes(
+        monkeypatch):
+    """A tool approval, and a relayed `AskUserQuestion` (kind question)."""
+    d = _pushable(monkeypatch)
+    _parked(d)
+    calls = _outcomes(d, monkeypatch)
+    d._undelivered = [_ask(rule="permission", kind="permission"),
+                      _ask(rule="permission", kind="question")]
+    d._deliver_alerts()
+    await _settle(d)
+    assert len(d._relay_connector.pushed) == 1
+    assert _words(calls) == [(["s1:permission:1"] * 2, "sent:1")]
+
+
+@pytest.mark.asyncio
+async def test_a_climbed_question_is_the_decisions_own_buzz(monkeypatch):
+    """A Lead passed the choice up: the red card is the only buzz it gets,
+    before and after the grace; the half-hour reminder is still quiet."""
+    d = _pushable(monkeypatch)
+    _grace(monkeypatch, 0.05)
+    _parked(d)
+    calls = _outcomes(d, monkeypatch)
+    d._active_notifications = {"s1": {"hook": "Stop", "climbed": True}}
+    d._undelivered = [_ask(), _signal("s1", rule="waiting")]
+    d._deliver_alerts()
+    await _settle(d)
+    assert len(d._relay_connector.pushed) == 1
+    assert _words(calls) == [(["s1:waiting:1"], "withheld:decision"),
+                             (["s1:card:1"], "sent:1")]
+
+
+@pytest.mark.asyncio
+async def test_the_error_card_of_a_passed_up_decision_still_buzzes(monkeypatch):
+    """The agent stopped on an error with its choice still with a Lead: no
+    decision buzz went out, so the red error card is the one buzz."""
+    from dark_army_daemon import lead_route as lr
+
+    d = _pushable(monkeypatch)
+    _grace(monkeypatch, 0.05)
+    _parked(d)
+    d._lead_routes["c1"] = lr.Route(card_id="c1", session_id="s1",
+                                    stage=lr.STAGE_PERSON)
+    calls = _outcomes(d, monkeypatch)
+    d._active_notifications = {"s1": {"hook": "StopFailure"}}
+    d._undelivered = [_ask(kind="attention"), _signal("s1", rule="waiting")]
+    d._deliver_alerts()
+    await _settle(d)
+    assert len(d._relay_connector.pushed) == 1
+    assert _words(calls) == [(["s1:waiting:1"], "withheld:decision"),
+                             (["s1:card:1"], "sent:1")]
+
+
+def test_picks_and_machine_kinds_are_not_quieted_by_a_decision(monkeypatch):
+    """Nor is a question blocking the person's queue: it has its own rule."""
+    d = _pushable(monkeypatch)
+    _parked(d)
+    calls = _outcomes(d, monkeypatch)
+    d._undelivered = [_ask(rule="review_picks", kind="picks"),
+                      _ask(rule="access_burst", kind="security"),
+                      _ask(rule="queue_blocking")]
+    d._deliver_alerts()
+    assert _words(calls) == [(["s1:review_picks:1", "s1:access_burst:1",
+                               "s1:queue_blocking:1"], "no_loop")]
+
+
+@pytest.mark.asyncio
+async def test_an_answered_decision_buzzes_again(monkeypatch):
+    """The question stays on the card after the answer; `decision_due` does
+    not."""
+    d = _pushable(monkeypatch)
+    _parked(d, due=False)
+    d._undelivered = [_ask()]
+    d._deliver_alerts()
+    await _settle(d)
+    assert len(d._relay_connector.pushed) == 1
+
+
+def test_a_decision_on_one_card_quiets_only_its_own_session(monkeypatch):
+    """Off the loop too, and the quieted buzz is counted without a word."""
+    d = _pushable(monkeypatch)
+    _parked(d)
+    d._analytics = MagicMock()
+    calls = _outcomes(d, monkeypatch)
+    d._undelivered = [_ask("s2"), _ask("s1")]
+    d._deliver_alerts()
+    assert _words(calls) == [(["s1:card:1"], "withheld:decision"),
+                             (["s2:card:1"], "no_loop")]
+    d._analytics.track.assert_called_once_with(
+        "phone_buzz_quieted",
+        {"kind": "question", "rule": "card", "held": False})
+
+
+def test_a_decision_parked_and_unlisted_session_reads_decision(monkeypatch):
+    """The more specific reason wins; a finished turn still reads finished."""
+    d = _pushable(monkeypatch)
+    d._board_state = {"cards": [
+        {"id": "c1", "session_id": "s1", "decision_due": True},
+        {"id": "c3", "session_id": "s3", "decision_due": True}]}
+    calls = _outcomes(d, monkeypatch)
+    d._undelivered = [_ask("s3"), _ask(kind="finished")]
+    d._deliver_alerts()
+    assert _words(calls) == [(["s1:card:1"], "withheld:finished"),
+                             (["s3:card:1"], "withheld:decision")]
+
+
+@pytest.mark.asyncio
+async def test_a_decision_parked_during_the_card_grace_quiets_the_held_card(
+        monkeypatch):
+    import asyncio
+
+    d = _pushable(monkeypatch)
+    _grace(monkeypatch, 0.05)
+    calls = _outcomes(d, monkeypatch)
+    d._active_notifications = {"s1": {"hook": "Stop"}}
+    d._undelivered = [_ask()]
+    d._deliver_alerts()
+    await asyncio.sleep(0.01)
+    _parked(d)
+    await _settle(d)
+    assert d._relay_connector.pushed == []
+    assert calls == [(["s1:card:1"], "withheld:decision",
+                      {"banner": False, "idle_seconds": None,
+                       "held_seconds": 0.05})]
+
+
+def test_an_unreadable_board_gates_nothing_for_decision(monkeypatch):
+    class Broken:
+        def __bool__(self):
+            raise RuntimeError("no")
+
+    d = _pushable(monkeypatch)
+    _parked(d, due=Broken())
+    calls = _outcomes(d, monkeypatch)
+    d._undelivered = [_ask()]
+    d._deliver_alerts()
+    assert _words(calls) == [(["s1:card:1"], "no_loop")]

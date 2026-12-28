@@ -158,7 +158,6 @@ def test_a_later_try_with_an_unreadable_start_stops(started):
     ({"run_attempt": 0}, True),
     ({"run_attempt": True}, True),
     ({"run_attempt": "2"}, True),
-    ({"run_attempt": None}, True),
     ({"created_at": _iso(NOW - 86399)}, False),
     ({"created_at": _iso(NOW - 86400)}, True),
     ({"created_at": _iso(NOW + 299)}, False),

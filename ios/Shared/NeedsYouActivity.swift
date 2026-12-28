@@ -309,6 +309,39 @@ struct NeedsYouAttributes: ActivityAttributes {
 
         /// The instant the clock counts from.
         var sinceDate: Date { Date(timeIntervalSince1970: since) }
+
+        /// The quiet card's first line: how many work, in the past once old.
+        /// A count the card does not carry is said, never zero.
+        func quietTitle(stale: Bool) -> String {
+            guard let working else { return "Working count not known" }
+            if working == 0 { return stale ? "Nobody was working" : "Nobody is working" }
+            let agents = working == 1 ? "1 agent" : "\(working) agents"
+            if stale { return agents + (working == 1 ? " was working" : " were working") }
+            return agents + " working"
+        }
+
+        /// The quiet card's second line: who needs you and who stands by,
+        /// each left out while unknown. An old card says neither.
+        func quietDetail(stale: Bool) -> String {
+            guard !stale else { return "" }
+            var parts: [String] = []
+            if let needsYou {
+                parts.append(needsYou > 0
+                             ? (needsYou == 1 ? "1 needs you" : "\(needsYou) need you")
+                             : "Nobody needs you")
+            }
+            if let standingBy { parts.append("\(standingBy) standing by") }
+            return parts.joined(separator: " \u{00B7} ")
+        }
+
+        /// The island's right-hand mark while no face is drawn: a check when
+        /// nobody needs you, a clock once old or unknown, a hand otherwise.
+        func quietMark(stale: Bool) -> (symbol: String, spoken: String) {
+            if stale { return ("clock", "Last heard a while ago") }
+            guard let needsYou else { return ("clock", "Waiting count not known") }
+            if needsYou == 0 { return ("checkmark", "Nobody needs you") }
+            return ("hand.raised.fill", needsYou == 1 ? "1 needs you" : "\(needsYou) need you")
+        }
     }
 
     /// The queue's asker kinds, both ends: the Mac's

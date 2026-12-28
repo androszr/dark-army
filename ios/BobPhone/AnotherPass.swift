@@ -8,7 +8,7 @@ enum AnotherPass {
     static let title = "What should change?"
     static let example = "For example: \"Make the empty state one line and move the button under it\", not \"improve it\"."
     static let waitingHeading = "The next run will be asked to change"
-    static let maxChars = 1000
+    static let maxChars = 3900
 
     /// What has been typed, and the stored words it was typed over.
     struct Draft: Equatable {
@@ -45,6 +45,15 @@ enum AnotherPass {
     /// Counted in Unicode scalars, as Python's `len` counts.
     static func over(_ text: String) -> Bool {
         cleaned(text).unicodeScalars.count > maxChars
+    }
+
+    /// The words that say by how much a text is over, or nil where it fits.
+    /// The Mac refuses a longer text whole, so nothing is cut here either.
+    static func tooLong(_ text: String) -> String? {
+        let excess = cleaned(text).unicodeScalars.count - maxChars
+        guard excess > 0 else { return nil }
+        let noun = excess == 1 ? "character" : "characters"
+        return "\(excess) \(noun) too long. The most is \(maxChars)."
     }
 
     /// Only a finished card going back to be worked on asks.

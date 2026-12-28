@@ -38,7 +38,8 @@ from dark_army_daemon.subprocess_env import clean_env
 from . import (
     banner_answers, channel_install, hooks, kill_switch, launchd, dev_build, first_run, logsetup,
     launch_report, menu_format, notifier, pack_install,
-    pack_ledger, pack_render, self_restart, settings_restore, statusline,
+    pack_ledger, pack_render, self_restart, settings_restore, signal_quit,
+    statusline,
 )
 from .logsetup import log_file_path
 from . import setup_checks
@@ -96,6 +97,9 @@ LAUNCH_REPORT = launch_report.LaunchReport()
 #: under tests; a result landing then is simply held in `LAUNCH_REPORT`
 #: until the first push ships it.
 _RUNNING_APP = None
+
+#: How long a Quit or Restart waits for the daemon's `_shutdown`.
+DAEMON_SHUTDOWN_TIMEOUT_SECONDS = 8
 
 
 def _record_hook_outcome(before_current: bool, after_current: bool,
@@ -5929,7 +5933,8 @@ class BobCompanionApp(rumps.App, DaemonObserver):
         self._standing_tell("standing_restart_answer", "install_failed")
 
     def _shutdown_daemon(self):
-        """Shut the daemon down cleanly. Blocks until done (or the 8s timeout).
+        """Shut the daemon down cleanly. Blocks until done (or
+        `DAEMON_SHUTDOWN_TIMEOUT_SECONDS`).
         Shared by quit and restart. Hosted terminals stay up — the broker
         holds them — so a relaunch reconnects instead of SIGHUPing."""
         daemon, loop = self._daemon, self._loop
@@ -5937,7 +5942,14 @@ class BobCompanionApp(rumps.App, DaemonObserver):
             return
         stopping = asyncio.run_coroutine_threadsafe(
             daemon._shutdown(keep_terminals=True), loop)
-        stopping.result(timeout=8)
+        stopping.result(timeout=DAEMON_SHUTDOWN_TIMEOUT_SECONDS)
+
+    def _on_terminate_signal(self):
+        """A SIGTERM is Quit. AppKit main thread (`signal_quit` gets here by
+        `callAfter`); `_on_quit`'s `_restarting` claim makes this a no-op
+        during a Quit, a Restart or the kill switch."""
+        logger.info("Termination signal received; Dark Army is quitting cleanly")
+        self._on_quit(None)
 
     def _on_quit(self, _):
         """Claim the teardown once; neither panel nor daemon waits run on AppKit."""
@@ -6077,6 +6089,16 @@ class BobCompanionApp(rumps.App, DaemonObserver):
             self._release_dictation_if_down("kill switch")
         except Exception:
             logger.debug("kill switch: dictation release failed", exc_info=True)
+        # Before the plan: the dropped link would otherwise start a fresh
+        # keeper inside the grace window, and it would outlive the press.
+        host = None
+        try:
+            host = ptyhost.current()
+            if host is not None:
+                host.stand_down()
+        except Exception:
+            logger.debug("kill switch: the terminal host did not stand down",
+                         exc_info=True)
         try:
             plan = self._kill_plan()
             if plan.overflowed:
@@ -6092,6 +6114,9 @@ class BobCompanionApp(rumps.App, DaemonObserver):
                 # press already spent the arming, so that would find nothing
                 # to do and leave the row reading "click again" for ever.
                 callAfter(lambda: self._retitle_kill_row(KILL_SWITCH_TITLE))
+                # The app lives on, so terminals have to open again.
+                if host is not None:
+                    host.stand_down(False)
                 return
             if plan.victims:
                 logger.warning(
@@ -6528,6 +6553,11 @@ def main():
                                exc_info=True)
 
         rumps.Timer(_announce_shrink, 3.0).start()
+
+    try:
+        signal_quit.install(lambda: callAfter(app._on_terminate_signal))
+    except Exception:
+        logger.warning("termination signal not routed to Quit", exc_info=True)
 
     app.run()
 

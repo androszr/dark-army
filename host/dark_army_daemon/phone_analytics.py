@@ -97,11 +97,21 @@ PHONE_EVENTS: dict = {
                              "other"}),
         "via": frozenset({"tap", "swipe", "restore", "notification"})},
     "phone_goal_thread_viewed": {"posts": (0, 200), "more": bool},
+    "phone_reopen_box_opened": {
+        "from": frozenset({"page", "menu"}),
+        "state": frozenset({"idea", "planning", "planned", "nothingToDo",
+                            "waitsForCard", "inLine", "starting", "building",
+                            "checking", "unattended", "needsAnswer", "check",
+                            "stopped", "ready", "reviewing", "merging",
+                            "mergeStopped", "fixing", "merged", "live",
+                            "reportReady", "notStarted", "done"})},
     "phone_caught_up": {"items": (0, 100000), "loaded_rest": bool},
     "phone_sheet_closed": {
         "kind": frozenset({"agent", "card", "catch_up", "decision",
                            "work_file", "notification"}),
-        "acted": bool, "duration_seconds": (0, 3600)},
+        "acted": bool, "duration_seconds": (0, 3600),
+        "open_wait": frozenset({"lt_100", "lt_300", "lt_1000", "gte_1000"}),
+        "low_power": bool},
     "phone_composer_closed": {
         "outcome": frozenset({"saved", "planned", "kept_draft", "discarded", "left"}),
         "step": frozenset({"idea", "written", "details"}),

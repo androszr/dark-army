@@ -218,6 +218,7 @@ class _FakeProc:
         self._cmdline = cmdline
         self._exe = exe
         self.terminated = False
+        self.waited = None
         self._raise = raise_on_identity
 
     def cmdline(self):
@@ -233,6 +234,7 @@ class _FakeProc:
         self.terminated = True
 
     def wait(self, timeout=None):
+        self.waited = timeout
         return 0
 
 
@@ -262,6 +264,7 @@ def test_stop_existing_daemon_still_terminates_a_real_daemon(monkeypatch):
 
     assert daemon_mod._stop_existing_daemon() is True
     assert proc.terminated is True
+    assert proc.waited == daemon_mod.TAKEOVER_WAIT_SECONDS
 
 
 def test_stop_existing_daemon_fails_closed_on_unreadable_identity(monkeypatch):

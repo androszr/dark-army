@@ -9,15 +9,19 @@ import asyncio
 import sqlite3
 import time
 
+from types import SimpleNamespace
+
 import pytest
 
 from dark_army_daemon import (board as board_mod, board_queue,
                               decision_delivery as dd, devices, dispatch,
-                              paths, session_io, steering)
+                              paths, relay, session_io, steering)
 from dark_army_daemon import daemon as dm
 from dark_army_daemon.board import (DECISION_CHANGED_REFUSAL,
                                     MAX_DECISION_CHARS, BoardStore)
 from dark_army_daemon.daemon import BobDaemon
+from dark_army_daemon.vtgrid import Screen
+from tests.test_input_draft import model_list, offer_one, paint
 
 QUESTION = "Keep the old column or drop it? I recommend keeping it."
 SID = "s1"
@@ -82,15 +86,6 @@ def test_a_failed_answer_on_a_live_card_is_undelivered(state):
 ])
 def test_an_ended_rebound_or_re_asked_card_shows_nothing(change):
     assert not dd.undelivered(_card(**change))
-
-
-def test_the_two_sentences():
-    assert dd.line(_card(decision_delivery=dd.NOT_SENT)) == (
-        "This answer did not reach the agent.")
-    assert dd.line(_card(decision_delivery=dd.UNCONFIRMED)) == (
-        "This answer was sent, but the agent has not reacted. It may not "
-        "have arrived.")
-    assert dd.line(_card(decision_delivery="")) == ""
 
 
 @pytest.mark.parametrize("compose", [dd.person_line, dd.lead_line])
@@ -163,6 +158,16 @@ def test_two_claims_have_one_winner(tmp_path):
 
 
 def test_the_revision_steps_only_when_what_is_drawn_changes(tmp_path):
+    # The sentence each state draws.
+    assert dd.line(_card(decision_delivery=dd.NOT_SENT)) == (
+        "This answer did not reach the agent.")
+    assert dd.line(_card(decision_delivery=dd.UNCONFIRMED)) == (
+        "This answer was sent, but the agent has not reacted. It may not "
+        "have arrived.")
+    assert dd.line(_card(decision_delivery=dd.HELD)) == (
+        "Your answer is kept. The agent gets it as soon as a run place is "
+        "free.")
+    assert dd.line(_card(decision_delivery="")) == ""
     store = _store(tmp_path)
     try:
         card = _answered(store)
@@ -179,6 +184,9 @@ def test_the_revision_steps_only_when_what_is_drawn_changes(tmp_path):
         failed = mark((dd.SENDING,), dd.UNCONFIRMED)
         assert failed == start + 1
         assert mark((dd.UNCONFIRMED,), dd.SENDING) == failed + 1
+        held = mark((dd.SENDING,), dd.HELD)
+        assert held == failed + 2
+        assert mark((dd.HELD,), dd.SENDING) == held + 1
     finally:
         store.close()
 
@@ -284,6 +292,42 @@ class Terminal:
         return "".join(w for w in self.writes if w != "\r")
 
 
+class Windowed(Terminal):
+    """`Terminal` with a grid: the box, or a window drawn over it that one Esc
+    closes."""
+
+    def __init__(self, d, window):
+        super().__init__(d, hook=True)
+        self.window = window
+        self.box = ""
+        self.grid = Screen(80, 24)
+        self._draw()
+
+    def _draw(self):
+        if self.window:
+            paint(self.grid, self.window(80))
+            return
+        rule = "\u2500" * 80
+        rows = [self.box[i:i + 76] for i in range(0, len(self.box), 76)] or [""]
+        self.grid.feed("\x1b[2J\x1b[H" + rule + "\r\n\u276f\u00a0"
+                       + "\r\n  ".join(rows) + "\x1b7\r\n" + rule
+                       + "\x1b8")
+
+    def write(self, handle, text="", data=None):
+        if self.window:
+            self.writes.append(text)
+            if text == "\x1b" and self.window is offer_one:
+                self.window = None
+        else:
+            super().write(handle, text, data)
+            self.box = "" if text == "\r" else self.box + text
+        self._draw()
+        return True
+
+    def screen(self, handle):
+        return self.grid
+
+
 @pytest.fixture
 def world(tmp_path, monkeypatch):
     monkeypatch.setattr(dd, "TURN_SECONDS", 0.3)
@@ -360,6 +404,26 @@ class World:
     def delivered(self):
         return [p for e, p in self.tracked if e == "card_answer_delivered"]
 
+    def phone(self):
+        """A paired phone buzzes can reach: the bodies sent to it."""
+        buzzes: list = []
+
+        async def push_alert(device_id, body):
+            buzzes.append(body)
+            return True
+
+        d = self.d
+        d.phone_push_enabled = d.remote_access_enabled = True
+        d._relay_connector = SimpleNamespace(push_alert=push_alert)
+        self.monkeypatch.setattr(relay, "channel_ids", lambda: ["d1"])
+        self.monkeypatch.setattr(relay, "push_token", lambda device: "tok")
+        return buzzes
+
+    def windowed(self, window):
+        """A terminal that draws its box, with `window` over it."""
+        self.term = self.d._pty = Windowed(self.d, window)
+        return self.term
+
     def outcomes(self):
         return [p["outcome"] for p in self.delivered()]
 
@@ -387,6 +451,7 @@ async def test_hosted_terminal_idle_agent_gets_the_line_and_starts(world):
 async def test_no_turn_after_a_channel_takes_the_line_is_said(world, caplog):
     card = _parked(world.store)
     world.channel()
+    buzzes = world.phone()
     ok, detail = await world.answer(card)
     assert ok, detail
     await world.settle()
@@ -397,6 +462,9 @@ async def test_no_turn_after_a_channel_takes_the_line_is_said(world, caplog):
     assert any(r.levelname == "WARNING" and "keep it" not in r.getMessage()
                for r in caplog.records)
     assert world.outcomes() == ["unconfirmed"]
+    assert world.delivered()[0]["buzzed"] is True
+    assert [b["need"] for b in buzzes] == [
+        "Open the card and press Send again"]
 
 
 @pytest.mark.asyncio
@@ -416,6 +484,7 @@ async def test_push_false_is_marked_warned_and_can_be_sent_again(world, caplog):
     card = _parked(world.store)
     world.channel()
     world.push_result = False
+    buzzes = world.phone()
     ok, _ = await world.answer(card)
     assert ok
     assert world.delivery(card) == dd.NOT_SENT
@@ -423,6 +492,7 @@ async def test_push_false_is_marked_warned_and_can_be_sent_again(world, caplog):
         "This answer did not reach the agent.")
     assert any(r.levelname == "WARNING" for r in caplog.records)
     assert world.outcomes() == ["not_sent"]
+    assert world.delivered()[0]["buzzed"] is True and len(buzzes) == 1
     world.push_result = True
     ok, detail = await world.resend(card)
     assert ok, detail
@@ -480,6 +550,9 @@ async def test_a_card_whose_link_ended_is_sent_nothing(world):
 async def test_mid_turn_is_sent_and_not_watched(world):
     card = _parked(world.store)
     world.category = "running"
+    # A full project does not hold back an agent that is already working.
+    world.session("working")
+    _other_run(world, "s2")
     ok, _ = await world.answer(card)
     assert ok
     assert world.term.enters == 1
@@ -552,12 +625,161 @@ async def test_resend_returns_the_refusal_at_the_press(world, monkeypatch):
     ok, detail = await world.resend(card)
     assert not ok and detail == dm.TERMINAL_PROMPT_REFUSAL
     assert world.delivery(card) == dd.NOT_SENT
+    # In Done while the project is full: sent at the press, never kept, since
+    # nothing sends a kept answer of a card in Done.
+    monkeypatch.setattr(world.d, "_prompts_by_session", dict)
+    world.d.board_parallel_limit = 1
+    _other_run(world, "s2")
+    world.store.update(card["id"], {"column_name": "done"}, bump=False)
+    ok, detail = await world.resend(card)
+    assert ok and detail != dd.HELD_LINE
+    assert world.term.enters == 1
+    await world.settle()
 
 
 # --- a Lead's answer ----------------------------------------------------------
 
 
 LEAD_WORDS = "Answer from Bravo, not from the person: red"
+
+
+def _other_run(world, session):
+    """A second card of the same project, bound to a session Dark Army holds."""
+    card, detail = world.store.create({
+        "title": f"run {session}", "project": "bob", "root": "/tmp",
+        "prompt": "go", "tool": "claude", "column_name": "backlog"})
+    assert card is not None, detail
+    world.store.bind_session(card["id"], session)
+    world.d._session_states[session] = dict(world.d._session_states[SID],
+                                            state="idle")
+    return world.store.get(card["id"])
+
+
+def _queued(world, title):
+    card, detail = world.store.create({
+        "title": title, "project": "bob", "root": "/tmp", "prompt": "go",
+        "tool": "claude", "column_name": "backlog"})
+    assert card is not None, detail
+    got, detail = world.store.update(
+        card["id"], {"queue_state": "queued", "queued_at": time.time()})
+    assert got is not None, detail
+    return got
+
+
+def _named(world):
+    d = world.d
+    d.board_parallel_limit = 1
+    d.board_dispatch_enabled = d.board_autostart_enabled = True
+    d.board_load_ceiling = 0
+    return d._queue_decision(world.store.cards())
+
+
+def _end(world, card):
+    world.store.update(card["id"], {"link_state": "ended"}, bump=False)
+
+
+async def _drain(world):
+    await world.d._publish_board()
+    await world.d._flush_queue_dispatches([])
+
+
+@pytest.mark.asyncio
+async def test_a_parked_run_frees_its_place_and_its_answer_waits_for_a_place(
+        world):
+    card = _parked(world.store)
+    second = _queued(world, "second")
+    assert _named(world) == [second["id"]]
+
+    world.store.bind_session(second["id"], "s2")
+    world.d._session_states["s2"] = dict(world.d._session_states[SID])
+    third = _queued(world, "third")
+    # The rail still files the parked turn under `running` for a few seconds.
+    world.d._agents_snapshot_cache = {"running": [{"session_id": SID}]}
+    ok, _ = await world.answer(card)
+    world.d._agents_snapshot_cache = {}
+    assert ok
+    assert world.term.writes == []
+    assert world.delivery(card) == dd.HELD
+    assert world.published(card)["decision_undelivered"] == dd.HELD_LINE
+    assert world.published(card)["being_worked"] is True
+    assert world.outcomes() == ["waiting"]
+    assert third["id"] not in _named(world)
+
+    world.store.settle_interrupted_deliveries()
+    assert world.delivery(card) == dd.HELD
+
+    _end(world, second)
+    await _drain(world)
+    assert world.term.enters == 1
+    await _drain(world)
+    assert world.term.enters == 1
+    assert third["id"] not in _named(world)
+    await world.settle()
+
+
+
+@pytest.mark.asyncio
+async def test_two_waiting_answers_go_one_at_a_time(world, monkeypatch):
+    world.d.board_parallel_limit = 1
+    later = _answered(world.store, state=dd.HELD)
+    first = _answered(world.store, state=dd.HELD, session="s2")
+    world.d._session_states["s2"] = dict(world.d._session_states[SID])
+    for card, at in ((later, 200.0), (first, 100.0)):
+        world.store.update(card["id"], {"dispatched_at": at}, bump=False)
+    done = _answered(world.store, state=dd.HELD, session="s3")
+    world.d._session_states["s3"] = dict(world.d._session_states[SID])
+    world.store.update(done["id"], {"column_name": "done",
+                                    "dispatched_at": 1.0}, bump=False)
+
+    # Long silence: a session owed an answer is kept while its process lives,
+    # through the sweep and through a restart.
+    world.monkeypatch.setattr(dm, "_still_our_process", lambda pid, p=None: True)
+    await world.d._publish_board()
+    for entry in world.d._session_states.values():
+        entry["last_event"] = time.time() - 10000
+        entry["last_event_monotonic"] = time.monotonic() - 10000
+    world.d._persist_sessions()
+    restarted = BobDaemon(sessions_path=world.d._sessions_path)
+    restarted._board = world.store
+    # The registry knows every run but the one that is gone.
+    registry = {sid: SimpleNamespace(pid=4242) for sid in (SID, "s3")}
+    monkeypatch.setattr(restarted, "_registry_cached", lambda: registry)
+    monkeypatch.setattr(restarted, "_adoptable_claude_pid",
+                        lambda sid, state, pid: True)
+    await restarted._readmit_owed_sessions()
+    assert SID in restarted._session_states
+    assert "s2" not in restarted._session_states
+    # What was taken back is written down at once.
+    assert set(dm.load_sessions(world.d._sessions_path)) == {SID}
+    world.d._persist_sessions()
+    registry["s2"] = SimpleNamespace(pid=4242)
+    restarted = BobDaemon(sessions_path=world.d._sessions_path)
+    restarted._board = world.store
+    monkeypatch.setattr(restarted, "_registry_cached", lambda: registry)
+    monkeypatch.setattr(restarted, "_adoptable_claude_pid",
+                        lambda sid, state, pid: True)
+    await restarted._readmit_owed_sessions()
+    assert {SID, "s2"} <= set(restarted._session_states)
+    assert "s3" not in restarted._session_states
+    with monkeypatch.context() as unhosted:
+        unhosted.setattr(world.d, "_pty", None)
+        world.d._evict_stale_sessions()
+    assert {SID, "s2"} <= set(world.d._session_states)
+    assert "s3" not in world.d._session_states
+
+    await _drain(world)
+    await _drain(world)
+    assert world.term.enters == 1
+    assert world.delivery(later) == dd.HELD
+    assert world.delivery(first) != dd.HELD
+
+    _end(world, first)
+    await _drain(world)
+    assert world.term.enters == 2
+    assert world.delivery(later) != dd.HELD
+    assert world.delivery(done) == dd.HELD
+    assert "decision_undelivered" not in world.published(done)
+    await world.settle()
 
 
 def _lead(world, monkeypatch, refused=""):
@@ -604,6 +826,60 @@ async def test_a_leads_answer_is_typed_with_its_own_opening_words(
     assert seen["delivered"] == 1
     await world.settle()
     assert world.delivered()[-1]["by"] == "lead"
+
+
+@pytest.mark.asyncio
+async def test_a_leads_answer_waits_for_a_place_and_stays_the_leads(
+        world, monkeypatch):
+    world.d.board_parallel_limit = 1
+    card = _parked(world.store)
+    other = _other_run(world, "s2")
+    act, typed, seen = _lead(world, monkeypatch)
+    ok, detail = await world.answer(card, "red", lead=act)
+    assert ok and detail == dd.LEAD_HELD_NOTE
+    assert typed == [] and seen["delivered"] == 0
+    assert world.delivery(card) == dd.HELD
+    ok, detail = await world.resend(card, LEAD_WORDS)
+    assert not ok and detail == dd.STILL_WAITING
+    async with world.d._dispatch_lock:
+        ok, detail = await world.resend(card, LEAD_WORDS)
+    assert not ok and detail == dd.STARTING_WAITING
+    held = world.d._session_states.pop(SID)
+    ok, detail = await world.resend(card, LEAD_WORDS)
+    assert not ok and detail == dd.UNSEEN_WAITING
+    world.d._session_states[SID] = held
+    fits = world.d._answer_fits
+
+    async def broken(card, cards):
+        raise RuntimeError("no")
+
+    monkeypatch.setattr(world.d, "_answer_fits", broken)
+    ok, detail = await world.resend(card, LEAD_WORDS)
+    assert not ok and detail == dd.SEND_FAILED_WAITING
+    monkeypatch.setattr(world.d, "_answer_fits", fits)
+
+    _end(world, other)
+    await _drain(world)
+    assert len(typed) == 1 and LEAD_WORDS in typed[0]
+    assert "Answer to the question" not in typed[0]
+    assert world.d._session_states[SID].get("turn_by") == "lead"
+    assert seen["delivered"] == 1
+    await world.settle()
+
+    # Kept again, and by the time there is a place the person has the
+    # terminal: the Lead's words are not typed.
+    assert world.store.mark_decision_delivery(
+        card["id"], SID, QUESTION, (world.delivery(card),), dd.HELD)
+    world.d._held_lead_acts[card["id"]] = act
+    monkeypatch.setattr(world.d, "_lead_may_deliver",
+                        lambda act, card=None: "person_turn")
+    world.d._session_states[SID]["last_event_monotonic"] = -1e9
+    await _drain(world)
+    # The wait was its silence: Send again still finds the session.
+    assert world.d._session_states[SID]["last_event_monotonic"] > 0
+    assert len(typed) == 1 and seen["delivered"] == 1
+    assert world.delivery(card) == dd.NOT_SENT
+    assert seen["dropped"] == [("person_turn", False)]
 
 
 @pytest.mark.asyncio
@@ -780,3 +1056,75 @@ async def test_a_removed_phone_waiting_answer_is_marked_not_sent(
     assert world.outcomes() == ["not_sent"]
     assert world.pushed == []
     devices.reset()
+
+
+# --- a window of Claude Code's own over the agent's box -----------------------
+
+
+@pytest.mark.asyncio
+async def test_an_answer_reaches_the_agent_with_the_offer_over_the_box(world):
+    card = _parked(world.store)
+    term = world.windowed(offer_one)
+    buzzes = world.phone()
+    ok, detail = await world.answer(card)
+    assert ok, detail
+    await world.settle()
+    assert term.writes[0] == "\x1b" and term.writes.count("\x1b") == 1
+    assert term.enters == 1
+    assert term.words.count("keep it") == 1
+    assert world.delivery(card) == ""
+    assert world.outcomes() == ["arrived"] and buzzes == []
+    assert world.delivered()[0]["buzzed"] is False
+
+
+@pytest.mark.asyncio
+async def test_an_answer_refused_by_a_window_over_the_box_can_be_sent_again(
+        world):
+    card = _parked(world.store)
+    term = world.windowed(model_list)
+    buzzes = world.phone()
+    ok, _ = await world.answer(card)
+    assert ok
+    assert term.writes == []
+    assert world.delivery(card) == dd.NOT_SENT
+    assert world.published(card)["decision_undelivered"] == dd.WINDOW_LINE
+    assert world.delivered()[0]["buzzed"] is True
+    assert buzzes == [{
+        "title": "Your answer did not arrive", "badge": buzzes[0]["badge"],
+        "kind": "attention", "work": "rework the store",
+        "card_id": card["id"],
+        "need": "Close the window in its terminal, then press Send again"}]
+    assert await world.resend(card) == (False, dm.TERMINAL_WINDOW_REFUSAL)
+    assert term.writes == [] and len(buzzes) == 1
+    assert world.published(card)["decision_undelivered"] == dd.WINDOW_LINE
+    term.window = None
+    term._draw()
+    ok, detail = await world.resend(card)
+    assert ok, detail
+    await world.settle()
+    assert term.enters == 1 and term.words.count("keep it") == 1
+    assert world.delivery(card) == ""
+
+
+@pytest.mark.asyncio
+async def test_one_buzz_per_question_with_a_window_over_the_box(world):
+    card = _parked(world.store)
+    world.windowed(model_list)
+    buzzes = world.phone()
+    await world.answer(card)
+    assert world.d._answer_buzz(world.store.get(card["id"]), True) is False
+    assert len(buzzes) == 1
+    other = "Which index?"
+    await world.d.flag_decision_by_session(SID, other)
+    await world.d.answer_card_decision(card["id"], "the old one", other)
+    assert world.delivery(card) == dd.NOT_SENT
+    # The new question's own buzz goes out between them.
+    assert [b["title"] for b in buzzes].count("Your answer did not arrive") == 2
+    # Send again on a kept answer is a press read at once: no buzz.
+    world.store.mark_decision_delivery(
+        card["id"], SID, other, (dd.NOT_SENT,), dd.HELD)
+    await world.d._publish_board()
+    world.d._answer_buzzed.clear()
+    await world.resend(card, "the old one", other)
+    assert world.delivery(card) == dd.NOT_SENT
+    assert [b["title"] for b in buzzes].count("Your answer did not arrive") == 2

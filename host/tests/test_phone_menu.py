@@ -147,8 +147,10 @@ def test_old_names_are_read_through_the_stored_initialiser():
     assert 'PhoneTab(stored: url.host ?? "")' in router
     assert "PhoneLanding.link(url.host" in router
     assert "PhoneTab(rawValue:" not in router
-    # The widget's meter still links by the old word.
-    assert 'URL(string: "bobphone://usage")' in _read(WIDGET)
+    # The widget's limit line still links by the old word.
+    shared = _read(ROOT / "ios" / "Shared" / "FleetSummary.swift")
+    assert 'URL(string: "bobphone://usage")' in shared
+    assert "Link(destination: FleetLinks.usageURL)" in _read(WIDGET)
     # ...and it opens the usage sheet, never a pushed section.
     assert "pendingUsage = true" in router
 

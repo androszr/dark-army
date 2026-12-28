@@ -93,7 +93,9 @@ struct CachedCard: Identifiable, Codable, Equatable {
 
 @MainActor
 final class CardCacheStore: ObservableObject {
-    @Published private(set) var cards: [String: CachedCard] = [:]
+    /// Not published: no screen observes it, and it is re-stamped on every
+    /// check-in.
+    private(set) var cards: [String: CachedCard] = [:]
 
     /// How many stale ids one pass may ask for. The Mac's own
     /// `CARD_SYNC_MAX_IDS`; anything past it stays stale for the next pass,
@@ -264,14 +266,18 @@ final class CardCacheStore: ObservableObject {
         var dropped = false
         // A card that has not reached the phone yet is not a card that is gone.
         let whole = !board.isStillArriving
+        // One working copy, written back once: a write per card copies the
+        // whole dictionary each time.
+        var held = cards
         for id in cards.keys where whole && !listed.contains(id) {
-            cards[id] = nil
+            held[id] = nil
             dropped = true
             if let url = planURL(id) { try? fm.removeItem(at: url) }
         }
-        for id in listed where cards[id] != nil {
-            cards[id]?.lastSeen = now
+        for id in listed where held[id] != nil {
+            held[id]?.lastSeen = now
         }
+        cards = held
         // The budget sweep enumerates a directory and stats every plan, so
         // it runs where the set of held plans can actually have changed — a
         // card dropping out here, or a page landing in `apply`. Nothing else
@@ -293,13 +299,15 @@ final class CardCacheStore: ObservableObject {
         guard !token.isEmpty else { return }
         pairing = token
         var dropped = false
+        var held = cards
         for (id, row) in cards
         where !row.pairingToken.isEmpty && row.pairingToken != token {
-            cards[id] = nil
+            held[id] = nil
             dropped = true
             if let url = planURL(id) { try? fm.removeItem(at: url) }
         }
-        for id in cards.keys { cards[id]?.pairingToken = token }
+        for id in held.keys { held[id]?.pairingToken = token }
+        cards = held
         if dropped { evictPlansPastBudget() }
         persist()
     }

@@ -1,3 +1,4 @@
+import Combine
 import SwiftUI
 import UIKit
 import XCTest
@@ -227,6 +228,7 @@ final class BoardStageScreenTests: XCTestCase {
     }
 
     func testFourHundredCardsBuildOnlyWhatIsDrawnAndTheListEndsAtTheLast() throws {
+        let scans = Board.neighbourScans
         let window = try mount(preps(400), size: sizes[0], opening: .prep)
         defer { window.isHidden = true }
         var found: [(String, CGRect)] = []
@@ -246,6 +248,7 @@ final class BoardStageScreenTests: XCTestCase {
         found = []
         labels(window, into: &found)
         XCTAssertTrue(found.contains { $0.0.hasPrefix("Sample card 400") })
+        XCTAssertEqual(Board.neighbourScans, scans, "a row scanned the whole board")
     }
 
     func testAChangeOfStageLandsAtTheTop() throws {
@@ -278,40 +281,9 @@ final class BoardStageScreenTests: XCTestCase {
 
     /// The merge button on a Done card, through the Board's own press: Undo
     /// sends nothing, and the end of the wait sends once. The client is never
-    /// paired, so a send answers with its refusal and nothing leaves.
+    /// paired, so a send answers with its refusal and nothing leaves. The
+    /// result of a merge run offers the same card the same held press.
     func testTheTilesMergeButtonIsHeldAndTakenBackOrSentOnce() throws {
-        let presses = LookPresses()
-        let before = (CardPress.presses, CardPress.isAway)
-        CardPress.presses = presses
-        CardPress.isAway = { _ in false }
-        defer { (CardPress.presses, CardPress.isAway) = before }
-        var board = Board()
-        board.available = true
-        board.mergeWritable = true
-        var card = Self.card(1, column: "done", title: "Ready to merge")
-        card.reviewMergeOffered = true
-        card.worktreeBranch = "card/sample"
-        board.cards = [card]
-        let client = PhoneClient()
-        let window = try mount(board, size: sizes[0], opening: .done, client: client)
-        defer { window.isHidden = true }
-        let word = CardVerbWords.title(.reviewMerge)
-        try activate(word, in: window)
-        XCTAssertEqual(presses.current?.id, CardPress.id(.reviewMerge, card: card.id))
-        presses.undo()
-        RunLoop.current.run(until: Date().addingTimeInterval(0.6))
-        // The press itself clears the card's note; a send would write one.
-        XCTAssertEqual(client.pipelineNotices[card.id] ?? "", "")
-        try activate(word, in: window)
-        presses.flush()
-        RunLoop.current.run(until: Date().addingTimeInterval(0.6))
-        XCTAssertNil(presses.current)
-        XCTAssertEqual(client.pipelineNotices[card.id], "no longer paired")
-    }
-
-    /// A card of a merge run that can still be merged has its button on the
-    /// result, and it is the tile's own held press.
-    func testAMergeResultOffersReviewAndMergeAsAHeldPress() throws {
         let presses = LookPresses()
         let before = (CardPress.presses, CardPress.isAway)
         CardPress.presses = presses
@@ -324,6 +296,8 @@ final class BoardStageScreenTests: XCTestCase {
             store.set(saved.0, forKey: MergeRunRule.key)
             store.set(saved.1, forKey: MergeRunRule.notesKey)
         }
+        store.removeObject(forKey: MergeRunRule.key)
+        store.removeObject(forKey: MergeRunRule.notesKey)
         var board = Board()
         board.available = true
         board.mergeWritable = true
@@ -331,13 +305,223 @@ final class BoardStageScreenTests: XCTestCase {
         card.reviewMergeOffered = true
         card.worktreeBranch = "card/sample"
         board.cards = [card]
-        let spoken = "\(CardVerbWords.title(.reviewMerge)), \(card.title)"
-        store.set(MergeRunRule.encode([card.id]), forKey: MergeRunRule.key)
-        store.removeObject(forKey: MergeRunRule.notesKey)
-        let window = try mount(board, size: sizes[0], opening: .done)
+        let client = PhoneClient()
+        let window = try mount(board, size: sizes[0], opening: .done, client: client)
         defer { window.isHidden = true }
-        try activate(spoken, in: window)
-        XCTAssertEqual(presses.current?.id, CardPress.id(.reviewMerge, card: card.id))
+        let word = CardVerbWords.title(.reviewMerge)
+        let held = CardPress.id(.reviewMerge, card: card.id)
+        try activate(word, in: window)
+        XCTAssertEqual(presses.current?.id, held)
         presses.undo()
+        RunLoop.current.run(until: Date().addingTimeInterval(0.6))
+        // The press itself clears the card's note; a send would write one.
+        XCTAssertEqual(client.pipelineNotices[card.id] ?? "", "")
+        // The run's result names the card on its button; the tile's does not.
+        store.set(MergeRunRule.encode([card.id]), forKey: MergeRunRule.key)
+        RunLoop.current.run(until: Date().addingTimeInterval(0.4))
+        try activate("\(word), \(card.title)", in: window)
+        XCTAssertEqual(presses.current?.id, held, "the result's button")
+        presses.undo()
+        store.removeObject(forKey: MergeRunRule.key)
+        RunLoop.current.run(until: Date().addingTimeInterval(0.4))
+        try activate(word, in: window)
+        presses.flush()
+        RunLoop.current.run(until: Date().addingTimeInterval(0.6))
+        XCTAssertNil(presses.current)
+        XCTAssertEqual(client.pipelineNotices[card.id], "no longer paired")
+    }
+
+    // MARK: - A press under Needs you, on a board and a chat of real size
+
+    private static let pressSession = "press"
+
+    private final class Pick: ObservableObject {
+        @Published var tab = "dashboard"
+    }
+
+    /// The three tabs as the app holds them, with its one sheet.
+    private struct Tabs: View {
+        @ObservedObject var client: PhoneClient
+        @ObservedObject var pick: Pick
+        @ObservedObject var sheets: PhoneSheetRouter
+        let choice: PhoneProjectChoice
+        let opening: BoardStage
+        let outbox: OutboxStore
+
+        var body: some View {
+            TabView(selection: $pick.tab) {
+                NavigationStack { DashboardView(client: client) }
+                    .tabItem { Text("Dashboard") }.tag("dashboard")
+                NavigationStack {
+                    CommChatView(client: client, session: BoardStageScreenTests.pressSession,
+                                 selected: pick.tab == "chat", status: "ready", echoes: [],
+                                 name: "Holds", asksInField: true)
+                }
+                .tabItem { Text("Chat") }.tag("chat")
+                NavigationStack {
+                    BoardView(client: client, outbox: outbox, opening: opening)
+                }
+                .tabItem { Text("Board") }.tag("board")
+            }
+            .environmentObject(choice)
+            .sheet(item: Binding(get: { sheets.presentation },
+                                 set: { if $0 == nil { sheets.close() } })) { _ in
+                PhoneSheetFrame(client: client, outbox: outbox)
+                    .phoneSheets(sheets)
+                    .environmentObject(choice)
+            }
+            .phoneSheets(sheets)
+        }
+    }
+
+    private static let question = "Which way should this go? "
+        + String(repeating: "It is one of the things the run could not settle. ", count: 17)
+
+    /// 664 cards over several projects, one in progress asking.
+    private static func heavy() -> Board {
+        var board = Board()
+        board.available = true
+        board.queueColumnSupported = true
+        let columns = [("prep", 471), ("backlog", 149), ("done", 39), ("in_progress", 4)]
+        var cards: [BoardCard] = []
+        for (column, count) in columns {
+            for _ in 0..<count {
+                var next = card(1000 + cards.count, column: column)
+                next.project = ["alpha", "beta", "gamma", "delta"][cards.count % 4]
+                cards.append(next)
+            }
+        }
+        var asking = card(999, column: "in_progress", title: "The one that asks")
+        asking.decisionDue = true
+        asking.decisionQuestion = question
+        board.cards = cards + [asking]
+        return board
+    }
+
+    /// 1,890 turns in 315 exchanges.
+    private static func longChat() -> [ConversationTurn] {
+        let start = Date().timeIntervalSince1970 - 40_000
+        return (0..<1890).map { i in
+            let kind = i % 6 == 0 ? "user" : (i % 6 == 3 || i % 6 == 5 ? "agent" : "tool")
+            return ConversationTurn(seq: i, kind: kind, ts: start + Double(i * 20),
+                                    text: kind == "tool" ? "" : "Turn \(i) says a plain thing.",
+                                    tool: kind == "tool" ? "Read" : "",
+                                    brief: kind == "tool" ? "File\(i).swift" : "")
+        }
+    }
+
+    private struct Phone {
+        let client: PhoneClient
+        let pick: Pick
+        let sheets: PhoneSheetRouter
+        let window: UIWindow
+    }
+
+    private func phone(opening: BoardStage = BoardStage.launch) throws -> Phone {
+        let client = PhoneClient()
+        var agent = Agent()
+        agent.sessionId = Self.pressSession
+        agent.nickname = "Holds"
+        var snapshot = client.snapshot
+        snapshot.board = Self.heavy()
+        snapshot.agents.sleeping = [agent]
+        client.snapshot = snapshot
+        let turns = Self.longChat()
+        client.conversationCache.apply(
+            ConversationPage(available: true, provider: "claude", key: "1", reset: true,
+                             turns: turns, nextSeq: turns.count, total: turns.count),
+            session: Self.pressSession)
+        var page = CardSyncPage()
+        page.available = true
+        page.cards = snapshot.board.cards
+        client.cardCache.apply(page)
+        client.onLive = { [unowned client] in
+            client.cardCache.remember(board: client.snapshot.board)
+        }
+        let pick = Pick()
+        let sheets = PhoneSheetRouter()
+        let view = Tabs(client: client, pick: pick, sheets: sheets,
+                        choice: Self.freshChoice(), opening: opening, outbox: OutboxStore())
+            .preferredColorScheme(.dark)
+        let scene = try XCTUnwrap(UIApplication.shared.connectedScenes
+            .compactMap { $0 as? UIWindowScene }.first)
+        let window = UIWindow(windowScene: scene)
+        window.frame = CGRect(origin: .zero, size: sizes[0])
+        window.windowLevel = .alert + 1
+        window.rootViewController = UIHostingController(rootView: view)
+        window.makeKeyAndVisible()
+        RunLoop.current.run(until: Date().addingTimeInterval(0.6))
+        return Phone(client: client, pick: pick, sheets: sheets, window: window)
+    }
+
+    private func visit(_ tab: String, _ phone: Phone) {
+        phone.pick.tab = tab
+        RunLoop.current.run(until: Date().addingTimeInterval(0.8))
+    }
+
+    private func shows(_ start: String, _ element: Any) -> Bool {
+        var found: [(String, CGRect)] = []
+        labels(element, into: &found)
+        return found.contains { $0.0.contains(start) }
+    }
+
+    /// Until true, never a fixed time.
+    private func until(_ what: String, _ done: () -> Bool) {
+        let deadline = Date().addingTimeInterval(10)
+        while !done(), Date() < deadline {
+            RunLoop.current.run(until: Date().addingTimeInterval(0.05))
+        }
+        XCTAssertTrue(done(), what)
+    }
+
+    private func askingLabel(_ client: PhoneClient) throws -> String {
+        let item = try XCTUnwrap(client.decisionItems.first)
+        return PhoneInbox.spokenLabel(for: item, card: client.boardCard(id: item.cardId))
+    }
+
+    /// One press opens the card with its question while the Mac says nothing
+    /// (the client is never paired), and neither the press nor a check-in
+    /// behind the open sheet works the chat, the board or the saved cards
+    /// again.
+    func testAPressUnderNeedsYouIsDrawnFromWhatThePhoneHolds() throws {
+        let chatBefore = CommChatView.worked
+        let phone = try phone()
+        defer { phone.window.isHidden = true }
+        visit("chat", phone)
+        visit("board", phone)
+        XCTAssertTrue(shows("Sample card", phone.window), "the Board was not drawn")
+        XCTAssertGreaterThan(CommChatView.worked, chatBefore, "the chat was not worked out")
+        let counting = Board.neighbourScans
+        _ = phone.client.snapshot.board.reorderNeighbours(of: phone.client.snapshot.board.cards[0])
+        XCTAssertGreaterThan(Board.neighbourScans, counting, "the scan is not counted")
+        visit("dashboard", phone)
+
+        let chat = CommChatView.worked
+        let scans = Board.neighbourScans
+        var cached = 0
+        let watching = phone.client.cardCache.objectWillChange.sink { _ in cached += 1 }
+        defer { watching.cancel() }
+        try activate(askingLabel(phone.client), in: phone.window)
+        XCTAssertNotNil(phone.sheets.presentation, "the press opened nothing")
+        // Inside the sheet only: the row behind it says the question too.
+        func sheet() -> UIView? {
+            let held = phone.window.rootViewController?.presentedViewController
+            return held?.viewIfLoaded?.window == nil ? nil : held?.view
+        }
+        until("the sheet's question") {
+            sheet().map { shows("Which way should this go?", $0) } ?? false
+        }
+        defer { phone.sheets.close() }
+
+        var snapshot = phone.client.snapshot
+        snapshot.generatedAt += 1
+        snapshot.board.cards[3].title = "Changed under the sheet"
+        phone.client.snapshot = snapshot
+        phone.client.onLive?()
+        RunLoop.current.run(until: Date().addingTimeInterval(0.6))
+
+        XCTAssertEqual(CommChatView.worked, chat, "the chat was worked out again")
+        XCTAssertEqual(Board.neighbourScans, scans, "the board was scanned again")
+        XCTAssertEqual(cached, 0, "the saved cards published")
     }
 }

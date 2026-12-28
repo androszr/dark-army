@@ -3,7 +3,8 @@
 A coalition is inherited from the parent, and only launchd may make a new one
 (`coalition_create` and a spawn that names one both answer EPERM). So the
 keeper asks launchd to run this module as a one-terminal job, hands it the
-pty's slave side over a private socket, and the job forks the agent there.
+pty's slave side over a private socket, and the job forks the agent there. The
+daemon starts the keeper itself the same way, with `/dev/null` for a terminal.
 A Force Quit of an app the agent opened then reaches that terminal alone
 (`docs/pty-broker-contract.md`, *Each terminal is its own app group*).
 
@@ -87,6 +88,12 @@ class CarriedProc:
             self._gone = True
         except psutil.Error:
             pass
+
+    def let_go(self) -> None:
+        """Close the link to the starter without ending anything. Its later
+        words go nowhere, which `_tell` tolerates; `wait()` is not for a
+        process that has been let go."""
+        self._conn.close()
 
     async def wait(self):
         """The agent's exit status as `asyncio` states one (negative for a
@@ -206,7 +213,12 @@ async def _accept(server: socket.socket, path: str, deadline: float):
         conn.close()
 
 
-def _write_job(path: str, label: str, sock: str) -> None:
+def null_terminal() -> int:
+    """`/dev/null` for a job that needs no terminal (the keeper's own)."""
+    return os.open(os.devnull, os.O_RDWR)
+
+
+def _write_job(path: str, label: str, sock: str, job_env: dict) -> None:
     job = {
         "Label": label,
         "ProgramArguments": [sys.executable, "-m", MODULE, "--sock", sock],
@@ -214,7 +226,7 @@ def _write_job(path: str, label: str, sock: str) -> None:
         "LaunchOnlyOnce": True,
         "ProcessType": "Interactive",
         "EnvironmentVariables": {
-            key: os.environ[key] for key in ENV_KEYS if key in os.environ},
+            key: job_env[key] for key in ENV_KEYS if key in job_env},
     }
     fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
     with os.fdopen(fd, "wb") as fh:
@@ -248,8 +260,13 @@ async def _hand_over(conn: socket.socket, request: bytes, slave: int):
 
 
 async def start(argv: list, cwd: str, env: dict, slave: int,
-                folder: str) -> CarriedProc:
+                folder: str, *, label_prefix: str | None = None,
+                job_env: dict | None = None) -> CarriedProc:
     """Run `argv` on `slave` under a launchd job of its own.
+
+    `label_prefix` (default `LABEL_PREFIX`) names the job. `job_env` (default
+    this process's) is where the job's `ENV_KEYS` are read from; no other key
+    of it ever reaches the plist.
 
     `CarrierUnavailable` means nothing was handed over. `OSError` means the
     terminal was: there is no second attempt, or one press could start two
@@ -259,7 +276,7 @@ async def start(argv: list, cwd: str, env: dict, slave: int,
     loop = asyncio.get_running_loop()
     deadline = loop.time() + START_BUDGET_SECONDS
     token = secrets.token_hex(6)
-    label = LABEL_PREFIX + token
+    label = (label_prefix or LABEL_PREFIX) + token
     sock_path = os.path.join(folder, f"carrier-{token}.sock")
     plist_path = os.path.join(folder, f"carrier-{token}.plist")
     server = None
@@ -276,7 +293,8 @@ async def start(argv: list, cwd: str, env: dict, slave: int,
             server.bind(sock_path)
             os.chmod(sock_path, 0o600)
             server.listen(4)
-            _write_job(plist_path, label, sock_path)
+            _write_job(plist_path, label, sock_path,
+                       os.environ if job_env is None else job_env)
             asked = True
             try:
                 code = await _launchctl(
