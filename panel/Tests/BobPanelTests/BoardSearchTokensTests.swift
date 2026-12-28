@@ -13,6 +13,8 @@ final class BoardSearchTokensTests: XCTestCase {
     }
 
     private func state() -> BoardState {
+        // `filterProject` saves the choice, and the next board reads it.
+        addTeardownBlock { PanelPlacement.saveBoardProjects([]) }
         let state = BoardState()
         state.projectFilter = []
         state.query = ""
