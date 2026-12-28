@@ -818,7 +818,7 @@ def test_a_resumed_or_parked_helper_returns_only_on_a_newer_note(world, fresh):
 
 # --- a real ask while the turn is held ------------------------------------------
 
-def test_a_real_ask_calls_while_a_helper_works(world):
+def test_a_real_ask_calls_and_stands_through_its_helpers_events(world):
     world.say(_launch("a1"))
     world.child(WORKING)
     d = _daemon(world, subagents={"a1"}, subagent_event_at=time.time())
@@ -826,13 +826,6 @@ def test_a_real_ask_calls_while_a_helper_works(world):
     assert _raised(d)
     state = d._session_states["s"]
     assert state["state"] == "working" and state["turn_parked_at"]
-
-
-def test_a_real_ask_stands_through_its_helpers_events(world):
-    world.say(_launch("a1"))
-    world.child(WORKING)
-    d = _daemon(world, subagents={"a1"}, subagent_event_at=time.time())
-    _send(d, _msg(closing="ask"))
     _send(d, _msg("tool_use", "PreToolUse", tool_name="Bash", agent_id="a1"),
           _msg("subagent_start", "SubagentStart", agent_id="a2"),
           _msg("subagent_stop", "SubagentStop", agent_id="a2"))
@@ -845,16 +838,14 @@ def test_a_real_ask_stands_through_its_helpers_events(world):
     assert not _raised(d)
 
 
-@pytest.mark.parametrize("msg", [
-    _msg("permission", "PermissionRequest", tool_name="Bash"),
-    _msg("add", "StopFailure"),
-])
-def test_a_real_ask_of_another_shape_still_calls_beside_a_helper(world, msg):
+def test_a_real_ask_of_another_shape_still_calls_beside_a_helper(world):
     world.say(_launch("a1"))
     world.child(WORKING)
     d = _daemon(world, subagents={"a1"}, subagent_event_at=time.time())
-    _send(d, _msg(), msg)
-    assert d._session_states["s"]["state"] in ("waiting", "error")
+    _send(d, _msg(), _msg("permission", "PermissionRequest", tool_name="Bash"))
+    assert d._session_states["s"]["state"] == "waiting"
+    _send(d, _msg("add", "StopFailure"))
+    assert d._session_states["s"]["state"] == "error"
 
 
 # --- a long command, held only on proof of life ---------------------------------

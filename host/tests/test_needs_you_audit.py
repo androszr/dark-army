@@ -154,9 +154,6 @@ def test_the_waits_are_counted_by_cause_and_an_old_log_has_none():
     assert rows["stuck_command"] == ["1", "1", "0", "0", "1"]
     assert rows["turn"] == ["1", "0", "0", "1", "0"]
     assert "cause not recorded" in out
-
-
-def test_the_roster_word_is_shown_beside_a_question_and_a_stuck_run():
-    out = _by_cause(CAUSES)
+    # The roster's word is shown beside a question and a stuck run.
     assert "question        busy     person" in out
     assert "stuck_command   idle     self_resumed" in out

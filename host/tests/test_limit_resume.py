@@ -452,6 +452,9 @@ def test_limit_stop_with_a_resume_coming_is_not_a_wait_and_still_fires(
     assert [r["session_id"] for r in buckets["sleeping"]] == ["s1"]
     assert "s1" in daemon._active_notifications
     assert daemon.__dict__["_limit_resume"].due_at("s1") is not None
+    # A permission prompt calls at once.
+    monkeypatch.setattr(daemon, "_prompts_by_session", lambda: {"s1": {}})
+    assert _calls(daemon)
 
 
 @pytest.mark.parametrize("how", ["gave up", "switched off", "no card left"])
@@ -519,9 +522,3 @@ def test_limit_stop_that_keeps_failing_or_is_given_up_on_is_a_wait_once(
         asyncio.run(recheck())
     assert chimes == [1] and "s1" in daemon._pending_sound_sessions
     assert caplog.text.count("Needs-you raised for s1: cause=limit") == 1
-
-
-def test_limit_stop_with_a_permission_prompt_calls_at_once(monkeypatch):
-    daemon = _limited(monkeypatch)
-    monkeypatch.setattr(daemon, "_prompts_by_session", lambda: {"s1": {}})
-    assert _calls(daemon)
