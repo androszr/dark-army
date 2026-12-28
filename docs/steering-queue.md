@@ -264,15 +264,15 @@ The answer to a parked question (`board_decision_answer`, or a Lead's
   working, so before anything is typed `_answer_has_place` asks, under
   `_dispatch_lock`, whether the answered card fits the project's limit
   (`board_queue.answer_may_go`; the load ceiling and the usage holds are not
-  asked, since it continues work already admitted). A goal or scout card holds
-  no place, and a session already working is not held back. Full, or a start
+  asked, since it continues work already admitted). A goal, a scout and
+  a card in Done hold no place, and a session already working is not held back. Full, or a start
   under way: the state is `held`, the card says so, and the answer counts as a
   claim, so no queued card takes the next free place. `_flush_held_answers`
   runs in every queue drain, whatever the board switches say, earliest-started
   run first; only the claim `held` to `sending` sends. **Send again** tries
   that card once and otherwise says why it still waits. `held` survives a
   restart and a hand-over; a run that ended keeps the answer for the next
-  Start, and a card in Done keeps it unsent. A session owed an answer is not
+  Start, and a kept answer whose card moves to Done stays unsent. A session owed an answer is not
   evicted for silence while its process lives (`_kept_for_answer`, and
   `_readmit_owed_sessions` after the startup prune). A Lead's kept answer is
   judged again before it is typed and keeps the immediate send's books; after a

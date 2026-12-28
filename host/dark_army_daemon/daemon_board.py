@@ -4028,6 +4028,10 @@ class BoardVerbsMixin:
         (`docs/steering-queue.md`, *An answer on a card*)."""
         if str(card.get("kind") or "") in ("goal", "scout"):
             return True     # holds no place
+        if str(card.get("column_name") or "") == "done":
+            # Holds no place either, and nothing sends a kept answer of a
+            # card in Done: kept, the person's press would be lost.
+            return True
         if str(card.get("session_id") or "") in self._parked_working_ids():
             return True     # already at work
         if self._dispatch_lock.locked():

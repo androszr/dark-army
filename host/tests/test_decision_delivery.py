@@ -561,6 +561,16 @@ async def test_resend_returns_the_refusal_at_the_press(world, monkeypatch):
     ok, detail = await world.resend(card)
     assert not ok and detail == dm.TERMINAL_PROMPT_REFUSAL
     assert world.delivery(card) == dd.NOT_SENT
+    # In Done while the project is full: sent at the press, never kept, since
+    # nothing sends a kept answer of a card in Done.
+    monkeypatch.setattr(world.d, "_prompts_by_session", dict)
+    world.d.board_parallel_limit = 1
+    _other_run(world, "s2")
+    world.store.update(card["id"], {"column_name": "done"}, bump=False)
+    ok, detail = await world.resend(card)
+    assert ok and detail != dd.HELD_LINE
+    assert world.term.enters == 1
+    await world.settle()
 
 
 # --- a Lead's answer ----------------------------------------------------------
