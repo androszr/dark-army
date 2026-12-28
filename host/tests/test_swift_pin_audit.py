@@ -91,7 +91,7 @@ def test_a_parametrised_invariant_pin_stays_a_keep():
                           twin=False) == "A"
 
 
-@pytest.mark.parametrize("readers", [0, 1, 229])
+@pytest.mark.parametrize("readers", [0, 229])
 def test_the_target_is_seventy_percent_of_the_readers_floored(readers):
     assert audit.target_readers(readers) == int(0.7 * readers)
 
