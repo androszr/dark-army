@@ -1975,8 +1975,8 @@ _GOES_OUT_RE = re.compile(
     r"\b(?:versions?|apps?|builds?|tag\w*|push\w*|publish\w*|github|"
     r"testflight|website|users?|customers?|testers?|everyone|public|ship\w*|"
     r"production|prod|store|pypi|npm|go(?:es)?\s+(?:out|live))\b|\d\.\d"
-    r"|\b(?:cut(?:s|ting)?|mak(?:es?|ing)|send(?:s|ing)?)\s+(?:the\s+)?"
-    r"release \d+"
+    r"|\b(?:cut(?:s|ting)?|mak(?:es?|ing)|send(?:s|ing)?|start|finish|run|do)"
+    r"\s+(?:the\s+)?release \d+|\bsend\s+(?:it|them|this)\b"
     r"|\brelease \d+\s+(?:now|today|tonight|tomorrow|to|"
     r"go(?:es)?\s+(?:now|today|ahead(?!\s+of)))\b", re.I)
 #: "Release both now" over cards said to be held lets them merge.
@@ -1995,7 +1995,9 @@ _MERGE_OWN_ACT_RE = re.compile(
     r"\bpress\w*\s+" + _REVIEW_MERGE + r"\b"
     r"|\b(?:I|we)(?:['\u2019]ll|\s+will|\s+would)?(?:\s+then)?\s+merge\b"
     r"|^\W*(?:(?:then|just|now|also|and)\s+)?(?:merge|land)\b"
-    r"|\bmerges\s+(?:it|them|this|both)\b"
+    r"|\bmerges\s+(?:it|them|this|both|now|today|tonight|tomorrow|anyway|"
+    r"despite)\b|\bwill\s+merge\b"
+    r"|\bmerging\s+(?:it|them|this|both|now|anyway|despite)\b"
     r"|\bpress(?:es)?\s+(?:it|them|this|these|both|all|the\s+group)\b"
     r"|\b(?:is|are|gets?|will\s+be)\s+merged\s+(?:now|today|tonight|tomorrow)\b",
     re.I | re.M)

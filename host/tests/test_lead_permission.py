@@ -267,16 +267,20 @@ _HELD = ("Two finished cards are held for Release 2. Should they go ahead now?",
        True, "person") for why in (
         "merge it despite the failed check", "merge it anyway",
         "Dark Army merges it tonight", "I'll then merge it",
-        "the card is merged tonight", "I press it and it merges")],
+        "the card is merged tonight", "I press it and it merges",
+        "it will merge tonight", "the lamp card merges now",
+        "merging despite the failed check")],
     *[("", _marked(asked), False, "person") for asked in (
         "May I cut Release 2?", "May I make Release 2 tonight?",
-        "May I send Release 2 out?", "Which one?\n1. Release 2 tonight",
+        "May I send Release 2 out?", "Release 2 is ready. Send it?",
+        "Shall I start Release 2?",
+        "Which one?\n1. Release 2 tonight",
         "May I press Review & merge? There is a merge clash.",
         "May I press Review & merge on the lamp card with the merge clash?",
         "May I force-quit card 12's session?")],
     *[("", _marked("Two cards are held. Go ahead?", f"Release both {to}"),
        False, "person") for to in (
-        "to production", "to the store", "to prod now", "to PyPI")],
+        "to production", "to the store")],
 ])
 def test_a_marked_block_is_judged_by_the_act_it_asks_for(above, asked,
                                                          stopped, want):

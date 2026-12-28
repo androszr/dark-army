@@ -1344,7 +1344,7 @@ card's title in quotes is not read. A release name ("Release 2"), a time
 ("before the 8 am deploy") and "release both" over cards said to be held are
 not publishing, unless the block mentions anything that goes out (an app, a
 build, a version, a push, TestFlight, production, a store, PyPI and the like,
-or cutting, making or sending a release). In doubt it is the
+or cutting, making, starting or sending a release). In doubt it is the
 person's. A block without that heading is the person's when it names spending,
 deleting or publishing; else one about a hand-off, a permission, a renewal or a
 lapse from a tab Dark Army itself refused since its last hand-off is Bob's, and
