@@ -353,7 +353,10 @@ off means Dark Army never contacts it and no router model is listed).
 - **The key.** If the router asks for a client key, *Client key…* takes it in
   a hidden field on a sheet, never filled in again, over the panel's stdout pipe; the menu bar validates it
   (`ROUTER_KEY_RE`) and writes `{"env": {"ANTHROPIC_AUTH_TOKEN": "<key>"}}` to
-  `~/.dark-army/router-settings.json` (0600, in `paths._PRIVATE_FILES`). A
+  `~/.dark-army/router-settings.json` (0600, in `paths._PRIVATE_FILES`),
+  with `"skillOverrides": {"auto-mode-setup": "off"}` beside it
+  (`docs/terminal-launchers.md`); a launch adds that key to a file an older
+  build wrote. A
   router launch adds `--settings <that path>` straight after the executable;
   the path is in argv, the key never is. The probe sends it as
   `Authorization: Bearer`. The snapshot says `key_set` (a bool) only; the

@@ -740,6 +740,11 @@ class ChiefMixin:
         """Somebody's unsent words sit in this tab's input box."""
         return bool(sid) and self._input_draft(sid)
 
+    def _delegate_window(self, sid: str) -> bool:
+        """A window of Claude Code's covers this tab's input box."""
+        handle = self._draft_handle(sid) if sid else ""
+        return bool(handle and self._window_over_box(handle))
+
     def _delegate_whose(self, sid: str) -> tuple:
         """`_unsent_whose` for this tab's session."""
         handle = self._draft_handle(sid) if sid else ""
@@ -2132,7 +2137,8 @@ class ChiefMixin:
             return                      # stays in the line for the successor
         from .daemon import (PROMPT_BLOCKED_REFUSAL, TERMINAL_DRAFT_REFUSAL,
                              TERMINAL_PROMPT_REFUSAL,
-                             TERMINAL_QUESTION_REFUSAL)
+                             TERMINAL_QUESTION_REFUSAL,
+                             TERMINAL_WINDOW_REFUSAL)
         item = line.pop(0)
         self._chief_save_lines()
         tab = next((p["tab"] for p in self._delegate_pool(target)
@@ -2150,7 +2156,8 @@ class ChiefMixin:
             return
         where = chief.who_of(target, label)
         if reason in (TERMINAL_PROMPT_REFUSAL, TERMINAL_QUESTION_REFUSAL,
-                      PROMPT_BLOCKED_REFUSAL, TERMINAL_DRAFT_REFUSAL):
+                      PROMPT_BLOCKED_REFUSAL, TERMINAL_DRAFT_REFUSAL,
+                      TERMINAL_WINDOW_REFUSAL):
             # Only a newer hand-off replaces a hand-off: a cancel's notice
             # beside one is neither replaced by it nor replaces it.
             if item.get("kind", "handoff") == "handoff" and any(
@@ -2162,6 +2169,7 @@ class ChiefMixin:
                     f"\u201c{chief.held_excerpt(item['text'])}\u201d.")
             else:
                 self._permission_restamp(item, tab, stamp)
+                item["window_tried"] = reason == TERMINAL_WINDOW_REFUSAL
                 line.insert(0, item)
                 self._chief_save_lines()
             return
@@ -2339,7 +2347,8 @@ class ChiefMixin:
                     line[:] = [e for e in line if e not in late]
                     held_by = state.get("holds", {}).get(tab) or {}
                     held_why = held_by.get("why")
-                    why_late = (held_why if held_why in ("own", "draft")
+                    why_late = (held_why if held_why in ("own", "draft",
+                                                         "window")
                                 else "stayed_busy")
                     whose, sender = self._tab_whose(target, tab, why_late)
                     self._chief_held_back(target, label, why_late, late,
@@ -2384,6 +2393,12 @@ class ChiefMixin:
                 if not line:
                     break
                 head = line[0]
+                if head.get("window_tried") and self._delegate_window(sid):
+                    # Tried once: no more counts or Escs while it stays up.
+                    self._chief_note_hold(tab, "window")
+                    await self._delegate_rebalance(session_id, target, tab,
+                                                   line, label)
+                    continue
                 if (head.get("new_job") and not head.get("now")
                         and not head.get("noted_at")
                         and time.time() - float(head.get("at") or 0)
@@ -2466,14 +2481,18 @@ class ChiefMixin:
                         **routed)
                 finally:
                     taking.discard(tab)
-                if not ok and reason == session_io.PTY_DRAFT_REFUSAL:
+                refused_by_window = reason == session_io.PTY_WINDOW_REFUSAL
+                if not ok and (refused_by_window
+                               or reason == session_io.PTY_DRAFT_REFUSAL):
                     # Typed into nothing: back at its place, behind a
                     # replacing hand-off that arrived meanwhile.
                     self._permission_restamp(item, tab, stamp)
                     place = 1 if (line and line[0].get("now")
                                   and not item.get("now")) else 0
+                    item["window_tried"] = refused_by_window
                     line.insert(place, item)
-                    self._chief_note_hold(tab, "draft")
+                    self._chief_note_hold(
+                        tab, "window" if refused_by_window else "draft")
                     self._chief_save_lines()
                     continue
                 if (ok and item.get("now")

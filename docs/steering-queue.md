@@ -281,6 +281,14 @@ The answer to a parked question (`board_decision_answer`, or a Lead's
   person types into the agent's terminal or reply box are never held.
 - **The mark** (`cards.decision_delivery`): `held` (above), `sending`, then `''`, `not_sent`
   (refused before a byte left) or `unconfirmed` (words may have arrived).
+  A `not_sent` refused by a window over the box says so
+  (`decision_delivery.WINDOW_LINE`); the reason is memory only, so after a
+  restart the card says the plain sentence.
+- **The phone is told at once** when an answer ends `not_sent` or
+  `unconfirmed` on a first send: one buzz per question
+  (`route_push.answer_not_arrived`, fixed words and the card's title, never
+  the question or the answer). A Send again is read at the press, so it
+  buzzes nobody; a waiting (`held`) answer has not failed yet.
   `mark_decision_delivery` writes what a send did, guarded on card, session,
   question and the state being left; `hand_over_run` is the second writer
   (`sending` becomes `unconfirmed` as the run moves to a successor), and

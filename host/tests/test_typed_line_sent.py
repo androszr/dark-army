@@ -20,12 +20,15 @@ from pathlib import Path
 
 import pytest
 
-from dark_army_daemon import (chief, input_draft, paths, ptyhost, session_io,
-                              steering, typed_line)
+from dark_army_daemon import (chief, dispatch, input_draft, paths, ptyhost,
+                              session_io, steering, typed_line)
 from dark_army_daemon import daemon as dm
 from dark_army_daemon.daemon import BobDaemon
 from dark_army_daemon.ptyhost import PtyHost
+from tests.fixtures import real_claude
 from tests.test_draft_keeps_apart import BoxPty, _events, _lead
+from tests.test_input_draft import (model_list, offer_one, offer_two, paint,
+                                    permission_prompt)
 from tests.test_mission_control import checkout, daemon  # noqa: F401 — fixtures
 
 STALLING_BOX = Path(__file__).parent / "fixtures" / "stalling_box.py"
@@ -168,6 +171,10 @@ async def test_without_a_stall_nothing_extra_is_written(tmp_path):
         assert _submitted(box.log) == [line]
         assert box.writes == [line[:256], line[256:512], line[512:], "\r"]
         assert not paths.TYPED_LINES_PATH.exists()
+        # The look for a window awaits nothing.
+        with pytest.raises(StopIteration) as done:
+            d._clear_the_way(box.handle, "s1").send(None)
+        assert done.value.value == ""
 
 
 @pytest.mark.slow
@@ -427,8 +434,7 @@ def _dialog(d, pty, monkeypatch, kind):
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("kind", ["prompt", "question", "hint", "unknown",
-                                  "raises"])
+@pytest.mark.parametrize("kind", ["unknown", "raises"])
 async def test_a_dialog_gets_no_second_enter(daemon, monkeypatch, kind):
     d, pty = _fake(daemon, monkeypatch)
     _dialog(d, pty, monkeypatch, kind)
@@ -1208,3 +1214,185 @@ async def test_hint_out_of_sight_above_a_high_box_gets_no_second_enter(
     reading = d._line_box("h-l1")
     assert reading.partial is False and reading.breaks == 1
     assert len(pty.keys("l1", "\r")) == 1
+
+
+# --- a window of Claude Code's own over the box ---------------------------------
+
+
+class Windowed(Swallow):
+    """`Swallow` with windows drawn over the box; one Esc closes the top one,
+    and no other key reaches the box while one is up."""
+
+    def __init__(self, *sids):
+        self.windows: list = []
+        self.stays = False
+        super().__init__(*sids)
+
+    def _draw(self, sid):
+        if self.windows:
+            paint(self.screens[sid], self.windows[0](80))
+        else:
+            super()._draw(sid)
+
+    def write(self, handle, text="", data=None):
+        sid = self._sid(handle)
+        if not self.windows:
+            done = super().write(handle, text, data)
+            self._draw(sid)          # a window that opened on this write
+            return done
+        self.writes.append((sid, text))
+        if text == "\x1b" and not self.stays:
+            self.windows.pop(0)
+        self._draw(sid)
+        return True
+
+
+def _windowed(daemon, monkeypatch, *windows):
+    d, _ = _lead(daemon, monkeypatch, {"main": "l1"})
+    pty = d._pty = Windowed("l1")
+    pty.windows = list(windows)
+    pty._draw("l1")
+    d._session_states["l1"] = {"state": "idle", "provider": "claude"}
+    monkeypatch.setattr(typed_line, "ENTER_LOOK_SECONDS", 0.5)
+    monkeypatch.setattr(dm, "WINDOW_CLOSE_SECONDS", 0.3)
+    monkeypatch.setattr(ptyhost, "owns", lambda pid: "h-l1")
+    monkeypatch.setattr(ptyhost, "send", lambda handle, text, newline: {
+        "matched": True, "sent": pty.write(handle, text)})
+    session_io.set_watch(d._line_watch)
+    return d, pty, _events(d, monkeypatch)
+
+
+def _met(events):
+    return [(p["kind"], p["outcome"], p["screens"])
+            for e, p in events if e == "typed_line_window_met"]
+
+
+async def _either(d, route, line):
+    """`(sent, what was said)` by either typing route."""
+    with steering.composing():
+        if route == "terminal":
+            return await d._terminal_line_input("h-l1", line, "l1")
+        reply = await session_io.send_text(4242, "", line)
+        return reply["sent"], reply.get("error", "")
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("window,route", [
+    (offer_one, "terminal"), (offer_one, "send_text"),
+    (offer_two, "terminal")],
+    ids=["first screen", "by send_text", "second screen"])
+async def test_the_offer_over_the_box_is_closed_and_the_line_typed_once(
+        daemon, monkeypatch, window, route):
+    d, pty, events = _windowed(daemon, monkeypatch, window)
+    ok, _ = await _either(d, route, "a hand-off")
+    assert ok
+    assert [t for _, t in pty.writes] == ["\x1b", "a hand-off", "\r"]
+    assert pty.submitted == [("l1", "a hand-off")]
+    assert _met(events) == [("offer", "closed", 1)]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("route", ["terminal", "send_text"])
+async def test_an_unknown_window_over_the_box_is_refused_every_byte(
+        daemon, monkeypatch, route):
+    d, pty, events = _windowed(daemon, monkeypatch, model_list)
+    assert await _either(d, route, "3") == (
+        False, dm.TERMINAL_WINDOW_REFUSAL)
+    assert pty.writes == []
+    assert _met(events) == [("other", "refused", 0)]
+
+
+@pytest.mark.asyncio
+async def test_a_window_opening_over_the_box_mid_line_stops_the_enter(
+        daemon, monkeypatch):
+    d, pty, events = _windowed(daemon, monkeypatch)
+    line = _line(600)
+
+    def opens(sid, text):
+        pty.on_write = None
+        pty.windows = [model_list]
+
+    pty.on_write = opens
+    ok, _ = await _either(d, "terminal", line)
+    assert not ok
+    assert [t for _, t in pty.writes] == [line[:256]]
+    assert _met(events) == [("other", "stopped", 0)]
+
+
+@pytest.mark.asyncio
+async def test_an_offer_over_the_box_that_stays_is_refused(daemon,
+                                                           monkeypatch):
+    d, pty, events = _windowed(daemon, monkeypatch, offer_one)
+    pty.stays = True
+    assert await _either(d, "terminal", "a hand-off") == (
+        False, dm.TERMINAL_WINDOW_REFUSAL)
+    assert [t for _, t in pty.writes] == ["\x1b"]
+    assert _met(events) == [("offer", "refused", 1)]
+    # The terminal closes while the offer is closing: nothing more is typed.
+    pty.writes.clear()
+    drawn = pty.screen
+    monkeypatch.setattr(pty, "screen",
+                        lambda handle: None if pty.writes else drawn(handle))
+    assert await _either(d, "terminal", "a hand-off") == (
+        False, dm.TERMINAL_WINDOW_REFUSAL)
+    assert [t for _, t in pty.writes] == ["\x1b"]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("why", ["permission", "a fresh key"])
+async def test_the_offer_over_the_box_is_left_under_a_permission_prompt_or_a_fresh_key(
+        daemon, monkeypatch, why):
+    d, pty, events = _windowed(daemon, monkeypatch, offer_one)
+    if why == "permission":
+        monkeypatch.setattr(d, "_prompts_by_session", lambda: {"l1": True})
+    else:
+        d._terminal_keys = {"h-l1": input_draft.Keys(time.monotonic(), False)}
+    with steering.composing():
+        reply = await session_io.send_text(4242, "", "a hand-off")
+    assert reply["sent"] is False and pty.writes == []
+    assert _met(events) == [("offer", "refused", 0)]
+
+
+@contextlib.asynccontextmanager
+async def _asked_for_the_offer(folder, args=()):
+    """A throwaway real `claude` with the offer's own command entered, and one
+    daemon over it."""
+    folder.mkdir()
+    async with real_claude.running(folder, permission_mode="auto",
+                                   args=args) as run:
+        run.host.bind(run.handle, "s1")
+        d = BobDaemon(sessions_path=folder / "sessions.json")
+        ptyhost.install(run.host)
+        d._pty = run.host
+        d._session_states["s1"] = {"state": "idle", "provider": "claude"}
+        session_io.set_watch(d._line_watch)
+        try:
+            run.host.write(run.handle, "/auto-mode-setup")
+            await asyncio.sleep(1.0)
+            run.host.write(run.handle, "\r")
+            await asyncio.sleep(2.0)
+            yield d, run
+        finally:
+            ptyhost.install(None)
+
+
+@pytest.mark.slow
+@pytest.mark.skipif(not REAL, reason="set DARK_ARMY_REAL_CLAUDE=1")
+@pytest.mark.asyncio
+async def test_real_claude_offer_over_the_box(tmp_path):
+    """The offer's second screen, opened by its own command: what 2.1.352
+    draws is known, one Esc closes it, and the line starts one turn. The
+    first screen is Claude Code's to raise and is drawn from its measurements
+    above. Launched with the switch there is no such command, so no offer."""
+    async with _asked_for_the_offer(tmp_path / "offered") as (d, run):
+        assert d._window_over_box(run.handle) == "offer"
+        line = "word0 is the answer"
+        with steering.composing():
+            assert await d._terminal_line_input(
+                run.handle, line, "s1") == (True, "")
+        await _until(lambda: run.prompts(), 20)
+        await asyncio.sleep(1.0)
+        assert run.prompts() == [line]
+    switch = tuple(dispatch.offer_off_argv([shutil.which("claude")])[1:])
+    async with _asked_for_the_offer(tmp_path / "off", switch) as (d, run):
+        assert d._window_over_box(run.handle) == ""

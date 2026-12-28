@@ -206,6 +206,17 @@ token's panel, phone or relay) for a session that is some card's
 `refine_session_id` on a live link — it is mid-Bash-call when it asks. The tty is resolved once, on
 the executor, and handed to `session_io.close_terminal`.
 
+## The auto-mode offer is off in what Dark Army starts
+
+Claude Code's offer to set auto mode up opens over an idle input box and
+swallows what is typed there. Both launchers pass
+`--settings '{"skillOverrides":{"auto-mode-setup":"off"}}'` straight after
+`claude` (`dispatch.offer_off_argv`), so those sessions never raise it and have
+no `/auto-mode-setup` command. The person's settings files are not written. An
+argv that already carries `--settings` is left alone (two do not merge): a
+router launch gets the key inside its own file. A tab started by hand is
+covered by the screen reading instead (`docs/pty-broker-contract.md`).
+
 ## The Automation prompt
 
 The first `osascript ... tell application "Terminal"` raises macOS's "Dark Army

@@ -914,6 +914,13 @@ text, path, card id or title rides; the leg is gated like every buzz
 (`phone_push`, `remote_access`, a built connector) and adds nothing to
 `LAN_ACTIONS` / `REMOTE_ACTIONS`. Pinned by `test_route_push.py`.
 
+**An answer that did not arrive buzzes too** (`route_push.answer_not_arrived`,
+28 Dec 2026), outside the three routes: `{title, badge, kind, card_id, work,
+need}` with a fixed title, `need` one of two fixed sentences and `work` the
+card's own title, plus `destination_version` and `receipt_id` where the
+decision diary can write a receipt, so the tap opens the card. Same gates as
+every buzz; once per question; no question or answer text.
+
 **The fleet card is the same leg with seven more short fields**, a closed
 set: `working`, `needs_you`, `standing_by`, `cost_usd` / `tokens_k` when
 measured and the last hour's burn `cost_usd_hour` / `tokens_k_hour`

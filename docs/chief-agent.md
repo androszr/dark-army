@@ -1067,7 +1067,8 @@ names the sender: the Chief Agent, the person's chat or Dark Army), `draft`
 tell, it says so; both named only
 where they are what blocks, the turn over or the first message replacing;
 `docs/pty-broker-contract.md`, *A draft keeps apart*), `limit`, `answer` (the last answer not yet taken), `loop` (the
-turn runs a wait loop, `chief.is_wait_loop`) or `turn`. When the oldest message
+turn runs a wait loop, `chief.is_wait_loop`) or `turn`. The task notes `window`
+itself: one of Claude Code's windows covers the box (same document). When the oldest message
 has waited `chief.HELD_LINE_SECONDS` (300) he gets one line of class `now`, and one
 more `HELD_LINE_AGAIN_SECONDS` (1800) later; a delivery starts a new spell. It
 says how long, how many messages, why, the oldest's first words and, for `loop`
