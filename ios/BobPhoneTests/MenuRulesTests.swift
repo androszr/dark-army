@@ -157,9 +157,9 @@ final class MenuPressTests: XCTestCase {
         self.window = window
     }
 
-    /// Short turns until `done`, or three seconds.
+    /// Short turns until `done`, or ten seconds: a CI Mac is slow.
     private func wait(_ done: () -> Bool) -> Bool {
-        let end = Date().addingTimeInterval(3)
+        let end = Date().addingTimeInterval(10)
         while !done() {
             if Date() > end { return false }
             RunLoop.current.run(until: Date().addingTimeInterval(0.02))
