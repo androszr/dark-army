@@ -97,6 +97,14 @@ PHONE_EVENTS: dict = {
                              "other"}),
         "via": frozenset({"tap", "swipe", "restore", "notification"})},
     "phone_goal_thread_viewed": {"posts": (0, 200), "more": bool},
+    "phone_reopen_box_opened": {
+        "from": frozenset({"page", "menu"}),
+        "state": frozenset({"idea", "planning", "planned", "nothingToDo",
+                            "waitsForCard", "inLine", "starting", "building",
+                            "checking", "unattended", "needsAnswer", "check",
+                            "stopped", "ready", "reviewing", "merging",
+                            "mergeStopped", "fixing", "merged", "live",
+                            "reportReady", "notStarted", "done"})},
     "phone_caught_up": {"items": (0, 100000), "loaded_rest": bool},
     "phone_sheet_closed": {
         "kind": frozenset({"agent", "card", "catch_up", "decision",

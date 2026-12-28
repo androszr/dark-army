@@ -703,6 +703,14 @@ final class PhoneAnalytics {
             "state": .word(state.rawValue)])
     }
 
+    /// The *What should change?* box opened on a finished card: from the
+    /// page's button or a menu row, and the card's state word. Never words.
+    func reopenBoxOpened(from: String, state: CardStateKind) {
+        guard foreground else { return }
+        track("phone_reopen_box_opened", [
+            "from": .word(from), "state": .word(state.rawValue)])
+    }
+
     /// A walk through Quick decisions closed: counts and its length, never
     /// which cards.
     func decisionsClosed(merged: Int, fixed: Int, started: Int, skipped: Int,

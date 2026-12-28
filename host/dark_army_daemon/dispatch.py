@@ -2523,7 +2523,8 @@ def review_merge_prompt(card: dict, *, branch: str, trunk: str,
                         worktree: str, retry_note: str = "",
                         plan_rubric=None, landing_runs_all: bool = False,
                         red_note: str = "", resumed_note: str = "",
-                        waited_note: str = "") -> str:
+                        waited_note: str = "",
+                        limits_note: str = "") -> str:
     """The prompt the Review & merge helper opens with: the main line brought
     into the card branch first (so the review judges what will land and the
     merge that follows a SHIP has nothing left to conflict on), the review
@@ -2542,7 +2543,8 @@ def review_merge_prompt(card: dict, *, branch: str, trunk: str,
     the merge commit of an earlier SHIP, for this round to repair.
     `resumed_note` is added when an earlier review of the card stopped on a
     usage limit, `waited_note` when one answered that the test queue was
-    slow."""
+    slow, `limits_note` when the last one stopped on the limit on tests
+    alone."""
     card = card or {}
     title = str(card.get("title") or "").strip()
     parts = [REVIEW_MERGE_PREAMBLE.rstrip(), ""]
@@ -2609,7 +2611,7 @@ def review_merge_prompt(card: dict, *, branch: str, trunk: str,
             "Orders: " + bring_in + "Then " + routine + "Fix every BLOCK "
             f"and FIX finding on the card branch ({branch}) in this folder. "
             + answer)
-    for note in (resumed_note, waited_note):
+    for note in (resumed_note, waited_note, limits_note):
         if note:
             parts.append("")
             parts.append(note.strip())
