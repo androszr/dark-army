@@ -1321,14 +1321,15 @@ WAITING_TOOL = {
     "name": WAITING_TOOL_NAME,
     "description": (
         "The person's question queue, in this chat. The Chief Agent's alone. "
-        "'show' returns the open questions, numbered; 'more' the next ones; "
-        "print that text exactly as returned, add nothing and end your turn. "
-        "After the person types their reply, call 'answer': Dark Army reads "
-        "their own typed line and answers the queue, then you report what it "
-        "says. Risky ones are listed but answered only on the Mac or phone; "
-        "the one exception is a test limit, which the person's own short "
-        "line from Dark Army's chat answers too. "
-        "Never answer, suggest or reword for them."
+        "'show' returns the open questions, each with a number that stays its "
+        "own and a code beside every answer; 'more' the next ones. After the "
+        "person types their reply, call 'answer': Dark Army reads their own "
+        "typed line and answers the queue. Print the list, and the answer's "
+        "text, exactly as returned, add nothing and end your turn. RISKY ones "
+        "are answered only by one code the person sends alone from Dark "
+        "Army's own chat, or on the Mac or phone. "
+        "Never answer, suggest or reword for them, and never name a code "
+        "yourself."
     ),
     "inputSchema": {
         "type": "object",
