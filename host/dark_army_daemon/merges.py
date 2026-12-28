@@ -760,8 +760,12 @@ CARRIED_COPY_EDITED_REFUSAL = ("A file Dark Army copied into this card's "
                                "the folder, then press MERGE again. Nothing "
                                "was changed.")
 NO_TRUNK_REFUSAL = ("Dark Army cannot tell which branch is this project's "
-                    "main line. Rename it to main, or run `git remote "
-                    "set-head origin --auto` in the project.")
+                    "main line. Switch the project's checkout to that branch "
+                    "(or rename it to main), then try again.")
+FOREIGN_COMMITS_REFUSAL = ("This card's branch holds commits from {0} that "
+                           "are not on {1}, so merging it would bring them "
+                           "along. Merge {0} into {1} first. Nothing was "
+                           "changed.")
 TRUNK_MOVED_REFUSAL = ("{0} moved while the merge was being built, so Dark "
                        "Army changed nothing — press MERGE again.")
 ROOT_BUSY_REFUSAL = ("The project's main checkout is in the middle of a "
@@ -1248,10 +1252,16 @@ def argv_local_branches(root: str) -> list:
 def only_own_branch(listing) -> str:
     """The one local branch that is not Dark Army's (a card's or a joined
     review's), or `""` when there are none or several."""
-    own = [name for name in _text(listing).split()
-           if not name.startswith((worktrees.BRANCH_PREFIX,
-                                   BATCH_BRANCH_PREFIX))]
+    own = own_branches(listing)
     return own[0] if len(own) == 1 else ""
+
+
+def own_branches(listing) -> list:
+    """The local branches that are not Dark Army's, out of
+    `argv_local_branches`' answer."""
+    return [name for name in _text(listing).split()
+            if not name.startswith((worktrees.BRANCH_PREFIX,
+                                    BATCH_BRANCH_PREFIX))]
 
 
 def is_tip(value) -> bool:

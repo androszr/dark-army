@@ -17757,23 +17757,25 @@ class BoardVerbsMixin:
                            exc_info=True)
 
     async def _worktree_base(self, root: str) -> str:
-        """Where a new card branch starts. `origin/HEAD` after the fetch —
-        unless local `main` already contains it (`merge-base
-        --is-ancestor`), in which case `main`, so the person's unpushed
-        work is on the base. No remote: `main`, else `HEAD`."""
-        origin = ""
+        """Where a new card branch starts, from the one reading of the
+        trunk a merge and Deploy use (`_merge_trunk_sync`), or `""` when
+        there is no clear trunk and the Start is refused. The trunk, unless
+        `origin/HEAD` names it and holds commits the local one lacks, so the
+        person's unpushed work is on the base. A repository with no commit
+        answers `HEAD`: `git worktree add` then says why it cannot."""
+        trunk = await self._merge_trunk(root)
+        if not trunk:
+            born, _o, _w = await self._run_git(
+                worktrees.argv_is_ancestor(root, "HEAD", "HEAD"), root)
+            return "" if born else "HEAD"
         got, out, _w = await self._run_git(worktrees.argv_base_ref(root), root)
-        if got:
-            origin = worktrees.base_from(out.decode("utf-8", "replace"))
-        has_main, _o, _w = await self._run_git(
-            worktrees.argv_branch_exists(root, "main"), root)
-        if origin and has_main:
-            behind, _o, _w = await self._run_git(
-                worktrees.argv_is_ancestor(root, origin, "main"), root)
-            return "main" if behind else origin
-        if origin:
-            return origin
-        return "main" if has_main else "HEAD"
+        origin = worktrees.base_from(out.decode("utf-8", "replace")) \
+            if got else ""
+        if not origin:
+            return trunk
+        behind, _o, _w = await self._run_git(
+            worktrees.argv_is_ancestor(root, origin, trunk), root)
+        return trunk if behind else origin
 
     async def _setup_script_refusal(self, root: str, tool: str, *,
                                     rel: str = worktrees.SETUP_SCRIPT) -> str:
@@ -18057,9 +18059,12 @@ class BoardVerbsMixin:
                 if not fetched:
                     logger.info("card %s: fetch failed in %s (%s); starting "
                                 "from what is local", cid[:8], root, why)
-            base = await self._worktree_base(root)
             existing, _o, _w = await self._run_git(
                 worktrees.argv_branch_exists(root, branch), root)
+            # A branch that is already there is checked out as it stands.
+            base = "" if existing else await self._worktree_base(root)
+            if not existing and not base:
+                return path, branch, merges.NO_TRUNK_REFUSAL
             add_intent = await self._journal_intent(
                 journal_action, "worktree_prepare", cid, "add", add_payload)
             added, _o, why = await self._run_git(
@@ -19741,9 +19746,12 @@ class BoardVerbsMixin:
         return ("",) + out
 
     def _merge_trunk_sync(self, root: str) -> str:
-        """The local trunk's name: `origin/HEAD`'s branch when it exists
-        locally, else `main`, else `master`, else the one local branch that
-        is not Dark Army's, else `""`. **Executor.**
+        """The local trunk's name, or `""` when it is not clear; the one
+        reading behind a card's base, a merge and Deploy. `origin/HEAD`'s
+        branch (`""` when there is no local copy of it), else `main`, else
+        `master` or the one local branch that is not Dark Army's, either
+        only while the checkout's `HEAD` holds nothing it lacks.
+        **Executor.**
 
         Remembered per project while its `.git` fingerprint holds
         (`git_fingerprint`: refs, `packed-refs`, `HEAD`): the name is read
@@ -19767,21 +19775,60 @@ class BoardVerbsMixin:
             self._trunk_names = table
         return name
 
+    def _local_branch_sync(self, root: str, name: str) -> bool:
+        found, _o, _w = self._git_blocking(
+            worktrees.argv_branch_exists(root, name), root)
+        return bool(found)
+
+    def _named_trunk_sync(self, root: str) -> str:
+        """The branch `origin/HEAD` names, local or not, or `""`."""
+        ok, out, _why = self._git_blocking(worktrees.argv_base_ref(root), root)
+        return merges.trunk_from(out) if ok else ""
+
     def _merge_trunk_read_sync(self, root: str) -> str:
         """`_merge_trunk_sync`'s git reading, uncached. **Executor.**"""
-        ok, out, _why = self._git_blocking(worktrees.argv_base_ref(root), root)
-        named = merges.trunk_from(out) if ok else ""
-        for candidate in (named, merges.TRUNK_DEFAULT,
-                          merges.TRUNK_OLD_DEFAULT):
-            if not candidate:
-                continue
-            found, _o, _w = self._git_blocking(
-                worktrees.argv_branch_exists(root, candidate), root)
-            if found:
-                return candidate
+        named = self._named_trunk_sync(root)
+        if named:
+            return named if self._local_branch_sync(root, named) else ""
+        if self._local_branch_sync(root, merges.TRUNK_DEFAULT):
+            return merges.TRUNK_DEFAULT
+        candidate = merges.TRUNK_OLD_DEFAULT
+        if not self._local_branch_sync(root, candidate):
+            ok, out, _why = self._git_blocking(
+                merges.argv_local_branches(root), root)
+            candidate = merges.only_own_branch(out) if ok else ""
+        if not candidate:
+            return ""
+        # A checkout with commits the candidate lacks (on develop beside
+        # master, or detached ahead of a stale branch) leaves it unclear.
+        held, _o, _w = self._git_blocking(
+            worktrees.argv_is_ancestor(root, "HEAD",
+                                       f"refs/heads/{candidate}"), root)
+        return candidate if held else ""
+
+    def _foreign_branch_sync(self, root: str, tip: str, trunk: str) -> str:
+        """A local branch whose commits, not on `trunk`, the card's branch
+        holds, or `""`. **Executor.** Asked only where `trunk` is neither
+        `main` nor named by `origin/HEAD`: a card cut there before the base
+        was read from the trunk may carry another branch's work into it."""
+        if trunk == merges.TRUNK_DEFAULT or self._named_trunk_sync(root):
+            return ""
         ok, out, _why = self._git_blocking(
             merges.argv_local_branches(root), root)
-        return merges.only_own_branch(out) if ok else ""
+        for name in merges.own_branches(out) if ok else ():
+            if name == trunk:
+                continue
+            ok, base, _why = self._git_blocking(
+                merges.argv_merge_base(root, tip, f"refs/heads/{name}"), root)
+            shared = base.decode("utf-8", "replace").strip() if ok else ""
+            if not merges.is_tip(shared):
+                continue
+            held, _o, _w = self._git_blocking(
+                worktrees.argv_is_ancestor(root, shared,
+                                           f"refs/heads/{trunk}"), root)
+            if not held:
+                return name
+        return ""
 
     def _branch_contained_sync(self, root: str, branch: str) -> bool:
         """Whether the branch's tip is already part of the trunk (nothing
@@ -20588,6 +20635,14 @@ class BoardVerbsMixin:
                                    merges.ALREADY_MERGED_NOTE,
                                    branch_tip=branch_tip)
             return
+        other = await loop.run_in_executor(
+            None, self._foreign_branch_sync, root, branch_tip, trunk)
+        if other:
+            await self._merge_stop(
+                cid, "blocked",
+                merges.FOREIGN_COMMITS_REFUSAL.format(other, trunk))
+            return
+
         async def abandon(state: str, note: str, reason: str = "") -> None:
             await self._merge_abandon(cid, path, branch, state, note,
                                       reason=reason)

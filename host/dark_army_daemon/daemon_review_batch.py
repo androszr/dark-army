@@ -647,6 +647,13 @@ class ReviewBatchMixin:
                 await self._batch_member_out(batch, cid,
                                              merges.NO_BRANCH_REFUSAL)
                 return None, ""
+            other = await asyncio.get_running_loop().run_in_executor(
+                None, self._foreign_branch_sync, root, tips[cid], trunk)
+            if other:
+                await self._batch_member_out(
+                    batch, cid,
+                    merges.FOREIGN_COMMITS_REFUSAL.format(other, trunk))
+                return None, ""
             folder = str(card.get("worktree_path") or "")
             if folder and await asyncio.get_running_loop().run_in_executor(
                     None, os.path.isdir, folder):

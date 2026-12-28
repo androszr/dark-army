@@ -302,8 +302,30 @@ def test_no_trunk_is_a_failed_row_never_nothing_to_merge(setup):
     api, daemon, store, root = setup
     _card(store, root, "ready")
     # `master`, or the one branch that is no card's, is the main line.
+    where = str(root)
+    assert daemon._foreign_branch_sync(where, "HEAD", "main") == ""
     _git(root, "branch", "-m", "main", "master")
-    assert daemon._merge_trunk_read_sync(str(root)) == "master"
+    assert daemon._merge_trunk_read_sync(where) == "master"
+    assert asyncio.run(daemon._worktree_base(where)) == "master"
+    # On develop beside master: unclear, so no base and no merge; a branch
+    # cut from develop earlier is not merged into master with it.
+    _git(root, "checkout", "-q", "-b", "develop")
+    _git(root, "commit", "-q", "--allow-empty", "-m", "unreleased")
+    _git(root, "branch", "card/early", "develop")
+    assert daemon._merge_trunk_read_sync(where) == ""
+    assert asyncio.run(daemon._worktree_base(where)) == ""
+    assert daemon._foreign_branch_sync(where, "card/early", "master") \
+        == "develop"
+    # Detached ahead of the one branch: unclear the same way.
+    _git(root, "checkout", "-q", "--detach")
+    _git(root, "branch", "-q", "-D", "develop", "card/early")
+    assert daemon._merge_trunk_read_sync(where) == ""
+    _git(root, "checkout", "-q", "master")
+    # origin's main line with no local copy: never a stale master instead.
+    _git(root, "symbolic-ref", "refs/remotes/origin/HEAD",
+         "refs/remotes/origin/develop")
+    assert daemon._merge_trunk_read_sync(where) == ""
+    _git(root, "symbolic-ref", "--delete", "refs/remotes/origin/HEAD")
     _git(root, "branch", "-m", "master", "trunk")
     assert daemon._merge_trunk_read_sync(str(root)) == "trunk"
     _git(root, "branch", "second")
