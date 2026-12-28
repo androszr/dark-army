@@ -1422,6 +1422,8 @@ class PtyHost:
         """Start a keeper in an app group of its own, so a Force Quit of Dark
         Army does not end it (`docs/pty-broker-contract.md`, *The keeper has
         its own group too*)."""
+        if self._stood_down:
+            return  # the kill switch was pressed during the connect
         if not self.keeper_job:
             self._keeper_started = ("old_way", "none")
             self._spawn_broker()

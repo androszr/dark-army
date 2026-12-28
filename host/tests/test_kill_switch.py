@@ -590,6 +590,11 @@ async def test_stand_down_starts_nothing_when_the_link_drops(
     host._schedule_reconnect()  # what a dropped link does
     assert host._reconnect_task is None
     assert await host.attach() is False
+    # An attach whose connect was refused just before the press.
+    host._keeper_command = lambda: ([], {})
+    await host._start_keeper()
+    host.keeper_job = False
+    await host._start_keeper()
     assert started == []
 
 

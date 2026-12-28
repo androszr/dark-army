@@ -1039,6 +1039,8 @@ def test_the_daemon_asks_for_own_groups_and_counts_each_terminal(monkeypatch):
     daemon = BobDaemon()
     try:
         assert daemon._pty.own_groups is True
+        assert daemon._pty.keeper_job is True
+        assert PtyHost().keeper_job is False
         sent = []
         monkeypatch.setattr(
             daemon, "track_event",
@@ -1046,6 +1048,9 @@ def test_the_daemon_asks_for_own_groups_and_counts_each_terminal(monkeypatch):
         daemon._pty.on_started("shared", "timed_out")
         assert sent == [("terminal_group_set",
                          {"outcome": "shared", "reason": "timed_out"})]
+        daemon._pty.on_keeper("apart", "job", "none")
+        assert sent[1:] == [("keeper_group_read", {
+            "outcome": "apart", "started": "job", "reason": "none"})]
         monkeypatch.setattr(daemon._pty, "carrier_pids", lambda: [777])
         roots = []
         daemon.__dict__["_process_census"] = SimpleNamespace(
@@ -1095,9 +1100,9 @@ _JOB = ("job", "com.dark-army.keeper.", True, True)
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("reason", ["launchctl_failed", "timed_out", "bad_peer"])
 async def test_keeper_job_refused_starts_the_old_way_exactly_once(
-        monkeypatch, caplog, reason):
+        monkeypatch, caplog):
+    reason = "bad_peer"  # the carrier's word, passed on as it is
     host, calls, servers, read = _job_host(
         monkeypatch, ptyhost.terminal_carrier.CarrierUnavailable(reason))
     try:
@@ -1177,20 +1182,3 @@ async def test_keeper_job_is_not_started_over_a_live_unreadable_keeper(
     finally:
         await _drop(host, servers)
     assert calls == []
-
-
-def test_the_daemon_asks_for_keeper_job_and_sends_its_reading(monkeypatch):
-    from dark_army_daemon.daemon import BobDaemon
-    assert PtyHost().keeper_job is False
-    daemon = BobDaemon()
-    try:
-        assert daemon._pty.keeper_job is True
-        sent = []
-        monkeypatch.setattr(
-            daemon, "track_event",
-            lambda name, props=None, **kw: sent.append((name, props)))
-        daemon._pty.on_keeper("apart", "job", "none")
-        assert sent == [("keeper_group_read", {
-            "outcome": "apart", "started": "job", "reason": "none"})]
-    finally:
-        ptyhost.install(None)

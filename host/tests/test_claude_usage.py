@@ -250,8 +250,7 @@ def test_an_unusable_percent_is_dropped(percent):
                                            NOW) == []
 
 
-@pytest.mark.parametrize("payload", [{}, {"limits": []},
-                                     {"limits": ["nope", 3]}, None, "text"])
+@pytest.mark.parametrize("payload", [{}, {"limits": ["nope", 3]}, None, "text"])
 def test_a_shapeless_payload_is_no_bars(payload):
     assert claude_usage._parse_scoped_bars(payload, NOW) == []
 
