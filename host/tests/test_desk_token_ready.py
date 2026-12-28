@@ -5,6 +5,7 @@ import asyncio
 
 import pytest
 
+from dark_army_daemon import api_server
 from dark_army_daemon import daemon as daemon_module
 from dark_army_daemon.daemon import BobDaemon
 
@@ -31,13 +32,27 @@ class _Observer:
 
 
 @pytest.mark.asyncio
-async def test_observers_hear_once_the_token_is_minted():
+async def test_observers_hear_once_the_token_is_minted(monkeypatch):
     d = BobDaemon()
     d._api = _Api()
     obs = _Observer(d)
     d._observers.append(obs)
     await d._start_loopback_api()
     assert obs.seen == ["minted"]
+
+    # The real server holds its desk token back until the bind has succeeded.
+    api = api_server.ApiServer(d, port=0)
+    during = []
+
+    async def bind(*_args, **_kwargs):
+        during.append(api.token)
+        return object()
+
+    monkeypatch.setattr(api_server, "load_or_create_token", lambda: "session")
+    monkeypatch.setattr(api_server.asyncio, "start_server", bind)
+    d._api = api
+    await d._start_loopback_api()
+    assert during == [""] and api.token and obs.seen[-1] == api.token
 
 
 @pytest.mark.asyncio

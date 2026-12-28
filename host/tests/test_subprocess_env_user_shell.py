@@ -111,6 +111,22 @@ def test_claude_is_found_where_only_the_login_shell_finds_it(
     bin_dir.chmod(0o777)  # anybody could swap the program
     assert said(claude) == ""
     bin_dir.chmod(0o755)
+    # ...or swap what a link leads to, or the folder above it.
+    loose = tmp_path / "loose"
+    inner = loose / "inner"
+    inner.mkdir(parents=True)
+    (inner / "claude").write_text("#!/bin/sh\n")
+    (inner / "claude").chmod(0o755)
+    link = bin_dir / "linked"
+    link.symlink_to(inner / "claude")
+    inner.chmod(0o777)
+    assert said(link) == ""
+    inner.chmod(0o755)
+    loose.chmod(0o777)
+    assert said(link) == said(inner / "claude") == ""
+    loose.chmod(0o1777)  # sticky: nobody else can rename what is in it
+    assert said(inner / "claude") == os.path.realpath(inner / "claude")
+    loose.chmod(0o755)
     assert said(None) == "" and killed == [4242]  # silent: ended, not waited on
 
     asks.clear()
