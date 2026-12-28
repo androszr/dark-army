@@ -153,13 +153,32 @@ def test_the_commit_is_refused_when_the_key_is_not_ignored(
 
     def bare(here):
         real(here)
-        inner = here / enrollment.KEY_DIR_NAME / ".gitignore"
-        if inner.exists():
-            inner.unlink()
+        # A rule that outranks the clone's exclude list: git shows the key.
+        (here / enrollment.KEY_DIR_NAME / ".gitignore").write_text("!key\n")
     monkeypatch.setattr(enrollment, "_write_key_dir", bare)
     ok, detail = enrollment.enroll(str(root))
     assert ok and "is not ignored by git" in detail
+    assert "do not commit it" in detail
     assert git(root, "rev-parse", "--verify", "-q", "HEAD").returncode != 0
+
+    # A project whose history tracks its own ignore file there, which leaves
+    # the key showing: it is excluded in the clone, for every worktree.
+    monkeypatch.setattr(enrollment, "_write_key_dir", real)
+    old = tmp_path / "old"
+    (old / enrollment.KEY_DIR_NAME).mkdir(parents=True)
+    (old / enrollment.KEY_DIR_NAME / ".gitignore").write_text("*.log\n")
+    git(old, "init", "-q", "-b", "main")
+    git(old, "add", "-A")
+    git(old, "commit", "-q", "-m", "c0")
+    side = tmp_path / "side"
+    git(old, "worktree", "add", "-q", str(side), "-b", "side")
+    assert enrollment.enroll(str(side))[0]
+    (old / ".git" / "info" / "exclude").write_text("")
+    enrollment.migrate_key_folders()
+    git(old, "add", "-A")
+    git(side, "add", "-A")
+    for folder in (old, side):
+        assert ".dark-army/key" not in git(folder, "ls-files").stdout.split()
 
 
 def test_the_first_commit_neither_signs_nor_runs_hooks(tmp_path, identity):

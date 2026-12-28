@@ -554,7 +554,7 @@ its submodules, and the session state model. `board.py`, `dispatch.py` and
     The hook socket authenticates nothing. Enrolling a project writes
     `<root>/.dark-army/key` (0600, in a 0700 folder whose own `.gitignore`
     is `*`, plus a `.dark-army/` line appended once to that project's
-    `.gitignore` where it is a git repository with no commit yet) and records its **SHA-256 digest** — never the
+    `.gitignore` where it is a git repository with no commit yet; a key git still shows is named in the clone's `info/exclude`, `_keep_key_ignored`, at enrolment and each launch) and records its **SHA-256 digest** — never the
     key — in `~/.dark-army/enrollment.json` (`paths._PRIVATE_FILES`).
     **Enrolling starts git** (`_start_git`, `_first_commit`): a root in no
     work tree gets `git init -b main` (never nested) and, with no commit yet,

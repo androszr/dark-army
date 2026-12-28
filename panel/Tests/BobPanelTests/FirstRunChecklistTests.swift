@@ -532,6 +532,9 @@ final class FirstRunChecklistTests: XCTestCase {
         XCTAssertEqual(SettingsActions.enrolNote("a is enrolled — no first commit made"),
                        "no first commit made")
         XCTAssertEqual(SettingsActions.enrolNote("a is already enrolled"), "")
+        XCTAssertEqual(SettingsActions.enrolNote(
+            "a is enrolled — git started — first commit made — "
+                + "default setup script and merge check written"), "")
         let told = try JSONDecoder().decode(Enrollment.self, from: Data(
             #"{"quiet": [{"id": "launch:1", "project": "acme", "card_id": "c"}]}"#.utf8))
         XCTAssertEqual(told.quiet.map(\.id), ["launch:1"])

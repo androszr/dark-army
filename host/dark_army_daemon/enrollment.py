@@ -364,6 +364,48 @@ def _append_gitignore(root: Path) -> str:
     return ""
 
 
+#: What `_keep_key_ignored` adds to the clone's own exclude list: the key in
+#: any folder of the repository, never committed with the project.
+KEY_EXCLUDE_LINE = f"**/{KEY_DIR_NAME}/key"
+
+
+def _keep_key_ignored(root: Path) -> str:
+    """Make sure git ignores this project's key. `""`, or a note.
+
+    A repository whose history tracks its own `.dark-army/.gitignore` can
+    leave the key showing under `git add -A`. Then the key is named in the
+    clone's `info/exclude` (the common git folder's, so every worktree has
+    it), which changes no tracked file. A rule that outranks it (a `!` line
+    in the project's own ignore files) leaves the note.
+    """
+    if not os.path.lexists(os.path.join(str(root), KEY_RELATIVE)):
+        return ""
+    check = ["check-ignore", "-q", "--", str(KEY_RELATIVE)]
+    ignored = _run_git(root, check)
+    # 1 is git's "not ignored"; anything else is ignored, no repository or
+    # no answer.
+    if ignored is None or ignored[0] != 1:
+        return ""
+    where = _run_git(root, ["rev-parse", "--git-path", "info/exclude"])
+    if where is not None and where[0] == 0 and where[1].strip():
+        path = Path(where[1].strip())
+        if not path.is_absolute():
+            path = root / path
+        try:
+            path.parent.mkdir(parents=True, exist_ok=True)
+            held = path.read_bytes() if path.exists() else b""
+            if KEY_EXCLUDE_LINE.encode() not in held.split(b"\n"):
+                gap = b"" if not held or held.endswith(b"\n") else b"\n"
+                with open(path, "ab") as fh:
+                    fh.write(gap + KEY_EXCLUDE_LINE.encode() + b"\n")
+        except OSError:
+            pass
+        ignored = _run_git(root, check)
+        if ignored is not None and ignored[0] == 0:
+            return ""
+    return f"git does not ignore {KEY_RELATIVE}; do not commit it"
+
+
 def _key_link(path: Path) -> bool:
     """Is the key file at `path`, or the key folder holding it, a symlink?
 
@@ -744,7 +786,9 @@ def enroll(root: str) -> tuple:
     entries = list(data.get("projects") or [])
     for entry in entries:
         if str(entry.get("root") or "") == str(here):
-            return True, f"{_label(str(here))} is already enrolled"
+            note = _keep_key_ignored(here)
+            return True, f"{_label(str(here))} is already enrolled" \
+                + (f" — {note}" if note else "")
 
     key_path = here / KEY_RELATIVE
     # A key file left behind by a failed un-enrol, by a copy from another
@@ -777,6 +821,9 @@ def enroll(root: str) -> tuple:
     gi_note = _append_gitignore(here)
     if gi_note:
         notes.append(gi_note)
+    key_note = _keep_key_ignored(here)
+    if key_note:
+        notes.append(key_note)
     commit_note = _first_commit(here)
     if commit_note:
         notes.append(commit_note)
@@ -889,6 +936,10 @@ def migrate_key_folders() -> list:
         label = _label(raw)
         new_path = root / KEY_RELATIVE
         old_path = root / LEGACY_KEY_RELATIVE
+        # Once a launch, for projects enrolled before this was asked.
+        note = _keep_key_ignored(root)
+        if note:
+            lines.append(f"{label}: {note}")
         try:
             if new_path.exists():
                 if old_path.exists():
