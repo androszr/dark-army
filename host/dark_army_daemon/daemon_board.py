@@ -22558,6 +22558,11 @@ class BoardVerbsMixin:
 
     async def _card_press_stop(self, card_id: str, note: str) -> None:
         self._drop_card_press_waiting(card_id)
+        # A SHIP's merge that waited for a terminal ends here too: no round
+        # follows, so nothing may go on reading it as still trying.
+        self._review_merge_auto = {
+            k: v for k, v in (getattr(self, "_review_merge_auto", None)
+                              or {}).items() if k != card_id}
         try:
             row = await self._board_call("get", card_id)
             if str((row or {}).get("merge_state") or "") == "merged":

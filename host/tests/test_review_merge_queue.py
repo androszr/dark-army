@@ -177,11 +177,13 @@ async def test_a_terminal_that_never_closes_stops_in_words(
     await d.review_merge_card(card["id"])
     d._card_press_waiting[card["id"]]["since"] = (
         time.time() - merges.CLOSING_FINISHED_WAIT_SECONDS - 1)
+    d._review_merge_auto = {card["id"]: 0}      # a SHIP's own merge waited
     await d._flush_card_press_waiting()
     assert not d._card_press_waiting
     row = store.get(card["id"])
     assert row["merge_state"] == "blocked"
     assert row["merge_note"] == merges.CLOSING_FINISHED_TIMEOUT_NOTE
+    assert d._merge_stop_now(row)               # over, so it can be listed
 
 
 @pytest.mark.asyncio
