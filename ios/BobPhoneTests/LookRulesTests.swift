@@ -156,6 +156,10 @@ final class LookRulesTests: XCTestCase {
     }
 
     func testTheSameIdPressedAgainDropsTheFirstAndTheWaitSendsTheSecond() async {
+        // The app's own press waits the five seconds Undo stands; the course of
+        // events below is the same at any wait.
+        let own = Mirror(reflecting: LookPresses()).descendant("hold") as? VerdictHold
+        XCTAssertEqual(own?.seconds, 5)
         let presses = LookPresses(hold: VerdictHold(seconds: 0.05))
         var first = 0, second = 0
         presses.press(id: "a", words: "One") { first += 1 }

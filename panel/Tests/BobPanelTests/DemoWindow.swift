@@ -56,11 +56,31 @@ final class DemoWindow {
 
     /// A test's process has no window on a screen, so macOS may slow it down as
     /// an app nobody looks at. It is held awake from here to its end.
-    static func stayAwake() { _ = awake }
+    static func stayAwake() { awake.begin() }
 
-    private static let awake = ProcessInfo.processInfo.beginActivity(
-        options: [.userInitiatedAllowingIdleSystemSleep, .latencyCritical],
-        reason: "a test waits for its window")
+    private static let awake = Awake()
+
+    /// Ends with the test that took it: the next one runs as it always did.
+    private final class Awake: NSObject, XCTestObservation {
+        private var activity: NSObjectProtocol?
+
+        override init() {
+            super.init()
+            XCTestObservationCenter.shared.addTestObserver(self)
+        }
+
+        func begin() {
+            guard activity == nil else { return }
+            activity = ProcessInfo.processInfo.beginActivity(
+                options: [.userInitiatedAllowingIdleSystemSleep, .latencyCritical],
+                reason: "a test waits for its window")
+        }
+
+        func testCaseDidFinish(_ testCase: XCTestCase) {
+            if let activity { ProcessInfo.processInfo.endActivity(activity) }
+            activity = nil
+        }
+    }
 
     /// Says that an assistive client reads before a window is drawn, so its
     /// first reading waits for no switch (`elements()`).
@@ -239,7 +259,10 @@ final class DemoWindow {
     /// `NSAccessibility` messages without formally adopting the protocol, so
     /// the walk sends them through `AnyObject`'s dynamic lookup.
     func elements() -> [AnyObject] {
-        listen()
+        if NSApp.accessibilityAttributeValue(Self.enhanced) as? Bool != true {
+            NSApp.accessibilitySetValue(true, forAttribute: Self.enhanced)
+            settle(0.5)
+        }
         var queue: [AnyObject] = [host]
         var out: [AnyObject] = []
         while !queue.isEmpty, out.count < 20_000 {
@@ -248,12 +271,6 @@ final class DemoWindow {
             queue += (element.accessibilityChildren?() ?? nil ?? []).map { $0 as AnyObject }
         }
         return out
-    }
-
-    private func listen() {
-        guard NSApp.accessibilityAttributeValue(Self.enhanced) as? Bool != true else { return }
-        NSApp.accessibilitySetValue(true, forAttribute: Self.enhanced)
-        settle(0.5)
     }
 
     private static let enhanced = NSAccessibility.Attribute(rawValue: "AXEnhancedUserInterface")
@@ -316,10 +333,10 @@ final class DemoWindow {
 
     /// Press the first element whose label matches, as VoiceOver would.
     func press(_ matches: (String) -> Bool) -> Bool {
-        listen()
-        return first {
-            matches(Self.label($0)) && $0.accessibilityPerformPress?() == true
-        } != nil
+        for element in elements() where matches(Self.label(element)) {
+            if element.accessibilityPerformPress?() == true { return true }
+        }
+        return false
     }
 
     /// Every answer button is as tall as the same button on its own at the

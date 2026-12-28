@@ -71,15 +71,7 @@ final class ChiefColumnScrollTests: XCTestCase {
         host.layoutSubtreeIfNeeded()
     }
 
-    /// Until the scroll areas and what they hold stand still.
-    private func rest(_ host: NSView) {
-        PumpWait.quiet(host: host) {
-            all(NSScrollView.self, in: host).map { $0.documentView?.frame ?? .zero }
-        }
-    }
-
-    private func mount<V: View>(_ view: V, width: CGFloat, height: CGFloat,
-                                quickly: Bool = false) -> NSHostingView<V> {
+    private func mount<V: View>(_ view: V, width: CGFloat, height: CGFloat) -> NSHostingView<V> {
         let host = NSHostingView(rootView: view)
         host.sizingOptions = []
         let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: width, height: height),
@@ -89,7 +81,7 @@ final class ChiefColumnScrollTests: XCTestCase {
         window.setContentSize(NSSize(width: width, height: height))
         window.orderFront(nil)
         windows.append(window)
-        if quickly { rest(host) } else { settle(host) }
+        settle(host)
         return host
     }
 
@@ -177,7 +169,7 @@ final class ChiefColumnScrollTests: XCTestCase {
         for width: CGFloat in [360, 400] {
             for tall: CGFloat in [400, 900] {
                 let host = mount(column(client(asks), missionShown: true),
-                                 width: width, height: tall, quickly: true)
+                                 width: width, height: tall)
                 let scrolls = all(NSScrollView.self, in: host)
                 XCTAssertEqual(scrolls.count, 1, "at \(width)x\(tall)")
                 let document = try XCTUnwrap(scrolls.first?.documentView)
@@ -210,7 +202,7 @@ final class ChiefColumnScrollTests: XCTestCase {
             let queue = height(list(asks), width: width)
             for tall: CGFloat in [400, 900] {
                 let host = mount(column(c, missionShown: true, agents: AnyView(tiles)),
-                                 width: width, height: tall, quickly: true)
+                                 width: width, height: tall)
                 let scrolls = all(NSScrollView.self, in: host)
                 XCTAssertEqual(scrolls.count, 1, "at \(width)x\(tall)")
                 let document = try XCTUnwrap(scrolls.first?.documentView)

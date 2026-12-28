@@ -83,7 +83,7 @@ final class ChatCardTests: XCTestCase {
                                onSnooze: { _, _ in "" }, onDismiss: { _ in "" }, onChat: { _ in },
                                presses: AskPresses(), places: places)
             }
-            PumpWait.quiet(host: window.host) { away("work") }
+            window.settle(0.2)
             XCTAssertEqual(away("work"), line)
             window.window.contentView = nil
             window.window.close()
