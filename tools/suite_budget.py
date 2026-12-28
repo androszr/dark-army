@@ -89,17 +89,25 @@ RETIRE_ROWS = 500
 #: Protected tests that went because their feature did: id -> the reason.
 #: An id is `tests/test_x.py::name` or `<swift path>::Class.test`.
 PROTECTED_RETIRED: dict = {
+    "panel/Tests/BobPanelTests/AnswerLayoutTests.swift::"
+    "AnswerLayoutTests.testCannotTypeNoteWording":
+        "the pane that said it is gone: AskModelTests.testWhatCannotBeAnsweredHere holds the "
+        "sentence and that it never says at the Mac",
+    "panel/Tests/BobPanelTests/BoardAutopilotTests.swift::"
+    "BoardAutopilotTests.testABlankGoalIdIsAPersonsOwnCard":
+        "the goal bands are gone: RowSelectionTests.testPicksOutliveASearchAndLeaveWithTheirCard "
+        "has the blank goal id",
     "panel/Tests/BobPanelTests/BoardFoldTests.swift::"
     "BoardFoldTests.testRowFlipsAreReadDroppedAndWrittenInRowOrderBesideTheOtherKeys":
         "the board has columns now: testColumnFoldsAreReadAndWrittenBesideTheOtherKeys, same "
         "file",
     "panel/Tests/BobPanelTests/BoardMergeVerbTests.swift::"
     "BoardMergeVerbTests.testArmingReviewMergeDropsEveryOtherArm":
-        "no press is armed any more; "
+        "a card's presses are not armed any more; "
         "test_mac_card_window.py::test_no_arming_slot_survives_in_the_panel",
     "panel/Tests/BobPanelTests/BoardMergeVerbTests.swift::"
     "BoardMergeVerbTests.testMergeAndFixArmInTheirOwnSlotsAndDisarmTogether":
-        "no press is armed any more; "
+        "a card's presses are not armed any more; "
         "test_mac_card_window.py::test_no_arming_slot_survives_in_the_panel",
     "panel/Tests/BobPanelTests/BulkClearDoneTests.swift::"
     "BulkClearDoneTests.testBothConfirmationStagesCanBeCancelled":
@@ -126,9 +134,23 @@ PROTECTED_RETIRED: dict = {
         "the pane that said it is gone: AskModelTests.testWhatCannotBeAnsweredHere has the "
         "older snapshot's words, testCodexOwnershipAndQuestionCapabilitiesAreIndependent "
         "Codex's own",
+    "panel/Tests/BobPanelTests/FleetTilesTests.swift::"
+    "FleetTilesTests.testAPermissionPromptOnARunningRowSaysRunWithTheNeedsYouEdge":
+        "its word is needs you now: AgentOrderTests.testAnAgentThatWaitsStandsAboveEveryOther "
+        "has a running one that waits, its place and its mark",
+    "panel/Tests/BobPanelTests/LedgerLayoutTests.swift::"
+    "LedgerLayoutTests.testFigureLineJoinsTokenCostReportedAndDashOnOneLine":
+        "the joined line is gone: "
+        "LedgerFoldTests.testTheHeadlineIsTheTokenCostOfAllThreeAndTheReportIsNotAdded",
     "panel/Tests/BobPanelTests/RelayDevicesMenuTests.swift::"
     "RelayDevicesMenuTests.testARefusedBotAccessChangeIsNeverSilent":
         "one rule for every device press now: testARefusedPressIsNeverSilent, same file",
+    "panel/Tests/BobPanelTests/RowSelectionTests.swift::"
+    "RowSelectionTests.testAdmitsRefusesASecondProjectFolder":
+        "any card may be ticked, the step is refused: testTheStepCardsShare, same file",
+    "panel/Tests/BobPanelTests/RowSelectionTests.swift::"
+    "RowSelectionTests.testBacklogRefusesASecondProjectFolder":
+        "any card may be ticked, the step is refused: testTheStepCardsShare, same file",
     "tests/test_board_rows.py::test_claude_md_says_rows_and_names_the_key":
         "the key's name changed: test_claude_md_names_the_rule_and_the_key, same file",
     "tests/test_board_rows.py::"
@@ -144,7 +166,8 @@ PROTECTED_RETIRED: dict = {
         "the Mac opens a window for each card: "
         "test_the_phone_resets_its_tab_on_card_swap_and_stage_change, same file",
     "tests/test_card_sections.py::test_closing_the_card_window_disarms_the_tiles_slots":
-        "no press is armed any more: test_closing_a_card_puts_its_question_away, same file",
+        "a card's presses are not armed any more: "
+        "test_closing_a_card_puts_its_question_away, same file",
     "tests/test_cyber_field.py::test_a_send_stamps_the_episode_and_clears_it_after":
         "neither field plays an episode: test_neither_app_keeps_the_effects, same file",
     "tests/test_cyber_field.py::test_both_comm_composers_are_the_cyber_field":
@@ -179,8 +202,11 @@ PROTECTED_RETIRED: dict = {
         "it stands last now, past Quit: test_the_native_rows_end_with_the_kill_switch, same "
         "file",
     "tests/test_own_terminal_spawn.py::test_here_has_its_own_arm_slot":
-        "no press is armed on the Mac: test_start_in_a_new_tab_is_a_verb_of_its_own, same "
-        "file, keeps the phone's half",
+        "a card's start is not armed on the Mac any more: "
+        "test_start_in_a_new_tab_is_a_verb_of_its_own, same file, keeps the phone's half",
+    "tests/test_review_merge_all_rule.py::test_refusal_lines_fade_on_their_own":
+        "a refusal stays until it is closed: BoardMergeRunTests."
+        "testOneRefusedNeedsYouAndTheRestAreMergedAndStayUntilClosed",
 }
 #: A test whose name or file says it guards access, a secret, a locked door or
 #: destruction is never payment, listed in `guard_tier.py` or not.
