@@ -9,6 +9,7 @@ terminal by the row's id. Memory only, loop only, dict lookups only.
 
 from __future__ import annotations
 
+import asyncio
 import secrets
 import time
 
@@ -31,6 +32,23 @@ def note(daemon, pid, tool: str, project: str, card_id: str = "",
         "handle": handle, "project": str(project or ""),
         "card_id": str(card_id or ""), "title": str(title or "")[:80],
         "at": time.time()}
+    _book_push(daemon)
+
+
+def _book_push(daemon) -> None:
+    """One frame as the launch turns quiet: an idle Mac sends none by itself
+    for up to half a minute."""
+    try:
+        loop = asyncio.get_running_loop()
+    except RuntimeError:
+        return
+
+    def push() -> None:
+        api = getattr(daemon, "_api", None)
+        if api is not None:
+            api._broadcast()
+
+    loop.call_later(QUIET_AFTER + 0.1, push)
 
 
 def rows(daemon) -> list:
