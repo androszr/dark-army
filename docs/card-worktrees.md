@@ -747,7 +747,10 @@ by `baseline_prepare` before its `worktree add` and by `baseline --remove`
 after the remove. `baseline --remove` names `$SCRATCH/baseline` to
 `git worktree remove --force` (its own tree, patched dirty by design) only
 when `git worktree list --porcelain` registers that path and the folder
-exists; a registration whose folder is gone goes through the prune.
+exists; a registration whose folder is gone goes through the prune. It also
+removes `$SCRATCH/clean-head` (the tree `classify` cuts unpatched, at `HEAD`
+or the run's baseline commit),
+under the same guard.
 `close-out.sh` runs it whenever `SCRATCH` is set, not only while the folder
 exists. Neither half ever removes a folder, and the daemon's "no `--force`,
 anywhere" rule in `worktrees.py` is untouched.
