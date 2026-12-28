@@ -142,6 +142,7 @@ from __future__ import annotations
 import asyncio
 import contextlib
 import contextvars
+import json
 import logging
 import os
 import re
@@ -502,6 +503,34 @@ def split_argv(argv, mode: str, model: str) -> list:
     if lead:
         return [out[0], *pairs, *out[1:]]
     return ["/usr/bin/env", *pairs, *out]
+
+
+#: Claude Code's own offer to set auto mode up opens over an idle agent's input
+#: box and swallows what is typed there. This switches it, and its command, off
+#: for one launch; the person's settings are not written. Two `--settings` do
+#: not merge (the last wins), so every other carrier of the flag keeps the key
+#: itself (`router_models.OFFER_OFF`).
+OFFER_OFF_SETTINGS = json.dumps({"skillOverrides": router_models.OFFER_OFF},
+                                separators=(",", ":"))
+
+
+def offer_off_argv(argv) -> list:
+    """`argv` with `--settings OFFER_OFF_SETTINGS` straight after `claude`,
+    past an `env` lead and its pairs. Any other program, and an argv that
+    already carries `--settings`, comes back unchanged. The prompt stays one
+    element and stays last. Pure."""
+    out = [str(a) for a in argv]
+    i = 0
+    while i < len(out) and os.path.basename(out[i]) == "env":
+        i += 1
+        while i < len(out) and "=" in out[i] and not out[i].startswith("-"):
+            i += 1
+    if i >= len(out) or os.path.basename(out[i]) != "claude":
+        return out
+    if any(a == "--settings" or a.startswith("--settings=")
+           for a in out[i + 1:]):
+        return out
+    return [*out[:i + 1], "--settings", OFFER_OFF_SETTINGS, *out[i + 1:]]
 
 
 #: Which agents a model router has taken over globally, as the daemon last
@@ -2740,6 +2769,7 @@ async def spawn_local(root: str, argv: list, name: str, *,
     refusal = takeover_refusal(argv)
     if refusal:
         return False, refusal, None
+    argv = offer_off_argv(argv)
     host = ptyhost.current()
     if host is None:
         return False, "Dark Army has no terminal host running", None
@@ -2787,6 +2817,7 @@ async def spawn_terminal_app(root: str, argv: list, name: str, *,
     refusal = takeover_refusal(argv)
     if refusal:
         return False, refusal, None
+    argv = offer_off_argv(argv)
     loop = asyncio.get_running_loop()
     try:
         token = await loop.run_in_executor(

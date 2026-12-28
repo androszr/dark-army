@@ -7,6 +7,7 @@ keys, compare two texts. No I/O and no clock: the caller passes `now`. A
 """
 from __future__ import annotations
 
+import re
 import unicodedata
 from typing import NamedTuple, Optional
 
@@ -179,6 +180,118 @@ def answer_hint(screen) -> bool:
             else:
                 break
     return False
+
+
+# --- a window of Claude Code's own over the box ------------------------------
+
+#: A footer that names how a window is left. Never `esc to interrupt`, which
+#: is a turn running under an ordinary box.
+_FOOTERS = ("esc to cancel", "esc to close", "esc to go back", "esc to exit")
+#: The rules a window is drawn under, whole width, no label.
+_WINDOW_RULES = ("\u2500", "\u2594")
+
+#: Claude Code's own offer to set auto mode up, as measured on 2.1.352 (28 Dec
+#: 2026), compared folded so a wrapped screen reads the same. It is the only
+#: window a key is ever pressed in: never loosen these.
+OFFER_TITLE = "Teach auto mode about your environment?"
+_OFFER_CHOICES = "1.Yes2.Notnow3.Don'tshowagain"
+_OFFER_FOOTER = "enter to confirm \u00b7 esc to cancel"
+_OFFER_SECOND_ROWS = re.compile(
+    r"HowyouuseClaudehere.{1,30}?Alsoscanshellhistory(?:on|off)"
+    r"Alsoscanyourotherrepos(?:on|off)Continue\Z")
+_OFFER_SECOND_FOOTERS = (
+    "\u2191/\u2193 to navigate \u00b7 space to toggle \u00b7 esc to cancel",
+    "space to toggle \u00b7 esc to cancel")
+_NUMBERED = re.compile(r"\s*(?:\u276f\s*)?\d+\.\s")
+
+
+#: A footer wraps on a narrow screen: this many rows of it are read as one.
+_FOOTER_ROWS = 3
+
+
+def _footer_tails(lines: list, y: int):
+    """The folded text of the last 1, 2 and 3 non-blank rows ending at row
+    `y`, with how many rows each took."""
+    said = ""
+    for count in range(1, _FOOTER_ROWS + 1):
+        row = y - count + 1
+        if row < 0 or not lines[row]:
+            return
+        said = fold(lines[row]).lower() + said
+        yield count, said
+
+
+def _ends_footer(lines: list, y: int) -> bool:
+    """Row `y` is a footer, or the last row of a wrapped one: a phrase
+    reaches into it."""
+    own = len(fold(lines[y]))
+    for _count, said in _footer_tails(lines, y):
+        for phrase in _FOOTERS:
+            at = said.rfind(fold(phrase))
+            if at >= 0 and at + len(fold(phrase)) > len(said) - own:
+                return True
+    return False
+
+
+def _window_block(screen) -> Optional[list]:
+    """The rows of the window holding the cursor, or ending the screen: from
+    under the nearest full-width rule down to its footer. None where there is
+    no such block."""
+    _x, cy = screen.cursor
+    lines = [_line(row) for row in screen.lines]
+    last = next((y for y in range(len(lines) - 1, -1, -1) if lines[y]), -1)
+    for y in range(last, -1, -1):
+        if not lines[y] or not _ends_footer(lines, y):
+            continue
+        top = next((t for t in range(y - 1, -1, -1)
+                    if len(lines[t]) == len(screen.lines[t])
+                    and lines[t][:1] in _WINDOW_RULES
+                    and set(lines[t]) == {lines[t][0]}), None)
+        if top is not None and (top < cy <= y or y == last):
+            return lines[top + 1:y + 1]
+    return None
+
+
+def _offer_footer(block: list, footers) -> tuple:
+    """`(rows above it, True)` where the block ends in exactly one of
+    `footers`, however it wrapped, else `([], False)`."""
+    wanted = [fold(f).lower() for f in footers]
+    for count, said in _footer_tails(block, len(block) - 1):
+        if said in wanted:
+            return block[:-count], True
+    return [], False
+
+
+def offer_screen(screen) -> int:
+    """Which screen of the offer is up (1 or 2), 0 for anything else. The
+    block's first words are the title and its rows exactly that screen's, its
+    footer included."""
+    if read(screen).state != UNREAD:
+        return 0
+    block = _window_block(screen)
+    if not block:
+        return 0
+    for number, footers in ((1, (_OFFER_FOOTER,)), (2, _OFFER_SECOND_FOOTERS)):
+        rows, ends = _offer_footer(block, footers)
+        said = fold("".join(rows).replace("\u276f", ""))
+        if not ends or not said.startswith(fold(OFFER_TITLE)):
+            continue
+        numbered = [r for r in rows if _NUMBERED.match(r)]
+        if (number == 1 and len(numbered) == 3
+                and said.endswith(_OFFER_CHOICES)):
+            return 1
+        if (number == 2 and not numbered
+                and _OFFER_SECOND_ROWS.search(said)):
+            return 2
+    return 0
+
+
+def window_over_box(screen) -> str:
+    """`""`, or what covers the box: `"offer"` (either screen of the offer) or
+    `"other"`. Only a screen whose box cannot be read is judged."""
+    if read(screen).state != UNREAD or _window_block(screen) is None:
+        return ""
+    return "offer" if offer_screen(screen) else "other"
 
 
 # --- the person's keys --------------------------------------------------------

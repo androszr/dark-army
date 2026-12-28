@@ -8,6 +8,7 @@ without a session.
 """
 
 import asyncio
+import json
 import io
 import os
 import pathlib
@@ -2045,6 +2046,23 @@ async def test_refinements_open_dark_armys_own_terminal(daemon, monkeypatch):
     assert len(local_spawns) == 2
 
 
+def test_a_launch_turns_the_offer_off():
+    """Behind an `env` lead the switch follows `claude` itself, and a launch
+    that already carries `--settings` is left alone: two of them do not
+    merge."""
+    switch = ["--settings", dispatch.OFFER_OFF_SETTINGS]
+    assert json.loads(dispatch.OFFER_OFF_SETTINGS) == {
+        "skillOverrides": {"auto-mode-setup": "off"}}
+    assert dispatch.offer_off_argv(
+        ["/usr/bin/env", "CLAUDE_CONFIG_DIR=/c", "/bin/claude", "the prompt"]
+    ) == ["/usr/bin/env", "CLAUDE_CONFIG_DIR=/c", "/bin/claude", *switch,
+          "the prompt"]
+    spaced = ["/bin/claude", "--settings", "/s.json", "p"]
+    joined = ["/bin/claude", "--settings={}", "p"]
+    assert dispatch.offer_off_argv(spaced) == spaced
+    assert dispatch.offer_off_argv(joined) == joined
+
+
 @pytest.mark.asyncio
 async def test_spawn_local_starts_nothing_itself_and_reports_the_host(monkeypatch, tmp_path):
     """`ptyhost.start` is the one process starter; `dispatch.py` still has
@@ -2058,7 +2076,10 @@ async def test_spawn_local_starts_nothing_itself_and_reports_the_host(monkeypatc
             return True, name, 77
     monkeypatch.setattr(ptyhost, "current", lambda: Host())
     assert await dispatch.spawn_local(str(tmp_path), ["/bin/claude", "go"], "n") == (True, "n", 77)
-    assert seen == [(str(tmp_path), ["/bin/claude", "go"], "n")]
+    switch = ["--settings", dispatch.OFFER_OFF_SETTINGS]
+    assert seen == [(str(tmp_path), ["/bin/claude", *switch, "go"], "n")]
+    # Not Claude Code: started as it was built.
+    assert dispatch.offer_off_argv(["/bin/codex", "go"]) == ["/bin/codex", "go"]
     monkeypatch.setattr(ptyhost, "current", lambda: None)
     ok, detail, pid = await dispatch.spawn_local(str(tmp_path), ["/bin/claude"], "n")
     assert (ok, pid) == (False, None) and "terminal host" in detail
@@ -3271,7 +3292,8 @@ async def test_spawn_terminal_app_hands_terminal_a_token_and_nothing_else(
         stamp="s", cwd=str(tmp_path / "wt"))
     assert got == (True, "n", 777)
     assert opened == ["0123456789abcdef"]
-    assert wrote == [(["/bin/claude", "$(rm -rf /)\n\"'"], str(tmp_path / "wt"), "s")]
+    assert wrote == [(["/bin/claude", "--settings", dispatch.OFFER_OFF_SETTINGS,
+                       "$(rm -rf /)\n\"'"], str(tmp_path / "wt"), "s")]
     assert await dispatch.spawn_terminal_app(str(tmp_path), [], "n") == (
         False, "nothing to start", None)
 

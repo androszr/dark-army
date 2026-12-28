@@ -15,10 +15,12 @@ executor, and **under pytest it reads nothing** unless a test injects `fetch`
 (`local_models`' rule).
 """
 
+import contextlib
 import json
 import logging
 import os
 import re
+import secrets
 import urllib.error
 import urllib.request
 from typing import Callable, Optional
@@ -83,10 +85,53 @@ def env_pairs(name: str) -> list:
     ]
 
 
+#: Claude Code's `skillOverrides` entry that switches off both its auto-mode
+#: setup command and the offer of it, which opens over an idle input box.
+OFFER_OFF = {"auto-mode-setup": "off"}
+
+
 def settings_body(key: str) -> dict:
     """The body of `router-settings.json`: the client key as the auth token
-    in a settings file's `env` block."""
-    return {"env": {"ANTHROPIC_AUTH_TOKEN": str(key)}}
+    in a settings file's `env` block, and `OFFER_OFF`. A router launch passes
+    this file as its one `--settings` (two do not merge, the last wins)."""
+    return {"env": {"ANTHROPIC_AUTH_TOKEN": str(key)},
+            "skillOverrides": dict(OFFER_OFF)}
+
+
+def ensure_offer_off(path) -> bool:
+    """Whether the settings file is there, first adding `OFFER_OFF` to one an
+    older build wrote. Every other key is kept; the file is replaced whole, at
+    0600. One that cannot be read, parsed or written is left as it is.
+    Blocking; executor only. The content is never logged."""
+    path = str(path)
+    if not os.path.isfile(path):
+        return False
+    tmp = f"{path}.{secrets.token_hex(8)}.tmp"
+    try:
+        with open(path, encoding="utf-8") as fh:
+            read = os.fstat(fh.fileno())
+            body = json.load(fh)
+        overrides = dict(body.get("skillOverrides") or {})
+        if all(overrides.get(k) == v for k, v in OFFER_OFF.items()):
+            return True
+        body["skillOverrides"] = {**overrides, **OFFER_OFF}
+        fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_EXCL
+                     | getattr(os, "O_NOFOLLOW", 0), 0o600)
+        with os.fdopen(fd, "w", encoding="utf-8") as fh:
+            os.fchmod(fh.fileno(), 0o600)
+            json.dump(body, fh)
+        # A key cleared or changed meanwhile is never put back.
+        now = os.stat(path)
+        if (now.st_ino, now.st_mtime_ns) == (read.st_ino, read.st_mtime_ns):
+            os.replace(tmp, path)
+        else:
+            os.unlink(tmp)
+    except (OSError, ValueError, TypeError, AttributeError):
+        logger.warning("could not add the offer switch to the router's "
+                       "settings file")
+        with contextlib.suppress(OSError):
+            os.unlink(tmp)
+    return os.path.isfile(path)
 
 
 def parse_models(body) -> list:
