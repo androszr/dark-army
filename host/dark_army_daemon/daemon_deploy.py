@@ -348,9 +348,7 @@ class DeployVerbsMixin:
             if base.get("refusal") == deploys.NO_REMOTE_REFUSAL:
                 # Nowhere to send and nothing merged: not the Deploy
                 # section's news, only the reason if asked.
-                ok, raw, _why = self._git_blocking(
-                    deploys.argv_merged_card(canonical), canonical)
-                if ok and not raw.strip():
+                if self._no_card_merged_sync(canonical):
                     out["news"] = False
             return out
 
@@ -432,6 +430,27 @@ class DeployVerbsMixin:
                      commits=commits, total=total, changed=changed,
                      cards_by_short=cards_by_short, refusal=refusal,
                      tracked=bool(tracked))
+
+    def _no_card_merged_sync(self, root: str) -> bool:
+        """Whether git says no card was ever merged here. **Executor.** The
+        search reads the whole history, so its answer is remembered for the
+        commit it was asked of; a yes to a merge is remembered for good."""
+        ok, raw, _why = self._git_blocking(
+            merges.argv_tip(root, "HEAD"), root)
+        head = raw.decode("utf-8", "replace").strip() if ok else ""
+        seen = (getattr(self, "_merged_card_seen", None) or {}).get(root)
+        if seen is not None and (seen is True or seen == head):
+            return seen is not True
+        ok, raw, _why = self._git_blocking(
+            deploys.argv_merged_card(root), root)
+        if not ok:
+            return False
+        found = bool(raw.strip())
+        # Replaced, never mutated: readings run on worker threads.
+        table = dict(getattr(self, "_merged_card_seen", None) or {})
+        table[root] = True if found else head
+        self._merged_card_seen = table
+        return not found
 
     def _deploy_runs_by_root(self, mode: str = deploys.MODE) -> dict:
         """The newest run of `mode` (a deploy by default) per root, as
