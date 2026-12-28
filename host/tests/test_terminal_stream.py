@@ -325,11 +325,9 @@ async def test_the_phone_is_refused_every_control_character(tmp_path):
         ok, detail = await d.terminal_input("s1", bad, from_phone=True)
         assert (ok, detail) == (False, dm.TERMINAL_CONTROL_REFUSAL), repr(bad)
     assert term.ring == b"" or b"\x1b[A" not in term.ring
-    # Plain text with a trailing Enter is still fine from the phone.
-    ok, _ = await d.terminal_input("s1", "plain words\n", from_phone=True)
-    assert ok
-    # A tab is taken: it is typed as the four spaces Claude Code draws for it.
-    ok, detail = await d.terminal_input("s1", "tab\tbed", from_phone=True)
+    # Plain text with a trailing Enter is still fine from the phone, and so is
+    # a tab: it is typed as the four spaces Claude Code draws for it.
+    ok, detail = await d.terminal_input("s1", "tab\tbed\n", from_phone=True)
     assert ok, detail
     assert await _wait_for(lambda: b"tab    bed\r" in term.ring)
     await d._pty.close(handle)

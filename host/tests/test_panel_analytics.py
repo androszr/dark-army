@@ -207,7 +207,9 @@ def test_a_day_of_panel_events_reaches_the_sender_as_panel_with_nothing_typed(tm
             assert key not in props
 
 
-@pytest.mark.parametrize("event", EXISTING_EVENTS + USAGE_EVENTS)
+# The usage events are checked with the same properties, through the server, in
+# `test_a_day_of_panel_events_reaches_the_sender_as_panel_with_nothing_typed`.
+@pytest.mark.parametrize("event", EXISTING_EVENTS)
 def test_each_listed_event_is_admitted_with_its_listed_props(event):
     assert panel_analytics.admit(event, VALID[event]) == VALID[event]
     assert set(panel_analytics.PANEL_EVENTS) == set(EXISTING_EVENTS) | set(USAGE_EVENTS)
