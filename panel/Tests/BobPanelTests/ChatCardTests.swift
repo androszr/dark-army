@@ -9,7 +9,7 @@ import XCTest
 final class ChatCardTests: XCTestCase {
     func testTheCardKeepsWhatWasAnsweredAndNotWhatWasTakenBack() {
         let one = ChiefAsk(id: "a", who: "Vex", question: "Do a?",
-                           options: [.init(label: "Push"), .init(label: "Wait")],
+                           options: [.init(label: "Push (Recommended)"), .init(label: "Wait")],
                            lane: "next", group: "vex", groupBulk: true)
         var two = one
         two.id = "b"
@@ -94,16 +94,31 @@ final class ChatCardTests: XCTestCase {
         XCTAssertTrue(card(presses, says: "You answered: Push, the recommended choice for both"))
         XCTAssertFalse(card(presses, says: "Wait"))
         XCTAssertEqual(presses.state(of: a), .open)
-        // Some went and nothing says which: none is named.
-        result = ActionResult(ok: true, detail: "answered 1; that question is no longer waiting")
-        presses = desk()
-        presses.answerAll([one, two], group: "vex", from: .queue)
-        presses.flush()
-        XCTAssertTrue(PumpWait.until { !sent.isEmpty })
-        PumpWait.turn(0.02)
-        picture.mission.chiefAsks = []
-        presses.prune()
-        XCTAssertNil(presses.given(b.id))
+        // Through the window's own client: named only where Dark Army says
+        // that every one of them was answered.
+        XCTAssertTrue(URLProtocol.registerClass(ChatQueueReply.self))
+        defer { URLProtocol.unregisterClass(ChatQueueReply.self) }
+        func named(after reply: String) -> String? {
+            ChatQueueReply.detail = reply
+            ChatQueueReply.groups = []
+            let client = DaemonClient(), actions = RowActions()
+            client.snapshot.mission.chiefAsks = [one, two]
+            let presses = AskPresses(seconds: 60, track: { _, _ in }, countUndo: { _ in })
+            presses.attach(client: client, actions: actions)
+            let before = LastSends.count
+            presses.answerAll([one, two], group: "vex", from: .queue)
+            presses.flush()
+            XCTAssertTrue(PumpWait.until { LastSends.count == before })
+            XCTAssertEqual(ChatQueueReply.groups, ["vex"])
+            client.snapshot.mission.chiefAsks = []
+            presses.prune()
+            return presses.given(b.id)
+        }
+        XCTAssertEqual(named(after: "answered 2"),
+                       "You answered: Push, the recommended choice for both")
+        XCTAssertNil(named(after: "answered 1; that question is no longer waiting"))
+        XCTAssertNil(named(after: "answered 1"))
+        XCTAssertNil(named(after: ""))
         // Refused as a whole: each may be answered by itself again.
         result = ActionResult(ok: false, detail: "no")
         presses = desk()
@@ -112,6 +127,23 @@ final class ChatCardTests: XCTestCase {
         XCTAssertTrue(PumpWait.until { presses.state(of: b) == .open })
         presses.answer(b, option: 1, from: .chat, byKey: false)
         XCTAssertEqual(presses.held.count, 1)
+        // Tried again it holds each of them again, and not while one is held.
+        result.refusalCode = "busy"
+        presses = desk()
+        presses.answerAll([one, two], group: "vex", from: .queue)
+        presses.flush()
+        XCTAssertTrue(PumpWait.until { presses.state(of: b) == .open })
+        if let group = presses.pressed(group: "vex")?.id {
+            presses.answer(b, option: 1, from: .chat, byKey: false)
+            presses.retry(group)
+            XCTAssertEqual(presses.held.map(\.words), ["You answered: Wait"])
+            presses.undo(b.id)
+            presses.retry(group)
+            presses.answer(b, option: 1, from: .chat, byKey: false)
+            XCTAssertEqual(presses.held.map(\.key), [group])
+        } else {
+            XCTFail("the refused press for both is gone")
+        }
         DemoWindow.stopAccessibility()
     }
 
@@ -230,4 +262,38 @@ final class ChatCardTests: XCTestCase {
         XCTAssertEqual(CommChat.updateLine([row]), "1 Lead full")
         XCTAssertEqual(CommChat.cardHeader([row]).needs, "")
     }
+}
+
+/// Dark Army's own reply to a press for several, on the shared URL session.
+private final class ChatQueueReply: URLProtocol {
+    static var detail = ""
+    static var groups: [String] = []
+
+    override class func canInit(with request: URLRequest) -> Bool { true }
+    override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
+
+    override func startLoading() {
+        var data = request.httpBody ?? Data()
+        if let stream = request.httpBodyStream {
+            stream.open()
+            var buffer = [UInt8](repeating: 0, count: 4096)
+            while case let read = stream.read(&buffer, maxLength: buffer.count), read > 0 {
+                data.append(buffer, count: read)
+            }
+            stream.close()
+        }
+        let body = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any] ?? [:]
+        let reply = DispatchQueue.main.sync { () -> [String: Any] in
+            guard body["action"] as? String == "chief_queue_answer" else { return ["ok": true] }
+            Self.groups.append(body["group"] as? String ?? "")
+            return ["ok": true, "detail": Self.detail]
+        }
+        let response = HTTPURLResponse(url: request.url!, statusCode: 200,
+                                       httpVersion: nil, headerFields: nil)!
+        client?.urlProtocol(self, didReceive: response, cacheStoragePolicy: .notAllowed)
+        client?.urlProtocol(self, didLoad: (try? JSONSerialization.data(withJSONObject: reply)) ?? Data())
+        client?.urlProtocolDidFinishLoading(self)
+    }
+
+    override func stopLoading() {}
 }

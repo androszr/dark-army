@@ -251,7 +251,8 @@ final class AskPresses: ObservableObject {
         let all = ChiefQueueRules.groupAnswer(asks.count)
         let members = asks.map { one in
             (Ask.Key.queue(id: one.id), AskRules.heldAnswer(
-                label: (one.options.first.map { $0.label + ", " } ?? "") + all))
+                label: (one.options.first.map { CommChat.optionLabel($0.label) + ", " } ?? "")
+                    + all))
         }
         hold(ask, wire: .queueGroup(group: group), words: AskRules.heldAnswer(label: all),
              from: from, byKey: false,
@@ -278,10 +279,14 @@ final class AskPresses: ObservableObject {
         deliver(ask.id, track: false)
     }
 
-    private func busy(_ ask: Ask) -> Bool {
-        switch state(of: ask) {
+    private func busy(_ ask: Ask) -> Bool { busy(state(of: ask)) }
+
+    private func busy(_ key: Ask.Key) -> Bool { busy(state(key)) }
+
+    private func busy(_ state: State) -> Bool {
+        switch state {
         case .held, .sending: return true
-        default: return false
+        case .open, .refused: return false
         }
     }
 
@@ -379,8 +384,8 @@ final class AskPresses: ObservableObject {
             sent[slot.ask.id] = slot.words
             return
         }
-        // "answered 1; ...": some went and nothing says which.
-        guard !detail.contains(";") else { return }
+        // Fewer went, or more, or nobody says: nothing tells which.
+        guard detail == "answered \(slot.members.count)" else { return }
         sent.merge(slot.members) { _, new in new }
     }
 
@@ -435,8 +440,8 @@ final class AskPresses: ObservableObject {
 
     /// What a card may say was answered to `key`: what went or is on its way.
     func given(_ key: Ask.Key) -> String? {
-        if case .sending = state(key) {
-            let words = group(over: key)?.members[key] ?? slots[key]?.words ?? ""
+        if let slot = group(over: key) ?? slots[key], case .sending = slot.state, !slot.confirmed {
+            let words = slot.members[key] ?? slot.words
             return words.isEmpty ? nil : words
         }
         return sent[key]
@@ -518,7 +523,9 @@ final class AskPresses: ObservableObject {
 
     /// Whether "Try again" is offered under this ask's refusal.
     func canRetry(_ key: Ask.Key) -> Bool {
-        guard let slot = slots[key], case .refused = slot.state, !slot.gone else { return false }
+        guard let slot = slots[key], case .refused = slot.state, !slot.gone,
+              // One of them pressed by itself since then has its own answer.
+              slot.members.keys.allSatisfy({ !busy($0) }) else { return false }
         return RefusalRecovery.move(verb: slot.wire.verb, refusal: slot.refusalCode,
                                     attempt: 0) == .offerRetry
     }
@@ -528,7 +535,7 @@ final class AskPresses: ObservableObject {
               let current = stands(slot, in: snapshot()),
               current.proof == slot.ask.proof else { return }
         hold(slot.ask, wire: slot.wire, words: slot.words, from: slot.from,
-             byKey: false, answerable: true, typed: slot.typed)
+             byKey: false, answerable: true, typed: slot.typed, members: slot.members)
     }
 
     // MARK: - taking back

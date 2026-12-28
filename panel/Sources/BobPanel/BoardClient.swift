@@ -375,9 +375,10 @@ extension DaemonClient {
     }
 
     /// Answer every item of a group that may be answered together with its
-    /// recommended (first) option.
+    /// recommended (first) option. The detail of a success says how many went
+    /// ("answered 2", or "answered 1; " and why the rest did not).
     func chiefQueueAnswerGroup(_ group: String) async -> ActionResult {
-        await post(["action": "chief_queue_answer", "group": group])
+        await postReporting(["action": "chief_queue_answer", "group": group])
     }
 
     /// Close one extra Lead Agents terminal by its tab id.

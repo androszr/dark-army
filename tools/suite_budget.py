@@ -124,9 +124,6 @@ PROTECTED_RETIRED: dict = {
     "ChatCardTests.testAnItemThatIsGoneSendsNothing":
         "the chat's own hold is gone: "
         "AskPressesTests.testAChangedOrMissingQuestionSendsNothingAndSaysSo",
-    "panel/Tests/BobPanelTests/ChatCardTests.swift::"
-    "ChatCardTests.testTheButtonsAreTheQueueItemsOptions":
-        "grew: testTheButtonsAreTheQueueItemsOptionsInOnePlace, same file",
     "panel/Tests/BobPanelTests/ChatCardTests.swift::ChatCardTests.testUndoSendsNothing":
         "the chat's own hold is gone: AskPressesTests.testUndoTakesItBack",
     "panel/Tests/BobPanelTests/CodexCapabilityTests.swift::"
