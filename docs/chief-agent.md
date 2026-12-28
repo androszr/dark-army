@@ -977,7 +977,7 @@ never wakes itself.
 | ⚠ | a run turned worrying |
 | ⇠ | cards a full Lead let go: his to hand over again, drawn quietly |
 | − | a card removed |
-| ↩ | a delegate's answer, or the person's own answer already delivered |
+| ↩ | a delegate's answer, a later report on the same hand-off, or the person's own answer already delivered |
 | ❓ | a delegate's question for the person |
 | ⇢ | a coordinated card's milestone handed to its Lead Agents tab |
 | ⏳ NEEDS AN ANSWER | a routed question no Lead settled, his to settle |
@@ -1291,6 +1291,14 @@ spellings); a report that merely quotes the words is a `↩`, never a `❓`.
 A delegation's answer that carries it is split into a `↩` line and a `❓`
 line (`_delegate_lines`); a turn the person sent a tab directly is watched
 by `_chief_asks`, which takes a baseline when Bob first appears.
+After a delegation's report is in, a later turn in that conversation that a
+background hand-back started (no typed prompt since, `_prompt_submits`) is
+carried once as a `↩`, and a `❓` where it closes on a question
+(`_chief_follow_up`, `state["follow_ups"]`, memory only; ended by a typed
+prompt, a gone row or a `/clear`, a new delegation,
+`DELEGATION_TTL_SECONDS`, `chief.MAX_LATER_REPORTS` or `_forget_session`,
+whose count restarts). A turn the person typed carries only a closing
+question, as before.
 **A question reaches him once per tab** (`state["told"]`, `{session id:
 [chief.ask_digest]}`, at most `chief.MAX_TOLD_PER_TAB` a tab, persisted in
 `chief-lines.json` as one optional key an older build skips): a Lead's
@@ -1449,6 +1457,8 @@ prompt keeps its name.
 - `chief_card_reviewed`.
 - `chief_card_done` (`manual_check`).
 - `chief_delegated` (`kind`).
+- `chief_report_carried` (`turn`: `first` / `later`) and `chief_ask_carried`
+  (`via`: `delegation` / `direct` / `after_restart` / `follow_up`).
 - `chief_waits_changed` (`outcome`, `added`, `removed`).
 - `lead_job_started` (`how`, `why`, `named`, `cards`, `waited_minutes`) and
   `lead_rested` (`act`, `hours`).
@@ -1480,7 +1490,8 @@ prompt keeps its name.
   `question_answered_own_words` (`door`, `outcome`, `chars_bucket`) counts every
   own-words answer, never the words.
 - `queue_item_filed` (`source`, `lane`, `parts`, `ready`),
-  `queue_item_withdrawn` (`reason`), `queue_item_reminded` (`count`),
+  `queue_item_notified` (`source`, `outcome`: `raised`, `muted`, `quiet` or
+  `repeat`), `queue_item_withdrawn` (`reason`), `queue_item_reminded` (`count`),
   `queue_item_answered`
   (`surface`, `lane`, `source`, `recommended`, `other`, `bulk`, `age_minutes`,
   `parts`, `was_snoozed`), `queue_item_expired` (`reason`),
@@ -1681,8 +1692,13 @@ Screen's first Blocking item, and its reminder is held: the hour starts again
 when the snooze ends. The Chief Agent
 hears one `💤` line (`chief.snooze_line`, through `_chief_note`; class `now`,
 so it goes on the pass that sees it) and does not ask again. `_queue_item_awake(item, reason)`
-(`time` or `pressed`) is a no-op hook kept for the notification a question
-joining the queue may send; a snoozed item sends nothing while snoozed.
+(`time` or `pressed`) is a no-op: a woken item is not announced again, and a
+snoozed item sends nothing while snoozed.
+
+**A Blocking item is announced once** (`_queue_notify`): one Mac banner and
+phone buzz for a question a Lead or the Chief Agent filed in the `blocking`
+lane. The rules are `docs/session-state-contract.md`, *Alerts*, *A blocking
+question in the queue is its own alert*.
 
 **Several questions in one item.** The Chief Agent only: `dark_army_queue_ask`
 takes `questions` (1 to `chief.MAX_PARTS` = 4 parts of `{question, header ≤ 12,

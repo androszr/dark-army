@@ -485,6 +485,8 @@ _RANK_MARKS = ("\u2753", "\u21a9", "\u23f3", "\u26d4", "\u29d7", "\u26a0",
                "\u23cf", "\u23f8")
 #: How long a delegation waits for its answer before it is forgotten.
 DELEGATION_TTL_SECONDS = 6 * 3600
+#: The most later reports one hand-off carries, so a loop of hand-backs ends.
+MAX_LATER_REPORTS = 6
 #: The longest quote of a delegate's last words.
 QUOTE_CHARS = 600
 #: The longest quote of a Lead's answer, so it arrives whole where it fits.
@@ -2242,6 +2244,64 @@ MAX_ANSWER_CHARS = 1000
 #: The file's shape version.
 QUEUE_VERSION = 1
 
+#: Whose Blocking items are announced once (`queue_notifies`): a card's own
+#: decision already buzzes on its own path.
+QUEUE_NOTIFY_SOURCES = ("delegate", "chief")
+#: The buzz's third line: fixed words, so no queue words leave the Mac.
+QUEUE_NOTIFY_NEED = "Answer it in the Chief Agent's queue"
+#: How many closed questions stay remembered, and for how long.
+QUEUE_NOTIFIED_MAX = 64
+QUEUE_NOTIFIED_FORGET_SECONDS = 86400
+
+
+def queue_notifies(item: dict) -> bool:
+    """Whether this item is announced: one that has stopped an agent, filed
+    by a Lead or the Chief Agent."""
+    return (item.get("lane") == "blocking"
+            and item.get("source") in QUEUE_NOTIFY_SOURCES)
+
+
+def queue_notify_key(source: str, session_id: str, question: str) -> str:
+    """What makes a question the same one for the alert. The Chief Agent's
+    own items key on the question alone: his session id changes across a
+    restart or `/clear`."""
+    sid = "" if source == "chief" else str(session_id or "")
+    text = " ".join(str(question or "").split())
+    raw = "\0".join((str(source or ""), sid, text))
+    return hashlib.sha256(raw.encode("utf-8", "replace")).hexdigest()[:16]
+
+
+def load_notified(path) -> dict:
+    """`{key: epoch}` of the questions already announced, from the queue
+    file's `notified` map. A missing or bad file or map reads as `{}`; an
+    entry whose value is not a positive number is dropped."""
+    try:
+        raw = json.loads(Path(path).read_text(encoding="utf-8"))
+    except (OSError, ValueError, UnicodeError):
+        return {}
+    notified = raw.get("notified") if isinstance(raw, dict) else None
+    if not isinstance(notified, dict):
+        return {}
+    out: dict = {}
+    for key, value in notified.items():
+        if isinstance(value, bool) or not isinstance(value, (int, float)):
+            continue
+        if value > 0 and value == value and value != float("inf"):
+            out[str(key)[:64]] = float(value)
+    return out
+
+
+def prune_notified(notified: dict, open_keys, now: float) -> dict:
+    """Every open item's key, plus the newest `QUEUE_NOTIFIED_MAX` closed
+    ones no older than `QUEUE_NOTIFIED_FORGET_SECONDS`."""
+    kept = {k: v for k, v in notified.items() if k in open_keys}
+    closed = sorted(
+        ((k, v) for k, v in notified.items()
+         if k not in kept and now - v <= QUEUE_NOTIFIED_FORGET_SECONDS),
+        key=lambda pair: pair[1], reverse=True)
+    kept.update(closed[:QUEUE_NOTIFIED_MAX])
+    return kept
+
 
 def lane_for(source: str, question: str = "", lane: str = "",
              titles=()) -> str:
@@ -2567,11 +2627,12 @@ def load_risky_marks(path) -> list:
 
 
 def queue_payload(items, snoozed=None, ready_asked=None,
-                  reminded_cards=None, risky_marks=None) -> dict:
+                  reminded_cards=None, risky_marks=None,
+                  notified=None) -> dict:
     """What is written: only `chief` and `delegate` items (a card's item is
     derived from the board again), and the `snoozed` map `{item id: epoch}`
-    when it holds anything. `ready_asked`, `reminded_cards` and `risky_marks`
-    likewise. Every
+    when it holds anything. `ready_asked`, `reminded_cards`, `risky_marks`
+    and `notified` likewise. Every
     added key is additive; `version` stays 1."""
     kept = [{k: i.get(k) for k in _KEEP_KEYS} for i in items
             if isinstance(i, dict) and i.get("source") in ("chief", "delegate")]
@@ -2584,6 +2645,8 @@ def queue_payload(items, snoozed=None, ready_asked=None,
         out["reminded_cards"] = sorted(str(i) for i in reminded_cards)
     if risky_marks:
         out["risky_marks"] = list(risky_marks)[-MAX_RISKY_MARKS:]
+    if notified:
+        out["notified"] = {str(k): float(v) for k, v in notified.items()}
     return out
 
 
@@ -2593,11 +2656,12 @@ def dump_queue(items, snoozed=None, ready_asked=None) -> str:
 
 
 def save_queue(path, items, snoozed=None, ready_asked=None,
-               reminded_cards=None, risky_marks=None) -> None:
+               reminded_cards=None, risky_marks=None,
+               notified=None) -> None:
     """Write the queue atomically, 0600. Raises `OSError`."""
     paths.atomic_write_json(
         path, queue_payload(items, snoozed, ready_asked, reminded_cards,
-                            risky_marks))
+                            risky_marks, notified))
 
 
 def load_snoozes(path) -> dict:
