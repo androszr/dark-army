@@ -4748,7 +4748,8 @@ class ChiefMixin:
 
     async def chief_queue_answer(self, ask_id: str = "", option=0,
                                  text: str = "", group: str = "",
-                                 surface: str = "mac", parts=None) -> tuple:
+                                 surface: str = "mac", parts=None,
+                                 heard=None) -> tuple:
         """The person answers a queued question, on the Mac, the phone or in
         the Chief Agent's chat (`daemon_chief_waiting.py`).
         `(ok, detail)`. Exactly one of `option` (1-based) or `text` for an
@@ -4816,7 +4817,8 @@ class ChiefMixin:
                      if a.get("id") == ask_id), None)
         if item is None:
             return False, "that question is no longer waiting"
-        return await self._queue_answer_item(item, option, text, surface)
+        return await self._queue_answer_item(item, option, text, surface,
+                                             heard=heard)
 
     @staticmethod
     def _queue_picks(item: dict, parts):
@@ -4853,7 +4855,7 @@ class ChiefMixin:
 
     async def _queue_answer_item(self, item: dict, option: int, text: str,
                                  surface: str, bulk: bool = False,
-                                 picks=None) -> tuple:
+                                 picks=None, heard=None) -> tuple:
         state = self._chief_state()
         questions = item.get("questions") or []
         if questions and picks is None:
@@ -4876,7 +4878,10 @@ class ChiefMixin:
         if surface == "chat" and self._queue_hold_risky():
             self._queue_save()
             self._notify_board()
-        if surface == "chat" and chief.chat_risky(item):
+        # A test limit is the one exception, and `_limits_chat` spends the line
+        # in the same step the question leaves the queue.
+        if (surface == "chat" and chief.chat_risky(item)
+                and not self._limits_chat(item, option, heard)):
             return False, chief.CHAT_RISKY_REFUSAL
         asks = state.get("open_asks") or []
         if item not in asks:

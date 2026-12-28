@@ -7,18 +7,20 @@ queue writer."""
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import itertools
 import json
 import threading
 import time
 from datetime import datetime, timezone
 from pathlib import Path
+from types import SimpleNamespace
 from unittest.mock import AsyncMock
 
 import pytest
 
 from dark_army_daemon import (channel_server, chief, chief_waiting, devices,
-                              paths)
+                              paths, steering)
 from dark_army_daemon.api_server import BOT_CHIEF_REFUSAL, ApiServer
 from tests.test_chief_agent import _pool, chief_checkout  # noqa: F401
 from tests.test_mission_control import (  # noqa: F401 — fixtures
@@ -440,13 +442,13 @@ async def test_the_chat_is_searched_off_the_loop_and_two_calls_deliver_once(
     await c.listed()
     c.says("1A")
     threads: list = []
-    real = chief_waiting.said_between
+    real = chief_waiting.said_records
 
     def spy(*args):
         threads.append(threading.current_thread())
         return real(*args)
 
-    monkeypatch.setattr(chief_waiting, "said_between", spy)
+    monkeypatch.setattr(chief_waiting, "said_records", spy)
     got = await asyncio.gather(c.call("answer"), c.call("answer"))
     assert sorted(g["ok"] for g in got) == [False, True]
     assert c.reply.await_count == 1
@@ -1273,3 +1275,154 @@ def test_the_brief_says_how_and_never_to_count_himself():
         (REPO / "docs/chief-agent-brief.md").read_text().split())
     assert "/waiting" in brief and "dark_army_waiting" in brief
     assert "never state a number" in brief.lower()
+
+
+# --- a test limit, answered in the chat --------------------------------------
+
+
+async def _limit_chat(chat, monkeypatch, tmp_path):
+    """Two limit questions, and the person's own door into the chat: the real
+    `terminal_input` and its steering lane, the typing alone stubbed."""
+    monkeypatch.setattr(paths, "TEST_LIMITS_PATH", tmp_path / "limits.json")
+    c = chat()
+    for name, stub in (("_pty_handle_for", lambda sid: "h-bob"),
+                       ("_pty_exited", lambda handle: False),
+                       ("_delivery_typing_refusal", lambda handle, text: "")):
+        monkeypatch.setattr(c.d, name, stub)
+    c.typed = AsyncMock(return_value=(True, ""))
+    monkeypatch.setattr(c.d, "_terminal_line_now", c.typed)
+
+    async def cards(*_args, **_kw):
+        return [{"id": f"c{n}", "worktree_branch": f"card/{n}",
+                 "title": f"Card {n}"} for n in (1, 2)]
+
+    with monkeypatch.context() as m:
+        m.setattr(c.d, "_board_call", cards)
+        for n in (1, 2):
+            ok, detail = await c.d._limits_file(
+                "bob", f"host +3 tests +0.42 s on card/{n} as {'a' * 64} "
+                       "because it guards the merge")
+            assert ok, detail
+    return c
+
+
+async def _sends(c, text, *, door=True, bot=False, record=True):
+    mark = steering.from_door() if door else contextlib.nullcontext()
+    with steering.calling(steering.Caller("mac", "", bot=bot)), mark:
+        await c.d.terminal_input("bob", text)
+    if record:
+        c.says(text)
+
+
+def _stages(c):
+    return [r["stage"] for r in c.d._limits()]
+
+
+@pytest.mark.asyncio
+async def test_a_persons_own_line_raises_one_limit_once(chat, monkeypatch,
+                                                        tmp_path):
+    c = await _limit_chat(chat, monkeypatch, tmp_path)
+    text = await c.listed()
+    assert "send 1A or 1B, nothing else" in text
+    assert "send 2A or 2B, nothing else" in text
+    assert "Risky ones are answered" not in text
+    route = c.d._queue_route
+    monkeypatch.setattr(c.d, "_queue_route",
+                        AsyncMock(return_value=(False, "gone")))
+    await _sends(c, "2a")
+    assert "not delivered" in (await c.call("answer"))["detail"]
+    monkeypatch.setattr(c.d, "_queue_route", route)
+    c.says("2a")                       # copied in: that send is spent
+    assert "cannot be counted" in (await c.call("answer"))["detail"]
+    assert _stages(c) == ["asking", "asking"]
+    await _sends(c, "2a")
+    got = await c.call("answer")
+    assert "Yes, raise it" in got["detail"], got
+    assert _stages(c) == ["asking", "allowed"]
+    c.says("2a")
+    await c.call("answer")
+    await _sends(c, "1B")
+    assert "keep the limit" in (await c.call("answer"))["detail"]
+    assert _stages(c) == ["refused", "allowed"] and c.open_ids() == []
+    assert [p["outcome"] for n, p in c.events
+            if n == "limit_chat_reply_read"] == [
+                "counted", "no_door", "counted", "counted"]
+
+
+@pytest.mark.asyncio
+async def test_a_line_that_is_not_the_persons_own_raises_no_limit(
+        chat, monkeypatch, tmp_path):
+    c = await _limit_chat(chat, monkeypatch, tmp_path)
+    ids = c.open_ids()
+
+    async def asked(why):
+        got = await c.call("answer")
+        if why:
+            assert why in got["detail"], got
+        assert _stages(c) == ["asking", "asking"], got
+        assert c.open_ids() == ids
+        c.d.__dict__.pop("_chief_waiting_list")
+
+    async def shown():
+        await c.listed()
+
+    await _sends(c, "1A", record=False)          # sent before the list
+    await shown()
+    c.says("1A")
+    await asked("cannot be counted")
+    for how in ({"door": False}, {"bot": True}):  # Dark Army's own, the bot
+        await shown()
+        await _sends(c, "1A", **how)
+        await asked("cannot be counted")
+    await shown()                 # sent again (only a reply offers that)
+    replied = AsyncMock(return_value=(False, "no"))
+    monkeypatch.setattr(c.d, "_reply_to_session_now", replied)
+    with steering.from_door():
+        await c.d._steer("reply", "bob", {"text": "1A"})
+    replied.return_value = (True, "")
+    held = c.d._steer_undelivered["bob"][-1]
+    assert (await c.d.resend_waiting_message("bob", held.handle))[0]
+    c.says("1A")
+    await asked("cannot be counted")
+    await shown()                                 # a later "wait"
+    await _sends(c, "1A")
+    await _sends(c, "wait", record=False)
+    await asked("cannot be counted")
+    for line in ("1A 2A", "1: yes"):
+        await shown()
+        await _sends(c, line)
+        await asked("whole line")
+    await shown()                                 # only in the transcript
+    c.says("1A")
+    await asked("cannot be counted")
+    await shown()                 # a button since gone from the row
+    c.chief_writes("Pick.\n<!-- bob-actions: 2a | Hold -->")
+    await _sends(c, "2A")
+    await asked("cannot be counted")
+    await shown()                                 # a button an agent named
+    c.d._agents_snapshot_cache = {"sleeping": [
+        {"session_id": "bob", "reply_options": ["1A", "Hold"]}]}
+    await _sends(c, "1A")
+    await asked("cannot be counted")
+    for made_up in (SimpleNamespace(counts=True, ask_id=ids[0]),
+                    chief_waiting.Heard("h", "bob", time.time(), "d")):
+        ok, detail = await c.d.chief_queue_answer(
+            ids[0], option=1, surface="chat", heard=made_up)
+        assert (ok, detail) == (False, chief.CHAT_RISKY_REFUSAL)
+    assert _stages(c) == ["asking", "asking"] and c.open_ids() == ids
+    c.d._agents_snapshot_cache = {}
+    drawn = await c.call("show")  # sent before the list was on screen
+    typed_at = c._stamp(0.0)
+    await _sends(c, "1A", record=False)
+    c.chief_writes(drawn["detail"])
+    c._write({"type": "attachment", "uuid": "mid", "timestamp": c._stamp(),
+              "attachment": {"type": "queued_command", "timestamp": typed_at,
+                             "commandMode": "prompt",
+                             "origin": {"kind": "human"}, "prompt": "1A"}})
+    assert "cannot be counted" in (await c.call("answer"))["detail"]
+    c.says("1A")                  # then only copied into the transcript
+    assert "cannot be counted" in (await c.call("answer"))["detail"]
+    assert _stages(c) == ["asking", "asking"]
+    await _sends(c, "1A")         # typed after it was printed
+    await c.call("answer")
+    assert _stages(c) == ["allowed", "asking"]

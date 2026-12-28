@@ -246,6 +246,19 @@ def test_enroll_writes_the_key_under_dark_army_with_a_self_ignoring_file(tmp_pat
     assert ".bob-companion/" not in lines
     assert not (root / ".bob-companion").exists()
 
+    # A repository with a commit keeps its tree clean: the key folder
+    # ignores itself, so no line is added to their `.gitignore`.
+    import subprocess
+    old = _project(tmp_path / "old", git=False)
+    head = ["git", "-C", str(old), "-c", "user.name=t", "-c", "user.email=t@t"]
+    subprocess.run(head + ["init", "-q"], check=True)
+    subprocess.run(head + ["commit", "-q", "--allow-empty", "-m", "a"],
+                   check=True)
+    assert enrollment.enroll(str(old))[0]
+    assert not (old / ".gitignore").exists()
+    assert subprocess.run(head + ["status", "--porcelain"], check=True,
+                          capture_output=True).stdout == b""
+
 
 def test_the_self_ignoring_folder_stays_out_of_git_status(tmp_path, monkeypatch):
     """The rule the launch-time move leans on: with no line in the project's

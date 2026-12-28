@@ -36,6 +36,7 @@ from . import dispatch
 from . import enrollment
 from . import origin
 from . import paths
+from . import plain_prompts
 from . import review_run
 from . import steering
 from . import scout_report
@@ -46,7 +47,7 @@ logger = logging.getLogger("dark-army.review")
 # Held across `_review_publish`'s build and rebind (see there).
 _PUBLISH_LOCK = threading.Lock()
 
-DISPATCH_OFF_REFUSAL = "Dark Army is not allowed to start sessions (see the ⋯ menu)"
+DISPATCH_OFF_REFUSAL = "Dark Army is not allowed to start sessions (turn it on under Settings ▸ Board)"
 REVIEW_BUSY_REFUSAL = "a review of this project is already running"
 REVIEW_STEPS_REFUSAL = "that step is not one this project offers"
 REVIEW_NOT_PICKS_REFUSAL = "this review is not waiting on your picks"
@@ -362,10 +363,17 @@ class ReviewVerbsMixin:
                 last_attempt=self._review_attempt or None)
             if not ok:
                 return False, detail
+            # A review's report comes in the review skill's format, which
+            # Dark Army waits for; a deploy and a branch merge spell out
+            # their own steps and need none.
+            if deploy is None and merge is None \
+                    and await self._lacks_skill(canonical, str(tool), "review",
+                                                personal=True):
+                return False, plain_prompts.NEEDS_PACK
             executable = await loop.run_in_executor(
                 None, dispatch.resolve_executable, str(tool))
             if not executable:
-                return False, dispatch.NOT_INSTALLED_REFUSAL.format(tool=tool)
+                return False, dispatch.not_installed(tool)
             run_id = secrets.token_hex(4)
             now = time.time()
             rec = review_run.new_record(

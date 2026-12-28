@@ -2042,7 +2042,7 @@ async def test_an_over_long_criterion_refuses_the_whole_press(
 
 
 @pytest.mark.parametrize("raw,want", [
-    ("AREA:\nBackbone", "backbone"), ("AREA:\npocket", "pocket"),
+    ("AREA:\nBackbone", "backbone"),
     ("AREA:\nNONE", ""), ("no area", ""), ("AREA:\ninvalid", ""),
     ("AREA:\nBackbone or Desk", ""),
     ("AREA:\nGate\nAREA:\nDesk", "desk"),

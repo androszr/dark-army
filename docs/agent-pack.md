@@ -55,7 +55,7 @@ after a confirmed press per project.
     folders go as before.
   - **Named when there is another version.** A kept file whose record is not
     today's render (or is missing) is listed in the row's `pack_behind` and in
-    `last_result` (`ok; kept N changed file(s), the kit has another version:
+    `last_result` (`ok; kept N changed file(s), the agent pack has another version:
     …`), which Settings ▸ Projects and the readiness `pack` row draw, and
     logged once per project. `docs/context.md` is never listed. The count
     goes out as `agent_pack_files_kept` when the list changes.

@@ -886,9 +886,33 @@ final class SettingsActions {
         relayWindow?.present()
     }
 
+    /// The notes behind an enrolment's success ("… is enrolled — note") that
+    /// the person has to know: no first commit, files left out as secrets,
+    /// GitHub failed, a key git does not ignore. What went as meant is not
+    /// said.
+    nonisolated static func enrolNote(_ detail: String) -> String {
+        detail.components(separatedBy: " — ").dropFirst()
+            .filter { note in
+                !["git started", "first commit made",
+                  "default setup script and merge check written"].contains(note)
+                    && !note.hasPrefix("no .gitignore written")
+                    && !(note.hasPrefix("private GitHub repository")
+                         && note.contains("made and set as origin"))
+            }
+            .joined(separator: " — ")
+    }
+
     /// The directory chooser, modal so the key monitor's sheet guard sees it.
     func chooseFolderToEnrol() {
-        Self.enrolChosenFolder(client: client) { _ in }
+        Self.enrolChosenFolder(client: client) { result in
+            guard let result, result.ok else { return }
+            let note = SettingsActions.enrolNote(result.detail)
+            guard !note.isEmpty else { return }
+            let alert = NSAlert()
+            alert.messageText = "Project added"
+            alert.informativeText = note
+            alert.runModal()
+        }
     }
 
     /// The one directory chooser, shared by the settings window and the

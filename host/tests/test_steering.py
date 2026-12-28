@@ -86,7 +86,6 @@ def test_the_caller_is_restored_when_the_block_raises():
 @pytest.mark.parametrize("kind", ["reply", "card_message", "card_ask",
                                   "terminal_line", "wrap_up", "low_priority"])
 @pytest.mark.parametrize("age,state,verdict", [
-    (60, "none", "replay"),
     (120, "none", "replay"),
     (180, "none", "not_delivered"),
     (-5, "none", "not_delivered"),

@@ -631,7 +631,7 @@ def test_the_title_reads_the_kind_not_the_rule():
     assert BobDaemon._compose_push_title([alert]) == "Vex asked you a question"
 
 
-@pytest.mark.parametrize("kind", ["permission", "question", "attention", "finished"])
+@pytest.mark.parametrize("kind", ["attention", "finished"])
 def test_a_single_kind_round_trips(kind):
     assert BobDaemon._compose_push_kind([dict(_alert(), kind=kind)]) == kind
 

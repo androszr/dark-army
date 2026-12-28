@@ -75,6 +75,9 @@ It is published as `board.deploy` (`deploy_snapshot`, the last reading,
 nothing computed on the snapshot path), with `deploy_writable` on
 `_pipeline_writable()`.
 
+A project with no remote at all is listed for that only once a `Merge card/`
+commit exists: before that there is nothing to deploy and nowhere to send it.
+
 ## The remote and its visibility (the setting)
 
 `deploy_remote_by_root` in `preferences.json` holds

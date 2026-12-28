@@ -391,8 +391,9 @@ line's order is `merge_order.py`'s: what most cards wait for, then priority,
 then time, or a Lead's order by hand:
 `docs/card-worktrees.md`, *Review and merge*.
 
-**A project whose merges keep stopping starts nothing by itself** until a
-person's Resume, nor while more than four of its cards wait to merge or a
+**A project whose merges keep stopping starts nothing by itself** until the
+cards that stopped have merged and stops are rare again, or a person's Resume,
+nor while more than four of its cards wait to merge or a
 landing is being tested (`_auto_start_hold`, asked by every automatic start):
 `docs/card-worktrees.md`, *Merges that keep stopping*.
 
@@ -1124,6 +1125,24 @@ real columns and to what the prompt builders send.
   `Plan: <that path>` followed by `/buildidea implement`; no plan uses `prompt`.
   A screen card in a project with `taste/<slug>/index.html` also carries a
   canvas line (`taste_canvas.py`; `docs/agent-pack.md`, *The taste skill*).
+
+  **A project without the skill gets the run written out.** Refine, Refine of
+  several, Start, a scout and the three reviews name a project skill
+  (`buildidea`, `scout`, `review`). The daemon looks for it where the card's
+  assistant would (`plain_prompts.has_skill`, on the executor; the run's own
+  folder and up to its repository's top, then the personal folder of the
+  Claude account the launch is expected to use, else `~`; Codex in the
+  project only, its written orders naming that path, so a skill in the
+  person's own Codex folder only spares project Review its refusal) and,
+  when it is absent, sends
+  `plain_prompts`' full orders instead: a planning run that builds nothing and
+  attaches `plans/<date>-<slug>.md`, a build that closes and commits, a scout
+  report in `scout_report`'s shape, a review with no STOP for a project that
+  has no tests. A planning run that ends without a plan says *Planning ended
+  without a plan* on the card (`CardStateRule`). Project Review and remote
+  review (their report format is the skill's) and a goal's pilot are refused
+  without it (`NEEDS_PACK`); Deploy and a branch merge spell out their own
+  steps and open anyway.
 
   **Refinement is `dispatch_card`'s sibling** (`refine_card`,
   `dispatch.refine_guard`, `dispatch.refine_prompt`): same preference,

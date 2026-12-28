@@ -202,6 +202,13 @@ sender in `_sealed_run`), so its messages offer neither. Dark Army's own replies
 (the Chief Agent's hand-offs and queue answers, a Lead's `message_card`, a
 decision's push) offer neither: it keeps its own books on whether they arrived.
 
+The same mark is read for a test limit: a `reply` or `terminal_line` entry
+carrying it into the Chief Agent's session is noted as the person's own line
+(`docs/chief-agent.md`, *A test limit in the chat*). A line sent again
+(`Caller.resent`, `Entry.resent`) or replayed never counts there. A `reply`
+(reply box, banner) counts only when it is typed into the terminal; by
+default a tab with a channel gets it over the channel, which is never counted.
+
 **Cancel** (`can_cancel`: waiting, not being typed, a `MESSAGE_KINDS` member,
 `from_door`). The entry must be the session's own or in the lane the session
 types into (a `/clear`'d session shares its terminal's lane).

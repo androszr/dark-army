@@ -125,6 +125,10 @@ enum CardStateRule {
         if card.isScout {
             return say(.planned, "Ready to look into", "Ready to start", tone: .good)
         }
+        if card.refineState == "ended" {
+            return say(.idea, "Planning ended without a plan", "Not planned",
+                       "Press Refine to try again.", tone: .warning)
+        }
         return say(.idea, "An idea, not planned yet", "Idea")
     }
 

@@ -56,7 +56,7 @@ def test_every_kind_has_a_sentence_case_here():
         "analytics_review", "analytics_proposal", "papercut_report",
         "card_diff_notes", "card_seeded", "card_taste_canvas",
         "card_partner_switched", "card_partner_handoffs",
-        "merge_trip", "merge_trip_resumed", "branch_merge_all", "board_tidy",
+        "merge_trip", "merge_trip_resumed", "merge_trip_healed", "branch_merge_all", "board_tidy",
             "queue_rescored",
         "goal_thread_post", "goal_thread_refused", "goal_thread_wake",
         "loop_renewed", "loop_lapsed", "loop_reading", "loop_card_refused",
@@ -149,6 +149,10 @@ def test_merge_trip_sentences_name_the_project_and_counts_only():
     assert sentence("merge_trip_resumed", project="demo",
                     detail={"duration_seconds": 90, "count": 2}) \
         == "Automatic starts in demo resumed"
+    assert sentence("merge_trip_healed", project="demo",
+                    detail={"duration_seconds": 90, "count": 2}) \
+        == ("Automatic starts in demo resumed by themselves: the stopped "
+            "cards have merged")
     assert "Secret" not in sentence("merge_trip", project="demo",
                                     title="Secret title",
                                     detail={"count": 4})

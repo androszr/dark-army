@@ -337,10 +337,16 @@ def _append_gitignore(root: Path) -> str:
     Only where the project is a git repository: a `.gitignore` created in a
     folder that has no `.git` is litter in somebody's directory. Idempotent —
     a line that already equals ours after stripping is left alone, so enrolling
-    twice does not add it twice.
+    twice does not add it twice. A repository that already has a commit is not
+    touched: `.dark-army/.gitignore` is `*`, and a new line would leave a
+    clean project with an unsaved change. Without one, the first commit takes
+    the line with it.
     """
     if not (root / ".git").exists():
         return "no .gitignore written (this folder is not a git repository)"
+    head = _run_git(root, ["rev-parse", "--verify", "-q", "HEAD"])
+    if head is not None and not _timed_out(head) and head[0] == 0:
+        return ""
     path = root / ".gitignore"
     try:
         existing = path.read_text(encoding="utf-8") if path.exists() else ""
@@ -356,6 +362,48 @@ def _append_gitignore(root: Path) -> str:
     except OSError:
         return "could not write .gitignore"
     return ""
+
+
+#: What `_keep_key_ignored` adds to the clone's own exclude list: the key in
+#: any folder of the repository, never committed with the project.
+KEY_EXCLUDE_LINE = f"**/{KEY_DIR_NAME}/key"
+
+
+def _keep_key_ignored(root: Path) -> str:
+    """Make sure git ignores this project's key. `""`, or a note.
+
+    A repository whose history tracks its own `.dark-army/.gitignore` can
+    leave the key showing under `git add -A`. Then the key is named in the
+    clone's `info/exclude` (the common git folder's, so every worktree has
+    it), which changes no tracked file. A rule that outranks it (a `!` line
+    in the project's own ignore files) leaves the note.
+    """
+    if not os.path.lexists(os.path.join(str(root), KEY_RELATIVE)):
+        return ""
+    check = ["check-ignore", "-q", "--", str(KEY_RELATIVE)]
+    ignored = _run_git(root, check)
+    # 1 is git's "not ignored"; anything else is ignored, no repository or
+    # no answer.
+    if ignored is None or ignored[0] != 1:
+        return ""
+    where = _run_git(root, ["rev-parse", "--git-path", "info/exclude"])
+    if where is not None and where[0] == 0 and where[1].strip():
+        path = Path(where[1].strip())
+        if not path.is_absolute():
+            path = root / path
+        try:
+            path.parent.mkdir(parents=True, exist_ok=True)
+            held = path.read_bytes() if path.exists() else b""
+            if KEY_EXCLUDE_LINE.encode() not in held.split(b"\n"):
+                gap = b"" if not held or held.endswith(b"\n") else b"\n"
+                with open(path, "ab") as fh:
+                    fh.write(gap + KEY_EXCLUDE_LINE.encode() + b"\n")
+        except OSError:
+            pass
+        ignored = _run_git(root, check)
+        if ignored is not None and ignored[0] == 0:
+            return ""
+    return f"git does not ignore {KEY_RELATIVE}; do not commit it"
 
 
 def _key_link(path: Path) -> bool:
@@ -682,7 +730,7 @@ def commit_new_files(root: str, candidates, also=(),
         return ""
     branch = _run_git(here, ["symbolic-ref", "-q", "HEAD"])
     if branch is None or branch[0] != 0:
-        return "pack files not committed (the project is not on a branch)"
+        return "agent pack files not committed (the project is not on a branch)"
     for name in _BUSY_GIT_PATHS:
         where = _run_git(here, ["rev-parse", "--git-path", name])
         if where is None or where[0] != 0:
@@ -691,16 +739,16 @@ def commit_new_files(root: str, candidates, also=(),
         if not os.path.isabs(spot):
             spot = os.path.join(str(here), spot)
         if os.path.lexists(spot):
-            return ("pack files not committed (a merge or rebase is under "
+            return ("agent pack files not committed (a merge or rebase is under "
                     "way in the project)")
     for field in ("user.name", "user.email"):
         got = _run_git(here, ["config", field])
         if got is None or got[0] != 0 or not got[1].strip():
-            return ("pack files not committed (git has no name and email "
+            return ("agent pack files not committed (git has no name and email "
                     "set)")
     added = _run_git_writing(here, ["--literal-pathspecs", "add", "--"] + paths)
     if added is None or added[0] != 0:
-        return "pack files not committed: " + _why(added, "git add failed")
+        return "agent pack files not committed: " + _why(added, "git add failed")
     made = _run_git_writing(here, [
         "--literal-pathspecs", "-c", "commit.gpgsign=false", "commit", "-q",
         "--no-verify", "--only", "-m", message, "--"] + paths)
@@ -709,7 +757,7 @@ def commit_new_files(root: str, candidates, also=(),
         # unchanged): unstage them, so the person's next commit is theirs.
         _run_git_writing(here, ["--literal-pathspecs", "reset", "-q", "--"]
                          + paths)
-        return "pack files not committed: " + _why(made, "git commit failed")
+        return "agent pack files not committed: " + _why(made, "git commit failed")
     return f"committed {len(paths)} pack file(s)"
 
 
@@ -738,7 +786,9 @@ def enroll(root: str) -> tuple:
     entries = list(data.get("projects") or [])
     for entry in entries:
         if str(entry.get("root") or "") == str(here):
-            return True, f"{_label(str(here))} is already enrolled"
+            note = _keep_key_ignored(here)
+            return True, f"{_label(str(here))} is already enrolled" \
+                + (f" — {note}" if note else "")
 
     key_path = here / KEY_RELATIVE
     # A key file left behind by a failed un-enrol, by a copy from another
@@ -771,6 +821,9 @@ def enroll(root: str) -> tuple:
     gi_note = _append_gitignore(here)
     if gi_note:
         notes.append(gi_note)
+    key_note = _keep_key_ignored(here)
+    if key_note:
+        notes.append(key_note)
     commit_note = _first_commit(here)
     if commit_note:
         notes.append(commit_note)
@@ -883,6 +936,10 @@ def migrate_key_folders() -> list:
         label = _label(raw)
         new_path = root / KEY_RELATIVE
         old_path = root / LEGACY_KEY_RELATIVE
+        # Once a launch, for projects enrolled before this was asked.
+        note = _keep_key_ignored(root)
+        if note:
+            lines.append(f"{label}: {note}")
         try:
             if new_path.exists():
                 if old_path.exists():

@@ -888,7 +888,7 @@ class HandoffMixin:
         executable = await loop.run_in_executor(
             None, dispatch.resolve_executable, "claude")
         if not executable:
-            return dispatch.NOT_INSTALLED_REFUSAL.format(tool="claude")
+            return dispatch.not_installed("claude")
         router_name = dispatch.router_name(off_claude)
         local_tag = dispatch.local_tag(off_claude)
         hand_plan: dict = {}

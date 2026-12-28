@@ -154,7 +154,7 @@ class SpeedUpMixin:
             return None, refusal
         if not self.board_dispatch_enabled:
             return None, ("Dark Army is not allowed to start sessions "
-                          "(see the ⋯ menu)")
+                          "(turn it on under Settings ▸ Board)")
         if self._board is None:
             return None, "the board is not open"
         # A record whose time ran out but whose end the reconcile has not yet

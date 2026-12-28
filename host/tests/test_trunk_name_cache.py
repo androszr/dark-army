@@ -44,7 +44,8 @@ def test_a_moved_ref_asks_git_again(daemon, project, monkeypatch):
     _git(project, "branch", "-q", "-m", "main", "trunk")
     _git(project, "remote", "set-head", "origin", "-d")
     asked = _spy_git(daemon, monkeypatch)
-    assert daemon._merge_trunk_sync(root) == ""
+    # The only branch is the trunk whatever its name.
+    assert daemon._merge_trunk_sync(root) == "trunk"
     assert asked
 
 
@@ -52,6 +53,7 @@ def test_no_trunk_is_never_remembered(daemon, project, monkeypatch):
     root = dispatch.normalise_root(str(project))
     _git(project, "branch", "-q", "-m", "main", "trunk")
     _git(project, "remote", "set-head", "origin", "-d")
+    _git(project, "branch", "-q", "other")  # two, and none called main
     assert daemon._merge_trunk_sync(root) == ""
     asked = _spy_git(daemon, monkeypatch)
     assert daemon._merge_trunk_sync(root) == ""

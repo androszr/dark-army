@@ -1324,7 +1324,9 @@ WAITING_TOOL = {
         "print that text exactly as returned, add nothing and end your turn. "
         "After the person types their reply, call 'answer': Dark Army reads "
         "their own typed line and answers the queue, then you report what it "
-        "says. Risky ones are listed but answered only on the Mac or phone. "
+        "says. Risky ones are listed but answered only on the Mac or phone; "
+        "the one exception is a test limit, which the person's own short "
+        "line from Dark Army's chat answers too. "
         "Never answer, suggest or reword for them."
     ),
     "inputSchema": {
