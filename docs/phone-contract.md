@@ -289,6 +289,16 @@ work is running; the place in line with Take out; `CardSections.nextAction`'s
 verb; the state's short words. The menu holds every other verb, Remove… last,
 and is one list in the bar and the top bar; the Edit page draws none.
 
+**Ask for a change** stands under the state panel on a finished card's
+Summary (`PhoneCardLayout.asksForChange`), against a Mac that keeps the words,
+while the box is closed and the card is not merging; a merged card shows it
+too, as its menu does. It is a plain button on the page, never the bar's: the
+bar keeps the one filled verb, and the menu row stays. It opens the *What
+should change?* box, and the page scrolls to it from there, from the menu row,
+the "Move to" rows and Edit alike, again on each press with the box already
+open. The box shows four lines and scrolls inside itself past eight (two and
+three at the largest text sizes); a text over the limit says by how much.
+
 **Three tabs and three pages** (`PhoneCardLayout`): Summary, Work, Plan; the
 pages Details (cost and time, branch and merge, how the run went, who worked
 on it, where it came from), Edit and the scout's report, all inside the one
@@ -2639,6 +2649,15 @@ redraw: `BoardVisibleCards` partitions the rows at the top of `columnsBody`.
 Pinned by `QuietPollTests` (0 client publishes across a whole check-in),
 `test_phone_unchanged_state.py`, `test_phone_reconnect_display.py`,
 `test_phone_held_picture.py` and `test_phone_board_project_filter.py`.
+A chat's turns, bubbles, names and receipts are worked out once per change
+(`ChatReading` in `CommChatView.swift`; `ChatHoldsStillTests` counts
+`CommChatView.worked`). A Board row never scans the board: its *sooner* slot
+comes from `SnapshotIndex` (`BoardStageScreenTests` counts
+`Board.neighbourScans`). The card cache publishes nothing
+(`QuietPollTests`).
+The Dashboard, the Board and a chat only call `show`, so they read the sheet
+router as a plain value (`phoneSheets`): a press does not redraw them
+(`View.phoneSheets(_:)` sets both ways of reading it).
 
 ## The home-screen tile keeps moving with the app closed
 

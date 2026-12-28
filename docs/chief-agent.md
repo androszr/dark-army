@@ -114,9 +114,10 @@ nothing, and `AskUserQuestion` is denied to him at launch
 (`chief.DISALLOWED_TOOLS`, `--disallowed-tools` in `_spawn_mission_terminal`,
 the account hand-off included). A Chief Agent opened before an update picks up
 new channel tools by itself, but not the pop-up denial or his brief until a
-clear replaces him (*New rules at a clear*). `card_id` `test-limits` files the
-line `suite_budget.py ask-raise` printed, for a card's branch or a local branch
-with no card: Dark Army writes that question itself
+clear replaces him (*New rules at a clear*). A request to raise a test limit
+is refused (`chief.RAISE_REFUSAL`) unless the person asked for one in their
+own words: then `card_id` `test-limits` files the `ask-raise` line with their
+sentence in `persons_word`, and Dark Army writes that question itself
 (`docs/test-budget.md`, *Raising a limit*).
 
 - **`dark_army_start_card`** (`chief_start_request`) is `dispatch_card(card_id)`
@@ -484,6 +485,7 @@ has been handed work. The ask grants nothing.
 | `close` | Close: `close_session_terminal(by_person=True)` on the card's session (refused while a permission prompt is open) |
 | `request_start` | `ask_start` as Lead Agents' main conversation |
 | `unqueue` | the board's *take out of the queue*: `unqueue_card`, start queue only (a card not queued, including one waiting in the Review & merge line, is refused); hand-off only |
+| `reopen` | the person's Reopen with their words: `reset_card` to Backlog with `change` (their words whole, at most 3,900, refused rather than cut); needs `persons_word`; a finished card with an unmerged branch only, refused once merged or while its merge or a Fix helper is under way, judged again as the write fires; a card note records it, and it starts nothing |
 | `goal_limit` | no press: how many cards one goal may file (`card_limit`, 40–100, 40 puts it back), on a handed goal card that is unfinished and no standing loop: `set_goal_card_limit`; needs `persons_word`, never `standing_decision`; touches no pilot |
 | `deploy` | Deploy: `start_deploy` (push, tag, GitHub release and the TestFlight upload are its steps) |
 | `rebuild` | Rebuild & restart: with `persons_word`, `request_rebuild` (refused mid-merge; installs and restarts); with `standing_decision: true`, `request_standing_rebuild` (*He decides on Rebuild & restart*) |
@@ -492,7 +494,7 @@ has been handed work. The ask grants nothing.
 | `hide_live` | Clear <project> in Live: `clear_live(root)`. Hides only, deletes nothing; needs `root` and `persons_word`. No every-project form |
 | `setting` | any Settings row, by its id in `GET /api/settings-list`, pressed by the panel through the row's own code (`setting_asks.press`, `SettingsPressWatcher`, `SettingsActions.pressRow`): a switch goes to `on` when given, else flips; a row that asks (the kill switch, a removal) opens its question on the first press and a second press answers it; a submenu heading and the desk key are refused, as is the person's own switch for the Chief Agent's Rebuild & restart, word or no word |
 
-`goal_limit`, `deploy`, `rebuild`, `delete_done`, `hide_live` and every row on the Security,
+`goal_limit`, `reopen`, `deploy`, `rebuild`, `delete_done`, `hide_live` and every row on the Security,
 Devices and Advanced pages, Restart, Quit and the kill switch also need
 `persons_word`, the person's words quoted, written to the diary
 (`handoff_action`) and never sent anywhere: `event_log.PRIVATE_DETAIL_KEYS`
@@ -573,6 +575,7 @@ that tab through its delegate line (`_delegate_queue`, the text
 | `stopped` | In progress with the run `ended`, or a new `dispatch_error`, unchanged for `STOP_SETTLE_SECONDS` (15) |
 | `merged` | the card's branch merged; told once, then the record is dropped (no `⇢` line: Bob gets `⤴`) |
 | `merge_stopped` | `merge_state` conflict, checks_failed or blocked, or a STOP verdict (no `⇢` line: Bob gets `⛔`). A review that ended with no verdict is named (a usage limit, no verdict, or a slow test line) in place of "blocked" |
+| `limits_stopped` | the limit on tests alone stopped it (`merges.limits_only`: a STOP reading `refused` or `changed`, or a red merge check on the limit), in place of `merge_stopped`. The first time the tab presses Review & merge once more, and that review starts by taking tests out; from the second it presses nothing and reports what could be its own card (`limits_sent` on the record, kept in `chief-lines.json`). No raise, no question (no `⇢` line) |
 | `cancelled` | the Chief Agent cancelled the card; told once, first in the line (no `⇢` line) |
 | `taken_back` | the Chief Agent took the card back from a tab other than the one he addressed; told once, first in the line (no `⇢` line). It gives that tab no right to the card, whoever holds it by then; a new hand-off of the card to that tab drops it, and a hand-off to another tab drops the milestones still waiting for the old one |
 
@@ -661,7 +664,10 @@ question (`lead_route.dialog_routine`): its id known, nothing cut at a cap,
 fewer than `MAX_QUESTIONS` questions, and the word screen passing every
 question, option and description. Every other question is the person's: an
 unmarked or half-marked pop-up, a plain stop, a report that ends on a
-question, a permission prompt, an unknown mark, Codex and Grok.
+question, a permission prompt, an unknown mark, Codex and Grok. The one
+exception is an unmarked pop-up that only asks for a higher test limit
+(`lead_route.only_raises`: every asking sentence asks for that raise, the rest
+and each option and description are about the change): it goes to a Lead too, its answer fixed at no.
 
 **A second guard.** `lead_route.screen_text` reads a marked question's words:
 money, deleting, publishing or security (or a text at the board's cap) keeps it
@@ -1107,7 +1113,7 @@ longer one to suggest; no other line is touched.
 `work_active` is true holds one of its project's run places. When its session
 is idle (bucket `sleeping`, not parked) for `chief.HELD_SLOT_MINUTES` (10), or
 mid-turn with no helper, no park and no event for `chief.HELD_STALL_MINUTES`
-(60, `background_watch.PARK_MAX_SECONDS`), the next briefing names the card,
+(90), the next briefing names the card,
 its agent, the time and the cards waiting behind it, once per card and session
 stretch; it re-arms when the agent works again, the card moves or the run
 changes. Why it happens: a session in a terminal Dark Army hosts is never
@@ -1158,7 +1164,8 @@ helper could not repair in its three rounds, and a card they asked to see first.
 press such a card again by itself. A STOP on the test limits alone stops being
 one once the person approved every raise it named (`limits_stop` is
 `approved`, `docs/test-budget.md`): the Lead following it then gets its
-`finished` milestone and presses.
+`finished` milestone and presses. One with no raise standing is that Lead's
+too, not the person's (`limits_stopped`).
 
 **A review that ended without a verdict** and will not repeat reaches him
 once, as the same `⛔ Merge stopped on …` line, saying a usage limit, a
@@ -1190,7 +1197,10 @@ merging with such news is theirs whatever its marker. A denial that goes on
 to "except" or "but" is not a denial. A Lead's `finished` milestone never goes
 out for a card whose review said STOP.
 
-**His own filing.** A question or a part that asks whether to merge is
+**His own filing.** A question, a part or an option that asks for a higher
+test limit is refused first (`chief.raise_question`,
+`chief.RAISE_REFUSAL`), and a Lead's closing question that asks for one gets
+that answer from him. A question or a part that asks whether to merge is
 refused (`chief.MERGE_ASK_REFUSAL`), unless the card it names (by `card_id` or
 title) has a STOP, a conflict or a failed check. A ready `merge` needs the person's words
 in `persons_word` (`chief.READY_MERGE_WORD_REFUSAL` without them), checked for
@@ -1344,7 +1354,8 @@ states it. He files a question with `dark_army_queue_ask` (lane `blocking`,
 or `risky` for spending, deleting or publishing, his recommendation first)
 only when the person must decide: a STOP, a conflict or failed check, or a
 question a card or delegate cannot settle. Whether to merge is not one (*He
-decides on Review & merge*). He also files, with `ready`,
+decides on Review & merge*), and neither is a higher test limit, whose answer
+is no. He also files, with `ready`,
 something the person asked for that is finished and waits on their pick
 (*The question queue*, *Ready items*). He never files next steps or a
 stand-by offer, never asks again about what was answered or handed off, and

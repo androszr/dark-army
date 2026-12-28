@@ -136,6 +136,9 @@ struct SnapshotIndex {
     private var refiningCard: [String: BoardCard] = [:]
     /// The first card of each id, as `board.cards.first { $0.id == … }` finds it.
     private var cardByID: [String: BoardCard] = [:]
+    /// Each card's *sooner* slot (`PhoneCardReorder`), so a Board row looks
+    /// it up instead of scanning the whole board for its neighbours.
+    private var soonerByID: [String: PhoneCardReorder.Slot] = [:]
 
     init() {}
 
@@ -166,7 +169,25 @@ struct SnapshotIndex {
                 refiningCard[card.refineSessionId] = card
             }
         }
+        // Each column as drawn, once: a card's neighbour is the one above it
+        // in the same project (`Board.reorderNeighbours`' rule).
+        let board = snapshot.board
+        for column in Set(board.cards.map(\.column)) {
+            var above: [String: BoardCard] = [:]
+            for card in board.projectScreenCards(in: column) where card.column == column {
+                if let one = above[card.project],
+                   let slot = PhoneCardReorder.slot(
+                    moving: card.id, up: true, column: column,
+                    in: [(id: one.id, priority: one.priority),
+                         (id: card.id, priority: card.priority)]) {
+                    soonerByID[card.id] = slot
+                }
+                above[card.project] = card
+            }
+        }
     }
+
+    func sooner(id: String) -> PhoneCardReorder.Slot? { soonerByID[id] }
 
     func card(id: String) -> BoardCard? { cardByID[id] }
 

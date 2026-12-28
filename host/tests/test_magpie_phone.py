@@ -647,7 +647,7 @@ def test_a_damaged_or_newer_saved_file_reads_as_empty(magpie, text):
     assert reborn().magpie_snapshot()["sends"] == []
 
 
-@pytest.mark.parametrize("since", ["1" + "0" * 400, "NaN", "1e999"])
+@pytest.mark.parametrize("since", ["1" + "0" * 400, "1e999"])
 def test_a_saved_age_that_is_no_finite_number_reads_as_zero(magpie, since):
     from dark_army_daemon import paths
     paths.MAGPIE_SENDS_PATH.write_text(

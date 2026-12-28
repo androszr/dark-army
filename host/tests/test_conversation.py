@@ -120,7 +120,32 @@ def test_synthetic_prompts_and_reasoning_never_become_turns():
     }, acc)
     fold_grok({"type": "user", "content": "<user_info>OS: macos</user_info>"}, acc)
     fold_grok({"type": "reasoning", "content": "thinking"}, acc)
+
+    def command(name, args=""):
+        content = (f"<command-message>{name}</command-message>\n"
+                   f"<command-name>/{name}</command-name>")
+        if args:
+            content += f"\n<command-args>{args}</command-args>"
+        return {"type": "user", "timestamp": "2026-12-28T10:00:00Z",
+                "message": {"content": content}}
+
+    fold_claude(command("compact"), acc)
+    fold_claude(command("clear"), acc)
+    fold_claude(command("buildidea", "implement plans/x.md"), acc)
+    fold_claude({
+        "type": "user",
+        "timestamp": "2026-12-28T10:00:00Z",
+        "message": {"content": "<system-reminder><command-name>/waiting"
+                               "</command-name></system-reminder>"},
+    }, acc)
     assert acc.turns == []
+    # A /waiting is the one command the chat shows, as the person's line.
+    sent = conversation._Accum()
+    fold_claude(command("waiting"), sent)
+    assert [(t.kind, t.text) for t in sent.turns] == [("user", "/waiting")]
+    assert sent.turns[0].ts > 0
+    fold_claude(command("waiting", "more"), sent)
+    assert [t.text for t in sent.turns] == ["/waiting", "/waiting more"]
 
 
 def test_tool_turns_carry_a_brief_and_results_carry_a_summary_never_the_bytes():

@@ -37,7 +37,7 @@ struct AgentRow: View {
         LookRow(symbol: "person", title: facts.title, detail: facts.detail, opens: opens,
                 face: (slug: facts.face, state: facts.state),
                 trailing: facts.end.words, trailingTone: tone,
-                note: facts.note, onNote: putAway)
+                note: facts.note.isEmpty ? nil : (facts.note, putAway))
             .onChange(of: facts.noteID + facts.note, initial: true) { _, _ in
                 if !facts.note.isEmpty { noted() }
             }

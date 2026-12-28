@@ -1319,9 +1319,11 @@ async def _limit_chat(chat, monkeypatch, tmp_path):
     with monkeypatch.context() as m:
         m.setattr(c.d, "_board_call", cards)
         for n in (1, 2):
+            c.says(f"Raise the test limit for card {n}.")
             ok, detail = await c.d._limits_file(
                 "bob", f"host +3 tests +0.42 s on card/{n} as {'a' * 64} "
-                       "because it guards the merge")
+                       "because it guards the merge",
+                f"Raise the test limit for card {n}")
             assert ok, detail
     return c
 

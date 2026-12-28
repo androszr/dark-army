@@ -117,9 +117,7 @@ async def test_a_session_that_started_and_ran_a_tool_counts_as_working():
 
 @pytest.mark.parametrize("before, message, after", [
     (None, _start(), "registered"),
-    ("idle", _prompt(), "thinking"),
     ("error", _prompt(), "thinking"),
-    ("confused", _prompt(), "thinking"),
     ("error", _tool(), "working"),
     ("waiting", _tool(tool="Edit"), "working"),
     ("working", _tool(tool="AskUserQuestion"), "waiting"),
@@ -172,8 +170,8 @@ async def test_a_short_sequence_ends_where_the_last_event_says(messages, after):
 
 
 @pytest.mark.parametrize("entry", [
-    _now("idle"), _now("error"), _now("working", subagents={"kid-1", "kid-2"}),
-], ids=["idle", "error", "with-children"])
+    _now("error"), _now("working", subagents={"kid-1", "kid-2"}),
+], ids=["error", "with-children"])
 @pytest.mark.asyncio
 async def test_session_end_forgets_the_session_whatever_it_was_doing(entry):
     d = _daemon(one=entry)

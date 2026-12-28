@@ -413,6 +413,7 @@ class ChiefMixin:
         card = await self._board_call("get", card_id)
         if not card:
             return None, "no card has that id"
+        held = self._limit_held(card_id) or merges.limits_only(card)
         ok, detail = await self.review_merge_card(card_id)
         if not ok:
             return None, str(detail or "Dark Army refused the review")
@@ -421,7 +422,7 @@ class ChiefMixin:
         after = await self._board_call("get", card_id) or {}
         landed = str(after.get("merge_state") or "") == "merged"
         if not landed and self._lead_may(session_id, after or card)[0]:
-            self._chief_coordinate(session_id, card_id)
+            self._chief_coordinate(session_id, card_id, held)
         try:
             self._log_event("chief_card_reviewed",
                             project=str(card.get("project") or ""),
@@ -440,6 +441,7 @@ class ChiefMixin:
     async def _chief_review_group(self, session_id: str, ids: list,
                                   reason: str) -> tuple:
         by = "chief" if self._is_chief_session(session_id) else "lead"
+        held = {cid for cid in ids if self._limit_held(cid)}
         ok, detail = await self.review_merge_batch(ids, reason, by)
         if not ok:
             return None, str(detail or "Dark Army refused the review")
@@ -450,7 +452,7 @@ class ChiefMixin:
                 continue
             cards.append(card)
             if self._lead_may(session_id, card)[0]:
-                self._chief_coordinate(session_id, cid)
+                self._chief_coordinate(session_id, cid, cid in held)
             try:
                 self._log_event(
                     "chief_card_reviewed",
@@ -2946,7 +2948,16 @@ class ChiefMixin:
             r.get("tab") == tab for r in
             self._chief_state().setdefault("coordinating", {}).values())
 
-    def _chief_coordinate(self, session_id: str, card_id: str) -> None:
+    def _limit_held(self, card_id: str) -> bool:
+        """Whether the card as the board holds it is held by the limit on
+        tests alone. Read before a press, which clears a red check."""
+        return any(isinstance(c, dict) and str(c.get("id")) == card_id
+                   and merges.limits_only(c)
+                   for c in (getattr(self, "_board_state", None) or {}
+                             ).get("cards") or ())
+
+    def _chief_coordinate(self, session_id: str, card_id: str,
+                          held: bool = False) -> None:
         """A Lead Agents tab carrying Bob's hand-off pressed something on
         `card_id`: from now on it coordinates that card, and the card's
         milestones — a question, a parked question, a plan attached, a stop,
@@ -2967,6 +2978,10 @@ class ChiefMixin:
         handoff = (state["delegations"].get(session_id)
                    or state.setdefault("handed", {}).get(session_id) or {})
         old = coord.get(card_id) or {}
+        # With no record, this press on a card held by the limit alone is the
+        # one resend.
+        sent = (old.get("limits_sent", 0) if old
+                else int(held or bool(card) and merges.limits_only(card)))
         coord[card_id] = {
             "tab": entry["tab"], "label": entry["label"], "at": time.time(),
             "terminal": self._delegate_tab_handle(entry["tab"]),
@@ -2978,6 +2993,7 @@ class ChiefMixin:
                 "d_sig", str(card.get("decision_question") or "")),
             "stop_sig": self._card_stop_sig(card),
             "merge_sig": self._card_merge_sig(card),
+            "limits_sent": sent,
         }
         if len(coord) > chief.MAX_COORDINATED * chief.MAX_LEAD_AGENTS:
             oldest = min(coord, key=lambda k: float(coord[k].get("at") or 0))
@@ -3148,11 +3164,19 @@ class ChiefMixin:
                 marks["d_sig"] = dq
             if (not kind and merge_sig not in ("", "approved")
                     and merge_sig != rec.get("merge_sig")):
-                kind = "merge_stopped"
-                ask = (chief.merge_stop_words(
-                           merge_sig,
-                           str(card.get("merge_unjudged") or ""))
-                       or merges.stop_words(card))
+                if merges.limits_only(card):
+                    # No question for the person: sent on once, then it stands.
+                    sent = rec.get("limits_sent", 0)
+                    kind = "limits_stopped"
+                    ask = (chief.LIMITS_LAST_STEP if sent
+                           else chief.LIMITS_AGAIN_STEP)
+                    marks["limits_sent"] = sent + 1
+                else:
+                    kind = "merge_stopped"
+                    ask = (chief.merge_stop_words(
+                               merge_sig,
+                               str(card.get("merge_unjudged") or ""))
+                           or merges.stop_words(card))
                 marks["merge_sig"] = merge_sig
             elif not merge_sig:
                 marks["merge_sig"] = ""
@@ -4619,6 +4643,7 @@ class ChiefMixin:
         if not self._chief_ask_settle(ask_id=ask_id):
             return False, "that question is no longer waiting"
         self._lead_route_item_dismissed(ask_id)
+        self._limits_dismissed(ask_id)
         return True, "dismissed"
 
     # --- filing a decision: dark_army_queue_ask ---------------------------------
@@ -4682,6 +4707,12 @@ class ChiefMixin:
             heads = [p["header"] for p in parts if p["header"]]
             if heads:
                 about = " \u00b7 ".join(heads)
+        titles = self._board_titles()
+        if any(chief.raise_question(q, o, titles) for q, o in (
+                [(p["question"], p["options"]) for p in parts]
+                or [(question, options
+                     if isinstance(options, (list, tuple)) else ())])):
+            return False, self._refuse_raise("queue")
         if not str(ready or "").strip():
             titles = self._board_titles()
             asked_now = ([(p["question"], p["options"]) for p in parts]
@@ -4824,7 +4855,8 @@ class ChiefMixin:
             return {"ok": ok, "detail": detail}
         if card_id == daemon_test_limits.CARD_ID:
             ok, detail = await self._limits_file(
-                session_id, str(msg.get("question") or ""))
+                session_id, str(msg.get("question") or ""),
+                str(msg.get("persons_word") or "")[:MAX_WORD_CHARS])
             return {"ok": ok, "detail": detail}
         card = None
         if card_id and len(card_id) <= 64 and self._is_chief_session(session_id):
@@ -5341,16 +5373,20 @@ class ChiefMixin:
 
     def _settle_line(self, target: str, words: str, label: str) -> str:
         """The line for a block the Chief Agent settles, counted."""
+        titles = self._board_titles()
+        if chief.asks_raise(words, titles):
+            self._refuse_raise("report")
+            return chief.settle_line(target, words, label, titles)
         b = chief.ask_block(words)
         marked = bool(b) and chief.SETTLE_MARKER.lower() in words[
             b.start:b.after].lower()
-        why = ("merge" if chief.merge_owned(words, self._board_titles())
+        why = ("merge" if chief.merge_owned(words, titles)
                else "marked" if marked else "permission")
         try:
             self.track_event("lead_question_settled", {"why": why})
         except Exception:
             logger.debug("could not count a settled question", exc_info=True)
-        return chief.settle_line(target, words, label)
+        return chief.settle_line(target, words, label, titles)
 
     def _chief_report_lines(self, state: dict, sid: str, target: str,
                             words: str, label: str) -> tuple:

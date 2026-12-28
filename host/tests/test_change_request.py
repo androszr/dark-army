@@ -120,7 +120,7 @@ def test_clean_blank_crlf_and_control_characters():
 
 def test_clean_refuses_over_the_limit_and_never_cuts():
     words, why = ccr.clean("x" * ccr.MAX_CHARS)
-    assert (len(words), why) == (1000, "")
+    assert (len(words), why) == (3900, "")
     words, why = ccr.clean("x" * (ccr.MAX_CHARS + 1))
     assert words == "" and why == ccr.TOO_LONG_REFUSAL
 
@@ -172,7 +172,7 @@ def test_words_and_the_move_land_in_one_update(store, project):
 def test_too_long_leaves_the_card_done_with_its_close_fields(store, project):
     card = _done(store, project)
     after, why = store.update(card["id"], {"column_name": "backlog",
-                                           "change_request": "x" * 1001})
+                                           "change_request": "x" * 3901})
     assert after is None and why == ccr.TOO_LONG_REFUSAL
     now = store.get(card["id"])
     assert now["column_name"] == "done" and now["closed_by"] == "user"
@@ -625,11 +625,19 @@ async def test_a_person_s_phone_may_say_what_should_change(
     d, store = daemon
     card = _done(store, project)
     monkeypatch.setattr(devices, "is_bot", lambda device: device == "bot-x")
+    words = ("a long pasted line\n" * 300)[:ccr.MAX_CHARS - 1] + "Z"
     status, _, body = await _door(d)._lan_run(
         "board_reset", {"card_id": card["id"], "column_name": "backlog",
-                        "change_request": WORDS}, device_id="phone-1")
+                        "change_request": words}, device_id="phone-1")
     assert status == 200, body
-    assert store.get(card["id"])["change_request"] == WORDS
+    now = store.get(card["id"])
+    assert (now["column_name"], len(now["change_request"])) == ("backlog", 3900)
+    assert now["change_request"] == words
+    # The note that keeps the words after a Start holds all of them.
+    note = ccr.thread_note(words)
+    assert len(note) <= board_mod.MAX_MESSAGE_CHARS
+    store.add_message(card["id"], "bob", note, "note", "")
+    assert store.messages(card["id"])[-1]["text"] == note
 
 
 # --- Refine ------------------------------------------------------------------------
@@ -717,6 +725,10 @@ def test_the_swift_limit_matches_the_daemon_s():
 def test_the_phone_reads_the_marker_before_it_asks():
     view = (REPO / "ios/BobPhone/CardDetailView.swift").read_text()
     assert "board.changeRequestSupported" in view
+    # The page's own button stands under the state panel, before the tabs.
+    page = view.split("private func summaryTab(", 1)[1]
+    assert page.index("CardStatePanel(now)") < page.index(
+        "PhoneCardLayout.asksForChange(") < page.index("tabs(now)")
     assert "change_request_supported" in (
         REPO / "ios/BobPhone/Models.swift").read_text()
 

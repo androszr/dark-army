@@ -210,7 +210,7 @@ struct MacSilentCard: View {
 /// `PhoneRouter`. The full Needs you list is pushed on this tab's own stack.
 /// It follows no project choice: a waiting agent is never hidden.
 struct DashboardView: View {
-    @EnvironmentObject private var sheets: PhoneSheetRouter
+    @Environment(\.phoneSheets) private var sheets
     @EnvironmentObject private var choice: PhoneProjectChoice
     @ObservedObject var client: PhoneClient
     @ObservedObject private var press = AskPress.shared
@@ -265,7 +265,7 @@ struct DashboardView: View {
         .sheet(item: $roadStage, onDismiss: {
             guard let card = roadCard else { return }
             roadCard = nil
-            sheets.show(.card(card))
+            sheets?.show(.card(card))
         }) { stage in
             RoadStageSheet(stage: stage, client: client, project: choice.name,
                            onCard: { card in
@@ -345,6 +345,7 @@ struct DashboardView: View {
     }
 
     private func openItem(_ item: PhoneInboxItem) {
+        guard let sheets else { return }
         PhoneInboxRoute.open(item, snapshot: snapshot, sheets: sheets,
                              choice: choice, on: .dashboard)
     }
