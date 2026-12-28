@@ -169,8 +169,8 @@ a path) for two fields. Statuses: `pending`, `changed`, `unchanged`,
 
 | Field | Read from | Rules |
 |---|---|---|
-| `hooks` | `_hooks_current()` before and after `app._install_hooks_at_launch()` — the handler script byte-current **and Claude Code's** groups current; Grok's and Codex's files have no say on the row | `unchanged` when current before and after; `changed` when it became current; `failed` otherwise, with `hooks.claude_settings_problem()` as the detail (the file and the remedy: not UTF-8, byte order mark, comments, not JSON with the line, not an object, read-only folder, `~/.claude` a file). The launch step never raises. *Reinstall hooks* records the same way and alerts *Hooks not installed* with that reason. |
-| `login_item` | `first_run.apply_first_run()` → `FirstRunReport`, then `app._repair_login_item_if_stale` in `__init__` | **Writing never loads** (`launchd.py`): the job is `RunAtLoad` and the app is running, so a bootstrap would start a second copy. An installed app's item is `/usr/bin/open -g -a <bundle>` (its own interpreter run with `-m` finds no module and exits 1); a source run's is `-m dark_army_menubar.app` with `host/` as the working folder. A write is `changed`, its detail naming the next login and drawn verbatim (*login item set up, starts at your next login*; *updated* for a repair, which `is_stale()` asks for when the command or folder differs). A translocated copy records nothing: `skipped`, *move Dark Army to Applications first*, and a `.pending` marker beside the plist makes the next launch from a real place write it. A write that raises is `failed` and the app keeps starting; a plist already there is `unchanged`; a stub returning `None` is `unknown`. `FIRST_RUN_PREFERENCES` holds `channel_enabled: true` alone. |
+| `hooks` | `_hooks_current()` before and after `app._install_hooks_at_launch()` — the handler script byte-current **and Claude Code's** groups current; Grok's and Codex's files have no say on the row | `unchanged` when current before and after; `changed` when it became current; `failed` otherwise, with `hooks.claude_settings_problem()` as the detail (the file and the remedy: not UTF-8, byte order mark, comments, not JSON with the line, not an object, read-only folder, `~/.claude` a file, a link to a file that is not there, which is never written through). The launch step never raises. *Reinstall hooks* records the same way and alerts *Hooks not installed* with that reason. |
+| `login_item` | `first_run.apply_first_run()` → `FirstRunReport`, then `app._repair_login_item_if_stale` in `__init__` | **Writing never loads** (`launchd.py`): the job is `RunAtLoad` and the app is running, so a bootstrap would start a second copy. An installed app's item is `/usr/bin/open -g -a <bundle>`, with `AssociatedBundleIdentifiers` naming the app so System Settings need not list it as `open` (its own interpreter run with `-m` finds no module and exits 1); a source run's is `-m dark_army_menubar.app` with `host/` as the working folder. A write is `changed`, its detail naming the next login and drawn verbatim (*login item set up, starts at your next login*; *updated* for a repair, which `is_stale()` asks for when the command or folder differs). An app outside `/Applications` and `~/Applications` (a disk image, Downloads, a translocated copy) records nothing and leaves an item already there alone: `failed` with *move Dark Army to Applications first* (the status that draws the detail), and, where there is no item, a `.pending` marker beside the plist makes the next launch from Applications write it. A write that raises is `failed` and the app keeps starting; a plist already there is `unchanged`; a stub returning `None` is `unknown`. `FIRST_RUN_PREFERENCES` holds `channel_enabled: true` alone. |
 
 It rides the context push as `settings["launch"]` and is drawn by
 `FirstRunChecklist.launchLine`: *This launch: hooks current; login item
@@ -187,13 +187,22 @@ a background completion may update the line, never open a panel — and a
 result landing before the app exists is held in the report until the first
 push.
 
+**A login item the person switched off** (System Settings, General, Login
+Items). The repair keeps the label, never runs `launchctl enable` or
+`bootstrap`, and only rewrites the plist. Neither `launchd.plist(5)` nor
+`launchctl(1)` says how that switch is kept, and `launchctl print-disabled`
+lists only `enable`/`disable` overrides, so **check by hand**: switch the item
+off, update, launch once, log out and in, and see that it stays off and the
+app stays down. The name System Settings shows needs the same Mac.
+
 ## Setup rows
 
 What this Mac still lacks (`dark_army_menubar/setup_checks.py`). On the wire:
 `settings["setup_rows"]` on the context push, a list beside `launch`, so an
 older panel ignores the key and draws nothing wrong. Looked at again on the
-menu bar's 30 s limits worker (never the AppKit thread), so a row goes away by
-itself.
+menu bar's 30 s limits timer, on a thread of its own (`setup-check`, one at a
+time, never the AppKit thread and never in the limit bars' way), so a row goes
+away by itself. A change is pushed at once.
 
 Each row is `{"id", "state", "title", "detail", "command"}`, all strings.
 `state` is `ok` or `problem`; an `ok` row carries empty words and is drawn as
@@ -205,19 +214,34 @@ unknown id or state. Order, when present:
 | id | `problem` when | title | command |
 |---|---|---|---|
 | `apple_tools` | the only `python3` is Apple's stub and `xcode-select -p` fails or names a missing folder (the stub is never run) | *Apple's command line tools are missing* | `xcode-select --install` |
-| `claude_code` | `claude` is on neither PATH, the known list nor the login shell's PATH (asked again after 5 minutes) | *Claude Code was not found* | empty |
+| `claude_code` | `claude` is on neither PATH, the known list nor the login shell's PATH (the words and command differ for a shell other than zsh and bash) | *Claude Code was not found* | empty; for another shell, a link into `~/.local/bin` |
 | `app_location` | the bundle is outside `/Applications` and `~/Applications` (a source run never is) | *Move Dark Army to Applications* | empty |
-| `daemon_port` | the loopback bind failed; added at push time, and the list may hold this row alone before the first check | *Another Dark Army is running on this Mac* | empty |
+| `daemon_port` | the loopback bind failed; added at push time, and the list may hold this row alone before the first check | *Dark Army's address on this Mac is taken* | empty |
 
 Claude Code arriving after launch, with the board server's switch on and no
 install marker, registers the server without a restart.
 
-**A port somebody else holds.** The daemon tries the bind again every 10 s
-(`API_RETRY_SECONDS`), and the context push carries a top-level
-`api_blocked` string: non-empty, the panel drops its stream and everything
-read from it and connects to nothing, because the holder (another account's
-Dark Army) would answer its ungated reads. Empty or absent, it connects as
-usual. The panel's `client.context.apiBlocked` is that string.
+**The login shell** (`subprocess_env.ShellAsk`) runs the person's whole
+profile, so it is rationed: asked no sooner than 5 minutes after a miss, and
+after 3 misses only once more each time a person opens Dark Army
+(`setup_checks.look_again`), or on a relaunch. Every wait on it is bounded and
+the answer is read as soon as its line is in; a file or folder anybody may
+write is refused.
+
+**A port somebody else holds.** Every 10 s the daemon connects to it (never a
+trial bind), and takes it only after it has stayed free for 180 s
+(`API_FREE_SECONDS`), longer than the holder's rebuild and restart, so a
+waiting account does not take the port from one that is only restarting. The
+first bind at launch is not delayed.
+
+**The panel connects to nothing until the port is known to be its own.** That
+is a non-empty `desk_token` on the context push, with an empty or absent
+`api_blocked`. Two exceptions: a push with no `desk_token` key at all (a menu
+bar from before the token; `client.context.olderApp`) and a panel run by hand
+(`client.byHand`). `api_blocked` non-empty is the daemon saying somebody else
+holds the port. Losing the right to connect drops the stream and everything
+read (the snapshot, the finished column, the card holds, usage, history and
+insights). `client.context.apiBlocked` is the string to draw.
 
 ## Denied notifications
 

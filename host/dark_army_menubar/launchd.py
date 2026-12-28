@@ -24,6 +24,9 @@ from . import dev_build
 logger = logging.getLogger("dark-army.launchd")
 
 PLIST_LABEL = "com.dark-army.menubar"
+#: The app's own bundle id (`setup.py`). Named in the installed app's item so
+#: that System Settings can show it as Dark Army and not as `open`.
+BUNDLE_ID = "com.bob-companion.menubar"
 PLIST_PATH = Path.home().joinpath("Library", "LaunchAgents", PLIST_LABEL + ".plist")
 
 
@@ -65,8 +68,9 @@ def is_enabled() -> bool:
 
 class EnableResult(NamedTuple):
     """What `enable()` actually did. `written` is the plist on disk; `deferred`
-    is a copy macOS runs from a temporary place (translocation), where nothing
-    is recorded until the app has been moved. `detail` is one safe sentence."""
+    is an app outside Applications (a disk image, Downloads, a translocated
+    copy), whose path is not recorded until it has been moved. `detail` is one
+    safe sentence."""
 
     written: bool
     detail: str
@@ -86,18 +90,26 @@ REPAIRED_DETAIL = "login item updated, starts at your next login"
 MOVE_FIRST_DETAIL = "move Dark Army to Applications first"
 
 
+def in_applications(bundle: Path) -> bool:
+    """Under `/Applications` or `~/Applications`: a place that stays."""
+    homes = (Path("/Applications"), Path.home() / "Applications")
+    return any(home in bundle.parents for home in homes)
+
+
 def _job() -> Optional[dict]:
     """What the login item should run, or None where no path may be recorded:
-    a translocated copy's path is gone at the next login. `open` brings a copy
+    an app outside Applications (a disk image above all) may be gone at the
+    next login, and an item already there is then left alone. `open` brings a copy
     already running forward and never starts a second; `-g` keeps it in the
     background."""
     bundle = dev_build.bundle_path() if dev_build.is_frozen() else None
     if bundle is None:
         return {"ProgramArguments": [sys.executable, *SOURCE_ARGUMENTS_TAIL],
                 "WorkingDirectory": str(SOURCE_DIRECTORY)}
-    if "/AppTranslocation/" in str(bundle):
+    if not in_applications(bundle):
         return None
-    return {"ProgramArguments": ["/usr/bin/open", "-g", "-a", str(bundle)]}
+    return {"ProgramArguments": ["/usr/bin/open", "-g", "-a", str(bundle)],
+            "AssociatedBundleIdentifiers": [BUNDLE_ID]}
 
 
 def _write_plist(job: dict) -> None:
@@ -132,7 +144,9 @@ def repair_stale_login_item() -> EnableResult:
     """Rewrite a login item that would start something else.
 
     Called from the first launch after an app move, a package rename or the
-    move to `open`. The old job is booted out — unless its running pid is this
+    move to `open`. **Never `launchctl enable` and never `bootstrap`, and the
+    label stays**: an item the person switched off is remembered by macOS
+    against it, and rewriting the plist is not switching it on. The old job is booted out — unless its running pid is this
     process, which a bootout would end — and the new plist is written."""
     job = _job()
     if job is None:
@@ -166,7 +180,8 @@ def is_stale() -> bool:
     if recorded is None or job is None:
         return False
     return any(recorded.get(key) != job.get(key)
-               for key in ("ProgramArguments", "WorkingDirectory"))
+               for key in ("ProgramArguments", "WorkingDirectory",
+                           "AssociatedBundleIdentifiers"))
 
 
 def disable() -> None:

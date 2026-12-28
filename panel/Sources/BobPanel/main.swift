@@ -389,6 +389,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         // A `--hidden` instance is launched into a window nobody has asked for
         // yet, and it may sit there for hours. It starts held; `show` releases it.
         client.visible = !owned
+        client.byHand = !owned && !driven
         client.start()
         readCommands(quitOnEOF: owned || driven)
         // Run by hand (`swift run`) it should just appear; the menu-bar app

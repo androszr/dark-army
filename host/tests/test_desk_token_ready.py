@@ -43,14 +43,24 @@ async def test_observers_hear_once_the_token_is_minted():
 @pytest.mark.asyncio
 async def test_a_failed_bind_announces_nothing(monkeypatch):
     """Another account holds the port: the panel is told not to connect, no
-    token is announced, and the bind is tried until it takes."""
+    token is announced, and the port is taken only once it has stayed free for
+    longer than its holder's restart."""
     monkeypatch.setattr(daemon_module, "API_RETRY_SECONDS", 0.001)
+    monkeypatch.setattr(daemon_module, "API_FREE_SECONDS", 0.08)
+    holder = await asyncio.start_server(lambda r, w: w.close(), "127.0.0.1", 0)
     d = BobDaemon()
     d._api = _Api(fail=True)
+    d._api.port = holder.sockets[0].getsockname()[1]
     obs = _Observer(d)
     d._observers.append(obs)
     await d._start_loopback_api()
     assert obs.seen == [] and "another account" in d.api_blocked()
     d._api.fail = False
+    await asyncio.sleep(0.02)
+    assert d.desk_token() == ""  # still theirs
+    holder.close()
+    await holder.wait_closed()
+    await asyncio.sleep(0.02)
+    assert d.desk_token() == ""  # free, but not for long enough
     await asyncio.wait_for(d._api_retry_task, 1)
     assert d.api_blocked() == "" and d.desk_token() == "minted"

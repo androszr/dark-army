@@ -26,8 +26,12 @@ from __future__ import annotations
 
 import os
 import pwd
+import selectors
 import signal
+import stat
 import subprocess
+import threading
+import time
 from typing import Mapping, Optional
 
 
@@ -180,10 +184,70 @@ def user_shell() -> str:
     return shell if os.access(shell, os.X_OK) else ""
 
 
-#: The longest a login shell may take to say where a program is.
+#: The longest a login shell may take to say where a program is, and how long
+#: it gets to leave once it has said it.
 SHELL_WHICH_SECONDS = 10.0
+SHELL_EXIT_SECONDS = 2.0
 
 _WHICH_MARK = "dark-army-which:"
+_WHICH_READ_BYTES = 1 << 20
+
+
+def _marked(data: bytes) -> Optional[str]:
+    """What the marker line says, once the whole line is in; else None."""
+    for line in data.split(b"\n")[:-1]:
+        if line.startswith(_WHICH_MARK.encode()):
+            return line[len(_WHICH_MARK):].decode("utf-8", "replace").strip()
+    return None
+
+
+def _read_until_marked(pipe) -> str:
+    """The marker line's answer, "" at the deadline or at end of output.
+
+    Never waits for the pipe to close: a profile that leaves a helper running
+    (`something &`, or one in a session of its own) holds it open for good."""
+    deadline = time.monotonic() + SHELL_WHICH_SECONDS
+    seen = b""
+    with selectors.DefaultSelector() as selector:
+        selector.register(pipe, selectors.EVENT_READ)
+        while True:
+            left = deadline - time.monotonic()
+            if left <= 0 or not selector.select(left):
+                return ""
+            chunk = os.read(pipe.fileno(), 4096)
+            if not chunk:
+                return ""
+            seen = (seen + chunk)[-_WHICH_READ_BYTES:]
+            found = _marked(seen)
+            if found is not None:
+                return found
+
+
+def _end_shell(proc, answered: bool) -> None:
+    """Reap the shell, every wait bounded. One that will not leave, or never
+    answered, is ended with what it started: its own session, so nobody
+    else's is in the group. A helper the profile left behind a shell that
+    did leave is the person's and is left running."""
+    try:
+        proc.wait(timeout=SHELL_EXIT_SECONDS if answered else 0)
+        return
+    except subprocess.TimeoutExpired:
+        pass
+    try:
+        os.killpg(proc.pid, signal.SIGKILL)
+    except OSError:
+        pass
+    try:
+        proc.wait(timeout=SHELL_EXIT_SECONDS)
+    except subprocess.TimeoutExpired:
+        pass
+
+
+def _anyone_may_write(path: str) -> bool:
+    try:
+        return bool(os.stat(path).st_mode & stat.S_IWOTH)
+    except OSError:
+        return True
 
 
 def login_shell_which(name: str) -> str:
@@ -191,10 +255,11 @@ def login_shell_which(name: str) -> str:
 
     For a program installed by a tool that only a shell profile puts on PATH
     (nvm, volta, asdf, mise, fnm, pnpm). The program is looked up, never run.
-    **Blocking** (the person's profile runs): worker threads only. The answer
-    is untrusted text, so only an absolute path to an existing executable
-    file comes back. Off with `USER_SHELL_ENV`, and for a shell
-    `user_shell` does not know."""
+    **Blocking** (the person's profile runs, at most `SHELL_WHICH_SECONDS`
+    and the exit waits): worker threads only. The answer is untrusted text, so
+    only an absolute path to an existing executable file comes back, and
+    neither the file nor its folder may be writable by everyone. Off with
+    `USER_SHELL_ENV`, and for a shell `user_shell` does not know."""
     shell = user_shell() if USER_SHELL_ENV else ""
     if not shell:
         return ""
@@ -205,31 +270,66 @@ def login_shell_which(name: str) -> str:
         proc = subprocess.Popen(
             [shell, "-l", "-i", "-c", script], stdin=subprocess.DEVNULL,
             stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
-            env=clean_env(), start_new_session=True)
+            env=clean_env(), cwd=os.path.expanduser("~"),
+            start_new_session=True)
     except OSError:
         return ""
+    found = ""
     try:
-        out, _ = proc.communicate(timeout=SHELL_WHICH_SECONDS)
-    except subprocess.TimeoutExpired:
-        # The shell and whatever its profile started: its own session, so
-        # nothing of anybody else's is in the group.
-        try:
-            os.killpg(proc.pid, signal.SIGKILL)
-        except OSError:
-            pass
-        proc.communicate()
+        found = _read_until_marked(proc.stdout)
+    finally:
+        proc.stdout.close()
+        _end_shell(proc, bool(found))
+    if not (os.path.isabs(found) and os.path.isfile(found)
+            and os.access(found, os.X_OK)):
         return ""
-    for line in out.decode("utf-8", "replace").splitlines():
-        if not line.startswith(_WHICH_MARK):
-            continue
-        found = line[len(_WHICH_MARK):].strip()
-        if os.path.isabs(found) and os.path.isfile(found) \
-                and os.access(found, os.X_OK):
-            # The folder resolved, the name kept: fnm answers through a
-            # per-shell link that goes with that shell.
-            return os.path.join(os.path.realpath(os.path.dirname(found)),
-                                os.path.basename(found))
-    return ""
+    # The folder resolved, the name kept: fnm answers through a per-shell
+    # link that goes with that shell.
+    folder = os.path.realpath(os.path.dirname(found))
+    found = os.path.join(folder, os.path.basename(found))
+    if _anyone_may_write(found) or _anyone_may_write(folder):
+        return ""
+    return found
+
+
+#: A miss is asked again no sooner than this, and after `SHELL_MISSES` in a
+#: row only when a person looks (`ShellAsk.look_again`) or on a relaunch:
+#: asking runs their whole profile.
+SHELL_ASK_AGAIN_SECONDS = 300.0
+SHELL_MISSES = 3
+
+
+class ShellAsk:
+    """`login_shell_which` for one program, remembered and rationed."""
+
+    def __init__(self, name: str):
+        self.name = name
+        self.found = ""
+        self._asked_at: Optional[float] = None
+        self._misses = 0
+        self._lock = threading.Lock()
+
+    def ask(self) -> str:
+        """The answer, asking when one is due. **Blocking, but bounded**:
+        worker threads only."""
+        with self._lock:
+            if self.found and os.access(self.found, os.X_OK):
+                return self.found
+            now = time.monotonic()
+            if self._asked_at is not None and (
+                    self._misses >= SHELL_MISSES
+                    or now - self._asked_at < SHELL_ASK_AGAIN_SECONDS):
+                return ""
+            self._asked_at = now
+            self.found = login_shell_which(self.name)
+            self._misses = 0 if self.found else self._misses + 1
+            return self.found
+
+    def look_again(self) -> None:
+        """A person is looking: one more ask is allowed, still no sooner than
+        `SHELL_ASK_AGAIN_SECONDS` after the last. Takes no lock, so the
+        AppKit thread may call it."""
+        self._misses = min(self._misses, SHELL_MISSES - 1)
 
 
 def shell_argv(argv, shell: Optional[str] = None) -> list:

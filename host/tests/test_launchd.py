@@ -70,6 +70,11 @@ def test_an_installed_app_opens_its_bundle_and_repairs_the_old_item(agent, monke
     assert data["ProgramArguments"] == [
         "/usr/bin/open", "-g", "-a", "/Applications/Dark Army.app"]
     assert "WorkingDirectory" not in data
+    assert data["AssociatedBundleIdentifiers"] == [launchd.BUNDLE_ID]
+    del data["AssociatedBundleIdentifiers"]
+    plist.write_bytes(plistlib.dumps(data))
+    assert launchd.is_stale() is True  # listed as `open` without it
+    launchd.repair_stale_login_item()
     assert "bootstrap" not in [c[1] for c in _launchctl(calls)]
     assert launchd.is_stale() is False
 
@@ -84,10 +89,33 @@ def test_a_translocated_copy_records_nothing_until_it_is_moved(agent, monkeypatc
     from dark_army_menubar import app
     app._repair_login_item_if_stale()
     assert plist.exists() and not launchd.is_pending()
-    # An item that is already right is left alone by a translocated copy.
-    _bundle(monkeypatch, "/private/var/x/AppTranslocation/1/d/Dark Army.app")
+    # An item that works is left alone by a copy that is not in Applications.
+    kept = plist.read_bytes()
+    _bundle(monkeypatch, "/Volumes/Dark Army/Dark Army.app")
     assert launchd.is_stale() is False
+    assert launchd.repair_stale_login_item().deferred is True
+    assert launchd.enable().deferred is True and plist.read_bytes() == kept
     assert calls == []
+
+
+def test_an_item_naming_another_interpreter_module_or_bundle_is_stale(
+        agent, monkeypatch):
+    plist, _, _ = agent
+    launchd.enable()
+    good = plistlib.loads(plist.read_bytes())
+
+    def stale_with(*argv):
+        plist.write_bytes(plistlib.dumps({**good, "ProgramArguments": list(argv)}))
+        return launchd.is_stale()
+
+    assert stale_with("/elsewhere/python3", *launchd.SOURCE_ARGUMENTS_TAIL)
+    assert stale_with(sys.executable, "-m", "other_package.app")
+    assert stale_with(sys.executable)  # starts no app
+    _bundle(monkeypatch, "/Applications/Dark Army.app")
+    launchd.enable()
+    assert launchd.is_stale() is False
+    _bundle(monkeypatch, "/Applications/Tools/Dark Army.app")
+    assert launchd.is_stale() is True
 
 
 def test_disable_boots_out_and_removes_the_plist(agent):

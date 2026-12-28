@@ -2042,6 +2042,9 @@ def claude_settings_problem(settings_path=None) -> str:
         try:
             data = path.read_bytes()
         except FileNotFoundError:
+            if path.is_symlink():
+                return (f"{name} links to a file that is not there: restore "
+                        "it or remove the link" + again)
             data = None
         if data is not None:
             if data.startswith(b"\xef\xbb\xbf"):
@@ -2097,7 +2100,8 @@ def read_claude_settings(for_write: bool = False,
     try:
         path.parent.mkdir(parents=True, exist_ok=True)
         if not path.exists():
-            return True, {}
+            # A link to nothing is the person's to mend, never written through.
+            return not path.is_symlink(), {}
     except OSError:
         # `~/.claude` is a file, or cannot be looked into.
         return False, {}
@@ -2126,9 +2130,28 @@ def load_claude_settings() -> dict:
 #: The name of the one copy kept from before Dark Army's first edit.
 FIRST_COPY_SUFFIX = ".before-dark-army"
 
-#: What a settings file Dark Army has already edited holds: its script paths.
-_OUR_TRACES = (b"dark-army-notify", b"/.dark-army/", b"bob-companion-notify",
-               b"/.bob-companion/")
+#: The scripts Dark Army's entries run, under either of its names.
+_OUR_SCRIPTS = ("dark-army-notify", "dark-army-shunt", "dark-army-statusline",
+                "bob-companion-notify", "bob-companion-statusline")
+
+
+def _holds_our_entries(data: bytes) -> bool:
+    """Whether a hook group or the status line in this file runs one of Dark
+    Army's scripts. A path merely mentioned (a person's own deny rule) is not
+    an edit of Dark Army's; a file that does not parse was never written."""
+    try:
+        settings = json.loads(data.decode("utf-8"))
+        line = settings.get("statusLine") or {}
+        commands = [line.get("command")]
+        for groups in (settings.get("hooks") or {}).values():
+            for group in groups:
+                commands += [h.get("command") for h in _group_hooks(group)]
+    except (ValueError, AttributeError, TypeError):
+        return False
+    return any(
+        os.path.basename(word) in _OUR_SCRIPTS
+        for command in commands if isinstance(command, str) and command.split()
+        for word in (command.split()[0], command.split()[-1]))
 
 
 def _keep_first_copy(path: Path) -> None:
@@ -2143,12 +2166,23 @@ def _keep_first_copy(path: Path) -> None:
         data = path.read_bytes()
     except FileNotFoundError:
         return
-    if any(trace in data for trace in _OUR_TRACES):
+    if _holds_our_entries(data):
         return
-    fd = os.open(copy_path, os.O_WRONLY | os.O_CREAT | os.O_EXCL,
-                 stat.S_IMODE(path.stat().st_mode))
-    with os.fdopen(fd, "wb") as f:
-        f.write(data)
+    # Whole or not at all: a full disk must not leave a cut-short file that
+    # counts as the copy. 0600: a settings file may carry a key.
+    fd, tmp_name = tempfile.mkstemp(dir=str(path.parent),
+                                    prefix=copy_path.name + ".", suffix=".tmp")
+    try:
+        with os.fdopen(fd, "wb") as f:
+            f.write(data)
+        os.chmod(tmp_name, 0o600)
+        os.replace(tmp_name, copy_path)
+    except OSError:
+        try:
+            os.unlink(tmp_name)
+        except OSError:
+            pass
+        raise
 
 
 def _write_target(path: Path, settings_path) -> Path:
@@ -2158,6 +2192,8 @@ def _write_target(path: Path, settings_path) -> Path:
     if not path.is_symlink():
         return path
     target = Path(os.path.realpath(path))
+    if not target.exists():
+        raise OSError(f"{path.name} is a link to a file that is not there")
     if settings_path and str(target) == os.path.realpath(CLAUDE_SETTINGS_PATH):
         return path
     return target

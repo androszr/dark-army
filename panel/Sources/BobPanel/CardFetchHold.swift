@@ -47,4 +47,12 @@ final class CardFetchHold {
     var thread = HeldMap<[CardMessage]>(capacity: 24)
     /// Keyed on the card id.
     var timeline = HeldMap<CardTimelineReport>(capacity: 24)
+
+    /// Forget everything held: it came from a daemon that is not ours.
+    func reset() {
+        workRecord = HeldMap(capacity: 24)
+        runRecord = HeldMap(capacity: 24)
+        thread = HeldMap(capacity: 24)
+        timeline = HeldMap(capacity: 24)
+    }
 }

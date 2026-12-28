@@ -2155,11 +2155,14 @@ class _HookStep(NamedTuple):
     error_kind: str = ""
 
 
-#: How often a port somebody else holds is tried again, and what is said.
+#: How often a port somebody else holds is looked at, how long it must then
+#: stay free before this daemon takes it (longer than the holder's rebuild and
+#: restart, so a restart never loses it to the waiting one), and what is said.
 API_RETRY_SECONDS = 10.0
+API_FREE_SECONDS = 180.0
 API_BLOCKED_WORDS = ("Another program holds Dark Army's port, usually Dark "
                      "Army in another account on this Mac. Nothing is shown "
-                     "until it is free.")
+                     "until it has stayed free for three minutes.")
 
 
 class BobDaemon(BoardVerbsMixin, CardSizeMixin, IssueVerbsMixin,
@@ -8020,15 +8023,40 @@ class BobDaemon(BoardVerbsMixin, CardSizeMixin, IssueVerbsMixin,
             self._notify_observers("on_desk_token_ready")
 
     async def _retry_loopback_api(self) -> None:
+        """Take the port once it has been free for `API_FREE_SECONDS`."""
+        loop = asyncio.get_running_loop()
+        free_since = None
         while True:
             await asyncio.sleep(API_RETRY_SECONDS)
+            if not await self._api_port_free():
+                free_since = None
+                continue
+            if free_since is None:
+                free_since = loop.time()
+            if loop.time() - free_since < API_FREE_SECONDS:
+                continue
             try:
                 await self._api.start()
             except OSError:
+                free_since = None
                 continue
             self._api_blocked = ""
             self._notify_observers("on_api_blocked_changed")
             return
+
+    async def _api_port_free(self) -> bool:
+        """Whether nothing listens there. Asked by connecting, never by
+        binding: a trial bind could take the port from under its owner's
+        restart."""
+        try:
+            _, writer = await asyncio.wait_for(
+                asyncio.open_connection("127.0.0.1", self._api.port), 1.0)
+        except ConnectionRefusedError:
+            return True
+        except (OSError, asyncio.TimeoutError):
+            return False
+        writer.close()
+        return False
 
     def api_blocked(self) -> str:
         """Why the loopback API is not this daemon's, or "". Safe from any

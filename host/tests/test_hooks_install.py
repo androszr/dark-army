@@ -1216,6 +1216,10 @@ def test_a_settings_file_nobody_can_use_is_explained_and_costs_no_launch(
     finally:
         folder.chmod(0o700)
     settings.unlink()
+    settings.symlink_to(tmp_path / "gone" / "settings.json")
+    assert "not there" in launched()
+    assert not (tmp_path / "gone").exists()
+    settings.unlink()
     for extra in folder.glob("*"):
         extra.unlink()
     folder.rmdir()
@@ -1228,7 +1232,10 @@ def test_a_linked_settings_file_stays_a_link_with_one_copy_from_before(
         tmp_path, monkeypatch):
     target = tmp_path / "dotfiles" / "settings.json"
     target.parent.mkdir()
-    target.write_text('{"model": "mine"}')
+    # A path of ours in the person's own deny rule is not an edit of ours.
+    before = ('{"model": "mine", "permissions": '
+              '{"deny": ["Read(~/.dark-army/api-token)"]}}')
+    target.write_text(before)
     target.chmod(0o600)
     link = tmp_path / ".claude" / "settings.json"
     link.parent.mkdir()
@@ -1239,13 +1246,30 @@ def test_a_linked_settings_file_stays_a_link_with_one_copy_from_before(
     copy_path = link.with_name("settings.json.before-dark-army")
     assert link.is_symlink() and "dark-army-notify" in target.read_text()
     assert stat.S_IMODE(target.stat().st_mode) == 0o600
-    assert copy_path.read_text() == '{"model": "mine"}'
+    assert copy_path.read_text() == before
+    assert stat.S_IMODE(copy_path.stat().st_mode) == 0o600
     hooks.write_claude_settings({"model": "other"})
-    assert copy_path.read_text() == '{"model": "mine"}'
+    assert copy_path.read_text() == before
+    # A file already holding our entries is not copied as "before" them.
+    hooks.install_claude_hooks()
+    copy_path.unlink()
+    hooks.write_claude_settings({"model": "other"})
+    assert not copy_path.exists()
     # Another account's file linked to the main one is not written through.
     theirs = tmp_path / "second" / "settings.json"
     theirs.parent.mkdir()
     theirs.symlink_to(link)
     hooks.write_claude_settings({"model": "second"}, settings_path=theirs)
     assert not theirs.is_symlink() and "other" in target.read_text()
+    # A full disk leaves no cut-short file that would count as the copy.
+    copy_path.unlink(missing_ok=True)
+    target.write_text('{"model": "mine"}')
+
+    def full(*_args):
+        raise OSError("no space")
+
+    monkeypatch.setattr(hooks.os, "replace", full)
+    with pytest.raises(OSError):
+        hooks.write_claude_settings({"model": "x"})
+    assert not list(link.parent.glob("settings.json.before-dark-army*"))
 

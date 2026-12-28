@@ -30,6 +30,9 @@ extension DaemonClient {
         /// Why the daemon's port is somebody else's (another account's Dark
         /// Army), or empty. Non-empty, the panel connects to nothing.
         var apiBlocked: String = ""
+        /// The menu bar is one from before the desk token: its pushes carry no
+        /// such key, so no token is coming.
+        var olderApp = false
         /// The email each Claude account signed in with, keyed by account id
         /// (`"main"` for Main), for the usage chips' hover. Pushed on this
         /// pipe only — the API never carries an email — and empty with one

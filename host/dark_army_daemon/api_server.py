@@ -975,6 +975,11 @@ class ApiServer:
                     self._host, self._port)
 
     @property
+    def port(self) -> int:
+        """The loopback port this server binds."""
+        return self._port
+
+    @property
     def lan_listening(self) -> bool:
         return self._lan_server is not None
 
