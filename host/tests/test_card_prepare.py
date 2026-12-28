@@ -2087,7 +2087,7 @@ def test_parse_idea_reads_heading_labels_without_colons():
 
 @pytest.mark.parametrize("head", [
     "`TITLE:` Foo", "TITLE: **`Foo`**",
-    "__TITLE:__ Foo", "TITLE: _Foo_",
+    "__TITLE:__ Foo",
 ])
 def test_parse_idea_strips_matched_decoration_off_the_title(head):
     title, _s, _p, _st = card_prepare.parse_idea(

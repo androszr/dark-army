@@ -37,7 +37,10 @@ downloaded again.
 (`docs/session-state-contract.md`, *A finished session's scratch folder*):
 the target is one of those shapes and not a symlink; no live session owns it;
 no process of this user has a cwd or an open file inside it, from a scan in
-the same pass (a failed scan deletes nothing); it has been quiet for long
+the same pass (a failed scan deletes nothing); a person's press walks the
+folder and looks at the processes again just before each delete, and finds a
+running Claude session no list shows (`claude_processes`,
+`unlisted_sessions`); it has been quiet for long
 enough (`SETTLE_SECONDS` after a real end, `IDLE_SECONDS` for an orphan); and
 on the end path the session's own recorded pid is no longer its harness.
 
@@ -67,7 +70,7 @@ from typing import Callable, Iterable, Optional
 
 import psutil
 
-from .session_registry import RegistryReading
+from .session_registry import RegistryReading, read_registry_strict
 from .session_stats import TranscriptIndex
 
 logger = logging.getLogger("dark-army.scratch")
@@ -518,6 +521,103 @@ def held_paths() -> Optional[frozenset[str]]:
     return frozenset(held)
 
 
+#: The words Claude Code's own service processes carry after ``claude``: its
+#: daemon, its pty host and the two Chrome bridges. None of them runs a
+#: session. ``--bg-spare`` and ``--daemon-worker`` are not here: a claimed
+#: spare can be one. Apart from `dispatch._SUBCOMMANDS`, which judges a
+#: card's prompt.
+_SERVICE_WORDS = frozenset({
+    "daemon", "--bg-pty-host", "bg-pty-host", "--chrome-native-host",
+    "--claude-in-chrome-mcp",
+})
+
+
+def _is_claude_session(words: list, commands: frozenset) -> bool:
+    """Is this command line a Claude session? Its first or second word has the
+    file name ``claude`` (the second covers ``node …/claude``) and the word
+    after that is neither one of `commands` nor a service process's. Narrower than
+    `pid_resolver.looks_like_claude` on purpose, which matches a ``claude``
+    path anywhere in a line: one false match here turns the Free button off."""
+    for i, word in enumerate(words[:2]):
+        if os.path.basename(word) == "claude":
+            if i + 1 >= len(words):
+                return True
+            after = words[i + 1]
+            return after not in commands and after not in _SERVICE_WORDS
+    return False
+
+
+def claude_processes(commands: frozenset = frozenset()
+                     ) -> Optional[dict[int, str]]:
+    """``{pid: its CLAUDE_CONFIG_DIR or ""}`` for every process of this user
+    that is a Claude session, or None when that cannot be told — and None
+    means nothing is deleted. A process that is gone is skipped. One that
+    cannot be read is skipped only when its name is not ``claude``; a session
+    whose environment cannot be read is never skipped."""
+    uid = os.getuid()
+    found: dict[int, str] = {}
+    try:
+        for proc in psutil.process_iter():
+            session = False
+            try:
+                if proc.uids().real != uid:
+                    continue
+                words = proc.cmdline()
+                if not words:       # nothing to judge: as good as refused
+                    raise psutil.AccessDenied(proc.pid)
+                if not _is_claude_session(words, commands):
+                    continue
+                session = True
+                found[proc.pid] = proc.environ().get("CLAUDE_CONFIG_DIR") or ""
+            except psutil.NoSuchProcess:        # gone, or a zombie
+                continue
+            except (psutil.Error, OSError, SystemError, RuntimeError):
+                if session:
+                    raise
+                try:
+                    name = proc.name()
+                except psutil.NoSuchProcess:
+                    continue
+                if name == "claude":
+                    raise
+    except Exception:
+        logger.warning("Scratch: could not look for running Claude sessions",
+                       exc_info=True)
+        return None
+    return found
+
+
+def unlisted_sessions(processes: Optional[dict], listed: Iterable,
+                      alive: Callable[..., bool]) -> Optional[frozenset[str]]:
+    """The session ids of the running Claude processes, read from each one's
+    own account folder. An entry of `listed` only excuses a pid whose own
+    folder names nothing: a file a crashed session left may carry a pid since
+    reused. None when a pid can be neither read nor excused while it is still
+    `alive`, or when `processes` is None."""
+    if processes is None:
+        return None
+    known = {entry.pid for entry in listed}
+    found: set[str] = set()
+    for pid, folder in processes.items():
+        ids: set[str] = set()
+        complete = True
+        # An empty or relative folder names no account to read.
+        if os.path.isabs(folder):
+            reading = read_registry_strict([os.path.join(folder, "sessions")])
+            complete = reading.complete
+            ids = {e.session_id for e in reading.entries
+                   if e.pid == pid and _SID.match(e.session_id)}
+        if ids:
+            found |= ids
+        elif pid in known and complete:
+            continue
+        elif alive(pid, "claude"):
+            logger.warning("Scratch: the running Claude process %d is in no "
+                           "session list; every folder stays", pid)
+            return None
+    return frozenset(found)
+
+
 def remove(path, roots: Roots, stop: Optional[threading.Event] = None,
            size: int = 0) -> int:
     """Delete `path` after re-running `_target_ok`, **through a handle on the
@@ -639,6 +739,11 @@ def _no_running() -> RegistryReading:
     return RegistryReading((), True, "")
 
 
+def _no_unlisted() -> Optional[frozenset]:
+    """The default `unlisted`: no process table to read."""
+    return frozenset()
+
+
 @dataclass
 class _Claim:
     """What one transcript of one live session has said about its
@@ -664,7 +769,8 @@ class ScratchSweeper:
                  resolve: Callable[[str], str] = _unresolved,
                  needs_record: Callable[[str], bool] = _every_session,
                  running: Callable[[], RegistryReading] = _no_running,
-                 records: Optional[Callable] = None):
+                 records: Optional[Callable] = None,
+                 unlisted: Callable[[], Optional[frozenset]] = _no_unlisted):
         self.roots = roots
         self._owner_alive = owner_alive
         self._held = held
@@ -673,6 +779,8 @@ class ScratchSweeper:
         self._resolve = resolve
         self._needs_record = needs_record
         self._running = running
+        # The running sessions no list shows (`unlisted_sessions`).
+        self._unlisted = unlisted
         # (sids, index) -> ({sid: every transcript}, complete); `resolve`'s one
         # answer for a sweeper built without it.
         self._records = records or self._resolved_records
@@ -691,7 +799,7 @@ class ScratchSweeper:
         # path -> wall-clock time before which a candidate refused as held, or
         # whose delete failed, is not walked or tried again (either path).
         self._deferred: dict[str, float] = {}
-        # True when the last pass stopped because the process scan failed.
+        # True when the last pass stopped because a process look failed.
         self.last_unchecked = False
 
     @property
@@ -804,6 +912,19 @@ class ScratchSweeper:
             problem = "an entry had no usable id or pid"
         return running | self._alive_recent(recent_owners), running, problem
 
+    def _look(self, press: bool) -> tuple[Optional[frozenset], frozenset]:
+        """The process scan and, on a press, the running sessions no list
+        shows. A failure of either answers ``(None, frozenset())``."""
+        try:
+            held = self._held()
+            extra = self._unlisted() if press else frozenset()
+        except Exception:
+            logger.warning("Scratch: the process look failed", exc_info=True)
+            return None, frozenset()
+        if held is None or extra is None:
+            return None, frozenset()
+        return held, extra
+
     def _verdict(self, folder, live: frozenset, held: Optional[frozenset],
                  s: Survey, cutoff: float, sid: str = "",
                  protected: frozenset = frozenset(),
@@ -812,9 +933,9 @@ class ScratchSweeper:
         """The one decision on one folder, for the pass and the report alike:
         None means it may go, otherwise the reason it stays. Every condition
         lives here and nowhere else. `held` is the process scan (None: it
-        failed, so everything stays); the pass calls this once with
-        ``frozenset()`` before the scan — the scan is taken once, at the
-        moment of removal, where it is asked again."""
+        failed, so everything stays). The pass first asks with ``frozenset()``
+        while it collects, then asks again at removal with a real scan: the
+        timer's one for the pass, a press's one per folder."""
         if (sid and sid in live) or self._owned_by_live(Path(folder), live):
             return "live_owner"
         real = os.path.realpath(folder)
@@ -965,20 +1086,32 @@ class ScratchSweeper:
         self._log_held_back(held_back, unplaced, press)
 
         removed: list[tuple[str, str, int]] = []
-        if candidates:
-            held = self._held()
+        # The timer takes one scan for the whole pass; a press looks again
+        # just before each delete.
+        held: Optional[frozenset] = frozenset()
+        extra: frozenset = frozenset()
+        if candidates and not press:
+            held, extra = self._look(press)
             if held is None:
                 self.last_unchecked = True
-                return []
+                candidates = []
+        if candidates:
             for c in candidates:
                 if self._stop.is_set():
                     break
+                walk = c.survey
+                if press:
+                    walk = survey(c.path, c.cutoff, self._stop)
+                    held, extra = self._look(press)
+                    if held is None:
+                        self.last_unchecked = True
+                        break
                 try:
                     now_live = frozenset(live_ids())
                     running, now_listed, now_problem = self._owners(
                         recent_owners)
-                    now_live |= running | alive_recent
-                    now_listed |= listed
+                    now_live |= running | alive_recent | extra
+                    now_listed |= listed | extra
                 except Exception:
                     logger.info("Scratch: kept %s (live sessions unknown)", c.path)
                     continue
@@ -988,7 +1121,7 @@ class ScratchSweeper:
                 if now_problem and not problem:
                     problem = now_problem
                     self._log_lists(problem, press)
-                reason = self._verdict(c.path, now_live, held, c.survey,
+                reason = self._verdict(c.path, now_live, held, walk,
                                        c.cutoff, c.sid, protected,
                                        now_problem, now_listed)
                 if reason == "held":
@@ -997,7 +1130,8 @@ class ScratchSweeper:
                     continue
                 if reason is not None:
                     continue
-                freed = remove(c.path, roots, self._stop, c.size)
+                freed = remove(c.path, roots, self._stop,
+                               walk.size if press else c.size)
                 if os.path.lexists(c.path):
                     # Failed (or stopped): logged by `remove`, once per deferral.
                     if not press:
@@ -1049,7 +1183,7 @@ class ScratchSweeper:
         """How much the scratch folders take and how much a press would free
         now: the pass's own enumeration, survey (whole trees) and `_verdict`,
         at `SETTLE_SECONDS`. Removes nothing and does not drain the pending
-        queue; asks `live_ids` once and the process scan once. Raises what
+        queue; asks `live_ids` once and looks at the processes once. Raises what
         `live_ids` raises (the caller answers "unavailable")."""
         if self.roots is None:
             return SpaceReport(available=False, measured_at=self._clock())
@@ -1057,6 +1191,9 @@ class ScratchSweeper:
         alive_recent, listed, problem = self._owners(
             tuple(recent_owners or ()))
         live |= alive_recent
+        held, extra = self._look(True)
+        live |= extra
+        listed |= extra
         search_problem = self._refresh_memo(live)
         now = self._clock()
         cutoff = now - SETTLE_SECONDS
@@ -1064,7 +1201,6 @@ class ScratchSweeper:
         entries = [e for e in self.pending() if now_mono - e.at <= PENDING_MAX_SECONDS]
         protected, protected_problem = self._protected(entries, live)
         problem = problem or search_problem or protected_problem
-        held = self._held()
 
         # key -> (folder, ended sid); the ended sessions' folders first.
         items: dict[str, tuple[Path, str]] = {}
