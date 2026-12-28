@@ -6,8 +6,7 @@ import XCTest
 ///
 /// `host/tests/test_phone_widget.py` asserts that `TickRing.spoken(` is
 /// *called*, that `rotationHours = 12`, and the hero's literals. None of
-/// that reaches the arithmetic: the 30° comfort step, the
-/// `min`/`max` clamps, the three-way centre, the double-modulus that keeps a
+/// that reaches the arithmetic: the `max` clamps, the three-way centre, the double-modulus that keeps a
 /// pre-1970 bucket in range, or the deliberate exclusion of `faces` from
 /// `figures`.
 ///
@@ -31,58 +30,11 @@ import XCTest
 @MainActor
 final class WidgetTileTests: XCTestCase {
 
-    // MARK: - the ring's step
-
-    func testTheStepIsThirtyDegreesUpToTheComfortFloor() {
-        XCTAssertEqual(TickRing.step(live: 0), 30.0, accuracy: 0.0001)
-        XCTAssertEqual(TickRing.step(live: 1), 30.0, accuracy: 0.0001)
-        XCTAssertEqual(TickRing.step(live: 12), 30.0, accuracy: 0.0001)
-    }
-
-    func testAboveTheFloorTheCircleIsDividedByTheRealCount() {
-        XCTAssertEqual(TickRing.step(live: 13), 360.0 / 13.0, accuracy: 0.0001)
-    }
-
-    // MARK: - the ticks
-
-    func testTicksAscendByTheStepWithTheNeedyOnesHeavyAndFirst() {
-        let ticks = TickRing.ticks(needsYou: 2, working: 3)
-        XCTAssertEqual(ticks.count, 5)
-        let step = TickRing.step(live: 5)
-        for (index, tick) in ticks.enumerated() {
-            XCTAssertEqual(tick.degrees, Double(index) * step, accuracy: 0.0001)
-            XCTAssertEqual(tick.heavy, index < 2, "tick \(index)")
-        }
-    }
-
-    func testNegativeCountsClampToZeroRatherThanCrashing() {
-        // `0..<live` traps on a negative bound; the clamps are what stops a
-        // ragged snapshot taking the tile down.
-        XCTAssertTrue(TickRing.ticks(needsYou: -3, working: -2).isEmpty)
-        XCTAssertEqual(TickRing.ticks(needsYou: -3, working: 2).count, 2)
-    }
-
-    // MARK: - thinning and the pen widths
-
-    func testThinningIsWholeUpToTwelveAndLowerAbove() {
-        XCTAssertEqual(TickRing.thinning(live: 0), 1.0, accuracy: 0.0001)
-        XCTAssertEqual(TickRing.thinning(live: 12), 1.0, accuracy: 0.0001)
-        XCTAssertLessThan(TickRing.thinning(live: 24), 1.0)
-        XCTAssertGreaterThan(TickRing.thinning(live: 24), 0.0)
-    }
-
-    func testThePenWidthsHoldTheirFloorsOnACrowdedRing() {
-        XCTAssertEqual(TickRing.heavyWidth(live: 100), 1.6, accuracy: 0.0001)
-        XCTAssertEqual(TickRing.hairWidth(live: 100), 0.6, accuracy: 0.0001)
-        XCTAssertGreaterThan(TickRing.heavyWidth(live: 1),
-                             TickRing.hairWidth(live: 1))
-    }
-
     // MARK: - the centre
 
-    func testAnIdleCentreDrawsADashAndSaysIdle() {
+    func testAnIdleCentreDrawsNoFigureAndSaysIdle() {
         let centre = TickRing.centre(needsYou: 0, working: 0, stale: false)
-        XCTAssertEqual(centre.text, "–")
+        XCTAssertEqual(centre.text, "")
         XCTAssertEqual(centre.caption, "IDLE")
         XCTAssertFalse(centre.waiting)
     }
@@ -187,11 +139,9 @@ final class WidgetTileTests: XCTestCase {
         let idle = try summary(#"{"needsYou":0,"working":3,"todo":418}"#)
         XCTAssertFalse(idle.heroIsNeedsYou)
         XCTAssertEqual(idle.heroLine, "3 working")
-        XCTAssertEqual(idle.countsLine, "418 to-do")
         let busy = try summary(#"{"needsYou":2,"working":3,"todo":418}"#)
         XCTAssertTrue(busy.heroIsNeedsYou)
         XCTAssertEqual(busy.heroLine, "2 need you")
-        XCTAssertEqual(busy.countsLine, "3 working \u{00B7} 418 to-do")
     }
 
     func testTheLargeTileNamesAnEmptyFleetInWords() throws {
@@ -293,7 +243,17 @@ final class WidgetTileTests: XCTestCase {
             FleetSummary.self, from: Data(#"{"needsYou":1,"working":2,"todo":3}"#.utf8))
         XCTAssertTrue(note.fleet.isEmpty)
         XCTAssertTrue(note.stages.isEmpty)
-        XCTAssertNil(note.reviewLine)
+        XCTAssertNil(note.toReview)
+        XCTAssertTrue(note.nextUp.isEmpty)
+        let junk = try summary("""
+        {"toReview":"x","nextUp":"y","fleet":[{"project":7}],\
+        "bars":[{"provider":"claude","label":"7d","percent":12,"account":3}]}
+        """)
+        XCTAssertNil(junk.toReview)
+        XCTAssertTrue(junk.nextUp.isEmpty)
+        XCTAssertEqual(junk.fleet.first?.project, "")
+        XCTAssertEqual(junk.bars.first?.account, "")
+        XCTAssertEqual(junk.bars.first?.window, "the week")
     }
 
     func testAStageMissingKeysStillDecodes() throws {
@@ -301,26 +261,6 @@ final class WidgetTileTests: XCTestCase {
             FleetSummary.self,
             from: Data(#"{"stages":[{"column":"done","count":3}]}"#.utf8))
         XCTAssertEqual(note.stages, [FleetSummary.Stage(column: "done", count: 3)])
-        XCTAssertEqual(note.reviewLine, "3 to review")
-    }
-
-    func testTheFleetListLeavesOutTheTopWaiterAndKeepsTheCap() {
-        let rows = ["a", "b", "c", "d"].map {
-            FleetSummary.Face(slug: $0, name: $0, doing: "x", rule: "work", sessionId: $0)
-        }
-        let note = FleetSummary(top: FleetSummary.Top(kind: "question", sessionId: "a"),
-                                fleet: rows)
-        XCTAssertEqual(note.fleetRows(cap: 2).map(\.sessionId), ["b", "c"])
-        XCTAssertEqual(FleetSummary(fleet: rows).fleetRows(cap: 3).map(\.sessionId),
-                       ["a", "b", "c"])
-        XCTAssertTrue(note.fleetRows(cap: 0).isEmpty)
-    }
-
-    func testTheMediumTileDrawsFourStagesAndNoReviewLineForAnEmptyDone() {
-        let note = FleetSummary(stages: ["prep", "backlog", "in_progress", "done", "deploy"]
-            .map { FleetSummary.Stage(column: $0, name: $0, count: 0) })
-        XCTAssertEqual(note.tileStages.map(\.column), ["prep", "backlog", "in_progress", "done"])
-        XCTAssertNil(note.reviewLine)
     }
 
     // MARK: - the new note keys and the tiles
@@ -328,9 +268,9 @@ final class WidgetTileTests: XCTestCase {
     func testAnOlderNoteHasNoWaitStartAndNoChiefCount() throws {
         let old = try summary(#"{"needsYou":1,"top":{"kind":"permission","session_id":"s1"}}"#)
         XCTAssertEqual(old.top?.since, 0)
-        XCTAssertEqual(old.chiefWaiting, 0)
+        XCTAssertNil(old.chiefWaiting)
         let junk = try summary(#"{"chiefWaiting":"x","top":{"since":"y"}}"#)
-        XCTAssertEqual(junk.chiefWaiting, 0)
+        XCTAssertNil(junk.chiefWaiting)
         XCTAssertEqual(junk.top?.since, 0)
         let new = try summary(#"{"chiefWaiting":3,"top":{"since":1700000000}}"#)
         XCTAssertEqual(new.chiefWaiting, 3)
@@ -343,7 +283,8 @@ final class WidgetTileTests: XCTestCase {
         XCTAssertEqual(FleetSummary(needsYou: 3).moreWaiting, "2 more wait")
         XCTAssertEqual(FleetSummary(needsYou: 2).moreWaiting, "1 more waits")
         XCTAssertEqual(FleetSummary(needsYou: 1).moreWaiting, "")
-        XCTAssertNil(ChiefTalkWidget.waitingLine(0))
+        XCTAssertNil(ChiefTalkWidget.waitingLine(nil))
+        XCTAssertEqual(ChiefTalkWidget.waitingLine(0), "No questions wait")
         XCTAssertEqual(ChiefTalkWidget.waitingLine(1), "1 question waits")
         XCTAssertEqual(ChiefTalkWidget.waitingLine(3), "3 questions wait")
     }
@@ -372,7 +313,7 @@ final class WidgetTileTests: XCTestCase {
         XCTAssertEqual(fresh.last?.date, Date(timeIntervalSince1970: 1_900))
         let late = ChiefTalkWidget.entries(note: note, now: Date(timeIntervalSince1970: 5_000))
         XCTAssertEqual(late.map(\.old), [true])
-        XCTAssertEqual(ChiefTalkWidget.entries(note: nil, now: Date()).map(\.waiting), [0])
+        XCTAssertEqual(ChiefTalkWidget.entries(note: nil, now: Date()).map(\.waiting), [nil])
     }
 
     /// A tile is dark in both looks: every pixel on a light iPhone is the
@@ -431,35 +372,208 @@ final class WidgetTileTests: XCTestCase {
             TileLooks.contrast(WidgetTheme.accentInk, WidgetTheme.accent, light), 4.5)
     }
 
-    /// Every tile in every state lays out inside its width: asking, quiet, old
-    /// numbers and never heard from.
+    /// Every tile in every state lays out inside its width and height, on the
+    /// widest, the SE and the zoomed SE phones. Sizes are the whole tile; the
+    /// content is inset as the pictures inset it.
     func testEveryTileLaysOut() {
-        var asking = FleetSummary(needsYou: 3, working: 4)
-        asking.top = FleetSummary.Top(kind: "permission", sessionId: "s1", requestId: "r1",
-                                      name: "Ledger", slug: "ledger", toolClass: "bash",
-                                      since: Date().timeIntervalSince1970 - 120)
-        let quiet = FleetSummary(working: 4, faces: faces(4))
-        for note in [asking, quiet] {
-            for stale in [false, true] {
-                let tiles: [(AnyView, CGSize)] = [
-                    (AnyView(SmallFleetView(summary: note, stale: stale)),
-                     CGSize(width: 142, height: 142)),
-                    (AnyView(MediumFleetView(summary: note, stale: stale, face: note.faces.first)),
-                     CGSize(width: 307, height: 142)),
-                    (AnyView(LargeFleetView(summary: note, stale: stale)),
-                     CGSize(width: 307, height: 324)),
-                    (AnyView(WideFleetView(summary: note, stale: stale)),
-                     CGSize(width: 157, height: 72)),
-                ]
-                for (tile, size) in tiles {
-                    let fit = UIHostingController(rootView: tile).sizeThatFits(in: size)
-                    XCTAssertLessThanOrEqual(fit.width, size.width + 0.5)
+        let now = Date().timeIntervalSince1970
+        let sizes: [(small: CGSize, medium: CGSize, large: CGSize)] = [
+            (CGSize(width: 170, height: 170), CGSize(width: 364, height: 170),
+             CGSize(width: 364, height: 382)),
+            (CGSize(width: 148, height: 148), CGSize(width: 321, height: 148),
+             CGSize(width: 321, height: 324)),
+            (CGSize(width: 141, height: 141), CGSize(width: 292, height: 141),
+             CGSize(width: 292, height: 311)),
+        ]
+        for (name, note, stale) in states(now) {
+            for size in sizes {
+                var tiles: [(String, AnyView, CGSize)] = []
+                if let note {
+                    tiles = [
+                        ("small", AnyView(SmallFleetView(summary: note, stale: stale)), size.small),
+                        ("medium", AnyView(MediumFleetView(summary: note, stale: stale,
+                                                          face: note.faces.first)), size.medium),
+                        ("large", AnyView(LargeFleetView(summary: note, stale: stale)), size.large),
+                    ]
+                } else {
+                    tiles = [("small", AnyView(NotConnectedView()), size.small),
+                             ("medium", AnyView(NotConnectedView()), size.medium),
+                             ("large", AnyView(NotConnectedView()), size.large)]
+                }
+                for (family, tile, box) in tiles {
+                    assertFits(tile.padding(14), box, "\(name) \(family) \(box.width)")
+                }
+            }
+            if let note {
+                assertFits(AnyView(WideFleetView(summary: note, stale: stale)).padding(0),
+                           CGSize(width: 153, height: 68), "\(name) wide")
+                assertFits(AnyView(CircularFleetView(summary: note, stale: stale)).padding(0),
+                           CGSize(width: 68, height: 68), "\(name) circle")
+            }
+        }
+    }
+
+    private func assertFits(_ view: some View, _ box: CGSize, _ name: String) {
+        let fit = UIHostingController(rootView: view).sizeThatFits(in: box)
+        XCTAssertLessThanOrEqual(fit.width, box.width + 0.5, name)
+        XCTAssertLessThanOrEqual(fit.height, box.height + 0.5, name)
+    }
+
+    /// Every state a tile can be in, with the longest words it carries.
+    private func states(_ now: Double) -> [(String, FleetSummary?, Bool)] {
+        let long = "Faster trail search on very long routes across the whole region"
+        let rows = ["ledger", "cipher", "vex", "relay"].map {
+            FleetSummary.Face(slug: $0, name: $0.capitalized, doing: "trails \u{00B7} " + long,
+                              rule: "work", sessionId: $0, project: "trails")
+        }
+        let fresh = FleetSummary.Bar(provider: "claude", label: "5h", percent: 61, stale: false,
+                                     account: "Claude work", window: "5 hours")
+        let stages = ["prep", "backlog", "in_progress", "done"].map {
+            FleetSummary.Stage(column: $0, name: $0, count: 188)
+        }
+        func note(working: Int, needs: Int, fleet: Int, bar: FleetSummary.Bar,
+                  question: Bool = false) -> FleetSummary {
+            var note = FleetSummary(needsYou: needs, working: working, generatedAt: now,
+                                    bars: [bar], fleet: Array(rows.prefix(fleet)),
+                                    stages: stages, chiefWaiting: 3)
+            note.toReview = 188
+            note.nextUp = (0..<3).map {
+                FleetSummary.Next(id: "c\($0)", title: long, queued: $0 == 2)
+            }
+            if needs > 0 {
+                note.top = FleetSummary.Top(kind: question ? "question" : "permission",
+                                            sessionId: "ledger",
+                                            requestId: question ? "" : "r1",
+                                            name: "Ledger", slug: "ledger", toolClass: "mcp",
+                                            since: now - 120)
+            }
+            return note
+        }
+        var unread = fresh
+        unread.stale = true
+        var old = note(working: 4, needs: 3, fleet: 4, bar: fresh)
+        old.generatedAt = now - 7200
+        return [
+            ("asking permission", note(working: 4, needs: 3, fleet: 4, bar: fresh), false),
+            ("asking question", note(working: 1, needs: 3, fleet: 4, bar: fresh,
+                                     question: true), false),
+            ("quiet", note(working: 4, needs: 0, fleet: 4, bar: fresh), false),
+            ("quiet one", note(working: 1, needs: 0, fleet: 1, bar: fresh), false),
+            ("nobody", note(working: 0, needs: 0, fleet: 0, bar: fresh), false),
+            ("no limits", note(working: 4, needs: 0, fleet: 4, bar: unread), false),
+            ("older note", FleetSummary(working: 4, generatedAt: now, faces: faces(4)), false),
+            ("old", old, true),
+            ("never heard", nil, false),
+        ]
+    }
+
+    // MARK: - nothing bare, and every press lands
+
+    func testNoStateSaysADashOrDrawsAnEmptyBar() {
+        let now = Date().timeIntervalSince1970
+        var said: [String] = []
+        for (name, note, stale) in states(now) {
+            guard let note else { continue }
+            said += [WidgetWords.head(note), WidgetWords.counts(note), note.oldLine,
+                     WidgetWords.toReview(note) ?? "", note.moreWaiting,
+                     WidgetWords.circle(note, stale: stale),
+                     TickRing.centre(needsYou: note.needsYou, working: note.working,
+                                     stale: stale).text]
+            said += WidgetWords.cells(note).map(\.name)
+            said.append(WidgetWords.limit(note.bars.first))
+            XCTAssertEqual(WidgetWords.hasBar(note.bars.first),
+                           note.bars.first?.stale == false, name)
+        }
+        // Nothing to review beside a finished column is not a warning.
+        let merged = FleetSummary(
+            stages: [.init(column: "done", name: "Done", count: 54, warn: true)], toReview: 0)
+        XCTAssertEqual(WidgetWords.cells(merged).map(\.warn), [false])
+        XCTAssertFalse(WidgetWords.hasBar(nil))
+        XCTAssertEqual(WidgetWords.limit(nil), "Limits not read yet")
+        XCTAssertEqual(WidgetWords.limit(FleetSummary.Bar(provider: "claude", percent: 60,
+                                                          account: "bob", window: "5 hours")),
+                       "60% of 5 hours \u{00B7} bob")
+        XCTAssertEqual(WidgetWords.limit(FleetSummary.Bar(provider: "claude", label: "7d",
+                                                          percent: 47)),
+                       "47% of the week \u{00B7} Claude")
+        for working in [nil, 0, 1, 6] {
+            for needs in [nil, 0, 1] {
+                for standing in [nil, 2] {
+                    let state = NeedsYouAttributes.ContentState(
+                        working: working, needsYou: needs, standingBy: standing)
+                    for stale in [false, true] {
+                        said += [state.quietTitle(stale: stale), state.quietDetail(stale: stale),
+                                 state.quietMark(stale: stale).spoken]
+                    }
                 }
             }
         }
-        let never = UIHostingController(rootView: NotConnectedView())
-            .sizeThatFits(in: CGSize(width: 142, height: 142))
-        XCTAssertLessThanOrEqual(never.width, 142.5)
+        for count in [nil, 0, 1, 3] { said.append(ChiefTalkWidget.waitingLine(count) ?? "") }
+        for words in said {
+            XCTAssertFalse(words.contains("\u{2013}") || words.contains("\u{2014}"), words)
+        }
+        func quiet(_ working: Int?, _ needs: Int?) -> NeedsYouAttributes.ContentState {
+            .init(working: working, needsYou: needs, standingBy: 2)
+        }
+        XCTAssertEqual(quiet(6, 0).quietTitle(stale: false), "6 agents working")
+        XCTAssertEqual(quiet(6, 0).quietDetail(stale: false),
+                       "Nobody needs you \u{00B7} 2 standing by")
+        XCTAssertEqual(quiet(1, 1).quietDetail(stale: false), "1 needs you \u{00B7} 2 standing by")
+        XCTAssertEqual(quiet(0, 0).quietTitle(stale: false), "Nobody is working")
+        XCTAssertEqual(quiet(nil, 0).quietTitle(stale: false), "Working count not known")
+        XCTAssertEqual(quiet(6, 0).quietTitle(stale: true), "6 agents were working")
+        XCTAssertEqual(quiet(6, 0).quietMark(stale: false).symbol, "checkmark")
+        XCTAssertEqual(quiet(6, 0).quietMark(stale: true).symbol, "clock")
+    }
+
+    func testEveryPressOpensWhatItNames() throws {
+        let now = Date().timeIntervalSince1970
+        var asking = FleetSummary(needsYou: 1, working: 2, generatedAt: now)
+        asking.top = FleetSummary.Top(kind: "question", sessionId: "s1", name: "Ledger")
+        let quiet = FleetSummary(working: 2, generatedAt: now)
+        let nobody = FleetSummary(generatedAt: now)
+        let needs = "bobphone://needs?from=widget"
+        let agents = "bobphone://fleet?from=widget"
+        let board = "bobphone://board?from=widget"
+        let named = "bobphone://fleet?session=s1&from=widget"
+        let table: [(WidgetPress.Family, [String])] = [
+            (.small, [named, agents, board, needs, needs]),
+            (.wide, [named, agents, board, needs, needs]),
+            (.circle, [needs, agents, agents, needs, needs]),
+            (.medium, [needs, agents, board, needs, needs]),
+            (.large, [needs, agents, board, needs, needs]),
+        ]
+        for (family, wanted) in table {
+            let got = [(asking, false), (quiet, false), (nobody, false), (quiet, true)]
+                .map { WidgetPress.address(family, $0.0, stale: $0.1).absoluteString }
+                + [WidgetPress.address(family, nil, stale: false).absoluteString]
+            XCTAssertEqual(got, wanted, "\(family)")
+        }
+        // The large tile's buttons sit under the asker, listed or not.
+        for listed in [["s1"], ["other", "s1"], ["other", "another"]] {
+            var note = asking
+            note.fleet = listed.map { .init(name: "Vex", sessionId: $0) }
+            let first = LargeFleetView(summary: note, stale: false).ordered.first
+            XCTAssertEqual(first?.sessionId, "s1", "\(listed)")
+            XCTAssertEqual(first?.name, listed.contains("s1") ? "Vex" : "Ledger")
+        }
+        XCTAssertEqual(FleetLinks.card("a1b2").absoluteString,
+                       "bobphone://board?card=a1b2&from=widget")
+        XCTAssertEqual(FleetLinks.card("a b&c").absoluteString, board)
+        let stages = ["prep", "backlog", "in_progress", "done"]
+            .map { FleetLinks.stage($0).absoluteString }
+        XCTAssertEqual(stages, ["prep", "backlog", "active", "done"]
+            .map { "bobphone://board?stage=\($0)&from=widget" })
+        XCTAssertEqual(FleetLinks.usageURL.absoluteString, "bobphone://usage?from=widget")
+        // The live card and the island: the waiter, else Needs you or Agents.
+        func live(_ session: String, _ needsYou: Int?) -> String {
+            FleetLinks.liveCard(kind: "question", runId: "", sessionId: session,
+                                needsYou: needsYou).absoluteString
+        }
+        XCTAssertEqual(live("s1", 1), "bobphone://fleet?session=s1&from=live_activity")
+        XCTAssertEqual(live("", 2), "bobphone://needs?from=live_activity")
+        XCTAssertEqual(live("", 0), "bobphone://fleet?from=live_activity")
+        XCTAssertEqual(live("", nil), "bobphone://fleet?from=live_activity")
     }
 }
 

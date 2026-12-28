@@ -57,6 +57,9 @@ def test_the_rule_picks_the_named_windows(tmp_path):
     start = rules_src.find("enum ComposerUsageRule")
     assert start >= 0, "no enum ComposerUsageRule"
     rule = _brace_chunk(rules_src, start)
+    widget_start = rules_src.find("enum WidgetUsageRule")
+    assert widget_start >= 0, "no enum WidgetUsageRule"
+    rule += "\n" + _brace_chunk(rules_src, widget_start)
     program = "import Foundation\n" + helper + "\n" + usage + "\n" + rule + r'''
 func decode(_ text: String) throws -> [UsageBar] {
     try JSONDecoder().decode([UsageBar].self, from: Data(text.utf8))
@@ -129,6 +132,40 @@ let absent = try decode("""
 """)
 assert(ComposerUsageRule.rows(tools: ["claude"], bars: absent)[0].figures[0].percent == nil)
 assert(ComposerUsageRule.rows(tools: ["claude"], bars: absent)[0].figures[0].stale == false)
+
+// The widget's limit: the account most agents use, among those freshly read.
+func bar(_ account: String, _ kind: String, _ percent: Double, _ stale: Bool = false,
+         _ provider: String = "claude") -> UsageBar {
+    try! decode("""
+    [{"kind":"\(kind)","provider":"\(provider)","account":"\(account)",\
+    "percent":\(percent),"stale":\(stale)}]
+    """)[0]
+}
+func account(_ id: String, _ sessions: Int, next: Bool = false) -> WidgetUsageRule.Account {
+    WidgetUsageRule.Account(id: id, label: id == "main" ? "Main" : id, sessions: sessions,
+                            next: next, main: id == "main")
+}
+func first(_ bars: [UsageBar], _ accounts: [WidgetUsageRule.Account]) -> String {
+    guard let pick = WidgetUsageRule.picks(bars: bars, accounts: accounts).first else { return "" }
+    return "\(pick.name)|\(pick.window)|\(Int(pick.percent))|\(pick.stale)"
+}
+let both = [bar("main", "session", 20), bar("b", "session", 60.6)]
+assert(first(both, [account("main", 1), account("b", 12)]) == "b|5 hours|61|false")
+assert(first(both, [account("main", 3), account("b", 3, next: true)]) == "b|5 hours|61|false")
+assert(first(both, [account("b", 3), account("main", 3)]) == "Main|5 hours|20|false")
+assert(first([bar("main", "session", 0, true), bar("b", "session", 61)],
+             [account("main", 12), account("b", 1)]) == "b|5 hours|61|false")
+assert(first([bar("b", "session", 9, true), bar("b", "weekly_all", 47)],
+             [account("main", 0), account("b", 2)]) == "b|the week|47|false")
+assert(first([bar("", "session", 0, true)], [account("main", 4)]) == "Claude|5 hours|0|true")
+assert(first([bar("", "session", 33)], []) == "Claude|5 hours|33|false")
+let others = [bar("", "codex_primary", 9, true, "codex"),
+              bar("", "grok_weekly", 55.4, false, "grok")]
+assert(first(others, []) == "Grok|the week|55|false")
+// The Mac lists Main for everyone: unused and unread, it is no Claude account.
+assert(first(others, [account("main", 0, next: true)]) == "Grok|the week|55|false")
+assert(first(others, [account("main", 2)]) == "Claude|5 hours|0|true")
+assert(first([], []) == "")
 '''
     swift_build.build([], name="pick", harness=program, timeout=60,
                       missing="skip", into=tmp_path)

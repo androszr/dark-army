@@ -747,6 +747,8 @@ struct ContentView: View {
         .onChange(of: client.snapshot.generatedAt) { applyPlaceTrailIfReady() }
         .onChange(of: client.snapshot.generatedAt) { pruneAgentPages() }
         .onChange(of: client.snapshot.generatedAt) { openPendingAgent(front: selectedTab) }
+        // A card a later read brings (the Done archive, the left-out cards).
+        .onChange(of: client.snapshot.board.cards.count) { openPendingAgent(front: selectedTab) }
         .onChange(of: outbox.resumeSignal) { applyResumeTab() }
         .onChange(of: router.signal) { applyPendingTab() }
     }
@@ -1105,12 +1107,23 @@ struct ContentView: View {
     /// is the honest fallback.
     private func openPendingAgent(front: PhoneTab) {
         // A sheet the person opened meanwhile is not covered: the link ends.
-        guard let (agent, category) = router.takeSession(
-                  front: sheets.stack.isEmpty ? front : nil, heard: client.lastHeard, listed: {
-                      PhoneInbox.uniqueAgent(session: $0, agents: client.snapshot.agents)
-                  }) else { return }
-        router.whenSheetGone(keeping: PhoneRouter.sharedSheet) { [sheets] in
-            sheets.show(.agent(agent, category))
+        let clear = sheets.stack.isEmpty ? front : nil
+        if let (agent, category) = router.takeSession(
+            front: clear, heard: client.lastHeard, listed: {
+                PhoneInbox.uniqueAgent(session: $0, agents: client.snapshot.agents)
+            }) {
+            router.whenSheetGone(keeping: PhoneRouter.sharedSheet) { [sheets] in
+                sheets.show(.agent(agent, category))
+            }
+        }
+        // A named card (the large widget's "Next up"), the same way.
+        let heard = client.cardsStillLoading ? nil : client.lastHeard
+        if let card = router.takeCard(front: clear, heard: heard, listed: { id in
+            client.snapshot.board.cards.first { $0.id == id }
+        }) {
+            router.whenSheetGone(keeping: PhoneRouter.sharedSheet) { [sheets] in
+                sheets.show(.card(card))
+            }
         }
     }
 

@@ -30,34 +30,6 @@ func put(_ key: String, _ value: String) {
     print("\(key)=\(value)")
 }
 
-put("step0", String(TickRing.step(live: 0)))
-put("step1", String(TickRing.step(live: 1)))
-put("step12", String(TickRing.step(live: 12)))
-put("step13", String(TickRing.step(live: 13)))
-put("step20", String(TickRing.step(live: 20)))
-put("step40", String(TickRing.step(live: 40)))
-
-let t = TickRing.ticks(needsYou: 3, working: 5)
-put("ticksCount", String(t.count))
-put("ticksHeavy", t.map { $0.heavy ? "H" : "h" }.joined())
-put("ticksFirst", String(t[0].degrees))
-
-put("ticks200", String(TickRing.ticks(needsYou: 200, working: 0).count))
-
-var widthsOk = true
-var widthFail = -1
-for live in 0...200 {
-    if !(TickRing.heavyWidth(live: live) > TickRing.hairWidth(live: live)) {
-        widthsOk = false
-        widthFail = live
-        break
-    }
-}
-put("widthsOk", String(widthsOk))
-put("widthFail", String(widthFail))
-put("heavy200", String(TickRing.heavyWidth(live: 200)))
-put("hair200", String(TickRing.hairWidth(live: 200)))
-
 let idle = TickRing.centre(needsYou: 0, working: 0, stale: false)
 put("idle", "\(idle.text)|\(idle.caption)|\(idle.waiting)")
 let work = TickRing.centre(needsYou: 0, working: 5, stale: false)
@@ -102,11 +74,10 @@ def _kv(stdout: str) -> dict[str, str]:
 def test_the_ring_arithmetic_runs(tmp_path: Path):
     """Compile TickRing.swift against a generated main.swift and assert
     the printed answers. Edge cases that make the state *wrong* rather
-    than merely absent: live == 0 must not print a 0 in the centre;
-    needsYou == 0, working > 0 must print the working count under WORK;
-    a stale reading must change the caption and nothing else; heavyWidth
-    must exceed hairWidth at 200 where both floors bind; ticks(200, 0)
-    must be 200 long."""
+    than merely absent: live == 0 must draw no figure at all (the view
+    draws the mask); needsYou == 0, working > 0 must print the working
+    count under WORK; a stale reading must change the caption and nothing
+    else."""
     _skip_without_swiftc()
     assert TICK.is_file(), "TickRing.swift missing"
     probe = swift_build.build([TICK], name="probe", harness=DRIVER, timeout=120,
@@ -119,23 +90,7 @@ def test_the_ring_arithmetic_runs(tmp_path: Path):
     assert ran.returncode == 0, ran.stderr
     kv = _kv(ran.stdout)
 
-    for key in ("step0", "step1", "step12"):
-        assert abs(float(kv[key]) - 30.0) < 1e-9, key
-    assert abs(float(kv["step13"]) - 360.0 / 13) < 1e-9
-    assert abs(float(kv["step20"]) - 360.0 / 20) < 1e-9
-    assert abs(float(kv["step40"]) - 360.0 / 40) < 1e-9
-
-    assert kv["ticksCount"] == "8"
-    assert kv["ticksHeavy"] == "HHHhhhhh"
-    assert abs(float(kv["ticksFirst"]) - 0.0) < 1e-9
-    assert kv["ticks200"] == "200"
-
-    assert kv["widthsOk"] == "true"
-    assert abs(float(kv["heavy200"]) - 1.6) < 1e-9
-    assert abs(float(kv["hair200"]) - 0.6) < 1e-9
-    assert float(kv["heavy200"]) > float(kv["hair200"])
-
-    assert kv["idle"] == "–|IDLE|false"
+    assert kv["idle"] == "|IDLE|false"
     assert kv["work"] == "5|WORK|false"
     assert kv["needs"] == "3|NEEDS|true"
     assert kv["staleCaption"] == "NEEDS?"
