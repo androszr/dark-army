@@ -1287,8 +1287,9 @@ background hand-back started (no typed prompt since, `_prompt_submits`) is
 carried once as a `↩`, and a `❓` where it closes on a question
 (`_chief_follow_up`, `state["follow_ups"]`, memory only; ended by a typed
 prompt, a gone row or a `/clear`, a new delegation,
-`DELEGATION_TTL_SECONDS` or `chief.MAX_LATER_REPORTS`). A turn the person
-typed carries only a closing question, as before.
+`DELEGATION_TTL_SECONDS`, `chief.MAX_LATER_REPORTS` or `_forget_session`,
+whose count restarts). A turn the person typed carries only a closing
+question, as before.
 **A question reaches him once per tab** (`state["told"]`, `{session id:
 [chief.ask_digest]}`, at most `chief.MAX_TOLD_PER_TAB` a tab, persisted in
 `chief-lines.json` as one optional key an older build skips): a Lead's

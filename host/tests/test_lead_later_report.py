@@ -126,6 +126,13 @@ def test_cap_ends_window(daemon, monkeypatch):
 def test_row_gone_ends_window(daemon, monkeypatch):
     d, _ = daemon
     state, _events, _first = _lead(d, monkeypatch)
+    # Evicted, then resumed under the same id: the typed count starts over, so
+    # the person's first prompt would match the old window's.
+    window = dict(state["follow_ups"]["l1"])
+    d._forget_session("l1")
+    d._prompt_submits["l1"] = 1
+    assert _later(d, state, LATER) == []
+    state["follow_ups"]["l1"] = window
     d._agents_snapshot_cache = {"sleeping": []}
     assert d._chief_follow_up(state, "l1", 200.0) is None
     assert state["follow_ups"] == {}
