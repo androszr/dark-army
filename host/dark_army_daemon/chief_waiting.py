@@ -24,6 +24,21 @@ NO_LIST = "There is no list to answer; type /waiting again."
 NOT_NEWER = ("The person has not typed anything since the last list, so it "
              "stays as it is.")
 ON_THE_APPS = "answered on the Mac or phone"
+#: A test-limit question's last line in the list, and why a pick on it is
+#: asked again (`docs/chief-agent.md`, *A test limit in the chat*).
+LIMIT_HOW = ("Answer this one by itself: send {n}A or {n}B, nothing else, from "
+             "this chat in Dark Army on the Mac or phone, or press it there.")
+LIMIT_WHY = {
+    "not_alone": ("not raised; send {n}A or {n}B as the whole line, one "
+                  "answer at a time, or press it on the Mac or phone"),
+    "no_door": ("not raised; that line cannot be counted (it has to be typed "
+                "fresh, after the list is on screen, within 10 minutes): send "
+                "{n}A or {n}B again from this chat in Dark Army on the Mac or "
+                "phone, or press it there"),
+}
+#: How long a line Dark Army carried in can answer a test limit.
+HEARD_SECONDS = 600.0
+_LIMIT_PICK_RE = re.compile(r"\d{1,3}[ab]", re.IGNORECASE)
 
 #: Openings of the lines Dark Army itself types into a tab. Everything else
 #: of human origin is the person's.
@@ -44,6 +59,46 @@ class PersonLine(NamedTuple):
     text: str
     #: Where its record starts, in bytes of the lines given.
     offset: int = 0
+
+
+@dataclass
+class Heard:
+    """A line a person's own door carried into the Chief Agent's chat. Memory
+    only, and the words are never kept."""
+    handle: str
+    session_id: str
+    #: When the person sent it.
+    at: float
+    digest: str
+    counts: bool = True
+    #: The one question it was matched to.
+    ask_id: str = ""
+
+
+def folded_words(text) -> str:
+    return " ".join(str(text or "").split())
+
+
+def words_digest(text) -> str:
+    return hashlib.sha256(
+        folded_words(text).encode("utf-8", "replace")).hexdigest()
+
+
+def limit_line(line: PersonLine, heard: Optional[Heard], shown_at: float,
+               now: float, offered=frozenset()) -> str:
+    """`""` when the person's line may answer a test limit, else the key of
+    `LIMIT_WHY`. `heard` is this session's newest noted line, `offered` the
+    choices he has drawn as buttons since the question was filed."""
+    if not _LIMIT_PICK_RE.fullmatch(line.text.strip()):
+        return "not_alone"
+    if (heard is None or not heard.counts
+            or heard.digest != words_digest(line.text)
+            or folded_words(line.text).casefold() in offered
+            or heard.at <= shown_at
+            or not 0 <= now - heard.at <= HEARD_SECONDS
+            or line.at < heard.at - FUTURE_SLACK_SECONDS):
+        return "no_door"
+    return ""
 
 
 @dataclass
@@ -140,21 +195,39 @@ def newest_person_line(lines) -> Optional[PersonLine]:
     return best
 
 
-def said_between(lines, since: float, before: int) -> str:
-    """The Chief Agent's own written words from `since` up to the record at
-    byte `before` (the person's reply)."""
+def said_records(lines, since: float, before: int) -> list:
+    """`(at, text)` of each thing the Chief Agent wrote from `since` up to the
+    record at byte `before` (the person's reply)."""
     out = []
     for offset, obj in _records(lines):
         if offset >= before:
             break
-        if obj.get("type") != "assistant" or _when(obj.get("timestamp")) < since:
+        at = _when(obj.get("timestamp"))
+        if obj.get("type") != "assistant" or at < since:
             continue
         message = obj.get("message")
         content = message.get("content") if isinstance(message, dict) else None
         for block in content if isinstance(content, list) else []:
             if isinstance(block, dict) and block.get("type") == "text":
-                out.append(str(block.get("text") or ""))
-    return "\n".join(out)
+                out.append((at, str(block.get("text") or "")))
+    return out
+
+
+def said_text(records: list, since: float,
+              until: float = float("inf")) -> str:
+    """What was written from `since` and before `until`."""
+    return "\n".join(text for at, text in records if since <= at < until)
+
+
+_ACTIONS_RE = re.compile(r"<!--\s*bob-actions:((?:(?!<!--).)*?)-->",
+                         re.IGNORECASE | re.DOTALL)
+
+
+def offered_choices(said: str) -> set:
+    """Every choice any `bob-actions` marker in `said` offered, folded."""
+    return {folded_words(part).casefold()
+            for found in _ACTIONS_RE.findall(said)
+            for part in found.split("|")} - {""}
 
 
 def _bare(text) -> str:
@@ -245,6 +318,10 @@ def example(listed: dict) -> str:
     number."""
     usable = [(n, e) for n, e in sorted(listed.items()) if not is_risky(e)]
     if not usable:
+        limit = min((n for n, e in listed.items() if e.get("limit")),
+                    default=0)
+        if limit:
+            return f"Send one answer at a time, like {limit}A."
         return f"These are {ON_THE_APPS}."
     lettered = [(n, len(e.get("options") or [])) for n, e in usable
                 if e.get("options") and not e.get("questions")]
@@ -290,7 +367,9 @@ def entry_text(number: int, entry: dict, holds: str) -> str:
         lines.extend(_option_lines(entry["options"]))
     elif not risky:
         lines.append(f"Answer in your own words: {number}: your own words")
-    if risky:
+    if entry.get("limit"):
+        lines.append(LIMIT_HOW.format(n=number))
+    elif risky:
         lines.append(f"This one is {ON_THE_APPS}.")
     return "\n".join(lines)
 
@@ -304,8 +383,10 @@ def page_text(entries: list, first: int, remaining: int, snoozed: int) -> str:
         tail.append(f"{remaining} more: say \"more\".")
     if snoozed:
         tail.append(f"{snoozed} snoozed, not listed.")
+    some = ("Other risky" if any(e.get("limit") for e, _holds in entries)
+            else "Risky")
     tail.append(example({first + i: e for i, (e, _holds) in enumerate(entries)})
-                + f" Risky ones are {ON_THE_APPS}.")
+                + f" {some} ones are {ON_THE_APPS}.")
     blocks.append("\n".join(tail))
     return "\n\n".join(blocks)
 

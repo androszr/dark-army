@@ -199,12 +199,14 @@ class Caller:
     `from_door` says the words are a person's own, sent through the app; the
     first entry made from them spends it. `bot` says the verified sender is
     the paired bot, whose words are never a person's own. `device` is the
-    paired device a sealed press came from, `""` at the desk."""
+    paired device a sealed press came from, `""` at the desk. `resent` says
+    the words are a **Send again** of an older message."""
     source: str = "mac"
     dedupe: str = ""
     from_door: bool = False
     bot: bool = False
     device: str = ""
+    resent: bool = False
 
 
 CALLER: contextvars.ContextVar = contextvars.ContextVar(
@@ -329,6 +331,8 @@ class Entry:
     #: The paired device that sent it, `""` from the desk and for Dark Army's
     #: own lines. Nothing is typed once that device is removed.
     device: str = ""
+    #: A **Send again** of an older message. Memory only.
+    resent: bool = False
     #: Memory only: told when the entry is refused because its device was
     #: removed. That refusal runs neither `work` nor the body, so whoever
     #: marked something as on its way undoes it here: the caller may have

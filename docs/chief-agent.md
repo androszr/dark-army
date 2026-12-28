@@ -1762,7 +1762,37 @@ for `surface="chat"`, on the live item as the answer is applied
 `all recommended`; the ordinary answers in the same reply still go through,
 and the result names the ones left. `/waiting` still lists them, marked
 RISKY, with no reply invited. The Mac and the phone still answer them one by
-one; a marked item sits in the risky lane, outside the bulk press.
+one; a marked item sits in the risky lane, outside the bulk press. The one
+exception is a test limit (*A test limit in the chat*, below).
+
+**A test limit in the chat.** A question about test limits
+(`docs/test-budget.md`, *Raising a limit*) is also answered by the person's
+own short line, only when Dark Army carried that line into his chat itself,
+through a person's door (`steering.from_door`): the Mac's or the phone's
+chat box, a reply box or a banner. A reply box or banner reply counts only
+when it is typed into his terminal: on a tab with a channel that needs the
+typed-reply setting (`typed_reply`); by default it goes over the channel,
+which is never counted, so the chat box is the route. A line is timed when
+it reaches the Mac: one the phone held while it could not reach the Mac is
+dated at arrival, not at the press. The lane notes it as it is typed
+(`_chief_waiting_heard`): a digest of the words, never the words, in memory
+only, the last twenty. A line sent again, replayed after a restart, or saying
+a choice an agent offered is noted and never counts, and a refused one stops
+counting. Keys typed in a terminal view, the Claude app, the paired bot and
+every line Dark Army or another agent writes leave no note. A pick on such a
+question is taken only when the whole line is one number and `A` or `B`
+(never free words, two answers, a bare letter or `all recommended`), and the
+newest note of his session counts, has the same digest as the person's newest
+line in the transcript, was sent after the list was shown and at most ten
+minutes ago (`chief_waiting.HEARD_SECONDS`), and the transcript does not date
+the line more than 5 seconds before the send. The question and its options
+must stand in what he wrote **before the send**, not merely before the
+reply, and the line must not equal any `bob-actions` choice he has written
+since the question was filed. `_limits_chat` then spends the
+note in the same step the question leaves the queue, so one line answers once.
+Anything else is asked again with the reason
+(`chief_waiting.LIMIT_WHY`). Every other risky question is refused as before.
+Event: `limit_chat_reply_read`.
 
 **A mark is not lost while the question is open.** `chief.hold_risky` is the
 one place: run on every queue save, on every card sweep and before the chat is
@@ -1793,7 +1823,9 @@ affect ordinary decisions only. The person accepted this on 23 Dec 2026:
 show in the list but are answered on the Mac or phone. The strict check goes,
 the other checks stay, and a follow-up card is filed for stronger proof. A
 faked reply could then only affect ordinary decisions." A stronger proof that
-a reply is the person's own is that follow-up card.
+a reply is the person's own is that follow-up card. A test limit does not
+rest on the transcript alone (*A test limit in the chat*): a faked line
+raises nothing.
 
 **Reading it.** The whole line must be picks: `1A 2B` (any case; spaces,
 commas or "and"), `3AB` for several parts, `2: own words` to the end of its
@@ -1828,5 +1860,5 @@ new `⏳ NEEDS YOU` line only when what it is stopped on changed
 risky second filing raises the open item's lane to `risky` first),
 so the number matches the queue.
 
-Events: `waiting_list_shown`, `waiting_reply_read`, and `queue_item_answered`
+Events: `waiting_list_shown`, `waiting_reply_read`, `limit_chat_reply_read`, and `queue_item_answered`
 with `surface: chat`.

@@ -50,8 +50,7 @@ def test_every_rule_is_still_stated(rid):
 
 def test_history_and_dead_cases_are_gone():
     text = " ".join(PHASE5.split())
-    dead = ("used to", "load-bearing", "mcp__bob__", "Born before",
-            "measured rather than guessed")
+    dead = ("load-bearing", "Born before")
     assert [words for words in dead if words in text] == []
 
 

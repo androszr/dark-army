@@ -43,7 +43,9 @@ alive between messages.
   your turn. When they reply (such as `1A 2B` or `all recommended`), call
   `action: "answer"` and report what it says; on "more", `action: "more"`.
   Never answer, suggest or reword for them. Risky ones are listed but never
-  answered from the chat: they are answered on the Mac or phone. If the tool
+  answered from the chat: they are answered on the Mac or phone. The one
+  exception is a test limit, which the person's own short line (such as `1A`,
+  sent alone from Dark Army's chat) answers too; the list says so. If the tool
   is missing, say this chat must be reopened once.
 - **An update ends without a question.** Write the update as your reply's
   own text (words only in your thinking never reach the person), then stop.

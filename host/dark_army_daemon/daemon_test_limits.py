@@ -2,7 +2,8 @@
 
 `TestLimitsMixin` turns the line `tools/suite_budget.py ask-raise` prints into
 one question in the person's queue, in Dark Army's own words, and remembers a
-press on its first answer. A merge check is handed the raises of its own card
+press on its first answer, or the person's own line in the Chief Agent's chat
+(`docs/chief-agent.md`, *A test limit in the chat*). A merge check is handed the raises of its own card
 from this memory, never from anything in the branch, and the tool there counts
 the change again: other tests, or more than was named, stay red. A landed
 branch uses its yes up. A branch without a card has no landing of Dark Army's,
@@ -24,6 +25,7 @@ import time
 import unicodedata
 
 from . import chief, dispatch, git_fingerprint, merges, paths
+from . import chief_waiting
 
 logger = logging.getLogger(__name__)
 
@@ -186,6 +188,22 @@ class TestLimitsMixin:
         except Exception:
             logger.warning("could not save the test limits", exc_info=True)
 
+    def _limits_asking(self, ask_id) -> bool:
+        """Whether `ask_id` is a limit question still waiting."""
+        return bool(ask_id) and any(
+            r["id"] == ask_id and r["stage"] == "asking"
+            for r in self._limits())
+
+    def _limits_chat(self, item: dict, option: int, heard) -> bool:
+        """Whether this chat pick may answer a limit question: a line Dark
+        Army carried in itself, matched to this question, once."""
+        if not (isinstance(heard, chief_waiting.Heard) and heard.counts
+                and heard.ask_id and heard.ask_id == item.get("id")
+                and option in (1, 2) and self._limits_asking(heard.ask_id)):
+            return False
+        heard.counts = False
+        return True
+
     async def _limits_unmerged(self) -> set | None:
         """The local branches of Dark Army's own checkout with work main has
         not got, or None when git cannot say."""
@@ -262,8 +280,9 @@ class TestLimitsMixin:
 
     async def _limits_answered(self, ask_id: str, *, option: int, typed: bool,
                                bulk: bool) -> None:
-        """Only a press on the first answer is a yes; a typed line is none.
-        Anything else is kept as `refused`, so the card can say so."""
+        """Only the first answer, by a press or by the person's own line in
+        the chat (`_limits_chat`), is a yes; typed words are none. Anything
+        else is kept as `refused`, so the card can say so."""
         if not any(r["id"] == ask_id for r in self._limits()):
             return
         yes = option == 1 and not typed and not bulk
