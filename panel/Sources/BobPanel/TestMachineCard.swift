@@ -353,10 +353,13 @@ struct TestMachineCard: View {
         }
         if let detail {
             rule
-            VStack(alignment: .leading, spacing: 10) {
+            VStack(alignment: .leading, spacing: 14) {
                 Text("Tests it runs").lookFont(.body, .semibold).foregroundStyle(Look.text)
                     .accessibilityAddTraits(.isHeader)
-                ForEach(TestMachineWords.kinds, id: \.self) { kindRow($0, detail) }
+                ForEach(TestMachineWords.kinds, id: \.self) { kind in
+                    // One kind and what belongs to it stand close together.
+                    VStack(alignment: .leading, spacing: 6) { kindRow(kind, detail) }
+                }
             }
             rule
             settings(detail)
@@ -455,6 +458,8 @@ struct TestMachineCard: View {
                 control()
             }
             .frame(minHeight: Look.Size.row)
+            // Never lower than its own words, however little room there is.
+            .fixedSize(horizontal: false, vertical: true)
             refused(name)
         }
     }
