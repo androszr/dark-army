@@ -78,9 +78,34 @@ def test_a_path_in_the_home_folder_or_elsewhere_is_removed():
 
 def test_ordinary_prose_and_relative_paths_are_untouched():
     text = ("host/tests/test_x.py::test_y fails: expected 3, got 4 after the "
-            "private notes were read at about ~5 minutes")
+            "private notes were read at about ~5 minutes. Basic idea: Basic "
+            "configuration works, Basic Authentication is required, send "
+            "Authorization: Basic <credentials> and retry")
     out, n = _r(text)
     assert out == text and n == 0
+
+
+def test_a_basic_credential_loses_only_its_value():
+    text = ("Authorization: Basic dXNlcjpwYXNzd29yZA== then\n"
+            "proxy-authorization: basic ab-cd_ef.gh here\n"
+            '{"Authorization": "Basic dXNlcjpwYXNz"}\n'
+            "curl sent Basic dXNlcjpwYXNzd29yZA== twice")
+    out, n = _r(text)
+    assert out == ("Authorization: Basic [secret removed] then\n"
+                   "proxy-authorization: basic [secret removed] here\n"
+                   '{"Authorization": "Basic [secret removed]"}\n'
+                   "curl sent Basic [secret removed] twice")
+    assert n == 4 and _r(out) == (out, 0)
+    value = "dXNlcjpwYXNzd29yZA=="
+    wrapped = ("`Basic V`\nAuthorization: `Basic ab-cd_ef`\nBasic `V` and "
+               "**Basic V** or **Basic** V, Basic V! Basic V? Basic V| "
+               "<code>Basic V</code> Basic V\u2026\n"
+               'Authorization: Basic "V" then Authorization: Basic ab-cd!? '
+               "<code>Authorization: Basic V</code>").replace("V", value)
+    out, n = _r(wrapped)
+    assert out == wrapped.replace(value, ir.SECRET_MARK).replace(
+        "ab-cd_ef", ir.SECRET_MARK).replace("ab-cd", ir.SECRET_MARK)
+    assert n == 13 and _r(out) == (out, 0)
 
 
 def test_redaction_never_raises_on_odd_input():
@@ -124,7 +149,8 @@ def test_a_bare_key_and_exact_placeholders_are_left_alone():
 def test_a_long_dashed_run_redacts_in_linear_time():
     import time
     start = time.monotonic()
-    out, n = _r("a-" * 4000 + " token=x " + "a-" * 4000)
+    out, n = _r("a-" * 4000 + " token=x " + "a-" * 4000
+                + " Basic " + "A" * 20000 + " basic" * 4000)
     assert time.monotonic() - start < 0.25 and n == 1
 
 
@@ -328,7 +354,7 @@ def test_title_rule_matches_loop_dedup():
 
 def test_issue_report_imports_only_the_standard_library_and_paths():
     tree = ast.parse((REPO / "host/dark_army_daemon/issue_report.py").read_text())
-    stdlib = {"__future__", "json", "os", "re", "typing"}
+    stdlib = {"__future__", "base64", "json", "os", "re", "typing"}
     for node in ast.walk(tree):
         if isinstance(node, ast.Import):
             assert {a.name.split(".")[0] for a in node.names} <= stdlib
