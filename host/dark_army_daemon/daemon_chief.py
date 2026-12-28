@@ -5365,19 +5365,20 @@ class ChiefMixin:
 
     def _settle_line(self, target: str, words: str, label: str) -> str:
         """The line for a block the Chief Agent settles, counted."""
-        if chief.asks_raise(words, self._board_titles()):
+        titles = self._board_titles()
+        if chief.asks_raise(words, titles):
             self._refuse_raise("report")
-            return chief.settle_line(target, words, label)
+            return chief.settle_line(target, words, label, titles)
         b = chief.ask_block(words)
         marked = bool(b) and chief.SETTLE_MARKER.lower() in words[
             b.start:b.after].lower()
-        why = ("merge" if chief.merge_owned(words, self._board_titles())
+        why = ("merge" if chief.merge_owned(words, titles)
                else "marked" if marked else "permission")
         try:
             self.track_event("lead_question_settled", {"why": why})
         except Exception:
             logger.debug("could not count a settled question", exc_info=True)
-        return chief.settle_line(target, words, label)
+        return chief.settle_line(target, words, label, titles)
 
     def _chief_report_lines(self, state: dict, sid: str, target: str,
                             words: str, label: str) -> tuple:

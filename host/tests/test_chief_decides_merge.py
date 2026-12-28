@@ -895,5 +895,8 @@ def test_a_request_for_a_higher_test_limit_is_the_chiefs_to_refuse():
     words = _block("Shall I raise the test limit by 3?")
     assert chief.question_owner(words) == "chief"
     assert chief.RAISE_REFUSAL in chief.settle_line("mission", words)
+    named = "Raise the test limit today"          # a card's title, no request
+    assert chief.RAISE_REFUSAL not in chief.settle_line(
+        "mission", _block(f"Start {named} now?"), titles=[named])
     assert chief.question_owner(
         _block("Raise the test limit and delete the data?")) == "person"

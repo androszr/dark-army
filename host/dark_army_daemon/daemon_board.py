@@ -22774,9 +22774,11 @@ class BoardVerbsMixin:
                               if again_sid else ""),
                 waited_note=(merges.REVIEW_WAITED_ORDERS.format(waited)
                              if waited else ""),
-                # Never over a yes: taking tests out would void it.
+                # Never over a yes: taking tests out would void it. One given
+                # after the stop reads `changed`, its raise being a commit.
                 limits_note=(merges.TEST_LIMIT_AGAIN_ORDERS
                              if daemon_test_limits.declared(card)
+                             and not self._limits_yes(cid)
                              and await loop.run_in_executor(
                                  None, self._limits_stop, card)
                              in ("refused", "changed") else ""))

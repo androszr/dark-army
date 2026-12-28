@@ -1944,7 +1944,8 @@ def names_risk(words) -> bool:
     return bool(_RISKY_RE.search(block) or _PERSONS_RE.search(block))
 
 
-def settle_line(target: str, words: str, label: str = "") -> str:
+def settle_line(target: str, words: str, label: str = "",
+                titles=()) -> str:
     """The line for a block the Chief Agent settles himself; it enters no
     queue."""
     text = str(words or "")
@@ -1958,7 +1959,7 @@ def settle_line(target: str, words: str, label: str = "") -> str:
         head += f" (about: {about})"
     # A raise has one answer, carried with the question.
     answer = (f" \u2014 answer it with exactly this: {RAISE_REFUSAL}"
-              if asks_raise(words) else "")
+              if asks_raise(words, titles) else "")
     return f"{head}: {_one_line(text, QUOTE_CHARS)}{answer}"
 
 

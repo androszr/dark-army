@@ -286,7 +286,9 @@ async def test_stop_arms_nothing(daemon, repo, monkeypatch, tmp_path):
     d._consults.clear()
     d._review_attempts.clear()
     d._drop_hold(card["id"])
-    monkeypatch.setattr(d, "_limits_stop", lambda card: "approved")
+    # A yes given after the stop: its raise is a commit, so this is `changed`.
+    assert read()["limits_stop"] == "changed"
+    monkeypatch.setattr(d, "_limits_yes", lambda cid: cid == card["id"])
     ok, detail = await d._spawn_review_merge_locked(card["id"])
     assert ok, detail
     assert merges.TEST_LIMIT_AGAIN_ORDERS not in opened[-1]["argv"][-1]
