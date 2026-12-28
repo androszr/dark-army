@@ -227,11 +227,23 @@ final class PhoneAnalyticsTests: XCTestCase {
         XCTAssertFalse(notes.store.file.events.contains { $0.name == "phone_sheet_closed" })
         notes.setForeground(true)
         notes.sheetTop(.agent)
+        clock = clock.addingTimeInterval(0.15)
+        notes.sheetDrawn()
+        // A later appearance in the same trail changes nothing.
+        clock = clock.addingTimeInterval(2)
+        notes.sheetDrawn()
         notes.notePress()
         notes.sheetTop(nil)
         let closed = notes.store.file.events.first { $0.name == "phone_sheet_closed" }
         XCTAssertEqual(closed?.props["kind"], .word("agent"))
         XCTAssertEqual(closed?.props["acted"], .flag(true))
+        XCTAssertEqual(closed?.props["open_wait"], .word("lt_300"))
+        XCTAssertNotNil(closed?.props["low_power"])
+        // A sheet that never appeared carries no wait.
+        notes.sheetTop(.card)
+        notes.sheetTop(nil)
+        let unseen = notes.store.file.events.last { $0.name == "phone_sheet_closed" }
+        XCTAssertNil(unseen?.props["open_wait"])
     }
 
     func testABundleCarriesAgesNotClockReadingsAndNoIds() throws {

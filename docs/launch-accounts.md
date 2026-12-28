@@ -403,6 +403,12 @@ precedence over `limit_resume`, is `docs/session-state-contract.md`,
   turning the switch off never drops a launching episode from `owns`, so
   `limit_resume` stays off a session mid-hand-off. The close re-checks the
   recorded handle and pid before each attempt.
+- **A finished card stops it.** For a card run the card is read fresh from the
+  board at the ask, before the brief is written and under `_dispatch_lock`
+  just before the spawn; a card in Done ends the episode as `card_done` (one
+  bound to another session as `bind_refused`) and nothing is typed or started.
+  A card reaching Done after the spawn is refused at the bind as before, now
+  named `card_done`.
 - **The brief is notes, not orders.** The new session's prompt wraps it in
   `<previous-session-brief>…</previous-session-brief>` (those tags are
   stripped from the text first) under a head saying the card and its plan are

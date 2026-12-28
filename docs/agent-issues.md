@@ -36,10 +36,16 @@ repository.
 
 ## Redaction
 
-Defence in depth, never a guarantee: `issue_report.redact`, seven rungs in
+Defence in depth, never a guarantee: `issue_report.redact`, eight rungs in
 order — known secrets (the desk and session tokens and every channel's
-`secret`), PEM private keys, token shapes (GitHub, Anthropic, OpenAI-style,
-Slack, AWS, Google, JWT, `Bearer`), a whole environment-assignment line
+`secret`; and, read fresh from disk for each report, every enrolled project's
+key under both folder names, each phone's home key, and each relay channel's
+key, password and push tokens; one under 16 characters is left, and a start of
+8 or more that a length limit cut off at the end of a field goes too), PEM
+private keys, token shapes (GitHub, Anthropic, OpenAI-style, Slack, AWS, Google, JWT, `Bearer`), `Basic
+<credential>` (the word `Basic` stays; any value after an `Authorization`
+label goes, a bare one only when it decodes to readable `user:password`
+text), a whole environment-assignment line
 (before the keyword rung, so one line is one replacement), a keyword followed
 by `:` or `=` and a value, the credentials in a URL, and finally paths. The
 keyword rung takes `password`, `passwd`, `secret`, `token`, `api_key` and the

@@ -694,11 +694,11 @@ struct ContentView: View {
             .sheet(item: sheetBinding,
                    onDismiss: { PhoneRouter.shared.sheetGone(PhoneRouter.sharedSheet) }) { _ in
                 PhoneSheetFrame(client: client, outbox: outbox)
-                    .environmentObject(sheets)
+                    .phoneSheets(sheets)
                     .environmentObject(projectChoice)
                     .onScreen(as: PhoneRouter.sharedSheet) { [sheets] in sheets.close() }
             }
-            .environmentObject(sheets)
+            .phoneSheets(sheets)
             // The lost pairing, once, over whatever is in front.
             .onChange(of: client.status == .unpaired, initial: true) { sayUnpaired() }
             .onDisappear { unpaired.forget() }

@@ -3135,13 +3135,18 @@ struct Board: Decodable {
         column == "done" ? cards(in: column) : shownCards(in: column)
     }
 
+    /// Every filter of the whole board for one card's neighbours, counted
+    /// for the tests: drawing the Board must make none.
+    nonisolated(unsafe) static private(set) var neighbourScans = 0
+
     /// The cards Move up and Move down trade places among: this project's, in
     /// the row as it is drawn. A queued card is in Queue, so nobody trades
     /// with it unseen, and it has no such move of its own: writing its column
     /// would take it out of the queue. Queue's own moves are
     /// `PhoneQueueGroup`'s.
     func reorderNeighbours(of card: BoardCard) -> [BoardCard] {
-        projectScreenCards(in: card.column).filter { $0.project == card.project }
+        Board.neighbourScans += 1
+        return projectScreenCards(in: card.column).filter { $0.project == card.project }
     }
 
     var hasSafeDoneClearToken: Bool {

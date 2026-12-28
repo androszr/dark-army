@@ -76,8 +76,22 @@ final class QuietPollTests: XCTestCase {
     func testAQuietCheckInPublishesNothingOnTheOutboxEither() {
         let client = PhoneClient()
         let outbox = OutboxStore()
-        client.onLive = { outbox.remember(board: client.snapshot.board) }
-        let full = Data(#"{"generated_at": 100, "state_digest": "d1", "board": {"available": true, "cards": [{"id": "a", "title": "a", "column_name": "backlog"}]}}"#.utf8)
+        // Wired as in the app, the card cache holding a board of real size.
+        client.onLive = { [unowned client] in
+            outbox.remember(board: client.snapshot.board)
+            client.cardCache.remember(board: client.snapshot.board)
+        }
+        let rows = (0..<664).map { #"{"id": "a\#($0)", "title": "a", "column_name": "backlog"}"# }
+        var page = CardSyncPage()
+        page.available = true
+        page.cards = (0..<664).map { n in
+            var card = BoardCard()
+            card.id = "a\(n)"
+            return card
+        }
+        client.cardCache.apply(page)
+        let full = Data((#"{"generated_at": 100, "state_digest": "d1", "board": {"available": true, "cards": ["#
+            + rows.joined(separator: ",") + "]}}").utf8)
         let quiet = { (stamp: Int) in
             Data(#"{"unchanged": true, "state_digest": "d1", "generated_at": \#(stamp)}"#.utf8)
         }
@@ -86,13 +100,18 @@ final class QuietPollTests: XCTestCase {
 
         var outboxPublishes = 0
         var clientPublishes = 0
+        var cachePublishes = 0
         let a = outbox.objectWillChange.sink { _ in outboxPublishes += 1 }
         let b = client.objectWillChange.sink { _ in clientPublishes += 1 }
+        let c = client.cardCache.objectWillChange.sink { _ in cachePublishes += 1 }
         _ = client.applyStateForTests(quiet(102), record: record(), route: .lan)
         XCTAssertEqual(outboxPublishes, 0)
         XCTAssertEqual(clientPublishes, 0)
+        XCTAssertEqual(cachePublishes, 0)
+        XCTAssertEqual(client.cardCache.cards.count, 664)
         a.cancel()
         b.cancel()
+        c.cancel()
     }
 
     func testAMismatchedDigestDropsTheHeldDigest() {

@@ -62,7 +62,7 @@ from . import (background_watch, bearings, board_queue, cast, chat_names, chief,
                limit_resume, live_activity, merges, mission, paths, session_io)
 from . import (daemon_test_limits, decision_delivery, delivery, factory_fix, input_draft,
                lead_fresh, lead_permission, lead_route, scout_agent)
-from . import steering, typed_line
+from . import steering, typed_line, waiting_numbers
 from .board import LIVE_RUN_STATES, MAX_QUEUED_PER_PROJECT
 from .daemon_handoff_verbs import MAX_WORD_CHARS
 from .work_record import argv_subjects, git_env
@@ -3782,6 +3782,7 @@ class ChiefMixin:
             if a not in keep and a.get("source") == "card":
                 state.setdefault("card_dismissed", set()).add(a.get("id"))
         state["open_asks"] = keep
+        self._waiting_numbers_change(waiting_numbers.drop, ask_id)
         self._queue_save()
         self._notify_board()
         return True
@@ -4126,6 +4127,11 @@ class ChiefMixin:
                     if not m.startswith("card:") or m in live]
             pruned = len(kept) != len(marks)
             marks[:] = kept
+            # A `/waiting` number lasts while its question does, held or not.
+            self._waiting_numbers_change(
+                waiting_numbers.keep,
+                {a.get("id") for a in asks} | set(want)
+                | set(state.get("answering") or ()))
         if self._queue_hold_risky() or pruned:
             changed = True
             self._queue_save()
@@ -4937,7 +4943,7 @@ class ChiefMixin:
             if isinstance(picks, str):
                 return False, picks
             return await self._queue_answer_item(
-                item, 0, "", surface, picks=picks)
+                item, 0, "", surface, picks=picks, heard=heard)
         if bool(option) == bool(text):
             return False, "pick one of the options or type an answer, not both"
         if text:
@@ -5011,10 +5017,11 @@ class ChiefMixin:
         if surface == "chat" and self._queue_hold_risky():
             self._queue_save()
             self._notify_board()
-        # A test limit is the one exception, and `_limits_chat` spends the line
-        # in the same step the question leaves the queue.
+        # One code the person sent alone is the one exception, and the line is
+        # spent in the same step the question leaves the queue.
         if (surface == "chat" and chief.chat_risky(item)
-                and not self._limits_chat(item, option, heard)):
+                and not self._chief_waiting_spend(item, option, picks, text,
+                                                  heard)):
             return False, chief.CHAT_RISKY_REFUSAL
         asks = state.get("open_asks") or []
         if item not in asks:
@@ -5048,6 +5055,7 @@ class ChiefMixin:
             self._queue_save()
             self._notify_board()
             return False, detail
+        self._waiting_numbers_change(waiting_numbers.drop, ident)
         self._fix_answered(str(ident or ""), option=option, typed=bool(text),
                            bulk=bulk)
         await self._limits_answered(str(ident or ""), option=option,

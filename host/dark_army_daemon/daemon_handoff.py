@@ -153,6 +153,48 @@ class HandoffMixin:
         return await self._journal_intent(
             ep.journal, "account_handoff", ep.sid, step, payload or {})
 
+    # --- is the card still to be worked on ----------------------------------
+
+    def _handoff_card_refusal(self, ep, card) -> str:
+        """`""` when this card run may go on, else a `FAIL_REASONS` word:
+        `card_done` for a finished card, `bind_refused` for a missing one or
+        one bound to another session. Pure; no other kind has a card."""
+        if ep.kind != "card":
+            return ""
+        if not card:
+            return "bind_refused"
+        if str(card.get("column_name") or card.get("column") or "") == "done":
+            return "card_done"
+        if str(card.get("session_id") or "") != ep.sid:
+            return "bind_refused"
+        return ""
+
+    async def _handoff_card_check(self, ep) -> tuple:
+        """`(reason, card)` from a fresh store read, for the moments that type
+        into a session or start one: the snapshot is too old to trust and
+        leaves most Done cards out. A failed read refuses."""
+        if ep.kind != "card":
+            return "", None
+        try:
+            card = await self._board_call("get", ep.lineage.split(":", 1)[1])
+        except Exception:
+            logger.debug("hand-off card read failed", exc_info=True)
+            card = None
+        return self._handoff_card_refusal(ep, card), card
+
+    def _handoff_snapshot_done(self, ep) -> bool:
+        """Whether the board snapshot positively reads a waiting episode's card
+        as Done. A missing snapshot or card is no verdict. Pure over memory."""
+        S = account_handoff
+        if ep.kind != "card" or ep.state not in (S.ARMED, S.ASKED, S.PAUSED):
+            return False
+        cid = ep.lineage.split(":", 1)[1]
+        for card in (getattr(self, "_board_state", None) or {}).get("cards") or []:
+            if isinstance(card, dict) and str(card.get("id") or "") == cid:
+                return str(card.get("column") or card.get("column_name")
+                           or "") == "done"
+        return False
+
     # --- what kind of run a session is -------------------------------------
 
     def _handoff_kind_of(self, sid: str) -> tuple:
@@ -297,9 +339,15 @@ class HandoffMixin:
                         sid, entry, category, card, readings, five, seven,
                         now, policy)
                 if ep is not None:
-                    facts = self._handoff_facts(sid, ep, entry, category, card)
                     before = ep.state
-                    verdict = policy.consider(sid, facts, now)
+                    if self._handoff_snapshot_done(ep):
+                        # Frees the one slot without waiting for its turn.
+                        policy.fail(sid, "card_done")
+                        verdict = account_handoff.PASS
+                    else:
+                        facts = self._handoff_facts(
+                            sid, ep, entry, category, card)
+                        verdict = policy.consider(sid, facts, now)
                     if (before in (account_handoff.ARMED, account_handoff.ASKED,
                                    account_handoff.PAUSED)
                             and ep.state == account_handoff.GAVE_UP):
@@ -482,12 +530,27 @@ class HandoffMixin:
         steering lane at its turn. Re-checks that no permission prompt or
         question owns the input line (`sendText` ends in a newline a dialog
         would read as confirm), journals before the keys."""
-        if sid in self._prompts_by_session() or self._pending_questions.get(sid):
-            return False, "the session is waiting on a person"
         st = self._session_states.get(sid) or {}
         pid = self._ensure_session_pid(sid, st) or self._roster_pid(sid)
         if not pid:
             return False, "no terminal to type into"
+        reason, _card = await self._handoff_card_check(ep)
+        if reason:
+            # A refused ask alone would be composed and launched later, so the
+            # episode ends here; one the tick already ended is left alone.
+            policy = self._handoff_policy()
+            if (policy.episode(sid) is ep
+                    and ep.state == account_handoff.ASKED):
+                policy.fail(sid, reason)
+                self._handoff_log_failed(ep, reason, "asked")
+                try:
+                    self._schedule_agents_push()
+                except Exception:
+                    logger.debug("hand-off push failed", exc_info=True)
+            return False, ("the card is already finished"
+                           if reason == "card_done" else "the card moved")
+        if sid in self._prompts_by_session() or self._pending_questions.get(sid):
+            return False, "the session is waiting on a person"
         if not await self._input_line_ready(sid):
             return False, session_io.PTY_DRAFT_REFUSAL
         intent = await self._handoff_journal(ep, "ask", {"session_id": sid})
@@ -619,12 +682,10 @@ class HandoffMixin:
         # Only this try's own refusal may read as busy: a try that raises
         # before its spawn must not inherit the last try's sentence.
         ep.refusal = ""
-        card = None
-        if ep.kind == "card":
-            cid = ep.lineage.split(":", 1)[1]
-            card = await self._board_call("get", cid)
-            if not card:
-                return False, "bind_refused"
+        reason, card = await self._handoff_card_check(ep)
+        if reason:
+            ep.stage = "spawn"
+            return False, reason
         brief, brief_path = await loop.run_in_executor(
             None, self._handoff_write_brief, ep, card)
         ep.phase = "starting"
@@ -719,6 +780,13 @@ class HandoffMixin:
         """Under `_dispatch_lock`: re-run the guards, build the argv the way
         the original launch was built, and spawn. `(ok, reason, spawned)`."""
         S = account_handoff
+        # The instant before the spawn: the card may have been finished while
+        # the brief was written or the lock was waited for. Read first, so this
+        # read adds no wait after the guards; Done outranks them, because
+        # closing a finished card's terminal would read `not_hosted`.
+        card_refused, _fresh = await self._handoff_card_check(ep)
+        if card_refused == "card_done":
+            return False, card_refused, None
         now = time.time()
         policy = self._handoff_policy()
         local = ep.mode == "local"
@@ -737,6 +805,8 @@ class HandoffMixin:
         refused = self._handoff_consent(ep)
         if refused:
             return False, refused, None
+        if card_refused:
+            return False, card_refused, None
         account = None
         router = local and str(ep.to_id or "").startswith(
             dispatch.ROUTER_PREFIX)
@@ -998,7 +1068,8 @@ class HandoffMixin:
                 "hand_over_run", str(card.get("id") or ""), ep.sid, new_sid,
                 "" if ep.mode == "local" else ep.to_label)
             if not result or result[0] is None:
-                return False, "bind_refused"
+                reason, _card = await self._handoff_card_check(ep)
+                return False, reason or "bind_refused"
             # The run ledger counts cost and attempts by session: the
             # successor is recorded as an implementation run beside the old
             # session's rows, so the card's figures keep both halves.
