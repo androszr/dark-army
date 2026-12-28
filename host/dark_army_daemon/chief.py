@@ -29,7 +29,8 @@ from datetime import datetime
 from typing import NamedTuple, Optional
 from pathlib import Path
 
-from . import channel_server, lead_fresh, lead_permission, merges, mission, paths
+from . import board_queue, channel_server, lead_fresh, lead_permission
+from . import merges, mission, paths
 from . import typed_line
 from .board_queue import CLAIMING_LINK_STATES, in_open_projects
 
@@ -1096,9 +1097,13 @@ def needs_plan(card) -> bool:
 def card_marks(cards) -> dict:
     """`{id: (column, link_state, health, title, project, review_phase,
     merge_state, review_verdict, needs_plan, awaits_press, unjudged,
-    limits_stop, limits_only)}` for every card the board snapshot carries. Positions 5–7 follow a Review &
-    merge press step by step; then `needs_plan`, `merges.awaits_press` and
-    why a blocked review ended with no verdict (`merge_unjudged`)."""
+    limits_stop, limits_only, merge_stop_mark)}` for every card the board
+    snapshot carries. Positions 5–7 follow a Review & merge press step by
+    step; then `needs_plan`, `merges.awaits_press`, why a blocked review ended
+    with no verdict (`merge_unjudged`), the test-limit word, whether that
+    limit alone holds the card and the stop the daemon published (`""` none;
+    `None` on a bare stored row, which carries no `needs_you` and is read by
+    its merge state and verdict)."""
     out = {}
     for card in cards or ():
         if not isinstance(card, dict):
@@ -1119,8 +1124,14 @@ def card_marks(cards) -> dict:
                     merges.awaits_press(card),
                     str(card.get("merge_unjudged") or ""),
                     str(card.get("limits_stop") or ""),
-                    merges.limits_only(card))
+                    merges.limits_only(card),
+                    _published_stop(card))
     return out
+
+
+def _published_stop(card: dict):
+    mark = str(card.get("merge_stop_mark") or "")
+    return mark if mark or "needs_you" in card else None
 
 def latch_pressable(prev, cards: dict) -> dict:
     """`cards` (`card_marks`) with "may be pressed" held while a card stays in
@@ -1137,9 +1148,10 @@ def latch_pressable(prev, cards: dict) -> dict:
             seen = bool(before and len(before) > 9 and before[9]
                         and mark[0] == "done" and before[0] == "done"
                         and mark[6] == before[6] and mark[7] == before[7]
-                        # Older saved marks end before this word.
+                        # Older saved marks end before these words.
                         and (tuple(mark[11:12]) or ("",))
-                        == (tuple(before[11:12]) or ("",)))
+                        == (tuple(before[11:12]) or ("",))
+                        and mark_of(mark) == mark_of(before))
         out[cid] = mark[:9] + (True,) + mark[10:] if seen else mark
     return out
 
@@ -1205,8 +1217,12 @@ _REVIEW_PHASE_LINES = {
 }
 #: How a merge ended (`merge_state`); every one but `merged` is the
 #: person's call, so it is urgent.
-_MERGE_STOP_WORDS = {"conflict": "a conflict", "checks_failed": "a failed check",
-                     "blocked": "blocked"}
+_MERGE_STOP_WORDS = {
+    "conflict": "a conflict", "checks_failed": "a failed check",
+    "blocked": "blocked", "unsaved": "unsaved edits in the main folder",
+    "folder_dirty": "unsaved work in the card's own folder",
+    "gave_up": "the last of Dark Army's own tries",
+}
 #: What a `blocked` merge says instead when the review ended with no verdict
 #: (`merges.unjudged_cause`).
 _UNJUDGED_STOP_WORDS = {"usage limit": "a usage limit",
@@ -1222,6 +1238,53 @@ def merge_stop_words(merge: str, cause: str = "") -> str:
     return _MERGE_STOP_WORDS.get(merge, "")
 
 
+def card_label(mark: tuple) -> str:
+    """A card's title and project as a briefing line names it."""
+    return f"{mark[3]} ({mark[4]})" if mark[4] else mark[3]
+
+
+def mark_of(mark: tuple) -> str:
+    """The published stop on a `card_marks` entry, `""` for none."""
+    return str(mark[13] or "") if len(mark) > 13 else ""
+
+
+def _limit_check(kind: str, mark: tuple) -> bool:
+    """Whether a red merge check stopped on the limit on tests alone."""
+    return kind == "checks_failed" and len(mark) > 12 and bool(mark[12])
+
+
+def stop_urgent(mark: tuple) -> bool:
+    """Whether the published stop is the person's: not a limit's red check."""
+    return not _limit_check(board_queue.stop_mark_kind(mark_of(mark)), mark)
+
+
+def stop_line(mark: tuple, label: str) -> str:
+    """The `⛔` line of the published stop on a `card_marks` entry."""
+    kind = board_queue.stop_mark_kind(mark_of(mark))
+    if kind == "review_stop":
+        return _review_stop_line(mark[11], label)
+    return _merge_stop_line(kind, mark, label)
+
+
+def _merge_stop_line(kind: str, mark: tuple, label: str) -> str:
+    words = merge_stop_words(kind, mark[10] if len(mark) > 10 else "")
+    tail = ("the limit on tests alone, no raise: hand it to a Lead to "
+            "have tests taken out" if _limit_check(kind, mark)
+            else "the person's call")
+    return f"\u26d4 Merge stopped on {words}: {label} \u2014 {tail}"
+
+
+def _review_stop_line(word: str, label: str) -> str:
+    if word in merges.LIMITS_STOP_WORDS:
+        tail = ("no raise: hand it to a Lead to have tests taken out"
+                if word == "refused"
+                else merges.stop_words({"limits_stop": word}))
+        return ("\u26d4 Review stopped only on the test limits: "
+                f"{label} \u2014 {tail}")
+    return (f"\u26d4 Review said STOP: {label} "
+            "\u2014 the person's call")
+
+
 def _review_lines(before: tuple, mark: tuple, label: str) -> tuple[list, bool]:
     """What a Review & merge press did since the last look. Pure."""
     lines: list = []
@@ -1230,29 +1293,27 @@ def _review_lines(before: tuple, mark: tuple, label: str) -> tuple[list, bool]:
     was = before[5:8] if len(before) >= 8 else ("", "", "")
     if phase and phase != was[0] and phase in _REVIEW_PHASE_LINES:
         lines.append(f"{_REVIEW_PHASE_LINES[phase]}: {label}")
+    # A published card speaks through its stop's mark; a bare row through
+    # its merge state and verdict.
+    published = len(mark) > 13 and mark[13] is not None
     if merge != was[1]:
         if merge == "merged":
             lines.append(f"\u2934 Merged: {label}")
-        elif merge in _MERGE_STOP_WORDS:
-            words = merge_stop_words(merge, mark[10] if len(mark) > 10 else "")
-            limit = merge == "checks_failed" and len(mark) > 12 and mark[12]
-            urgent = not limit
-            tail = ("the limit on tests alone, no raise: hand it to a Lead to "
-                    "have tests taken out" if limit else "the person's call")
-            lines.append(f"\u26d4 Merge stopped on {words}: "
-                         f"{label} \u2014 {tail}")
-    if verdict == "stop" and was[2] != "stop":
-        word = mark[11] if len(mark) > 11 else ""
+        elif not published and merge in _MERGE_STOP_WORDS:
+            urgent = not _limit_check(merge, mark)
+            lines.append(_merge_stop_line(merge, mark, label))
+    word = mark[11] if len(mark) > 11 else ""
+    new_stop = verdict == "stop" and was[2] != "stop"
+    if published:
+        if mark_of(mark) and mark_of(mark) != mark_of(before):
+            urgent = stop_urgent(mark)
+            lines.append(stop_line(mark, label))
+        elif new_stop and word == "approved":
+            urgent = False
+            lines.append(_review_stop_line(word, label))
+    elif new_stop:
         urgent = word != "approved"
-        if word in merges.LIMITS_STOP_WORDS:
-            tail = ("no raise: hand it to a Lead to have tests taken out"
-                    if word == "refused"
-                    else merges.stop_words({"limits_stop": word}))
-            lines.append("\u26d4 Review stopped only on the test limits: "
-                         f"{label} \u2014 {tail}")
-        else:
-            lines.append(f"\u26d4 Review said STOP: {label} "
-                         "\u2014 the person's call")
+        lines.append(_review_stop_line(word, label))
     return lines, urgent
 
 
@@ -1283,6 +1344,11 @@ def diff(prev_cards: dict, cur_cards: dict, prev_wait: dict,
         before = prev_cards.get(cid)
         unplanned = len(mark) > 8 and bool(mark[8])
         if before is None:
+            if mark_of(mark):
+                # An old finished card back on the frame for its stop.
+                urgent = urgent or stop_urgent(mark)
+                lines.append(stop_line(mark, f"{title}{where}"))
+                continue
             lines.append(f"\uff0b New card in {_COLUMN_WORDS.get(column, column)}: "
                          f"{title}{where}{NO_PLAN_WORDS if unplanned else ''}")
             continue
@@ -3264,6 +3330,18 @@ def _clean_notes(raw) -> list:
             if isinstance(n, str) and n.strip()][-8:]
 
 
+#: The most stopped cards remembered as told (`stops_told`), oldest dropped.
+MAX_STOPS_TOLD = 64
+
+
+def _clean_stops_told(raw) -> dict:
+    """`{card id: mark}` of the stops the Chief Agent was told of."""
+    items = [(cid[:64], mark[:128]) for cid, mark in
+             (raw.items() if isinstance(raw, dict) else ())
+             if isinstance(cid, str) and isinstance(mark, str) and mark]
+    return dict(items[-MAX_STOPS_TOLD:])
+
+
 def load_lines(path) -> dict:
     """`{queued: {tab: [entry]}, delivered: {sid: digest}, fresh: bool}` from
     the private file at `path`. Every key is defaulted, an unknown key and a
@@ -3272,6 +3350,7 @@ def load_lines(path) -> dict:
     is carried again)."""
     out = {"queued": {}, "delivered": {}, "told": {}, "coordinating": {},
            "cancelled": {}, "grants": {}, "work": {}, "leads": {},
+           "stops_told": {},
            "rested": {}, "notes": [], "fresh": True}
     try:
         raw = json.loads(Path(path).read_text(encoding="utf-8"))
@@ -3285,6 +3364,7 @@ def load_lines(path) -> dict:
     out["grants"] = lead_permission.clean_grants(raw.get("grants"))
     out["work"] = lead_permission.clean_work(raw.get("work"))
     out["notes"] = _clean_notes(raw.get("notes"))
+    out["stops_told"] = _clean_stops_told(raw.get("stops_told"))
     out["leads"] = lead_fresh.clean_leads(raw.get("leads"))
     out["rested"] = lead_fresh.clean_rested(raw.get("rested"))
     queued = raw.get("queued")
@@ -3338,6 +3418,7 @@ def save_lines(path, data: dict) -> None:
         "grants": lead_permission.clean_grants(data.get("grants")),
         "work": lead_permission.clean_work(data.get("work")),
         "notes": _clean_notes(data.get("notes")),
+        "stops_told": _clean_stops_told(data.get("stops_told")),
         "leads": lead_fresh.clean_leads(data.get("leads")),
         "rested": lead_fresh.clean_rested(data.get("rested"))})
 

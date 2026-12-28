@@ -351,6 +351,9 @@ MERGED_UNCHECKED_NOTE = " No checks ran: the project has no merge check script."
 ALREADY_MERGED_NOTE = ("This card's branch was already part of the main line, "
                        "so nothing new was merged.")
 BRANCH_KEPT_SUFFIX = " The branch was kept."
+#: A merge a quit cut off before it reached main (`_settle_cut_short_merges`).
+MERGE_CUT_SHORT_NOTE = ("Dark Army was closed before this card was merged, so "
+                        "nothing was merged. Press Review & merge again.")
 #: Neutral on purpose: the release keeps a folder for several reasons (work
 #: not committed, crew output git ignores, a batch sibling at work, a session
 #: still inside) and the merge does not know which.
