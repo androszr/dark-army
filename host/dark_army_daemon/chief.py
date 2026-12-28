@@ -3156,6 +3156,8 @@ _HELD_WHY = {
             "had not sent, so it did not get {n} waiting hand-off{s}"),
     "draft": ("input box held unsent words, and Dark Army cannot tell whose, "
               "so it did not get {n} waiting hand-off{s}"),
+    "window": ("input box had a window open over it, so it did not get {n} "
+               "waiting hand-off{s}"),
 }
 
 

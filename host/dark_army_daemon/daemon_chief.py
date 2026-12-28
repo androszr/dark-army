@@ -2330,7 +2330,8 @@ class ChiefMixin:
                     line[:] = [e for e in line if e not in late]
                     held_by = state.get("holds", {}).get(tab) or {}
                     held_why = held_by.get("why")
-                    why_late = (held_why if held_why in ("own", "draft")
+                    why_late = (held_why if held_why in ("own", "draft",
+                                                         "window")
                                 else "stayed_busy")
                     whose, sender = self._tab_whose(target, tab, why_late)
                     self._chief_held_back(target, label, why_late, late,

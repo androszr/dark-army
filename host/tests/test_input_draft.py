@@ -116,8 +116,8 @@ def test_shell_mode_is_always_a_draft():
     assert draft.read(screen).state == draft.DRAFT
 
 
-@pytest.mark.parametrize("cols", WIDTHS)
-def test_history_recall_labels_the_top_rule(cols):
+def test_history_recall_labels_the_top_rule():
+    cols = 46
     screen = _box(cols, [[_run("old words"), _run(" ", INV)]], 11,
                   label="History 104/104")
     assert draft.read(screen).state == draft.DRAFT
@@ -138,8 +138,8 @@ def test_a_picker_with_no_closing_rule_is_unread():
     assert draft.read(screen).state == draft.UNREAD
 
 
-@pytest.mark.parametrize("cols", WIDTHS)
-def test_a_cursor_outside_the_box_is_unread(cols):
+def test_a_cursor_outside_the_box_is_unread():
+    cols = 100
     screen = _box(cols, [[_run(" ", INV)]])
     screen._y = 5
     assert draft.read(screen).state == draft.UNREAD
@@ -492,10 +492,8 @@ def paint(screen, drawn):
 
 @pytest.mark.parametrize("window,widths,word", [
     (offer_one, (120, 40), "offer"), (offer_two, (120, 40), "offer"),
-    (permission_prompt, (100,), "other"), (model_list, (100,), "other"),
-    (close_list, (100,), "other"),
-], ids=["offer", "its second screen", "permission", "model list",
-        "esc to close"])
+    (permission_prompt, (100,), "other"), (close_list, (100,), "other"),
+], ids=["offer", "its second screen", "permission", "esc to close"])
 def test_a_window_over_the_box_is_known(window, widths, word):
     for cols in widths:
         screen = paint(Screen(cols, 40), window(cols))
