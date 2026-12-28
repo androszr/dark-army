@@ -43,7 +43,9 @@ session's uncommitted file is not judged here.
 from __future__ import annotations
 
 import ast
+import collections
 import functools
+import gc
 import json
 import plistlib
 import re
@@ -477,24 +479,41 @@ ALLOWED_EXACT = {
 _WIRE_FRAGMENTS = ('source="bob"',)
 
 
-def _python_surface_literals(path: Path):
-    """(lineno, value) for every non-docstring string constant."""
-    tree = ast.parse(path.read_text())
+def _python_surface_literals(path: Path, near: tuple[int, ...] | None = None):
+    """(lineno, value) for every non-docstring string constant, or only for
+    those that stand on one of the lines `near`."""
     docstrings = set()
-    # A parent is walked before its children, so one walk knows a docstring
-    # before it meets it.
-    for node in ast.walk(tree):
+    # A parent is met before its children, so one walk knows a docstring
+    # before it meets it. What holds none of the lines is not entered.
+    collects = gc.isenabled()
+    gc.disable()  # a tree is a million small objects and none is garbage yet
+    try:
+        todo = collections.deque([ast.parse(path.read_text())])
+    finally:
+        if collects:
+            gc.enable()
+    while todo:
+        node = todo.popleft()
+        first = getattr(node, "lineno", None)
+        if near is not None and first is not None:
+            first = min([first, *(d.lineno for d in getattr(node, "decorator_list", ()))])
+            if not any(first <= line <= node.end_lineno for line in near):
+                continue
         if isinstance(node, (ast.Module, ast.ClassDef, ast.FunctionDef, ast.AsyncFunctionDef)):
             if node.body and ast.get_docstring(node, clean=False) is not None:
                 docstrings.add(id(node.body[0].value))
         elif isinstance(node, ast.Constant) and isinstance(node.value, str):
             if id(node) not in docstrings:
                 yield node.lineno, node.value
+        todo.extend(ast.iter_child_nodes(node))
 
 
-def _swift_surface_literals(path: Path):
-    """(lineno, value) for every double-quoted literal outside a comment."""
-    for lineno, line in enumerate(path.read_text().splitlines(), 1):
+def _swift_surface_literals(path: Path, near: tuple[int, ...] | None = None):
+    """(lineno, value) for every double-quoted literal outside a comment, or
+    only for those on one of the lines `near`."""
+    for lineno, line in enumerate(path.read_text().split("\n"), 1):
+        if near is not None and lineno not in near:
+            continue
         i, n = 0, len(line)
         while i < n:
             ch = line[i]
@@ -637,7 +656,7 @@ def _old_agent_name(rel: str, value: str) -> bool:
     if rel in _SCOUT_KIND_FILES and value == "Scout":
         return False
     return bool(_OLD_LEAD.search(value)
-                or _OLD_SCOUT.search(_SCOUT_WORK.sub("", value)))
+                or "Scout" in value and _OLD_SCOUT.search(_SCOUT_WORK.sub("", value)))
 
 
 def test_the_two_agents_wear_their_new_names() -> None:
@@ -654,10 +673,14 @@ def test_the_two_agents_wear_their_new_names() -> None:
             rel = path.relative_to(REPO).as_posix()
             # Taking a file apart is dear: only one whose bare text can hold
             # an old name, one split over two literals included.
-            if not re.search(r"(?:Delivery\W+(?:\w{1,2}\W+)?Lead|Scout)\b"
-                             r"(?! Agent)", path.read_text()):
+            text = path.read_text()
+            if "Scout" not in text and "Delivery" not in text:
                 continue
-            bad += [f"{rel}:{n}: {value[:90]}" for n, value in reader(path)
+            near = tuple(text.count("\n", 0, found.start()) + 1 for found in re.finditer(
+                r"(?:Delivery\W+(?:\w{1,2}\W+)?Lead|Scout)\b(?! Agent)", text))
+            if not near:
+                continue
+            bad += [f"{rel}:{n}: {value[:90]}" for n, value in reader(path, near)
                     if _old_agent_name(rel, value)]
     guides = [rel for rel in _tracked()
               if rel in ("CLAUDE.md", "README.md", "analytics/events.md")
