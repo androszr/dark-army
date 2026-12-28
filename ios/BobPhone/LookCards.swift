@@ -52,23 +52,23 @@ struct LookRow: View {
     private let detailInk: LookColor
     private let trailing: String
     private let trailingTone: LookTag.Tone
-    private let note: String
-    private let onNote: (() -> Void)?
+    private let note: (words: String, putAway: () -> Void)?
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
     /// `face` stands in the symbol's place; `tone` colours the symbol.
     /// `trailing` is the row's end word, in the chevron's place. `note` is a
-    /// line under the row, pressed to put away (`onNote`).
+    /// line under the row, pressed to put away (`putAway`). `opens` stays the
+    /// only closure parameter: Swift hands an unlabelled trailing closure to
+    /// the last one.
     init(symbol: String, title: String, detail: String, opens: (() -> Void)? = nil,
          face: (slug: String, state: LookFace.State)? = nil,
          tone: LookTag.Tone = .good, detailInk: LookColor = Look.muted,
          trailing: String = "", trailingTone: LookTag.Tone = .plain,
-         note: String = "", onNote: (() -> Void)? = nil) {
+         note: (words: String, putAway: () -> Void)? = nil) {
         self.detailInk = detailInk
         self.trailing = trailing
         self.trailingTone = trailingTone
         self.note = note
-        self.onNote = onNote
         self.symbol = symbol
         self.title = title
         self.detail = detail
@@ -96,14 +96,14 @@ struct LookRow: View {
     }
 
     var body: some View {
-        if note.isEmpty {
-            row
-        } else {
+        if let (note, putAway) = note {
             // The note is its own press, outside the row's.
             VStack(alignment: .leading, spacing: 0) {
                 row.accessibilityValue(note)
-                noteLine
+                noteLine(note, putAway: putAway)
             }
+        } else {
+            row
         }
     }
 
@@ -118,8 +118,8 @@ struct LookRow: View {
         }
     }
 
-    private var noteLine: some View {
-        DecryptButton(action: { onNote?() }) {
+    private func noteLine(_ note: String, putAway: @escaping () -> Void) -> some View {
+        DecryptButton(action: putAway) {
             Text(note)
                 .lookFont(.detail)
                 .foregroundStyle(Look.warning)

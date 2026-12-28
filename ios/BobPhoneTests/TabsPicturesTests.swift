@@ -423,7 +423,7 @@ final class TabsPicturesTests: XCTestCase {
                     root
                 }
             }
-            .environmentObject(sheets)
+            .phoneSheets(sheets)
             .environmentObject(choice)
         }
 
