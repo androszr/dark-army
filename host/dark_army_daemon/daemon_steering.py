@@ -134,6 +134,7 @@ class SteeringMixin:
             kind=kind, session_id=session_id, payload=dict(payload or {}),
             source=caller.source, dedupe=caller.dedupe, created_at=now,
             work=work, from_door=from_door, device=caller.device,
+            resent=caller.resent,
             on_removed=on_removed,
             composed=steering.COMPOSED.get())
         # The place in the lane is taken now, before any store write, so
@@ -353,6 +354,8 @@ class SteeringMixin:
                 and not entry.from_door
                 and entry.kind in steering.MESSAGE_KINDS):
             self._fast_unwrote(entry.session_id, marks)
+        if not ok:
+            self._chief_waiting_unheard(entry)
         await self._journal_result(
             intent, "typed" if ok else "refused", detail)
         if not ok and not (detail == session_io.PTY_DRAFT_REFUSAL
@@ -382,6 +385,7 @@ class SteeringMixin:
             return
         try:
             if not arrived:
+                self._chief_waiting_heard(entry)
                 self._lead_person_words(entry.session_id)
             elif entry.kind == "reply":
                 self.note_person_reply(entry.session_id)
@@ -472,7 +476,8 @@ class SteeringMixin:
                     now = str((card or {}).get("session_id") or "")
                 if not card or now != session_id:
                     return False, steering.STEER_RESEND_MOVED
-            with steering.calling(steering.Caller("mac", "", from_door=True)):
+            with steering.calling(steering.Caller("mac", "", from_door=True,
+                                                  resent=True)):
                 ok, detail = await self._steer(
                     record.kind, session_id, payload, twin=False,
                     placed=placed)

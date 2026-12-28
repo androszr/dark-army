@@ -545,7 +545,9 @@ they did not have:
   (`chief_waiting_request`, `docs/chief-agent.md`, *Typing /waiting*). One
   field, `action`: `show`, `more` or `answer`; **none for an answer**, which
   Dark Army reads from the person's own typed line. A risky decision is listed
-  and never answered from here (Mac or phone only). Only the Chief Agent's
+  and never answered from here (Mac or phone only); the one exception is a
+  test limit, answered by the person's own short line that Dark Army carried
+  in (`docs/chief-agent.md`, *A test limit in the chat*). Only the Chief Agent's
   session is answered, proved by the channel's secret; it lists on Claude
   only, last, after `dark_army_cancel_card`, and the channel waits
   `CANCEL_CALL_TIMEOUT`. With no reply the tool says to show the list again,

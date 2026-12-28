@@ -81,11 +81,13 @@ red, whatever reason it gives, until the person has pressed yes to it:
    reason. `--seconds N` asks for more time, where a run measured more.
 2. The Chief Agent files that line with `dark_army_queue_ask`, `card_id`
    `test-limits`. Dark Army writes the question, the two answers and the lane
-   (`risky`, so never from the chat): "Raise the test limit for the main part
+   (`risky`): "Raise the test limit for the main part
    by 3 tests and 0.42 seconds, for “<card>”?", and the agent's reason on its
    own line under it, both without quote marks or hidden characters.
-3. Only a press on **Yes, raise it** counts, not a typed line and not an answer
-   to several at once (`daemon_test_limits.py`). The merge check of that card is
+3. Only the person's press on **Yes, raise it** counts, or their own short
+   answer in the Chief Agent's chat that Dark Army carried in itself
+   (`docs/chief-agent.md`, *A test limit in the chat*); never an answer to
+   several at once (`daemon_test_limits.py`). The merge check of that card is
    told of it by Dark Army, from its memory, in `DARK_ARMY_TEST_RAISES`. The
    check counts again: another branch, other tests, more of them, more time or a
    higher limit than was named is red. Editing a test's body keeps the yes; the
@@ -105,7 +107,7 @@ damaged line leaves an ordinary stop). The card then carries one word,
 
 | Word | What it means |
 |---|---|
-| `refused` | a raise it named was answered anything but a press on Yes (a no is remembered) |
+| `refused` | a raise it named was answered anything but a yes, by a press or the person's own line in the chat (a no is remembered) |
 | `unasked` | one has no matching question: the same card, branch, suite and tests, at least the same numbers |
 | `waiting` | one is asked and open |
 | `approved` | every one was allowed: the card reads as waiting to merge, with no raised hand |
