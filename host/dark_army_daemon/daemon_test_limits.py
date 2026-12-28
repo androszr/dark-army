@@ -43,7 +43,7 @@ _WISH = re.compile(
     r"(host|panel|phone|other) \+(\d{1,4}) tests \+(\d{1,4}\.\d\d) s "
     r"on (\S{1,200}) as ([0-9a-f]{64}) because (.+)")
 WISH_REFUSAL = ("give the line that `python3 tools/suite_budget.py ask-raise` "
-                "printed in the card's folder, unchanged, as the question")
+                "printed in the branch's folder, unchanged, as the question")
 
 
 def plain(words) -> str:
