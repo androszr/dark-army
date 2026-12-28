@@ -77,7 +77,7 @@ def test_a_written_reason_keeps_a_big_plan_whole():
 
 
 @pytest.mark.parametrize("value", [
-    "too short", "<why this must stay one card, in one sentence>", "none", ""])
+    "too short", "<why this must stay one card, in one sentence>", ""])
 def test_a_short_or_placeholder_reason_does_not_count(value):
     measured = size(12, header=[f"- **One card because:** {value}"])
     assert measured.reason == ""

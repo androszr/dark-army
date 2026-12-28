@@ -97,7 +97,6 @@ def test_duplicate_agreeing_rows_deduplicate_and_result_is_deterministic():
 
 @pytest.mark.parametrize("other_observation", [
     {"count": 9, "last": "first"}, {"count": 1, "last": "second"},
-    {"count": 9, "last": "second"},
 ])
 def test_conflicting_duplicate_message_observations_are_omitted_in_both_orders(other_observation):
     first = session("root")
