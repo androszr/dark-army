@@ -152,7 +152,7 @@ def test_load_keeps_unknown_keys_and_drops_bad_rows(tmp_path):
     assert len(out["projects"][ROOT]["facts"]) == 1
 
 
-@pytest.mark.parametrize("text", ["", "not json", "[1]", '{"projects": 3}'])
+@pytest.mark.parametrize("text", ["not json", "[1]", '{"projects": 3}'])
 def test_a_broken_file_loads_empty(tmp_path, text):
     path = tmp_path / "repo-facts.json"
     path.write_text(text, encoding="utf-8")

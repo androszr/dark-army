@@ -1337,6 +1337,8 @@ class FastTrackMixin:
         self._fast_taken_back_event("landed", rec)
         rec.update(stage="taken_back", taking_back=0, reversal=reversal)
         await self._fast_put(rec)
+        # A paused project stops counting this landing (`daemon_merge_trip`).
+        await self._merge_trip_took_back(rec["root"], cid)
         await self._fast_move_branch(rec["root"], rec["path"], rec["branch"],
                                      reversal, rec.get("tip") or "")
         note = ft.NOTE_TAKEN_BACK.format(trunk, merges.sha8(reversal))
