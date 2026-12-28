@@ -266,11 +266,16 @@ own files to get past those screens.
 
 ## An agent's first press
 
-The first press on the Chief Agent, the Delivery Lead, Support Agents or Scout
-says what it runs on and may do, with an **Open** button
-(`FirstVisit`, `panel-position.json` key `agents_visited`). An agent whose tab
-is already there opens at once. An install whose setup was already complete
-when the key was first written counts as having opened all four.
+The first **start** of the Chief Agent, the Delivery Lead, Support Agents or
+Scout, wherever it is pressed, says what it runs on and may do, with an
+**Open** button (`FirstVisitGate`, `panel-position.json` key `agents_visited`);
+a spoken hold that would start the Chief Agent is refused instead. Opening one
+that already runs never asks. Nor does one this Mac has opened before:
+`mission.opened` on the state frame, from `mission.json`'s `opened` list and,
+for what came before it, Scout's switch, the Delivery Lead's record and the
+Chief Agent's own questions. A Mac whose setup was complete without the list
+being shown counts as having opened all four; one shown the list counts none,
+even after completing it.
 
 ## Denied notifications
 
