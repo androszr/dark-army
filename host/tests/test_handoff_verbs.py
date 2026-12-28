@@ -1112,9 +1112,10 @@ async def test_do_next_on_a_held_card_tells_its_lead_once(
     with monkeypatch.context() as m:
         m.setattr(goals, "goal_merges_on", lambda goal: True)
         m.setattr(goals, "auto_merge_ready", lambda card: True)
-        for gave_up in (False, True):
-            m.setattr(d, "_goal_merge_left_to_person", lambda card: gave_up)
-            assert d._merge_goal_runs({"id": b, "goal_id": "g"}) is not gave_up
+        m.setattr(d, "_goal_merge_left_to_person",
+                  lambda card: card["id"] == a)
+        assert d._merge_goal_runs({"id": b, "goal_id": "g"})
+        assert not d._merge_goal_runs({"id": a, "goal_id": "g"})
     monkeypatch.setattr(d, "_merge_goal_runs", lambda card: True)
     ok, detail = await d.move_queued_card(b, "first")
     assert not ok and "goal" in detail
