@@ -77,7 +77,7 @@ def _reads(d, monkeypatch, card, word):
         m.setattr(d, "_chief_session_id", lambda: "")
         assert d._stop_unwatched(seen) is not approved
         assert d._stop_unwatched(card, word) is not approved
-    assert d._card_merge_sig(seen) == ("" if approved else "stop")
+    assert d._card_merge_sig(seen) == ("approved" if approved else "stop")
     told = bearings.needs_your_call({}, {}, {}, [seen], [])
     assert [said in row["text"] for row in told] == [True]
     lines, _urgent = chief.diff(

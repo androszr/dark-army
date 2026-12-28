@@ -6,11 +6,12 @@ final class CardNotDoneTests: XCTestCase {
     private func why(column: String = "done", branch: String = "card/x",
                      state: String = "", manual: Bool = false, fix: Bool = false,
                      rm: Bool = false, place: Int = 0, review: Bool = false,
-                     verdict: String = "") -> [String] {
+                     verdict: String = "", limits: String = "") -> [String] {
         CardMerge.notDoneReasons(column: column, branch: branch, mergeState: state,
                                  manualDue: manual, fixRunning: fix,
                                  reviewMergeRunning: rm, reviewMergePlace: place,
-                                 reviewRunning: review, verdict: verdict).map(\.headline)
+                                 reviewRunning: review, verdict: verdict,
+                                 limitsStop: limits).map(\.headline)
     }
 
     func testEachCause() {
@@ -22,6 +23,14 @@ final class CardNotDoneTests: XCTestCase {
         // A waiting card carries the running flag too.
         XCTAssertEqual(why(rm: true, place: 2), ["Waiting in the Review & merge line"])
         XCTAssertEqual(why(verdict: "stop"), ["The review said STOP"])
+        // A stop on the test limits says what the card's state line says.
+        for word in ["approved", "waiting", "unasked", "refused", "changed"] {
+            XCTAssertEqual(why(verdict: "stop", limits: word),
+                           [CardStateRule.limitsReading(word)?.headline], word)
+        }
+        XCTAssertEqual(why(verdict: "stop", limits: "something new"), ["The review said STOP"])
+        XCTAssertEqual(why(state: "conflict", verdict: "stop", limits: "approved"),
+                       ["The merge stopped on a conflict"])
         XCTAssertEqual(why(manual: true), ["A manual check is still open", "Not merged into main yet"])
     }
 

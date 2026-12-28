@@ -1154,7 +1154,8 @@ question.
 helper could not repair in its three rounds, and a card they asked to see first. A Lead does not
 press such a card again by itself. A STOP on the test limits alone stops being
 one once the person approved every raise it named (`limits_stop` is
-`approved`, `docs/test-budget.md`).
+`approved`, `docs/test-budget.md`): the Lead following it then gets its
+`finished` milestone and presses.
 
 **A review that ended without a verdict** and will not repeat reaches him
 once, as the same `⛔ Merge stopped on …` line, saying a usage limit, a
