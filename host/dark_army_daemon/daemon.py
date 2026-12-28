@@ -2217,6 +2217,8 @@ class BobDaemon(BoardVerbsMixin, CardSizeMixin, IssueVerbsMixin,
         # first frame already carries the section.
         self._flags_load()
         self._active_notifications: dict[str, dict] = {}
+        # Removed phones' goodbyes already counted this run.
+        self._goodbyes_counted: set[str] = set()
         # Channels, keyed by the loopback port each one listens on — the only
         # thing about a channel that is guaranteed unique, since two sessions in
         # one repo share a cwd and a pid can be reused. See channel_server.py.
@@ -2849,6 +2851,17 @@ class BobDaemon(BoardVerbsMixin, CardSizeMixin, IssueVerbsMixin,
         self._manual_due_seen: dict = {}
         self._needs_you_seen: dict = {}
         self._limits_stop_seen: dict = {}  # each stopped card's `limits_stop`
+        # The stopped merges listed in Needs you at the last drift check, to
+        # count the ones that turn (`None` until the first).
+        self._stops_listed_seen: frozenset | None = None
+        # Cards between a merge and its next round, and merges a quit cut off
+        # (card id -> whether main already held it). Replaced, never mutated.
+        self._merge_continuing: frozenset = frozenset()
+        # Cards a goal is pressing right now, before any run of theirs shows.
+        self._goal_merge_pressing: frozenset = frozenset()
+        self._merges_cut_short: dict = {}
+        # `{card id: the merge mark its Lead was told}` (`_compose_leads_told`).
+        self._card_leads_told: dict = {}
         self._being_worked_seen: dict = {}
         # A card's parked decision already buzzed the phone: card id ->
         # (fingerprint of the question, flagged-at). Memory only — the buzz
@@ -16642,6 +16655,7 @@ class BobDaemon(BoardVerbsMixin, CardSizeMixin, IssueVerbsMixin,
                 # The review runs' pty facts, composed here on the loop: the
                 # executor pass below never touches the host.
                 self._review_pty_facts = self._review_compose_facts()
+                self._card_leads_told = self._compose_leads_told()
                 # The pass's own ledger writes do not move the key: the
                 # store's `change_counter` leaves them out.
                 changed = await loop.run_in_executor(
@@ -19589,18 +19603,31 @@ class BobDaemon(BoardVerbsMixin, CardSizeMixin, IssueVerbsMixin,
         key makes the next envelope fail closed. Then hang up whatever it
         holds open at home, a terminal stream or an arriving upload, with
         nothing awaited in between. A removal that cannot be saved cuts
-        nothing. ``(ok, detail)``."""
+        nothing. A phone, never the bot, is left a sealed goodbye so it can
+        tell this removal from a stranger's refusal. ``(ok, detail)``."""
         did = str(device_id or "").strip()
         bot = devices.is_bot(did)
-        ok, detail = devices.unpair(did)
+        key = devices.home_key(did)
+        chan = relay.channel_id(key, ns=relay.HOME) if key else ""
+        ok, detail = devices.unpair(did, goodbye=not bot)
         if ok:
             relay.forget(did)
             api = getattr(self, "_api", None)
             terminals, uploads = (api.hang_up_device(did)
                                   if api is not None else (0, 0))
             self.track_event("phone_unpaired", {
-                "terminals": terminals, "uploads": uploads, "bot": bot})
+                "terminals": terminals, "uploads": uploads, "bot": bot,
+                "goodbye": bool(devices.goodbye_for(chan))})
         return ok, detail
+
+    def note_goodbye_sent(self, chan: str) -> None:
+        """Count a goodbye the first time this run hands it over. The
+        channel stays in memory and is never part of the event."""
+        if chan in self._goodbyes_counted:
+            return
+        self._goodbyes_counted.add(chan)
+        self.track_event("phone_goodbye_sent",
+                         {"days": devices.goodbye_days(chan)})
 
     def set_bot_access(self, device_id: str, side: str, mode: str, *,
                        requester: str = "") -> tuple:
@@ -20180,6 +20207,12 @@ class BobDaemon(BoardVerbsMixin, CardSizeMixin, IssueVerbsMixin,
                 await self._factory_restore()
             except Exception:
                 logger.warning("factory fixes not restored", exc_info=True)
+            # Merges the last quit cut off are said on their cards, before
+            # the first picture of the board.
+            try:
+                await self._settle_cut_short_merges()
+            except Exception:
+                logger.warning("cut-off merges not settled", exc_info=True)
             await loop.run_in_executor(None, self._refresh_board_state)
             # Announce it once at startup. The reconcile only publishes when
             # something *changed*, so without this the menu bar's ready count

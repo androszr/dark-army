@@ -607,3 +607,204 @@ final class AwayReadTroubleTests: XCTestCase {
         XCTAssertEqual(CommChatView.staleWords(hasBubbles: true, miss: twice), "no")
     }
 }
+
+/// A "forbidden" that nobody can prove is a stranger's: the phone keeps
+/// everything. Only the Mac's sealed goodbye ends the pairing.
+@MainActor
+final class StrangerRefusalTests: XCTestCase {
+    private var mac: PretendMac!
+    private var client: PhoneClient!
+    private var promoted: [String] = []
+
+    override func setUp() async throws {
+        UserDefaults.standard.set(false, forKey: PhoneClient.lastKnownAwayKey)
+        // The app is unlocked, as it is whenever a person is pressing: a
+        // write that falls back to away access asks no Face ID. Without
+        // this, PREPARE waits for ever on the simulator's sheet.
+        RemoteAuth.shared.grantForSession()
+    }
+
+    override func tearDown() async throws {
+        client.stop()
+        RemoteAuth.shared.reset()
+    }
+
+    /// Two addresses, so a walk that accepted an answer would promote one.
+    private func record(relay: Bool) -> PairingRecord {
+        var record = mac.record
+        record.hosts = ["10.0.0.2", "10.0.0.3"]
+        if !relay {
+            record.relayKey = ""
+            record.relayURL = ""
+        }
+        return record
+    }
+
+    private func start(_ record: PairingRecord, home: PretendMac.Home) async {
+        mac.home = home
+        promoted = []
+        client = PhoneClient(world: mac.world)
+        client.onPromote = { [unowned self] in promoted.append($0) }
+        client.start(record: record)
+        await mac.run(60, until: { [unowned self] in
+            client.status == .live || client.status == .unreachable
+        })
+    }
+
+    private func finish(_ work: @escaping @MainActor () async -> Void,
+                        line: UInt = #line) async {
+        var done = false
+        Task { @MainActor in
+            await work()
+            done = true
+        }
+        // Virtual seconds: some calls have timeouts of minutes on the
+        // pretend clock.
+        await mac.run(600, until: { done })
+        XCTAssertTrue(done, line: line)
+    }
+
+    private func press() async -> PhoneActionResult {
+        var result = PhoneActionResult(ok: false, detail: "")
+        await finish { [unowned self] in
+            result = await client.post(action: "dismiss",
+                                       fields: ["session_id": "s"],
+                                       authorised: true)
+        }
+        return result
+    }
+
+    private func goodbye(from key: Data) -> String {
+        let sealed = RelayTransport.sealBlob(
+            key: key, direction: .macToPhone, frameId: PairingGoodbye.name,
+            data: Data(#"{"v": 1, "kind": "goodbye"}"#.utf8))!
+        return #"{"error": "that phone is not paired", "goodbye": "\#(sealed.base64EncodedString())"}"#
+    }
+
+    /// Every read and write the phone makes at home, each waited for on its
+    /// own, so one that never ends is named by its line.
+    private func everything() async {
+        await finish { [unowned self] in await client.refreshNow() }
+        await finish { [unowned self] in
+            _ = await client.post(action: "dismiss", fields: ["session_id": "t"],
+                                  authorised: true)
+        }
+        await finish { [unowned self] in
+            _ = await client.upload(stagingId: "a", name: "p.png", data: Data([1]))
+        }
+        await finish { [unowned self] in
+            _ = await client.prepareCard(title: "t", summary: "s", tool: "claude",
+                                         project: "p", root: "/r", attachments: "")
+        }
+        await finish { [unowned self] in _ = await client.fetchLog(force: true) }
+        await finish { [unowned self] in
+            client.watchConversation("s")
+            _ = await client.fetchConversation()
+        }
+        await finish { [unowned self] in _ = await client.fetchCard("c") }
+        await finish { [unowned self] in _ = await client.fetchWorktrees() }
+        await finish { [unowned self] in _ = await client.fetchProjectGit(root: "/r") }
+        await finish { [unowned self] in _ = await client.fetchCardChanges("c") }
+        await finish { [unowned self] in _ = await client.fetchCardSync(ids: ["c"], plans: [:]) }
+        await finish { [unowned self] in _ = await client.fetchCatchUp(query: "") }
+        await finish { [unowned self] in _ = await client.registerPush(fields: ["push_token": "x"]) }
+    }
+
+    /// Live at home, then a stranger answers there.
+    private func refusedWhileLive(relay: Bool) async {
+        mac = PretendMac()
+        mac.heard()
+        await start(record(relay: relay), home: .reachable)
+        XCTAssertNotEqual(client.snapshot.generatedAt, 0)
+        mac.home = .refusing
+        await everything()
+        XCTAssertNotEqual(client.status, .unpaired)
+        XCTAssertNotEqual(client.snapshot.generatedAt, 0)
+        XCTAssertEqual(client.pushTeardown()?.record.token, mac.token)
+        XCTAssertEqual(promoted, [], "a stranger's address is never promoted")
+    }
+
+    func testAStrangersForbiddenKeepsEverything() async {
+        await refusedWhileLive(relay: true)
+        XCTAssertTrue(mac.framesSeen.contains { $0.road == "box" && $0.kind == "state" },
+                      "away access is asked")
+        client.stop()
+
+        // No other road: the press waits, and the phone says why. The next
+        // landing takes it back.
+        await refusedWhileLive(relay: false)
+        XCTAssertFalse(client.receipts.receipts.isEmpty)
+        await finish { [unowned self] in await client.refreshNow() }
+        XCTAssertTrue(client.doorRefuses)
+        XCTAssertEqual(client.status, .unreachable)
+        XCTAssertEqual(client.lastError, DoorRefusal.words)
+        mac.home = .reachable
+        await finish { [unowned self] in await client.refreshNow() }
+        XCTAssertFalse(client.doorRefuses)
+        // A verb's own sealed 403 forgets nothing either: one read and one
+        // write, as every call takes the same answer.
+        mac.homeStatus = 403
+        await finish { [unowned self] in await client.refreshNow() }
+        _ = await press()
+        XCTAssertNotEqual(client.status, .unpaired)
+        // One address refuses, the next is the Mac saying no under seal: it
+        // answered, so Connect again is not offered.
+        mac.refusingHosts = ["10.0.0.2"]
+        await finish { [unowned self] in await client.refreshNow() }
+        XCTAssertEqual(client.status, .unreachable)
+        XCTAssertFalse(client.doorRefuses)
+        client.stop()
+
+        // Cold, with nothing to show yet.
+        mac = PretendMac()
+        await start(record(relay: false), home: .refusing)
+        XCTAssertNotEqual(client.status, .unpaired)
+        XCTAssertEqual(client.status, .unreachable)
+        XCTAssertTrue(client.doorRefuses)
+    }
+
+    func testTheRealGoodbyeForgets() async {
+        mac = PretendMac()
+        await start(record(relay: false), home: .reachable)
+        mac.home = .silent
+        _ = await press()
+        XCTAssertFalse(client.receipts.receipts.isEmpty)
+        mac.refusalBody = goodbye(from: mac.homeKey)
+        mac.home = .refusing
+        await finish { [unowned self] in await client.refreshNow() }
+        XCTAssertEqual(client.status, .unpaired)
+        XCTAssertEqual(client.lastError, "no longer paired")
+        XCTAssertEqual(client.snapshot.generatedAt, 0)
+        XCTAssertTrue(client.receipts.receipts.isEmpty)
+        XCTAssertFalse(client.doorRefuses)
+        client.stop()
+        // The proof ends the walk: the relay is not asked about it.
+        mac = PretendMac()
+        mac.heard()
+        await start(record(relay: true), home: .reachable)
+        mac.refusalBody = goodbye(from: mac.homeKey)
+        mac.home = .refusing
+        let posts = mac.posts
+        let result = await press()
+        XCTAssertEqual(result.detail, "no longer paired")
+        XCTAssertEqual(client.status, .unpaired)
+        XCTAssertEqual(mac.posts, posts)
+    }
+
+    func testAnOldGoodbyeDoesNothingAfterPairingAgain() async throws {
+        mac = PretendMac()
+        await start(record(relay: false), home: .reachable)
+        let old = goodbye(from: mac.homeKey)
+        let proof = try XCTUnwrap(PairingGoodbye.open(key: mac.homeKey, body: Data(old.utf8)))
+        var second = record(relay: false)
+        second.token = "second-" + UUID().uuidString
+        second.homeKey = Data(repeating: 3, count: 32).base64EncodedString()
+        client.start(record: second)
+        mac.refusalBody = old
+        mac.home = .refusing
+        await finish { [unowned self] in await client.refreshNow() }
+        XCTAssertNotEqual(client.status, .unpaired)
+        XCTAssertFalse(client.forgetOnProof(proof), "a late answer from the old pairing")
+        XCTAssertEqual(client.pushTeardown()?.record.token, second.token)
+    }
+}

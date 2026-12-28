@@ -810,14 +810,16 @@ struct PhoneTerminalHost: UIViewRepresentable {
                     self.onExit()
                 }
             }
+            conn.onGoodbye = { [weak self] proof in
+                DispatchQueue.main.async {
+                    MainActor.assumeIsolated { self?.client.noteTerminalGoodbye(proof) }
+                }
+            }
             conn.onRefused = { [weak self] status, detail, isFinal in
                 DispatchQueue.main.async {
                     guard let self, gen == self.generation else { return }
                     self.refused = true
                     self.onLink(false)
-                    if status == 403 {
-                        MainActor.assumeIsolated { self.client.noteTerminalStreamRefused() }
-                    }
                     // A **final** 409 is the Mac saying it does not host
                     // this session — the pty was reaped, or never was one.
                     // Knocking every two seconds for ever answers nothing.

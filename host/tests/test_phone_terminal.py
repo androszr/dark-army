@@ -163,12 +163,14 @@ def test_watching_resets_the_cursor_so_the_first_frame_is_a_paint():
     assert "private var knowsItIsAway" not in src
 
 
-def test_the_stream_is_asked_of_the_home_channel_and_a_403_forgets_the_pairing():
+def test_the_stream_is_asked_of_the_home_channel_and_only_a_goodbye_forgets_the_pairing():
     src = _read(CLIENT)
     stream = _block(src, "func terminalStream(session: String)")
     assert "home.openTerminalStream(session: session, host: record.host" in stream
-    refused = _block(src, "func noteTerminalStreamRefused()")
-    assert "forgetPairing()" in refused
+    refused = _block(src, "func noteTerminalGoodbye(")
+    assert "forgetOnProof(proof)" in refused
+    pane = _read(PANE)
+    assert "conn.onGoodbye" in pane and "status == 403" not in pane
     # The client builds no stream address of its own.
     assert "/api/terminal/stream" not in src
     assert "SealedTerminalStream(" not in src

@@ -88,6 +88,7 @@ from . import maintenance
 from . import merge_order
 from . import manual_check
 from . import merge_cleanup
+from . import merge_trip
 from . import merges
 from . import mission
 from . import new_project
@@ -899,6 +900,8 @@ class BoardVerbsMixin:
     #: checks, the five oldest stuck on the Mac's Inbox). Kept under
     #: `inbox_ack.MAX_INBOX_ACKS`, so every one of them can hold a dismiss.
     BOARD_MANUAL_CHECK_LIMIT = 400
+    #: The stopped merges that ride every frame, newest first.
+    BOARD_MERGE_STOPPED_LIMIT = 100
     #: How much of a card's prompt rides in the snapshot.
     #:
     #: `board.py` measured the problem and named this as the fix: every card's
@@ -1060,6 +1063,19 @@ class BoardVerbsMixin:
                     self.BOARD_MANUAL_CHECK_LIMIT):
                 if (row.get("id") and row["id"] not in seen_ids
                         and str(row.get("manual_steps") or "").strip()):
+                    seen_ids.add(row["id"])
+                    cards.append(row)
+            # And one whose merge or review stopped, or that its goal gave up
+            # on: its Needs you entry needs the card, unstamped.
+            stopped_rows = list(self._board.done_merge_stopped(
+                self.BOARD_MERGE_STOPPED_LIMIT))
+            for cid in list(getattr(self, "_goal_merge_tries", None) or {}):
+                row = None if cid in seen_ids else self._board.get(cid)
+                if row and row.get("column_name") == "done" \
+                        and self._goal_merge_left_to_person(row):
+                    stopped_rows.append(row)
+            for row in stopped_rows:
+                if row.get("id") and row["id"] not in seen_ids:
                     seen_ids.add(row["id"])
                     cards.append(row)
             # So does a finished card an open queue item names: its Open
@@ -2060,12 +2076,12 @@ class BoardVerbsMixin:
             starting=(frozenset(getattr(self, "_worktree_preparing", None)
                                 or ())
                       if starting is None else starting),
-            stop_unwatched=self._stop_unwatched(out))
+            stop_unwatched=self._stop_unwatched(
+                out, mark=str(out.get("merge_stop_mark") or "")))
         if out["needs_you"]:
             # Which stop it is, and what to say about it: both published so
             # no client builds either (`board_queue.needs_you_mark`).
-            out["needs_you_mark"] = board_queue.needs_you_mark(
-                out, reviewed_tip)
+            out["needs_you_mark"] = board_queue.needs_you_mark(out)
             out["needs_you_line"] = board_queue.needs_you_line(out)
         # What Dark Army wrote down about this card's last finished run — the
         # headline alone. **Absent where there is no record**, which is the
@@ -2552,10 +2568,10 @@ class BoardVerbsMixin:
                     inbox_ack.fingerprint("ended_work", mark) for mark in (
                         card.get("needs_you_mark") or "",
                         board_queue.needs_you_mark(quiet)))
-            elif board_queue._said_stop(card):
-                # The Chief Agent has it for now. The same STOP asks again
-                # when he closes, so its hide stays; a new review has a new
-                # mark.
+            elif card.get("merge_stop_mark"):
+                # The Chief Agent or a Lead has it for now. The same stop asks
+                # again when they go, so its hide stays; a new press takes the
+                # mark off the card, and the hide with it.
                 continue
             live["c:" + cid] = stop
         store.settle_ended(live)
@@ -2719,12 +2735,18 @@ class BoardVerbsMixin:
         if self._board is None:
             return
         loop = asyncio.get_running_loop()
-        # Which Lead follows each card, composed here on the loop; the
-        # executor only reads the dictionary.
+        # Which Lead follows each card, and what each was told of its merge,
+        # composed here on the loop; the executor only reads the dictionaries.
         compose = getattr(self, "_compose_card_leads", None)
         if compose is not None:
             self._card_leads = compose()
+        told = getattr(self, "_compose_leads_told", None)
+        if told is not None:
+            self._card_leads_told = told()
         await loop.run_in_executor(None, self._refresh_board_state)
+        forget = getattr(self, "_chief_forget_stops", None)
+        if forget is not None:
+            forget()
         prune = getattr(self, "_prune_queue_wanted", None)
         if prune is not None:
             prune()
@@ -12341,39 +12363,91 @@ class BoardVerbsMixin:
                     continue
         return out
 
-    def _stop_unwatched(self, card: dict,
-                        limits_stop: Optional[str] = None) -> bool:
-        """A review said STOP and nobody is there to carry it: the Chief Agent
-        is closed and no Lead follows the card, so the card itself asks for
-        the person. The reviewer's own row is quiet (`_verdict_given`). A
-        stored row carries no `limits_stop`, so its caller hands it in; an
-        approved test limit asks nobody."""
+    def _merge_goes_on(self, card: dict) -> bool:
+        """Whether Dark Army is still trying to land this finished card by
+        itself, so what stands on it is no stop yet: a review, press or merge
+        under way, a joined group, a next round, or its goal pressing again.
+        The loop replaces what this reads and never mutates it."""
         cid = str(card.get("id") or "")
-        if (str(card.get("column_name") or "") != "done"
-                or str(card.get("review_verdict") or "") != "stop"
-                or (card.get("limits_stop") if limits_stop is None
-                    else limits_stop) == "approved"
-                or card.get("reviewed_at")
-                or str(card.get("merge_state") or "") in (
-                    "merged", merges.SNAPSHOT_MERGING, merges.SNAPSHOT_QUEUED)):
+        if (self._goal_merge_busy(cid) or self._batch_of(cid)
+                or cid in (getattr(self, "_review_merge_landing", None) or {})
+                or cid in (getattr(self, "_review_merge_auto", None) or {})
+                or cid in (getattr(self, "_merge_continuing", None) or ())
+                or cid in (getattr(self, "_goal_merge_pressing", None) or ())):
+            return True
+        gid = str(card.get("goal_id") or "")
+        if not gid or self._board is None or not (
+                self.board_dispatch_enabled and self.board_autostart_enabled):
             return False
-        if (card.get("lead_label")
-                or (getattr(self, "_card_leads", None) or {}).get(cid)):
+        goal = self._board.get(gid)
+        # A paused project's cards are not pressed. The other holds of
+        # `_auto_start_hold` end by themselves: a wait, not a stop.
+        if not goals.goal_merges_on(goal) or merge_trip.held(
+                self.__dict__.get("_merge_trips"),
+                dispatch.normalise_root(str(card.get("root") or ""))):
             return False
-        if (self._review_running(cid) or self._review_merge_running(cid)
-                or cid in (getattr(self, "_merging", None) or {})):
+        ship = self._goal_ship_key(card)
+        if ship and (getattr(self, "_goal_merge_ships", None)
+                     or {}).get(cid) != ship:
+            return True
+        return (goals.auto_merge_ready(card)
+                and not self._goal_merge_left_to_person(card))
+
+    def _merge_stop_now(self, card: dict, limits_stop: str = "") -> str:
+        """The mark of the stop standing on a **stored** Done row, or `""`
+        when none does or Dark Army is still trying. The one place the frame
+        and the drift check decide it."""
+        if str(card.get("column_name") or "") != "done":
+            return ""
+        cid = str(card.get("id") or "")
+        kind = board_queue.merge_stop_kind(card, limits_stop)
+        if not kind:
+            # Nothing recorded, and the goal will not press again.
+            if (cid not in (getattr(self, "_goal_merge_tries", None) or {})
+                    or str(card.get("review_verdict") or "") == "stop"
+                    or not self._goal_merge_left_to_person(card)):
+                return ""
+            kind = "gave_up"
+        if self._merge_goes_on(card):
+            return ""
+        return board_queue.merge_stop_mark(card, kind)
+
+    def _merge_fix_at_work(self, card: dict) -> bool:
+        if card.get("merge_fix_running"):
+            return True
+        state = merges.fix_state(card.get("merge_state"),
+                                 card.get("merge_note"))
+        return state in merges.FIXABLE_STATES and bool(self._merge_fixer(
+            str(card.get("id") or ""),
+            str(card.get("worktree_path") or ""))[0])
+
+    def _stop_unwatched(self, card: dict, limits_stop: Optional[str] = None,
+                        *, mark: Optional[str] = None) -> bool:
+        """A merge or a review stopped and nobody is there to carry it: no Fix
+        assistant is at work, the Chief Agent is closed and no Lead was told
+        of this very stop, so the card itself asks for the person. `mark` is
+        the frame's; a stored row carries none and no `limits_stop`, so its
+        caller hands the word in."""
+        if mark is None:
+            mark = self._merge_stop_now(
+                card, str((card.get("limits_stop") if limits_stop is None
+                           else limits_stop) or ""))
+        if not mark or self._merge_fix_at_work(card):
             return False
         chief_alive = getattr(self, "_chief_session_id", None)
-        return not (chief_alive and chief_alive())
+        if chief_alive and chief_alive():
+            return False
+        told = (getattr(self, "_card_leads_told", None) or {})
+        return told.get(str(card.get("id") or "")) != mark
 
     def _needs_you_drifted(self, cards: list,
                            active: Optional[set] = None) -> bool:
         """Buy a board frame when hook freshness alone changes needs_you.
 
         Executor only, sharing the reconcile's active reading. Restrict the
-        map to bound In progress cards, and to Done cards whose review said
-        STOP (opening or closing the Chief Agent moves those), so unrelated
-        churn buys no frame.
+        map to bound In progress cards, and to Done cards whose merge or
+        review stopped (a Chief Agent or a Lead opening or closing moves
+        those), so unrelated churn buys no frame.
 
         The mid-turn reading is taken here too, and it has to be: comparing
         on a bit the snapshot then decides differently would buy a frame for
@@ -12387,23 +12461,34 @@ class BoardVerbsMixin:
                                  or ())
             due = {}
             words = {}
+            listed = {}
             for card in cards:
-                stopped = (card.get("column_name") == "done"
-                           and card.get("review_verdict") == "stop")
-                if not stopped and (
+                done = card.get("column_name") == "done"
+                if not done and (
                         card.get("column_name") != "in_progress"
                         or not str(card.get("session_id") or "")):
                     continue
                 cid = str(card.get("id") or "")
-                if cid:
+                if not cid:
+                    continue
+                mark = ""
+                if done:
                     # A commit on the branch changes the word and no row.
-                    word = self._limits_stop(card) if stopped else ""
+                    word = (self._limits_stop(card)
+                            if card.get("review_verdict") == "stop" else "")
                     if word:
                         words[cid] = word
-                    due[cid] = board_queue.needs_you(
-                        card, active, mid_turn, starting=starting,
-                        stop_unwatched=(stopped
-                                        and self._stop_unwatched(card, word)))
+                    mark = self._merge_stop_now(card, word)
+                    if not mark:
+                        continue
+                due[cid] = board_queue.needs_you(
+                    card, active, mid_turn, starting=starting,
+                    stop_unwatched=bool(mark) and self._stop_unwatched(
+                        card, mark=mark))
+                if mark and due[cid]:
+                    listed[cid] = (board_queue.stop_mark_kind(mark),
+                                   bool(str(card.get("goal_id") or "")))
+            self._note_stops_listed(listed)
             if (due == self._needs_you_seen
                     and words == self._limits_stop_seen):
                 return False
@@ -12413,6 +12498,22 @@ class BoardVerbsMixin:
         except Exception:
             logger.debug("needs-you drift check failed", exc_info=True)
             return False
+
+    def _note_stops_listed(self, listed: dict) -> None:
+        """Count a stopped card turning to listed. The first pass after a
+        start only remembers."""
+        seen = getattr(self, "_stops_listed_seen", None)
+        self._stops_listed_seen = frozenset(listed)
+        if seen is None:
+            return
+        for cid, (kind, goal) in listed.items():
+            if cid not in seen:
+                try:
+                    self.track_event("stopped_merge_listed",
+                                     {"kind": kind, "goal": goal})
+                except Exception:
+                    logger.debug("could not count a listed stop",
+                                 exc_info=True)
 
     def _being_worked_drifted(self, cards: list, snapshot: dict,
                               active: Optional[set] = None) -> bool:
@@ -16063,8 +16164,13 @@ class BoardVerbsMixin:
                 # press, no try spent, nothing written under Trouble.
                 continue
             count, _last = tries.get(card_id, (0, 0.0))
+            # Still trying from before the try is counted until a run of
+            # the card's shows it.
+            self._goal_merge_pressing = frozenset(
+                getattr(self, "_goal_merge_pressing", None) or ()) | {card_id}
             tries[card_id] = (count + 1, time.time())
             self._goal_merge_tries = tries
+            ok, cancelled = False, False
             try:
                 card = await self._board_call("get", card_id)
                 goal = (await self._board_call(
@@ -16137,9 +16243,21 @@ class BoardVerbsMixin:
                             "started" if ok else
                             "waits" if waiting else "refused",
                             detail)
+            except asyncio.CancelledError:
+                cancelled = True
+                raise
             except Exception:
                 logger.info("autopilot could not review & merge a card",
                             exc_info=True)
+            finally:
+                self._goal_merge_pressing = frozenset(
+                    self._goal_merge_pressing) - {card_id}
+                if not ok and not cancelled:
+                    try:
+                        await self._publish_board()
+                    except Exception:
+                        logger.debug("could not publish after a goal's press",
+                                     exc_info=True)
 
     async def _close_superseded(self) -> None:
         """Close the older cards a goal's merged card replaced. Runs on the
@@ -17212,7 +17330,8 @@ class BoardVerbsMixin:
             # the goal's START (`_goal_merge_picks`): nobody's call yet, so
             # surfaces say "autopilot is merging it" rather than "review".
             # `goal_line`'s own "N merging" test. Absent where false.
-            if goals.goal_merges_on(goal) and goals.auto_merge_ready(out):
+            if (goals.goal_merges_on(goal) and goals.auto_merge_ready(out)
+                    and not self._goal_merge_left_to_person(out)):
                 out["goal_merging"] = True
 
     def _goal_step_readings(self, gid: str, goal: Optional[dict],
@@ -20578,6 +20697,7 @@ class BoardVerbsMixin:
         self._merging = merging
         try:
             await self._board_call("record_merge", cid, "", "")
+            await self._save_review_merge_state()
             await self._publish_board()
         except BaseException:
             # No task yet, so no `finally` of its own: the entry made above
@@ -20742,6 +20862,7 @@ class BoardVerbsMixin:
         task = asyncio.ensure_future(self._merge_batch_task(token))
         self._merge_tasks.add(task)
         task.add_done_callback(self._merge_tasks.discard)
+        await self._save_review_merge_state()
         await self._publish_board()
         return True, merges.batch_report([t for _c, t in started], skipped)
 
@@ -20761,6 +20882,10 @@ class BoardVerbsMixin:
                     await self._merge_batch_turn(cid, tips.get(cid, ""),
                                                  token)
                 except asyncio.CancelledError:
+                    for left in [cid] + list((self._merge_batch or {})
+                                             .get("queue") or []):
+                        if left not in self._merges_cut_short:
+                            self._note_cut_short(left, False)
                     raise
                 except Exception:
                     logger.warning("the batch turn of card %s failed",
@@ -20844,8 +20969,11 @@ class BoardVerbsMixin:
         try:
             await self._merge_run(card_id, root, expected_tip)
         except asyncio.CancelledError:
-            # A quit mid-merge: the landing stays on record for the restart.
+            # A quit mid-merge: the landing stays on record for the restart,
+            # and the card as cut short, before its entry is popped.
             cancelled = True
+            entry = (getattr(self, "_merging", None) or {}).get(card_id) or {}
+            self._note_cut_short(card_id, bool(entry.get("landed")))
             raise
         except Exception:
             entry = (getattr(self, "_merging", None) or {}).get(card_id) or {}
@@ -20872,6 +21000,8 @@ class BoardVerbsMixin:
             except Exception:
                 logger.debug("review+merge: the next round could not be "
                              "decided", exc_info=True)
+            if not cancelled:
+                await self._save_review_merge_state()
             if lanes:
                 # The next landing starts at once, not at the next event.
                 self._schedule_agents_push()
@@ -20880,13 +21010,14 @@ class BoardVerbsMixin:
             except Exception:
                 logger.debug("could not publish after a merge", exc_info=True)
 
-    async def _review_merge_after_merge(self, card_id: str) -> None:
+    async def _review_merge_after_merge(self, card_id: str) -> bool:
         """A merge that a Review & merge SHIP fired has ended. When the main
         line overtook it (a conflict or `TRUNK_MOVED`) or its checks failed,
         Dark Army starts the next round itself instead of leaving the person
         a Fix, a new review and another press: the same reviewer, opened
         again where it can be, repairs that alone and answers again. Bounded by
-        `merges.REVIEW_MERGE_MAX_ROUNDS`; past it the stop stands."""
+        `merges.REVIEW_MERGE_MAX_ROUNDS`; past it the stop stands. Answers
+        whether it scheduled a round."""
         auto = getattr(self, "_review_merge_auto", None) or {}
         cid = str(card_id or "")
         landings = getattr(self, "_review_merge_landing", None) or {}
@@ -20900,15 +21031,35 @@ class BoardVerbsMixin:
             k: v for k, v in (getattr(self, "_landing_checked", None)
                               or {}).items() if k != cid}
         if cid not in auto:
-            return
+            return False
         done_round = int(auto.get(cid) or 0)
         self._review_merge_auto = {k: v for k, v in auto.items() if k != cid}
-        if result and landing:
-            await self._lane_after_landing(cid, landing, result, done_round)
-            return
+        # No await since it left `auto`: no frame reads this stop as final
+        # before the round it may get is decided.
+        self._merge_continuing = self._continuing() | {cid}
+        started = False
+        try:
+            if result and landing:
+                started = await self._lane_after_landing(cid, landing, result,
+                                                         done_round)
+            else:
+                started = await self._round_after_overtaken(cid, done_round)
+        finally:
+            if not started:
+                self._merge_continuing = self._continuing() - {cid}
+        return started
+
+    def _continuing(self) -> frozenset:
+        """The cards between a merge and its next round. Replaced, never
+        mutated: the executor reads it."""
+        return frozenset(getattr(self, "_merge_continuing", None) or ())
+
+    async def _round_after_overtaken(self, cid: str, done_round: int) -> bool:
+        """The next round of a merge the main line overtook or whose checks
+        failed. Answers whether it scheduled one."""
         card = await self._board_call("get", cid)
         if card is None or str(card.get("column_name") or "") != "done":
-            return
+            return False
         state = str(card.get("merge_state") or "")
         note = str(card.get("merge_note") or "")
         red = state == "checks_failed"
@@ -20921,12 +21072,12 @@ class BoardVerbsMixin:
                                               None) or {}).items()
                     if k != cid}
                 self._lane_meta_drop(cid)
-            return
+            return False
         next_round = done_round + 1
         if next_round >= merges.REVIEW_MERGE_MAX_ROUNDS:
             logger.info("review+merge: card %s overtaken %d times; the stop "
                         "stands", cid[:8], next_round)
-            return
+            return False
         logger.info("review+merge: card %s %s; starting round %d", cid[:8],
                     "failed its checks" if red
                     else "was overtaken by the main line", next_round + 1)
@@ -20938,11 +21089,33 @@ class BoardVerbsMixin:
             cid, next_round))
         self._merge_tasks.add(task)
         task.add_done_callback(self._merge_tasks.discard)
+        return True
 
     async def _review_merge_next_round(
             self, cid: str, round_: int, *,
             stop_if_refused: bool = False) -> None:
-        """Start the next round by itself. `stop_if_refused` is for a round
+        """Start the next round by itself, and then let the card's stop be
+        read again."""
+        cancelled = False
+        try:
+            await self._next_round(cid, round_,
+                                   stop_if_refused=stop_if_refused)
+        except asyncio.CancelledError:
+            cancelled = True
+            raise
+        finally:
+            held = cid in self._continuing()
+            self._merge_continuing = self._continuing() - {cid}
+            if held and not cancelled:
+                try:
+                    await self._publish_board()
+                except Exception:
+                    logger.debug("could not publish after a round",
+                                 exc_info=True)
+
+    async def _next_round(self, cid: str, round_: int, *,
+                          stop_if_refused: bool) -> None:
+        """`_review_merge_next_round`'s work. `stop_if_refused` is for a round
         nothing else records (a second look after a related card landed): a
         refusal then stands on the card in words, or the SHIP would vanish."""
         try:
@@ -21549,6 +21722,9 @@ class BoardVerbsMixin:
         entry = (getattr(self, "_merging", None) or {}).get(cid)
         if entry:
             self._merging = {**self._merging, cid: {**entry, "landed": True}}
+            # On disk before the tidy deletes the branch: a crash from here
+            # must not restart as "nothing was merged".
+            await self._save_review_merge_state()
         with self._after_land(cid, "using up its test-limit answer"):
             await self._limits_used(branch)
         # Until the tidy-up answers, both read as kept: never claim gone what
@@ -22439,6 +22615,11 @@ class BoardVerbsMixin:
 
     async def _card_press_stop(self, card_id: str, note: str) -> None:
         self._drop_card_press_waiting(card_id)
+        # A SHIP's merge that waited for a terminal ends here too: no round
+        # follows, so nothing may go on reading it as still trying.
+        self._review_merge_auto = {
+            k: v for k, v in (getattr(self, "_review_merge_auto", None)
+                              or {}).items() if k != card_id}
         try:
             row = await self._board_call("get", card_id)
             if str((row or {}).get("merge_state") or "") == "merged":
@@ -23095,6 +23276,16 @@ class BoardVerbsMixin:
                 if stop:
                     consults[str(cid)]["limit_stop"] = dict(stop)
         live = set(consults)
+        # Merges a quit would cut off with no landing to do them again.
+        landing = getattr(self, "_review_merge_landing", None) or {}
+        cut = dict(getattr(self, "_merges_cut_short", None) or {})
+        for cid, held in (getattr(self, "_merging", None) or {}).items():
+            landed = bool((held or {}).get("landed"))
+            if landed or cid not in landing:
+                cut[cid] = landed
+        for cid in ((getattr(self, "_merge_batch", None) or {})
+                    .get("queue") or []):
+            cut.setdefault(cid, False)
         for attr in ("_review_merge_pending", "_card_press_waiting",
                      "_review_merge_landing"):
             live |= set(getattr(self, attr, None) or {})
@@ -23103,6 +23294,8 @@ class BoardVerbsMixin:
             live |= set(batch["cards"])
         return {
             "version": 1,
+            "cut_short": sorted(c for c, landed in cut.items() if not landed),
+            "cut_landed": sorted(c for c, landed in cut.items() if landed),
             # Joined groups and their folders still to remove
             # (`daemon_review_batch`); an older build ignores both.
             "batches": batches,
@@ -23289,9 +23482,67 @@ class BoardVerbsMixin:
                 for h in history if isinstance(h, dict)
             ][-run_estimate.REVIEW_HISTORY:]
         self._restore_review_batches(raw)
+        # Only remembered: `_settle_cut_short_merges` judges each one.
+        for key, landed in (("cut_short", False), ("cut_landed", True)):
+            ids = raw.get(key)
+            for cid in ids if isinstance(ids, list) else ():
+                if isinstance(cid, str) and cid:
+                    self._note_cut_short(cid, landed)
         if restored:
             logger.info("review+merge: took back %d in-flight piece(s) "
                         "after a restart", restored)
+
+    def _note_cut_short(self, card_id: str, landed: bool) -> None:
+        self._merges_cut_short = {
+            **(getattr(self, "_merges_cut_short", None) or {}),
+            card_id: landed}
+
+    async def _settle_cut_short_merges(self) -> None:
+        """Once at start: a merge the last quit cut off reads as merged where
+        main holds it, else as stopped in words. Starts no merge."""
+        cut = dict(getattr(self, "_merges_cut_short", None) or {})
+        if not cut or self._board is None:
+            return
+        for cid, landed in cut.items():
+            try:
+                await self._settle_cut_short(cid, landed)
+            except Exception:
+                logger.warning("could not settle the cut-off merge of card %s",
+                               cid[:8], exc_info=True)
+        self._merges_cut_short = {}
+        await self._save_review_merge_state()
+
+    async def _settle_cut_short(self, cid: str, landed: bool) -> None:
+        card = await self._board_call("get", cid)
+        if (card is None or str(card.get("column_name") or "") != "done"
+                or str(card.get("merge_state") or "")):
+            return
+        if landed:
+            # Main already holds it, and the branch may be deleted.
+            self._drop_review_merge_pending(cid)
+            await self._board_call("record_merge", cid, "merged",
+                                   merges.ALREADY_MERGED_NOTE)
+            return
+        if (cid in (getattr(self, "_review_merge_pending", None) or {})
+                or cid in (getattr(self, "_card_press_waiting", None) or {})
+                or cid in (getattr(self, "_consults", None) or {})
+                or self._batch_of(cid)):
+            return
+        loop = asyncio.get_running_loop()
+        root = dispatch.normalise_root(str(card.get("root") or ""))
+        branch = str(card.get("worktree_branch") or "")
+        if root and branch and await loop.run_in_executor(
+                None, self._branch_contained_sync, root, branch):
+            await self._board_call("record_merge", cid, "merged",
+                                   merges.ALREADY_MERGED_NOTE)
+            return
+        gid = str(card.get("goal_id") or "")
+        goal = await self._board_call("get", gid) if gid else None
+        if (self.board_dispatch_enabled and self.board_autostart_enabled
+                and goals.goal_merges_on(goal)
+                and goals.auto_merge_ready(card)):
+            return
+        await self._merge_stop(cid, "blocked", merges.MERGE_CUT_SHORT_NOTE)
 
     def _record_review_merge_seconds(self, root: str, started, *,
                                      lanes: bool = False) -> None:
@@ -23598,6 +23849,10 @@ class BoardVerbsMixin:
                          .get("queue") or []))
         parts += sorted("p:" + str(k) for k in
                         (getattr(self, "_review_merge_pending", None) or {}))
+        parts += sorted("c:n:" + str(k) for k in
+                        (getattr(self, "_merge_continuing", None) or ()))
+        parts += sorted("g:" + str(k) for k in
+                        (getattr(self, "_goal_merge_pressing", None) or ()))
         parts += sorted(
             f"h:{k}:{((v or {}).get('held_by') or {}).get('id') or ''}"
             f":{((v or {}).get('held_by') or {}).get('why') or ''}"
@@ -23844,6 +24099,11 @@ class BoardVerbsMixin:
             out["limits_stop"] = limits
         else:
             out.pop("limits_stop", None)
+        mark = self._merge_stop_now(out, limits)
+        if mark:
+            out["merge_stop_mark"] = mark
+        else:
+            out.pop("merge_stop_mark", None)
         cause = merges.unjudged_cause(out.pop("merge_note", None))
         out.pop("review_tip", None)
         out.pop("review_rubric", None)

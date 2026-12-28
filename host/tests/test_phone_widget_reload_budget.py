@@ -131,7 +131,7 @@ def test_the_client_counts_only_the_reloads_nobody_watches():
     worth-it rule, and every reload of any kind records what the tile now
     holds so a fresh process reads it back instead of reloading blind."""
     client = _read(CLIENT)
-    publish = client.split("private func publishWidgetSummary()")[1].split(
+    publish = client.split("func publishWidgetSummary()")[1].split(
         "\n    private func loadReloadSlots()")[0]
     assert "let counted = backgroundRun || departedAt != nil" in publish
     assert "WidgetReloadBudget.worthIt(" in publish

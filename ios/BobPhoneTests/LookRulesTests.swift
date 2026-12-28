@@ -127,18 +127,17 @@ final class LookRulesTests: XCTestCase {
         }
     }
 
-    func testUndoDropsTheSend() async {
-        let presses = LookPresses()
-        var sent = 0
-        presses.press(id: "a", words: "Sample") { sent += 1 }
-        XCTAssertEqual(presses.current?.id, "a")
-        presses.undo()
-        XCTAssertNil(presses.current)
-        await settle()
-        XCTAssertEqual(sent, 0)
-    }
-
+    /// Three bars of their own share one wait: what was undone, replaced or
+    /// already sent is not sent when the time is up.
     func testASecondPressSendsTheFirstOnceAndFlushSendsOnce() async {
+        let undone = LookPresses()
+        var dropped = 0
+        undone.press(id: "a", words: "Sample") { dropped += 1 }
+        XCTAssertEqual(undone.current?.id, "a")
+        undone.undo()
+        XCTAssertNil(undone.current)
+
+        // A second press sends the first once, and flush sends once.
         let presses = LookPresses()
         var first = 0, second = 0
         presses.press(id: "a", words: "One") { first += 1 }
@@ -150,9 +149,21 @@ final class LookRulesTests: XCTestCase {
         presses.flush()
         XCTAssertNil(presses.current)
         XCTAssertEqual(second, 1)
+
+        // The same id about to expire goes at once and still drops the first.
+        let expiring = LookPresses()
+        var replaced = 0, urgent = 0
+        expiring.press(id: "a", words: "One") { replaced += 1 }
+        expiring.press(id: "a", words: "Two", expiresIn: 9) { urgent += 1 }
+        XCTAssertEqual(urgent, 1)
+        XCTAssertNil(expiring.current)
+
         await settle()
+        XCTAssertEqual(dropped, 0)
         XCTAssertEqual(first, 1)
         XCTAssertEqual(second, 1)
+        XCTAssertEqual(replaced, 0)
+        XCTAssertEqual(urgent, 1)
     }
 
     func testTheSameIdPressedAgainDropsTheFirstAndTheWaitSendsTheSecond() async {
@@ -172,18 +183,6 @@ final class LookRulesTests: XCTestCase {
         XCTAssertEqual(first, 0)
         XCTAssertEqual(second, 1)
         XCTAssertNil(presses.current)
-    }
-
-    func testAPressAboutToExpireGoesAtOnceAndStillDropsTheFirst() async {
-        let presses = LookPresses()
-        var first = 0, second = 0
-        presses.press(id: "a", words: "One") { first += 1 }
-        presses.press(id: "a", words: "Two", expiresIn: 9) { second += 1 }
-        XCTAssertEqual(second, 1)
-        XCTAssertNil(presses.current)
-        await settle()
-        XCTAssertEqual(first, 0)
-        XCTAssertEqual(second, 1)
     }
 
     // MARK: - the cover's Light

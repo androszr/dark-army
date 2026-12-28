@@ -23,38 +23,46 @@ final class LiveCardVoiceTests: XCTestCase {
               toolClass: "bash", working: 3, needsYou: 1, standingBy: 0)
     }
 
+    /// A fresh card has both buttons; an old one has its words and no button.
     func testAllowAndDenyAreTheirOwnNamedButtons() throws {
-        let found = try elements(NeedsYouLockScreenView(state: asking, stale: false))
-        let buttons = found.filter { $0.traits.contains(.button) }.map(\.label)
+        let cards = try elements([false, true].map {
+            NeedsYouLockScreenView(state: asking, stale: $0)
+        })
+        let (fresh, old) = (cards[0], cards[1])
+        let buttons = fresh.filter { $0.traits.contains(.button) }.map(\.label)
         XCTAssertEqual(buttons, ["Deny, Ledger wants to run a command",
                                  "Allow, Ledger wants to run a command"],
-                       "all elements: \(found.map(\.label))")
-    }
-
-    func testAStaleCardOffersNoButton() throws {
-        let found = try elements(NeedsYouLockScreenView(state: asking, stale: true))
-        XCTAssertEqual(found.filter { $0.traits.contains(.button) }.count, 0,
-                       "all elements: \(found.map(\.label))")
-        XCTAssertTrue(found.contains { $0.label.hasPrefix("Ledger wants to run a command") })
+                       "all elements: \(fresh.map(\.label))")
+        XCTAssertEqual(old.filter { $0.traits.contains(.button) }.count, 0,
+                       "all elements: \(old.map(\.label))")
+        XCTAssertTrue(old.contains { $0.label.hasPrefix("Ledger wants to run a command") })
     }
 
     private struct Found { let label: String; let traits: UIAccessibilityTraits }
 
-    private func elements(_ view: some View) throws -> [Found] {
+    /// What each view offers, all of them up before the one wait.
+    private func elements(_ views: [some View]) throws -> [[Found]] {
         let scene = try XCTUnwrap(UIApplication.shared.connectedScenes
             .compactMap { $0 as? UIWindowScene }.first)
-        let window = UIWindow(windowScene: scene)
-        window.windowLevel = .alert + 1
-        window.rootViewController = UIHostingController(rootView: view.frame(width: 360))
-        window.makeKeyAndVisible()
+        let windows = views.map { view in
+            let window = UIWindow(windowScene: scene)
+            window.windowLevel = .alert + 1
+            window.rootViewController = UIHostingController(rootView: view.frame(width: 360))
+            window.makeKeyAndVisible()
+            return window
+        }
         defer {
-            window.isHidden = true
-            window.rootViewController = nil
+            for window in windows {
+                window.isHidden = true
+                window.rootViewController = nil
+            }
         }
         RunLoop.main.run(until: Date().addingTimeInterval(1.0))
-        var out: [Found] = []
-        collect(window, into: &out, depth: 0)
-        return out
+        return windows.map { window in
+            var out: [Found] = []
+            collect(window, into: &out, depth: 0)
+            return out
+        }
     }
 
     private func collect(_ object: NSObject, into out: inout [Found], depth: Int) {

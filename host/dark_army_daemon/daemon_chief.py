@@ -2574,6 +2574,7 @@ class ChiefMixin:
                          (state.get("work") or {}).items()},
                 "queued": queued,
                 "delivered": dict(state.get("delivered") or {}),
+                "stops_told": dict(state.get("stops_told") or {}),
                 "told": {sid: list(ds) for sid, ds in
                          (state.get("told") or {}).items() if ds},
                 "coordinating": {cid: dict(rec) for cid, rec in
@@ -2638,6 +2639,7 @@ class ChiefMixin:
         state["queued"] = got["queued"]
         state["delivered"] = got["delivered"]
         state["told"] = got["told"]
+        state["stops_told"] = got["stops_told"]
         state["coordinating"] = got["coordinating"]
         state["cancelled"] = got["cancelled"]
         state["grants"] = got["grants"]
@@ -2664,6 +2666,73 @@ class ChiefMixin:
                 target = "mission"
             tasks[tab] = asyncio.ensure_future(
                 self._delegate_queued(bob, target, tab))
+
+    def _carry_stops(self, state: dict, cards: dict) -> list:
+        """One `⛔` line for each standing stop he was not told of, each
+        remembered until the briefing that carries it is delivered."""
+        told = state.get("stops_told") or {}
+        lines = []
+        carrying = state.setdefault("carrying_stops", {})
+        for cid, mark in cards.items():
+            stop = chief.mark_of(mark)
+            if stop and told.get(cid) != stop:
+                line = chief.stop_line(mark, chief.card_label(mark))
+                carrying.setdefault(line, {})[cid] = stop
+                lines.append(line)
+        return lines
+
+    def _carry_new_stops(self, state: dict, cards: dict,
+                         lines: list) -> list:
+        """The diff's lines without a stop already told, the others
+        remembered for `_mark_stops_told`."""
+        told = state.get("stops_told") or {}
+        carrying = state.setdefault("carrying_stops", {})
+        drop = []
+        for cid, mark in cards.items():
+            stop = chief.mark_of(mark)
+            if not stop:
+                continue
+            line = chief.stop_line(mark, chief.card_label(mark))
+            if line not in lines:
+                continue
+            if told.get(cid) == stop:
+                drop.append(line)
+            else:
+                carrying.setdefault(line, {})[cid] = stop
+        for line in drop:
+            lines.remove(line)
+        return lines
+
+    def _mark_stops_told(self, state: dict, delivered: list) -> None:
+        """A briefing reached him: the stops its lines carried are told."""
+        carrying = state.get("carrying_stops") or {}
+        got = {}
+        for line in delivered:
+            got.update(carrying.pop(line, {}))
+        if not got:
+            return
+        told = dict(state.get("stops_told") or {})
+        for cid, stop in got.items():
+            told.pop(cid, None)
+            told[cid] = stop
+        while len(told) > chief.MAX_STOPS_TOLD:
+            told.pop(next(iter(told)))
+        state["stops_told"] = told
+        self._chief_save_lines()
+
+    def _drop_listed_stops(self, state: dict) -> None:
+        """With him away, a stop that stands in the person's Needs you leaves
+        the told marks: whoever returns is told again."""
+        told = state.get("stops_told") or {}
+        if not told:
+            return
+        listed = {str(c.get("id")) for c in
+                  (getattr(self, "_board_state", None) or {}).get("cards") or ()
+                  if isinstance(c, dict) and c.get("needs_you")}
+        kept = {c: m for c, m in told.items() if c not in listed}
+        if kept != told:
+            state["stops_told"] = kept
+            self._chief_save_lines()
 
     def _chief_mark_delivered(self, state: dict) -> None:
         """The briefing reached Bob: the questions it carried are told."""
@@ -3106,29 +3175,10 @@ class ChiefMixin:
     def _compose_card_leads(self) -> dict:
         """`{card id: name}` for the board's `lead_label`: the name the pool
         gives, today, to the open Lead tab each coordination record points
-        at. A record past its 48 hours, for a tab that is gone, or whose
-        terminal is no longer the tab's gives nothing; the record's stored
-        `label` is never used and no record is changed
-        (`_coordination_pass` only runs while the Chief Agent is alive, so
-        this checks for itself). Loop only: the pool reads
-        `mission_snapshot`, which may update the Lead Agents record."""
+        at; the record's stored `label` is never used. Loop only."""
         try:
-            records = self._chief_state().get("coordinating") or {}
-            if not records:
-                return {}
-            pool = {p["tab"]: p for p in self._delegate_pool("mission")}
-            now = time.time()
             leads = {}
-            for cid, rec in records.items():
-                if (now - float(rec.get("at") or 0)
-                        > chief.COORDINATE_TTL_SECONDS):
-                    continue
-                entry = pool.get(rec.get("tab"))
-                if entry is None:
-                    continue
-                here = self._delegate_tab_handle(rec["tab"])
-                if here and rec.get("terminal") and here != rec["terminal"]:
-                    continue
+            for cid, _rec, entry in self._open_coordinations():
                 label = str(entry.get("label") or "")[:40]
                 if label:
                     leads[cid] = label
@@ -3136,6 +3186,67 @@ class ChiefMixin:
         except Exception:
             logger.debug("could not compose the cards' Leads", exc_info=True)
             return {}
+
+    def _compose_leads_told(self) -> dict:
+        """`{card id: merge_sig}`: what each card's open Lead tab was last
+        told of its merge. Loop only."""
+        try:
+            return {cid: str(rec.get("merge_sig") or "")
+                    for cid, rec, _entry in self._open_coordinations()}
+        except Exception:
+            logger.debug("could not compose what the Leads were told",
+                         exc_info=True)
+            return {}
+
+    def _open_coordinations(self) -> list:
+        """`[(card id, record, pool entry)]` for every coordination record
+        whose Lead tab is still open. A record past its 48 hours, for a tab
+        that is gone, or whose terminal is no longer the tab's gives nothing,
+        and no record is changed (`_coordination_pass` only runs while the
+        Chief Agent is alive, so this checks for itself). Loop only: the pool
+        reads `mission_snapshot`, which may update the Lead Agents record."""
+        records = self._chief_state().get("coordinating") or {}
+        if not records:
+            return []
+        pool = {p["tab"]: p for p in self._delegate_pool("mission")}
+        now = time.time()
+        out = []
+        for cid, rec in records.items():
+            if now - float(rec.get("at") or 0) > chief.COORDINATE_TTL_SECONDS:
+                continue
+            entry = pool.get(rec.get("tab"))
+            if entry is None:
+                continue
+            here = self._delegate_tab_handle(rec["tab"])
+            if here and rec.get("terminal") and here != rec["terminal"]:
+                continue
+            out.append((cid, rec, entry))
+        return out
+
+    def _chief_forget_stops(self) -> None:
+        """A stop that left its card is forgotten by whoever was told of it,
+        so the next one, even alike, is told again. Loop, after a publish,
+        whether or not the Chief Agent is alive."""
+        board = getattr(self, "_board_state", None)
+        if (not isinstance(board, dict) or "cards" not in board
+                or board.get("available") is False):
+            return
+        marks = {str(c.get("id")): str(c.get("merge_stop_mark") or "")
+                 for c in board.get("cards") or () if isinstance(c, dict)}
+        state = self._chief_state()
+        changed = False
+        for cid, rec in (state.get("coordinating") or {}).items():
+            sig = str(rec.get("merge_sig") or "")
+            if board_queue.stop_mark_kind(sig) and marks.get(cid) != sig:
+                rec["merge_sig"] = ""
+                changed = True
+        told = state.get("stops_told") or {}
+        kept = {c: m for c, m in told.items() if marks.get(c) == m}
+        if kept != told:
+            state["stops_told"] = kept
+            changed = True
+        if changed:
+            self._chief_save_lines()
 
     def _wake_note(self, session_id: str, card_id: str) -> str:
         """`chief.WAKE_NOTE` where Dark Army can keep it: this tab
@@ -3174,15 +3285,22 @@ class ChiefMixin:
 
     @staticmethod
     def _card_merge_sig(card: dict) -> str:
-        """`merged`, how a merge was turned down, `approved` for a STOP on
-        the test limits alone the person said yes to, or `""`."""
+        """`merged`, the published mark of a stopped merge, `approved` for a
+        STOP on the test limits alone the person said yes to, or `""`. A bare
+        stored row carries no `needs_you` and no mark: its merge state or
+        `stop` speaks for it."""
         merge = str(card.get("merge_state") or "")
-        if merge == "merged" or merge in ("conflict", "checks_failed",
-                                          "blocked"):
+        if merge == "merged":
             return merge
-        if merges.stopped(card):
-            return "stop"
-        return "approved" if card.get("review_verdict") == "stop" else ""
+        if card.get("merge_stop_mark"):
+            return str(card["merge_stop_mark"])
+        if "needs_you" not in card:
+            if merge in ("conflict", "checks_failed", "blocked"):
+                return merge
+            if merges.stopped(card):
+                return "stop"
+        return ("approved" if card.get("review_verdict") == "stop"
+                and not merges.stopped(card) else "")
 
     def _coordination_pass(self, state: dict, wait: dict, now: float,
                            bob: str) -> tuple:
@@ -3219,7 +3337,8 @@ class ChiefMixin:
             merge_sig = self._card_merge_sig(card)
             reviewing = bool(card.get("review_running")
                              or card.get("review_merge_running"))
-            if (merge_sig == "stop" and reviewing
+            if (merge_sig in ("", "stop") and reviewing
+                    and merges.stopped(card)
                     and rec.get("merge_sig") == "approved"):
                 # The next review commits on the branch: no new stop.
                 merge_sig = "approved"
@@ -3269,7 +3388,8 @@ class ChiefMixin:
                 else:
                     kind = "merge_stopped"
                     ask = (chief.merge_stop_words(
-                               merge_sig,
+                               board_queue.stop_mark_kind(merge_sig)
+                               or merge_sig,
                                str(card.get("merge_unjudged") or ""))
                            or merges.stop_words(card))
                 marks["merge_sig"] = merge_sig
@@ -5671,6 +5791,8 @@ class ChiefMixin:
                 (state.get("held_notes") or [])
                 + self._undelivered_answers(state))[-MAX_HELD_NOTES:]
             state.setdefault("carrying", {}).clear()
+            state.pop("carrying_stops", None)
+            self._drop_listed_stops(state)
             self._lead_route_chief_check(now)
             state.update(sid="", cards=cards, wait=wait, lines=[], urgent=False,
                          first_at=0.0, line_at={}, idle_leads={},
@@ -5689,6 +5811,9 @@ class ChiefMixin:
             carried = self._chief_asks(state, baseline=True, now=now)
             carried += state.pop("held_notes", []) + answers + reread
             state["held_notes"] = []
+            # What stopped while he was away is in no later diff.
+            state.pop("carrying_stops", None)
+            carried += self._carry_stops(state, cards)
             self._chief_gather(state, carried, now)
             if state.get("seed_pending", True):
                 state["seed_pending"] = False
@@ -5712,6 +5837,7 @@ class ChiefMixin:
                               followed=self._compose_card_leads(),
                               asks_before=asks_before,
                               asks_now=state["wait_asks"])
+        lines = self._carry_new_stops(state, cards, lines)
         # Two lines that only inform him (an idle Lead, a run place held with
         # no work): nothing is typed into any session because of them.
         held_lines = self._held_slot_pass(state, now, bob)
@@ -5751,6 +5877,7 @@ class ChiefMixin:
         told = [base for base in (chief.split_times(x)[0] for x in batch)
                 if base not in kept]
         self._standing_briefed(told)
+        self._mark_stops_told(state, told)
         if chief.RULES_LINE in told:
             state["rules_told"] = True
         # The short head may have stood in for the rules (`chief.compose`).

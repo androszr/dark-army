@@ -204,6 +204,9 @@ PROTECTED_RETIRED: dict = {
     "tests/test_review_merge_all_rule.py::test_refusal_lines_fade_on_their_own":
         "a refusal stays until it is closed: BoardMergeRunTests."
         "testOneRefusedNeedsYouAndTheRestAreMergedAndStayUntilClosed",
+    "tests/test_phone_terminal.py::test_the_stream_is_asked_of_the_home_channel_and_a_403_forgets_the_pairing":
+        "a plain 403 no longer forgets a pairing; the same test, renamed to "
+        "..._and_only_a_goodbye_forgets_the_pairing, pins the stricter rule",
 }
 #: A test whose name or file says it guards access, a secret, a locked door or
 #: destruction is never payment, listed in `guard_tier.py` or not.

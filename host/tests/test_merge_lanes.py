@@ -513,8 +513,15 @@ async def test_a_red_card_gets_its_next_round_and_the_next_card_lands(side):
     _alone(side, a)
     side.set("exit", 1)
     side.set("only", "alpha.txt")     # red for alpha's merge commit alone
+    listed: list = []
+    notify = side.d._notify_board
+    side.monkeypatch.setattr(side.d, "_notify_board", lambda: (listed.extend(
+        c["needs_you"] for c in side.d._board_state["cards"]
+        if c["id"] == a["id"]), notify()))
     await side.flush()
     await side.flush()
+    # A second round is Dark Army's own try: never listed on the way.
+    assert listed and not any(listed)
     assert side.row(b)["merge_state"] == "merged"
     assert side.reviewing(a)
     assert "host tests" in side.prompt() and ".merge.log" in side.prompt()
@@ -553,6 +560,14 @@ async def test_after_the_third_red_round_the_stop_stands_with_fix(side):
     assert not side.reviewing(a)
     assert side.row(a)["merge_state"] == "checks_failed"
     assert merges.PRESS_AGAIN_SUFFIX in side.line(a)
+
+    def listed():
+        return next(c for c in side.d._build_board_state()["cards"]
+                    if c["id"] == a["id"])["needs_you"]
+
+    assert listed() is True
+    assert (await side.d.review_merge_card(a["id"]))[0]
+    assert listed() is False
 
 
 @pytest.mark.asyncio

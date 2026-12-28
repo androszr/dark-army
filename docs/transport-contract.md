@@ -93,6 +93,40 @@ only phone file that builds a home URL) over `RelayTransport`'s
 access — pair it again" of a keyless phone, and the phone's own
 `.unpaired` sheet offers **Connect again**.
 
+**Only the Mac's sealed goodbye un-pairs a phone by itself.** A plain 403 can
+come from anything on the network, so the phone needs proof. When a person
+removes a phone, `devices.unpair(…, goodbye=True)` first seals
+`{"v": 1, "kind": "goodbye"}` with `relay.seal_blob` under that pairing's home
+key, direction Mac to phone, bound to the fixed name `pairing-ended|v1`, then
+drops the entry and keeps the blob in **one save**: `devices.json`'s top-level
+`goodbyes`, rows of `{chan, wire, at}`. The key, the token digest and the
+counters go as before; the row holds no name, device id or key. It is an
+ordinary blob and not a frame because a frame more than five minutes old is
+refused (`ts`) and a kept one must still open; it needs no counter or time,
+since it says "this key is over", the key is destroyed in the same write and
+hearing it again changes nothing. `GOODBYE_DAYS` (90) and `MAX_GOODBYES` (16)
+bound the list; an older build carries it through and serves none. A seal that
+fails or a save that fails leaves no goodbye and never holds up the removal
+otherwise, and the bot and `pair_bot`'s rollbacks leave none.
+
+`ApiServer._unpaired_answer` hands it over: the same 403, `application/json`
+and `{"error": "that phone is not paired"}`, plus `goodbye` when
+`devices.goodbye_for(chan)` has one (never while a live entry has that
+channel). It answers `_home_open`'s unknown channel and
+`_home_accept_preverified`'s re-read of the key, so state, action, upload and
+terminal stream all carry it. It is **absent** from the Origin refusal, from a
+bad seal on a live pairing and from the pairing door, and the access-log line
+stays `unpaired` with no id. The phone forgets only after
+`PairingGoodbye.open` succeeds with the current pairing's key
+(`PhoneClient.forgetOnProof`); any other 403 is a stranger's and the walk goes
+on to the next address and then the relay. A removed phone that never comes
+home, comes after 90 days or finds the ledger gone keeps the copy it had, as
+an offline phone does, and offers **Connect again** as the person's own press
+(`docs/phone-contract.md`, *A lost pairing*). Phones shipped before this
+ignore the field and still un-pair on the status alone. The relay carries no
+goodbye. Pinned by `test_pairing_goodbye.py`, `test_home_seal.py`,
+`test_lan_upload.py`, `test_terminal_stream.py` and `PairingGoodbyeTests`.
+
 **Three bounds on the door, each answered before the request is read.** The
 listener stays `0.0.0.0` and `_handle_lan_client` judges the address the
 knock *landed on* (`sockname`) with `lan_hosts.arrived_on_tunnel` over a
@@ -100,9 +134,10 @@ knock *landed on* (`sockname`) with `lan_hosts.arrived_on_tunnel` over a
 the tunnel bucket and not the LAN one is **closed without a response**,
 recorded as `tunnel` (`LAN_TUNNEL_REFUSAL` is the words the log and this
 page use; the door writes nothing). No status at all, because the shipped
-phone stops its walk on *any* HTTP answer and promotes that host — a 403
-even un-pairs it — while a dropped connection is "nothing there, walk on"
-to every phone build; the current phone additionally skips a 421 host
+phone from before the sealed goodbye stops its walk on *any* HTTP answer and
+promotes that host — a 403 even un-pairs it — while a dropped connection is
+"nothing there, walk on" to every phone build; the current phone walks past an
+unproven 403 and additionally skips a 421 host
 without promoting it (`Answer.misdirected`), belt and braces for a daemon
 that one day answers. Loopback and every non-tunnel address are admitted,
 and there is no subnet check. Because the door refuses them, `lan_hosts.candidates()` no longer
@@ -1101,7 +1136,7 @@ The sealed reads — `log`, `work_record`, `lifecycle`, `history_week`, `history
 
 ## The phone doors keep an access log
 
-**Every refused knock on either phone door is written down, after the door has answered.** `access_log.py` is `event_log.py`'s shape on its own file (`~/.dark-army/access-log.jsonl`, `paths._PRIVATE_FILES`, ≤ 2000 lines, 30 days — **the cap evicts `refusal` lines only**, so a flood from one peer cannot push the `burst` line that keeps its own alert open off the end; only the TTL or an ack closes an alert, and `MAX_ALERT_ENTRIES` (200) is the belt on the lines the cap spares, which takes **closed alerts first** — an acknowledged or TTL-expired burst with its ack, oldest first — and falls back to the oldest open one only when the belt is still exceeded, so two hundred closed alerts can never evict an unacknowledged, in-date one): one `refusal` line per turned-away request — `door` in `access_log.DOORS` (`lan`, `pairing`, `upload`, `relay`), `peer` (the LAN address, or for the relay the paired **device id**, since the internet gives no sender), `reason` in the closed `REASONS`, `device_id` where the door knew one, and the sentence composed once in `access_log.sentence()`. The recorder, `ApiServer._record_access`, is **fire-and-forget and sits on the line before each existing refusal `return`** — in `_handle_lan_client` (the five 426 routes, the 404, and the body rule's oversize refusal through `_read_request(on_oversize=)`), `_home_open`, `_home_accept_preverified`, `_lan_pair` (its `pair_plain` gate and the typed exchange's `pake` refusals included), `_lan_pair_sealed`, `_lan_upload`, the two accept-time refusals — `tunnel` for a knock that landed on a VPN address and `busy` for one over a connection cap, both recorded with nothing read — and `relay_client._drop` — and **never changes a verdict**: `test_access_log_doors.py` compares each refusal with the recorder spied out. What is never logged: the raw `X-Bob-Channel` (derived from the home key), a channel id, a mailbox URL, a pairing code, a key — `access_log.FORBIDDEN_KEYS` widens the diary's fence with those names as the second fence.
+**Every refused knock on either phone door is written down, after the door has answered.** `access_log.py` is `event_log.py`'s shape on its own file (`~/.dark-army/access-log.jsonl`, `paths._PRIVATE_FILES`, ≤ 2000 lines, 30 days — **the cap evicts `refusal` lines only**, so a flood from one peer cannot push the `burst` line that keeps its own alert open off the end; only the TTL or an ack closes an alert, and `MAX_ALERT_ENTRIES` (200) is the belt on the lines the cap spares, which takes **closed alerts first** — an acknowledged or TTL-expired burst with its ack, oldest first — and falls back to the oldest open one only when the belt is still exceeded, so two hundred closed alerts can never evict an unacknowledged, in-date one): one `refusal` line per turned-away request — `door` in `access_log.DOORS` (`lan`, `pairing`, `upload`, `relay`), `peer` (the LAN address, or for the relay the paired **device id**, since the internet gives no sender), `reason` in the closed `REASONS`, `device_id` where the door knew one, and the sentence composed once in `access_log.sentence()`. The recorder, `ApiServer._record_access`, is **fire-and-forget and sits on the line before each existing refusal `return`** — in `_handle_lan_client` (the five 426 routes, the 404, and the body rule's oversize refusal through `_read_request(on_oversize=)`), `_home_open`, `_home_accept_preverified`, `_lan_pair` (its `pair_plain` gate and the typed exchange's `pake` refusals included), `_lan_pair_sealed`, `_lan_upload`, the two accept-time refusals — `tunnel` for a knock that landed on a VPN address and `busy` for one over a connection cap, both recorded with nothing read — and `relay_client._drop` — and **never changes a verdict**: `test_access_log_doors.py` compares each refusal with the recorder spied out. What is never logged: the raw `X-Bob-Channel` (derived from the home key), a channel id, a mailbox URL, a pairing code, a key, a `goodbye` or the `goodbyes` list — `access_log.FORBIDDEN_KEYS` widens the diary's fence with those names as the second fence.
 
 **A burst is an alert.** `BurstDetector` (pure, in memory, LRU-bounded to
 `MAX_TRACKED_PEERS`) counts `WEIGHTS`-weighted refusals per peer:

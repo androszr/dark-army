@@ -469,10 +469,11 @@ def test_usage_report_row_labels_wrap():
         assert ".lineLimit(" not in chunk, label
 
 
-def test_the_pace_and_the_widget_read_mains_bars_only():
+def test_the_pace_reads_mains_bars_and_the_widget_the_account_in_use():
     """Another Claude account's bars come last, but where Main has no live
     week (or no bar at all) they must not speak for it unlabelled: the pace
-    sentence and the widget summary filter to Main's account."""
+    sentence filters to Main's account. The widget follows the account in use
+    instead, and writes its name."""
     view = _read(USAGE_VIEW)
     start = view.find("static func pace(")
     assert start >= 0, "no UsageWords.pace"
@@ -480,5 +481,5 @@ def test_the_pace_and_the_widget_read_mains_bars_only():
     assert ('$0.kind == "weekly_all" && ComposerUsageRule.isMainAccount($0)'
             in pace)
     client = _read(CLIENT)
-    assert ("headline[bar.provider] == nil && ComposerUsageRule.isMainAccount(bar)"
-            in client)
+    assert "WidgetUsageRule.picks(bars: usage, accounts: accounts)" in client
+    assert "account: pick.name," in client

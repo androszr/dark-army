@@ -578,16 +578,17 @@ that tab through its delegate line (`_delegate_queue`, the text
 | `finished` | the card moved to Done, not yet merged; the tab presses Review & merge at once, unless it was told to hold it |
 | `stopped` | In progress with the run `ended`, or a new `dispatch_error`, unchanged for `STOP_SETTLE_SECONDS` (15) |
 | `merged` | the card's branch merged; told once, then the record is dropped (no `⇢` line: Bob gets `⤴`) |
-| `merge_stopped` | `merge_state` conflict, checks_failed or blocked, or a STOP verdict (no `⇢` line: Bob gets `⛔`). A review that ended with no verdict is named (a usage limit, no verdict, or a slow test line) in place of "blocked" |
+| `merge_stopped` | the card's `merge_stop_mark`: a conflict, failed checks, unsaved edits, any other block, a goal's spent tries or a STOP, once Dark Army has stopped trying (no `⇢` line: Bob gets `⛔`). A review that ended with no verdict is named (a usage limit, no verdict, or a slow test line) in place of "blocked" |
 | `limits_stopped` | the limit on tests alone stopped it (`merges.limits_only`: a STOP reading `refused` or `changed`, or a red merge check on the limit), in place of `merge_stopped`. The first time the tab presses Review & merge once more, and that review starts by taking tests out; from the second it presses nothing and reports what could be its own card (`limits_sent` on the record, kept in `chief-lines.json`). No raise, no question (no `⇢` line) |
 | `cancelled` | the Chief Agent cancelled the card; told once, first in the line (no `⇢` line) |
 | `taken_back` | the Chief Agent took the card back from a tab other than the one he addressed; told once, first in the line (no `⇢` line). It gives that tab no right to the card, whoever holds it by then; a new hand-off of the card to that tab drops it, and a hand-off to another tab drops the milestones still waiting for the old one |
 
 A record's marks are written only once the tab's line took the milestone,
-so a full line loses nothing; it is handed over on a later pass. A STOP
-leaves the card reading the same as the one before it, so recording a STOP
-clears the record's merge mark (`_chief_review_stopped`) and the tab is told
-again.
+so a full line loses nothing; it is handed over on a later pass. A stop that
+leaves the card is forgotten after that publish, Chief Agent alive or not
+(`_chief_forget_stops`), so the next one, even alike, is told again. A record
+that says `approved` is left alone while the card is approved or under
+review; recording a new STOP still clears it (`_chief_review_stopped`).
 
 **The board names that Lead** (`lead_label` on a board card: text, at most 40
 characters; `_compose_card_leads`). It is the name the Lead pool gives the tab
@@ -1046,7 +1047,11 @@ sentence shows more of the oldest answer than the full rules would, the short
 one is said; the rules stay due and go with a later briefing.
 
 Nothing is gathered or pushed while he is not alive, and the first look
-after he appears is only a baseline. A Lead's answer still held when his
+after he appears is only a baseline, except for standing stopped merges:
+each he was not told of gets its `⛔` line. What he was told is `stops_told`
+in `chief-lines.json`, written once the briefing is delivered; with him
+closed, a stop that stands in the person's Needs you leaves it, so it is told
+to him on his return. A Lead's answer still held when his
 tab is cleared or closed is kept for his next conversation, and so is a `⇠`
 line (`_undelivered_answers`); the other gathered lines are dropped. An answer
 a briefing left is also saved in `chief-lines.json` (`notes`), so it outlives a

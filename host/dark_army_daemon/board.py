@@ -2941,6 +2941,21 @@ class BoardStore(KnowledgeStoreMixin, LifecycleStoreMixin, OutcomeStoreMixin,
                 (int(limit),)).fetchall()
         return [self._row(r) for r in rows]
 
+    def done_merge_stopped(self, limit: int = 50) -> list:
+        """Done cards not merged whose merge or review stopped, newest first:
+        `done_manual_check_pending`'s sibling, so an old stopped card stays on
+        the live board while its stop stands."""
+        with self._lock:
+            rows = self._conn.execute(
+                "SELECT * FROM cards WHERE column_name = 'done'"
+                "   AND COALESCE(merge_state, '') != 'merged'"
+                "   AND (COALESCE(merge_state, '') IN"
+                "        ('conflict', 'checks_failed', 'blocked')"
+                "        OR COALESCE(review_verdict, '') = 'stop')"
+                " ORDER BY COALESCE(done_at, updated_at) DESC LIMIT ?",
+                (int(limit),)).fetchall()
+        return [self._row(r) for r in rows]
+
     def counts(self) -> dict:
         """Cards per column, every column present even at zero — a surface
         reading `counts["backlog"]` must never have to handle a missing key.

@@ -251,3 +251,47 @@ final class SealedEnvelopeTests: XCTestCase {
                                            wait: false))
     }
 }
+
+/// The one proof that a pairing is over (`PairingGoodbye`): the string
+/// `host/tests/test_pairing_goodbye.py` opens, sealed by the Mac's own code.
+/// It carries no time, so it opens however old it is.
+@MainActor
+final class PairingGoodbyeTests: XCTestCase {
+    private static let wire = "BTuGN7Gs3RjDzKAgYXxYVSxN27Eucy6UnfDOJ2Hh4Hi1GeE+HJgeiLVff6BmIlEe"
+        + "+XN1yT0vVA=="
+    private let key = Data(repeating: 7, count: 32)
+
+    private func refusal(_ goodbye: String) -> Data {
+        try! JSONSerialization.data(withJSONObject: [
+            "error": "that phone is not paired", "goodbye": goodbye])
+    }
+
+    private func blob(_ message: String, frameId: String = PairingGoodbye.name) -> String {
+        RelayTransport.sealBlob(key: key, direction: .macToPhone, frameId: frameId,
+                                data: Data(message.utf8))!.base64EncodedString()
+    }
+
+    func testTheMacsGoodbyeOpensAndNothingElseDoes() {
+        XCTAssertEqual(PairingGoodbye.open(key: key, body: refusal(Self.wire))?.channelId,
+                       "f45306d3e02524bc453e528829931193")
+        let frame = { (kind: String) in
+            RelayTransport.seal(key: self.key, direction: .macToPhone, ctr: 1, kind: kind,
+                                body: ["v": 1, "kind": "goodbye"], ns: .home)!
+        }
+        func refused(_ name: String, _ body: Data, key: Data? = nil) {
+            XCTAssertNil(PairingGoodbye.open(key: key ?? self.key, body: body), name)
+        }
+        refused("an empty body", Data())
+        refused("a hotel's page", Data("<html>forbidden</html>".utf8))
+        refused("no goodbye", Data(#"{"error": "forbidden"}"#.utf8))
+        refused("no key", refusal(Self.wire), key: Data())
+        refused("another key", refusal(Self.wire), key: Data(repeating: 9, count: 32))
+        refused("too long", refusal(Self.wire + String(repeating: "A", count: 512)))
+        refused("a sealed err", refusal(frame("err")))
+        refused("a sealed reply", refusal(frame("reply")))
+        refused("another name", refusal(blob(#"{"v": 1, "kind": "goodbye"}"#,
+                                             frameId: "s|m2p|0")))
+        refused("another kind", refusal(blob(#"{"v": 1, "kind": "hello"}"#)))
+        refused("another version", refusal(blob(#"{"v": 2, "kind": "goodbye"}"#)))
+    }
+}
