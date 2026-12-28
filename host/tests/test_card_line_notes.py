@@ -62,7 +62,7 @@ def test_clean_refuses_a_bad_note(bad):
     assert cln.clean([bad], TIP) == ([], cln.BAD_NOTE_REFUSAL)
 
 
-@pytest.mark.parametrize("tip", ["abc", "ABCDEFG!", None, "g" * 10, "a" * 41])
+@pytest.mark.parametrize("tip", ["", "abc", "ABCDEFG!", None, "g" * 10, "a" * 41])
 def test_clean_refuses_a_bad_tip(tip):
     assert cln.clean([_note()], tip) == ([], cln.BAD_NOTE_REFUSAL)
 

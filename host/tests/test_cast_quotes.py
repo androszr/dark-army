@@ -56,7 +56,7 @@ def test_the_table_is_the_roster_in_roster_order():
     assert len(identity.QUOTES) == 21
 
 
-@pytest.mark.parametrize("slug", ["", "grok", "elliot"])
+@pytest.mark.parametrize("slug", ["", "grok", "elliot", "mrrobot", "nobody-at-all"])
 def test_a_slug_off_the_roster_has_no_quote(slug):
     assert identity.quote_for(slug) == ""
 
