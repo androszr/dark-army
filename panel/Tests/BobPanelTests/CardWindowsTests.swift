@@ -26,6 +26,7 @@ final class CardWindowsTests: XCTestCase {
     }
 
     private func desk(_ cards: [BoardCard]) -> (CardWindows, BoardState, DaemonClient) {
+        DemoWindow.stayAwake()
         let client = DaemonClient()
         var board = Board()
         board.available = true

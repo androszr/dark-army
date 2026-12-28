@@ -18,13 +18,14 @@ final class AutopilotFrameTests: XCTestCase {
     }
 
     private func draw<V: View>(_ view: V, width: CGFloat, height: CGFloat,
-                               solid: Bool = false) -> DemoWindow {
+                               solid: Bool = false, says: String = "") -> DemoWindow {
+        DemoWindow.startAccessibility()
         var look = LookOptions()
         look.solidBars = solid
         let window = DemoWindow(size: NSSize(width: width, height: height)) {
             view.environment(\.lookOptions, look)
         }
-        window.settle(0.6)
+        window.rest { says.isEmpty || window.says(says) }
         return window
     }
 
@@ -44,22 +45,25 @@ final class AutopilotFrameTests: XCTestCase {
         let client = F.client(try F.snapshot(long: true))
         for (width, solid) in [(CGFloat(724), false), (510, false), (1_180, true)] {
             let window = draw(Self.pane(page, client, needs: [F.asking]),
-                              width: width, height: 544, solid: solid)
+                              width: width, height: 544, solid: solid,
+                              says: "Lessons for every pilot")
             staysInside(window, "\(width)")
-            XCTAssertTrue(window.words().contains("Needs you"), window.words())
-            XCTAssertTrue(window.words().contains("Lessons for every pilot"))
+            let words = window.words()
+            XCTAssertTrue(words.contains("Needs you"), words)
+            XCTAssertTrue(words.contains("Lessons for every pilot"))
             window.close()
         }
     }
 
     func testAGoalWithNoDataAndAPageThatDidNotLoadSayWhatTheyAre() throws {
         let bare = draw(Self.pane(try F.state(try F.page(bare: true)), F.client(try F.snapshot())),
-                        width: 724, height: 544)
+                        width: 724, height: 544, says: "The pilot has not filed any steps yet.")
         XCTAssertTrue(bare.words().contains("The pilot has not filed any steps yet."), bare.words())
         bare.close()
         let failed = AutopilotPageState(presses: LibraryFixtures.presses())
         failed.apply(list: nil)
-        let window = draw(Self.pane(failed, F.client(try F.snapshot())), width: 724, height: 544)
+        let window = draw(Self.pane(failed, F.client(try F.snapshot())), width: 724, height: 544,
+                          says: "The goals did not load")
         defer { window.close() }
         XCTAssertTrue(window.words().contains("The goals did not load"), window.words())
         XCTAssertTrue(window.press { $0 == LookWords.tryAgain })
@@ -73,10 +77,11 @@ final class AutopilotFrameTests: XCTestCase {
         let page = try F.state(try F.page(long: true))
         for width in [CGFloat(380), 640] {
             let window = draw(ScrollView { GoalMissionBand(client: client, card: card, page: page) },
-                              width: width, height: 700)
+                              width: width, height: 700, says: "2 of 5 steps done")
             staysInside(window, "\(width)")
-            XCTAssertTrue(window.words().contains("2 of 5 steps done"), window.words())
-            XCTAssertTrue(window.words().contains("Done when"))
+            let words = window.words()
+            XCTAssertTrue(words.contains("2 of 5 steps done"), words)
+            XCTAssertTrue(words.contains("Done when"))
             window.close()
         }
         // Too little room for the whole card: the answers keep their height.

@@ -75,9 +75,9 @@ final class BoardLinesTests: XCTestCase {
     }
 
     private func mount(_ shown: Board, width: CGFloat = 1240, steers: Bool = true,
-                       _ change: (BoardState) -> Void = { _ in })
+                       says: [String] = [], _ change: (BoardState) -> Void = { _ in })
     -> (window: DemoWindow, client: DaemonClient, state: BoardState) {
-        _ = NSApplication.shared
+        DemoWindow.startAccessibility()
         let client = DaemonClient()
         client.snapshot.board = shown
         let state = BoardState()
@@ -90,7 +90,12 @@ final class BoardLinesTests: XCTestCase {
                       onSetLimit: steers ? { _, _ in } : nil,
                       onSetIsolation: steers ? { _, _ in } : nil)
         }
-        window.settle(0.4)
+        // With nothing named, the test waits for what it names itself.
+        if says.isEmpty {
+            window.comes { true }
+        } else {
+            window.rest { says.allSatisfy(window.says) }
+        }
         return (window, client, state)
     }
 
@@ -98,23 +103,23 @@ final class BoardLinesTests: XCTestCase {
         let cards = [plain("one", "backlog") { $0.planPath = "/p/plan.md"; $0.isolation = "on" }]
         let controls = ["Agents at once in \(Self.project)", "Separate folders", "Start the 1 planned card"]
         for steers in [true, false] {
-            let (window, _, _) = mount(board(cards), steers: steers) {
+            let (window, client, _) = mount(board(cards), steers: steers, says: ["Made-up one"]) {
                 $0.projectFilter = [Self.project]
             }
             defer { window.close() }
-            let labels = window.labels()
+            var labels = window.labels()
             for control in controls {
                 XCTAssertEqual(labels.contains(control), steers, "\(control): \(labels)")
             }
+            guard steers else { continue }
+            // Not a repository and nothing planned: neither control is there.
+            client.snapshot.board = board([plain("one", "prep")])
+            window.rest { !window.says("Separate folders") && !window.says("Start the ") }
+            labels = window.labels()
+            XCTAssertTrue(labels.contains(controls[0]), labels)
+            XCTAssertFalse(labels.contains("Separate folders"))
+            XCTAssertFalse(labels.contains("Start the "))
         }
-        // Not a repository and nothing planned: neither control is there.
-        let (window, _, _) = mount(board([plain("one", "prep")])) {
-            $0.projectFilter = [Self.project]
-        }
-        defer { window.close() }
-        let labels = window.labels()
-        XCTAssertFalse(labels.contains("Separate folders"))
-        XCTAssertFalse(labels.contains("Start the "))
     }
 
     func testTwoGoalsOneInFullAndOneThatEndsLetsGo() {
@@ -128,7 +133,7 @@ final class BoardLinesTests: XCTestCase {
         })
         XCTAssertTrue(window.labels().contains("Goal, Made-up first"))
         XCTAssertTrue(window.press { $0 == "Show Made-up second" })
-        window.settle(0.2)
+        window.comes { window.says("Goal, Made-up second") }
         XCTAssertTrue(window.labels().contains("Goal, Made-up second"))
         state.setGoal("second")
         var ended = second
@@ -164,7 +169,7 @@ final class BoardLinesTests: XCTestCase {
             (Board(), { _ in }, ["Reading the board"], ["No cards yet", "Nobody is working"]),
         ]
         for (shown, change, says, never) in cases {
-            let (window, _, _) = mount(shown, change)
+            let (window, _, _) = mount(shown, says: says, change)
             defer { window.close() }
             let words = window.words() + window.labels()
             for text in says { XCTAssertTrue(words.contains(text), "\(text): \(words)") }
@@ -195,28 +200,32 @@ final class BoardLinesTests: XCTestCase {
         XCTAssertEqual(BoardShip.words(shown.deploy, live: shown.live) { _ in true },
                        "Nothing waiting to go out \u{00B7} 3 branches with no card")
         XCTAssertEqual(BoardShip.branches(shown.deploy) { _ in false }, 0)
+        let (window, _, state) = mount(shown, width: 1440)
+        defer { window.close() }
         for lines in [false, true] {
-            let (window, _, state) = mount(shown, width: 1440) { $0.compactCards = lines }
-            defer { window.close() }
+            state.compactCards = lines
+            state.shipOpen = false
             if !state.rowFolded(.done) { state.toggleRowFold(.done) }
-            window.settle(0.3)
-            XCTAssertTrue((window.words() + window.labels()).contains("3 branches"))
+            window.comes { window.says("3 branches") }
+            XCTAssertTrue(window.says("3 branches"))
             state.toggleRowFold(.done)
-            window.settle(0.3)
+            window.comes { window.says("Mend toy 2") }
             let labels = window.labels()
             XCTAssertTrue(labels.contains("Mend toy 1") && labels.contains("Mend toy 2"), labels)
+            XCTAssertFalse(labels.contains("Review, fix and merge?"), labels)
             XCTAssertTrue(window.press { $0 == "Review & merge, Mend toy 1" })
-            window.settle(0.2)
-            XCTAssertTrue(window.labels().contains("Review, fix and merge?, Mend toy 1"))
+            window.comes { window.says("Review, fix and merge?, Mend toy 1") }
+            XCTAssertTrue(window.says("Review, fix and merge?, Mend toy 1"))
             // Why a press was turned down outlives Ship; only its × ends it.
             state.shipNotes["/sample/one"] = "The branch could not be sent."
+            let refused = { window.says("The branch could not be sent.") }
             state.shipOpen = true
-            window.settle(0.3)
+            window.comes(refused)
             state.shipOpen = false
-            window.settle(0.3)
+            window.comes { !refused() }
             state.shipOpen = true
-            window.settle(0.3)
-            XCTAssertTrue(window.words().contains("The branch could not be sent."))
+            window.comes(refused)
+            XCTAssertTrue(refused())
             XCTAssertTrue(window.press { $0 == "Put this away" })
             XCTAssertNil(state.shipNotes["/sample/one"])
         }
@@ -254,18 +263,18 @@ final class BoardLinesTests: XCTestCase {
         defer { window.close() }
         state.shipNotes[ShipNote.live] = ""
         client.snapshot.board.live.cards = []
-        window.settle(0.3)
+        window.rest { !window.says("Made-up live") }
         XCTAssertTrue(state.shipOpen, "the answer is on its way")
         state.shipNotes[ShipNote.live] = "1 card left Live."
-        window.settle(0.3)
+        window.comes { window.says("1 card left Live.") }
         XCTAssertTrue(window.words().contains("1 card left Live."))
         XCTAssertTrue(window.press { $0 == "Put this away" })
         XCTAssertTrue(PumpWait.until { !state.shipOpen })
         client.snapshot.board.live.cards = live.cards
-        window.settle(0.3)
+        window.rest()
         XCTAssertFalse(state.shipOpen)
         state.shipOpen = true
-        window.settle(0.2)
+        window.comes { window.says("Made-up live") }
         client.snapshot.board.live.cards = []
         XCTAssertTrue(PumpWait.until { !state.shipOpen }, "nothing to say: closed at once")
         XCTAssertEqual(BoardDraftWords.heading(3), "3 drafts \u{2014} closed without saving")
@@ -284,7 +293,7 @@ final class BoardLinesTests: XCTestCase {
                 }
             }
             defer { window.close() }
-            window.settle(0.2)
+            PumpWait.quiet(host: window.host) { [box.left, box.right] }
             XCTAssertLessThanOrEqual(box.right.maxX, width + 1)
             XCTAssertEqual(box.right.width, BoardShip.width, accuracy: 1)
             if !BoardShip.over(width) {

@@ -11,7 +11,7 @@ final class MapFollowsRailTests: XCTestCase {
     }
 
     func testTheMapDrawsTheProjectsChosenOnTheRail() throws {
-        _ = NSApplication.shared
+        DemoWindow.startAccessibility()
         defer { DemoWindow.stopAccessibility() }
         let client = DaemonClient()
         client.visible = true

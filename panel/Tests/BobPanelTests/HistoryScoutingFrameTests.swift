@@ -99,15 +99,17 @@ final class HistoryScoutingFrameTests: XCTestCase {
     override func setUp() async throws { _ = NSApplication.shared }
     override func tearDown() async throws { DemoWindow.stopAccessibility() }
 
-    private func draw<V: View>(_ view: V, width: CGFloat, height: CGFloat) -> DemoWindow {
+    private func draw<V: View>(_ view: V, width: CGFloat, height: CGFloat,
+                               says: String = "") -> DemoWindow {
+        DemoWindow.startAccessibility()
         let window = DemoWindow(size: NSSize(width: width, height: height)) { view }
-        window.settle(0.6)
+        window.rest { says.isEmpty || window.says(says) }
         return window
     }
 
     /// How far below the window's top the named element's edges are.
     private func span(_ words: String, in window: DemoWindow) throws -> (top: CGFloat, bottom: CGFloat) {
-        for element in window.elements() {
+        let found = window.first { element in
             let texts = ["accessibilityLabel", "accessibilityTitle", "accessibilityValue"].compactMap { name -> String? in
                 let selector = NSSelectorFromString(name)
                 guard element.responds(to: selector),
@@ -115,7 +117,10 @@ final class HistoryScoutingFrameTests: XCTestCase {
                 return (answer as? NSAttributedString)?.string ?? answer as? String
             }
             guard texts.contains(where: { $0.contains(words) }),
-                  let frame: NSRect = element.accessibilityFrame?(), frame.width > 0 else { continue }
+                  let frame: NSRect = element.accessibilityFrame?() else { return false }
+            return frame.width > 0
+        }
+        if let frame: NSRect = found?.accessibilityFrame?() {
             let top = window.window.frame.maxY
             return (top - frame.maxY, top - frame.minY)
         }
@@ -166,12 +171,14 @@ final class HistoryScoutingFrameTests: XCTestCase {
     }
 
     private func ticked(_ width: CGFloat) throws -> (DemoWindow, ScoutingPageState) {
+        DemoWindow.startAccessibility()
         let page = ScoutingPageState(presses: LibraryFixtures.presses())
         page.take(try ScoutingPageTests.list(Array(0..<40)))
-        let window = draw(F.scouting(page), width: width, height: 700)
+        let window = DemoWindow(size: NSSize(width: width, height: 700)) { F.scouting(page) }
+        window.comes { true }
         page.openSources = ["2026-12-20-scouting-maps"]
         page.toggle("f/39")
-        window.settle(0.6)
+        window.rest { window.says("1 idea ticked") && window.says("Idea number 0") }
         return (window, page)
     }
 
@@ -198,12 +205,14 @@ final class HistoryScoutingFrameTests: XCTestCase {
     func testAnEmptyListAndAFailedOneSayWhatTheyAre() throws {
         let empty = ScoutingPageState(presses: LibraryFixtures.presses())
         empty.take(try ScoutingPageTests.list([]))
-        var window = draw(F.scouting(empty), width: 800, height: 600)
+        var window = draw(F.scouting(empty), width: 800, height: 600,
+                          says: "No pages scouted yet")
         XCTAssertTrue(window.words().contains("No pages scouted yet"), window.words())
         window.close()
         let failed = ScoutingPageState(presses: LibraryFixtures.presses())
         failed.take(nil)
-        window = draw(F.scouting(failed), width: 800, height: 600)
+        window = draw(F.scouting(failed), width: 800, height: 600,
+                      says: "The scouted pages did not load")
         XCTAssertTrue(window.words().contains("The scouted pages did not load"), window.words())
         window.close()
     }

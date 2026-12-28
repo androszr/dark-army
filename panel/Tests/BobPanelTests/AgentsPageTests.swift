@@ -51,13 +51,23 @@ final class AgentsPageTests: XCTestCase {
             terminalsMission: false, terminalsGit: false), .agents)
     }
 
+    /// One agent at work beside the finished ones each test adds.
+    private func client(_ project: String) throws -> DaemonClient {
+        let client = DaemonClient()
+        client.visible = true
+        client.connected = true
+        client.snapshot.generatedAt = 1
+        client.snapshot.agents.running = [try row("at-work", .running, project: project).agent]
+        return client
+    }
+
     /// The mounted window: the page draws the rows and the button, and a
     /// row's press opens that agent.
     func testTheWindowDrawsTheListWithOpenInTerminal() throws {
-        _ = NSApplication.shared
+        DemoWindow.startAccessibility()
         defer { DemoWindow.stopAccessibility() }
-        let client = try crowdedClient()
-        let project = client.snapshot.agents.running[0].project
+        let project = "a-very-long-project-name-that-never-ends-at-all"
+        let client = try client(project)
         client.snapshot.agents.finished = [
             try row("done-one", .finished, project: project, finished: 5,
                     extra: ["can_reopen": true, "provider": "grok",
@@ -69,7 +79,7 @@ final class AgentsPageTests: XCTestCase {
             PanelView(client: client, board: BoardState(), nav: nav)
         }
         defer { window.close() }
-        window.settle(0.5)
+        window.comes { window.says("Open done-one in a terminal") }
         if let out = ProcessInfo.processInfo.environment["DARK_ARMY_LOOK_OUT"], !out.isEmpty {
             try window.write(to: URL(fileURLWithPath: out).appendingPathComponent("agents.png"))
         }
@@ -77,7 +87,7 @@ final class AgentsPageTests: XCTestCase {
         XCTAssertTrue(labels.contains("Open done-one in a terminal"), "\(labels)")
         XCTAssertTrue(labels.contains { $0.hasPrefix("done-one, ") }, "\(labels)")
         nav.openAgent("done-one", on: .sessions)
-        window.settle(0.3)
+        window.comes { !window.says("Open done-one in a terminal") }
         XCTAssertEqual(nav.spot, WindowSpot(.sessions, agent: "done-one"))
         nav.closeAgent()
         XCTAssertEqual(nav.spot, WindowSpot(.sessions))
@@ -86,10 +96,10 @@ final class AgentsPageTests: XCTestCase {
     /// Back brings the list back where it was: the row just closed is in
     /// view, and an abandoned agent can be reached again with Forward.
     func testBackKeepsThePlaceInTheListAndForwardReachesAnAbandonedOne() throws {
-        _ = NSApplication.shared
+        DemoWindow.startAccessibility()
         defer { DemoWindow.stopAccessibility() }
-        let client = try crowdedClient()
-        let project = client.snapshot.agents.running[0].project
+        let project = "a-very-long-project-name-that-never-ends-at-all"
+        let client = try client(project)
         client.snapshot.agents.finished = try (0..<30).map {
             try row("done-\($0)", .finished, project: project, finished: Double(100 - $0)).agent
         }
@@ -100,15 +110,22 @@ final class AgentsPageTests: XCTestCase {
             PanelView(client: client, board: BoardState(), nav: nav)
         }
         defer { window.close() }
-        window.settle(0.5)
         func shown() -> CGRect? {
-            buttons(in: window).first { $0.label.hasPrefix("done-29, ") }?.frame
+            let row = window.first {
+                $0.accessibilityRole?() == .button && DemoWindow.label($0).hasPrefix("done-29, ")
+            }
+            guard let screen: NSRect = row?.accessibilityFrame?(), screen.height > 1
+            else { return nil }
+            let inside = window.window.convertFromScreen(screen)
+            return CGRect(x: inside.minX, y: window.size.height - inside.maxY,
+                          width: inside.width, height: inside.height)
         }
+        window.comes { shown() != nil }
         XCTAssertGreaterThan(try XCTUnwrap(shown()).minY, 700, "the last row starts below the window")
         nav.openAgent("done-29")
-        window.settle(0.3)
+        window.comes { shown() == nil }
         nav.back()
-        window.settle(0.5)
+        window.comes { (shown()?.maxY ?? 700) < 700 }
         XCTAssertEqual(nav.spot, WindowSpot(.sessions))
         XCTAssertLessThan(try XCTUnwrap(shown()).maxY, 700, "Back shows the row just closed")
 

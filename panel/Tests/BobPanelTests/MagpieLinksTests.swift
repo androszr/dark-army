@@ -71,7 +71,7 @@ final class MagpieLinksTests: XCTestCase {
     }
 
     func testThePageSaysWhenItIsOffOrNotInstalled() throws {
-        _ = NSApplication.shared
+        DemoWindow.startAccessibility()
         defer { DemoWindow.stopAccessibility() }
         let client = DaemonClient()
         let state = LibraryState(source: .magpie, presses: LibraryFixtures.presses(), isPage: false)
@@ -84,7 +84,7 @@ final class MagpieLinksTests: XCTestCase {
             let window = DemoWindow(size: NSSize(width: 1_200, height: 700)) {
                 LibraryView(state: state, client: client, scope: [], reads: false)
             }
-            window.settle(0.6)
+            window.comes { window.says(phrase) }
             XCTAssertTrue(window.labels().contains(phrase), window.labels())
             window.close()
         }

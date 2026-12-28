@@ -71,7 +71,21 @@ final class ChiefColumnScrollTests: XCTestCase {
         host.layoutSubtreeIfNeeded()
     }
 
-    private func mount<V: View>(_ view: V, width: CGFloat, height: CGFloat) -> NSHostingView<V> {
+    /// Until the scroll areas and what they hold stand still.
+    private func rest(_ host: NSView) {
+        PumpWait.quiet(host: host) {
+            all(NSScrollView.self, in: host).map { $0.documentView?.frame ?? .zero }
+        }
+    }
+
+    /// The same view at another size, as a window that is dragged gives it.
+    private func resize(_ host: NSView, _ width: CGFloat, _ height: CGFloat) {
+        host.window?.setContentSize(NSSize(width: width, height: height))
+        rest(host)
+    }
+
+    private func mount<V: View>(_ view: V, width: CGFloat, height: CGFloat,
+                                quickly: Bool = false) -> NSHostingView<V> {
         let host = NSHostingView(rootView: view)
         host.sizingOptions = []
         let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: width, height: height),
@@ -81,7 +95,7 @@ final class ChiefColumnScrollTests: XCTestCase {
         window.setContentSize(NSSize(width: width, height: height))
         window.orderFront(nil)
         windows.append(window)
-        settle(host)
+        if quickly { rest(host) } else { settle(host) }
         return host
     }
 
@@ -166,14 +180,15 @@ final class ChiefColumnScrollTests: XCTestCase {
         // His own page: the list, whichever the middle shows.
         MissionTabChoice.shared.flipped = ChiefPlacement.flippedForTerminal(preference: true)
         let asks = (1...5).map { ask($0) }
+        let host = mount(column(client(asks), missionShown: true), width: 360, height: 400,
+                         quickly: true)
         for width: CGFloat in [360, 400] {
+            let queue = height(list(asks), width: width)
             for tall: CGFloat in [400, 900] {
-                let host = mount(column(client(asks), missionShown: true),
-                                 width: width, height: tall)
+                resize(host, width, tall)
                 let scrolls = all(NSScrollView.self, in: host)
                 XCTAssertEqual(scrolls.count, 1, "at \(width)x\(tall)")
                 let document = try XCTUnwrap(scrolls.first?.documentView)
-                let queue = height(list(asks), width: width)
                 XCTAssertEqual(document.frame.height, queue + 700, accuracy: 4,
                                "at \(width)x\(tall)")
             }
@@ -196,13 +211,14 @@ final class ChiefColumnScrollTests: XCTestCase {
         }
         c.apply(snap, normalized: "scroll-tiles", via: "test")
         let tiles = agents(c)
+        let host = mount(column(c, missionShown: true, agents: AnyView(tiles)),
+                         width: 360, height: 400, quickly: true)
         for width: CGFloat in [360, 400] {
             let fleet = height(tiles, width: width)
             XCTAssertGreaterThan(fleet, 12 * 40, "at \(width)")
             let queue = height(list(asks), width: width)
             for tall: CGFloat in [400, 900] {
-                let host = mount(column(c, missionShown: true, agents: AnyView(tiles)),
-                                 width: width, height: tall)
+                resize(host, width, tall)
                 let scrolls = all(NSScrollView.self, in: host)
                 XCTAssertEqual(scrolls.count, 1, "at \(width)x\(tall)")
                 let document = try XCTUnwrap(scrolls.first?.documentView)

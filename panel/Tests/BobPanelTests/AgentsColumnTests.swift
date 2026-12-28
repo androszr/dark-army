@@ -64,7 +64,8 @@ final class AgentsColumnTests: XCTestCase {
             .first?.tiles.first)
     }
 
-    private func mount<V: View>(_ view: V, height: CGFloat) -> NSHostingView<some View> {
+    private func mount<V: View>(_ view: V, height: CGFloat,
+                                quickly: Bool = false) -> NSHostingView<some View> {
         let host = NSHostingView(rootView: view
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top))
         host.sizingOptions = []
@@ -75,8 +76,15 @@ final class AgentsColumnTests: XCTestCase {
         window.setContentSize(NSSize(width: width, height: height))
         window.orderFront(nil)
         windows.append(window)
-        settle(host)
+        if quickly { rest(host) } else { settle(host) }
         return host
+    }
+
+    /// Until the list says the same words in the same places.
+    private func rest(_ host: NSView) {
+        PumpWait.quiet(host: host) {
+            texts(in: host).map { "\($0.string) \($0.convert($0.bounds, to: nil))" }
+        }
     }
 
     private func settle(_ host: NSView) {
@@ -370,7 +378,7 @@ final class AgentsColumnTests: XCTestCase {
             snapshot: list.client.snapshot, sessionCards: list.sessionCards, needs: list.needs)
         let tile = try XCTUnwrap(sections.flatMap(\.tiles).first(where: \.gone))
         list.restart(tile)
-        settle(host)
+        rest(host)
     }
 
     func testRestartWaitsAndUndoSendsNothing() throws {
@@ -379,12 +387,12 @@ final class AgentsColumnTests: XCTestCase {
         var counted: [UndoAction] = []
         let presses = LookPresses(seconds: 60) { counted.append($0) }
         let list = column(client, state: state, presses: presses)
-        let host = mount(list, height: 500)
+        let host = mount(list, height: 500, quickly: true)
         try pressRestart(host, list)
         XCTAssertEqual(presses.current?.id, "card:g1:start")
         XCTAssertEqual(presses.current?.words, "Restarting Mend the toy fence")
         presses.undo()
-        settle(host)
+        rest(host)
         XCTAssertNil(presses.current)
         XCTAssertEqual(counted, [.start])
         XCTAssertTrue(state.restarted.isEmpty)
@@ -396,11 +404,11 @@ final class AgentsColumnTests: XCTestCase {
         client.snapshot = gone()
         let presses = LookPresses(seconds: 60) { _ in }
         let list = column(client, state: state, presses: presses)
-        let host = mount(list, height: 500)
+        let host = mount(list, height: 500, quickly: true)
         try pressRestart(host, list)
         client.snapshot = gone(true)
         presses.flush()
-        settle(host)
+        rest(host)
         XCTAssertEqual(state.notes, ["g1": "Mend the toy fence is back"])
     }
 
@@ -409,14 +417,14 @@ final class AgentsColumnTests: XCTestCase {
         client.snapshot = gone()
         let presses = LookPresses(seconds: 60) { _ in }
         let list = column(client, board: board, state: state, presses: presses)
-        let host = mount(list, height: 500)
+        let host = mount(list, height: 500, quickly: true)
         try pressRestart(host, list)
         presses.flush()
         // The client was never started, so the start itself is refused.
         XCTAssertTrue(PumpWait.until(timeout: 5) { !(board.refusals["g1"] ?? "").isEmpty })
         XCTAssertEqual(state.restarted, ["g1"])
         client.snapshot.generatedAt += 1
-        settle(host)
+        rest(host)
         let tile = try XCTUnwrap(AgentOrder.groups(
             snapshot: client.snapshot, sessionCards: [:], needs: NeedsYou(items: []))
             .flatMap(\.tiles).first(where: \.gone))

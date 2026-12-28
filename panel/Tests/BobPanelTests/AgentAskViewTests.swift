@@ -82,6 +82,7 @@ final class AgentAskViewTests: XCTestCase {
     func testANumberAndReturnHoldOneAnswer() throws {
         _ = NSApplication.shared
         NSApp.setActivationPolicy(.prohibited)
+        DemoWindow.stayAwake()
         let snap = picture {
             $0.canType = true
             $0.questions = [question("Which way?", ["Left", "Right"])]
@@ -99,7 +100,8 @@ final class AgentAskViewTests: XCTestCase {
         }
         defer { window.window.close() }
         XCTAssertTrue(PumpWait.until { holding }, "the question takes the keyboard")
-        window.settle(0.6)
+        // The question takes no key in its first half second on screen.
+        PumpWait.turn(0.51)
         for (characters, code) in [("2", UInt16(19)), ("\r", 36), ("\r", 36)] {
             let event = try XCTUnwrap(NSEvent.keyEvent(
                 with: .keyDown, location: .zero, modifierFlags: [],
@@ -108,8 +110,10 @@ final class AgentAskViewTests: XCTestCase {
                 characters: characters, charactersIgnoringModifiers: characters,
                 isARepeat: false, keyCode: code))
             window.window.sendEvent(event)
-            window.settle(0.1)
+            PumpWait.turn(0.02)
+            window.host.layoutSubtreeIfNeeded()
         }
+        PumpWait.quiet(host: window.host) { presses.held.map(\.words) }
         XCTAssertEqual(presses.held.map(\.words), ["You answered: Right"])
         XCTAssertEqual(sent, 0)
     }

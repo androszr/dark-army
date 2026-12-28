@@ -24,11 +24,16 @@ final class LibraryFrameTests: XCTestCase {
 
     private func draw(_ state: LibraryState, _ client: DaemonClient,
                       width: CGFloat = 1_200) -> DemoWindow {
-        let window = DemoWindow(size: NSSize(width: width, height: 800)) {
-            LibraryView(state: state, client: client, scope: [], reads: false)
-        }
+        let window = open(state, client, width: width)
         window.settle(0.6)
         return window
+    }
+
+    private func open(_ state: LibraryState, _ client: DaemonClient,
+                      width: CGFloat) -> DemoWindow {
+        DemoWindow(size: NSSize(width: width, height: 800)) {
+            LibraryView(state: state, client: client, scope: [], reads: false)
+        }
     }
 
     private func seeded() async throws -> (LibraryState, DaemonClient) {
@@ -165,6 +170,7 @@ final class LibraryFrameTests: XCTestCase {
     /// One press on Knowledge, wide, or its entry in the toolbar's menu where
     /// the sources stand there, shows the notes.
     func testOnePressOnKnowledgeShowsTheNotes() async throws {
+        DemoWindow.startAccessibility()
         for width in [CGFloat(1_200), 724] {
             let client = DaemonClient()
             client.snapshot.enrollment = try LibraryFixtures.enrollment(two)
@@ -173,13 +179,14 @@ final class LibraryFrameTests: XCTestCase {
             await state.loadNotes(["/w", "/t"]) {
                 LibraryFixtures.notes($0, [("purpose", "Rain before a walk."), ("users", "Walkers.")])
             }
-            let window = draw(state, client, width: width)
+            let window = open(state, client, width: width)
+            window.comes { state.sourcesInMenu || window.says("Knowledge") }
             if state.sourcesInMenu {
                 state.show(.knowledge)
             } else {
                 XCTAssertTrue(window.press({ $0.hasPrefix("Knowledge") }), window.labels())
             }
-            window.settle(0.6)
+            window.comes { window.says("What is purpose?") }
             let words = window.labels()
             XCTAssertTrue(words.contains("What is purpose?"), words)
             XCTAssertTrue(words.contains("Confirm"), words)

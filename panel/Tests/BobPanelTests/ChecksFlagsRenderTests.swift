@@ -117,8 +117,9 @@ final class ChecksFlagsRenderTests: XCTestCase {
 
     /// The view as its window hosts it, `factor` times as large.
     private func draw(_ view: some View, client: DaemonClient, size: NSSize,
-                      factor: CGFloat = 1, solid: Bool = true,
+                      factor: CGFloat = 1, solid: Bool = true, says: [String] = [],
                       appearance: NSAppearance.Name = .darkAqua) -> DemoWindow {
+        DemoWindow.startAccessibility()
         let window = DemoWindow(size: NSSize(width: size.width * factor,
                                              height: size.height * factor),
                                 appearance: appearance) {
@@ -129,7 +130,7 @@ final class ChecksFlagsRenderTests: XCTestCase {
                 .frame(width: size.width * factor, height: size.height * factor,
                        alignment: .topLeading)
         }
-        window.settle(0.6)
+        window.rest { says.allSatisfy(window.says) }
         return window
     }
 
@@ -187,7 +188,7 @@ final class ChecksFlagsRenderTests: XCTestCase {
                                (done, "Face ID did not appear"),
                                (loading, "Reading the checks")] {
             let window = draw(ManualChecksWindowRoot(client: client, state: state, reads: false),
-                              client: client, size: size)
+                              client: client, size: size, says: [words])
             let said = window.words()
             XCTAssertTrue(said.contains(words), "\(words) in \(said)")
             window.close()
@@ -197,18 +198,19 @@ final class ChecksFlagsRenderTests: XCTestCase {
     func testTheFlagsWindowHasItsThreeEmptyPages() async throws {
         let client = try client()
         let state = await flags(client, chosen: false)
-        func said() -> String {
+        func said(_ words: String) -> String {
             let window = draw(FlagsWindowRoot(client: client, state: state), client: client,
-                              size: FlagsWindowController.look.open)
+                              size: FlagsWindowController.look.open, says: [words])
             defer { window.close() }
             return window.words()
         }
-        XCTAssertTrue(said().contains("Choose a flag"))
+        XCTAssertTrue(said("Choose a flag").contains("Choose a flag"))
         client.snapshot.flags.flags = []
-        XCTAssertTrue(said().contains("No flags yet"))
+        XCTAssertTrue(said("No flags yet").contains("No flags yet"))
         client.snapshot.flags.available = false
         client.snapshot.flags.reason = "The flags file cannot be read."
-        XCTAssertTrue(said().contains("The flags file cannot be read."))
+        let why = client.snapshot.flags.reason
+        XCTAssertTrue(said(why).contains("The flags file cannot be read."))
     }
 
     // MARK: - Pictures, on request

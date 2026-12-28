@@ -93,12 +93,20 @@ final class TerminalBeatTests: XCTestCase {
 
     func testItIsSaidAgainWhileItIsRead() {
         XCTAssertEqual(TerminalBeat.everyNanoseconds, 2_000_000_000)
+        // Two voices in one wait: the hidden one, started first, would have
+        // spoken again before the one that is read.
+        var hidden: [String] = []
+        let asleep = TerminalBeat { hidden.append($0) }
+        asleep.note(visible: true)
+        asleep.shown(second, session: "b", kind: .terminal, window: "")
+        asleep.note(visible: false)
         beat.note(visible: true)
         beat.shown(terminal, session: "a", kind: .terminal, window: "")
-        RunLoop.main.run(until: Date().addingTimeInterval(2.4))
+        PumpWait.until(timeout: 5) { sent.count > 1 }
+        turn()
         XCTAssertEqual(sent, ["a", "a"])
+        XCTAssertEqual(hidden, ["b", ""], "asleep while hidden")
         beat.note(visible: false)
-        RunLoop.main.run(until: Date().addingTimeInterval(2.4))
-        XCTAssertEqual(sent, ["a", "a", ""], "asleep while hidden")
+        XCTAssertEqual(sent, ["a", "a", ""])
     }
 }

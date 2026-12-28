@@ -87,6 +87,24 @@ func scrollAreas(in window: DemoWindow) -> [CGRect] {
     return out
 }
 
+/// How wide the view under test is; the window round it stays.
+@MainActor
+private final class BoardRoom: ObservableObject {
+    @Published var width: CGFloat = 960
+    var drawn: CGFloat = 0
+}
+
+private struct RoomView<Content: View>: View {
+    @ObservedObject var room: BoardRoom
+    @ViewBuilder let content: Content
+
+    var body: some View {
+        content.frame(width: room.width, alignment: .top).clipped()
+            .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { room.drawn = $0 }
+            .frame(maxWidth: .infinity, alignment: .leading)
+    }
+}
+
 @MainActor
 final class WindowOverlapTests: XCTestCase {
     override func setUp() async throws { _ = NSApplication.shared }
@@ -165,21 +183,30 @@ final class WindowOverlapTests: XCTestCase {
         out.branches = [branch]
         shown.deploy = DeployGroup(available: true, projects: [out])
         let largest = PanelScale.factor(PanelScale.steps.last?.percent ?? 100)
+        DemoWindow.startAccessibility()
+        let client = DaemonClient()
+        client.snapshot.board = shown
+        let state = BoardState()
+        state.query = ""
+        state.projectFilter = [name]
+        // One board, given each width in turn from the window's left edge.
+        let room = BoardRoom()
+        let window = DemoWindow(size: NSSize(width: 1_440, height: 800)) {
+            RoomView(room: room) {
+                BoardView(client: client, state: state, onStartProject: { _ in },
+                          onSetLimit: { _, _ in }, onSetIsolation: { _, _ in },
+                          onOpenGoal: { _ in })
+            }
+        }
+        defer { window.close() }
         for width: CGFloat in [960, 1_100, 1_440, 960 / largest] {
             for ship in [false, true] {
-                let client = DaemonClient()
-                client.snapshot.board = shown
-                let state = BoardState()
-                state.query = ""
-                state.projectFilter = [name]
+                room.width = width
                 state.shipOpen = ship
-                let window = DemoWindow(size: NSSize(width: width, height: 800)) {
-                    BoardView(client: client, state: state, onStartProject: { _ in },
-                              onSetLimit: { _, _ in }, onSetIsolation: { _, _ in },
-                              onOpenGoal: { _ in })
+                window.rest {
+                    room.drawn == width && window.says("Close Ship") == ship
                 }
-                defer { window.close() }
-                window.settle(0.5)
+                XCTAssertEqual(room.drawn, width)
                 let all = buttons(in: window)
                 XCTAssertGreaterThan(all.count, 3)
                 // Lying over the columns it covers what stands under it.

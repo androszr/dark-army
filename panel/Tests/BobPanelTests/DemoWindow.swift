@@ -54,6 +54,60 @@ final class DemoWindow {
         RunLoop.main.run(until: Date().addingTimeInterval(0.2))
     }
 
+    /// A test's process has no window on a screen, so macOS may slow it down as
+    /// an app nobody looks at. It is held awake from here to its end.
+    static func stayAwake() { _ = awake }
+
+    private static let awake = ProcessInfo.processInfo.beginActivity(
+        options: [.userInitiatedAllowingIdleSystemSleep, .latencyCritical],
+        reason: "a test waits for its window")
+
+    /// Says that an assistive client reads before a window is drawn, so its
+    /// first reading waits for no switch (`elements()`).
+    static func startAccessibility() {
+        stayAwake()
+        guard NSApplication.shared.accessibilityAttributeValue(enhanced) as? Bool != true
+        else { return }
+        NSApp.accessibilitySetValue(true, forAttribute: enhanced)
+    }
+
+    /// Waits for the thing, not for the clock: until `ready()` holds. For a
+    /// check that something is there; the caller still asserts it.
+    @discardableResult
+    func comes(timeout: TimeInterval = 5, _ ready: () -> Bool) -> Bool {
+        Self.startAccessibility()
+        PumpWait.turn(0.001)
+        return PumpWait.until(timeout: timeout) {
+            host.layoutSubtreeIfNeeded()
+            return ready()
+        }
+    }
+
+    /// `comes`, then until every element VoiceOver reads has stood still in
+    /// its place for `hold` (`PumpWait`'s first rule). For a check that
+    /// something is not there, and for one that measures.
+    @discardableResult
+    func rest(hold: TimeInterval = 0.03, timeout: TimeInterval = 5,
+              until ready: () -> Bool = { true }) -> Bool {
+        let came = comes(timeout: timeout, ready)
+        // A reading walks the whole tree, so one is taken on each side of
+        // `hold` and none between.
+        func reading() -> [NSRect] {
+            elements().map { $0.accessibilityFrame?() ?? .zero }
+        }
+        var last = reading()
+        let still = PumpWait.until(timeout: timeout, step: 0) {
+            let was = last
+            for _ in 0..<3 {
+                PumpWait.turn(hold / 3)
+                host.layoutSubtreeIfNeeded()
+            }
+            last = reading()
+            return last.count > 1 && last == was
+        }
+        return came && still
+    }
+
     func write(to url: URL, rect: NSRect? = nil) throws {
         let area = rect ?? host.bounds
         let rep = try XCTUnwrap(NSBitmapImageRep(
@@ -185,10 +239,7 @@ final class DemoWindow {
     /// `NSAccessibility` messages without formally adopting the protocol, so
     /// the walk sends them through `AnyObject`'s dynamic lookup.
     func elements() -> [AnyObject] {
-        if NSApp.accessibilityAttributeValue(Self.enhanced) as? Bool != true {
-            NSApp.accessibilitySetValue(true, forAttribute: Self.enhanced)
-            settle(0.5)
-        }
+        listen()
         var queue: [AnyObject] = [host]
         var out: [AnyObject] = []
         while !queue.isEmpty, out.count < 20_000 {
@@ -197,6 +248,12 @@ final class DemoWindow {
             queue += (element.accessibilityChildren?() ?? nil ?? []).map { $0 as AnyObject }
         }
         return out
+    }
+
+    private func listen() {
+        guard NSApp.accessibilityAttributeValue(Self.enhanced) as? Bool != true else { return }
+        NSApp.accessibilitySetValue(true, forAttribute: Self.enhanced)
+        settle(0.5)
     }
 
     private static let enhanced = NSAccessibility.Attribute(rawValue: "AXEnhancedUserInterface")
@@ -219,6 +276,24 @@ final class DemoWindow {
         }.filter { !$0.isEmpty }.joined(separator: " ")
     }
 
+    /// The first element that matches, breadth first, without reading on.
+    func first(where matches: (AnyObject) -> Bool) -> AnyObject? {
+        var queue: [AnyObject] = [host]
+        var at = 0
+        while at < queue.count, at < 20_000 {
+            let element = queue[at]
+            at += 1
+            if matches(element) { return element }
+            queue += (element.accessibilityChildren?() ?? nil ?? []).map { $0 as AnyObject }
+        }
+        return nil
+    }
+
+    /// Whether some element's label or value holds these words.
+    func says(_ words: String) -> Bool {
+        first { Self.label($0).contains(words) || Self.value($0).contains(words) } != nil
+    }
+
     func labels() -> String {
         elements().map(Self.label).filter { !$0.isEmpty }.joined(separator: " | ")
     }
@@ -227,22 +302,24 @@ final class DemoWindow {
     /// as its value, not its label.
     func words() -> String {
         elements().map { element -> String in
-            let selector = NSSelectorFromString("accessibilityValue")
-            var value = ""
-            if element.responds(to: selector),
-               let answer = element.perform(selector)?.takeUnretainedValue() {
-                value = (answer as? NSAttributedString)?.string ?? (answer as? String) ?? ""
-            }
-            return [Self.label(element), value].filter { !$0.isEmpty }.joined(separator: " ")
+            [Self.label(element), Self.value(element)].filter { !$0.isEmpty }
+                .joined(separator: " ")
         }.filter { !$0.isEmpty }.joined(separator: " | ")
+    }
+
+    private static func value(_ element: AnyObject) -> String {
+        let selector = NSSelectorFromString("accessibilityValue")
+        guard element.responds(to: selector),
+              let answer = element.perform(selector)?.takeUnretainedValue() else { return "" }
+        return (answer as? NSAttributedString)?.string ?? (answer as? String) ?? ""
     }
 
     /// Press the first element whose label matches, as VoiceOver would.
     func press(_ matches: (String) -> Bool) -> Bool {
-        for element in elements() where matches(Self.label(element)) {
-            if element.accessibilityPerformPress?() == true { return true }
-        }
-        return false
+        listen()
+        return first {
+            matches(Self.label($0)) && $0.accessibilityPerformPress?() == true
+        } != nil
     }
 
     /// Every answer button is as tall as the same button on its own at the
