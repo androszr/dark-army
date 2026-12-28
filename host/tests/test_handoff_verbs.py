@@ -1202,6 +1202,20 @@ async def test_reopen_moves_a_finished_card_to_backlog_with_the_words(
                                            {"card_id": cid})
     assert ok, detail
     assert words in seen["argv"][-1][-1]
+    # The words cross the channel uncut.
+    sent = {}
+    server = object.__new__(channel_server.ChannelServer)
+    server.port, server.secret = 1, "s"
+    monkeypatch.setattr(server, "call_daemon",
+                        lambda msg: sent.update(msg) or {"ok": True},
+                        raising=False)
+    server._call_handoff_action({"action": "reopen", "card_id": "c1",
+                                 "persons_word": "w", "change": words})
+    assert sent["args"]["change"] == words
+    prop = channel_server.HANDOFF_TOOL["inputSchema"]["properties"]["change"]
+    assert prop["maxLength"] == ccr.MAX_CHARS
+    assert hv.needs_word("reopen")
+    assert "reopen" not in hv.DIRECT_ACTIONS + hv.UNCOORDINATED_ACTIONS
 
 
 @pytest.mark.asyncio
@@ -1259,20 +1273,3 @@ async def test_reopen_is_judged_again_at_the_write(daemon, project,
     assert ("you do not hold" in detail if change == "taken_back"
             else detail == hv.REOPEN_MERGING_REFUSAL)
     assert store.get(cid) == before
-
-
-def test_reopen_words_cross_the_channel_uncut(monkeypatch):
-    sent = {}
-    server = object.__new__(channel_server.ChannelServer)
-    server.port, server.secret = 1, "s"
-    monkeypatch.setattr(server, "call_daemon",
-                        lambda msg: sent.update(msg) or {"ok": True},
-                        raising=False)
-    words = "x" * ccr.MAX_CHARS
-    server._call_handoff_action({"action": "reopen", "card_id": "c1",
-                                 "persons_word": "w", "change": words})
-    assert sent["args"]["change"] == words
-    prop = channel_server.HANDOFF_TOOL["inputSchema"]["properties"]["change"]
-    assert prop["maxLength"] == ccr.MAX_CHARS
-    assert hv.needs_word("reopen")
-    assert "reopen" not in hv.DIRECT_ACTIONS + hv.UNCOORDINATED_ACTIONS

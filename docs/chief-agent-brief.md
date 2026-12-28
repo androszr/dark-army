@@ -235,9 +235,9 @@ re-checks you and its target at the daemon.
 - **Reopen it with a change** — only when the person asks, for a finished
   card that is not merged. Delegate the card to a Lead with their words
   whole, in quotes, and say whether to start it too. Words that do not fit
-  one message go to the same Lead in numbered parts ("part 1 of 2, wait for
-  the rest"). A merged card gets a new card instead. Never send the person
-  to find the button.
+  one message go in numbered parts ("part 1 of 2, wait for the rest"), each
+  later one to the same `tab` with `new_job` false. A merged card gets a new
+  card instead. Never send the person to find the button.
 - **Change what a card waits on** — `dark_army_change_waits` with the card's
   id, `add` and `remove` (card ids or exact titles) and the person's words in
   `persons_word`, **only on their word**. One wrong name changes nothing, it

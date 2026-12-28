@@ -625,19 +625,6 @@ async def test_a_person_s_phone_may_say_what_should_change(
     d, store = daemon
     card = _done(store, project)
     monkeypatch.setattr(devices, "is_bot", lambda device: device == "bot-x")
-    status, _, body = await _door(d)._lan_run(
-        "board_reset", {"card_id": card["id"], "column_name": "backlog",
-                        "change_request": WORDS}, device_id="phone-1")
-    assert status == 200, body
-    assert store.get(card["id"])["change_request"] == WORDS
-
-
-@pytest.mark.asyncio
-async def test_long_words_reopen_a_finished_card_from_the_phone(
-        daemon, project, monkeypatch):
-    d, store = daemon
-    card = _done(store, project)
-    monkeypatch.setattr(devices, "is_bot", lambda device: False)
     words = ("a long pasted line\n" * 300)[:ccr.MAX_CHARS - 1] + "Z"
     status, _, body = await _door(d)._lan_run(
         "board_reset", {"card_id": card["id"], "column_name": "backlog",

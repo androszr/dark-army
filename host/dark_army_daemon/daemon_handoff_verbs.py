@@ -419,6 +419,7 @@ class HandoffVerbsMixin:
         if (routed and routed == card_id
                 and str(args.get("target") or "") != lead_route.RUN_REVIEW):
             may, via = True, "milestone"
+
         def held_merged(reason: str) -> str:
             """A reopen's own words for a finished card: the tab that holds
             it is told to file a new one, any other that it holds nothing."""
