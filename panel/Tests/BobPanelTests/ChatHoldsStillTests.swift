@@ -111,12 +111,13 @@ final class ChatHoldsStillTests: XCTestCase {
     }
 
     private func feed(_ client: DaemonClient, running: Bool,
-                      questions: [AgentQuestion] = []) {
+                      questions: [AgentQuestion] = [], compacting: Double = 0) {
         frames += 1
         var snap = Snapshot()
         snap.generatedAt = Double(frames)
         var row = agent(running: running)
         row.questions = questions
+        row.compactingSince = compacting
         if running { snap.agents.running = [row] } else { snap.agents.sleeping = [row] }
         client.apply(snap, normalized: "holds-\(frames)", via: "test")
     }
@@ -447,11 +448,23 @@ final class ChatHoldsStillTests: XCTestCase {
     func testTheWorkingLineComingAndGoingLeavesTheWordsWhereTheyAre() {
         let chat = open()
         scrollUp(chat)
+        var heights: [CGFloat] = []
         assertHolds(chat, "the working line") {
-            feed(chat.client, running: true)
-            settle(chat.host, 8)
-            feed(chat.client, running: false)
+            // Nothing, working, both lines, compacting alone, a start past the
+            // limit, nothing.
+            for (running, since) in [(false, 0.0), (true, 0.0), (true, now), (false, now),
+                                     (true, now - 301), (false, 0.0)] {
+                feed(chat.client, running: running, compacting: since)
+                settle(chat.host, 8)
+                heights.append(chatScroll(in: chat.host)?.documentView?.frame.height ?? 0)
+            }
         }
+        // Mid-turn the compacting line stands under the working line, and it
+        // stands alone under an idle agent, adding the same room either way.
+        XCTAssertGreaterThan(heights[2], heights[1] + 10)
+        XCTAssertGreaterThan(heights[3], heights[0] + 10)
+        XCTAssertEqual(heights[2] - heights[1], heights[3] - heights[0], accuracy: 2)
+        XCTAssertEqual(heights[4], heights[1], accuracy: 1)
     }
 
     func testAfterShowEarlierANewMessageLeavesTheWordsWhereTheyAre() throws {

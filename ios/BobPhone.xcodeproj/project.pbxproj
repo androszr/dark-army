@@ -154,6 +154,8 @@
 		C4A7D0000000000000000004 /* ChatPicturesTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = C4A7D0000000000000000003 /* ChatPicturesTests.swift */; };
 		C0FFEEB10C00000000000002 /* MarkdownBlocks.swift in Sources */ = {isa = PBXBuildFile; fileRef = C0FFEEB10C00000000000001 /* MarkdownBlocks.swift */; };
 		C0FFEE0C0000000000000006 /* CommChat.swift in Sources */ = {isa = PBXBuildFile; fileRef = C0FFEE0C0000000000000005 /* CommChat.swift */; };
+		C0FFEECC0000000000000002 /* CompactingRule.swift in Sources */ = {isa = PBXBuildFile; fileRef = C0FFEECC0000000000000001 /* CompactingRule.swift */; };
+		C0FFEECC0000000000000004 /* CompactingLine.swift in Sources */ = {isa = PBXBuildFile; fileRef = C0FFEECC0000000000000003 /* CompactingLine.swift */; };
 		C0FFEEA10000000000000002 /* VoiceIntents.swift in Sources */ = {isa = PBXBuildFile; fileRef = C0FFEEA10000000000000001 /* VoiceIntents.swift */; };
 		C0FFEEA10000000000000004 /* VoiceAskRules.swift in Sources */ = {isa = PBXBuildFile; fileRef = C0FFEEA10000000000000003 /* VoiceAskRules.swift */; };
 		C0FFEE0C0000000000000008 /* CommChatView.swift in Sources */ = {isa = PBXBuildFile; fileRef = C0FFEE0C0000000000000007 /* CommChatView.swift */; };
@@ -629,6 +631,8 @@ DEC1510B000000000000002D = {isa = PBXBuildFile; fileRef = 7B0B0E1A00000000000001
 		C4A7D0000000000000000003 /* ChatPicturesTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BobPhoneTests/ChatPicturesTests.swift; sourceTree = SOURCE_ROOT; };
 		C0FFEEB10C00000000000001 /* MarkdownBlocks.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MarkdownBlocks.swift; sourceTree = "<group>"; };
 		C0FFEE0C0000000000000005 /* CommChat.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CommChat.swift; sourceTree = "<group>"; };
+		C0FFEECC0000000000000001 /* CompactingRule.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CompactingRule.swift; sourceTree = "<group>"; };
+		C0FFEECC0000000000000003 /* CompactingLine.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CompactingLine.swift; sourceTree = "<group>"; };
 		C0FFEEA10000000000000001 /* VoiceIntents.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = VoiceIntents.swift; sourceTree = "<group>"; };
 		C0FFEEA10000000000000003 /* VoiceAskRules.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = VoiceAskRules.swift; sourceTree = "<group>"; };
 		C0FFEE0C0000000000000007 /* CommChatView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CommChatView.swift; sourceTree = "<group>"; };
@@ -1052,6 +1056,8 @@ DEC1510B000000000000003F = {isa = PBXFrameworksBuildPhase; buildActionMask = 214
 				C4A7D0000000000000000001 /* SentPictures.swift */,
 				C0FFEEB10C00000000000001 /* MarkdownBlocks.swift */,
 				C0FFEE0C0000000000000005 /* CommChat.swift */,
+				C0FFEECC0000000000000001 /* CompactingRule.swift */,
+				C0FFEECC0000000000000003 /* CompactingLine.swift */,
 				C0FFEEA10000000000000001 /* VoiceIntents.swift */,
 				C0FFEEA10000000000000003 /* VoiceAskRules.swift */,
 				C0FFEE0C0000000000000007 /* CommChatView.swift */,
@@ -1598,6 +1604,8 @@ DEC1510B0000000000000042 = {isa = PBXNativeTarget; buildConfigurationList = DEC1
 				C4A7D0000000000000000002 /* SentPictures.swift in Sources */,
 				C0FFEEB10C00000000000002 /* MarkdownBlocks.swift in Sources */,
 				C0FFEE0C0000000000000006 /* CommChat.swift in Sources */,
+				C0FFEECC0000000000000002 /* CompactingRule.swift in Sources */,
+				C0FFEECC0000000000000004 /* CompactingLine.swift in Sources */,
 				C0FFEEA10000000000000002 /* VoiceIntents.swift in Sources */,
 				C0FFEEA10000000000000004 /* VoiceAskRules.swift in Sources */,
 				C0FFEE0C0000000000000008 /* CommChatView.swift in Sources */,

@@ -284,6 +284,12 @@ struct CommChatView: View {
                     if running, !asksInField {
                         ChatWorkingLine(step: CommChat.liveStep(chatTurns), ticking: selected, name: name)
                     }
+                    // Under the working line while the turn runs, alone when
+                    // idle, on the agent sheet's chat too.
+                    if let since = row?.0.compactingSince,
+                       CompactingRule.elapsed(since: since, now: Date().timeIntervalSince1970) != nil {
+                        CompactingLine(name: name, since: since, ticking: selected)
+                    }
                     ForEach(asksInField ? [] : helpers) { helper in
                         ChatHelperLine(helper: helper, open: openHelpers.contains(helper.id)) {
                             if openHelpers.contains(helper.id) { openHelpers.remove(helper.id) }

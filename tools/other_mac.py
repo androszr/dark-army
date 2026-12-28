@@ -128,11 +128,13 @@ WORDS = {
     "secret_file": "a new file here looks like a key or a password",
     "lost": "the connection was lost",
     "not_built": "the code did not compile there",
-    "not_started": "its tests did not start there", "unclear": "its answer was not clear"}
+    "not_started": "its tests did not start there",
+    "locked": "a locked file in its build folder has to be unlocked there by hand, "
+              "with chflags -h nouchg", "unclear": "its answer was not clear"}
 
 
-#: Words of a Swift run only; on record and on the page both are `unclear`.
-SWIFT_ONLY = ("not_built", "not_started")
+#: Words of a Swift run only; on record and on the page all are `unclear`.
+SWIFT_ONLY = ("not_built", "not_started", "locked")
 
 
 class Nothing(Exception):

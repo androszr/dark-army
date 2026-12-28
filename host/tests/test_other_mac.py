@@ -13,6 +13,7 @@ import json
 import os
 import re
 import shutil
+import stat
 import subprocess
 import sys
 import time
@@ -20,7 +21,7 @@ from pathlib import Path
 
 import pytest
 
-from dark_army_daemon import enrollment, machine_runner
+from dark_army_daemon import enrollment, machine_runner, machine_watch
 
 REPO = Path(__file__).resolve().parents[2]
 ID = "0a1b2c3d"
@@ -51,7 +52,7 @@ swift_command = lambda kind, build, only, udid, real=swift_command: \\
 #: What stands for Swift and Xcode there: what was compiled before is still
 #: beside it, and the words are the real tools' own.
 SWIFT = r"""echo "$*" >> "$HOME/swift-said"
-if [ -e "$HOME/pull" ]; then touch "$HOME/cable-out"; sleep 0.4; fi
+if [ -e "$HOME/pull" ]; then touch "$HOME/cable-out"; sleep 0.2; fi
 if [ "$1" = panel ]; then
   [ ! -e "$HOME/broken" ] || echo "/x/A.swift:3:5: error: no such thing"
   [ ! -e "$HOME/broken" ] && [ ! -e "$HOME/no-net" ] && [ ! -e "$4/spoilt" ]; exit; fi
@@ -244,7 +245,7 @@ def test_cleared_told_to_stop_in_the_middle_leaves_nothing_there(ground, away, m
 
 
 def test_swift_a_run_goes_there_and_a_few_red_ones_run_again_in_this_line(
-        ground, away, said, monkeypatch, capfd):
+        ground, away, said, monkeypatch, capfd, tmp_path):
     root, home, sources = ground
     om, tool, folder, _says = away
     monkeypatch.setattr(om, "_xcode_here", lambda: ("27.3", "27C47"))
@@ -254,7 +255,13 @@ def test_swift_a_run_goes_there_and_a_few_red_ones_run_again_in_this_line(
         for end in ("1", "2", "2-iPhone19-4")]}))  # the last holds one model only
     (folder / "test-machines.json").write_text(json.dumps({"machines": [_machine(
         kinds={"cards": True, "panel": True, "phone": True})]}))
-    here = root / "bin"
+    # One copy of the folder for every run, which does not change meanwhile.
+    frozen = om.Copy(root).freeze()
+    close = frozen.close
+    monkeypatch.setattr(frozen, "close", lambda: None)
+    monkeypatch.setattr(frozen, "freeze", lambda: frozen)
+    monkeypatch.setattr(om, "Copy", lambda _root: frozen)
+    here = tmp_path / "bin"
     monkeypatch.setenv("PATH", "%s:%s" % (here, os.environ["PATH"]))
     marks = [home / n for n in ("red", "blind", "broken", "no-net", "pull", "flat", "cable-out")]
 
@@ -303,19 +310,56 @@ def test_swift_a_run_goes_there_and_a_few_red_ones_run_again_in_this_line(
     # The kept folder holds exactly the copy, and an equal file keeps its date.
     assert (kept / "tools/panel_tests.py").stat().st_mtime_ns == same
     assert not (kept / "left.txt").exists() and (kept / "swift").read_text() == SWIFT
+    # A build folder whose last build was cut off is made anew.
+    build = kept.parent / "panel"
+    build.mkdir()
+    for name in ("spoilt", machine_runner.BUILDING):
+        (build / name).write_text("")
     # Red there, or left out for that Mac's own reason: here, and only here, it counts.
     code, out, err = run(there=["red", "blind"], swift_here="exit 0")
     assert code == 0 and "1 failed on the other Mac and 1 could" in err
     assert out[-2].startswith("suite lock: tested on the other Mac: commit ")
     assert out[-1].startswith("Executed 4 tests, with 1 tests skipped and 0 failures in ")
-    # A build folder whose last build was cut off is made anew. Code that does
-    # not compile comes back at once: its folder stays, and nothing rests.
-    build = kept.parent / "panel"
+    assert not (build / "spoilt").exists()
     assert not (home / "ran").exists() and not (build / machine_runner.BUILDING).exists()
-    for name in ("spoilt", machine_runner.BUILDING):
-        (build / name).write_text("")
-    assert run()[0] == 0 and not (build / "spoilt").exists()
+    # A test can leave a link that leads out of it, even to nothing. A build's
+    # own links stay in it.
+    assert not machine_runner.leads_out(build)
+    (build / "out").symlink_to(home / "nowhere")
+    assert machine_runner.leads_out(build)
+    (build / "out").unlink()
     (build / "good").write_text("")
+    (build / "debug").symlink_to("good")
+    os.link(build / "good", home / "second")
+    assert machine_runner.leads_out(build)
+    (home / "second").unlink()
+    assert not machine_runner.leads_out(build)
+    # A folder that cannot be listed, or not entered, may hide one: made new too.
+    shut, listed = build / "shut", build / "listed"
+    shut.mkdir()
+    listed.mkdir()
+    (listed / "link").symlink_to(home)
+    shut.chmod(0o000)
+    listed.chmod(0o400)
+    assert machine_runner.leads_out(build)
+    machine_watch.remove(build, "shut")
+    assert not os.path.lexists(shut) and machine_runner.leads_out(build)
+    machine_watch.remove(build, "listed")
+    assert not os.path.lexists(listed) and not machine_runner.leads_out(build)
+    # With such a link the folder is cleared before a build. A locked one outlives
+    # that: then nothing is built there, though all else in it went.
+    (build / "locked").symlink_to(home / "nowhere")
+    os.chflags(build / "locked", stat.UF_IMMUTABLE, follow_symlinks=False)
+    said_there = (home / "swift-said").read_text()
+    code, out, err = run()
+    os.chflags(build / "locked", 0, follow_symlinks=False)
+    assert code and "chflags -h nouchg" in err and (home / "swift-said").read_text() == said_there
+    assert os.listdir(build) == ["locked"]
+    (build / "locked").unlink()
+    (build / "good").write_text("")
+    # Code that does not compile comes back at once: its folder stays, and
+    # nothing rests.
+    om.link.change_state(folder, ID, lambda s: s.update(swift_rest={}))
     code, out, err = run(there=["broken"])
     state = om.link.read_state(folder)[ID]
     assert code and "did not compile there" in err
@@ -331,9 +375,10 @@ def test_swift_a_run_goes_there_and_a_few_red_ones_run_again_in_this_line(
     assert run()[0] == 1
     assert [(r["kind"], r["result"], r["why_here"]) for r in
             _rows(folder, "test-machine-runs.jsonl")] == [
-        ("phone", "passed", ""), ("panel", "passed", ""), ("panel", "passed", ""),
-        *[("panel", "nothing", "unclear"), ("panel", "failed", "unclear")] * 2,
+        ("phone", "passed", ""), ("panel", "passed", ""),
+        *[("panel", "nothing", "unclear"), ("panel", "failed", "unclear")] * 3,
         ("panel", "failed", "")]
+    close()
     # The few count for the card as the whole run they stand for.
     last = _rows(folder, tool.RECORD_NAME)[-1]
     assert (last["suite"], last["few"]) == ("panel", True)

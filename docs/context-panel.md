@@ -834,7 +834,10 @@ you coral, your turn blue, ended faint with a hollow dot.
   call since the person's last words ("Read · CommChat.swift", cut at 64),
   then "step N · 1m 42s" (the Mac: "1 min 42 s") counted from the person's message. On the Mac
   `CommWorkingRow` keeps its verb only before the first call and paints the
-  clock alone; the phone draws `ChatWorkingLine` while the row runs.
+  clock alone; the phone draws `ChatWorkingLine` while the row runs. While
+  the row carries `compacting_since`, `CompactingRow` / `CompactingLine`
+  stand under it, alone for an idle agent; words, clock, limit and fold are
+  `CompactingRule`, byte-equal (`test_chat_cards_swift.py`).
 - **A receipt ends each exchange** (`CommChat.receipts`): "✓ Finished 14:32 ·
   3m 05s · 12 steps" under the exchange's last reply, quiet; the
   newest exchange has none while the agent runs. The Mac caches receipts and

@@ -86,6 +86,77 @@ git log "$(git describe --tags --abbrev=0)"..main --oneline
   stale panel. `--dev` reinstates the old warn-and-continue fallbacks and
   is **never** used for a release.
 
+- **Apple's signature** (*Notarised releases*, below): the certificate and the
+  stored sign-in, once per Mac.
+
+## Notarised releases
+
+A release is signed with Apple's **Developer ID**, checked by Apple
+(notarised) and stapled, so a downloaded app opens with one press of **Open**.
+`./build.sh --notarize` does all of it (`host/notarize.sh`). Nothing else
+takes that path: `--install` and every development build keep the local
+identity they had, so your own Mac's permissions stay as they are.
+`./build.sh --notarize --check-only` rehearses the gates, the certificate and
+the sign-in without building or sending the app.
+
+### Once, by the person (never by an agent)
+
+1. **The certificate.** Xcode → **Settings** → **Accounts** → your team →
+   **Manage Certificates…** → **+** → **Developer ID Application**. Exactly one
+   valid one may be on the Mac. Apple's paid developer account is needed, and
+   only the Account Holder may create it.
+2. **The sign-in Apple checks with.** In your own Terminal, one of:
+   - an **app-specific password**: make one at
+     [account.apple.com](https://account.apple.com) → *Sign-In and Security* →
+     *App-Specific Passwords*, then run
+     `xcrun notarytool store-credentials dark-army-notary` and answer its
+     questions (Apple ID, team ID, that password);
+   - or an **App Store Connect API key** (Users and Access → Integrations):
+     `xcrun notarytool store-credentials dark-army-notary --key <the .p8 file> --key-id <id> --issuer <id>`.
+
+The secret goes into your keychain and nowhere else. The build names the
+profile only (`dark-army-notary`; `DARK_ARMY_NOTARY_PROFILE` names another).
+An agent never asks for, reads or prints any of it.
+
+### What the app asks for
+
+The hardened runtime, with `host/entitlements.plist` on the app, its Python and
+the window; libraries carry none.
+
+| Entitlement | Why |
+|---|---|
+| `com.apple.security.automation.apple-events` | Terminal windows are opened, raised and closed through `osascript` (`terminal_app.py`), and agents in hosted terminals may script other apps. |
+| `com.apple.security.device.audio-input` | Hold to talk records from the microphone. |
+
+Left out on purpose: no JIT, no unsigned executable memory and no DYLD
+variables (PyObjC and `ctypes` callbacks ran without them), and library
+validation stays on, because every file in the bundle is signed by the same
+team. Speech recognition and the local network need only their `Info.plist`
+words (`host/setup.py`). A tool an agent runs in a hosted terminal that wants
+the camera, contacts, calendar, photos or location would be refused: add that
+entitlement and its usage words only when somebody needs it.
+
+### The first notarised release
+
+The signature changes, so for somebody updating from the zip of 0.13.0 or
+earlier macOS may ask once again for what they had allowed (Terminal control,
+microphone, folders, App Management). Cards, history and settings are
+untouched. Say so in that release's Highlights.
+
+The README describes the zip people can download **now**. After step 7 has
+shown the notarised zip on the release, and not before, change it in one pull
+request:
+
+- *Quick start*, step 1: replace everything from *The first open needs your
+  permission* to the end of the step with *Open **Dark Army** in Applications;
+  macOS says it was downloaded from the internet, press **Open**.*
+- *Updating*, the downloaded app: replace *Then allow it again, as on the first
+  open.* with *Coming from 0.13.0 or earlier, macOS asks once more for what you
+  had allowed.*
+- `host/tests/test_fresh_clone_docs.py`,
+  `test_readme_downloads_first_and_builds_second`: replace the *Move to Trash*
+  line with one that asks for *press **Open***.
+
 ## Release workflow
 
 1. Merge the feature branch to main
@@ -138,13 +209,12 @@ bakes the clean `vX.Y.Z` version. Build in the neutral checkout, never in the
 one under your home folder (the build refuses that):
 ```bash
 # once: git clone <this repo> /Users/Shared/dark-army-release
-#       cd /Users/Shared/dark-army-release/host && python3 -m venv .venv && .venv/bin/pip install -r requirements-dev.txt
+#       cd /Users/Shared/dark-army-release/host && python3.12 -m venv .venv && .venv/bin/pip install -r requirements-dev.txt
 cd /Users/Shared/dark-army-release && git fetch --tags && git checkout vX.Y.Z
-cd host && ./build.sh            # the strict build: panel + py2app -> dist/Dark Army.app
+cd host && ./build.sh --notarize   # strict build, signed, notarised, stapled
+                                # -> dist/dark-army-macos-arm64.zip
                                 # it prints "==> Version: vX.Y.Z (bundle X.Y.Z)" first
-cd dist
-ditto -c -k --keepParent "Dark Army.app" dark-army-macos-arm64.zip   # ditto preserves macOS metadata
-cd ../..
+cd ..
 ```
 
 **The release notes are written now, from the commits.** There is no running
@@ -160,11 +230,24 @@ mkdir -p host/dist
 {
   echo "## Highlights"; echo
   echo "<replace: three to six sentences a person cares about, picked from the list below>"; echo
+  cat <<'INSTALL'
+## Install
+
+- A Mac with Apple silicon and macOS 26 or newer (used on macOS 27).
+- Claude Code installed and signed in: https://code.claude.com/docs/en/setup
+- Apple's command line tools: `xcode-select --install`.
+- Download `dark-army-macos-arm64.zip` below, unzip it and drag **Dark Army** into Applications.
+- First open: open it from Applications and press **Open**.
+
+INSTALL
   echo "## Every change"; echo
   git log --no-merges --format='- %s' ${prev:+"$prev"..}"$tag"
   if [ -n "$prev" ]; then echo; echo "Compare: https://github.com/androszr/dark-army/compare/$prev...$tag"; fi
 } > host/dist/release-notes.md
 ```
+
+The *Install* block is fixed: change it only when what a person needs has
+changed, together with the README's *Quick start*.
 
 Then open `host/dist/release-notes.md` and replace the Highlights placeholder
 by hand with the changes a person will notice, picked from the list under it.
@@ -228,6 +311,9 @@ which is the point — nothing stale ships.
 | 4 | The security scan says not scanned (exit 3) | `not_installed` or `wrong_version`: `host/.venv/bin/python tools/semgrep_gate.py install`. Otherwise read its details and say what failed. Never pass a flag to release unscanned. |
 | 5 | `git tag` says the tag already exists | The number is taken. Pick the next one (step 3). Never move or delete a tag that was pushed. |
 | 5 | `git push origin vX.Y.Z` is rejected | `git remote -v` must show `github.com/androszr/dark-army` as `origin`, and your Git credentials must be able to push there. Step 6 fetches the tag from GitHub, so nothing can be built until the push succeeds. |
+| 6 | *notarisation: there is no valid "Developer ID Application" certificate*, or more than one | *Notarised releases*, step 1; `security find-identity -v -p codesigning` lists what is there. |
+| 6 | *notarisation: Apple does not accept the stored sign-in* | The person runs `store-credentials` again in their own Terminal (*Notarised releases*, step 2). |
+| 6 | *Apple did not accept the app* | Read Apple's log above the line: it names each file and why. Fix it through a pull request and release under the next number. |
 | 6 | *panel build failed* or *no Swift toolchain* | Install or select Xcode (`xcode-select -p`) and rerun the build. |
 | 6 | *panel is stale*: `swift build` left an older binary than its sources | `rm -rf panel/.build` and rerun the build. |
 | 6 | *version*: HEAD is not on an exact tag, or the work tree has uncommitted changes | Tag it, or commit what is outstanding — see step 4. This is the one refusal `--check-only` will show you on any ordinary working day, which is the point: `./build.sh --check-only` is the pre-release rehearsal. To build a development copy without reaching for `--dev`, pass `--allow-untagged`: it gets past this refusal and nothing else. |

@@ -513,6 +513,7 @@ def test_clearing_takes_what_tests_left_and_never_leaves_our_own_folder(tmp_path
     sizes = {"gb": 3.0, "free": 76}
     monkeypatch.setattr(watch, "size_gb", lambda _base: sizes["gb"])
     monkeypatch.setattr(watch, "disk_gb", lambda: sizes["free"])
+    monkeypatch.setattr(watch, "said", lambda *_: "")  # no program is asked: `ps` is slow
 
     def whole() -> bool:
         return sorted(str(p.relative_to(theirs)) for p in theirs.rglob("*.txt")) == [

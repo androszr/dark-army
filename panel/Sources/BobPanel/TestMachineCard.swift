@@ -540,7 +540,7 @@ struct TestMachineCard: View {
         return LookVerbButton(verb: LookVerb(
             id: name, title: busy ? "Starting…" : (again ? "Try again" : "Try"),
             role: setting.tried ? .quiet : .outlined,
-            spoken: "Try the \(TestMachineWords.kindSetting(kind)) on \(machine.name)") {
+            spoken: TestMachineWords.tryKind(kind, machine.name)) {
                 Task { await state.press(slot(name), .trial(machine.id, kind: trial)) }
             }, size: .small)
             // One thing at a time goes there.
@@ -552,7 +552,7 @@ struct TestMachineCard: View {
         let asking = state.busy.contains(slot(name)) || state.isChecking(machine.id)
         return LookVerbButton(verb: LookVerb(
             id: name, title: asking ? "Checking…" : "Check again", role: .plain,
-            spoken: "Check \(machine.name) again for the \(words)") {
+            spoken: TestMachineWords.checkAgain(machine.name, words)) {
                 Task { await state.press(slot(name), .check(machine.id)) }
             }, size: .small)
             .disabled(asking)
@@ -574,7 +574,7 @@ struct TestMachineCard: View {
             Spacer(minLength: 0)
             LookVerbButton(verb: LookVerb(
                 id: "stop:\(kind)", title: busy ? "Stopping…" : "Stop", role: .plain,
-                spoken: "Stop the trial of the \(TestMachineWords.kindSetting(kind))") {
+                spoken: TestMachineWords.stopTrial(kind)) {
                     Task { await state.press(slot(name), .stop(machine.id)) }
                 }, size: .small)
                 .disabled(busy)

@@ -249,6 +249,9 @@ class ChiefMixin:
                      # first gathered (`chief.due_at`), and when the full
                      # rules were last said to his session.
                      "line_at": {}, "ruled": {},
+                     # The oldest answer a briefing left (its words), and
+                     # the answers left, saved in `chief-lines.json`.
+                     "answer_waited": "", "answers_left": [],
                      "delegations": {}, "pending": {}, "asked": {},
                      "open_asks": chief.load_queue(paths.CHIEF_QUEUE_PATH),
                      # `{item id: epoch}`: what the person put off, kept in
@@ -2447,6 +2450,13 @@ class ChiefMixin:
                   for items in (state.get("queued") or {}).values()
                   for e in items
                   if e.get("route") and e.get("kind") == "answer"]
+        # An answer a briefing left for the next one outlives a restart.
+        gathered = {chief.split_times(x)[0]
+                    for x in [*(state.get("lines") or []), *held]}
+        for answer in state.get("answers_left") or []:
+            if (answer not in notes
+                    and chief.split_times(answer)[0] in gathered):
+                notes.append(str(answer))
         queued = {tab: [copied(e) for e in items if not e.get("route")]
                   for tab, items in (state.get("queued") or {}).items()
                   if any(not e.get("route") for e in items)}
@@ -2543,6 +2553,8 @@ class ChiefMixin:
         state["rested"] = got["rested"]
         state["seed_pending"] = bool(got["fresh"])
         state["lost_notes"] = list(got["notes"])
+        state["answers_left"] = [n for n in got["notes"]
+                                 if chief.wake_class(n) == "soon"]
         state.setdefault("held_notes", []).extend(got["notes"])
 
     def _chief_resume_lines(self, bob: str) -> None:
@@ -5383,7 +5395,7 @@ class ChiefMixin:
         ruled = state.setdefault("ruled", {}).get(bob)
         rules = ruled is None or now - ruled >= chief.RULE_REPEAT_SECONDS
         text, left = chief.compose(
-            batch, rules=rules,
+            batch, rules=rules, waited=state.get("answer_waited") or "",
             waiting=chief.waiting_line(self.chief_queue_awake(),
                                        *self.open_asks_for_person()))
         delivered = await self._chief_deliver(bob, text)
@@ -5398,8 +5410,13 @@ class ChiefMixin:
         self._standing_briefed(told)
         if chief.RULES_LINE in told:
             state["rules_told"] = True
-        if rules:
+        # The short head may have stood in for the rules (`chief.compose`).
+        if chief.ASK_RULE in text.split("\n", 1)[0]:
             state["ruled"] = {bob: now}
+        answers_left = [x for x in left if chief.wake_class(x) == "soon"]
+        oldest = next((chief.split_times(x)[0] for x in chief.fold_equal(batch)
+                       if chief.wake_class(x) == "soon"), "")
+        state["answer_waited"] = oldest if oldest in kept else ""
         try:
             self._log_event(
                 "chief_briefing_sent", project="", title="", card_id="",
@@ -5408,7 +5425,7 @@ class ChiefMixin:
                             chief.wake_class(x) in ("now", "soon")
                             for x in batch) else "digest",
                         "kind": _BRIEFING_KINDS[made_due],
-                        "count": len(told)})
+                        "count": len(told), "kept": len(answers_left)})
         except Exception:
             logger.debug("could not log a briefing", exc_info=True)
         # What had no room, and a line noted while the briefing was being
@@ -5417,6 +5434,11 @@ class ChiefMixin:
         state.update(lines=[], urgent=False, first_at=0.0, line_at={},
                      sent_at=now)
         self._chief_gather(state, left + late, now)
+        # Saved when an answer starts to wait and when the last one is sent.
+        had_left = state.get("answers_left")
+        state["answers_left"] = answers_left
+        if answers_left or had_left:
+            self._chief_save_lines()
         # A question left for the next briefing is not told yet.
         if not any(str(line).startswith("\u2753") for line in left):
             self._chief_mark_delivered(state)

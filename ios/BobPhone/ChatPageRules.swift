@@ -35,6 +35,7 @@ enum ChatPageRules {
             if waiting { return "Waiting for you" }
             guard let working else { return "Working" }
             return "Working \u{00B7} \(clock(working))"
+        case "compacting": return waiting ? "Waiting for you" : "Compacting"
         case "starting": return "Starting"
         case "off": return "Off"
         case "ended": return "Ended"

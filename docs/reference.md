@@ -9,11 +9,12 @@ and your network is [SECURITY.md](../SECURITY.md).
 
 | | |
 |---|---|
-| **macOS 14 or later** | The menu bar is `rumps`/PyObjC, the window is SwiftUI, the chime is `afplay`, packaging is `py2app`. There is no Linux or Windows build. |
-| **Apple silicon** | Built and tested on arm64. An Intel Mac should build from source; untested. |
+| **macOS 26 or newer** | Built and used on macOS 27; 26 is untested. The menu bar is `rumps`/PyObjC, the window is SwiftUI, the chime is `afplay`, packaging is `py2app`. There is no Linux or Windows build. |
+| **Apple silicon** | Required, for the download and for building. Intel Macs are not supported. |
 | **[Claude Code](https://claude.com/claude-code)** | Required. Codex and Grok are optional CLIs; Dark Army checks all three before Start. See [assistant permissions](cli-permission-modes.md). |
-| **Python 3.11+** | For building only. The system `python3` (3.9) cannot install `pyobjc-core`; the installed app carries its own frozen interpreter. |
-| **Xcode** | Builds the window (`panel/`) and, if you want it, the phone app (`ios/`). |
+| **Python 3.12** | For building: what releases and CI use (3.11 or newer installs). The system `python3` (3.9) cannot install `pyobjc-core`; the installed app carries its own frozen interpreter. |
+| **Apple's command line tools** | `xcode-select --install`, or a `python3` from elsewhere: the hooks run under `python3`. |
+| **Xcode 27** | For building only (needs macOS 26.6 or newer). Builds the window (`panel/`) and, if you want it, the phone app (`ios/`). |
 
 ## What every launch installs
 
@@ -36,11 +37,12 @@ cleared. The first-run checklist and the launch line under it are described in
 
 ## Building from source
 
-Check `python3 --version` first: it must say 3.11 or newer (a stock Mac's is
-3.9; `brew install python` fixes that).
+You need Xcode 27, opened once and selected, and Python 3.12 (a stock Mac's
+`python3` is 3.9; `brew install python@3.12`). The build refuses without the
+first, and runs the finished app's own Python before it says *Built*.
 
 ```bash
-cd host && python3 -m venv .venv && .venv/bin/pip install -r requirements-dev.txt
+cd host && python3.12 -m venv .venv && .venv/bin/pip install -r requirements-dev.txt
 ./build.sh --allow-untagged --install     # build, bundle, install to /Applications
 ```
 
@@ -49,7 +51,7 @@ comes from the `vX.Y.Z` tag on HEAD. The flags, in any order:
 
 | Flag | Effect |
 |---|---|
-| `--install` | Replace `/Applications/Dark Army.app` and stamp the checkout's path into the bundle, which is what enables *Rebuild* under **Advanced**. Without it the app lands in `host/dist/`. |
+| `--install` | Replace `/Applications/Dark Army.app` and stamp the checkout's path into the bundle, which is what enables *Rebuild* under Settings → **This Mac**. Without it the app lands in `host/dist/`. |
 | `--allow-untagged` | Build an untagged or dirty checkout. It bypasses the version check only; the panel freshness check stays strict. |
 | `--check-only` | Run the checks and stop before `py2app`. |
 | `--dev` | Warn and carry on without Swift. Never for a release. |

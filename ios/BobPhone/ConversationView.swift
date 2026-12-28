@@ -56,6 +56,12 @@ struct ConversationScreen: View {
         return running && !waiting && agent.canTerminalInput ? "thinking" : "ready"
     }
 
+    /// Compacting with no turn running; a running one still says it works.
+    private var compactingIdle: Bool {
+        !running && CompactingRule.elapsed(since: agent.compactingSince,
+                                           now: Date().timeIntervalSince1970) != nil
+    }
+
     /// Messages the person sent that the journal has not recorded yet, as
     /// the Comm chat's echoes.
     private var echoes: [CommChat.Echo] {
@@ -118,7 +124,8 @@ struct ConversationScreen: View {
                    face: LookTopFace(slug: Cast.character(for: agent),
                                      state: waiting ? .needsYou
                                          : (running ? .working : .quiet)),
-                   status: ended ? "ended" : (running && !waiting ? "thinking" : "ready"),
+                   status: ended ? "ended" : compactingIdle ? "compacting"
+                       : (running && !waiting ? "thinking" : "ready"),
                    waiting: waiting, session: agent.sessionId,
                    buttons: menu.isEmpty ? []
                        : [LookBarButton(id: "more", symbol: "ellipsis", label: "More",

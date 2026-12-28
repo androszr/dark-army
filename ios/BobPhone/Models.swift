@@ -2086,6 +2086,9 @@ struct Agent: Decodable, Identifiable {
     /// Who has this agent's question while nobody has called the person: a
     /// Lead's name, or "Chief" (`with_who`, published only on a quiet row).
     /// Drawn verbatim; empty on an older daemon.
+    /// When this session began compacting, epoch seconds; 0 when it is not,
+    /// and from an older daemon.
+    var compactingSince: Double = 0
     var withWho = ""
     /// Why a waiting row waits (`question`, `failure`, `turn`), read for a
     /// staff row (`Agent.asked`).
@@ -2193,6 +2196,7 @@ struct Agent: Decodable, Identifiable {
         case finishWord = "finish_word"
         case withWho = "with_who"
         case waitingReason = "waiting_reason"
+        case compactingSince = "compacting_since"
         case interactionNote = "interaction_note"
         case askNote = "ask_note"
         case canType = "can_type"
@@ -2252,6 +2256,7 @@ struct Agent: Decodable, Identifiable {
         finishWord = c.value(.finishWord, "")
         withWho = c.value(.withWho, "")
         waitingReason = c.value(.waitingReason, "")
+        compactingSince = c.value(.compactingSince, 0.0)
         branch = c.value(.branch, "")
         question = c.value(.question, AgentQuestion())
         questions = c.value(.questions, [])
