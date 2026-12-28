@@ -61,6 +61,27 @@ def test_gates_and_bad_route(monkeypatch):
     assert _run(_daemon(_relay_connector=None), "scouting", monkeypatch) == "no_connector"
     assert _run(_daemon(), "../etc", monkeypatch) == "bad_route"
     assert _run(_daemon(), "scouting", monkeypatch, devices=()) == "no_devices"
+    # An answer that did not arrive: its own closed set, the card's name and
+    # id and no word of the question or the answer.
+    daemon = _daemon()
+    card = {"id": "c1", "title": "Rework the store", "decision_answer": "no",
+            "decision_question": "Keep it?"}
+    monkeypatch.setattr(relay, "channel_ids", lambda: ["d1"])
+    monkeypatch.setattr(relay, "push_token", lambda d: "tok")
+
+    async def go():
+        word = route_push.answer_not_arrived(daemon, card, False)
+        await asyncio.sleep(0)
+        await asyncio.sleep(0)
+        return word
+
+    assert asyncio.run(go()) == "sent:1"
+    assert daemon._relay_connector.calls == [("d1", {
+        "title": "Your answer did not arrive", "badge": 2,
+        "kind": "attention", "work": "Rework the store", "card_id": "c1",
+        "need": "Open the card and press Send again"})]
+    off = _daemon(phone_push_enabled=False)
+    assert route_push.answer_not_arrived(off, card, False) == "push_off"
 
 
 def test_route_words_are_pinned_across_host_relay_and_phone():

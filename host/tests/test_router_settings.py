@@ -61,7 +61,8 @@ def test_the_key_file_is_private_and_holds_the_env_body(app):
     a, _saved, calls, path = app
     a._set_model_router_key("sk-router-12345")
     assert json.loads(path.read_text()) == {
-        "env": {"ANTHROPIC_AUTH_TOKEN": "sk-router-12345"}}
+        "env": {"ANTHROPIC_AUTH_TOKEN": "sk-router-12345"},
+        "skillOverrides": {"auto-mode-setup": "off"}}
     assert stat.S_IMODE(os.stat(path).st_mode) == 0o600
     assert calls[-1][2] is True
     a._set_model_router_key("")

@@ -581,6 +581,10 @@ TERMINAL_BUSY_REFUSAL = session_io.PTY_BUSY_REFUSAL
 TERMINAL_TYPED_NOT_SENT_REFUSAL = session_io.PTY_TYPED_NOT_SENT_REFUSAL
 #: Unsent words sit in the input box: nothing was typed.
 TERMINAL_DRAFT_REFUSAL = session_io.PTY_DRAFT_REFUSAL
+#: A window of Claude Code's covers the box, on either typing route.
+TERMINAL_WINDOW_REFUSAL = session_io.PTY_WINDOW_REFUSAL
+#: How long the offer is given to close after its Esc.
+WINDOW_CLOSE_SECONDS = 2.0
 #: Dark Army's own words still in the box: how often it looks again for the
 #: last Enter to be read, how many Ctrl-U it spends on them, and the spacing.
 #: Counts, never a clock.
@@ -5959,6 +5963,10 @@ class BobDaemon(BoardVerbsMixin, CardSizeMixin, IssueVerbsMixin,
             if detail in (TERMINAL_BUSY_REFUSAL, TERMINAL_TYPED_NOT_SENT_REFUSAL):
                 # The words may already sit on the input line; a channel push
                 # would deliver the reply twice.
+                return False, detail
+            if (detail == TERMINAL_WINDOW_REFUSAL
+                    and self._channel_for_session(session_id) is None):
+                # The other typing route is the same terminal: no more Escs.
                 return False, detail
             if self._channel_for_session(session_id) is None:
                 hosted = await self._reply_to_hosted_terminal(session_id, text)
@@ -15011,7 +15019,9 @@ class BobDaemon(BoardVerbsMixin, CardSizeMixin, IssueVerbsMixin,
                 unread = self.__dict__.setdefault("_box_unread", set())
                 # A terminal with no grid at all is not Claude Code's box
                 # having changed, so it is not counted.
-                if handle not in unread and getattr(self._pty, "screen", None):
+                if (handle not in unread
+                        and getattr(self._pty, "screen", None)
+                        and not self._window_over_box(handle)):
                     unread.add(handle)
                     logger.info("could not read the input box of %s before "
                                 "typing", (sid or handle)[:12])
@@ -15121,8 +15131,86 @@ class BobDaemon(BoardVerbsMixin, CardSizeMixin, IssueVerbsMixin,
             reading = after
         return False
 
+    def _window_over_box(self, handle: str) -> str:
+        """`""`, `"offer"` or `"other"`: what of Claude Code's covers this
+        terminal's box (`input_draft.window_over_box`). `""` for a Codex or
+        Grok session; an error reads `"other"`."""
+        try:
+            read = getattr(self._pty, "screen", None)
+            screen = read(handle) if read else None
+            if screen is None or not hasattr(screen, "lines"):
+                return ""
+            get = getattr(self._pty, "get", None)
+            term = get(handle) if get else None
+            sid = str(getattr(term, "session_id", "") or "")
+            if sid and (sid.startswith("codex:") or self._session_provider(sid)
+                        not in (None, "", "claude")):
+                return ""
+            return input_draft.window_over_box(screen)
+        except Exception:
+            logger.debug("could not look for a window", exc_info=True)
+            return "other"
+
+    async def _clear_the_way(self, handle: str, session_id: str = "") -> str:
+        """Before a line's first byte: `""` when the box is clear to type in,
+        else the word for the window still over it. Only Claude Code's own
+        offer is closed, by one Esc per screen of it and never more than two:
+        no Enter, digit or arrow is ever written, so nothing is chosen. Never
+        under a permission prompt, a question or a key of the person's."""
+        word = self._window_over_box(handle)
+        if not word:
+            return ""                     # nothing awaited
+        if not session_id:
+            get = getattr(self._pty, "get", None)
+            term = get(handle) if get else None
+            session_id = str(getattr(term, "session_id", "") or "")
+        pressed: set = set()
+        if word == "offer":
+            keys = self.__dict__.get("_terminal_keys", {}).get(handle)
+            typed_at = keys and keys.at
+            fresh = bool(keys and time.monotonic() - keys.at
+                         < input_draft.KEYS_FRESH_SECONDS)
+            deadline = time.monotonic() + WINDOW_CLOSE_SECONDS
+            while not fresh:
+                now = self.__dict__.get("_terminal_keys", {}).get(handle)
+                if (now and now.at) != typed_at:
+                    break
+                if session_id and (session_id in self._prompts_by_session()
+                                   or self._question_open(session_id)):
+                    break
+                # Read and written with nothing awaited between.
+                screen = self._pty.screen(handle)
+                if screen is None:        # the terminal closed: type nothing
+                    break
+                if input_draft.read(screen).state == input_draft.EMPTY:
+                    self._count_window(word, "closed", len(pressed))
+                    return ""
+                number = input_draft.offer_screen(screen)
+                if number and number not in pressed and len(pressed) < 2:
+                    if not self._pty.write(handle, "\x1b"):
+                        break
+                    pressed.add(number)
+                    deadline = time.monotonic() + WINDOW_CLOSE_SECONDS
+                if not pressed or time.monotonic() >= deadline:
+                    break
+                await asyncio.sleep(typed_line.LOOK_SECONDS)
+        self._count_window(word, "refused", len(pressed))
+        logger.info("a window covers the input box of %s; nothing was typed",
+                    (session_id or handle)[:12])
+        return word
+
+    def _count_window(self, kind: str, outcome: str, screens: int) -> None:
+        try:
+            self.track_event("typed_line_window_met", {
+                "kind": kind, "outcome": outcome, "screens": screens})
+        except Exception:
+            logger.debug("could not count a window", exc_info=True)
+
     def _answer_hint_on(self, handle: str) -> bool:
-        """The screen says an answer is wanted first. Unsure is yes."""
+        """The screen says an answer is wanted first, or a window of Claude
+        Code's covers the box. Unsure is yes."""
+        if self._window_over_box(handle):
+            return True
         try:
             read = getattr(self._pty, "screen", None)
             screen = read(handle) if read else None
@@ -15144,7 +15232,8 @@ class BobDaemon(BoardVerbsMixin, CardSizeMixin, IssueVerbsMixin,
                 self.__dict__.get("_prompt_submits", {}).get(sid, 0)),
             done=self._line_done,
             stamp=self._line_stamp,
-            hint=lambda: self._answer_hint_on(handle))
+            hint=lambda: self._answer_hint_on(handle),
+            way=lambda: self._clear_the_way(handle))
 
     def _line_box(self, handle: str) -> Optional[input_draft.Reading]:
         """The box, or None where there is none to read."""
@@ -15221,6 +15310,11 @@ class BobDaemon(BoardVerbsMixin, CardSizeMixin, IssueVerbsMixin,
 
     def _line_done(self, line, result: str) -> None:
         """`typed_line.put`'s answer for one line."""
+        if result == typed_line.REFUSED:
+            # Stopped part way: a window that opened while it was typed.
+            word = self._window_over_box(line.handle)
+            if word:
+                self._count_window(word, "stopped", 0)
         if result == typed_line.TAKEN:
             if line.unsent:
                 self._count_unsent(
@@ -15657,13 +15751,16 @@ class BobDaemon(BoardVerbsMixin, CardSizeMixin, IssueVerbsMixin,
                         self.__dict__.setdefault("_typed_sent", {})[
                             session_id] = record
 
-            steering.mark_touched()
             watch = self._line_watch(handle)
+
             port = typed_line.Port(
-                write=lambda piece: bool(self._pty.write(handle, piece)),
+                # Each piece marks the lane touched, then goes.
+                write=lambda piece: (steering.mark_touched(),
+                                     bool(self._pty.write(handle, piece)))[1],
                 drain=lambda: self._pty.drain(handle, TERMINAL_DRAIN_SECONDS),
                 read=watch.read, may_press=watch.may_press,
-                prompts=watch.prompts, done=watch.done, hint=watch.hint)
+                prompts=watch.prompts, done=watch.done, hint=watch.hint,
+                way=lambda: self._clear_the_way(handle, session_id))
             # In pieces of TERMINAL_WRITE_CHUNK, each drained: one burst past
             # ~800 characters is read by Claude Code as a paste and wrapped in
             # `<pasted_content>` tags (measured 16 Dec 2026). A wait that runs
@@ -15680,6 +15777,8 @@ class BobDaemon(BoardVerbsMixin, CardSizeMixin, IssueVerbsMixin,
             self.__dict__.get("_typed_sent", {}).pop(session_id, None)
         if result == typed_line.ASKING:
             return False, TERMINAL_PROMPT_REFUSAL
+        if result == typed_line.WINDOW:
+            return False, TERMINAL_WINDOW_REFUSAL
         if result == typed_line.GONE:
             return False, TERMINAL_EXITED_REFUSAL
         if result == typed_line.BUSY:
