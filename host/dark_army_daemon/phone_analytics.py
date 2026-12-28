@@ -127,7 +127,8 @@ PHONE_EVENTS: dict = {
         "cold": bool, "seconds": (0, 600), "attempts": (0, 100),
         "last_step": frozenset({"home", "asking", "waiting", "line", "none"}),
         "trouble": frozenset({"none", "no_network", "relay", "mac_silent",
-                              "pass", "foreign_home", "other"}),
+                              "pass", "foreign_home", "home_refused",
+                              "other"}),
         "network_changed": bool, "line_held": bool},
     "phone_connection_lost": {"door": _DOORS},
     "phone_connection_restored": {"door": _DOORS,
@@ -180,9 +181,11 @@ PHONE_EVENTS: dict = {
         "verb": frozenset({"refine", "start", "startUnplanned", "done", "answer",
                            "reviewMerge", "fix", "sooner", "take_out", "remove",
                            "clear"})},
-    # A chip tap on the Board changed the project; `scope`, never a name.
+    # A chip tap on the Board or the Dashboard changed the project; `scope`,
+    # never a name. `scrolled` is the Board's alone.
     "phone_board_project_chosen": {"scope": frozenset({"one", "all"}),
-                                   "scrolled": bool},
+                                   "scrolled": bool,
+                                   "where": frozenset({"board", "dashboard"})},
     # History's insights (`docs/phone-contract.md`, *History*): a range chip
     # pressed; the one finding button the phone has (Open the board).
     "phone_history_range_changed": {"range": frozenset({"7d", "30d", "90d"})},

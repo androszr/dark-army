@@ -331,7 +331,8 @@ at the ordinary text size: chips in the new look, `All` first, a chevron on
 the chosen project (pressed again it opens its screen); with no project
 listed nothing is pinned. A change of project or stage lands the list at its
 top. A chip tap that changes the project counts `phone_board_project_chosen`
-(`scope`, `scrolled`; never a name). The Mac's refusal of a + or a hide is
+(`scope`, `scrolled`, `where`; never a name; the Dashboard's strip sends the
+same event with `where` `dashboard` and no `scrolled`). The Mac's refusal of a + or a hide is
 drawn under the row. The project outcomes block is on the project's own
 screen.
 
@@ -450,8 +451,8 @@ only where the Mac sets `project_show_writable`, absent against an older Mac
 
 `PhoneProjectChoice` (`ProjectChoice.swift`, 1 Dec 2026) is the one stored
 choice, `""` for ALL, kept under one `UserDefaults` key across a relaunch and
-injected from `ContentView` into every tab and the sheet frame. Agents, Board
-and the card sheet's swipe lane read it; none keeps
+injected from `ContentView` into every tab and the sheet frame. Dashboard,
+Agents, Board and the card sheet's swipe lane read it; none keeps
 a `@SceneStorage("…project")` of its own. **Names are the board's open
 projects** (`Board.projects`, the Mac rail's own list) on every tab. A live
 session in a folder not on that list is drawn under ALL only, as on the Mac
@@ -989,8 +990,14 @@ The Menu has no Review and no Worktrees tile. A `review_picks` Needs you entry o
 
 **The Dashboard is the first tab** (`DashboardView.swift`; a fresh launch
 opens it, `PhoneTab.launch`), and it is one column: a headline, what waits,
-who is working, the limits and the Mac (*The answer comes first*, below). It
-follows no project choice: a waiting agent is never hidden. The **full
+who is working, the limits and the Mac (*The answer comes first*, below). The
+Board's project strip is pinned on top (28 Dec 2026, reversing an assumption of
+22 Dec that took it off), counting live agents: the road and **Working now**
+follow the choice (`DashboardView.rows`; under a project, no Lead Agents),
+while the asks, the decisions, the limits and the Mac never do, so a waiting
+agent is never hidden. With a project chosen the page says "Across all
+projects" under the headline and "The whole Mac, all projects" above the limits
+and the Mac. The **full
 Needs you list** is pushed on the Dashboard's own stack; a buzz or
 `bobphone://needs` lands on the Dashboard with the first ask at its top. It
 decides nothing itself (`DashboardRules`, `AskRules`) and the limits row
@@ -1036,7 +1043,7 @@ read (`AskCards.swift`, `AskRules.swift`, `AskPress.swift`).
   `RemoteAuth.passedAtLeaving` keeps the pass for a held press that goes
   through `enqueue`; `enqueueHeld` needs none.
 - **The Dashboard's road** stands under the asks: where work waits, top to
-  bottom; a stage opens `RoadStageSheet`, which opens cards and the Board and
+  bottom, of the chosen project or of all; a stage opens `RoadStageSheet`, which opens cards and the Board and
   sends nothing (`docs/fleet-map-contract.md`, *The road*).
 - **The Dashboard** shows the pressed asks, the lead ask's card, then up to
   five rows and "All in Needs you"; with nothing waiting it offers the
@@ -1143,10 +1150,16 @@ seconds.
   (the Mac's or the relay's own words where there are some; a silent Mac is
   titled and worded by `MacSilence`, as the Dashboard is), when it was last
   heard, the `AwaySpan` line, how many presses wait, and **Check again**.
+  Where the last check-in reached nothing and something at the home address
+  refused the phone without proof (`client.doorRefuses`), a connecting or
+  silent panel adds `DoorRefusal.words` (once, when it is already the reason)
+  and a plain **Connect again** under **Check again**, which asks first
+  (*A lost pairing*). The connecting page does the same under **Try again**.
 - The plus hides when `away.canAct` is false; while the Mac is not answering a
   refresh button takes its place. A lost pairing is said once on a
   half-height sheet over whatever is in front (`UnpairedSheet`, *Outside the
-  app*); the label says `Not paired`, with no plus, and its panel shows the
+  app*); only the Mac's proof puts it there, so the label says `Not paired`
+  for nothing else, with no plus, and its panel shows the
   broken-link icon, **Connect again**, no line about waiting presses and no
   **Check again**.
 
@@ -1209,7 +1222,8 @@ its words.
 - **About**: the version, the design system and **New look**.
 - **Forget this Mac…** is the last row and, while paired, the only call of
   `onForget` (the top bar's *connect again* also calls it once the phone is
-  already unpaired). Every
+  already unpaired, and after its own confirmation when something refuses the
+  phone without proof). Every
   question that cannot be taken back, this one included, is one `lookAsk`
   sheet with the destructive button and a filled button that keeps things.
 
@@ -1940,8 +1954,8 @@ keeps. An un-pair drops the banked list with the log
 there, the next unlock would file the old Mac's buzzes under the new
 pairing's token — and the unlock gate's `else` (no Keychain record after
 `pairing.load()`) drops it again, because `bank` keeps accepting while the
-phone is unpaired (an old Mac pushes until its own un-pair; the 403 paths
-unregister nothing) and a guard inside `bank` would lose the cold launch's
+phone is unpaired (an old Mac pushes until its own un-pair; the proven-goodbye
+path unregisters nothing) and a guard inside `bank` would lose the cold launch's
 tray, whose read runs before `pairing.load()`. A pairing becoming current
 drops it a third time: `start(record:)` calls `PushRegistrar.forgetBanked()`
 when the token differs from `client.record`'s (compared before `stop()`
@@ -2123,7 +2137,7 @@ next unlock, `PhoneRouter.restore`'s rule), `adopt`s the pairing right after
 `PhoneRouter.shared.pair(token:)` — another Mac's place is deleted, file and
 all — and only then `arm`s it; a pairing made while unlocked is adopted in
 the record's change handler, and `forgetPairing()` (the deliberate un-pair
-and the 403 alike) and an unpaired gate delete it. **Applied once per
+and the Mac's proven goodbye alike) and an unpaired gate delete it. **Applied once per
 unlock, after Face ID**: `ContentView`'s one arrival runs `applyPlace()`,
 then the draft's tab, then the router's slot. The tab and section land at
 once; the trail waits for a picture (`generatedAt != 0`, the held one or the
@@ -3621,10 +3635,24 @@ What the phone says before the app opens and while it is closed.
   real expiry; its tap (its local identifier, never a `PushRoute` word) lands
   on the Dashboard with the connection panel open (`PhoneLanding`'s
   `connection`).
-- **A lost pairing:** `UnpairedSheet`, once: "Your Mac no longer knows this
-  phone", "New cards you wrote are kept. Presses that were not sent are gone."
-  and **Connect again**, which forgets the dead record. Forgetting returns the
-  client to idle, so the next pairing is not told it is lost.
+- **A lost pairing:** the phone forgets its pairing by itself **only on the
+  Mac's sealed goodbye** (`docs/transport-contract.md`, *The LAN door is
+  sealed*), through the one rule `PhoneClient.forgetOnProof`, or when the
+  record has no home key at all. Every other 403, plain or a verb's own sealed
+  one, on any read, write, upload or terminal stream, forgets nothing: the
+  picture, the caches, unsent presses and the record stay, the address is not
+  promoted, the walk moves on and the relay is asked. Proven, `UnpairedSheet`
+  is shown once: "Your Mac no longer knows this phone", "New cards you wrote
+  are kept. Presses that were not sent are gone." and **Connect again**, which
+  forgets the dead record. Forgetting returns the client to idle, so the next
+  pairing is not told it is lost. Unproven, the status stays unreachable and
+  never `unpaired`; with no relay channel the reason is `DoorRefusal.words`,
+  and the connecting page and connection panel offer **Connect again** in the
+  plain role. It opens "Connect this phone again?" with **Connect again**
+  (destructive) and **Keep trying**, because the pairing may be perfectly good
+  and away from the Mac cannot be made again. A landing clears it. The
+  terminal pane shows the same words, never the stranger's. Pinned by
+  `StrangerRefusalTests`, `PairingGoodbyeTests` and `TerminalFramingTests`.
 - **An old Lock Screen card** with somebody waiting says "Last heard … ago"
   and offers no button.
 - **Tiles:** small (face, number, "<name> asks"), medium, large (the number,

@@ -71,7 +71,7 @@ def test_the_client_asks_for_the_log_kind_on_both_legs():
     assert 'kind: "log", body: body, host:' in body
     assert "knowsItIsAway" in body
     assert "since=" in body
-    assert "forgetPairing()" in body           # 403 un-pairs, as pollUsage does
+    assert "forgetOnProof(answer.goodbye)" in body   # a proven goodbye alone, as pollUsage does
 
 
 def test_the_log_is_fetched_behind_both_polls_and_on_the_fleet_tab():

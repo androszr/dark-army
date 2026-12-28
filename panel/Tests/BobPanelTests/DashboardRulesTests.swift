@@ -259,15 +259,6 @@ final class DashboardRulesTests: XCTestCase {
                        "2 projects")
     }
 
-    func testElsewhereNilAtZeroSingularPlural() {
-        XCTAssertNil(DashboardRules.elsewhere(total: 3, shown: 3))
-        XCTAssertNil(DashboardRules.elsewhere(total: 0, shown: 0))
-        XCTAssertEqual(DashboardRules.elsewhere(total: 3, shown: 2),
-                       "1 more waiting in another project")
-        XCTAssertEqual(DashboardRules.elsewhere(total: 5, shown: 0),
-                       "5 more waiting in other projects")
-    }
-
     func testShownCapsAndExpands() {
         XCTAssertEqual(DashboardRules.shown(count: 3, cap: 8, expanded: false).rows, 3)
         XCTAssertEqual(DashboardRules.shown(count: 3, cap: 8, expanded: false).more, 0)
