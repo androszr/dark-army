@@ -48,6 +48,7 @@ from . import access_log
 from . import agents_poll
 from . import image_preview
 from . import comm_complete
+from . import compaction
 from . import alerts as alerting
 from . import backups
 from . import offsite
@@ -4753,8 +4754,7 @@ class BobDaemon(BoardVerbsMixin, CardSizeMixin, IssueVerbsMixin,
         if self._observers:
             self._notify_observers("on_notification_change", self._notification_snapshot())
 
-        if event != "compact":
-            await self._wake_surfaces()
+        await self._wake_surfaces()
 
         if changed:
             self._persist_sessions()
@@ -8464,6 +8464,9 @@ class BobDaemon(BoardVerbsMixin, CardSizeMixin, IssueVerbsMixin,
                          now=time.time(), now_mono=time.monotonic(),
                          machine_prompt=machine_prompt, source=source,
                          own_prompt=own_prompt, error_kind=error_kind)
+        if (before is not None or event != "compact") and self._compactions().note(
+                session_id, event, hook, agent_id, step.now):
+            self._push_when_compaction_lapses()
         apply = self._STATE_STEPS.get(event)
         if apply is not None and apply(self, session_id, step) is False:
             return False
@@ -8671,6 +8674,21 @@ class BobDaemon(BoardVerbsMixin, CardSizeMixin, IssueVerbsMixin,
 
     def _step_compact(self, session_id: str, step) -> None:
         self._touch_session(session_id, step.now)
+
+    def _compactions(self) -> compaction.Compactions:
+        held = self.__dict__.get("_compacting")
+        if held is None:
+            held = self.__dict__["_compacting"] = compaction.Compactions()
+        return held
+
+    def _push_when_compaction_lapses(self) -> None:
+        """A compaction whose end never comes sends nothing: one push at the
+        limit takes its line off the surfaces."""
+        try:
+            loop = asyncio.get_running_loop()
+        except RuntimeError:
+            return
+        loop.call_later(compaction.LIMIT_SECONDS + 1, self._schedule_agents_push)
 
     def _turn_failed(self) -> set:
         """Sessions whose last turn ended on a `StopFailure`, for
@@ -11708,6 +11726,10 @@ class BobDaemon(BoardVerbsMixin, CardSizeMixin, IssueVerbsMixin,
                 "_turn_failed": sid in self._turn_failed(),
                 "_category": categories.get(sid, "sleeping"),
             })
+            # Only while it lasts, so every other row keeps its shape.
+            since = self._compactions().since(sid, now)
+            if since:
+                stubs[-1]["compacting_since"] = since
 
         # Sessions Claude knows about and the hook stream does not: background
         # agents emit none of the terminal-shaped events the rest of the daemon
@@ -18357,6 +18379,7 @@ class BobDaemon(BoardVerbsMixin, CardSizeMixin, IssueVerbsMixin,
         self._lead_route_forget(sid)
         state = self._session_states.pop(sid, None)
         self._turn_failed().discard(sid)
+        self._compactions().forget(sid)
         # The repo economy's per-session memory (the stuck counter, the nudge
         # policy, the trail offset, the used tool servers), folded into the
         # project's tool usage on the way out.

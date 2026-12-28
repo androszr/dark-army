@@ -22,12 +22,24 @@ struct TestMachineReading: Decodable, Equatable {
     var battery: Int?
     var diskGb: Int?
     var lidClosed: Bool?
+    /// The disk's whole size, what the folder of tests takes of it, and when
+    /// leftovers were last cleared there and how much that freed.
+    var diskTotalGb: Double?
+    var testsGb: Double?
+    var clearedAt: Double?
+    var clearedGb: Double?
     /// When the last reading came, once the readings have stopped.
     var oldSince: Double?
     /// The Mac went silent, though too lately for `oldSince` to say so.
     var silent = false
 
     var heat: Heat? { Heat(rawValue: thermal) }
+    /// Under this much free room the page warns.
+    static let diskLow = 20
+    /// Under this much no tests go there (`machine_link.DISK_LEAST_GB`).
+    static let diskLeast = 10
+    var diskIsLow: Bool { diskGb.map { $0 < Self.diskLow } ?? false }
+
     var isOld: Bool { silent || oldSince != nil }
     var isEmpty: Bool {
         cpu == nil && chipC == nil && memory == nil && heat == nil && charging == nil
@@ -38,6 +50,8 @@ struct TestMachineReading: Decodable, Equatable {
         case cpu, memory, thermal, charging, battery
         case chipC = "chip_c", diskGb = "disk_gb", lidClosed = "lid_closed"
         case oldSince = "old_since"
+        case diskTotalGb = "disk_total_gb", testsGb = "tests_gb"
+        case clearedAt = "cleared_at", clearedGb = "cleared_gb"
     }
 
     init() {}
@@ -52,6 +66,10 @@ struct TestMachineReading: Decodable, Equatable {
         battery = c.maybe(.battery)
         diskGb = c.maybe(.diskGb)
         lidClosed = c.maybe(.lidClosed)
+        diskTotalGb = c.maybe(.diskTotalGb)
+        testsGb = c.maybe(.testsGb)
+        clearedAt = c.maybe(.clearedAt)
+        clearedGb = c.maybe(.clearedGb)
         oldSince = c.maybe(.oldSince)
     }
 }
@@ -127,22 +145,38 @@ struct TestMachine: Decodable, Equatable, Identifiable {
         }
     }
 
+    /// Until when it is left alone, for one kind of tests or, with "", for all.
+    struct Rest: Decodable, Equatable {
+        var kind = ""
+        var until = 0.0
+
+        enum CodingKeys: String, CodingKey { case kind, until }
+
+        init(from decoder: Decoder) throws {
+            let c = try decoder.container(keyedBy: CodingKeys.self)
+            kind = c.value(.kind, "")
+            until = c.value(.until, 0)
+        }
+    }
+
     var id = ""
     var name = "Mac"
     var on = false
     var state: State = .unknown
     var why = ""
+    var rests: [Rest] = []
     var reading = TestMachineReading()
     var runs: [TestMachineRun] = []
     var last: Last?
     var trust = Trust()
 
     enum CodingKeys: String, CodingKey {
-        case id, name, on, state, why, reading, runs, last, trust
+        case id, name, on, state, why, rests, reading, runs, last, trust
     }
 
     init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
+        rests = c.rows(.rests)
         id = c.value(.id, "")
         name = c.value(.name, "Mac")
         if name.isEmpty { name = "Mac" }
@@ -169,13 +203,36 @@ private extension KeyedDecodingContainer {
     }
 }
 
-/// This Mac's side of it: its own runs and how many wait in line.
+/// This Mac's side of it: its own runs, what waits in line, and why it is here
+/// while another Mac is free.
 struct TestMachinesHere: Decodable, Equatable {
+    /// One kind of run, the free Mac's id, and the reason it did not go there.
+    struct Stay: Decodable, Equatable {
+        var kind = ""
+        var why = ""
+        var machine = ""
+        /// When that reason ends, where it is known.
+        var until: Double?
+
+        enum CodingKeys: String, CodingKey { case kind, why, machine, until }
+
+        init(from decoder: Decoder) throws {
+            let c = try decoder.container(keyedBy: CodingKeys.self)
+            kind = c.value(.kind, "")
+            why = c.value(.why, "")
+            machine = c.value(.machine, "")
+            until = c.maybe(.until)
+        }
+    }
+
     var reading = TestMachineReading()
     var runs: [TestMachineRun] = []
     var waiting = 0
+    /// The kinds of the runs in line, the first one first.
+    var line: [String] = []
+    var stays: [Stay] = []
 
-    enum CodingKeys: String, CodingKey { case reading, runs, waiting }
+    enum CodingKeys: String, CodingKey { case reading, runs, waiting, line, stays }
 
     init() {}
 
@@ -184,6 +241,8 @@ struct TestMachinesHere: Decodable, Equatable {
         reading = c.value(.reading, TestMachineReading())
         runs = c.value(.runs, [])
         waiting = max(0, c.value(.waiting, 0))
+        line = c.value(.line, [])
+        stays = c.rows(.stays)
     }
 }
 
@@ -232,10 +291,18 @@ struct TestMachineDetail: Decodable, Equatable, Identifiable {
 
     struct Kind: Decodable, Equatable {
         var on = false
+        /// It has passed a trial there, so it may be switched on.
         var tried = false
-        var words = ""
+        /// How the last trial went wrong, in the daemon's words.
+        var said = ""
+        /// What that Mac lacks for this kind in one sentence, what to do about
+        /// it, and the line to paste there if there is one.
+        var missing = ""
+        var fix = ""
+        var copy = ""
+        var last: TestMachine.Last?
 
-        enum CodingKeys: String, CodingKey { case on, tried, words }
+        enum CodingKeys: String, CodingKey { case on, tried, said, missing, fix, copy, last }
 
         init() {}
 
@@ -243,7 +310,11 @@ struct TestMachineDetail: Decodable, Equatable, Identifiable {
             guard let c = try? decoder.container(keyedBy: CodingKeys.self) else { return }
             on = c.value(.on, false)
             tried = c.value(.tried, false)
-            words = c.value(.words, "")
+            said = c.value(.said, "")
+            missing = c.value(.missing, "")
+            fix = c.value(.fix, "")
+            copy = c.value(.copy, "")
+            last = c.maybe(.last)
         }
     }
 
@@ -270,15 +341,18 @@ struct TestMachineDetail: Decodable, Equatable, Identifiable {
 
     struct Job: Decodable, Equatable {
         var kind = ""
+        /// What a trial is of: `host`, `panel` or `phone`.
+        var test = ""
         var percent: Int?
         var words = ""
         var since: Double = 0
 
-        enum CodingKeys: String, CodingKey { case kind, percent, words, since }
+        enum CodingKeys: String, CodingKey { case kind, test, percent, words, since }
 
         init(from decoder: Decoder) throws {
             let c = try decoder.container(keyedBy: CodingKeys.self)
             kind = c.value(.kind, "")
+            test = c.value(.test, "")
             percent = c.maybe(.percent)
             words = c.value(.words, "")
             since = c.value(.since, 0)
@@ -306,6 +380,9 @@ struct TestMachineDetail: Decodable, Equatable, Identifiable {
     /// Its checks are going on now. They have no bar of their own, so they are
     /// never the `job` of Prepare and the trial.
     var checkGoes = false
+    /// A trial going on now. One of the Mac app's or the iPhone's tests is no
+    /// step of setting up, so it is never the `job`.
+    var trying: Job?
     /// The last hour: when, processor percent, chip degrees.
     var hour: [[Double?]] = []
 
@@ -335,7 +412,8 @@ struct TestMachineDetail: Decodable, Equatable, Identifiable {
         notes = marks.filter { ["prepare", "trial"].contains($0.id) }
         job = c.maybe(.job)
         checkGoes = job?.kind == "check"
-        if checkGoes { job = nil }
+        trying = job?.kind == "trial" ? job : nil
+        if checkGoes || ["panel", "phone"].contains(trying?.test) { job = nil }
         hour = c.value(.hour, [])
     }
 
@@ -445,9 +523,9 @@ struct TestMachinesAnswer: Decodable, Equatable {
         runs.filter { $0.machine == id && $0.compared == "wrong_yes" }.max { $0.at < $1.at }
     }
 
-    /// How that Mac's newest trial ended.
+    /// How that Mac's newest trial ended, of the kind that setting up ends with.
     func trial(_ id: String) -> TestMachineRow? {
-        runs.filter { $0.machine == id && $0.trial }.max { $0.at < $1.at }
+        runs.filter { $0.machine == id && $0.trial && !["panel", "phone"].contains($0.kind) }.max { $0.at < $1.at }
     }
 }
 
@@ -476,7 +554,9 @@ enum TestMachineWords {
         case "not_ready": return "Setting it up is not finished."
         case "unreachable": return "It does not answer. It may be off, asleep or on another network."
         case "untrusted": return "It does not look like the Mac you trusted, so nothing is sent there."
-        case "unplugged": return "It is not on its charger. Tests wait until it is."
+        case "battery": return "Its battery is under 25%. Tests go there again from 25%."
+        case "would_sleep": return "Off its charger with the lid closed it would fall asleep. Plug it in, or open the lid."
+        case "unplugged": return "It is off its charger and does not say how full its battery is."
         case "hot": return "It is too hot. Tests wait until it has cooled down."
         case "disk": return "Its disk is nearly full. Make some room there."
         case "asleep": return "It is asleep."
@@ -497,7 +577,9 @@ enum TestMachineWords {
         case "not_ready": return "the other Mac was not ready"
         case "unreachable": return "the other Mac did not answer"
         case "untrusted": return "the other Mac was not the one you trusted"
-        case "unplugged": return "the other Mac was not on its charger"
+        case "battery": return "the other Mac's battery was under 25%"
+        case "would_sleep": return "the other Mac was off its charger with its lid closed"
+        case "unplugged": return "the other Mac was off its charger with its battery not known"
         case "hot": return "the other Mac was too hot"
         case "disk": return "the other Mac had too little room"
         case "asleep": return "the other Mac was asleep"
@@ -517,21 +599,22 @@ enum TestMachineWords {
 
     static func kind(_ kind: String) -> String {
         switch kind {
-        case "cards": return "a card being built"
-        case "merges": return "a check before merging"
-        case "panel": return "Mac window tests"
+        case "cards": return "Python tests"
+        case "merges": return "Python tests before a merge"
+        case "panel": return "Mac app tests"
         case "phone": return "iPhone tests"
+        case "other": return "other work"
         default: return "a test run"
         }
     }
 
     static func capital(_ words: String) -> String {
-        words.prefix(1).uppercased() + words.dropFirst()
+        words.hasPrefix("iPhone") ? words : words.prefix(1).uppercased() + words.dropFirst()
     }
 
     /// What a run is for: its card, or else its kind.
     static func title(_ title: String, kind: String, trial: Bool) -> String {
-        if trial { return "Trial run" }
+        if trial { return "Trial run, \(Self.kind(kind))" }
         return title.isEmpty ? capital(Self.kind(kind)) : title
     }
 
@@ -589,22 +672,98 @@ enum TestMachineWords {
         return "\(name) is ready. It gets test runs \(times), and you can change that on its card."
     }
 
+    /// What waits in this Mac's line: "Waiting: Mac app tests (2), iPhone tests".
+    static func waiting(_ kinds: [String]) -> String {
+        var seen: [String] = []
+        for kind in kinds where !seen.contains(kind) { seen.append(kind) }
+        return "Waiting: " + seen.map { kind in
+            let count = kinds.filter { $0 == kind }.count
+            return Self.kind(kind) + (count > 1 ? " (\(count))" : "")
+        }.joined(separator: ", ")
+    }
+
+    /// Why a run is on this Mac although the Mac `name` is free.
+    static func stays(_ why: String, _ name: String, until: Double? = nil) -> String {
+        switch why {
+        case "not_tried": return "never tried on \(name). Press Try on its card."
+        case "kind_off": return "switched off for \(name), on its card."
+        case "not_now": return "you chose when \(name) gets tests, and it is not now."
+        case "decides": return "a check before a merge always runs here too, because this Mac decides."
+        case "resting": return "resting after a failed run" + (until.map { ", until \(time($0))" } ?? "") + "."
+        case "review": return "reviews are tested here."
+        case "no_suite": return "not a test run."
+        case "no_folder": return "only a run from a card's own folder goes to \(name)."
+        default: return "it stays on this Mac."
+        }
+    }
+
+    /// On a Mac's card: how long it is left alone, and by which tests.
+    static func rest(_ rest: TestMachine.Rest) -> String {
+        (rest.kind.isEmpty ? "Resting after a failed run" : "\(capital(kind(rest.kind))): resting after a failed run")
+            + ", until \(time(rest.until))."
+    }
+
+    /// Under a kind of tests on a Mac's card: how its last trial went, or that
+    /// there was none.
+    static func trials(_ kind: TestMachineDetail.Kind, _ name: String) -> String {
+        guard let last = kind.last, last.at > 0 else {
+            return kind.tried ? "" : "Never tried on \(name)"
+        }
+        let took = last.seconds.map { ", took \(minutes($0))" } ?? ""
+        let passed = last.result == "passed"
+        let off = passed && kind.tried && !kind.on ? ". Switch it on to send them there" : ""
+        return "Last trial \(passed || last.result == "failed" ? "" : "gave ")"
+            + "\(result(last.result)), \(time(last.at))\(took)\(off)"
+    }
+
     static let whens = ["free", "busy", "night"]
-    static let kinds = ["cards", "merges", "panel", "phone"]
+    static let kinds = ["cards", "panel", "phone", "merges"]
 
     static func kindSetting(_ kind: String) -> String {
         switch kind {
-        case "cards": return "Runs of cards being built"
+        case "cards": return "Python tests"
         case "merges": return "Checks before a merge"
-        case "panel": return "Mac window tests"
+        case "panel": return "Mac app tests"
         default: return "iPhone tests"
         }
     }
 
-    static let notTried = "Not tried on this Mac yet"
+    /// The trial that proves a kind; checks before a merge have none of their own.
+    static func trialOf(_ kind: String) -> String? {
+        ["cards": "host", "panel": "panel", "phone": "phone"][kind]
+    }
+
+    /// "3 GB", "0.4 GB": one decimal only where a whole number says too little.
+    static func gigabytes(_ value: Double) -> String {
+        value > 0 && value < 9.95 && value != value.rounded()
+            ? String(format: "%.1f GB", value) : "\(Int(value.rounded())) GB"
+    }
+
+    /// The room on a testing Mac: what is free, what the tests take, and when
+    /// leftovers were last cleared. Empty where nothing is known.
+    static func room(_ reading: TestMachineReading) -> (free: String, tests: String) {
+        var free = ""
+        if let disk = reading.diskGb {
+            free = "\(disk) GB free" + (reading.diskTotalGb.map { " of \(gigabytes($0))" } ?? "")
+            if disk < TestMachineReading.diskLeast {
+                free += ". No tests go there under \(TestMachineReading.diskLeast) GB"
+            } else if reading.diskIsLow {
+                free += ". That is little: under \(TestMachineReading.diskLeast) GB no tests go there"
+            }
+        }
+        var tests = reading.testsGb.map { ["Dark Army's tests use \(gigabytes($0))"] } ?? []
+        if let at = reading.clearedAt, at > 0 {
+            tests.append("Leftovers last cleared \(time(at))"
+                         + (reading.clearedGb.map { ", freed \(gigabytes($0))" } ?? ""))
+        }
+        return (free, tests.joined(separator: ". "))
+    }
 
     static func percent(_ value: Int) -> String { "\(value) percent" }
     static func goOn(_ name: String) -> String { "Go on setting up \(name)" }
+    static func tryKind(_ kind: String, _ name: String) -> String { "Try the \(kindSetting(kind)) on \(name)" }
+    static func checkAgain(_ name: String, _ words: String) -> String { "Check \(name) again for the \(words)" }
+    static func stopTrial(_ kind: String) -> String { "Stop the trial of the \(kindSetting(kind))" }
 
     static func minutes(_ seconds: Double) -> String {
         guard seconds.isFinite, seconds >= 0 else { return "" }
@@ -684,7 +843,8 @@ enum TestMachineAction {
     case trust(String, fingerprint: String)
     case check(String)
     case prepare(String)
-    case trial(String)
+    /// `kind` is `host`, `panel` or `phone`.
+    case trial(String, kind: String = "host")
     case stop(String)
     case set(String, TestMachineChange)
     case remove(String)
@@ -698,7 +858,8 @@ enum TestMachineAction {
             return ["action": "test_machine_trust", "id": id, "fingerprint": fingerprint]
         case .check(let id): return ["action": "test_machine_check", "id": id]
         case .prepare(let id): return ["action": "test_machine_prepare", "id": id]
-        case .trial(let id): return ["action": "test_machine_trial", "id": id, "kind": "cards"]
+        case .trial(let id, let kind):
+            return ["action": "test_machine_trial", "id": id, "kind": kind]
         case .stop(let id): return ["action": "test_machine_stop", "id": id]
         case .set(let id, let change):
             return ["action": "test_machine_set", "id": id, "changes": change.wire]

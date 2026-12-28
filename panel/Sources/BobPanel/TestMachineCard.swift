@@ -15,6 +15,8 @@ struct TestMachineFacts: View {
         let label: String
         let value: String
         var hot = false
+        var symbol: String?
+        var spoken: String?
     }
 
     static func facts(_ reading: TestMachineReading, short: Bool = false) -> [Fact] {
@@ -27,17 +29,13 @@ struct TestMachineFacts: View {
             facts.append(Fact(id: "memory", label: "Memory", value: "\(memory)%"))
         }
         if short { return facts }
-        if let disk = reading.diskGb {
-            facts.append(Fact(id: "disk", label: "Room on disk", value: "\(disk) GB"))
-        }
-        let battery = reading.battery.map { "\($0)%" }
-        switch reading.charging {
-        case true?:
-            facts.append(Fact(id: "power", label: "On charger", value: battery ?? "yes"))
-        case false?:
-            facts.append(Fact(id: "power", label: "On battery", value: battery ?? "yes"))
-        case nil:
-            if let battery { facts.append(Fact(id: "power", label: "Battery", value: battery)) }
+        if let battery = reading.battery {
+            let plugged = reading.charging == true
+            facts.append(Fact(id: "power", label: "Battery", value: "\(battery)%",
+                              symbol: plugged ? "powerplug.fill" : nil,
+                              spoken: plugged ? "on its charger" : nil))
+        } else if let charging = reading.charging {
+            facts.append(Fact(id: "power", label: charging ? "On charger" : "On battery", value: "yes"))
         }
         if let closed = reading.lidClosed {
             facts.append(Fact(id: "lid", label: "Lid", value: closed ? "closed" : "open"))
@@ -53,6 +51,10 @@ struct TestMachineFacts: View {
                     Text(fact.value).monospacedDigit()
                         .foregroundStyle(reading.isOld ? Look.muted
                                          : (fact.hot ? reading.heatInk : Look.text))
+                    if let symbol = fact.symbol {
+                        Image(systemName: symbol).foregroundStyle(Look.muted)
+                            .accessibilityLabel(fact.spoken ?? "")
+                    }
                 }
                 .lookFont(.body)
                 .fixedSize()
@@ -312,6 +314,10 @@ struct TestMachineCard: View {
                 .foregroundStyle(machine.state == .notReady ? Look.warning : Look.text)
                 .fixedSize(horizontal: false, vertical: true)
         }
+        ForEach(Array(machine.rests.enumerated()), id: \.offset) { _, rest in
+            Text(TestMachineWords.rest(rest)).lookFont(.body).foregroundStyle(Look.text)
+                .fixedSize(horizontal: false, vertical: true)
+        }
         VStack(alignment: .leading, spacing: 8) {
             if machine.reading.isEmpty {
                 Text(machine.reading.oldSince.map {
@@ -319,6 +325,7 @@ struct TestMachineCard: View {
                 } ?? "No reading yet.").lookFont(.body).foregroundStyle(Look.muted)
             } else {
                 TestMachineFacts(reading: machine.reading)
+                room
                 if let old = machine.reading.oldSince {
                     Text("These figures are from \(TestMachineWords.time(old)), the last time it answered.")
                         .lookFont(.detail).foregroundStyle(Look.muted)
@@ -346,7 +353,34 @@ struct TestMachineCard: View {
         }
         if let detail {
             rule
+            VStack(alignment: .leading, spacing: 10) {
+                Text("Tests it runs").lookFont(.body, .semibold).foregroundStyle(Look.text)
+                    .accessibilityAddTraits(.isHeader)
+                ForEach(TestMachineWords.kinds, id: \.self) { kindRow($0, detail) }
+            }
+            rule
             settings(detail)
+        }
+    }
+
+    /// What is free on its disk, and what the tests take of it.
+    @ViewBuilder
+    private var room: some View {
+        let words = TestMachineWords.room(machine.reading)
+        if !(words.free + words.tests).isEmpty {
+            VStack(alignment: .leading, spacing: 1) {
+                if !words.free.isEmpty {
+                    Text(words.free).lookFont(.body).monospacedDigit()
+                        .foregroundStyle(machine.reading.isOld ? Look.muted
+                                         : (machine.reading.diskIsLow ? Look.warning : Look.text))
+                }
+                if !words.tests.isEmpty {
+                    Text(words.tests).lookFont(.detail).monospacedDigit()
+                        .foregroundStyle(Look.muted)
+                }
+            }
+            .fixedSize(horizontal: false, vertical: true)
+            .accessibilityElement(children: .combine)
         }
     }
 
@@ -399,12 +433,10 @@ struct TestMachineCard: View {
                  guard value == "0" else { return value }
                  return detail.automaticSide.map { "Automatic, \($0)" } ?? "Automatic"
              }) { .sideBySide(Int($0) ?? 0) }
-        ForEach(TestMachineWords.kinds, id: \.self) { kind in
-            kindRow(kind, detail)
-        }
     }
 
-    private func row<Control: View>(_ words: String, note: String = "", _ name: String,
+    private func row<Control: View>(_ words: String, note: String = "", warnings: [String] = [],
+                                    _ name: String,
                                     @ViewBuilder control: () -> Control) -> some View {
         VStack(alignment: .leading, spacing: 4) {
             HStack(spacing: Look.Size.gap) {
@@ -412,6 +444,11 @@ struct TestMachineCard: View {
                     Text(words).lookFont(.body).foregroundStyle(Look.text)
                     if !note.isEmpty {
                         Text(note).lookFont(.detail).foregroundStyle(Look.muted)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                    ForEach(warnings, id: \.self) {
+                        Text($0).lookFont(.detail).foregroundStyle(Look.warning)
+                            .fixedSize(horizontal: false, vertical: true)
                     }
                 }
                 Spacer(minLength: 8)
@@ -445,8 +482,41 @@ struct TestMachineCard: View {
         }
     }
 
+    /// One kind of tests: its switch once it is proved there, a Try before that,
+    /// and the trial's own progress while it goes.
+    @ViewBuilder
     private func kindRow(_ kind: String, _ detail: TestMachineDetail) -> some View {
         let setting = detail.kinds[kind] ?? TestMachineDetail.Kind()
+        let words = TestMachineWords.kindSetting(kind)
+        let trial = TestMachineWords.trialOf(kind)
+        let going = trial != nil && detail.trying?.test == trial ? detail.trying : nil
+        row(words, note: going == nil && trial != nil
+                ? TestMachineWords.trials(setting, machine.name) : "",
+            warnings: going == nil ? [setting.said, setting.missing].filter { !$0.isEmpty } : [],
+            kind) {
+            if going == nil, let trial {
+                // A trial would fail for what is missing; the next look finds it.
+                if setting.missing.isEmpty { tryIt(kind, trial, setting, detail) }
+                else { checkAgain(words) }
+            }
+            if setting.tried { kindSwitch(kind, words, setting) }
+        }
+        if let going { trying(going, kind) }
+        // What both lack is put right once: the Mac app's row says how.
+        if going == nil, !setting.missing.isEmpty,
+           kind == "panel" || setting.copy.isEmpty || detail.kinds["panel"]?.copy != setting.copy {
+            if !setting.fix.isEmpty {
+                Text(setting.fix).lookFont(.detail).foregroundStyle(Look.muted)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            if !setting.copy.isEmpty { TestMachineCopyLine(line: setting.copy) }
+        }
+        refused("try:\(kind)")
+        if !setting.missing.isEmpty { refused("check:\(words)") }
+    }
+
+    private func kindSwitch(_ kind: String, _ words: String,
+                            _ setting: TestMachineDetail.Kind) -> some View {
         let on = Binding(get: {
             state.wanted[slot(kind)].map { $0 == "on" } ?? setting.on
         }, set: { (on: Bool) in
@@ -455,16 +525,59 @@ struct TestMachineCard: View {
                                   wanted: on ? "on" : "off")
             }
         })
-        let note = TestMachineWords.capital(setting.tried || !setting.words.isEmpty
-                                            ? setting.words : TestMachineWords.notTried)
-        return row(TestMachineWords.kindSetting(kind), note: note, kind) {
-            Toggle(isOn: on) { Text(TestMachineWords.kindSetting(kind)) }
-                .labelsHidden()
-                .toggleStyle(.switch)
-                .controlSize(.small)
-                .tint(Look.accent)
-                .clickable(setting.tried)
-                .disabled(!setting.tried)
+        return Toggle(isOn: on) { Text(words) }
+            .labelsHidden()
+            .toggleStyle(.switch)
+            .controlSize(.small)
+            .tint(Look.accent)
+            .clickable()
+    }
+
+    private func tryIt(_ kind: String, _ trial: String, _ setting: TestMachineDetail.Kind,
+                       _ detail: TestMachineDetail) -> some View {
+        let name = "try:\(kind)", busy = state.busy.contains(slot(name))
+        let again = setting.last != nil || setting.tried
+        return LookVerbButton(verb: LookVerb(
+            id: name, title: busy ? "Starting…" : (again ? "Try again" : "Try"),
+            role: setting.tried ? .quiet : .outlined,
+            spoken: TestMachineWords.tryKind(kind, machine.name)) {
+                Task { await state.press(slot(name), .trial(machine.id, kind: trial)) }
+            }, size: .small)
+            // One thing at a time goes there.
+            .disabled(busy || detail.trying != nil || detail.job != nil || detail.checkGoes)
+    }
+
+    private func checkAgain(_ words: String) -> some View {
+        let name = "check:\(words)"
+        let asking = state.busy.contains(slot(name)) || state.isChecking(machine.id)
+        return LookVerbButton(verb: LookVerb(
+            id: name, title: asking ? "Checking…" : "Check again", role: .plain,
+            spoken: TestMachineWords.checkAgain(machine.name, words)) {
+                Task { await state.press(slot(name), .check(machine.id)) }
+            }, size: .small)
+            .disabled(asking)
+    }
+
+    private func trying(_ job: TestMachineDetail.Job, _ kind: String) -> some View {
+        let name = "try:\(kind)", busy = state.busy.contains(slot(name))
+        return HStack(spacing: 10) {
+            Text(job.words.isEmpty ? "Trying them" : job.words)
+                .lookFont(.detail).foregroundStyle(Look.muted).lineLimit(1)
+            if let percent = job.percent {
+                LookProgressBar(value: Double(percent) / 100,
+                                spoken: TestMachineWords.percent(percent))
+                    .frame(maxWidth: 200)
+                Text("\(percent)%").lookFont(.detail).monospacedDigit()
+                    .foregroundStyle(Look.text).fixedSize()
+            }
+            TestMachineElapsed(since: job.since).fixedSize()
+            Spacer(minLength: 0)
+            LookVerbButton(verb: LookVerb(
+                id: "stop:\(kind)", title: busy ? "Stopping…" : "Stop", role: .plain,
+                spoken: TestMachineWords.stopTrial(kind)) {
+                    Task { await state.press(slot(name), .stop(machine.id)) }
+                }, size: .small)
+                .disabled(busy)
         }
     }
 }

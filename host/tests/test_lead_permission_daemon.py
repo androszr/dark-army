@@ -745,6 +745,27 @@ async def test_a_card_filed_after_a_restart_is_held(world, monkeypatch,
 
 
 @pytest.mark.asyncio
+async def test_restart_past_the_limit_still_refuses_a_taken_back_start(
+        world, monkeypatch, tmp_path):
+    cid = world.card(column_name="backlog")
+    await world.hand(cid)
+    world.d._permission_take_back(cid, "main")
+    stopped_at = world.grant(cid)["at"]
+    for n in range(95):                     # four tabs of 23 and one of 3
+        world.d._grants()[f"other{n:02d}"] = {
+            "tab": f"x{n // 23}", "terminal": "pty-x", "label": "Other",
+            "at": stopped_at + 1 + n, "how": "listed", "state": lp.HELD,
+            "typed": False}
+    world.d._permission_take_back(world.card("Never held"), "main")
+    assert len(world.d._grants()) == 97
+    await world.d._chief_saves_done()
+    _restart(world, monkeypatch, tmp_path)
+    ok, detail = await world.press("start", cid)
+    assert not ok and "back from this tab" in detail, detail
+    world.d.dispatch_card.assert_not_awaited()
+
+
+@pytest.mark.asyncio
 async def test_the_cards_survive_a_rebalance(world):
     cid = world.card()
     ok, detail = world.d._delegate_queue(

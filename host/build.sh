@@ -1,7 +1,7 @@
 #!/bin/bash
 # Build the Dark Army menu bar .app bundle, with the native panel bundled.
 # Usage: cd host && ./build.sh [--install] [--dev] [--check-only]
-#                              [--allow-untagged] [--hold-install]
+#                              [--allow-untagged] [--hold-install] [--notarize]
 #        cd host && ./build.sh --install-built <commit>
 #
 # Strict by default: the build REFUSES to produce an app unless the panel and
@@ -27,6 +27,11 @@
 #                 build nothing: copy dist/ to /Applications, only when its
 #                 seal verifies and its release manifest names <commit>.
 #                 The two halves of the Chief Agent's Rebuild & restart.
+#   --notarize    a release only (a clean tag, no other flag but
+#                 --check-only): sign with the Developer ID certificate under
+#                 the hardened runtime, have Apple notarise, staple, and write
+#                 dist/dark-army-macos-arm64.zip (notarize.sh,
+#                 the releasing skill). No other build takes this path.
 set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
@@ -45,8 +50,9 @@ CHECK_ONLY=0
 ALLOW_UNTAGGED=0
 HOLD_INSTALL=0
 INSTALL_BUILT=""
+NOTARIZE=0
 usage() {
-    echo "usage: ./build.sh [--install] [--dev] [--check-only] [--allow-untagged] [--hold-install]" >&2
+    echo "usage: ./build.sh [--install] [--dev] [--check-only] [--allow-untagged] [--hold-install] [--notarize]" >&2
     echo "       ./build.sh --install-built <commit>" >&2
     exit 2
 }
@@ -57,6 +63,7 @@ while [ $# -gt 0 ]; do
         --check-only) CHECK_ONLY=1 ;;
         --allow-untagged) ALLOW_UNTAGGED=1 ;;
         --hold-install) HOLD_INSTALL=1 ;;
+        --notarize) NOTARIZE=1 ;;
         --install-built)
             [ $# -ge 2 ] && [ -n "$2" ] || usage
             INSTALL_BUILT="$2"
@@ -83,6 +90,11 @@ die() {
     fi
     exit 1
 }
+
+if [ "$NOTARIZE" = 1 ] \
+        && [ "$INSTALL$DEV$ALLOW_UNTAGGED$HOLD_INSTALL${INSTALL_BUILT:+1}" != 0000 ]; then
+    DIE_HINT="none" die "--notarize is for a release only: a clean tag, and no other flag but --check-only"
+fi
 
 # Copy the built app to /Applications.
 install_app() {
@@ -134,12 +146,14 @@ if [ -n "$INSTALL_BUILT" ]; then
     exit 0
 fi
 
+# The Python every release has been built with, and the one CI runs.
+MAKE_VENV="brew install python@3.12, then: cd host && rm -rf .venv && python3.12 -m venv .venv && .venv/bin/pip install -r requirements-dev.txt"
+
 # Fail fast with an actionable message rather than a bare "No such file".
 if [ ! -x "$SCRIPT_DIR/.venv/bin/python" ]; then
     echo "error: host venv not found at host/.venv" >&2
     echo "Dark Army needs Python 3.11 or newer; the Mac's own python3 is 3.9 and cannot install pyobjc-core." >&2
-    echo "Install one (brew install python), then create the venv:" >&2
-    echo "  cd host && python3 -m venv .venv && .venv/bin/pip install -r requirements-dev.txt" >&2
+    echo "Install one and create the venv: $MAKE_VENV" >&2
     exit 1
 fi
 # The venv's Python must be 3.11+: an older one spends minutes compiling a
@@ -150,15 +164,14 @@ VENV_PY_MINOR="${VENV_PY_VERSION#*.}"
 case "$VENV_PY_MAJOR$VENV_PY_MINOR" in
     ""|*[!0-9]*)
         echo "error: host/.venv's Python does not answer; recreate the venv with Python 3.11 or newer" >&2
-        echo "  brew install python, then: cd host && rm -rf .venv && python3 -m venv .venv && .venv/bin/pip install -r requirements-dev.txt" >&2
+        echo "  $MAKE_VENV" >&2
         exit 1
         ;;
 esac
 if [ "$VENV_PY_MAJOR" -lt 3 ] || { [ "$VENV_PY_MAJOR" -eq 3 ] && [ "$VENV_PY_MINOR" -lt 11 ]; }; then
     echo "==> REFUSED: host/.venv runs Python $VENV_PY_VERSION; Dark Army needs Python 3.11 or newer." >&2
     echo "    The Mac's own python3 (3.9) cannot install pyobjc-core." >&2
-    echo "    Fix: brew install python, then recreate the venv:" >&2
-    echo "      cd host && rm -rf .venv && python3 -m venv .venv && .venv/bin/pip install -r requirements-dev.txt" >&2
+    echo "    Fix: $MAKE_VENV" >&2
     exit 1
 fi
 
@@ -255,6 +268,12 @@ if [ "$DEV" = 0 ] && [ "$ALLOW_UNTAGGED" = 0 ] && [ "$INSTALL" = 0 ]; then
     fi
 fi
 
+# Certificate and Apple sign-in are checked before the long build.
+NOTARY_IDENTITY=""
+if [ "$NOTARIZE" = 1 ]; then
+    NOTARY_IDENTITY="$("$SCRIPT_DIR/notarize.sh" preflight)" || exit 1
+fi
+
 # An app started at login inherits launchd's PATH, which is /usr/bin:/bin:
 # /usr/sbin:/sbin — no Homebrew. `dev_build.rebuild()` runs this script with that
 # environment, so a strict gate that trusted PATH alone would refuse
@@ -282,17 +301,41 @@ if [ "$CHECK_ONLY" = 0 ] && ! "$SCRIPT_DIR/.venv/bin/python" -c "import py2app" 
     exit 1
 fi
 
+# The window needs a working Xcode 27 (CI's own floor; Swift 6.2 cannot build
+# it). `command -v swift` alone proves nothing: macOS ships a `/usr/bin/swift`
+# stub, and Apple's command line tools answer `swift --version` without the
+# parts of Xcode a SwiftUI app needs. --dev keeps its warn-and-continue below.
+XCODE_WHY=""
+if ! command -v swift >/dev/null 2>&1 || ! swift --version >/dev/null 2>&1; then
+    XCODE_WHY="no working Swift compiler was found"
+else
+    XCODE_MAJOR="$(xcodebuild -version 2>/dev/null | sed -n 's/^Xcode \([0-9][0-9]*\).*/\1/p' || true)"
+    if [ -z "$XCODE_MAJOR" ]; then
+        XCODE_WHY="the selected developer tools are not a full Xcode"
+    elif [ "$XCODE_MAJOR" -lt 27 ]; then
+        XCODE_WHY="the selected Xcode is version $XCODE_MAJOR"
+    fi
+fi
+if [ -n "$XCODE_WHY" ] && [ "$DEV" != 1 ]; then
+    echo "==> REFUSED: building Dark Army needs Xcode 27 or newer, and $XCODE_WHY." >&2
+    echo "    1. Install Xcode from the App Store (it needs macOS 26.6 or newer)." >&2
+    echo "    2. Open it once and accept its licence." >&2
+    echo "    3. sudo xcode-select -s /Applications/Xcode.app/Contents/Developer" >&2
+    exit 1
+fi
+
 # The security scan (tools/semgrep_gate.py, docs/security-scan.md), before
 # anything is written into the tree and before the long build. A serious new
 # finding refuses in every mode, so no flag is offered. A scan that could not
 # run refuses a release and is said aloud, never "clean", on any other build.
-# stdout is a token and a headline; stderr stays off the parsed value.
+# stdout is a token and a headline. The gate's own stderr line is dropped: this
+# script says the same once, and `semgrep_gate.py scan` shows the details.
 SCAN_TOOL="$SCRIPT_DIR/../tools/semgrep_gate.py"
 SCAN_RC=3
 SCAN_OUTPUT=$'failed\nthe scan tool is missing'
 if [ -f "$SCAN_TOOL" ]; then
     SCAN_RC=0
-    SCAN_OUTPUT="$("$SCRIPT_DIR/.venv/bin/python" "$SCAN_TOOL" scan)" || SCAN_RC=$?
+    SCAN_OUTPUT="$("$SCRIPT_DIR/.venv/bin/python" "$SCAN_TOOL" scan 2>/dev/null)" || SCAN_RC=$?
 fi
 SCAN_TOKEN=""
 SCAN_HEADLINE=""
@@ -320,11 +363,9 @@ else
         echo "==> Security scan: $SCAN_HEADLINE" >&2
         DIE_HINT="none" die "security scan: not scanned ($SCAN_STATE). A release needs a full scan. $SCAN_ADVICE"
     fi
-    NOT_SCANNED="NOT SCANNED for security: $SCAN_STATE ($SCAN_HEADLINE)"
-    echo "==> $NOT_SCANNED"
-    echo "    This build goes on unscanned; a release would refuse. $SCAN_ADVICE"
+    NOT_SCANNED="NOT SCANNED for security: $SCAN_STATE ($SCAN_HEADLINE). Fine for your own build; a release would refuse. $SCAN_ADVICE"
 fi
-# Repeated as the build's last line, so it is not lost above a long log.
+# Said once, as the build's last line, so it is not lost above a long log.
 not_scanned_again() {
     if [ -n "$NOT_SCANNED" ]; then echo "==> $NOT_SCANNED"; fi
 }
@@ -349,7 +390,7 @@ fi
 if command -v swift >/dev/null 2>&1 && [ -f "$PANEL_DIR/Package.swift" ]; then
     echo "==> Building the panel..."
     if [ ! -e "$PANEL_BINARY" ]; then
-        echo "==> First build of the panel: this takes 10 to 20 minutes and sits on one of the last steps for most of it. Later builds take a minute or less."
+        echo "==> First build of the panel: a few minutes on a fast Mac, up to 20 minutes on a slower one, and it sits on one of the last steps for most of it. Later builds take a minute or less."
     fi
     # Codex/VS Code launches can deny writes to ~/.cache even though the repo is
     # writable. Swift treats an unwritable Clang module cache as a manifest
@@ -445,7 +486,7 @@ BUNDLE_LIB="$SCRIPT_DIR/$APP/Contents/Resources/lib/$PY_TAG"
     || DIE_HINT="none" die "the bundle has no $PY_TAG library folder to recompile"
 find "$BUNDLE_LIB" -type d -name __pycache__ -prune -exec rm -rf {} +
 "$SCRIPT_DIR/.venv/bin/python" -m compileall -q -f \
-    --invalidation-mode unchecked-hash -s "$SCRIPT_DIR/dist/" "$BUNDLE_LIB" \
+    --invalidation-mode unchecked-hash -s "$SCRIPT_DIR/dist" "$BUNDLE_LIB" \
     || DIE_HINT="none" die "could not recompile the bundle's Python bytecode"
 
 # py2app copies the agent pack resource as it finds it, and a cache left in a
@@ -619,48 +660,55 @@ fi
 # and then draws the generic tile. The panel's key is already `AppIcon`.
 plutil -replace CFBundleIconFile -string AppIcon "$APP/Contents/Info.plist"
 
-#
-# Unset, the build looks for the local identity `tools/make_signing_identity.sh`
-# makes ("Dark Army Local Signing", self-signed, in its own keychain under
-# ~/.dark-army, unlocked here with its password file) and signs with it, so
-# App Management and the other privacy switches stay ticked across rebuilds;
-# only a Mac without it falls back to ad hoc, and says so.
-LOCAL_SIGN_NAME="Dark Army Local Signing"
-LOCAL_KEYCHAIN="$HOME/.dark-army/signing.keychain-db"
-LOCAL_KEYCHAIN_PASS="$HOME/.dark-army/signing.keychain-pass"
-SIGN_ARGS=()
-if [ -n "${DARK_ARMY_SIGN_ID:-}" ]; then
-    SIGN_ID="$DARK_ARMY_SIGN_ID"
-elif [ -f "$LOCAL_KEYCHAIN" ] && [ -f "$LOCAL_KEYCHAIN_PASS" ] \
-        && security unlock-keychain -p "$(cat "$LOCAL_KEYCHAIN_PASS")" "$LOCAL_KEYCHAIN"; then
-    SIGN_ID="$LOCAL_SIGN_NAME"
-    SIGN_ARGS=(--keychain "$LOCAL_KEYCHAIN")
+# A release signs differently, and only a release: `notarize.sh` uses the
+# Developer ID certificate, the hardened runtime and `entitlements.plist`.
+if [ "$NOTARIZE" = 1 ]; then
+    echo "==> Signing for notarisation..."
+    "$SCRIPT_DIR/notarize.sh" sign "$APP" "$NOTARY_IDENTITY"
 else
-    SIGN_ID="-"
-    echo "    note: signing ad hoc; macOS will forget App Management and other"
-    echo "    privacy answers after this build. Run tools/make_signing_identity.sh"
-    echo "    once to keep them."
+    #
+    # Unset, the build looks for the local identity `tools/make_signing_identity.sh`
+    # makes ("Dark Army Local Signing", self-signed, in its own keychain under
+    # ~/.dark-army, unlocked here with its password file) and signs with it, so
+    # App Management and the other privacy switches stay ticked across rebuilds;
+    # only a Mac without it falls back to ad hoc, and says so.
+    LOCAL_SIGN_NAME="Dark Army Local Signing"
+    LOCAL_KEYCHAIN="$HOME/.dark-army/signing.keychain-db"
+    LOCAL_KEYCHAIN_PASS="$HOME/.dark-army/signing.keychain-pass"
+    SIGN_ARGS=()
+    if [ -n "${DARK_ARMY_SIGN_ID:-}" ]; then
+        SIGN_ID="$DARK_ARMY_SIGN_ID"
+    elif [ -f "$LOCAL_KEYCHAIN" ] && [ -f "$LOCAL_KEYCHAIN_PASS" ] \
+            && security unlock-keychain -p "$(cat "$LOCAL_KEYCHAIN_PASS")" "$LOCAL_KEYCHAIN"; then
+        SIGN_ID="$LOCAL_SIGN_NAME"
+        SIGN_ARGS=(--keychain "$LOCAL_KEYCHAIN")
+    else
+        SIGN_ID="-"
+        echo "    note: signing ad hoc; macOS will forget App Management and other"
+        echo "    privacy answers after this build. Run tools/make_signing_identity.sh"
+        echo "    once to keep them."
+    fi
+    echo "==> Signing..."
+    echo "    identity: ${SIGN_ID}"
+    if [ -d "$PANEL_APP" ]; then
+        codesign --force ${SIGN_ARGS[@]+"${SIGN_ARGS[@]}"} --sign "$SIGN_ID" "$PANEL_APP/Contents/MacOS/Dark Army"
+        codesign --force ${SIGN_ARGS[@]+"${SIGN_ARGS[@]}"} --sign "$SIGN_ID" "$PANEL_APP"
+    fi
+    if [ -x "$APP/Contents/Resources/BobPanel" ]; then
+        codesign --force ${SIGN_ARGS[@]+"${SIGN_ARGS[@]}"} --sign "$SIGN_ID" "$APP/Contents/Resources/BobPanel"
+    fi
+    # The bundled `python` runs the pty broker and each hosted terminal's carrier,
+    # the parent of its agent — so it is the program macOS asks App Management about
+    # when a terminal's `--install` replaces this bundle. Signing the app does not re-sign
+    # it: left as py2app made it, it stays ad hoc (its requirement a cdhash, its
+    # identifier a hash) and every check from it misses the stored answer and turns
+    # the switch off. A fixed identifier plus the stable certificate keeps it.
+    if [ -x "$APP/Contents/MacOS/python" ]; then
+        codesign --force ${SIGN_ARGS[@]+"${SIGN_ARGS[@]}"} --sign "$SIGN_ID" \
+            --identifier com.bob-companion.menubar.python "$APP/Contents/MacOS/python"
+    fi
+    codesign --force ${SIGN_ARGS[@]+"${SIGN_ARGS[@]}"} --sign "$SIGN_ID" "$APP"
 fi
-echo "==> Signing..."
-echo "    identity: ${SIGN_ID}"
-if [ -d "$PANEL_APP" ]; then
-    codesign --force ${SIGN_ARGS[@]+"${SIGN_ARGS[@]}"} --sign "$SIGN_ID" "$PANEL_APP/Contents/MacOS/Dark Army"
-    codesign --force ${SIGN_ARGS[@]+"${SIGN_ARGS[@]}"} --sign "$SIGN_ID" "$PANEL_APP"
-fi
-if [ -x "$APP/Contents/Resources/BobPanel" ]; then
-    codesign --force ${SIGN_ARGS[@]+"${SIGN_ARGS[@]}"} --sign "$SIGN_ID" "$APP/Contents/Resources/BobPanel"
-fi
-# The bundled `python` runs the pty broker and each hosted terminal's carrier,
-# the parent of its agent — so it is the program macOS asks App Management about
-# when a terminal's `--install` replaces this bundle. Signing the app does not re-sign
-# it: left as py2app made it, it stays ad hoc (its requirement a cdhash, its
-# identifier a hash) and every check from it misses the stored answer and turns
-# the switch off. A fixed identifier plus the stable certificate keeps it.
-if [ -x "$APP/Contents/MacOS/python" ]; then
-    codesign --force ${SIGN_ARGS[@]+"${SIGN_ARGS[@]}"} --sign "$SIGN_ID" \
-        --identifier com.bob-companion.menubar.python "$APP/Contents/MacOS/python"
-fi
-codesign --force ${SIGN_ARGS[@]+"${SIGN_ARGS[@]}"} --sign "$SIGN_ID" "$APP"
 # Verification is fatal on purpose: shipping a broken seal is how the banners
 # went quiet for a day without anyone suspecting the build.
 codesign --verify --strict "$APP"
@@ -681,6 +729,28 @@ codesign --verify --strict "$APP"
 # /Applications, which is the copy that should own the identifier.
 if [ -x "$LSREGISTER" ]; then
     "$LSREGISTER" -u "$PWD/$APP" >/dev/null 2>&1 || true
+fi
+
+# A build that exits 0 can still be an app that cannot start: py2app 0.28 on
+# Python 3.15 left a standard module out, so `random`, `asyncio` and `secrets`
+# failed at launch. The bundle's own interpreter imports what the app imports,
+# reading the bundle's library alone, writing nothing into it (-B) and with a
+# throwaway HOME. The app itself is never started.
+echo "==> Checking that the built app can load its own code..."
+SMOKE_HOME="$(mktemp -d "${TMPDIR:-/tmp}/dark-army-smoke.XXXXXX")"
+SMOKE_IMPORTS="import dark_army_daemon.daemon, dark_army_menubar.app, dark_army_daemon.relay, dark_army_daemon.relay_ws, rumps, objc, Quartz, _cffi_backend, websockets"
+if ! SMOKE_OUT="$(env -i HOME="$SMOKE_HOME" PATH=/usr/bin:/bin \
+        PYTHONHOME="$SCRIPT_DIR/$APP/Contents/Resources" PYTHONNOUSERSITE=1 \
+        "$SCRIPT_DIR/$APP/Contents/MacOS/python" -B -S -P -c "$SMOKE_IMPORTS" 2>&1)"; then
+    rm -rf "$SMOKE_HOME"
+    printf '%s\n' "$SMOKE_OUT" >&2
+    DIE_HINT="none" die "the built app cannot load its own code, so it would not start (${SMOKE_OUT##*$'\n'}). It was built with Python $VENV_PY_VERSION; build with 3.12 instead: $MAKE_VENV"
+fi
+rm -rf "$SMOKE_HOME"
+
+# After the check above, which ran the bundle's Python as it was signed.
+if [ "$NOTARIZE" = 1 ]; then
+    "$SCRIPT_DIR/notarize.sh" submit "$APP" "dist/dark-army-macos-arm64.zip"
 fi
 
 echo "==> Built: $APP"

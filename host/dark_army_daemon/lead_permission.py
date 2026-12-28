@@ -181,10 +181,23 @@ def _number(value) -> float:
         return 0.0
 
 
+def _let_go_key(rec, finished=False, where=WAITING) -> tuple:
+    """The one order records are let go in, for the limit (`over_cap`) and
+    for the file (`clean_grants`): a finished card first, then a typed
+    take-back, held cards by stage and age, and an untyped take-back last,
+    since it still refuses its tab's direct Start. `typed` may be absent."""
+    if rec["state"] != TAKEN_BACK:
+        kind = 1
+    else:
+        kind = 0 if rec.get("typed") else 2
+    return (not finished, kind, where, rec["at"])
+
+
 def clean_grants(raw) -> dict:
     """`{card id: {tab, terminal, label, at, how, state, typed}}`, oldest
     first. A bad entry, an empty tab or terminal and an unknown state or
-    origin are dropped; over the caps the oldest go."""
+    origin are dropped. Over `MAX_HELD_PER_TAB` a tab's oldest held cards
+    go; over `MAX_GRANTS` in all, `_let_go_key` says which."""
     if not isinstance(raw, dict):
         return {}
     out = {}
@@ -213,9 +226,10 @@ def clean_grants(raw) -> dict:
             if held.get(rec["tab"], 0) >= MAX_HELD_PER_TAB:
                 continue
             held[rec["tab"]] = held.get(rec["tab"], 0) + 1
-        if len(kept) >= MAX_GRANTS:
-            break
         kept[cid] = rec
+    order = sorted(kept, key=lambda c: _let_go_key(kept[c]))
+    for cid in order[:max(0, len(kept) - MAX_GRANTS)]:
+        del kept[cid]
     return {cid: kept[cid]
             for cid in sorted(kept, key=lambda c: kept[c]["at"])}
 
@@ -264,13 +278,8 @@ def over_cap(grants: dict, tab: str, finished_ids=(), stages=None,
     stages = stages or {}
 
     def order(ids):
-        def kind(c):
-            if grants[c]["state"] != TAKEN_BACK:
-                return 1
-            return 0 if grants[c].get("typed") else 2
-
-        return sorted(ids, key=lambda c: (
-            c not in done, kind(c), stages.get(c, WAITING), grants[c]["at"]))
+        return sorted(ids, key=lambda c: _let_go_key(
+            grants[c], c in done, stages.get(c, WAITING)))
 
     held = [c for c, g in grants.items()
             if g["tab"] == tab and g["state"] == HELD

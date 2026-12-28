@@ -93,6 +93,8 @@ struct TestMachinesTile: View {
         let reading: TestMachineReading
         let run: TestMachineRun?
         let words: String
+        /// "15 GB free", only where that is little.
+        var room = ""
     }
 
     /// Nothing on an older daemon, nor where this Mac holds no code to send
@@ -112,7 +114,9 @@ struct TestMachinesTile: View {
                 words = "Last heard from at \(TestMachineWords.time(old))"
             }
             return Line(id: machine.id, name: machine.name, state: machine.state,
-                        reading: machine.reading, run: machine.runs.first, words: words)
+                        reading: machine.reading, run: machine.runs.first, words: words,
+                        room: machine.reading.diskIsLow
+                            ? "\(machine.reading.diskGb ?? 0) GB free" : "")
         }
         let here = section.here
         lines.append(Line(id: "", name: "This Mac",
@@ -138,6 +142,7 @@ struct TestMachinesTile: View {
         } else {
             parts.append(line.words)
         }
+        if !line.room.isEmpty { parts.append(line.room) }
         return parts.joined(separator: ", ")
     }
 
@@ -271,6 +276,10 @@ private struct TestMachineTileLine: View {
                 .lookFont(.body).foregroundStyle(Look.muted)
                 .lineLimit(folded ? 2 : 1)
                 .frame(minWidth: 0, idealWidth: 330, maxWidth: .infinity, alignment: .leading)
+        }
+        if !line.room.isEmpty {
+            Text(line.room).lookFont(.body).monospacedDigit()
+                .foregroundStyle(Look.warning).fixedSize()
         }
     }
 }
