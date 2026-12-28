@@ -566,10 +566,10 @@ TERMINAL_TOO_LONG_REFUSAL = "That is too long for one line of terminal input."
 #: two Comm messages to Lead Agents each picked "Finish off").
 TERMINAL_QUESTION_REFUSAL = ("That session is asking you a question — answer it "
                              "first; nothing was typed.")
-#: The phone may not type a control character: two Ctrl-Cs quit the CLI,
-#: Escape cancels a turn and an arrow-key sequence recalls history —
-#: `message_card`'s own test (`ord(c) < 32 or ord(c) == 127`), for its
-#: reason, and the third thing a terminal can do that a channel cannot.
+#: The phone may not type a control character other than a tab or a line
+#: break: two Ctrl-Cs quit the CLI, Escape cancels a turn and an arrow-key
+#: sequence recalls history, the third thing a terminal can do that a channel
+#: cannot.
 TERMINAL_CONTROL_REFUSAL = ("Control characters are not typed from the phone — "
                             "Ctrl-C, Escape and the arrow keys belong in front "
                             "of the machine.")
@@ -15376,8 +15376,8 @@ class BobDaemon(BoardVerbsMixin, CardSizeMixin, IssueVerbsMixin,
         is `TERMINAL_PROMPT_REFUSAL` on both doors (the same set `can_close`
         reads — the dialog reads Enter as "confirm the highlighted
         choice"); from the phone, an empty line is `TERMINAL_EMPTY_REFUSAL`
-        and a control character is `TERMINAL_CONTROL_REFUSAL`. The desk
-        still types a bare Enter.
+        and a control character other than a tab or a line break is
+        `TERMINAL_CONTROL_REFUSAL`. The desk still types a bare Enter.
         """
         handle = self._pty_handle_for(session_id)
         if handle is None:
@@ -16220,10 +16220,12 @@ class BobDaemon(BoardVerbsMixin, CardSizeMixin, IssueVerbsMixin,
         if from_phone:
             if not text.strip():
                 return False, TERMINAL_EMPTY_REFUSAL
-            # Every C0 byte and DEL but the paste's own line breaks: `\x03`
-            # twice quits the CLI, `\x1b` cancels a turn, `\x1b[A` recalls
-            # history. `message_card`'s test, for its reason.
-            if any((ord(c) < 32 and c != "\n") or ord(c) == 127 for c in text):
+            # Every C0 byte and DEL but the paste's own line breaks and the
+            # tab: `\x03` twice quits the CLI, `\x1b` cancels a turn, `\x1b[A`
+            # recalls history. A tab is never typed as a tab key outside a
+            # paste (`typed_line.spell_tabs`), so it is only a space.
+            if any((ord(c) < 32 and c not in "\n\t") or ord(c) == 127
+                   for c in text):
                 return False, TERMINAL_CONTROL_REFUSAL
         # The words as they were asked for, unfenced: what a retype after a
         # reload sends again (`_typed_line_fate`).

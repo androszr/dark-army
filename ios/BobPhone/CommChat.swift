@@ -532,12 +532,26 @@ enum CommChat {
         /// The `seq` of the turn that recorded it: held while the echo would
         /// still wait, so that turn never answers for a second message.
         var turn: Int? = nil
+        /// Set when that turn holds its words in another order: it arrived
+        /// changed, and `arrived` is what the turn says.
+        var changedSeq: Int? = nil
+        var arrived: String = ""
+    }
+
+    /// Which turn recorded a message, and whether the words arrived changed.
+    struct Heard: Equatable {
+        /// An index into the turns asked about.
+        var turn: Int
+        var changed: Bool
     }
 
     static let sendingMark = "sending…"
     static let takenMark = "sent"
     /// How long an echo waits for its turn before it is dropped.
     static let echoLifetime = 180.0
+    /// How long a resend is still waited for: a long turn records it late,
+    /// and the button must not offer a second one meanwhile.
+    static let resendHold = 3600.0
     /// A sent message is matched only to a person's turn written after the
     /// press, less this much for two clocks to differ.
     static let clockSlack = 30.0
@@ -564,8 +578,9 @@ enum CommChat {
     /// that hold them; or the same non-blank characters in another order, at
     /// least `damagedLeast` of them, which is what a reader that misplaced a
     /// piece of a typed line writes. One turn records one message, the best
-    /// match first, then the earlier message.
-    static func heard(_ sent: [Sent], turns: [Turn]) -> [Int?] {
+    /// match first, then the earlier message. Only the last of the three is
+    /// a changed arrival.
+    static func heard(_ sent: [Sent], turns: [Turn]) -> [Heard?] {
         func letters(_ text: String) -> [UInt32] {
             text.unicodeScalars.filter { !$0.properties.isWhitespace }.map(\.value).sorted()
         }
@@ -577,7 +592,7 @@ enum CommChat {
             .filter { turns[$0].kind == "user"
                 && (first <= 0 || turns[$0].ts <= 0 || turns[$0].ts >= first - clockSlack) }
             .map { (at: $0, ts: turns[$0].ts, text: normalised(turns[$0].text)) }
-        var out: [Int?] = sent.map { _ in nil }
+        var out: [Heard?] = sent.map { _ in nil }
         var used: Set<Int> = []
         let order = sent.indices.sorted { (sent[$0].at, $0) < (sent[$1].at, $1) }
         for rank in 0..<3 {
@@ -596,7 +611,7 @@ enum CommChat {
                     }
                 }
                 guard let found else { continue }
-                out[i] = found.at
+                out[i] = Heard(turn: found.at, changed: rank == 2)
                 used.insert(found.at)
             }
         }
@@ -611,25 +626,133 @@ enum CommChat {
     }
 
     /// The echoes worth holding: not older than `echoLifetime` unless
-    /// refused, each recorded one naming its turn.
+    /// refused or arrived changed, each recorded one naming its turn. A
+    /// changed one goes once a later turn holds its words.
     static func settled(_ echoes: [Echo], turns: [Turn], now: Double) -> [Echo] {
-        var list = echoes.filter { !$0.refusal.isEmpty || now - $0.sentAt < echoLifetime }
-        let used = Set(list.compactMap(\.turn))
-        let free = turns.filter { !used.contains($0.seq) }
-        let open = list.indices.filter { list[$0].refusal.isEmpty && list[$0].turn == nil }
-        let sent = open.map { Sent(needle: normalised(list[$0].text), at: list[$0].sentAt, loose: true) }
-        for (i, found) in zip(open, heard(sent, turns: free)) {
-            if let found { list[i].turn = free[found].seq }
+        func young(_ echo: Echo) -> Bool {
+            !echo.refusal.isEmpty || echo.changedSeq != nil || now - echo.sentAt < echoLifetime
         }
-        return list
+        var list = echoes.filter { echo in
+            guard let seq = echo.changedSeq else { return true }
+            return !madeGood(echo.text, after: seq, turns: turns)
+        }
+        var used = Set(list.compactMap(\.turn))
+        func record(_ open: [Int]) {
+            guard !open.isEmpty else { return }
+            let free = turns.filter { !used.contains($0.seq) }
+            let sent = open.map { Sent(needle: normalised(list[$0].text), at: list[$0].sentAt, loose: true) }
+            for (i, found) in zip(open, heard(sent, turns: free)) {
+                guard let found else { continue }
+                let turn = free[found.turn]
+                list[i].turn = turn.seq
+                used.insert(turn.seq)
+                if found.changed {
+                    list[i].changedSeq = turn.seq
+                    list[i].arrived = turn.text
+                }
+            }
+        }
+        let open = list.indices.filter { list[$0].refusal.isEmpty && list[$0].turn == nil }
+        record(open.filter { young(list[$0]) })
+        // One past its lifetime is matched after the others, and stays only
+        // where it turns out to have arrived changed.
+        record(open.filter { !young(list[$0]) })
+        func awaitsItsTurn(_ echo: Echo) -> Bool {
+            echo.turn == nil && now - echo.sentAt < resendHold && list.contains {
+                $0.changedSeq != nil && resending($0.text, after: $0.sentAt, in: [echo])
+            }
+        }
+        return list.filter { young($0) || awaitsItsTurn($0) }
     }
 
-    /// The echoes still to draw: not recorded, and not older than
+    /// The echoes still to draw at the foot: not recorded, and not older than
     /// `echoLifetime` unless refused (a refusal stays until the next send).
     static func pending(_ echoes: [Echo], turns: [Turn], now: Double) -> [Echo] {
         settled(echoes, turns: turns, now: now).filter {
-            !$0.refusal.isEmpty || ($0.turn == nil && !normalised($0.text).isEmpty)
+            !$0.refusal.isEmpty || ($0.turn == nil && now - $0.sentAt < echoLifetime
+                && !normalised($0.text).isEmpty)
         }
+    }
+
+    // MARK: a message that arrived changed
+
+    /// One message recorded with its words in another order, drawn under the
+    /// turn `seq` that recorded it.
+    struct Changed: Equatable, Identifiable {
+        var id: String
+        var seq: Int
+        var typed: String
+        var arrived: String
+        /// A send of the typed words is on its way and not yet recorded.
+        var resending: Bool = false
+    }
+
+    static let changedMark = "arrived changed"
+    static let typedTitle = "You typed"
+    static let receivedTitle = "It received"
+    static let resendTitle = "Send it again as typed"
+    static let keepTitle = "It is fine"
+    static let resendLead = "My last message reached you with some words out of place. "
+        + "This is what I typed: "
+
+    /// The marks to draw, out of `settled` echoes. A press the Mac never
+    /// took, or refused, is never called changed.
+    static func changed(_ echoes: [Echo], turns: [Turn]) -> [Changed] {
+        echoes.compactMap { echo in
+            guard let seq = echo.changedSeq, echo.taken, echo.refusal.isEmpty,
+                  !madeGood(echo.text, after: seq, turns: turns) else { return nil }
+            return Changed(id: echo.id, seq: seq, typed: echo.text, arrived: echo.arrived,
+                           resending: resending(echo.text, after: echo.sentAt, in: echoes))
+        }
+    }
+
+    /// Whether a message holding `typed`, sent after `at`, is still waiting
+    /// for its turn. A refused one is not.
+    static func resending(_ typed: String, after at: Double, in echoes: [Echo]) -> Bool {
+        let want = normalised(typed)
+        guard !want.isEmpty else { return false }
+        return echoes.contains {
+            $0.refusal.isEmpty && $0.turn == nil && $0.sentAt > at
+                && normalised($0.text).contains(want)
+        }
+    }
+
+    /// Whether a person's turn after `seq` holds these words: the message has
+    /// since arrived whole.
+    static func madeGood(_ text: String, after seq: Int, turns: [Turn]) -> Bool {
+        let want = normalised(text)
+        guard !want.isEmpty else { return true }
+        return turns.contains { $0.kind == "user" && $0.seq > seq && normalised($0.text).contains(want) }
+    }
+
+    /// What **Send it again as typed** sends: the typed words, said to be the
+    /// right ones; the words alone where both would pass `limit`.
+    static func resendLine(_ typed: String, limit: Int) -> String {
+        // A resend that arrived changed too is led once, not twice.
+        let words = typed.hasPrefix(resendLead) ? String(typed.dropFirst(resendLead.count)) : typed
+        let line = resendLead + words
+        return line.unicodeScalars.count <= limit ? line : words
+    }
+
+    /// One word of either version, `moved` where the other lacks it there.
+    struct WordMark: Equatable {
+        var word: String
+        var moved: Bool
+    }
+
+    static func wordMarks(typed: String, arrived: String) -> (typed: [WordMark], arrived: [WordMark]) {
+        let before = typed.split(whereSeparator: { $0.isWhitespace }).map(String.init)
+        let after = arrived.split(whereSeparator: { $0.isWhitespace }).map(String.init)
+        var removed: Set<Int> = []
+        var inserted: Set<Int> = []
+        for change in after.difference(from: before) {
+            switch change {
+            case .remove(let offset, _, _): removed.insert(offset)
+            case .insert(let offset, _, _): inserted.insert(offset)
+            }
+        }
+        return (before.enumerated().map { WordMark(word: $1, moved: removed.contains($0)) },
+                after.enumerated().map { WordMark(word: $1, moved: inserted.contains($0)) })
     }
 
     // MARK: the pace and the words
