@@ -1816,7 +1816,7 @@ live item as the answer is applied (`chief.CHAT_RISKY_REFUSAL`), unless
 `all recommended`, a lone letter, several codes in one line and a `group`
 never answer it; the ordinary answers in the same reply still go through. The
 Mac and the phone still answer risky ones one by one; a marked item sits in
-the risky lane, outside the bulk press. A Delivery Lead's fix question is a
+the risky lane, outside the bulk press. A Delivery Agent's fix question is a
 risky one like any other, so a counted code on it is the person's press.
 
 **The proof of a risky code.** Only a line Dark Army carried into his chat
