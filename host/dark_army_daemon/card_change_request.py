@@ -9,8 +9,11 @@ from __future__ import annotations
 
 import unicodedata
 
-#: The longest words accepted. `AnotherPass.maxChars` (Swift) matches.
-MAX_CHARS = 1000
+#: The longest words accepted. `AnotherPass.maxChars` (Swift) matches. The bound
+#: is the card's thread note, the only record of the words once a Start has
+#: taken them: `len(thread_note(words))` must fit `board.MAX_MESSAGE_CHARS`
+#: (4000) or the note silently loses the tail.
+MAX_CHARS = 3900
 
 TOO_LONG_REFUSAL = f"what should change is longer than {MAX_CHARS} characters"
 

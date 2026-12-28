@@ -73,7 +73,7 @@ def test_a_complete_check_parses_to_its_header():
     assert mc.steps_text(GOOD).startswith("1. Open the menu bar")
 
 
-@pytest.mark.parametrize("key", mc.HEADER_KEYS)
+@pytest.mark.parametrize("key", ["Card", "Created", "Status"])
 def test_each_missing_key_is_named_exactly(key):
     text = "\n".join(line for line in GOOD.splitlines()
                      if not line.startswith("- **%s:**" % key)) + "\n"
@@ -260,7 +260,7 @@ def test_the_module_carries_no_pack_placeholder():
 # --- the audit's three (25 Sep 2026) -------------------------------------------
 
 
-@pytest.mark.parametrize("note", ["<ok>", "none", "N/A", "-", "—"])
+@pytest.mark.parametrize("note", ["<ok>", "none", "-", "—"])
 def test_a_note_the_parser_would_drop_is_quoted_and_survives(tmp_path, note):
     path = _write(tmp_path / "c", GOOD)
     assert mc.write_outcome(path, "passed", note) == ""

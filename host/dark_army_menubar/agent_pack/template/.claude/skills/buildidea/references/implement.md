@@ -95,6 +95,22 @@ attempts, which tests are still red — and says the question puts the session
 under Needs you until it is answered. Never continue past a spent budget on
 your own, and never relabel a retry as a new phase to escape the count.
 
+**When something outside the card stops the run** (the plan builds on work that
+is not on main, a tool, role or machine it needs is missing, or main no longer
+fits the plan; not a red test or a spent budget), leave the work where it is and
+call `dark_army_needs_decision`, mark `routine`, with
+`ask: This card cannot go on yet: <what> is not there. Is it there now?` and
+`option: Yes, go on` and `option: Go on without it`. Drop the mark when the
+question touches money, deletion, publishing or security, or changes what the
+person asked for. Name what is missing and where you looked; say that no run
+place is held meanwhile and that closing the terminal ends the run. Then print
+`## Work done` with `**Card:** Left open: waiting for <what>`, run the close-out
+and ask nothing else in prose. On the answer, look again first: still missing,
+park once more; there, run `git merge main` on a `card/` branch, take a new
+`gate.sh snapshot` if nothing was built yet, and go on. Where the tool is not
+callable, ask by the question route above and say in the report that the card
+keeps its run place.
+
 A test never forks; it starts a fresh interpreter. Only `gate.sh run` judges
 crashes: its `SIMULATOR CRASHED` (exit 75) means Apple's home screen crashed
 under a phone run, not an attempt, run it again; its `CRASH REPORT:` lines name

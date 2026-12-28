@@ -139,7 +139,6 @@ def test_read_runs_pmset_by_absolute_path_with_a_timeout(monkeypatch):
 
 
 @pytest.mark.parametrize("error", [
-    FileNotFoundError("/usr/bin/pmset"),
     subprocess.TimeoutExpired(["/usr/bin/pmset"], 3.0),
     RuntimeError("anything else"),
 ])

@@ -351,6 +351,20 @@ _MACHINE_PROMPTS = (
     "Another Claude session sent a message:\n<agent-message ",
 )
 
+#: How a line Dark Army itself puts into a session opens. Nobody typed it.
+_OWN_PROMPTS = ("BRIEFING from Dark Army", "AUTOPILOT:", "ANALYTICS REVIEW ",
+                "Goal thread: ", "From Dark Army, for the card")
+
+
+def _is_own_prompt(text: str) -> bool:
+    """Whether `text` is Dark Army's own line: a fixed opening, or a channel
+    event of its own (`kind="fleet"`; `kind="user"` is the person)."""
+    text = text.lstrip()
+    if text.startswith(_OWN_PROMPTS):
+        return True
+    return (text.startswith('<channel source="')
+            and ' kind="fleet"' in text.partition(">")[0])
+
 
 def _on_prompt(hook: dict, seen: dict) -> dict:
     body = {"event": "dismiss", "hook": "UserPromptSubmit"}
@@ -358,6 +372,8 @@ def _on_prompt(hook: dict, seen: dict) -> dict:
     prompt = hook.get("prompt")
     if isinstance(prompt, str) and prompt.lstrip().startswith(_MACHINE_PROMPTS):
         body["machine_prompt"] = True
+    elif isinstance(prompt, str) and _is_own_prompt(prompt):
+        body["own_prompt"] = True
     return _stamped(seen, body)
 
 

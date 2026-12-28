@@ -19,6 +19,7 @@ time machine-wide. Everything that reaches its argv is built by
 `issue_report`'s checked builders.
 """
 import asyncio
+import base64
 import datetime
 import hmac
 import logging
@@ -27,13 +28,17 @@ import shutil
 import subprocess
 import tempfile
 
+from . import analytics
 from . import analytics_review
 from . import card_source
+from . import devices
 from . import dispatch
 from . import enrollment
 from . import issue_report
 from . import merges
 from . import papercut
+from . import paths
+from . import relay
 from . import run_figures as run_figures_mod
 from . import work_record
 from . import worktrees
@@ -64,6 +69,65 @@ def _first_sentence(text: str, limit: int = 400) -> str:
     return text[:limit]
 
 
+# --- secrets kept on disk, for redaction only -------------------------------
+# Read fresh for each report, on an executor. Never cached, never logged.
+
+def _key_forms(raw) -> list:
+    """The forms a binary key is pasted in. Unpadded base64 also takes out a
+    padded paste, leaving its `=`."""
+    if not raw:
+        return []
+    return [base64.b64encode(raw).decode("ascii").rstrip("="), raw.hex()]
+
+
+def _enrolment_keys() -> list:
+    return [key for root in enrollment.enrolled_roots()
+            for key in enrollment.keys_at(root)]
+
+
+def _relay_keys() -> list:
+    found = [relay.get_push_secret()]
+    for device_id in list(relay.load().get("channels") or {}):
+        found += _key_forms(relay.channel_key(device_id))
+        # The two push tokens are stored as text and pasted as they are.
+        found += [relay.push_token(device_id), relay.activity_token(device_id)]
+        # The pass each phone shows the relay is only ever sent as hex.
+        found.append(relay.pass_for_device(device_id))
+    return [secret for secret in found if secret]
+
+
+def _device_keys() -> list:
+    return [form for entry in devices.paired()
+            for form in _key_forms(devices.home_key(entry.get("id")))]
+
+
+def _analytics_keys() -> list:
+    """The personal key, which reads data back; the project key is public."""
+    key = analytics.read_config(paths.ANALYTICS_PATH).get("personal_api_key")
+    return [key] if isinstance(key, str) else []
+
+
+_STORED_SECRETS = (
+    ("enrolment", _enrolment_keys),
+    ("relay", _relay_keys),
+    ("devices", _device_keys),
+    ("analytics", _analytics_keys),
+)
+
+
+def _stored_secrets() -> list:
+    """Every reader's secrets. One that fails is skipped: a report is never
+    stopped, and only the source and the error's class are logged."""
+    found = []
+    for word, reader in _STORED_SECRETS:
+        try:
+            found += reader()
+        except Exception as exc:  # noqa: BLE001 - redaction is best effort
+            logger.debug("issue redaction: %s unreadable (%s)",
+                         word, type(exc).__name__)
+    return found
+
+
 class IssueVerbsMixin:
     # --- the agent's door ---------------------------------------------------
 
@@ -74,6 +138,14 @@ class IssueVerbsMixin:
             if isinstance(entry, dict):
                 found.append(entry.get("secret"))
         return [str(s) for s in found if s]
+
+    async def _issue_secrets(self) -> list:
+        """The tokens in memory (read on the loop, which owns them) plus the
+        keys on disk (read on the executor)."""
+        held = self._issue_known_secrets()
+        stored = await asyncio.get_running_loop().run_in_executor(
+            None, _stored_secrets)
+        return list(dict.fromkeys(held + stored))
 
     @staticmethod
     def _short_commit(root: str) -> str:
@@ -165,7 +237,7 @@ class IssueVerbsMixin:
                    if p.get("root")}.get(root, own_project or os.path.basename(root))
 
         home = str(os.path.expanduser("~"))
-        secrets_known = self._issue_known_secrets()
+        secrets_known = await self._issue_secrets()
         removed = 0
         clean = dict(fields)
         for key in issue_report.FIELD_LIMITS:
@@ -383,7 +455,7 @@ class IssueVerbsMixin:
                    if p.get("root")}.get(root, own_project or os.path.basename(root))
 
         home = str(os.path.expanduser("~"))
-        secrets_known = self._issue_known_secrets()
+        secrets_known = await self._issue_secrets()
         removed = 0
         clean = dict(fields)
         for key in papercut.FIELD_LIMITS:
@@ -674,10 +746,11 @@ class IssueVerbsMixin:
         for name in wanted:
             if name not in have:
                 await self._run_gh(issue_report.argv_label_create(gh, name), cwd)
+        secrets_known = await self._issue_secrets()
         text, _n = issue_report.redact(
             str(card.get("prompt") or ""), root=root,
             home=str(os.path.expanduser("~")),
-            known_secrets=self._issue_known_secrets())
+            known_secrets=secrets_known)
         body_path = await loop.run_in_executor(None, self._write_draft, text)
         try:
             argv = issue_report.argv_issue_create(gh, title, body_path, wanted)
@@ -700,6 +773,6 @@ class IssueVerbsMixin:
                 first = "GitHub's answer was not an issue address"
             first, _n = issue_report.redact(
                 first, root=root, home=str(os.path.expanduser("~")),
-                known_secrets=self._issue_known_secrets())
+                known_secrets=secrets_known)
             await self._record_issue(card_id, "failed", note=first[:200])
         return ""

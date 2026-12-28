@@ -100,6 +100,173 @@ READY_MERGE_WORD_REFUSAL = (
     "Lead for Review & merge, or hold it. If your tool has no persons_word, "
     "tell the person this chat must be closed and opened once.")
 
+#: The one answer to a request for a higher test limit, whoever asks and
+#: whichever way (`docs/test-budget.md`). It says nothing of the person's own
+#: words, which alone open a question, so it sends nobody to fetch them.
+RAISE_REFUSAL = (
+    "The Chief Agent says no: the test limit is not raised. Take other tests "
+    "out until the change fits, as docs/test-budget.md, *How to take a test "
+    "out*, says: never a protected test, never one that alone catches a "
+    "fault. Ask nobody for a raise.")
+#: The line `tools/suite_budget.py ask-raise` prints
+#: (`daemon_test_limits.py`).
+RAISE_WISH = re.compile(
+    r"(host|panel|phone|other) \+(\d{1,4}) tests \+(\d{1,4}\.\d\d) s "
+    r"on (\S{1,200}) as ([0-9a-f]{64}) because (.+)")
+#: The words that name the limit on tests, not a parallel or usage limit.
+TEST_LIMIT_NAMES_RE = re.compile(
+    r"\btests?[- ](?:limit|budget|ceiling)s?\b"
+    r"|\b(?:limit|ceiling|budget)s? (?:on|for|of) (?:the )?"
+    r"(?:(?:host|panel|phone|other) )?tests?\b(?![ -](?:run|timeout|worker))"
+    r"|\bbudget\.json\b|\bask-raise\b", re.I)
+#: The longest text read for a request to raise.
+_RAISE_CHARS = 4000
+
+
+def sentences(text) -> list:
+    """The sentences of `text`, one line never running into the next."""
+    return [s.strip() for s in re.split(
+        r"(?<=[.!?])\s+|\n+", str(text or "")[:_RAISE_CHARS]) if s.strip()]
+
+
+_LIMIT = "(?:" + TEST_LIMIT_NAMES_RE.pattern + ")"
+_VERBS = (r"(?:rais(?:e|es|ed|ing)|increas(?:e|es|ed|ing)"
+          r"|(?:lift|bump|loosen|extend)(?:s|ed|ing)?)")
+#: The raise takes the limit as its object, whichever side of it stands; a
+#: sentence that only mentions both is no request.
+_RAISE_FORMS = tuple(re.compile(p, re.I) for p in (
+    r"\b(?:" + _VERBS + r"(?:\s+up)?|higher)\s+(?:(?:the|a|an|our|its|this|that|"
+    r"my|your|their|one|both|host(?:['\u2019]s)?|panel|phone|other|main|new|current|"
+    r"(?:card|branch|suite)['\u2019]s|per-suite|"
+    r"(?:ceiling|limit|number|seconds)s? (?:in|of|on))\s+){0,4}" + _LIMIT,
+    _LIMIT + r"\s+(?:(?:for|of) (?:(?:the|this|that|my|our)\s+)?[\w'\u2019-]+\s+)?"
+    r"(?:(?:by|to|from)\s+[\w.]+(?:\s+tests?)?\s+)?"
+    r"(?:(?:should|can|could|may|might|must|will|would|needs?|has|have|to|be|is|"
+    r"go|goes|get|gets|being|set)\s+){0,4}"
+    r"(?:higher|raised|raising|lifted|increased|loosened|extended|bumped|"
+    r"(?:go|goes|going|move|moves) up)\b",
+    _LIMIT + r"[^.?!]{0,80}\b(?:rais(?:e|ing)|lift(?:ing)?|increas(?:e|ing)|"
+    r"bump(?:ing)?|loosen(?:ing)?|extend(?:ing)?) (?:it|them)\b",
+    r"\b(?:a|an) " + _LIMIT + r" (?:raise|increase)\b",
+    r"\ba raise (?:of|to|in|for|on) (?:(?:the|both|our|this|its) )?"
+    r"(?:(?:host|panel|phone|other) )?" + _LIMIT,
+    r"\b(?:raise|lift|increase|bump|extend) (?:it|them)\b[,;:]? "
+    r"(?:(?:because|since|as) )?(?:the )?(?:(?:host|panel|phone) )?" + _LIMIT,
+    r"\brun(?:ning)?\s+(?:\S+\s+){0,2}`?(?:suite_budget\.py\s+)?ask-raise\b"))
+#: Before such a form, words that talk about a request and make none.
+_ABOUT_A_REQUEST_RE = re.compile(
+    r"\brefus\w*\b[^,;:]{0,40}$"
+    r"|(?:\b(?:for|about|of|when|whenever)|^(?:should|does|do|will|would|can|"
+    r"could|is|are)) (?:(?:a|an|the|any|every) )?(?:request|ask|attempt)s? to\s*$",
+    re.I)
+#: Quoted words are a name or a title, never the ask.
+_QUOTATION_RE = re.compile(
+    r"\"[^\"\n]*\"|\u201c[^\u201d\n]*\u201d|\u00ab[^\u00bb\n]*\u00bb"
+    r"|(?<!\w)'[^\n]*?'(?!\w)|(?<!\w)\u2018[^\n]*?\u2019(?!\w)")
+_OVER_RE = re.compile(
+    r"\btests? (?:over|too many)\b|\btoo many tests\b"
+    r"|\bover (?:the |its |our )?(?:(?:host|panel|phone|other) )?(?:test )?"
+    r"(?:limit|budget|ceiling)\b", re.I)
+_BARE_WHAT_RE = re.compile(
+    r"(?:(?:so|and),? )?(?:what (?:should|do|shall|can) (?:i|we) do|"
+    r"how (?:do|should|shall|can) (?:i|we) "
+    r"(?:proceed|continue|go on|handle (?:this|it)))"
+    r"(?: now| here| next| about (?:this|it))?\s*[?.!]?", re.I)
+#: What the change is about: a sentence naming one of these is context.
+_ABOUT_CHANGE_RE = re.compile(
+    r"\b(?:tests?|cases?|suites?|limits?|seconds?|budget(?:\.json)?|cards?|"
+    r"branch(?:es)?|changes?)\b", re.I)
+#: The same for an option, where "change the store" is another subject.
+_ABOUT_OPTION_RE = re.compile(
+    r"\b(?:tests?|cases?|suites?|limits?|budget(?:\.json)?|cards?|"
+    r"branch(?:es)?)\b", re.I)
+#: An answer that only says yes or no, naming nothing: the whole of it.
+_BARE_ANSWER_RE = re.compile(
+    r"(?:(?:yes|no)(?:,? (?:please|thanks|raise it|keep it|go ahead|do it|"
+    r"do not|don['\u2019]t|not now))?|not now|go ahead|raise it|keep it|"
+    r"do it|split it|don['\u2019]t)[.!?]?", re.I)
+_CLAUSE_JOIN_RE = re.compile(
+    r"\s*(?:;|,?\s+(?:and|or)\s+|,\s+(?=(?:which|what|should|can|could|shall|"
+    r"may|will|would|do|does|is|are|how)\b))\s*", re.I)
+
+
+def _every_clause(sentence, about) -> bool:
+    """Whether each clause of a joined sentence stays on the subject."""
+    parts = _CLAUSE_JOIN_RE.split(sentence)
+    return len(parts) < 2 or all(
+        about.search(p) or _BARE_ANSWER_RE.fullmatch(p)
+        or _BARE_WHAT_RE.fullmatch(p) for p in parts)
+
+
+def context_only(text, titles=()) -> bool:
+    """Whether words beside a request to raise ask nothing else: each sentence
+    that asks, asks for the raise or "what should I do"; each other one is
+    about the change."""
+    for sentence in sentences(text):
+        said = sentence.strip("*_ ")
+        if not said or _BARE_WHAT_RE.fullmatch(said):
+            continue
+        if not raise_question(said, titles=titles) and (
+                said.endswith("?") or not _ABOUT_CHANGE_RE.search(said)):
+            return False
+        if not _every_clause(said, _ABOUT_CHANGE_RE):
+            return False
+    return True
+
+
+def only_raise_text(text, titles=()) -> bool:
+    """`context_only` words of which at least one is about the limit."""
+    return context_only(text, titles) and any(
+        TEST_LIMIT_NAMES_RE.search(s) or _OVER_RE.search(s)
+        or raise_question(s, titles=titles) for s in sentences(text))
+
+
+def raise_option(option, titles=()) -> bool:
+    """Whether an answer beside a request to raise names no other subject."""
+    said = re.sub(r"\s*\(recommended\)\s*$", "", str(option or ""),
+                  flags=re.I).strip("*_ ")
+    if _BARE_ANSWER_RE.fullmatch(said):
+        return True
+    return ((raise_question("", [said], titles)
+             or bool(_ABOUT_OPTION_RE.search(said)))
+            and _every_clause(said, _ABOUT_OPTION_RE))
+
+
+def _asks_in(part, titles) -> bool:
+    """Whether one sentence or label asks for the raise itself."""
+    said = " ".join(part.split())
+    # Almost every sentence asks no raise: told before any title is read.
+    if not any(form.search(said) for form in _RAISE_FORMS):
+        return False
+    said = _QUOTATION_RE.sub(" ", said)
+    low = said.lower()
+    for title in titles:
+        whole = " ".join(str(title or "").split())
+        if len(whole) >= TITLE_PREFIX_CHARS and whole.lower() in low:
+            said = re.sub(re.escape(whole), " ", said, flags=re.I)
+            low = said.lower()
+    said = " ".join(said.split())
+    return any(not _ABOUT_A_REQUEST_RE.search(said[:found.start()])
+               for form in _RAISE_FORMS for found in form.finditer(said))
+
+
+def raise_question(question, options=(), titles=()) -> bool:
+    """Whether this asks for a higher limit on tests: one sentence, or one
+    option's label, raises that limit, or a line is `ask-raise`'s own. Quoted
+    words and card titles are not read. Pure; never raises."""
+    try:
+        text = str(question or "")[:_RAISE_CHARS]
+        if any(RAISE_WISH.fullmatch(" ".join(line.split()))
+               for line in text.splitlines()):
+            return True
+        labels = [_option_words(o)[0] for o in list(options or ())[:8]]
+        titles = list(titles or ())
+        return any(_asks_in(part, titles) for part in [
+            *sentences(text), *(x[:_RAISE_CHARS] for x in labels)])
+    except Exception:
+        return False
+
+
 #: What a briefing says of a finished card no Lead follows, and the head of
 #: the line when it becomes pressable after it finished.
 UNFOLLOWED_WORDS = ("no Lead follows it: hand it to a Lead for Review & "
@@ -319,6 +486,8 @@ _RANK_MARKS = ("\u2753", "\u21a9", "\u23f3", "\u26d4", "\u29d7", "\u26a0",
                "\u23cf", "\u23f8")
 #: How long a delegation waits for its answer before it is forgotten.
 DELEGATION_TTL_SECONDS = 6 * 3600
+#: The most later reports one hand-off carries, so a loop of hand-backs ends.
+MAX_LATER_REPORTS = 6
 #: The longest quote of a delegate's last words.
 QUOTE_CHARS = 600
 #: The longest quote of a Lead's answer, so it arrives whole where it fits.
@@ -371,11 +540,11 @@ CHIEF_ANSWER_SECONDS = 600
 #: The kinds of milestone handed to the coordinating tab.
 COORDINATION_KINDS = ("decision", "planned",
                       "finished", "stopped", "merged", "merge_stopped",
-                      "cancelled", "taken_back")
+                      "limits_stopped", "cancelled", "taken_back")
 #: The kinds that add no `⇢` line: Bob already gets `⤴` and `⛔`.
 #: `cancelled` adds none either: the verb's own answer told him.
-SILENT_COORDINATION_KINDS = ("merged", "merge_stopped", "cancelled",
-                             "taken_back")
+SILENT_COORDINATION_KINDS = ("merged", "merge_stopped", "limits_stopped",
+                             "cancelled", "taken_back")
 #: How long a run reads stopped before its coordinating tab is told.
 STOP_SETTLE_SECONDS = 15
 #: Said with every press that leaves a tab coordinating a card.
@@ -408,11 +577,23 @@ _COORDINATION_WHAT = {
                "that it landed"),
     "merge_stopped": ("its Review & merge was turned down ({ask}) \u2014 that "
                       "is the person's call; name it in your report"),
+    "limits_stopped": ("only the limit on tests stopped it, which is not the "
+                       "person's to answer: {ask}"),
     "cancelled": ("the person cancelled it: {ask}. Stop following it; never "
                   "start, merge or push it"),
     "taken_back": ("the Chief Agent took it back from this tab. Stop working "
                    "on it; never start, merge or push it"),
 }
+
+
+#: `limits_stopped`'s step: the first time, and from the second.
+LIMITS_AGAIN_STEP = (
+    "Press Review & merge (dark_army_review_merge) once more now; that review "
+    "starts by having it take tests out. Ask for no raise and put no question "
+    "to anybody")
+LIMITS_LAST_STEP = (
+    "It was already sent on once. Do not press again, ask for no raise: report "
+    "what still does not fit and what could be its own card")
 
 
 def coordination_text(kind: str, title: str, card_id: str, ask: str = "",
@@ -778,6 +959,8 @@ HELD_WHY_WORDS = {
             "yet; Dark Army is seeing to it", "Dark Army's line not sent yet"),
     "draft": ("unsent words are in its input box, and Dark Army cannot tell "
               "whose", "unsent words in its input box"),
+    "window": ("a window is open over its input box",
+               "window open in its terminal"),
     "limit": ("it is stopped on its usage limit", "usage limit"),
     "answer": ("its last answer has not been taken yet", "answer not taken"),
     "loop": ("its turn has not ended for {n} min (waiting in a shell loop)",
@@ -914,12 +1097,13 @@ def needs_plan(card) -> bool:
 def card_marks(cards) -> dict:
     """`{id: (column, link_state, health, title, project, review_phase,
     merge_state, review_verdict, needs_plan, awaits_press, unjudged,
-    limits_stop, merge_stop_mark)}` for every card the board snapshot carries.
-    Positions 5–7 follow a Review & merge press step by step; then
-    `needs_plan`, `merges.awaits_press`, why a blocked review ended with no
-    verdict (`merge_unjudged`), the test-limit word and the stop the daemon
-    published (`""` none; `None` on a bare stored row, which carries no
-    `needs_you` and is read by its merge state and verdict)."""
+    limits_stop, limits_only, merge_stop_mark)}` for every card the board
+    snapshot carries. Positions 5–7 follow a Review & merge press step by
+    step; then `needs_plan`, `merges.awaits_press`, why a blocked review ended
+    with no verdict (`merge_unjudged`), the test-limit word, whether that
+    limit alone holds the card and the stop the daemon published (`""` none;
+    `None` on a bare stored row, which carries no `needs_you` and is read by
+    its merge state and verdict)."""
     out = {}
     for card in cards or ():
         if not isinstance(card, dict):
@@ -940,6 +1124,7 @@ def card_marks(cards) -> dict:
                     merges.awaits_press(card),
                     str(card.get("merge_unjudged") or ""),
                     str(card.get("limits_stop") or ""),
+                    merges.limits_only(card),
                     _published_stop(card))
     return out
 
@@ -964,8 +1149,9 @@ def latch_pressable(prev, cards: dict) -> dict:
                         and mark[0] == "done" and before[0] == "done"
                         and mark[6] == before[6] and mark[7] == before[7]
                         # Older saved marks end before these words.
-                        and (tuple(mark[11:]) + ("", ""))[:2]
-                        == (tuple(before[11:]) + ("", ""))[:2])
+                        and (tuple(mark[11:12]) or ("",))
+                        == (tuple(before[11:12]) or ("",))
+                        and mark_of(mark) == mark_of(before))
         out[cid] = mark[:9] + (True,) + mark[10:] if seen else mark
     return out
 
@@ -1059,7 +1245,17 @@ def card_label(mark: tuple) -> str:
 
 def mark_of(mark: tuple) -> str:
     """The published stop on a `card_marks` entry, `""` for none."""
-    return str(mark[12] or "") if len(mark) > 12 else ""
+    return str(mark[13] or "") if len(mark) > 13 else ""
+
+
+def _limit_check(kind: str, mark: tuple) -> bool:
+    """Whether a red merge check stopped on the limit on tests alone."""
+    return kind == "checks_failed" and len(mark) > 12 and bool(mark[12])
+
+
+def stop_urgent(mark: tuple) -> bool:
+    """Whether the published stop is the person's: not a limit's red check."""
+    return not _limit_check(board_queue.stop_mark_kind(mark_of(mark)), mark)
 
 
 def stop_line(mark: tuple, label: str) -> str:
@@ -1067,15 +1263,21 @@ def stop_line(mark: tuple, label: str) -> str:
     kind = board_queue.stop_mark_kind(mark_of(mark))
     if kind == "review_stop":
         return _review_stop_line(mark[11], label)
-    words = merge_stop_words(kind, mark[10])
-    return (f"\u26d4 Merge stopped on {words}: "
-            f"{label} \u2014 the person's call")
+    return _merge_stop_line(kind, mark, label)
+
+
+def _merge_stop_line(kind: str, mark: tuple, label: str) -> str:
+    words = merge_stop_words(kind, mark[10] if len(mark) > 10 else "")
+    tail = ("the limit on tests alone, no raise: hand it to a Lead to "
+            "have tests taken out" if _limit_check(kind, mark)
+            else "the person's call")
+    return f"\u26d4 Merge stopped on {words}: {label} \u2014 {tail}"
 
 
 def _review_stop_line(word: str, label: str) -> str:
     if word in merges.LIMITS_STOP_WORDS:
-        tail = ("file each line it printed as card_id test-limits"
-                if word == "unasked"
+        tail = ("no raise: hand it to a Lead to have tests taken out"
+                if word == "refused"
                 else merges.stop_words({"limits_stop": word}))
         return ("\u26d4 Review stopped only on the test limits: "
                 f"{label} \u2014 {tail}")
@@ -1093,20 +1295,18 @@ def _review_lines(before: tuple, mark: tuple, label: str) -> tuple[list, bool]:
         lines.append(f"{_REVIEW_PHASE_LINES[phase]}: {label}")
     # A published card speaks through its stop's mark; a bare row through
     # its merge state and verdict.
-    published = len(mark) > 12 and mark[12] is not None
+    published = len(mark) > 13 and mark[13] is not None
     if merge != was[1]:
         if merge == "merged":
             lines.append(f"\u2934 Merged: {label}")
         elif not published and merge in _MERGE_STOP_WORDS:
-            urgent = True
-            words = merge_stop_words(merge, mark[10] if len(mark) > 10 else "")
-            lines.append(f"\u26d4 Merge stopped on {words}: "
-                         f"{label} \u2014 the person's call")
+            urgent = not _limit_check(merge, mark)
+            lines.append(_merge_stop_line(merge, mark, label))
     word = mark[11] if len(mark) > 11 else ""
     new_stop = verdict == "stop" and was[2] != "stop"
     if published:
         if mark_of(mark) and mark_of(mark) != mark_of(before):
-            urgent = True
+            urgent = stop_urgent(mark)
             lines.append(stop_line(mark, label))
         elif new_stop and word == "approved":
             urgent = False
@@ -1146,7 +1346,7 @@ def diff(prev_cards: dict, cur_cards: dict, prev_wait: dict,
         if before is None:
             if mark_of(mark):
                 # An old finished card back on the frame for its stop.
-                urgent = True
+                urgent = urgent or stop_urgent(mark)
                 lines.append(stop_line(mark, f"{title}{where}"))
                 continue
             lines.append(f"\uff0b New card in {_COLUMN_WORDS.get(column, column)}: "
@@ -1779,11 +1979,28 @@ def question_owner(words, refused: bool = False, titles=(),
         return "person"
     if _RISKY_RE.search(block) or _PERSONS_RE.search(block):
         return "person"
+    if asks_raise(text, titles):
+        return "chief"
     if SETTLE_MARKER.lower() in text[b.start:b.after].lower():
         return "chief"
     if refused and _PERMISSION_RE.search(block):
         return "chief"
     return "person"
+
+
+def asks_raise(words, titles=()) -> bool:
+    """Whether a closing block asks for a higher limit on tests and nothing
+    else."""
+    text = str(words or "")
+    b = ask_block(text)
+    if b is None:
+        return False
+    asked = "\n".join(row for row in text[b.after:b.end].splitlines()
+                      if not _OPTION_RE.match(row))
+    labels = [o["label"] for o in parse_ask(text)["options"]]
+    return (raise_question(asked, labels, titles)
+            and only_raise_text(asked, titles)
+            and all(raise_option(x, titles) for x in labels))
 
 
 def names_risk(words) -> bool:
@@ -1795,7 +2012,8 @@ def names_risk(words) -> bool:
     return bool(_RISKY_RE.search(block) or _PERSONS_RE.search(block))
 
 
-def settle_line(target: str, words: str, label: str = "") -> str:
+def settle_line(target: str, words: str, label: str = "",
+                titles=()) -> str:
     """The line for a block the Chief Agent settles himself; it enters no
     queue."""
     text = str(words or "")
@@ -1807,7 +2025,10 @@ def settle_line(target: str, words: str, label: str = "") -> str:
     head = f"\u26a0 {who_of(target, label)}{web} {SETTLE_WORDS}"
     if about:
         head += f" (about: {about})"
-    return f"{head}: {_one_line(text, QUOTE_CHARS)}"
+    # A raise has one answer, carried with the question.
+    answer = (f" \u2014 answer it with exactly this: {RAISE_REFUSAL}"
+              if asks_raise(words, titles) else "")
+    return f"{head}: {_one_line(text, QUOTE_CHARS)}{answer}"
 
 
 #: The queue of questions waiting on the person (`state["open_asks"]`).
@@ -2092,6 +2313,64 @@ MAX_ANSWER_CHARS = 1000
 #: The file's shape version.
 QUEUE_VERSION = 1
 
+#: Whose Blocking items are announced once (`queue_notifies`): a card's own
+#: decision already buzzes on its own path.
+QUEUE_NOTIFY_SOURCES = ("delegate", "chief")
+#: The buzz's third line: fixed words, so no queue words leave the Mac.
+QUEUE_NOTIFY_NEED = "Answer it in the Chief Agent's queue"
+#: How many closed questions stay remembered, and for how long.
+QUEUE_NOTIFIED_MAX = 64
+QUEUE_NOTIFIED_FORGET_SECONDS = 86400
+
+
+def queue_notifies(item: dict) -> bool:
+    """Whether this item is announced: one that has stopped an agent, filed
+    by a Lead or the Chief Agent."""
+    return (item.get("lane") == "blocking"
+            and item.get("source") in QUEUE_NOTIFY_SOURCES)
+
+
+def queue_notify_key(source: str, session_id: str, question: str) -> str:
+    """What makes a question the same one for the alert. The Chief Agent's
+    own items key on the question alone: his session id changes across a
+    restart or `/clear`."""
+    sid = "" if source == "chief" else str(session_id or "")
+    text = " ".join(str(question or "").split())
+    raw = "\0".join((str(source or ""), sid, text))
+    return hashlib.sha256(raw.encode("utf-8", "replace")).hexdigest()[:16]
+
+
+def load_notified(path) -> dict:
+    """`{key: epoch}` of the questions already announced, from the queue
+    file's `notified` map. A missing or bad file or map reads as `{}`; an
+    entry whose value is not a positive number is dropped."""
+    try:
+        raw = json.loads(Path(path).read_text(encoding="utf-8"))
+    except (OSError, ValueError, UnicodeError):
+        return {}
+    notified = raw.get("notified") if isinstance(raw, dict) else None
+    if not isinstance(notified, dict):
+        return {}
+    out: dict = {}
+    for key, value in notified.items():
+        if isinstance(value, bool) or not isinstance(value, (int, float)):
+            continue
+        if value > 0 and value == value and value != float("inf"):
+            out[str(key)[:64]] = float(value)
+    return out
+
+
+def prune_notified(notified: dict, open_keys, now: float) -> dict:
+    """Every open item's key, plus the newest `QUEUE_NOTIFIED_MAX` closed
+    ones no older than `QUEUE_NOTIFIED_FORGET_SECONDS`."""
+    kept = {k: v for k, v in notified.items() if k in open_keys}
+    closed = sorted(
+        ((k, v) for k, v in notified.items()
+         if k not in kept and now - v <= QUEUE_NOTIFIED_FORGET_SECONDS),
+        key=lambda pair: pair[1], reverse=True)
+    kept.update(closed[:QUEUE_NOTIFIED_MAX])
+    return kept
+
 
 def lane_for(source: str, question: str = "", lane: str = "",
              titles=()) -> str:
@@ -2108,12 +2387,13 @@ def lane_for(source: str, question: str = "", lane: str = "",
     return "risky" if _is_risky(question, titles) else "blocking"
 
 
-CHAT_RISKY_REFUSAL = ("a risky decision is answered on the Mac or phone, "
-                      "never from the chat")
+CHAT_RISKY_REFUSAL = ("a risky decision takes one code sent alone from Dark "
+                      "Army's own chat, or a press on the Mac or phone")
 
 
 def chat_risky(item: dict) -> bool:
-    """Whether the chat may never answer this item (`/waiting`): it wears the
+    """Whether the chat (`/waiting`) may answer this item only by one code
+    the person sent alone: it wears the
     queue's risky lane, or its words or any part's would by `lane_for`'s own
     reading. Wider than the lane: a later part and a card's decision, which
     the queue files as blocking, are read too. No card titles are passed, so
@@ -2417,11 +2697,12 @@ def load_risky_marks(path) -> list:
 
 
 def queue_payload(items, snoozed=None, ready_asked=None,
-                  reminded_cards=None, risky_marks=None) -> dict:
+                  reminded_cards=None, risky_marks=None,
+                  notified=None) -> dict:
     """What is written: only `chief` and `delegate` items (a card's item is
     derived from the board again), and the `snoozed` map `{item id: epoch}`
-    when it holds anything. `ready_asked`, `reminded_cards` and `risky_marks`
-    likewise. Every
+    when it holds anything. `ready_asked`, `reminded_cards`, `risky_marks`
+    and `notified` likewise. Every
     added key is additive; `version` stays 1."""
     kept = [{k: i.get(k) for k in _KEEP_KEYS} for i in items
             if isinstance(i, dict) and i.get("source") in ("chief", "delegate")]
@@ -2434,6 +2715,8 @@ def queue_payload(items, snoozed=None, ready_asked=None,
         out["reminded_cards"] = sorted(str(i) for i in reminded_cards)
     if risky_marks:
         out["risky_marks"] = list(risky_marks)[-MAX_RISKY_MARKS:]
+    if notified:
+        out["notified"] = {str(k): float(v) for k, v in notified.items()}
     return out
 
 
@@ -2443,11 +2726,12 @@ def dump_queue(items, snoozed=None, ready_asked=None) -> str:
 
 
 def save_queue(path, items, snoozed=None, ready_asked=None,
-               reminded_cards=None, risky_marks=None) -> None:
+               reminded_cards=None, risky_marks=None,
+               notified=None) -> None:
     """Write the queue atomically, 0600. Raises `OSError`."""
     paths.atomic_write_json(
         path, queue_payload(items, snoozed, ready_asked, reminded_cards,
-                            risky_marks))
+                            risky_marks, notified))
 
 
 def load_snoozes(path) -> dict:
@@ -2938,6 +3222,8 @@ _HELD_WHY = {
             "had not sent, so it did not get {n} waiting hand-off{s}"),
     "draft": ("input box held unsent words, and Dark Army cannot tell whose, "
               "so it did not get {n} waiting hand-off{s}"),
+    "window": ("input box had a window open over it, so it did not get {n} "
+               "waiting hand-off{s}"),
 }
 
 
@@ -3027,6 +3313,8 @@ def _clean_coordinated(raw):
             continue
         kept = {k: str(rec.get(k) or "")[:2000] for k in _COORD_TEXT_KEYS}
         kept["unplanned"] = rec.get("unplanned") is True
+        sent = rec.get("limits_sent")
+        kept["limits_sent"] = sent if type(sent) is int and sent > 0 else 0
         try:
             kept["at"] = float(rec.get("at") or 0.0)
         except (TypeError, ValueError):

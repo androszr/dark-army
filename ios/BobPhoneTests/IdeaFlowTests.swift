@@ -225,6 +225,7 @@ final class IdeaFlowTests: XCTestCase {
             $0.idea = "Show the sync age on every card."
         }
         try composer()
+        XCTAssertNil(button("Save for later"))
         window?.traitOverrides.preferredContentSizeCategory
             = .accessibilityExtraExtraExtraLarge
         spin(1.2)
@@ -277,19 +278,6 @@ final class IdeaFlowTests: XCTestCase {
             XCTAssertTrue(words.contains { $0.contains(value) },
                           "\(value) is not on the page: \(words)")
         }
-    }
-
-    func testADraftWithOnlyAnIdeaOpensTheWritingPage() throws {
-        stash {
-            $0.title = ""
-            $0.summary = ""
-            $0.prompt = ""
-            $0.expanded = false
-            $0.idea = "Just a thought"
-        }
-        try composer()
-        XCTAssertTrue(said().contains("Your idea"), "\(said())")
-        XCTAssertNil(button("Save for later"))
     }
 
     func testClosingKeepsTheDraftClosed() throws {

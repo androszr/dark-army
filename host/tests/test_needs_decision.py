@@ -22,6 +22,7 @@ from dark_army_daemon import api_server as api_mod
 from dark_army_daemon.board import (DECISION_CHANGED_REFUSAL,
                                     MAX_DECISION_CHARS, BoardStore)
 from dark_army_daemon.daemon import BobDaemon
+from dark_army_daemon import chief
 
 QUESTION = "Keep the old column or drop it? I recommend keeping it."
 
@@ -261,6 +262,9 @@ def test_a_pending_live_card_holds_no_place():
     parked = dict(live, decision_question="q")
     assert board_queue.holds(parked) is False
     assert board_queue.claims([parked, live], "bob") == [live]
+    # Its agent is working after all (the person typed in its terminal).
+    assert board_queue.holds(parked, None, {"s1"}) is True
+    assert board_queue.holds(parked, None, {"s2"}) is False
     assert board_queue.holds(dict(parked, decision_answer="a")) is True
 
 
@@ -460,6 +464,20 @@ async def test_a_session_parks_a_question_on_its_own_card_only(daemon,
         "type": "board_decision_request", "port": 1, "question": "x"})
     assert reply["ok"] is False
     assert store.get(theirs["id"])["decision_question"] == ""
+
+
+@pytest.mark.asyncio
+async def test_a_card_that_asks_for_a_raise_is_refused(daemon):
+    d, store = daemon
+    card, _ = store.create({"title": "mine", "project": "bob", "root": "/tmp"})
+    store.bind_session(card["id"], "s1")
+    before = store.get(card["id"])
+    ask = "May I raise the test limit by 2?"
+    assert await d.flag_decision_by_session("s1", ask) == (
+        None, chief.RAISE_REFUSAL)
+    _, detail = await d.flag_decision_by_session("s1", ask + " And which font?")
+    assert detail.endswith("Leave the raise out and ask again about the rest.")
+    assert store.get(card["id"]) == before
 
 
 # --- the API: a person's verb --------------------------------------------------

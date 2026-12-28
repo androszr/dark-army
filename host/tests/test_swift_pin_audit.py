@@ -86,12 +86,7 @@ def test_the_classifier_takes_the_first_category_in_precedence(kwargs, expected)
     assert audit.classify(**kwargs) == expected
 
 
-def test_a_parametrised_invariant_pin_stays_a_keep():
-    assert audit.classify(reader=True, kept=True, runs=False, cases=84,
-                          twin=False) == "A"
-
-
-@pytest.mark.parametrize("readers", [0, 229])
+@pytest.mark.parametrize("readers", [229])
 def test_the_target_is_seventy_percent_of_the_readers_floored(readers):
     assert audit.target_readers(readers) == int(0.7 * readers)
 

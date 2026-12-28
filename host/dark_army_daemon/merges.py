@@ -245,8 +245,7 @@ CHECKS_FAILED_NOTE = ("Merge needs you: the project's merge checks failed "
 #: The merge check's limit on tests (`docs/test-budget.md`):
 #: `.format(what of, what it is over by, log)`.
 TEST_LIMIT_NOTE = ("Merge needs you: this change adds more {0} than it "
-                   "removes{1}. It goes back to take some out, or the Chief "
-                   "Agent asks you for a yes — see {2}.")
+                   "removes{1}. It goes back to take some out — see {2}.")
 #: What the assistant who gets it back does about it.
 TEST_LIMIT_ORDERS = (
     "This is the limit on tests (docs/test-budget.md), not a failing test. The "
@@ -255,9 +254,9 @@ TEST_LIMIT_ORDERS = (
     "settle`. Then `python3 tools/suite_budget.py card` says what this branch "
     "still owes and `suggest` lists tests that could go: read each before "
     "taking it out, never a protected one, or fold new cases into existing "
-    "tests. Only where the work cannot do with fewer, run `ask-raise` and give "
-    "the line it prints in your answer: the Chief Agent asks the person with "
-    "it. merge-check.sh on this branch does not predict the limit's answer.")
+    "tests. No raise is given: ask nobody for one, and never edit budget.json "
+    "upwards. merge-check.sh on this branch does not predict the limit's "
+    "answer.")
 #: Added to a conflict's orders where the project holds the limit's tool.
 TEST_LIMIT_CONFLICT_ORDERS = (
     "If host/tests/budget/budget.json is in conflict, never edit it by hand: "
@@ -265,26 +264,30 @@ TEST_LIMIT_CONFLICT_ORDERS = (
     "Whether the branch is inside the limit on tests, `python3 "
     "tools/suite_budget.py card` says; merge-check.sh on the branch does not.")
 #: The one line a review writes when the limit on tests is all that stops it
-#: (`daemon_test_limits.stop_wishes`); the raise lines go straight under.
+#: (`daemon_test_limits.stop_wishes`); the "still owes" lines go straight
+#: under.
 STOP_CAUSE = "Stop cause: the test limits and nothing else"
 #: Added to a review's orders where the project holds the limit's tool.
 TEST_LIMIT_STOP_ORDERS = (
-    "The limit on tests (docs/test-budget.md): take tests out, or fold new "
-    "cases into existing ones, first. Only if everything else is finished and "
-    "a suite is still over, run `python3 tools/suite_budget.py ask-raise` for "
-    "each such suite and commit budget.json before you answer, so the "
-    "reviewed version holds it. Then answer STOP with the whole form, a blank "
-    "line, this line on its own:\n" + STOP_CAUSE + "\nand straight under it "
-    "the raise line of each run (the one ending `because <reason>`, not the "
-    "`test budget:` line), unchanged, with nothing between them and nothing "
-    "after them but a blank line. With any other finding open, leave the "
-    "\"Stop cause\" line out. Start no other line with \"Stop cause\".")
+    "The limit on tests (docs/test-budget.md): take tests out, or fold cases, "
+    "until `python3 tools/suite_budget.py card` is green, reading each test "
+    "first. No raise is given: ask nobody for one and never edit budget.json "
+    "upwards. Only if everything else is finished and it still cannot fit, "
+    "answer STOP with the whole form, a blank line, this line on its own:\n"
+    + STOP_CAUSE + "\nand straight under it the tool's own `test budget: "
+    "<suite> is over: still owes N tests and S s` lines, unchanged, with "
+    "nothing between them and nothing after them but a blank line. With any "
+    "other finding open, leave the \"Stop cause\" line out. Start no other "
+    "line with \"Stop cause\".")
+#: Added to the next review's orders after such a stop.
+TEST_LIMIT_AGAIN_ORDERS = (
+    "The last review of this branch stopped on the limit on tests and nothing "
+    "else. Start by taking tests out.")
 #: What a stop on the limits alone waits for (the card's `limits_stop`).
 LIMITS_STOP_WORDS = {
     "approved": "the test limits are approved, waiting to merge",
     "waiting": "a test limit waits for your yes",
-    "unasked": "a test limit needs your yes, and nobody has asked you yet",
-    "refused": "you kept the test limit, so other tests have to be taken out",
+    "refused": "the test limit stays, so other tests have to be taken out",
     "changed": ("the branch changed after its review, so a yes to its test "
                 "limits no longer covers it"),
 }
@@ -294,6 +297,20 @@ def stop_words(card) -> str:
     """What a stopped card's stop says; an unknown word is an ordinary stop."""
     return LIMITS_STOP_WORDS.get(str((card or {}).get("limits_stop") or ""),
                                  "the review said STOP")
+
+
+def limits_only(card) -> bool:
+    """Whether the limit on tests, and nothing else, holds the card: a STOP
+    with no raise standing, or a red merge check on it with no other STOP.
+    Reads the card."""
+    card = card or {}
+    held = card.get("limits_stop") in ("refused", "changed")
+    if str(card.get("merge_state") or "") == "checks_failed":
+        line = str(card.get("merge_line") or card.get("merge_note") or "")
+        return (line.startswith(TEST_LIMIT_NOTE.partition("{")[0])
+                and (card.get("review_verdict") != "stop" or held))
+    # A conflict or another stop beside it is the person's, as ever.
+    return not card.get("merge_state") and stopped(card) and held
 
 
 def stopped(card) -> bool:

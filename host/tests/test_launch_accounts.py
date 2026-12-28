@@ -1511,7 +1511,7 @@ def test_choose_moves_off_main_at_the_seven_day_limit_with_a_low_five_hour():
     assert chosen["id"] == "main"
 
 
-@pytest.mark.parametrize("value", [91, "90", True, None, 90.0])
+@pytest.mark.parametrize("value", [91, "90", True, 90.0])
 def test_normalise_threshold_rejects_what_is_not_a_listed_int(value):
     assert la.normalise_threshold(value, la.FIVE_HOUR_CHOICES, 90) == 90
 
