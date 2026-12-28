@@ -798,8 +798,20 @@ CARRIED_COPY_EDITED_REFUSAL = ("A file Dark Army copied into this card's "
                                "so Dark Army will not merge over it — look at "
                                "the folder, then press MERGE again. Nothing "
                                "was changed.")
-NO_TRUNK_REFUSAL = ("Dark Army could not find the project's main line "
-                    "(neither origin's default branch nor a local main).")
+NO_TRUNK_REFUSAL = ("Dark Army cannot tell which branch is this project's "
+                    "main line. Switch the project's checkout to that branch "
+                    "(or rename it to main), then try again.")
+TRUNK_NOT_LOCAL_REFUSAL = ("origin's main line is {0}, and this checkout has "
+                           "no local copy of it. Run `git branch {0} "
+                           "origin/{0}` in the project, then try again.")
+TRUNK_SEVERAL_REFUSAL = ("This project has several branches and none is "
+                         "called main: rename yours to main, or, where there "
+                         "is a remote, name it with `git remote set-head "
+                         "origin <branch>`.")
+TRUNK_BEHIND_REFUSAL = ("The project's checkout holds commits that {0} does "
+                        "not have, so Dark Army cannot tell whether {0} is the "
+                        "main line. If it is, switch the checkout to {0}; if "
+                        "another branch is, rename that one to main.")
 TRUNK_MOVED_REFUSAL = ("{0} moved while the merge was being built, so Dark "
                        "Army changed nothing — press MERGE again.")
 ROOT_BUSY_REFUSAL = ("The project's main checkout is in the middle of a "
@@ -1275,6 +1287,27 @@ def trunk_from(symbolic) -> str:
     if not base:
         return ""
     return base.split("/", 1)[1] if base.startswith("origin/") else base
+
+
+def argv_local_branches(root: str) -> list:
+    """Every local branch's short name, one a line."""
+    return work_record._git_read(root) + [
+        "for-each-ref", "--format=%(refname:short)", "refs/heads"]
+
+
+def only_own_branch(listing) -> str:
+    """The one local branch that is not Dark Army's (a card's or a joined
+    review's), or `""` when there are none or several."""
+    own = own_branches(listing)
+    return own[0] if len(own) == 1 else ""
+
+
+def own_branches(listing) -> list:
+    """The local branches that are not Dark Army's, out of
+    `argv_local_branches`' answer."""
+    return [name for name in _text(listing).split()
+            if not name.startswith((worktrees.BRANCH_PREFIX,
+                                    BATCH_BRANCH_PREFIX, "factory/"))]
 
 
 def is_tip(value) -> bool:

@@ -125,6 +125,29 @@ class AgentRecord:
         return Path(self.cwd).name if self.cwd else ""
 
 
+#: Claude Code as the login shell finds it, when the list misses.
+claude_shell = subprocess_env.ShellAsk("claude")
+
+
+def ask_login_shell_for_claude() -> Optional[str]:
+    """`find_claude_binary`, asking the login shell when the list misses.
+
+    **Blocking: worker threads only.** The answer is kept, and every later
+    `find_claude_binary` reads it, so a session starts from it too. Its folder
+    is appended to this process's PATH: an npm install is a `node` script and
+    `node` sits beside it."""
+    found = find_claude_binary()
+    if found:
+        return found
+    found = claude_shell.ask()
+    if not found:
+        return None
+    os.environ["PATH"] = subprocess_env.with_login_path(
+        os.environ.get("PATH", ""), [os.path.dirname(found)])
+    logger.info("Claude Code found through the login shell at %s", found)
+    return found
+
+
 def find_claude_binary() -> Optional[str]:
     """Absolute path to the `claude` CLI, or None. Resolved fresh each call: the
     Homebrew cask path carries a version number, so a Claude Code upgrade moves the
@@ -136,6 +159,10 @@ def find_claude_binary() -> Optional[str]:
         path = os.path.expanduser(candidate)
         if os.path.isfile(path) and os.access(path, os.X_OK):
             return path
+    # Never asks here: this is called on the event loop.
+    shell = claude_shell.found
+    if shell and os.path.isfile(shell) and os.access(shell, os.X_OK):
+        return shell
     return None
 
 

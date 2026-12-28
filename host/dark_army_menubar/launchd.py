@@ -1,8 +1,14 @@
 """Launch at login: Dark Army's per-user LaunchAgent.
 
-The login item is one plist under `~/Library/LaunchAgents` naming this
-interpreter and the menu-bar module. Every `launchctl` call goes through the
+The login item is one plist under `~/Library/LaunchAgents`. An installed app's
+item opens the app bundle (`/usr/bin/open`): the bundle's own interpreter finds
+no module when launchd runs it bare, so `-m` there always exited 1. A source
+run's item runs the module from `host/`. Every `launchctl` call goes through the
 module's own `subprocess`, so a test stands in for all of them at once.
+
+**Writing never loads.** The job is `RunAtLoad` and the app writing it is
+running, so a `bootstrap` would start a second copy, which takes over from the
+first. The item takes effect at the next login.
 """
 
 import logging
@@ -11,11 +17,16 @@ import plistlib
 import subprocess
 import sys
 from pathlib import Path
-from typing import NamedTuple
+from typing import NamedTuple, Optional
+
+from . import dev_build
 
 logger = logging.getLogger("dark-army.launchd")
 
 PLIST_LABEL = "com.dark-army.menubar"
+#: The app's own bundle id (`setup.py`). Named in the installed app's item so
+#: that System Settings can show it as Dark Army and not as `open`.
+BUNDLE_ID = "com.bob-companion.menubar"
 PLIST_PATH = Path.home().joinpath("Library", "LaunchAgents", PLIST_LABEL + ".plist")
 
 
@@ -56,122 +67,126 @@ def is_enabled() -> bool:
 
 
 class EnableResult(NamedTuple):
-    """What `enable()` actually did, so a caller can tell a plist on disk
-    from an agent launchd agreed to run.
-
-    `written` is the plist; `bootstrapped` is `launchctl bootstrap` exiting
-    0. The two used to be indistinguishable — `is_enabled()` proves only that
-    the file exists — which is how a launch agent that never loaded looked
-    exactly like one that did. `detail` is one safe sentence, never stderr
-    verbatim (that goes to the log).
-    """
+    """What `enable()` actually did. `written` is the plist on disk; `deferred`
+    is an app outside Applications (a disk image, Downloads, a translocated
+    copy), whose path is not recorded until it has been moved. `detail` is one
+    safe sentence."""
 
     written: bool
-    bootstrapped: bool
     detail: str
+    deferred: bool = False
 
 
-#: What the login item runs after the interpreter. `is_stale` compares the
-#: plist's whole tail against it, not only the interpreter: the interpreter of
-#: an installed app did not change when the package was renamed on
-#: 22 Sep 2026, and a plist still naming the old module would start nothing
-#: at the next login.
-PROGRAM_ARGUMENTS_TAIL = ("-m", "dark_army_menubar.app")
+#: What a source run's login item runs after the interpreter.
+SOURCE_ARGUMENTS_TAIL = ("-m", "dark_army_menubar.app")
+
+#: The folder a source run's item starts in: `host/`, where the module is.
+SOURCE_DIRECTORY = Path(__file__).resolve().parent.parent
+
+#: The panel's launch line draws a `changed` detail naming the next login
+#: verbatim (`FirstRunChecklist.launchLine`), so it never reads "enabled".
+SET_UP_DETAIL = "login item set up, starts at your next login"
+REPAIRED_DETAIL = "login item updated, starts at your next login"
+MOVE_FIRST_DETAIL = "move Dark Army to Applications first"
 
 
-def _write_plist() -> None:
-    """The login item's plist for this executable, loaded by nobody."""
+def in_applications(bundle: Path) -> bool:
+    """Under `/Applications` or `~/Applications`: a place that stays."""
+    homes = (Path("/Applications"), Path.home() / "Applications")
+    return any(home in bundle.parents for home in homes)
+
+
+def _job() -> Optional[dict]:
+    """What the login item should run, or None where no path may be recorded:
+    an app outside Applications (a disk image above all) may be gone at the
+    next login, and an item already there is then left alone. `open` brings a copy
+    already running forward and never starts a second; `-g` keeps it in the
+    background."""
+    bundle = dev_build.bundle_path() if dev_build.is_frozen() else None
+    if bundle is None:
+        return {"ProgramArguments": [sys.executable, *SOURCE_ARGUMENTS_TAIL],
+                "WorkingDirectory": str(SOURCE_DIRECTORY)}
+    if not in_applications(bundle):
+        return None
+    return {"ProgramArguments": ["/usr/bin/open", "-g", "-a", str(bundle)],
+            "AssociatedBundleIdentifiers": [BUNDLE_ID]}
+
+
+def _write_plist(job: dict) -> None:
+    """The login item's plist, loaded by nobody."""
     PLIST_PATH.parent.mkdir(parents=True, exist_ok=True)
-    plist = {
-        "Label": PLIST_LABEL,
-        "ProgramArguments": [sys.executable, *PROGRAM_ARGUMENTS_TAIL],
-        "RunAtLoad": True,
-        "KeepAlive": False,
-    }
+    plist = {"Label": PLIST_LABEL, **job, "RunAtLoad": True, "KeepAlive": False}
     PLIST_PATH.write_bytes(plistlib.dumps(plist))
 
 
+def _pending_path() -> Path:
+    """Left when launch at login was wanted and could not be recorded."""
+    return PLIST_PATH.with_suffix(".pending")
+
+
+def is_pending() -> bool:
+    return _pending_path().exists()
+
+
 def enable() -> EnableResult:
-    """Write the launchd plist and load the agent.
-
-    Returns an `EnableResult`. Every existing caller ignores the return value
-    and keeps its behavior; the first-run report reads it.
-    """
-    _write_plist()
-
-    # Unload before loading: a label launchd already holds (a refresh of a
-    # stale plist) makes `bootstrap` refuse, and the old program path would
-    # keep running until the next login. Unloading a label that is not loaded
-    # fails harmlessly; only the bootstrap's answer is read.
-    _launchctl("bootout", PLIST_PATH)
-    proc = _launchctl("bootstrap", PLIST_PATH)
-    if proc.returncode != 0:
-        logger.warning(
-            "launchctl bootstrap of %s exited %d: %s",
-            PLIST_PATH, proc.returncode,
-            (proc.stderr or b"").decode("utf-8", "replace").strip(),
-        )
-        return EnableResult(
-            True, False,
-            f"login item written but launchd did not register it "
-            f"(bootstrap exited {proc.returncode})")
-    return EnableResult(True, True, "login item enabled")
-
-
-#: What the stale-plist repair reports: written, not loaded, and when it bites.
-#: The panel's launch line draws a `changed` detail naming the next login
-#: verbatim (`FirstRunChecklist.launchLine`), so it never reads "enabled".
-REPAIRED_DETAIL = "login item updated, effective at the next login"
+    """Write the login item. Never loads it (the module's note)."""
+    job = _job()
+    if job is None:
+        _pending_path().parent.mkdir(parents=True, exist_ok=True)
+        _pending_path().touch()
+        return EnableResult(False, MOVE_FIRST_DETAIL, deferred=True)
+    _write_plist(job)
+    _pending_path().unlink(missing_ok=True)
+    return EnableResult(True, SET_UP_DETAIL)
 
 
 def repair_stale_login_item() -> EnableResult:
-    """Rewrite a login item that names another interpreter or module.
+    """Rewrite a login item that would start something else.
 
-    Called from the first launch after an app move or a package rename.
-    **Never `launchctl bootstrap` here**: this runs inside the launch, and
-    bootstrapping a `RunAtLoad` job would start a second copy of the app.
-    The old job is booted out — unless its running pid is this process,
-    which a bootout would end — and the new plist is written; it takes
-    effect at the next login."""
+    Called from the first launch after an app move, a package rename or the
+    move to `open`. **Never `launchctl enable` and never `bootstrap`, and the
+    label stays**: an item the person switched off is remembered by macOS
+    against it, and rewriting the plist is not switching it on. The old job is booted out — unless its running pid is this
+    process, which a bootout would end — and the new plist is written."""
+    job = _job()
+    if job is None:
+        return EnableResult(False, MOVE_FIRST_DETAIL, deferred=True)
     if _job_pid(PLIST_LABEL) != os.getpid():
         _launchctl("bootout", PLIST_PATH)
     else:
         logger.info("Not booting out %s: it is this process", PLIST_LABEL)
-    _write_plist()
-    return EnableResult(True, False, REPAIRED_DETAIL)
+    _write_plist(job)
+    return EnableResult(True, REPAIRED_DETAIL)
 
 
-def _recorded_arguments():
-    """Every program argument our plist names, or None when there is no
-    plist, it cannot be read, or it names nothing."""
+def _recorded_job() -> Optional[dict]:
+    """Our plist as it stands, or None when there is no plist, it cannot be
+    read, or it names nothing to run."""
     try:
         recorded = plistlib.loads(PLIST_PATH.read_bytes())
-    except (OSError, plistlib.InvalidFileException):
+    except (OSError, ValueError, plistlib.InvalidFileException):
         return None
-    argv = recorded.get("ProgramArguments") or []
-    return list(argv) if argv else None
-
-
-def _recorded_interpreter():
-    """The first program argument our plist names, or None when there is no
-    plist, it cannot be read, or it names nothing."""
-    argv = _recorded_arguments()
-    return argv[0] if argv else None
+    if not isinstance(recorded, dict) or not recorded.get("ProgramArguments"):
+        return None
+    return recorded
 
 
 def is_stale() -> bool:
-    """True when the login item would start something other than this app:
-    another interpreter (an app moved or rebuilt since the plist was written)
-    or another module (a plist written before the 22 Sep 2026 package rename
-    still names the old package's module). No plist is never stale."""
-    argv = _recorded_arguments()
-    if argv is None:
+    """True when the login item would start something other than what this
+    app would write now. No plist is never stale, and neither is one a copy
+    that may record nothing is looking at."""
+    recorded = _recorded_job()
+    job = _job()
+    if recorded is None or job is None:
         return False
-    return argv[0] != sys.executable or argv[1:] != list(PROGRAM_ARGUMENTS_TAIL)
+    return any(recorded.get(key) != job.get(key)
+               for key in ("ProgramArguments", "WorkingDirectory",
+                           "AssociatedBundleIdentifiers"))
 
 
 def disable() -> None:
     """Unload the login item and delete its plist; nothing to do without one."""
+    _pending_path().unlink(missing_ok=True)
     if PLIST_PATH.exists():
         _launchctl("bootout", PLIST_PATH)
         PLIST_PATH.unlink(missing_ok=True)

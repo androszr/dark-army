@@ -1,7 +1,7 @@
 import SwiftUI
 
-/// The two steps a newcomer sees where the panel first opens — **Enrol a
-/// folder → Start a session** — and every decision
+/// The two steps a newcomer sees where the panel first opens — **Add a
+/// project folder → Start an assistant** — and every decision
 /// about them, kept pure so the table in `FirstRunChecklistTests` is the
 /// whole contract.
 ///
@@ -37,11 +37,11 @@ enum FirstRunChecklist {
         let title: String
         let state: StepState
 
-        /// "Done: Enrol a folder" — what VoiceOver reads for the row.
+        /// "Done: Add a project folder" — what VoiceOver reads for the row.
         var accessibleLabel: String { "\(state.rawValue): \(title)" }
     }
 
-    static let titles = ["Enrol a folder", "Start a session"]
+    static let titles = ["Add a project folder", "Start an assistant"]
 
     struct Progress: Equatable {
         let steps: [Step]
@@ -111,7 +111,7 @@ enum FirstRunChecklist {
             paired,
         ]
         let ids = [2, 0, 1, 3, 4]
-        let names = ["Hooks installed", titles[0], titles[1],
+        let names = ["Connected to Claude Code", titles[0], titles[1],
                      "Write your first card", "Pair an iPhone (optional)"]
         var seenCurrent = false
         return names.indices.map { index -> Step in
@@ -138,7 +138,8 @@ enum FirstRunChecklist {
         case unsupported
         /// Setup was completed on an earlier opening: ordinary content.
         case alreadyDone
-        /// A main session is already running somewhere: this install is
+        /// A main session is already running in a folder of the person's own:
+        /// this install is
         /// plainly monitoring, so the tutorial is skipped and completion
         /// recorded — with no invented ticks drawn.
         case skipAndComplete
@@ -150,7 +151,10 @@ enum FirstRunChecklist {
         guard enrollment.available, let checklist = enrollment.checklist,
               checklist.available else { return .unsupported }
         if completed { return .alreadyDone }
-        if checklist.roots.contains(where: \.sessionObserved) { return .skipAndComplete }
+        let own = checklist.ownCheckoutRoots
+        if checklist.roots.contains(where: {
+            $0.sessionObserved && !own.contains($0.root)
+        }) { return .skipAndComplete }
         return .show
     }
 
@@ -282,19 +286,24 @@ enum FirstRunChecklist {
     static func instruction(for step: Step, folderLabel: String) -> String {
         switch step.id {
         case 2:
-            return "Dark Army's hooks report what your assistants do. They are "
-                + "installed when the app starts."
+            return "Dark Army adds its own lines to Claude Code's settings when "
+                + "it starts, so it can see what your assistants do."
         case 3:
             return "Write a card on the board for \(folderLabel), then press Start to "
                 + "hand it to an agent."
         case 4:
-            return "Pair an iPhone in Settings, Devices, to answer from your pocket."
+            return "Pair an iPhone in Settings, Devices, to answer from your "
+                + "pocket. The iPhone app is not on the App Store: you build "
+                + "it with Xcode from Dark Army's source code."
         case 0:
-            return "Dark Army watches only the folders you enrol. Enrolling "
-                + "one puts a private key file inside it; everything else stays quiet."
+            return "Dark Army watches only the folders you add. Adding one puts "
+                + "a private key file inside it; everything else stays quiet."
         default:
-            return "Start a Claude Code, Codex or Grok session in a terminal inside \(folderLabel). "
-                + "It appears here as soon as it starts; you do not have to send a prompt."
+            return "Claude Code must be installed and signed in once: run the "
+                + "command claude in Terminal. Then press New terminal, or start "
+                + "Claude Code, Codex or Grok in a terminal inside "
+                + "\(folderLabel). It appears here as soon as it starts; you do "
+                + "not have to send a prompt."
         }
     }
 
@@ -332,14 +341,16 @@ enum FirstRunChecklist {
 
     // MARK: - The launch line
 
-    /// "This launch: hooks current; login item enabled." One clause per installer, from its actual result. A failure
+    /// "This launch: Claude Code connection in place; start at login turned on."
+    /// One clause per installer, from its actual result. A failure
     /// is named first and carries its detail; a pending result reads as
     /// checking; nothing here ever calls an attempt a success.
     static func launchLine(_ report: DaemonClient.LaunchReport) -> String {
         let clauses = [
-            clause("hooks", report.hooks, changed: "installed", unchanged: "current"),
-            clause("login item", report.loginItem,
-                   changed: "enabled", unchanged: "unchanged"),
+            clause("Claude Code connection", report.hooks,
+                   changed: "set up", unchanged: "in place"),
+            clause("start at login", report.loginItem,
+                   changed: "turned on", unchanged: "unchanged"),
         ]
         let lead = report.anyFailed ? "This launch had a problem: " : "This launch: "
         return lead + clauses.joined(separator: "; ") + "."
@@ -352,7 +363,7 @@ enum FirstRunChecklist {
         // A change that waits for the next login (a login item written but
         // deliberately not loaded mid-launch) says so in the daemon's words
         // rather than claiming "enabled".
-        case "changed" where said.hasPrefix("\(label) ") && said.contains("next login"):
+        case "changed" where said.hasPrefix("login item ") && said.contains("next login"):
             return said
         case "changed": return "\(label) \(changed)"
         case "unchanged": return "\(label) \(unchanged)"
@@ -401,6 +412,11 @@ struct FirstRunChecklistView: View {
     let onNotificationSettings: () -> Void
     /// "Write your first card", under "Setup complete".
     var onFirstCard: () -> Void = {}
+    /// The Start step's button, with the followed folder chosen; nil where no
+    /// terminal can be opened.
+    var onNewTerminal: (() -> Void)? = nil
+    /// What the last enrolment said beyond "done", or empty.
+    var enrolNote = ""
     /// The launch's hook install, the first card and a paired phone, for the
     /// welcome's three extra rows.
     var hooks = ""
@@ -409,9 +425,6 @@ struct FirstRunChecklistView: View {
     /// Drawn centred in the wide pane (B5, `FirstRunChecklist.centred`):
     /// steps at the `body` role, a `Step n of N` line, no rule under it.
     var centred = false
-    /// Draws the Local/Remote board-source choice (`BoardSource.swift`)
-    /// while setup is not complete; nil draws nothing.
-    var client: DaemonClient? = nil
 
     /// The steps' type: `body` centred, the rail's `meta` otherwise.
     private var stepFont: Theme.Role { centred ? Theme.Text.body : Theme.Text.meta }
@@ -468,8 +481,10 @@ struct FirstRunChecklistView: View {
             ForEach(Array(welcome.enumerated()), id: \.element.id) { index, step in
                 stepRow(step, number: index + 1)
             }
-            if !completed, let client {
-                BoardSourceChooser(client: client, centred: centred)
+            if !enrolNote.isEmpty {
+                Text(enrolNote)
+                    .font(.caption).foregroundStyle(Theme.amber)
+                    .fixedSize(horizontal: false, vertical: true)
             }
             if hooks == "failed" {
                 Button("Open the log") { Panel.send(action: "open_log") }
@@ -544,7 +559,7 @@ struct FirstRunChecklistView: View {
                 if step.id == 0 {
                     HStack(spacing: 8) {
                         // The step's one verb, `.primary` (B5).
-                        Button(enrolling ? "Enrolling…" : "Enrol a folder…", action: onEnrol)
+                        Button(enrolling ? "Adding…" : "Add a folder…", action: onEnrol)
                             .buttonStyle(AlarmOutline(variant: .primary,
                                                       size: stepFont.size))
                             .disabled(enrolling)
@@ -558,6 +573,15 @@ struct FirstRunChecklistView: View {
                             .fixedSize(horizontal: false, vertical: true)
                             .padding(.leading, 20)
                     }
+                }
+                if step.id == 1, step.state == .current, progress.root != nil,
+                   let onNewTerminal {
+                    Button("New terminal…", action: onNewTerminal)
+                        .buttonStyle(AlarmOutline(variant: .primary,
+                                                  size: stepFont.size))
+                        .clickable()
+                        .reportsKeyboardFocus()
+                        .padding(.leading, 20)
                 }
             }
         }

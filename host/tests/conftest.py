@@ -86,6 +86,7 @@ state_fence.check_start()
 os.environ[state_fence.FENCE_ENV] = "1"
 state_fence.install()
 
+import dark_army_daemon.plain_prompts as plain_prompts  # noqa: E402
 import dark_army_daemon.session_store as session_store
 import dark_army_daemon.subprocess_env as subprocess_env  # noqa: E402
 
@@ -201,6 +202,14 @@ def _no_typed_lines_carried_over():
     yield
     typed_line.RECORDS.clear()
     session_io.set_watch(None)
+
+
+@pytest.fixture(autouse=True)
+def _projects_carry_the_pack(monkeypatch):
+    """A test's project folder stands for one with the agent pack, so a run's
+    orders name its skills. A test of the
+    written-out orders puts the real look back."""
+    monkeypatch.setattr(plain_prompts, "has_skill", lambda *_a: True)
 
 
 @pytest.fixture(autouse=True)

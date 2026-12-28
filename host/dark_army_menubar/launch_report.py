@@ -6,9 +6,9 @@ until now it said nothing about any of it. The panel now draws one short line
 — "This launch: hooks current; login item enabled." — and this module is the
 record it reads. Three rules keep the line honest:
 
-- **Attempted is not succeeded.** A plist on disk is `failed` when
-  `launchctl bootstrap` refused it; an installer that raised is `failed`
-  or `unknown`, never `changed`.
+- **Attempted is not succeeded.** A plist that could not be written is
+  `failed`; an installer that raised is `failed` or `unknown`, never
+  `changed`.
 - **Nothing is re-run to measure it.** Every status here is read off the
   result the existing installer already produced (or a before/after
   comparison around it), so the launch does exactly what it did before.
@@ -106,12 +106,10 @@ def login_outcome(result, *, already: bool = False,
     if result is None:
         return UNKNOWN, "login item result not reported"
     written = bool(getattr(result, "written", False))
-    bootstrapped = bool(getattr(result, "bootstrapped", False))
     detail = str(getattr(result, "detail", "") or "")
-    if written and bootstrapped:
-        return CHANGED, detail or "login item enabled"
     if written:
-        # A plist on disk after a failed bootstrap is exactly the case this
-        # module exists for: it must never read as "enabled successfully".
-        return FAILED, detail or "login item written but not registered"
+        # Written, never loaded: the detail says it starts at the next login.
+        return CHANGED, detail or "login item set up, starts at your next login"
+    # A copy outside Applications lands here too: `failed` is what draws the
+    # detail ("move Dark Army to Applications first").
     return FAILED, detail or "login item not written"

@@ -309,9 +309,12 @@ struct MissionSection: Decodable, Equatable {
     /// The cards the Chief Agent's hand-offs started and the last that
     /// finished (`chief_chain.py`); empty from an older Mac.
     var chiefChain = ChiefChain()
+    /// The team agents this Mac has opened before, by kind; `[]` from an
+    /// older Mac.
+    var opened: [String] = []
 
     enum CodingKeys: String, CodingKey {
-        case available, alive, exited, root, name, tabs
+        case available, alive, exited, root, name, tabs, opened
         case chiefAsks = "chief_asks"
         case chiefQueueSnoozeChoices = "chief_queue_snooze_choices"
         case chiefChain = "chief_chain"
@@ -345,6 +348,7 @@ struct MissionSection: Decodable, Equatable {
         openedAt = c.value(.openedAt, 0)
         tabs = (try? c.decodeIfPresent([MissionTab].self, forKey: .tabs)) ?? []
         mainName = c.value(.mainName, "")
+        opened = c.value(.opened, [String]())
         let asks: [ChiefAskLossy] = c.value(.chiefAsks, [])
         chiefAsks = asks.compactMap(\.ask)
         let choices: [ChiefSnoozeChoiceLossy] = c.value(.chiefQueueSnoozeChoices, [])

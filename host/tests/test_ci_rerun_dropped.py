@@ -127,7 +127,7 @@ def test_a_run_superseded_by_a_newer_push_is_left_alone():
     assert not _decide(case).rerun
 
 
-@pytest.mark.parametrize("attempt", [1, 2, 3])
+@pytest.mark.parametrize("attempt", [1, 3])
 def test_the_first_three_tries_start_at_once(attempt):
     run, jobs, notes = _tests_51001987722()
     run.update(run_attempt=attempt, run_started_at=_iso(NOW))

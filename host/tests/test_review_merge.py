@@ -122,6 +122,20 @@ async def test_the_press_records_unchecked_spawns_and_names_the_orders(
     assert "adding, removing or upgrading a package is not" in prompt
     assert "not restoring the locked packages the tests need" in prompt
     assert prompt.rstrip().endswith("bob-tldr or bob-actions blocks.")
+    # A project with no `review` skill gets the review written out, and no
+    # STOP for having no tests; the joined and read-only reviews likewise.
+    plain = dict(card, skill_missing=True)
+    written = [
+        dispatch.review_merge_prompt(plain, branch="card/x", trunk="master",
+                                     worktree=str(repo)),
+        dispatch.review_prompt(plain, branch="card/x", trunk="master",
+                               worktree=str(repo)),
+        dispatch.review_batch_prompt([], branch="batch/x", trunk="master",
+                                     worktree=str(repo), skill_missing=True)]
+    every = "\n".join(written)
+    assert every.count("against master (`git diff master...HEAD`)") == 3
+    assert "/review " not in every and "SKILL.md" not in every
+    assert "no tests is no reason to STOP" in written[0]
     entry = d._consults[card["id"]]
     assert entry["purpose"] == "review_merge" and entry["tip"] == tip
     snap = d._decorate_card_for_snapshot(

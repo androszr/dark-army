@@ -371,8 +371,13 @@ final class AgentSheetTests: XCTestCase {
 
         func up() {
             probe.keeper?.touchedInTest = true
-            scroll.setContentOffset(.zero, animated: false)
-            turn(0.5)
+            // A slow machine draws the button later than half a second.
+            let late = Date().addingTimeInterval(10)
+            repeat {
+                scroll.setContentOffset(.zero, animated: false)
+                turn(0.5)
+            } while !all(ChatPillMarkView.self, in: root).contains { $0.window != nil }
+                && Date() < late
             probe.keeper?.touchedInTest = false
             turn(0.5)
         }

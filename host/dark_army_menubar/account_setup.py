@@ -10,7 +10,8 @@ timestamped copy of anything already there, and takes them back out on
 Remove. A real file, never a link to the main `settings.json`: an atomic
 replace through a link quietly turns it into a file, the main file carries
 the person's `env` block (an API key there would bill the main account), and
-a backup of a link means nothing (`docs/launch-accounts.md`).
+a backup of a link means nothing (`docs/launch-accounts.md`). A link to any
+other file (a dotfiles repository) is written through and stays a link.
 
 **Blocking, and called on worker threads only** (`account-setup`,
 `account-resync`, the limits worker). It never touches `~/.claude`, never
