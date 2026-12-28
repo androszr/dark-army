@@ -71,9 +71,10 @@ def only(tests, classes):
             sorted(wanted - set(owner.values())))
 
 
-def verdict(tests, results, codes):
+def verdict(tests, results, codes, shares=()):
     """What is wrong with a finished run, as sentences; empty when nothing is.
-    `results` is `[(test, outcome, seconds)]`, `codes` each process's exit."""
+    `results` is `[(test, outcome, seconds)]`, `codes` each process's exit and
+    `shares` its tests: one that died with some of them open says so."""
     wrong = []
     seen = {}
     for test, outcome, _seconds in results:
@@ -84,8 +85,11 @@ def verdict(tests, results, codes):
     wrong += [f"no result: {t}" for t in sorted(listed - set(seen))]
     wrong += [f"not in the list: {t}" for t in sorted(set(seen) - listed)]
     wrong += [f"ran {n} times: {t}" for t, n in sorted(seen.items()) if n > 1]
-    wrong += [f"process {i + 1} ended with code {c}"
-              for i, c in enumerate(codes) if c != 0]
+    for i, code in enumerate(codes):
+        if code != 0:
+            left = i < len(shares) and not set(shares[i]) <= set(seen)
+            wrong.append(f"process {i + 1} ended with code {code}"
+                         + (" before its last test" if left else ""))
     if not tests:
         wrong.append("the built bundle lists no test")
     return wrong
@@ -132,6 +136,13 @@ class Part(threading.Thread):
                     self.results.append(
                         (f"{owner}/{name}", outcome, float(seconds)))
             self.code = self.process.wait()
+
+
+def skip_lines(log):
+    """The tests of one log that left themselves out, each with its reason."""
+    text = Path(log).read_text(encoding="utf-8", errors="replace")
+    return [ln.split(": ", 1)[-1] for ln in text.splitlines()
+            if "] : Test skipped" in ln]
 
 
 def failure_lines(log):
@@ -197,11 +208,14 @@ def main(argv=None):
                 part.process.kill()
 
     results = [r for p in parts for r in p.results]
-    wrong = verdict(tests, results, [p.code for p in parts])
+    wrong = verdict(tests, results, [p.code for p in parts],
+                    [p.tests for p in parts])
     for part in parts:
         if part.code != 0 or any(o == "failed" for _t, o, _s in part.results):
             for line in failure_lines(part.log):
                 print(line)
+        for line in skip_lines(part.log):
+            print(f"panel skip: {line}")
     for line in wrong:
         print(f"panel tests: {line}")
     # For the test budget's time rule (`tools/suite_budget.py`): every class's

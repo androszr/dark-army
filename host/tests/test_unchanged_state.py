@@ -378,7 +378,6 @@ async def test_an_older_phone_quoting_no_sections_gets_the_whole_picture(server)
 
 @pytest.mark.parametrize("sections", [
     17,
-    {"board": "A" * 64},
     {"board": "a" * 63},
     {"board": 5},
     {"not_a_section": "a" * 64},

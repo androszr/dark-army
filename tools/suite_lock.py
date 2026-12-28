@@ -461,7 +461,8 @@ def write_holder(fd: int, label: str, front: bool = False, short: bool = False,
                  kind: str = "") -> None:
     info = {"pid": os.getpid(), "label": label, "kind": kind,
             "since": int(time.time()), "began": time.time(), "cwd": os.getcwd(),
-            "slowable": True}  # this copy leaves slowed time out of its limits
+            "slowable": True,  # this copy leaves slowed time out of its limits
+            **SAYS}
     if front:
         info["front"] = True  # read by the next front waiter; absent is ordinary
     if short:
@@ -498,6 +499,10 @@ class _Left(Exception):
     """A waiter was told to stop waiting."""
 
 
+#: What this run's holder line and ticket also say: `use`, by `use_of`.
+SAYS: dict = {}
+
+
 class Ticket:
     """One waiter's place: a file it holds an exclusive flock on for as long
     as it waits. It is made under a dot name and renamed once locked, so
@@ -525,7 +530,7 @@ class Ticket:
         try:
             fcntl.flock(fd, fcntl.LOCK_EX)
             os.write(fd, json.dumps(
-                {"kind": self.kind, "cwd": _cwd()}).encode("utf-8"))
+                {"kind": self.kind, "cwd": _cwd(), **SAYS}).encode("utf-8"))
             os.rename(str(hidden), str(self.folder / self.name))
         except OSError:
             os.close(fd)
@@ -1370,6 +1375,16 @@ def kind_of(command: "List[str]") -> str:
     return found[0] if len(found) == 1 else ""
 
 
+def use_of(command: "List[str]") -> str:
+    """`review`, `tests` or `build`: what a run is for, for the page that says
+    why it is here."""
+    text = " ".join(command)
+    if for_review():
+        return "review"
+    return "tests" if kind_of(command) == "host" or is_phone_test(command) \
+        or "panel_tests.py" in text or "swift test" in text else "build"
+
+
 def is_phone_test(command: "List[str]") -> bool:
     return bool(XCODEBUILD_TEST.search(" ".join(command)))
 
@@ -1631,10 +1646,10 @@ def _row(label: str, at: float, wait_s: float, ended: str, code: int, held_s: fl
 
 
 def _elsewhere(command: "List[str]", label: str, args, path: Path, at: float):
-    """A whole host run on another Mac of the person's (`tools/other_mac.py`), or
-    None: no machine is listed, or the module is missing or broken. Then
-    nothing is printed and nothing differs (`docs/testing-machines.md`)."""
-    if suite_of(command) != "host" or not (path.parent / "test-machines.json").is_file():
+    """A run on another Mac of the person's (`tools/other_mac.py`), or None: not
+    one that may go, no machine is listed, or the module is missing or broken.
+    Then nothing is printed and nothing differs (`docs/testing-machines.md`)."""
+    if suite_of(command) != "host" and kind_of(command) not in ("panel", "phone") or not (path.parent / "test-machines.json").is_file():
         return None
     wrote, sys.dont_write_bytecode = sys.dont_write_bytecode, True
     try:
@@ -1649,11 +1664,16 @@ def _elsewhere(command: "List[str]", label: str, args, path: Path, at: float):
         sys.dont_write_bytecode = wrote
 
 
-def _ran_here(away, code: int, seconds: float) -> None:
+def _ran_here(away, code: int, seconds: float) -> int:
+    """The run's code. When only the few that failed on the other Mac ran here,
+    it is what both runs together say; that unsaid, nothing is proved."""
     try:
+        if away.instead:
+            return away.settle(code)
         away.ran_here(code, seconds)
     except Exception:  # a line for the page, never why a run fails
-        pass
+        return EXIT_STUCK if getattr(away, "instead", None) else code
+    return code
 
 
 # --- the check before the line, and the short lane -----------------------------
@@ -1807,7 +1827,7 @@ def run_limit_for(command: "List[str]") -> float:
 def take_turn(command: "List[str]", holder_pid: Optional[int], label: str, args,
               path: Path, at: float, waited: float, locked: bool, build: str = "",
               folder=None, place: int = 1, room_s: float = 0.0,
-              line: "Optional[dict]" = None) -> int:
+              line: "Optional[dict]" = None, asked: "Optional[List[str]]" = None) -> int:
     """Run the command under its turn: watched, tried once more when a phone
     test is stuck, and written down. A merge check also holds other cards back
     while it goes."""
@@ -1852,7 +1872,7 @@ def take_turn(command: "List[str]", holder_pid: Optional[int], label: str, args,
         calm = (hold.figures() if hold is not None and _quiet().switched_on(path)
                 else None)
         row = _row(label, at, waited, reason or "own", code, time.monotonic() - began,
-                   device, tries, quiet_s, peak, args.front, build, command, place,
+                   device, tries, quiet_s, peak, args.front, build, asked or command, place,
                    room_s, slowed, calm)
         record(path, dict(row, **(line or {})), trim=locked)
         return code
@@ -1958,19 +1978,26 @@ def main(argv: Optional[List[str]] = None) -> int:
     if not args.front and not admitted(path, command, label, at, 0.0, False):
         return EXIT_REFUSED
     away = None if args.front else _elsewhere(command, label, args, path, at)
+    asked = command  # what the card's allowance, its place and its row go by
+    SAYS["use"] = use_of(command)
+    few = {}
     if away is not None and away.code is not None:
         return away.code
+    if away is not None and getattr(away, "instead", None):
+        command, few = away.instead, {"few": True}  # no whole suite was timed here
     build, short = "", False
     if phone and only_builds(command):
         short = not overran(path)
         build = "lane" if short else "line"
     fd, writable = open_lock(path)
     if fd is None:
-        if not args.front and not admitted(path, command, label, at, 0.0, True):
+        if not args.front and not admitted(path, asked, label, at, 0.0, True):
             return EXIT_REFUSED
         folder = run_folder(command)
         try:
-            return take_turn(command, None, label, args, path, at, 0.0, False, build, folder)
+            code = take_turn(command, None, label, args, path, at, 0.0, False, build, folder,
+                             line=few, asked=asked)
+            return _ran_here(away, code, 0.0) if few else code
         finally:
             if folder is not None:
                 folder.remove()
@@ -1980,7 +2007,7 @@ def main(argv: Optional[List[str]] = None) -> int:
         joined = time.monotonic()
         key, back = "", None
         if not (args.front or short):
-            key = place_key(command, _cwd())
+            key = place_key(asked, _cwd())
             back = kept_place(path, key, time.time())
             if back is None and away is not None and away.tried:
                 back = int(at * 1e9)  # it stands where it would have stood
@@ -1989,8 +2016,8 @@ def main(argv: Optional[List[str]] = None) -> int:
         def line() -> dict:
             """What an ordinary run that joined the line writes on its row."""
             if not (key and mark):
-                return {}
-            found = {"key": key, "joined": mark["joined"]}
+                return dict(few)
+            found = {**few, "key": key, "joined": mark["joined"]}
             if away is not None:
                 found["elsewhere_why"] = away.why
             if back is not None:
@@ -2022,14 +2049,14 @@ def main(argv: Optional[List[str]] = None) -> int:
             print("suite lock: acquired (%s) after %s" % (label, _span(waited)),
                   file=sys.stderr, flush=True)
         # Asked again: other runs of this card may have ended while it waited.
-        if not args.front and not admitted(path, command, label, at, waited, True):
+        if not args.front and not admitted(path, asked, label, at, waited, True):
             return EXIT_REFUSED
         folder = run_folder(command)
         began = time.monotonic()
         code = take_turn(command, os.getpid(), label, args, path, at, waited, True, build,
-                         folder, mine.place, mine.room_s, line())
+                         folder, mine.place, mine.room_s, line(), asked)
         if away is not None:
-            _ran_here(away, code, time.monotonic() - began)
+            code = _ran_here(away, code, time.monotonic() - began)
         return code
     finally:
         # The places first: the next run does not wait for the clearing.

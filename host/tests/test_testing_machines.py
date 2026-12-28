@@ -32,6 +32,9 @@ SEEN = dtm.host_key("air ssh-ed25519 %s\n" % KEY)[0]
 TOOL = '''
 import json, sys
 kind = sys.argv[1]
+if "--kind" in sys.argv and kind == "trial":
+    print(json.dumps({"ok": False, "words": "2 failed of " + sys.argv[-1]}))
+    raise SystemExit
 print(json.dumps({"percent": 40, "words": "Working"}), flush=True)
 if kind == "check":
     print(json.dumps({"checks": [{"id": "power", "state": "ok", "words": "w", "fix": "",
@@ -84,7 +87,8 @@ async def test_list_empty_is_quiet_and_a_damaged_one_is_put_aside(desk):
     assert os.listdir(desk.folder) == [] and desk.watches == {}
     section = desk.section
     assert (section["available"], section["usable"], section["machines"]) == (True, True, [])
-    assert section["here"] == {"reading": dtm.BLANK, "runs": [], "waiting": 0}
+    assert section["here"] == {"reading": dtm.BLANK, "runs": [], "waiting": 0, "line": [],
+                               "stays": []}
     (desk.folder / link.LIST_NAME).write_text("{not json")
     desk.refresh()
     assert desk.section["machines"] == []
@@ -143,8 +147,33 @@ async def test_trust_every_step_from_the_address_to_the_first_run(desk):
     assert {k: v["on"] for k, v in row["kinds"].items()} == {
         "cards": True, "merges": True, "panel": False, "phone": False}
     assert [c["id"] for c in row["checks"]] == ["power", "prepare", "trial"]
-    assert [p["step"] for e, p in desk.events if e == "test_machine_step"] == [
-        "address", "trust", "trust", "checks", "prepare", "trial"]
+    assert [(p["step"], p["tests"]) for e, p in desk.events
+            if e == "test_machine_step"] == [
+        ("address", "none"), ("trust", "none"), ("trust", "none"), ("checks", "none"),
+        ("prepare", "none"), ("trial", "host")]
+    # A trial of one more kind is said on its own row and switches nothing on;
+    # what is missing there for a kind stands beside it.
+    link.add_row(desk.folder, machine=key, kind="phone", trial=True, result="failed", seconds=9)
+    assert (await press("trial", key, kind="phone"))[0]
+    assert not (await press("trial", key, kind="relay"))[0]
+    [row] = desk.page()["machines"]
+    phone, panel = row["kinds"]["phone"], row["kinds"]["panel"]
+    assert (phone["said"], phone["missing"], phone["last"]["result"], phone["on"]) == (
+        "2 failed of phone", "", "failed", False)
+    assert panel == {"on": False, "tried": False, "said": "", "last": None, "missing": "",
+                     "fix": "", "copy": ""}
+    assert row["checks"][-2]["words"] == "Good" and desk.events[-1][1] == {
+        "step": "trial", "ok": False, "tests": "phone", "machines": 1}
+    (Path(desk.root) / "tools/other_mac.py").write_text(TOOL.replace(
+        '"power", "state": "ok"', '"metal", "state": "warn"').replace(
+        '"copy": ""', '"copy": "paste me"'))
+    assert (await press("trial", key, kind="panel"))[0]  # looked at first, and not sent
+    kinds = desk.page()["machines"][0]["kinds"]
+    assert (kinds["panel"]["missing"], kinds["panel"]["copy"], kinds["panel"]["said"]) == (
+        "Mac app tests need one more part of Xcode there.", "paste me", "")
+    assert kinds["phone"]["missing"] and not kinds["cards"]["missing"]
+    assert desk.events[-1][1]["step"] == "checks"
+    assert (await press("trial", key))[0] and desk.events[-1][1]["ok"]  # Python as before
 
 
 def test_trust_the_line_to_paste_adds_one_restricted_key_once(desk, tmp_path):
@@ -180,7 +209,10 @@ async def test_set_keeps_its_bounds_and_a_new_address_is_trusted_for_nothing(des
     assert (m["name"], m["runs_at_once"], m["when"], m["kinds"]["cards"]) == (
         "Den", 2, "night", False)
     assert m["side_by_side"] == link.bounds(m)[1]
-    assert await change(kinds={"phone": True}) == (False, "Not tried on this Mac yet")
+    assert await change(kinds={"phone": True}) == (False, "Not tried on that Mac yet")
+    link.change_state(desk.folder, key, lambda s: s.update(proved=["panel"]))
+    assert (await change(kinds={"panel": True, "merges": True}))[0]
+    assert desk.events[-1] == ("test_machine_kind_set", {"kind": "panel", "on": True})
     for bad in ({}, {"id": "x"}, {"on": 1}, {"runs_at_once": True}, {"when": "never"},
                 {"address": "a b@c"}):
         assert not (await change(**bad))[0], bad
@@ -259,7 +291,40 @@ async def test_section_a_run_there_and_nothing_private(desk):
         fcntl.flock(here, fcntl.LOCK_EX)
         desk.refresh()
         assert [r["kind"] for r in desk.section["here"]["runs"]] == ["merges"]
+        # Why each run is here while the other Mac is free, first in line first.
+        queue = Path("%s.queue" % desk.lock)
+        queue.mkdir()
+        card = "/x/.worktrees/card-0123abcd/host"
+        for at, (kind, cwd, use) in enumerate((
+                ("panel", card, "tests"), ("phone", card, "tests"), ("panel", card, "build"),
+                ("host", "/x/host", "tests"), ("host", card, "tests"), ("host", card, "review"),
+                ("phone", card, ""))):
+            (queue / ("%020d-%d" % (at, os.getpid()))).write_text(
+                json.dumps({"kind": kind, "cwd": cwd, "use": use}))
+        rest = int(time.time()) + 600
+        link.change_state(desk.folder, key, lambda s: s.update(
+            proved=["phone"], swift_rest={"phone": rest}))
+        desk.watches[key] = watch = dtm.Watch()
+        watch.hear({"cpu": 5}, time.time())
+        desk.refresh()
+        here = desk.section["here"]
+        assert (here["line"], here["waiting"]) == (
+            ["panel", "phone", "panel", "cards", "cards", "cards", "phone"], 7)
+        assert [(s["kind"], s["why"]) for s in here["stays"]] == [
+            ("panel", "not_tried"), ("phone", "kind_off"), ("panel", "no_suite"),
+            ("cards", "no_folder"), ("cards", "review"), ("merges", "decides")]
+        desk.machines[0]["kinds"]["phone"] = True
+        desk.compose(time.time())
+        here, [row] = desk.section["here"], desk.section["machines"]
+        assert here["stays"][1] == {"kind": "phone", "machine": key, "why": "resting",
+                                    "until": rest}
+        assert row["rests"] == [{"kind": "phone", "until": rest}]
+        desk.compose(rest + 1)
+        assert desk.section["machines"][0]["rests"] == []
+        assert "/x/" not in json.dumps(here) and "front" not in here["runs"][0]
         seen |= _shape(desk.section, "section")
+    del desk.watches[key]
+    desk.refresh()
     before = desk.section["serial"]
     link.add_row(desk.folder, machine=key, kind="cards", card="0123abcd", result="passed",
                  seconds=130)
@@ -270,6 +335,7 @@ async def test_section_a_run_there_and_nothing_private(desk):
     # What the panel's tests read is what is really sent, name for name.
     # The page repeats a machine's row of the section, which nobody reads there.
     desk._note(key, "trial", True, "Good")
+    desk.rows[-1]["trial"] = True
     page = desk.page()
     page["machines"] = [{k: v for k, v in m.items() if k == "id" or k not in row}
                         for m in page["machines"]]
@@ -294,6 +360,13 @@ def test_quiet_a_wobble_shows_nothing_and_silence_is_told_once():
     assert not watch.hear({"cpu": 90.0}, 1010)  # too soon after the last frame
     assert watch.hear({"cpu": 90.0, "thermal": "boiling", "chip_c": True}, 1200)
     assert watch.reading(1200) == {**dtm.BLANK, "cpu": 90}
+    # Near a limit a figure is exact, and what is known of the disk is kept.
+    raw = {"battery": 24, "disk_gb": 9, "disk_total_gb": 228, "tests_gb": 14.24,
+           "cleared_at": 5, "cleared_gb": 3.4, "stays_awake": True}
+    assert dtm.rounded(raw, {"battery": 25, "disk_gb": 10, "tests_gb": 14.0}) == {
+        **dtm.BLANK, "battery": 24, "disk_gb": 9, "disk_total_gb": 228, "tests_gb": 14.0,
+        "cleared_at": 5, "cleared_gb": 3.4}
+    assert dtm.known(raw)["stays_awake"] is True
     assert watch.reading(1200 + 899)["old_since"] is None
     assert watch.reading(1200 + 901)["old_since"] == watch.reading(9000)["old_since"] == 1200
 
@@ -305,7 +378,7 @@ async def test_there_one_helper_answers_and_goes_with_the_machine(desk, monkeypa
     for name in ("machine_sensors.py", "machine_watch.py"):
         shutil.copy(dtm.SOURCES / name, sources / name)
     with open(sources / "machine_watch.py", "a") as handle:
-        handle.write("\npower = lambda text=None: (False, 40)\nthermal = lambda: 'normal'\n"
+        handle.write("\npower = lambda text=None: (False, 20)\nthermal = lambda: 'normal'\n"
                      "busy = lambda before, after: 3.0\nticks = lambda: (0, 0, 0, 0)\n"
                      "on_screen = lambda: True\nlid_closed = lambda: False\n")
     monkeypatch.setattr(dtm, "SOURCES", sources)
@@ -320,8 +393,10 @@ async def test_there_one_helper_answers_and_goes_with_the_machine(desk, monkeypa
     proc = watch.proc
     desk.refresh()
     [row] = desk.section["machines"]
-    assert (row["state"], row["why"], row["reading"]["battery"]) == ("not_ready", "unplugged", 40)
-    assert link.read_state(desk.folder)[key]["seen"]["charging"] is False
+    assert (row["state"], row["why"], row["reading"]["battery"]) == ("not_ready", "battery", 20)
+    seen = link.read_state(desk.folder)[key]["seen"]
+    assert (seen["charging"], seen["battery"], seen["lid_closed"]) == (False, 20, False)
+    assert "stays_awake" in seen
     await desk.act("test_machine_set", {"id": key, "changes": {"on": False}})
     desk.reconcile(time.time())
     assert desk.watches == {} and desk.section["machines"][0]["state"] == "paused"
@@ -353,7 +428,9 @@ async def test_hang_a_machine_that_floods_is_dropped_and_ends_at_once(desk, monk
     assert desk.section["machines"][0]["state"] == "offline" and not watch.task.done()
     await desk.stop()
     assert time.monotonic() - began < 4
-    assert dtm.known({"thermal": ["hot"], "cpu": float("nan"), "disk_gb": True, "screen": 1}) \
+    assert dtm.known({"thermal": ["hot"], "cpu": float("nan"), "disk_gb": True, "screen": 1,
+                      "disk_total_gb": 100001, "tests_gb": "14", "cleared_gb": -1,
+                      "cleared_at": time.time() + 3600}) \
         == dtm.known({})
 
 
@@ -420,3 +497,93 @@ async def test_person_only_the_page_over_a_real_connection():
 def test_private_the_files_and_the_keys_are_the_persons_alone():
     assert {link.LIST_NAME, link.STATE_NAME, link.RUNS_NAME} <= set(paths._PRIVATE_FILES)
     assert paths.TEST_MACHINES_DIR.name == "test-machines"
+
+
+def test_clearing_takes_what_tests_left_and_never_leaves_our_own_folder(tmp_path, monkeypatch):
+    """There the program deletes. A link is taken away itself and never followed,
+    wherever it stands; what the tests need stays; nothing goes while a run is
+    there; and with no folder that is surely ours nothing is touched at all."""
+    from dark_army_daemon import machine_runner as runner
+    from dark_army_daemon import machine_watch as watch
+    monkeypatch.setenv("HOME", str(tmp_path))
+    base, theirs = tmp_path / ".dark-army-tests.noindex", tmp_path / "theirs"
+    for folder in ("photos", "swift", "runs"):
+        (theirs / folder).mkdir(parents=True)
+        (theirs / folder / "keep.txt").write_text("the person's")
+    sizes = {"gb": 3.0, "free": 76}
+    monkeypatch.setattr(watch, "size_gb", lambda _base: sizes["gb"])
+    monkeypatch.setattr(watch, "disk_gb", lambda: sizes["free"])
+
+    def whole() -> bool:
+        return sorted(str(p.relative_to(theirs)) for p in theirs.rglob("*.txt")) == [
+            "photos/keep.txt", "runs/keep.txt", "swift/keep.txt"]
+    (tmp_path / ".dark-army-tests").symlink_to("theirs")
+    assert watch.own_folder() is None and not watch.clear_up(True) and whole()
+    (tmp_path / ".dark-army-tests").unlink()
+    (tmp_path / ".dark-army-tests").symlink_to(base.name)
+    over, going = "a" * 16, "b" * 16
+    for folder in ("repo.git", "venvs/now", "venvs/old", "swift/tree", "swift/panel/Logs",
+                   "swift/phone", "tmp/panel-tests-x", "tmp/dark-army-tests-swift", "probe",
+                   "runs/%s/tree" % over, "runs/" + going):
+        (base / folder).mkdir(parents=True)
+        (base / folder / "out").symlink_to(theirs / "photos")
+    (base / ".venv").symlink_to("venvs/now")
+    (base / "runs" / over / "lock").touch()
+    (base / "swift/panel/Logs/read-only").mkdir(mode=0o500)
+    (base / "tmp/link").symlink_to(theirs / "swift")
+    (base / "runs/link").symlink_to(theirs / "runs")
+    old = time.time() - 8 * 86400
+    os.utime(base / "swift/phone", (old, old))
+    os.utime(base / "probe", (old, old))
+    held = os.open(base / "runs" / going / "lock", os.O_RDWR | os.O_CREAT)
+    fcntl.flock(held, fcntl.LOCK_EX)
+    assert not watch.clear_up(True) and (base / "probe").exists()  # a run is there
+    os.close(held)
+    assert watch.clear_up(True) and whole()
+    assert sorted(str(p.relative_to(base)) for p in base.glob("*/*") if p.name != "out") == [
+        "swift/panel", "swift/tree", "venvs/now"]
+    assert not (base / "probe").exists() and (base / "repo.git").exists()
+    assert set(watch.notes(base)) == {"at", "freed_gb", "whole_at"}
+    # The kept code, or the folder it is in, swapped for a link: the next run
+    # makes a real one, and a read-only folder left in it goes too.
+    new = tmp_path / "new"
+    (new / "sub").mkdir(parents=True)
+    (new / "sub/a.swift").write_text("a")
+    for swapped, at in (("swift/tree", theirs / "photos"), ("swift", theirs)):
+        watch.remove(base, *swapped.split("/"))
+        (base / swapped).symlink_to(at)
+        runner.mirror(new, base, "swift", "tree")
+        assert whole() and runner.holds(new, base / "swift/tree")
+        (base / "swift/tree/old/deep").mkdir(parents=True)
+        (base / "swift/tree/old").chmod(0o500)
+        runner.mirror(new, base, "swift", "tree")
+        assert sorted(os.listdir(base / "swift/tree")) == ["sub"]
+    (base / "swift/panel").mkdir()
+    (base / "room.json.new").symlink_to(theirs / "photos/keep.txt")
+    # The copy of the project is one only with no link anywhere in it, and what
+    # git kept of ended runs goes without following one.
+    repo = base / "repo.git"
+    for part in ("objects", "refs/kept"):
+        (repo / part).mkdir(parents=True)
+    assert watch.plain_repo(base)
+    for link_at in ("worktrees", "worktrees/x", "packed-refs", "refs/kept/1"):
+        (repo / link_at).parent.mkdir(exist_ok=True)
+        (repo / link_at).symlink_to(theirs / "photos")
+        assert not watch.plain_repo(base)
+        (base / "runs" / over).mkdir()
+        (base / "runs" / over / "lock").touch()
+        assert runner.sweep() == 0 and not os.path.lexists(repo / "worktrees") and whole()
+        watch.remove(repo, *link_at.split("/"))
+    assert watch.plain_repo(base)
+    # Too big, or too little room on the disk: the build folders go, link or not.
+    sizes["gb"] = 16.0
+    (base / "swift/panel").rmdir()
+    (base / "swift/panel").symlink_to(theirs / "swift")
+    assert watch.clear_up(False) and whole() and list((base / "swift").iterdir()) == []
+    (base / "swift").rmdir()
+    (base / "swift").symlink_to(theirs)  # on the way, not at the end
+    sizes.update(gb=3.0, free=19)
+    watch.remove(base, "swift", "photos")
+    assert watch.clear_up(False) and whole()
+    with pytest.raises(ValueError):
+        watch.remove(base, "..", "theirs")
