@@ -1,3 +1,4 @@
+import SwiftUI
 import XCTest
 @testable import BobPhone
 
@@ -54,5 +55,10 @@ final class StandingAgentTests: XCTestCase {
         router.show(.catchUp())
         XCTAssertEqual(handed, 1)
         XCTAssertNil(router.top)
+        // The page behind reads the router as a plain value: a press that
+        // opens a sheet does not redraw the chat.
+        let page = Mirror(reflecting: CommView(client: PhoneClient(), selected: false))
+        XCTAssertTrue(page.children.contains { $0.label == "_sheets" })
+        XCTAssertFalse(page.children.contains { $0.value is EnvironmentObject<PhoneSheetRouter> })
     }
 }
