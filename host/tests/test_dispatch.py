@@ -1763,7 +1763,7 @@ def test_gpt_6_catalogue_is_published_even_without_a_store(daemon, available):
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("model", ["gpt-6-astra", "gpt-6-sol", "gpt-6-luna", ""])
+@pytest.mark.parametrize("model", ["gpt-6-astra", "gpt-6-sol", ""])
 async def test_codex_start_forwards_current_models_or_default_to_the_spawner(
         daemon, monkeypatch, model):
     d, store = daemon

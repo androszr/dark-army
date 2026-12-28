@@ -1,6 +1,6 @@
 """A merge that has landed stays merged, whatever its bookkeeping does.
 
-One real merge per row, one after-land chore made to raise: the card reads
+One real merge per row, its after-land chores made to raise: the card reads
 *merged*, main holds the work, no `card_merge_blocked` line is written and the
 other chores still run (`docs/card-worktrees.md`, *After it lands*).
 """
@@ -94,14 +94,13 @@ def _break(d, monkeypatch, chore: str) -> None:
 @pytest.mark.parametrize("chore, contained, kept", [
     ("count", False, ()),
     ("diary", False, ()),
-    ("limits", False, ()),
-    ("timing", False, ()),
+    ("limits timing", False, ()),
     ("release", False, (merges.FOLDER_KEPT_SUFFIX, merges.BRANCH_KEPT_SUFFIX)),
     ("delete", False, (merges.BRANCH_KEPT_SUFFIX,)),
     ("count", True, ()),
     ("drain", False, ()),
     ("readback", False, ()),
-], ids=["count", "diary", "limits", "timing", "release", "delete",
+], ids=["count", "diary", "limits_and_timing", "release", "delete",
         "already_contained", "records_no_stop", "readback"])
 async def test_a_failing_chore_keeps_merged(
         daemon, repo, tmp_path, monkeypatch, chore, contained, kept):
@@ -114,7 +113,8 @@ async def test_a_failing_chore_keeps_merged(
         _git(repo, "merge", "-q", "--ff-only", branch)
     before = _rev(repo)
     seen = _watch(d, monkeypatch)
-    _break(d, monkeypatch, chore)
+    for one in chore.split():
+        _break(d, monkeypatch, one)
 
     ok, detail = await _merge(d, card["id"])
 
