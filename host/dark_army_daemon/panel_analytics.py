@@ -264,6 +264,9 @@ PANEL_EVENTS: dict = {
     "comm_message_sent": {"surface": _set(COMM_SURFACES),
                           "target": _set(COMM_TARGETS),
                           "chars_bucket": _set(CHARS_BUCKETS)},
+    "comm_message_changed": {"surface": _set(COMM_SURFACES),
+                             "outcome": _set(("shown", "resent", "kept")),
+                             "chars_bucket": _set(CHARS_BUCKETS)},
     "comm_stop_pressed": {"surface": _set(COMM_SURFACES)},
     # The New terminal window opened from the top bar's "+"
     # (`plans/2026-12-22-new-terminal-plus-in-top-bar.md`).

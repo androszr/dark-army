@@ -159,6 +159,21 @@ final class ChatUnsent: ObservableObject {
         }
     }
 
+    /// *Send it again as typed*, beside a field that takes words now: never
+    /// while those words are on their way already.
+    func canResend(_ change: CommChat.Changed, chat: String, sends: Bool) -> Bool {
+        sends && !change.resending && !holds(change.typed, chat: chat)
+    }
+
+    /// Whether these words stand in that chat's list, on their way or not
+    /// sent: they have a way out there, so nothing else sends them again.
+    func holds(_ text: String, chat: String) -> Bool {
+        let want = CommChat.normalised(text)
+        return !want.isEmpty && records(chat).contains {
+            CommChat.normalised($0.text).contains(want)
+        }
+    }
+
     func find(_ id: String) -> (chat: String, record: Record)? {
         for (chat, list) in chats {
             if let record = list.first(where: { $0.id == id }) { return (chat, record) }
@@ -286,7 +301,10 @@ final class ChatUnsent: ObservableObject {
     /// Those nobody confirmed that stand in the journal after all, by the
     /// chat's own rule (`CommChat.heard`): written when they were sent and not
     /// before, one turn for one message, and none that is a bubble's (`taken`).
-    func landed(_ chat: String, turns: [CommChat.Turn], taken: Set<Int> = []) {
+    /// One that arrived with its words in another order goes to the chat's own
+    /// mark (`changed`) before it leaves the strip.
+    func landed(_ chat: String, turns: [CommChat.Turn], taken: Set<Int> = [],
+                changed: (CommChat.Echo) -> Void) {
         let open = records(chat).filter { $0.state == .unsent && $0.cause == .unreachable }
         guard !open.isEmpty else { return }
         let free = turns.filter {
@@ -299,7 +317,13 @@ final class ChatUnsent: ObservableObject {
         }
         for (record, found) in zip(open, CommChat.heard(sent, turns: free)) {
             guard let found else { continue }
-            spent.insert(Self.mark(chat, free[found]))
+            let turn = free[found.turn]
+            spent.insert(Self.mark(chat, turn))
+            if found.changed {
+                changed(CommChat.Echo(id: record.id, text: record.text, sentAt: record.at,
+                                      taken: true, turn: turn.seq, changedSeq: turn.seq,
+                                      arrived: turn.text))
+            }
             remove(record.id)
         }
     }

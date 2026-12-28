@@ -216,6 +216,30 @@ struct CommView: View {
     /// One page's messages the journal has not recorded yet: one receipt
     /// record, one bubble (`ChatOutgoing`).
     private func outgoing(for id: String) -> [ChatOutgoing.Bubble] {
+        let (records, session) = sentRecords(for: id)
+        guard !records.isEmpty else { return [] }
+        let elsewhere = Dictionary(uniqueKeysWithValues:
+            Set(records.map(\.earlierSession)).subtracting([""]).map { ($0, said($0)) })
+        return ChatOutgoing.bubbles(records: records, turns: said(session), elsewhere: elsewhere,
+                                    macSilent: client.macIsSilent,
+                                    now: Date().timeIntervalSince1970)
+    }
+
+    /// The page's messages recorded with their words in another order.
+    private func changedArrivals(for id: String) -> [CommChat.Changed] {
+        let (records, session) = sentRecords(for: id)
+        guard !records.isEmpty else { return [] }
+        return ChatOutgoing.changed(records: records, turns: said(session),
+                                    now: Date().timeIntervalSince1970)
+    }
+
+    private func said(_ sid: String) -> [CommChat.Turn] {
+        client.conversationCache.turns(sid).map {
+            CommChat.Turn(seq: $0.seq, kind: $0.kind, ts: $0.ts, text: $0.text)
+        }
+    }
+
+    private func sentRecords(for id: String) -> ([ChatOutgoing.Record], String) {
         let session = pageSession(id)
         let page = pageKey(id)
         let pages = pinned ? [pageKey("")]
@@ -254,17 +278,7 @@ struct CommView: View {
                     mayHaveArrived: receipt.mayHaveArrived,
                     since: receipt.lostSince > 0 ? receipt.lostSince : nil)
             }
-        guard !records.isEmpty else { return [] }
-        func said(_ sid: String) -> [CommChat.Turn] {
-            client.conversationCache.turns(sid).map {
-                CommChat.Turn(seq: $0.seq, kind: $0.kind, ts: $0.ts, text: $0.text)
-            }
-        }
-        let elsewhere = Dictionary(uniqueKeysWithValues:
-            Set(records.map(\.earlierSession)).subtracting([""]).map { ($0, said($0)) })
-        return ChatOutgoing.bubbles(records: records, turns: said(session), elsewhere: elsewhere,
-                                    macSilent: client.macIsSilent,
-                                    now: Date().timeIntervalSince1970)
+        return (records, session)
     }
 
     private func pageKey(_ id: String) -> String {
@@ -973,6 +987,8 @@ struct CommView: View {
                              selected: selected && id == terminalTab, status: status(for: id),
                              echoes: [],
                              outgoing: outgoing(for: id),
+                             changed: changedArrivals(for: id),
+                             resend: { send(CommChat.resendLine($0.typed, limit: CommRules.maxChars)) },
                              retry: retryMessage, edit: editMessage,
                              // The Chief Agent's own conversation speaks as him.
                              name: standing?.title
@@ -1336,7 +1352,8 @@ struct CommView: View {
         // An unchanged phrase sent from the field is a pressed line.
         let typed = pressed == nil && !MessageFieldRules.isPhrase(draft.text)
         // Line breaks survive (`message`, as the Mac sends): the daemon's
-        // text route fences them as one bracketed paste for both doors.
+        // text route keeps them for both doors, fenced as one bracketed
+        // paste only for a session that is not Claude's.
         let line = CommRules.message(from: pressed ?? draft.text)
         let photos = pressed == nil ? draft.paths : []
         // Over the cap is refused in words, never clamped.

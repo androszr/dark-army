@@ -36,6 +36,22 @@ REAL = os.environ.get("DARK_ARMY_REAL_CLAUDE") == "1"
 HINT = "  Send or clear your message to answer \u00b7 ctrl+s to stash"
 
 
+#: A stand-in with the exact shape of the 22 December message (the words are
+#: not kept, the repository being public): two tabs in its first piece of 256
+#: characters and one in the second.
+BULLETS = (
+    "Dyd svidz kok fjdgf, lsu qkhe'wj vb ytbqzwn peru\nWwyrnuh mwi lgf\n•\tMmrkh ekm "
+    "rhusoxq aubgt: nig ryuvb cz zrco. Qozn j gteztjk; U csfbeeotx R. Zt socc "
+    "ydqoyj nxw.\n•\tCragb npgb: bxl ddms lo pktvu, cxh ciugysh lm fguqs vhfea. Xzj "
+    "ehtpa tvpqxygy xv pb mcdrih co gfkn bknj, tgz Q gwui uy dbhlsi jehg bfo. B "
+    "kexockxgb Lvaut.\n•\tTrdd zaeesbg rbzhf ito: vrtvy sxg uhawuaq, zlg wkh "
+    "ycywtq. U rokmwvtox tmhnkzy hn fnmwff kcz DvwqNuuifd carsuj, eb yud bgy "
+    "nhgnm miqayp lcvi phfkbi otk.\n\nf xaxqe mju xhjpd rgu wpfmy. ehzy zynccf thav "
+    "cj rix - xo j gwu csct o ewls. suc bkklfa mrfd axzzf bnrm f urxqe guv vquk. "
+    "vevi vbilm utf fph wn axbocaqy tcoy pmpq.\n\nbxyb ap quog wssybijl cwp cumix "
+    "wlqt mfg chpnfq")
+
+
 def _line(n: int) -> str:
     words = " ".join(f"word{i}" for i in range(n))
     return words[:n].rstrip()
@@ -175,6 +191,16 @@ async def test_without_a_stall_nothing_extra_is_written(tmp_path):
         with pytest.raises(StopIteration) as done:
             d._clear_the_way(box.handle, "s1").send(None)
         assert done.value.value == ""
+        # The 22 December message comes out word for word by both routes.
+        assert BULLETS[:256].count("\t") == 2 and BULLETS[256:].count("\t") == 1
+        spelled = BULLETS.replace("\t", "    ")
+        assert (await _type(d, box, "terminal", BULLETS))[0]
+        await _until(lambda: len(_submitted(box.log)) == 2)
+        assert (await _type(d, box, "send_text", BULLETS))[0]
+        await _until(lambda: len(_submitted(box.log)) == 3)
+        assert _submitted(box.log)[1:] == [spelled, spelled]
+        # An unconfirmed line is named with its words apart, never glued.
+        assert typed_line.clean("a\tb") == "a b"
 
 
 @pytest.mark.slow

@@ -230,6 +230,30 @@ final class CommChatFeed: ObservableObject {
                          now: Date().timeIntervalSince1970)
     }
 
+    /// The messages recorded with their words in another order.
+    func changed(_ session: String) -> [CommChat.Changed] {
+        let turns = log(session).turns
+        return CommChat.changed(
+            CommChat.settled(echoes[session] ?? [], turns: turns,
+                             now: Date().timeIntervalSince1970),
+            turns: turns)
+    }
+
+    /// Each message and outcome is counted once.
+    private var countedChanged: Set<String> = []
+
+    func countChanged(_ outcome: String, id: String, typed: String) {
+        guard countedChanged.insert("\(id) \(outcome)").inserted else { return }
+        PanelAnalytics.track("comm_message_changed", [
+            "surface": "mac", "outcome": outcome,
+            "chars_bucket": CommRules.charsBucket(CommRules.length(of: typed))])
+    }
+
+    /// *It is fine*: the mark goes and nothing is sent.
+    func keepChanged(_ id: String, session: String) {
+        echoes[session]?.removeAll { $0.id == id }
+    }
+
     func addEcho(_ echo: CommChat.Echo, session: String) {
         echoes[session, default: []].append(echo)
     }
@@ -248,6 +272,9 @@ final class CommChatFeed: ObservableObject {
         guard let list = echoes[session] else { return }
         let kept = CommChat.settled(list, turns: log(session).turns,
                                     now: Date().timeIntervalSince1970)
+        for echo in kept where echo.changedSeq != nil && echo.taken && echo.refusal.isEmpty {
+            countChanged("shown", id: echo.id, typed: echo.text)
+        }
         if kept != list { echoes[session] = kept }
     }
 }
@@ -930,7 +957,8 @@ struct MissionChatPane: View {
             await feed.pull(session, client: client)
             feed.prune(session)
             ChatUnsent.shared.landed(session, turns: log.turns,
-                                     taken: Set((feed.echoes[session] ?? []).compactMap(\.turn)))
+                                     taken: Set((feed.echoes[session] ?? []).compactMap(\.turn)),
+                                     changed: { feed.addEcho($0, session: session) })
             let waiting = echoes.count
             let pause = CommChat.followPause(running: running, waiting: waiting,
                                              sinceActive: pace.sinceActive)
@@ -984,6 +1012,8 @@ struct MissionChatPane: View {
                         // The newest exchange's receipt waits for the turn to end.
                         let lastAskId = lastAsk >= 0 ? bubbles[lastAsk].id : -1
                         let receipts = feed.receipts(session)
+                        let changes = Dictionary(feed.changed(session).map { ($0.seq, $0) },
+                                                 uniquingKeysWith: { _, newer in newer })
                         // A helper still at work keeps the exchange open.
                         let open = CommChat.exchangeOpen(running: running, helpers: helpers.count)
                         ForEach(Array(bubbles[start...].enumerated()), id: \.element.id) { offset, bubble in
@@ -1004,6 +1034,18 @@ struct MissionChatPane: View {
                             .spokenHere(bubble.role == .person || bubble.role == .agent
                                 ? ChatSpokenTime.words(bubble.ts) : "")
                             .id(bubble.id)
+                            if bubble.role == .person,
+                               let change = changes[bubble.id],
+                               CommChat.normalised(bubble.text) == CommChat.normalised(change.arrived) {
+                                CommChangedRow(
+                                    change: change, chat: session,
+                                    canSend: canResend,
+                                    resend: { resend(change) },
+                                    keep: {
+                                        feed.countChanged("kept", id: change.id, typed: change.typed)
+                                        feed.keepChanged(change.id, session: session)
+                                    })
+                            }
                             if bubble.role == .agent, let receipt = receipts[bubble.id],
                                !(open && bubble.id > lastAskId) {
                                 CommReceiptRow(text: receipt)
@@ -1706,6 +1748,19 @@ struct MissionChatPane: View {
         }
     }
 
+    /// The field's own way out, but never into an open question.
+    private var canResend: Bool { route.sends && !asking }
+
+    /// The typed words again, said to be the right ones. The mark stays
+    /// until a turn holds them, so a refused send keeps it.
+    private func resend(_ change: CommChat.Changed) {
+        // A quick second press finds the first one written down.
+        guard ChatUnsent.shared.canResend(change, chat: session, sends: canResend) else { return }
+        if send(CommChat.resendLine(change.typed, limit: CommRules.maxChars), ownWords: false) {
+            feed.countChanged("resent", id: change.id, typed: change.typed)
+        }
+    }
+
     /// One line through the text route: written down (`ChatUnsent`), then
     /// shown as a bubble marked *sending*, then *sent*, until the journal
     /// records it. Answers whether the field may let go of the words.
@@ -1786,6 +1841,89 @@ struct MissionChatPane: View {
         } else if let claimed = ChatUnsent.shared.claim(record.id) {
             deliver(claimed, again: true)
         }
+    }
+}
+
+// MARK: a message that arrived changed
+
+/// Under the bubble that recorded it: the mark, the two versions with the
+/// moved words lit, and the two ways on.
+struct CommChangedRow: View {
+    let change: CommChat.Changed
+    let chat: String
+    let canSend: Bool
+    let resend: () -> Void
+    let keep: () -> Void
+    /// The same words above the field already have their own way out.
+    @ObservedObject private var store = ChatUnsent.shared
+    @State private var open = false
+    @Environment(\.self) private var surroundings
+
+    var body: some View {
+        ChatShare(most: CommChatLook.personShare) {
+            VStack(alignment: .trailing, spacing: 6) {
+                head
+                if open {
+                    let marks = CommChat.wordMarks(typed: change.typed, arrived: change.arrived)
+                    version(CommChat.typedTitle, marks.typed)
+                    version(CommChat.receivedTitle, marks.arrived)
+                    AdaptiveRow {
+                        LookVerbButton(verb: LookVerb(id: "resend", title: CommChat.resendTitle,
+                                                      role: .outlined, action: resend), size: .small)
+                            .disabled(!store.canResend(change, chat: chat, sends: canSend))
+                        LookVerbButton(verb: LookVerb(id: "keep", title: CommChat.keepTitle,
+                                                      role: .plain, action: keep), size: .small)
+                    }
+                }
+            }
+        }
+    }
+
+    private var head: some View {
+        Button { open.toggle() } label: {
+            HStack(spacing: 6) {
+                Image(systemName: "exclamationmark.triangle.fill")
+                    .foregroundStyle(Look.warning)
+                Text(CommChat.changedMark)
+                    .foregroundStyle(Look.text)
+                Image(systemName: open ? "chevron.down" : "chevron.right")
+                    .foregroundStyle(Look.muted)
+            }
+            .lookFont(.detail)
+            .frame(minHeight: 24)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .clickable()
+        .accessibilityLabel("Your message \(CommChat.changedMark), "
+                            + (open ? "both versions shown" : "show both versions"))
+    }
+
+    private func version(_ title: String, _ words: [CommChat.WordMark]) -> some View {
+        var line = AttributedString()
+        for word in words {
+            var part = AttributedString(word.word)
+            if word.moved {
+                part.foregroundColor = Look.warning.color(in: surroundings)
+                part.underlineStyle = .single
+            }
+            line.append(part)
+            line.append(AttributedString(" "))
+        }
+        return VStack(alignment: .leading, spacing: 2) {
+            Text(title)
+                .lookFont(.fine, .semibold)
+                .foregroundStyle(Look.muted)
+            Text(line)
+                .lookFont(.body)
+                .foregroundStyle(Look.text)
+                .textSelection(.enabled)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+        .padding(10)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(RoundedRectangle(cornerRadius: Look.Radius.option, style: .continuous)
+            .fill(Look.card))
     }
 }
 

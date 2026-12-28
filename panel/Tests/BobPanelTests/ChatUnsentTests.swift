@@ -113,16 +113,18 @@ final class ChatUnsentTests: XCTestCase {
                        "no reason is still a refusal")
     }
 
-    func testALateArrivalTakesItAwayAndAnOlderOneDoesNot() {
+    func testALateArrivalTakesItAwayAndAnOlderOneDoesNot() throws {
+        var marked: [CommChat.Echo] = []
+        func mark(_ echo: CommChat.Echo) { marked.append(echo) }
         let record = refused("yes", chat: "a", "The daemon did not answer.")
         XCTAssertEqual(store.records("a").first?.reason, ChatUnsent.mayHaveArrived)
         func turn(_ ts: Double) -> CommChat.Turn { .init(seq: 0, kind: "user", ts: ts, text: "yes") }
-        store.landed("a", turns: [turn(record.at - 10)])
+        store.landed("a", turns: [turn(record.at - 10)], changed: mark)
         XCTAssertEqual(store.records("a").count, 1)
-        store.landed("a", turns: [turn(record.at + 5)])
+        store.landed("a", turns: [turn(record.at + 5)], changed: mark)
         XCTAssertTrue(store.records("a").isEmpty)
         _ = refused("yes")
-        store.landed("a", turns: [turn(record.at + 60)])
+        store.landed("a", turns: [turn(record.at + 60)], changed: mark)
         XCTAssertEqual(store.records("a").count, 1, "a refused one never arrived")
         // One turn answers for one message, today and at the next look, and
         // never for one that is a bubble's; a damaged copy is still it.
@@ -130,14 +132,25 @@ final class ChatUnsentTests: XCTestCase {
         for _ in 0..<2 { _ = refused(long, chat: "b", "The daemon did not answer.") }
         let at = record.at + 5
         let one = CommChat.Turn(seq: 1, kind: "user", ts: at, text: long)
-        store.landed("b", turns: [one], taken: [1])
+        store.landed("b", turns: [one], taken: [1], changed: mark)
         XCTAssertEqual(store.records("b").count, 2)
-        for _ in 0..<2 { store.landed("b", turns: [one]) }
+        for _ in 0..<2 { store.landed("b", turns: [one], changed: mark) }
         XCTAssertEqual(store.records("b").count, 1)
-        store.landed("b", turns: [one, .init(
-            seq: 2, kind: "user", ts: at + 1,
-            text: "please look at the whole of the release noteshich I pressed, w")])
+        // The damaged one is handed to the chat's mark.
+        XCTAssertTrue(marked.isEmpty, "whole words are no change")
+        let two = CommChat.Turn(seq: 2, kind: "user", ts: at + 1,
+                                text: "please look at the whole of the release noteshich I pressed, w")
+        store.landed("b", turns: [one, two], changed: mark)
         XCTAssertTrue(store.records("b").isEmpty)
+        let change = try XCTUnwrap(CommChat.changed(marked, turns: [one, two]).first)
+        XCTAssertEqual(change.arrived, two.text)
+        // Its resend refused stands above the field with its own Try again.
+        XCTAssertTrue(store.canResend(change, chat: "b", sends: true))
+        XCTAssertFalse(store.canResend(change, chat: "b", sends: false))
+        let again = refused(CommChat.resendLine(long, limit: CommRules.maxChars), chat: "b")
+        XCTAssertFalse(store.canResend(change, chat: "b", sends: true))
+        store.remove(again.id)
+        XCTAssertTrue(store.canResend(change, chat: "b", sends: true))
     }
 
     func testEditKeepsEachPicture() {

@@ -316,6 +316,85 @@ out["receipts"] = done.keys.sorted().map { "\($0)=\(done[$0]!)" }
 let busy = CommChat.receipts(exchange + [CommChat.Turn(seq: 10, kind: "agent", ts: 1797116720, text: "three")],
                              running: true, calendar: utc)
 out["receiptsBusy"] = busy.keys.sorted().map { "\($0)" }
+// A message that arrived changed: a stand-in with the exact shape of the 22
+// December pair (words not kept, the repository being public), as typed and
+// as recorded, the ends of two tabbed pieces moved to the end.
+let typed = [
+    "Dyd svidz kok fjdgf, lsu qkhe'wj vb ytbqzwn peru\nWwyrnuh mwi lgf\n•\tMmrkh ekm ",
+    "rhusoxq aubgt: nig ryuvb cz zrco. Qozn j gteztjk; U csfbeeotx R. Zt socc ",
+    "ydqoyj nxw.\n•\tCragb npgb: bxl ddms lo pktvu, cxh ciugysh lm fguqs vhfea. Xzj ",
+    "ehtpa tvpqxygy xv pb mcdrih co gfkn bknj, tgz Q gwui uy dbhlsi jehg bfo. B ",
+    "kexockxgb Lvaut.\n•\tTrdd zaeesbg rbzhf ito: vrtvy sxg uhawuaq, zlg wkh ",
+    "ycywtq. U rokmwvtox tmhnkzy hn fnmwff kcz DvwqNuuifd carsuj, eb yud bgy ",
+    "nhgnm miqayp lcvi phfkbi otk.\n\nf xaxqe mju xhjpd rgu wpfmy. ehzy zynccf thav ",
+    "cj rix - xo j gwu csct o ewls. suc bkklfa mrfd axzzf bnrm f urxqe guv vquk. ",
+    "vevi vbilm utf fph wn axbocaqy tcoy pmpq.\n\nbxyb ap quog wssybijl cwp cumix ",
+    "wlqt mfg chpnfq",
+].joined()
+let damaged = [
+    "Dyd svidz kok fjdgf, lsu qkhe'wj vb ytbqzwn peru\nWwyrnuh mwi lgf\n•    Mmrkh ",
+    "ekm rhusoxq aubgt: nig ryuvb cz zrco. Qozn j gteztjk; U csfbeeotx R. Zt socc ",
+    "ydqoyj nxw.\n•    Cragb npgb: bxl ddms lo pktvu, cxh ciugysh lm fguqs vhfea. ",
+    "Xzj ehtpa tvpqxygy xv pb mco gfkn bknj, tgz Q gwui uy dbhlsi jehg bfo. B ",
+    "kexockxgb Lvaut.\n•    Trdd zaeesbg rbzhf ito: vrtvy sxg uhawuaq, zlg wkh ",
+    "ycywtq. U rokmwvtox tmhnkzy hn fnmwff kcz DvwqNuuifd carsuj, eb yud bgy ",
+    "nhgnm miqayp lcvi phfkbi otk.\n\nf xaxqe mju xhjpd rgu wpfmy. ehzy ccf thav cj ",
+    "rix - xo j gwu csct o ewls. suc bkklfa mrfd axzzf bnrm f urxqe guv vquk. ",
+    "vevi vbilm utf fph wn axbocaqy tcoy pmpq.\n\nbxyb ap quog wssybijl cwp cumix ",
+    "wlqt mfg chpnfqzyndrih c",
+].joined()
+func said(_ seq: Int, _ text: String) -> CommChat.Turn {
+    CommChat.Turn(seq: seq, kind: "user", ts: 101, text: text)
+}
+let mine = CommChat.Echo(id: "m", text: typed, sentAt: 100, taken: true)
+let late = CommChat.settled([mine], turns: [said(3, damaged)], now: 900)
+var untaken = mine
+untaken.taken = false
+out["changed"] = [
+    CommChat.normalised(damaged) != CommChat.normalised(typed),
+    late.first?.changedSeq == 3, late.first?.arrived == damaged,
+    CommChat.pending([mine], turns: [said(3, damaged)], now: 102).isEmpty,
+    CommChat.changed(late, turns: [said(3, damaged)]).map(\.seq) == [3],
+    CommChat.changed(CommChat.settled([untaken], turns: [said(3, damaged)], now: 102),
+                     turns: [said(3, damaged)]).isEmpty,
+]
+let exact = CommChat.settled([mine], turns: [said(1, damaged), said(2, typed)], now: 102)
+let near = (typed.first == "Q" ? "Z" : "Q") + typed.dropFirst()
+let pairOf = CommChat.settled([mine, CommChat.Echo(id: "n", text: near, sentAt: 100, taken: true)],
+                              turns: [said(1, typed), said(2, near)], now: 102)
+let tiny = CommChat.Echo(id: "t", text: "no", sentAt: 100, taken: true)
+out["clean"] = [
+    exact.first?.turn == 2 && exact.first?.changedSeq == nil,
+    pairOf.map(\.turn) == [1, 2] && pairOf.allSatisfy { $0.changedSeq == nil },
+    CommChat.pending([tiny], turns: [said(1, "on")], now: 102).map(\.id) == ["t"],
+]
+let again = CommChat.resendLine(typed, limit: 2000)
+out["resent"] = [
+    again.hasSuffix(typed) && again != typed,
+    CommChat.resendLine(typed, limit: typed.unicodeScalars.count + 10) == typed,
+    CommChat.settled(late, turns: [said(3, damaged), said(5, again)], now: 901).isEmpty,
+    CommChat.settled(late, turns: [said(3, damaged)], now: 9000).count == 1,
+]
+// A resend not yet recorded holds the button; refused, it frees it.
+var waits = CommChat.Echo(id: "w", text: again, sentAt: 200, taken: true)
+var told = [Bool]()
+for refusal in ["", "no"] {
+    waits.refusal = refusal
+    told += CommChat.changed(late + [waits], turns: [said(3, damaged)]).map(\.resending)
+}
+told += CommChat.changed(late, turns: [said(3, damaged)]).map(\.resending)
+// A turn longer than an echo's lifetime: still held, no longer drawn, and
+// given up after an hour. Led once, however often it is sent again.
+waits.refusal = ""
+for now in [800.0, 200 + CommChat.resendHold + 1] {
+    let kept = CommChat.settled(late + [waits], turns: [said(3, damaged)], now: now)
+    told += CommChat.changed(kept, turns: [said(3, damaged)]).map(\.resending)
+}
+told.append(CommChat.pending(late + [waits], turns: [said(3, damaged)], now: 800).isEmpty)
+told.append(CommChat.resendLine(again, limit: 2000) == again)
+out["resending"] = told
+let marks = CommChat.wordMarks(typed: "one two three four", arrived: "one three four two")
+out["marks"] = [marks.typed.filter(\.moved).map(\.word), marks.arrived.filter(\.moved).map(\.word)]
 print(String(data: try! JSONSerialization.data(withJSONObject: out, options: [.sortedKeys]),
              encoding: .utf8)!)
 '''
@@ -388,6 +467,13 @@ def test_a_sent_message_waits_until_the_journal_has_it(ran):
     # The landed one goes, the aged one goes, the refused one stays, the one
     # sent after the journal's turn still waits.
     assert ran["pending"] == ["c", "d"]
+    # Words that arrived in another order are recorded and marked, after the
+    # echo's own lifetime too; two messages alike are never crossed.
+    assert ran["changed"] == [True] * 6
+    assert ran["clean"] == [True] * 3
+    assert ran["resent"] == [True] * 4
+    assert ran["resending"] == [True, False, False, True, False, True, True]
+    assert ran["marks"] == [["two"], ["two"]]
 
 
 def test_the_pace_and_the_words(ran):

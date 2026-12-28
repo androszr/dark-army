@@ -27,6 +27,7 @@ USAGE_EVENTS = (
     "setting_changed", "panel_request_failed", "panel_connection_restored",
     "panel_retry_pressed", "card_save_merged",
     "comm_message_sent", "comm_stop_pressed", "comm_link_lost_shown",
+    "comm_message_changed",
     "comm_newest_pressed", "new_terminal_opened",
     "comm_completion_used", "comm_field_expanded", "comm_attach_used",
     "comm_copy_pressed", "comm_selection_copied",
@@ -110,6 +111,8 @@ VALID = {
     "chief_status_pressed": {"surface": "mac"},
     "chief_chip_pressed": {"surface": "mac", "chip": "go"},
     "comm_link_lost_shown": {"surface": "mac"},
+    "comm_message_changed": {"surface": "mac", "outcome": "shown",
+                             "chars_bucket": "lt_800"},
     "comm_completion_used": {"kind": "slash"},
     "comm_field_expanded": {"surface": "agent"}, "comm_attach_used": {"how": "file"},
     "comm_copy_pressed": {"surface": "mac", "what": "markdown"},
@@ -216,7 +219,9 @@ def test_a_day_of_panel_events_reaches_the_sender_as_panel_with_nothing_typed(tm
             assert key not in props
 
 
-@pytest.mark.parametrize("event", EXISTING_EVENTS + USAGE_EVENTS)
+# The usage events are checked with the same properties, through the server, in
+# `test_a_day_of_panel_events_reaches_the_sender_as_panel_with_nothing_typed`.
+@pytest.mark.parametrize("event", EXISTING_EVENTS)
 def test_each_listed_event_is_admitted_with_its_listed_props(event):
     assert panel_analytics.admit(event, VALID[event]) == VALID[event]
     assert set(panel_analytics.PANEL_EVENTS) == set(EXISTING_EVENTS) | set(USAGE_EVENTS)

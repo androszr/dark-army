@@ -475,6 +475,8 @@ reason, through a relaunch.
 - No answer may mean it arrived: the reason says so, and the record goes when
   the journal shows the message at or after the time it was sent
   (`CommChat.heard`): one turn for one message, and none that is a bubble's.
+  Arrived in another order, it gets the mark of *A message that arrived
+  changed* first.
   A message sent again is timed by the press, not by the answer.
 - Too long with its pictures' paths: it stays in the field with the reason
   under it, and nothing is recorded.
@@ -748,3 +750,29 @@ originals and everything sent use them as written.
 
 Pinned by `test_chat_names.py`, `test_chat_cards.py` and
 `test_chat_cards_swift.py`.
+
+## A message that arrived changed (28 Dec 2026)
+
+A sent message is matched to the turn that recorded it by `CommChat.heard`:
+equal words, words held in a longer turn, or (from 40 non-blank characters)
+the same ones in another order. **Only the last is a changed arrival**, and it
+is the one test of "changed"; a press the Mac never took is never called
+changed. The bubble leaves the foot like any other, and under the turn that
+recorded it, on the Mac (`MissionChatPane`, `CommChangedRow`) and the phone
+(`CommChatView`, `ChatChangedRow`; the Comm chat through `ChatOutgoing.changed`,
+an agent's chat through `ConversationLive.changed`), stands **arrived
+changed**. It opens onto *You typed* beside *It received*, the moved words
+lit (`CommChat.wordMarks`), with **Send it again as typed** (a line saying
+which version is right, then the words; the words alone where both would pass
+`CommRules.maxChars`) and **It is fine**. The mark goes when a later turn
+holds the typed words (`CommChat.madeGood`) or on *It is fine*; a refused
+resend keeps it, and the
+button is off while a send of the typed words still waits for its turn, up to
+an hour (`CommChat.resending`, `resendHold`). On the Mac it is also off while the field cannot send
+or a question is open, and while the strip above the field holds those words
+(`ChatUnsent.canResend`), which have their own **Try again** there. Nothing is
+typed without the press. On the Mac the echo is
+memory only and outlives `echoLifetime`; the phone derives the mark from its
+receipts and keeps the dismissed record ids (`chat_changed_kept`, never
+words). Event `comm_message_changed` (Mac only). Pinned by
+`test_comm_chat.py`.
