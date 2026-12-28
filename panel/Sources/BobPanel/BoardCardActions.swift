@@ -817,10 +817,10 @@ struct BoardCardActions {
             count(.reset, card, via: via)
             reset(id)
         case .retryPreparation:
+            // Start again: the Mac goes on at the step that failed.
             let own = card.worktreePrepare?.ownTerminal ?? false
             clearRefusal(id, .start)
-            count(own ? .startHere : .start, card, via: via)
-            LastSends.run { await start(card, ownTerminal: own) }
+            press(own ? .startHere : .start, card, via: via)
         case .reopen:
             // Opens the card window on the question; the order matters, as
             // `openEditor` disarms.
@@ -948,23 +948,15 @@ struct BoardCardActions {
 
     // MARK: - Refusals
 
-    /// Try again under a refusal: counted, then the press is sent again at
-    /// once, and the Mac re-runs every guard.
+    /// Try again under a refusal: counted, then the verb is pressed again, held
+    /// or asked about as its first press was. The Mac re-runs every guard.
     func retry(_ card: BoardCard) {
         guard let offer = state.retryOffers[card.id] else { return }
         PanelUsage.shared.retryPressed(kind: offer.verb, refusal: offer.code)
         let verb = state.refusedVerbs[card.id]
             ?? (offer.verb == "board_refine" ? .refine : .start)
         clearRefusal(card.id, verb)
-        let id = card.id
-        // Start was asked for already; every other verb is held or asked
-        // about as its first press was.
-        if verb == .start || verb == .startHere {
-            dropHeld(id)
-            LastSends.run { await fire(verb, id, via: from) }
-        } else if let card = current(id) {
-            press(verb, card, via: from)
-        }
+        if let card = current(card.id) { press(verb, card, via: from) }
     }
 
     /// The card's refusal put away by hand.
