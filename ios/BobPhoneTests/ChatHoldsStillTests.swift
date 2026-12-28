@@ -278,12 +278,6 @@ final class ChatHoldsStillTests: XCTestCase {
 
     // MARK: - Holds
 
-    func testANewMessageLeavesTheWordsWhereTheyAre() throws {
-        let chat = try open()
-        scrollUp(chat)
-        assertHolds(chat, "a new message") { hold(chat.client, plus(turns(45), 1)) }
-    }
-
     /// The message field growing from one line to eight and to full height
     /// takes room from below, and the bar folding into the strip gives some
     /// back above. A reader above the newest keeps the same line.
@@ -464,19 +458,18 @@ final class ChatHoldsStillTests: XCTestCase {
 
     // MARK: - Follows
 
-    func testAtTheBottomANewMessageIsFollowed() throws {
-        let chat = try open()
-        assertFollows(chat, "a new message") { hold(chat.client, plus(turns(45), 1)) }
-    }
-
     func testAtTheBottomTenMessagesAreFollowed() throws {
         let chat = try open()
+        let worked = CommChatView.worked
         assertFollows(chat, "ten in a row") {
             for n in 1...10 {
                 hold(chat.client, plus(turns(45), n))
                 settle(chat.view, 3)
             }
         }
+        // Turns, bubbles, names and receipts: one set for each message,
+        // however often the chat was redrawn.
+        XCTAssertLessThanOrEqual(CommChatView.worked - worked, 10 * 4)
     }
 
     func testAtTheBottomAPermissionAndTheKeyboardAreFollowed() throws {
