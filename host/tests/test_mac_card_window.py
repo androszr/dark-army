@@ -17,8 +17,8 @@ RETIRED = ("armedHere", "doneArmed", "donePinned", "dashboardAsks", "mergeArmed"
 def test_no_arming_slot_survives_in_the_panel():
     for path in sorted(PANEL.glob("*.swift")):
         text = path.read_text()
-        for word in (w for w in RETIRED if w in text):
-            assert not re.search(rf"\b{word}\b", text), (path.name, word)
+        for word in RETIRED:
+            assert word not in text or not re.search(rf"\b{word}\b", text), (path.name, word)
 
 
 def test_the_window_sends_no_column_verb_itself():
