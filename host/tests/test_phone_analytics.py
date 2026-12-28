@@ -437,6 +437,16 @@ def test_a_card_opened_from_the_queue_column_is_listed():
     other = phone_analytics.clean_event("phone_sheet_closed", {
         "kind": "card", "open_wait": "12 ms"})
     assert "open_wait" not in other
+    # The change box's event is listed too, by where it was opened.
+    clean = phone_analytics.clean_event
+    assert clean("phone_reopen_box_opened",
+                 {"from": "page", "state": "done"}) == {
+        "from": "page", "state": "done"}
+    assert clean("phone_reopen_box_opened",
+                 {"from": "menu", "state": "merged"}) == {
+        "from": "menu", "state": "merged"}
+    assert not clean("phone_reopen_box_opened",
+                     {"from": "a title", "state": "secret words"})
 
 
 def test_an_opening_is_admitted_with_only_its_listed_words():

@@ -263,7 +263,7 @@ async def test_stop_arms_nothing(daemon, repo, monkeypatch, tmp_path):
     assert d._review_merge_pending == {} and closed == []
     assert store.get(card["id"])["column_name"] == "done"
     snap = read()
-    assert snap["limits_stop"] == "unasked" and "review_rubric" not in snap
+    assert snap["limits_stop"] == "refused" and "review_rubric" not in snap
     d._needs_you_drifted(store.cards(), active=set())
     assert git_fingerprint.branch_tip(repo, branch) == _rev(repo, branch)
     _git(card["worktree_path"], "commit", "-q", "--allow-empty", "-m", "more")
@@ -277,10 +277,25 @@ async def test_stop_arms_nothing(daemon, repo, monkeypatch, tmp_path):
         return dispatch.review_merge_prompt(
             card, branch=branch, trunk="main", worktree=str(tmp_path))
 
+    d._consults.clear()                    # the first reviewer is done
+    d._review_attempts.clear()             # and its cooldown over
+    ok, detail = await d._spawn_review_merge_locked(card["id"])
+    assert ok, detail
+    assert merges.TEST_LIMIT_AGAIN_ORDERS in opened[-1]["argv"][-1]
+    assert "ask-raise" not in opened[-1]["argv"][-1] + merges.TEST_LIMIT_ORDERS
+    d._consults.clear()
+    d._review_attempts.clear()
+    d._drop_hold(card["id"])
+    # A yes given after the stop: its raise is a commit, so this is `changed`.
+    assert read()["limits_stop"] == "changed"
+    monkeypatch.setattr(d, "_limits_yes", lambda cid: cid == card["id"])
+    ok, detail = await d._spawn_review_merge_locked(card["id"])
+    assert ok, detail
+    assert merges.TEST_LIMIT_AGAIN_ORDERS not in opened[-1]["argv"][-1]
     assert merges.STOP_CAUSE not in prompt()
     (tmp_path / "tools").mkdir()
     (tmp_path / "tools" / "suite_budget.py").write_text("")
-    assert merges.STOP_CAUSE in prompt()
+    assert merges.STOP_CAUSE in prompt() and "ask-raise" not in prompt()
 
 
 async def _armed(d, store, repo, monkeypatch):

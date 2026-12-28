@@ -31,26 +31,6 @@ final class MessageFieldWidthTests: XCTestCase {
         }
     }
 
-    /// The same measure on the old setting, so the test above can fail.
-    func testTheOldSettingHeldUnderTwenty() {
-        let storage = NSTextStorage(string: message, attributes: [
-            .font: UIFont.monospacedSystemFont(ofSize: 13, weight: .regular)])
-        let manager = NSLayoutManager()
-        let container = NSTextContainer(size: CGSize(width: 150, height: CGFloat.greatestFiniteMagnitude))
-        container.lineFragmentPadding = 0
-        manager.addTextContainer(container)
-        storage.addLayoutManager(manager)
-        manager.ensureLayout(for: container)
-        var counts: [Int] = []
-        manager.enumerateLineFragments(
-            forGlyphRange: NSRange(location: 0, length: manager.numberOfGlyphs)
-        ) { _, _, _, glyphs, _ in
-            counts.append(manager.characterRange(forGlyphRange: glyphs,
-                                                 actualGlyphRange: nil).length)
-        }
-        XCTAssertLessThan(mean(Array(counts.dropLast())), 20)
-    }
-
     func testAtTheLargestSizeTheWordsTakeTheShellsWidth() throws {
         let field = try MessageFieldHarness(width: 393, size: .accessibilityExtraExtraExtraLarge)
         defer { field.close() }

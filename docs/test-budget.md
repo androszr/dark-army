@@ -71,19 +71,36 @@ with. Every later merge meets a main with limits, an old branch's too.
 
 ## Raising a limit
 
-**Only the person can.** `ratchet` lowers a ceiling to the tree's numbers and
-never raises one. A change that raises or removes a limit in `budget.json` is
-red, whatever reason it gives, until the person has pressed yes to it:
+**The answer is no.** The person set the limit on purpose. A request to raise
+it is refused where it is made, with one fixed sentence (`chief.RAISE_REFUSAL`:
+take other tests out until the change fits), and nothing reaches the person's
+queue: filed by the Chief Agent, parked on a card
+(`dark_army_needs_decision`), ending a Lead's report, or asked in a pop-up a
+Lead can take. `chief.raise_question` recognises it, and each refusal is
+counted (`test_limit_refused`).
 
-1. On the card's branch, `suite_budget.py ask-raise --suite <suite> --reason
-   "…"` writes the raise into `budget.json` and prints one line: the numbers,
-   the branch, a digest of the tests that came, went or changed size, and the
-   reason. `--seconds N` asks for more time, where a run measured more.
+**Only the person can raise one, and only after asking for it.** `ratchet`
+lowers a ceiling to the tree's numbers and never raises one. A change that
+raises or removes a limit in `budget.json` is red, whatever reason it gives,
+until the person has pressed yes to it:
+
+1. The person writes in the Chief Agent's chat that they want this limit
+   raised. On the branch, `suite_budget.py ask-raise --suite <suite> --reason
+   "…" --asked "<their words>"` writes the raise into `budget.json` and prints
+   one line: the numbers, the branch, a digest of the tests that came, went or
+   changed size, and the reason. Without `--asked` it writes nothing.
 2. The Chief Agent files that line with `dark_army_queue_ask`, `card_id`
-   `test-limits`. Dark Army writes the question, the two answers and the lane
-   (`risky`): "Raise the test limit for the main part
-   by 3 tests and 0.42 seconds, for “<card>”?", and the agent's reason on its
-   own line under it, both without quote marks or hidden characters.
+   `test-limits`, the person's words in `persons_word`. Dark Army looks for
+   them itself: in a line the person typed into his chat, at most 48 hours
+   old, not a button's text, whose sentence asks for a higher limit and denies
+   nothing ("stop asking me to raise tests" opens nothing), and that has not
+   opened a question for another branch. The sentence opens only the question. A No or a Dismiss
+   spends it: that sentence opens nothing again.
+   Dark Army writes the question, the two answers and the lane (`risky`):
+   "Raise the test limit for the main part by 3 tests and 0.42 seconds, for
+   “<card>”?", and under it the person's sentence and the agent's reason. A
+   raise already allowed or already asked before this rule keeps working, and
+   one whose question was lost is filed again.
 3. Only the person's press on **Yes, raise it** counts, or their own short
    answer in the Chief Agent's chat that Dark Army carried in itself
    (`docs/chief-agent.md`, *A test limit in the chat*); never an answer to
@@ -95,27 +112,36 @@ red, whatever reason it gives, until the person has pressed yes to it:
 4. Once the branch is on main its yes is gone.
 
 **A review held up by the limit alone says so.** Its orders (only where the
-project holds `tools/suite_budget.py`) have it ask before it answers, commit
-`budget.json`, and write under its `VERDICT: STOP` and form the one line
-`Stop cause: the test limits and nothing else`, with the raise line of each
-`ask-raise` run (the one ending `because <reason>`) straight under it; the
-tool's own `test budget: commit …` line is passed over. The raises are kept
-in the review's stored form
-(`daemon_test_limits.stop_wishes`; prose is never read, and a missing, extra or
-damaged line leaves an ordinary stop). The card then carries one word,
-`limits_stop`, compared with the recorded answers:
+project holds `tools/suite_budget.py`) have it take tests out first. Only if
+it still cannot fit does it write under its `VERDICT: STOP` and form the one
+line `Stop cause: the test limits and nothing else`, with the tool's `test
+budget: <suite> is over: still owes N tests and S s` lines straight under it
+(`daemon_test_limits.stop_wishes`; a review already running may write raise
+lines; prose is never read, and a missing, extra or damaged line leaves an
+ordinary stop). The card then carries one word, `limits_stop`:
 
 | Word | What it means |
 |---|---|
-| `refused` | a raise it named was answered anything but a yes, by a press or the person's own line in the chat (a no is remembered) |
-| `unasked` | one has no matching question: the same card, branch, suite and tests, at least the same numbers |
-| `waiting` | one is asked and open |
+| `refused` | no yes stands and no question is open: other tests have to be taken out |
+| `waiting` | a raise the person asked for is open |
 | `approved` | every one was allowed: the card reads as waiting to merge, with no raised hand |
 | `changed` | the branch is not at the reviewed commit, or cannot be read |
+
+A card held by the limit alone (`refused`, `changed`, or a red merge check on
+it) goes back to its Lead, who presses Review & merge once; that review starts
+by taking tests out. If it stops again, nobody presses: the Lead reports what
+could be its own card (`docs/chief-agent.md`, `limits_stopped`).
 
 Any commit after the review takes a yes back for the card, tests or not:
 nobody has reviewed it. A yes merges nothing and is no passed review; the next
 Review & merge judges the card again.
+
+**What this cannot catch.** A question in plain prose at the end of an
+ordinary session, or a pop-up no Lead can take (the Chief Agent closed, a Codex
+or Grok session, a session with no card), can still be seen, and odd wording
+can slip past the recogniser. No answer to either raises anything: only the
+filed question does. With the Chief Agent closed no milestone is sent, and the
+card stands as stopped, which is a state and not a question.
 
 The record that carries this across a restart is `~/.dark-army/test-limits.json`
 (0600). A run outside a merge check reads it, to say what the merge will say.
@@ -226,7 +252,7 @@ changed what the test asserts.
 | `card` | this change's cost, early |
 | `check [--collect]` | each suite's count, ceiling and promise |
 | `landing --base <commit>` | the rule, one line a suite, exit 1 when red |
-| `ask-raise --suite S --reason "…"` | the wish for a higher limit, for the person's press |
+| `ask-raise --suite S --reason "…" --asked "…"` | the wish for a higher limit the person asked for, for their press |
 | `suggest --cases N --seconds S` | tests that could go |
 | `suggest --refresh [--record <file>]` | rebuild `retire_next.json` from `tools/fault_check.py record` |
 | `ratchet [--times DUMP] [--panel-log L] [--phone-log L]` | new reference times and lower ceilings |
