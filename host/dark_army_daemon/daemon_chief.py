@@ -3055,7 +3055,7 @@ class ChiefMixin:
         if merge == "merged" or merge in ("conflict", "checks_failed",
                                           "blocked"):
             return merge
-        return "stop" if card.get("review_verdict") == "stop" else ""
+        return "stop" if merges.stopped(card) else ""
 
     def _coordination_pass(self, state: dict, wait: dict, now: float,
                            bob: str) -> tuple:
@@ -3129,7 +3129,7 @@ class ChiefMixin:
                 ask = (chief.merge_stop_words(
                            merge_sig,
                            str(card.get("merge_unjudged") or ""))
-                       or "the review said STOP")
+                       or merges.stop_words(card))
                 marks["merge_sig"] = merge_sig
             elif not merge_sig:
                 marks["merge_sig"] = ""
@@ -5154,7 +5154,7 @@ class ChiefMixin:
     @staticmethod
     def _merge_stopped(card: dict) -> bool:
         """Whether a card has a STOP, a conflict or a failed check."""
-        return (str(card.get("review_verdict") or "") == "stop"
+        return (merges.stopped(card)
                 or str(card.get("merge_state") or "")
                 in chief._MERGE_STOP_WORDS)
 

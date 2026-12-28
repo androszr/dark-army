@@ -52,6 +52,10 @@ final class CardStateRuleTests: XCTestCase {
         let reading = read(c)
         XCTAssertEqual(reading.kind, .mergeStopped)
         XCTAssertEqual(reading.detail, "It clashes with newer work.")
+
+        let wire = #"{"id":"c1","column_name":"done","review_verdict":"stop","limits_stop":"approved"}"#
+        let approved = try? JSONDecoder().decode(BoardCard.self, from: Data(wire.utf8))
+        XCTAssertEqual(approved.map { read($0).kind }, .ready)
     }
 
     func testEveryKindHasWords() {

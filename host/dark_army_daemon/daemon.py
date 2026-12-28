@@ -2811,6 +2811,7 @@ class BobDaemon(BoardVerbsMixin, CardSizeMixin, IssueVerbsMixin,
         # the board on every agents push.
         self._manual_due_seen: dict = {}
         self._needs_you_seen: dict = {}
+        self._limits_stop_seen: dict = {}  # each stopped card's `limits_stop`
         self._being_worked_seen: dict = {}
         # A card's parked decision already buzzed the phone: card id ->
         # (fingerprint of the question, flagged-at). Memory only — the buzz
