@@ -1,0 +1,23 @@
+{
+ "day": "2026-12-28",
+ "waits": [
+  {"at": "06:50:08", "needed": true, "records": "asked"},
+  {"at": "06:50:25", "needed": false, "records": "resumed_helper"},
+  {"at": "06:50:41", "needed": true, "records": "asked"},
+  {"at": "07:01:13", "needed": true, "records": "asked"},
+  {"at": "07:01:40", "needed": true, "records": "asked"},
+  {"at": "10:28:53", "needed": true, "records": "asked"},
+  {"at": "11:07:48", "needed": false, "records": "resumed_helper"},
+  {"at": "11:09:12", "needed": false, "records": "resumed_helper"},
+  {"at": "11:14:49", "needed": true, "records": "resumed_helper_ask"},
+  {"at": "11:15:04", "needed": true, "records": "resumed_helper_ask"},
+  {"at": "11:18:05", "needed": false, "records": "resumed_helper"},
+  {"at": "11:25:44", "needed": false, "records": "resumed_helper"},
+  {"at": "14:42:48", "needed": false, "records": "resumed_helper"},
+  {"at": "15:01:26", "needed": false, "records": "long_command"},
+  {"at": "15:16:13", "needed": false, "records": "resumed_helper"},
+  {"at": "15:17:42", "needed": false, "records": "resumed_helper"},
+  {"at": "15:21:17", "needed": false, "records": "resumed_helper"},
+  {"at": "15:21:54", "needed": false, "records": "resumed_helper"}
+ ]
+}
