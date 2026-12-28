@@ -457,6 +457,14 @@ async def test_a_line_past_its_wait_is_handed_back_with_its_words(
     assert any("very late news" in ln for ln in lines)
     assert ("chief_held_line_returned",
             {"why": "stayed_busy", "count": 1}) in events
+    # Held by a window over its box: said and counted as that, not as busy.
+    d._chief_note_hold("main", "window")
+    ok, _ = await d.chief_delegate("bob", "mission", "later news", tab="main")
+    assert ok
+    await d._chief_state()["queue_tasks"]["main"]
+    assert any("later news" in ln and "window open over it" in ln
+               for ln in d._chief_state()["lines"])
+    assert ("chief_held_line_returned", {"why": "window", "count": 1}) in events
 
 
 # --- the clear's successor is the only target -----------------------------------

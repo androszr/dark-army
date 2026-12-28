@@ -8,11 +8,13 @@ start, so the card stays "running" instead of being offered again.
 from __future__ import annotations
 
 import asyncio
+import inspect
 import json
 
 import pytest
 
 from dark_army_daemon import merges, paths
+from dark_army_daemon.daemon import BobDaemon
 from tests.test_merge_card import (  # noqa: F401  (fixtures and helpers)
     _done_card, _settle, _stub_spawn, _template_repo, daemon, repo)
 from tests.test_review_merge import _SHIP, _gone, _sitting, _stub_close
@@ -322,6 +324,68 @@ async def test_a_landing_cut_in_the_middle_lands_after_the_restart(
     await _settle(d)
     assert store.get(cid)["merge_state"] == "merged"
     assert d._review_merge_landing == {}
+
+    # A plain merge cut off the same way has no landing: it is said instead.
+    # One main already holds reads merged, even with its branch gone.
+    plain, held, landed = [await side.card(n)
+                           for n in ("beta", "gamma", "delta")]
+    _git(repo, "merge", "-q", "--no-ff", "-m", "by hand",
+         held["worktree_branch"])
+
+    async def quit_after_land(card_id, *a, **kw):
+        if card_id == landed["id"]:
+            d._merging = {**d._merging,
+                          card_id: {**d._merging[card_id], "landed": True}}
+        raise asyncio.CancelledError
+
+    with monkeypatch.context() as m:
+        m.setattr(d, "_merge_run", quit_after_land)
+        m.setattr(d, "_merging_refusal", lambda *a: "")
+        m.setattr(d, "_merge_gate_sync",
+                  lambda card, **kw: ("", str(repo), "", ""))
+        for card in (plain, held, landed):
+            assert (await d._merge_start(card["id"]))[0]
+            await d._save_review_merge_state()
+        for card in (plain, held, landed):
+            with pytest.raises(asyncio.CancelledError):
+                await d._merge_card_task(card["id"], str(repo),
+                                         d._merging[card["id"]]["token"])
+    await d._save_review_merge_state()
+    _git(landed["worktree_path"], "checkout", "-q", "--detach")
+    _git(repo, "branch", "-q", "-D", landed["worktree_branch"])
+    d._merging, d._merges_cut_short = {}, {}
+    d._restore_review_merge_state()
+    await d._settle_cut_short_merges()
+    assert store.get(plain["id"])["merge_note"] == merges.MERGE_CUT_SHORT_NOTE
+    assert store.get(held["id"])["merge_state"] == "merged"
+    assert store.get(landed["id"])["merge_state"] == "merged"
+    assert d._merges_cut_short == {}
+
+    # A crash after the land, the branch gone, leaves no cancel to note it:
+    # the file already says landed when the tidy starts.
+    last = await side.card("epsilon")
+    on_disk = []
+
+    async def tidy(*a, **kw):
+        on_disk.append(json.loads(
+            paths.REVIEW_MERGE_STATE_PATH.read_text())["cut_landed"])
+        return True, True
+
+    with monkeypatch.context() as m:
+        m.setattr(d, "_merge_tidy", tidy)
+        m.setattr(d, "_merge_gate_sync",
+                  lambda card, **kw: ("", str(repo), "", ""))
+        assert (await d._merge_start(last["id"]))[0]
+        await d._merge_land(store.get(last["id"]), str(repo),
+                            last["worktree_path"], last["worktree_branch"],
+                            "main", "merged")
+    assert on_disk == [[last["id"]]]
+
+    # The start settles them with the board open and before its first picture.
+    source = inspect.getsource(BobDaemon.run)
+    assert (source.index("self._board.connect")
+            < source.index("self._settle_cut_short_merges")
+            < source.index("self._refresh_board_state"))
 
 
 @pytest.mark.asyncio

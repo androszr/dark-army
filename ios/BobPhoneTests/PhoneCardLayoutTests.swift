@@ -15,6 +15,19 @@ final class PhoneCardLayoutTests: XCTestCase {
         XCTAssertFalse(PhoneCardLayout.showsTabs(.needsAnswer, tab: .summary))
         XCTAssertTrue(PhoneCardLayout.showsTabs(.needsAnswer, tab: .plan))
         XCTAssertTrue(PhoneCardLayout.showsTabs(.building, tab: .summary))
+        // A finished card's page offers *Ask for a change*, except while the
+        // Mac would refuse the move (merging) or the box is already open.
+        for kind in CardStateKind.allCases {
+            XCTAssertEqual(PhoneCardLayout.asksForChange(
+                column: "done", supported: true, kind: kind, open: false),
+                           kind != .merging, "\(kind)")
+            XCTAssertFalse(PhoneCardLayout.asksForChange(
+                column: "done", supported: false, kind: kind, open: false))
+            XCTAssertFalse(PhoneCardLayout.asksForChange(
+                column: "done", supported: true, kind: kind, open: true))
+            XCTAssertFalse(PhoneCardLayout.asksForChange(
+                column: "backlog", supported: true, kind: kind, open: false))
+        }
     }
 
     func testAPriorityNobodyMovedKeepsItsNumber() {

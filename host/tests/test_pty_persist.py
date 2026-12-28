@@ -22,6 +22,7 @@ import pytest
 from dark_army_daemon import app_group, pty_broker, ptyhost
 from dark_army_daemon.paths import PTY_PID_PATH, PTY_SOCK_PATH
 from dark_army_daemon.ptyhost import PtyHost
+from tests import keeper_processes
 
 # Never the real fleet's socket: every broker this file starts is killed at
 # teardown, so the path it kills has to be the temp one.
@@ -98,6 +99,15 @@ def _short_sock() -> str:
     return os.path.join(tempfile.mkdtemp(prefix="bobpty-"), "s.sock")
 
 
+def _assert_none_left(sock: str) -> None:
+    # Unread children first: the other way round, one refused during the walk
+    # and readable a moment later is missed by both.
+    unread = keeper_processes.unread_children()
+    assert unread == [], (f"children of this test process that macOS will not "
+                          f"describe: {unread}")
+    assert _brokers_on(sock) == []
+
+
 @pytest.fixture
 def persist_host(tmp_path):
     _kill_broker()
@@ -108,7 +118,7 @@ def persist_host(tmp_path):
     ptyhost.install(None)
     _kill_broker()
     # A failing test used to leave a broker running for the rest of the day.
-    assert _brokers_on(str(PTY_SOCK_PATH)) == []
+    _assert_none_left(str(PTY_SOCK_PATH))
 
 
 @pytest.mark.asyncio
@@ -335,7 +345,8 @@ async def test_the_listener_logs_an_oversized_line_and_reattaches(
 
 
 @pytest.mark.asyncio
-async def test_the_fixture_leaves_no_broker_behind(persist_host, tmp_path):
+async def test_the_fixture_leaves_no_broker_behind(
+        persist_host, tmp_path, monkeypatch):
     """Deliberately no `stop_broker()`: the fixture's teardown is what kills
     the broker, and it asserts nothing on this machine still names the
     socket. Four brokers from 6 Sep 2026 were this bug."""
@@ -343,6 +354,13 @@ async def test_the_fixture_leaves_no_broker_behind(persist_host, tmp_path):
     assert ok
     assert _brokers_on(str(PTY_SOCK_PATH))
     assert _broker_pid() > 0
+
+    broker = _broker_pid()
+    with monkeypatch.context() as m:
+        m.setattr(keeper_processes, "RETRY_SECONDS", 0.1)
+        keeper_processes.refuse(m, {broker: float("inf")})
+        with pytest.raises(AssertionError, match=str(broker)):
+            _assert_none_left(str(PTY_SOCK_PATH))
 
 
 @pytest.mark.asyncio

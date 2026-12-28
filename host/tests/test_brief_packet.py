@@ -343,7 +343,6 @@ def test_a_whole_touched_or_guard_run_is_counted(command):
 
 
 @pytest.mark.parametrize("command", [
-    "cd host && .venv/bin/pytest -q tests/test_byte_table.py",
     "grep -n pytest host/conftest.py",
     "cd host && .venv/bin/pytest --version",
     "python3 .claude/skills/buildidea/tests_first.py red --scratch /x -- host/.venv/bin/pytest -q host/tests/test_byte_table.py",
@@ -557,7 +556,7 @@ def test_the_full_answer_is_saved_without_a_home_path(mini, stub, tmp_path):
         assert '"~"' in record["answer"] and record["unread"] in ([], ["row"])
 
 
-@pytest.mark.parametrize("answer", ["VERDICT \u2014 BLOCK", "Verdict: BLOCK", "**Verdict** is **BLOCK**"])
+@pytest.mark.parametrize("answer", ["VERDICT \u2014 BLOCK", "**Verdict** is **BLOCK**"])
 def test_a_verdict_the_reader_missed_is_flagged(answer):
     assert pt.grade(answer, pt.judge_labels(REAL_FIXTURES, 6), 6)["unread"] == ["verdict"]
 

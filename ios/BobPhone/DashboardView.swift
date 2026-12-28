@@ -212,7 +212,7 @@ struct MacSilentCard: View {
 /// follow the choice. What waits for the person, the limits and the Mac never
 /// do, so a waiting agent is never hidden.
 struct DashboardView: View {
-    @EnvironmentObject private var sheets: PhoneSheetRouter
+    @Environment(\.phoneSheets) private var sheets
     @EnvironmentObject private var choice: PhoneProjectChoice
     @ObservedObject var client: PhoneClient
     @ObservedObject private var press = AskPress.shared
@@ -272,7 +272,7 @@ struct DashboardView: View {
         .sheet(item: $roadStage, onDismiss: {
             guard let card = roadCard else { return }
             roadCard = nil
-            sheets.show(.card(card))
+            sheets?.show(.card(card))
         }) { stage in
             RoadStageSheet(stage: stage, client: client, project: active,
                            onCard: { card in
@@ -407,6 +407,7 @@ struct DashboardView: View {
     }
 
     private func openItem(_ item: PhoneInboxItem) {
+        guard let sheets else { return }
         PhoneInboxRoute.open(item, snapshot: snapshot, sheets: sheets,
                              choice: choice, on: .dashboard)
     }

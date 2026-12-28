@@ -581,6 +581,10 @@ TERMINAL_BUSY_REFUSAL = session_io.PTY_BUSY_REFUSAL
 TERMINAL_TYPED_NOT_SENT_REFUSAL = session_io.PTY_TYPED_NOT_SENT_REFUSAL
 #: Unsent words sit in the input box: nothing was typed.
 TERMINAL_DRAFT_REFUSAL = session_io.PTY_DRAFT_REFUSAL
+#: A window of Claude Code's covers the box, on either typing route.
+TERMINAL_WINDOW_REFUSAL = session_io.PTY_WINDOW_REFUSAL
+#: How long the offer is given to close after its Esc.
+WINDOW_CLOSE_SECONDS = 2.0
 #: Dark Army's own words still in the box: how often it looks again for the
 #: last Enter to be read, how many Ctrl-U it spends on them, and the spacing.
 #: Counts, never a clock.
@@ -1999,6 +2003,12 @@ class DaemonObserver(Protocol):
 
 #: The app bundle a daemon can run from, as a whole path component.
 _OUR_BUNDLES = ("Dark Army.app",)
+
+#: How long a takeover start waits for the old copy to close. The longest
+#: clean Quit is 2 + 2 + 8 s, a SIGTERM's deadline is 13 s
+#: (`signal_quit.DEADLINE_SECONDS`), and the last second covers process exit
+#: and the kernel releasing the lock.
+TAKEOVER_WAIT_SECONDS = 14.0
 #: Its frozen executable's name.
 _OUR_EXECUTABLES = ("Dark Army",)
 #: What a daemon runs as from source (`python -m <module>`), exact modules
@@ -2067,7 +2077,9 @@ def _decline_to_signal(pid: int, verdict: Optional[bool]) -> None:
 
 
 def _stop_existing_daemon() -> bool:
-    """Ask the daemon the pid file names to quit, and wait up to 3s for it.
+    """Ask the daemon the pid file names to quit, and wait up to
+    `TAKEOVER_WAIT_SECONDS` for it: the old app quits cleanly on SIGTERM,
+    which takes up to 13s.
 
     True once it is gone, including when it already was. The process is
     identified before anything is sent (`_looks_like_bob_daemon`): pids are
@@ -2084,13 +2096,14 @@ def _stop_existing_daemon() -> bool:
             _decline_to_signal(pid, verdict)
             return False
         holder.terminate()
-        holder.wait(timeout=3.0)
+        holder.wait(timeout=TAKEOVER_WAIT_SECONDS)
     except psutil.NoSuchProcess:
         return True
     except psutil.AccessDenied:
         return False
     except psutil.TimeoutExpired:
-        logger.warning("The daemon on PID %d was still running 3s after SIGTERM", pid)
+        logger.warning("The daemon on PID %d was still running %.0fs after "
+                       "SIGTERM", pid, TAKEOVER_WAIT_SECONDS)
         return False
     return True
 
@@ -2112,9 +2125,11 @@ def _acquire_lock(takeover: bool = False) -> FileLock:
     """Hold the one-daemon-per-account lock, or leave.
 
     `takeover` is the menu-bar app's start: a daemon already holding the
-    lock is stopped and the lock taken, and the process exits 1 if it still
-    cannot be. Without it (a headless start) the running daemon wins and
-    this one exits 0. The caller releases the returned lock at shutdown.
+    lock is stopped and the lock taken. If it still cannot be, `SystemExit`
+    ends the menu-bar app's daemon thread (the app stays up and
+    `_health_check` recovers it). Without it (a headless start) the running
+    daemon wins and this one exits 0. The caller releases the returned lock
+    at shutdown.
     """
     ensure_state_dir()
     lock = FileLock(str(LOCK_PATH))
@@ -2125,6 +2140,9 @@ def _acquire_lock(takeover: bool = False) -> FileLock:
     logger.info("Another daemon holds the lock; stopping it to take over")
     _stop_existing_daemon()
     if not _lock_now(lock):
+        logger.error("The daemon lock was still held %.0fs after asking its "
+                     "holder to quit; this copy's daemon is not starting",
+                     TAKEOVER_WAIT_SECONDS)
         _exit_with("The daemon lock was still held after stopping its holder", 1)
     return lock
 
@@ -2197,6 +2215,8 @@ class BobDaemon(BoardVerbsMixin, CardSizeMixin, IssueVerbsMixin,
         # first frame already carries the section.
         self._flags_load()
         self._active_notifications: dict[str, dict] = {}
+        # Removed phones' goodbyes already counted this run.
+        self._goodbyes_counted: set[str] = set()
         # Channels, keyed by the loopback port each one listens on — the only
         # thing about a channel that is guaranteed unique, since two sessions in
         # one repo share a cwd and a pid can be reused. See channel_server.py.
@@ -2829,6 +2849,17 @@ class BobDaemon(BoardVerbsMixin, CardSizeMixin, IssueVerbsMixin,
         self._manual_due_seen: dict = {}
         self._needs_you_seen: dict = {}
         self._limits_stop_seen: dict = {}  # each stopped card's `limits_stop`
+        # The stopped merges listed in Needs you at the last drift check, to
+        # count the ones that turn (`None` until the first).
+        self._stops_listed_seen: frozenset | None = None
+        # Cards between a merge and its next round, and merges a quit cut off
+        # (card id -> whether main already held it). Replaced, never mutated.
+        self._merge_continuing: frozenset = frozenset()
+        # Cards a goal is pressing right now, before any run of theirs shows.
+        self._goal_merge_pressing: frozenset = frozenset()
+        self._merges_cut_short: dict = {}
+        # `{card id: the merge mark its Lead was told}` (`_compose_leads_told`).
+        self._card_leads_told: dict = {}
         self._being_worked_seen: dict = {}
         # A card's parked decision already buzzed the phone: card id ->
         # (fingerprint of the question, flagged-at). Memory only — the buzz
@@ -3019,6 +3050,11 @@ class BobDaemon(BoardVerbsMixin, CardSizeMixin, IssueVerbsMixin,
         # only. A helper's hand-back or a task notification is not counted
         # (`machine_prompt`, the hook handler's word). The hand-off reads it to tell a person typing from its own ask.
         self._prompt_submits: dict = {}
+        # Of those, the lines Dark Army typed as its own (`own_prompt`). The
+        # count the hand-off uses leaves them out (`_handoff_submits`). Lead
+        # question routing reads the same flag: such a turn is `own`, not the
+        # person's (`_lead_note_turn`). `_prompt_submits` still counts them.
+        self._own_submits: dict = {}
         # One reader of the helpers a parent has not had back, shared by the
         # enrich pass and the card rung, and the Stops held back as parked,
         # kept for the re-ask (`_recheck_parked_turns`). Memory only.
@@ -4233,6 +4269,8 @@ class BobDaemon(BoardVerbsMixin, CardSizeMixin, IssueVerbsMixin,
         details.extend(f"{key}={msg[key]}" for key in ("source", "reason", "pid") if msg.get(key))
         if msg.get("machine_prompt") is True:
             details.append("machine=1")
+        if msg.get("own_prompt") is True:
+            details.append("own=1")
         held = self._session_states.get(session_id) if session_id else None
         named = ((held or {}).get("project") or project) if session_id else ""
         logger.info("Hook message: event=%s hook=%s session=%s%s%s",
@@ -4497,6 +4535,9 @@ class BobDaemon(BoardVerbsMixin, CardSizeMixin, IssueVerbsMixin,
                 and msg.get("machine_prompt") is not True):
             self._prompt_submits[session_id] = (
                 self._prompt_submits.get(session_id, 0) + 1)
+            if msg.get("own_prompt") is True:
+                self._own_submits[session_id] = (
+                    self._own_submits.get(session_id, 0) + 1)
             try:
                 self._decision_turn_started(session_id)
             except Exception:
@@ -5959,6 +6000,10 @@ class BobDaemon(BoardVerbsMixin, CardSizeMixin, IssueVerbsMixin,
             if detail in (TERMINAL_BUSY_REFUSAL, TERMINAL_TYPED_NOT_SENT_REFUSAL):
                 # The words may already sit on the input line; a channel push
                 # would deliver the reply twice.
+                return False, detail
+            if (detail == TERMINAL_WINDOW_REFUSAL
+                    and self._channel_for_session(session_id) is None):
+                # The other typing route is the same terminal: no more Escs.
                 return False, detail
             if self._channel_for_session(session_id) is None:
                 hosted = await self._reply_to_hosted_terminal(session_id, text)
@@ -8787,7 +8832,10 @@ class BobDaemon(BoardVerbsMixin, CardSizeMixin, IssueVerbsMixin,
         `prompted` are a person's bookkeeping and stay as they are,
         because the siblings of the helper that reported are still running.
         Decided for each other reader of a prompt: `_prompt_submits` (the
-        hand-off's count) already skips machine prompts; the stuck-turn
+        hand-off's count) already skips machine prompts and still counts
+        Dark Army's own typed lines (`own_prompt`), which the count the
+        hand-off uses leaves out (`_handoff_submits`) and which lead question
+        routing reads as an `own` turn, not the person's; the stuck-turn
         counter, the limit-resume episode and `_typed_line_fate` keep reading
         them as a prompt, which is the old behaviour and fails toward
         raising, not hiding. The rebuild marker's clear is read off the
@@ -15011,7 +15059,9 @@ class BobDaemon(BoardVerbsMixin, CardSizeMixin, IssueVerbsMixin,
                 unread = self.__dict__.setdefault("_box_unread", set())
                 # A terminal with no grid at all is not Claude Code's box
                 # having changed, so it is not counted.
-                if handle not in unread and getattr(self._pty, "screen", None):
+                if (handle not in unread
+                        and getattr(self._pty, "screen", None)
+                        and not self._window_over_box(handle)):
                     unread.add(handle)
                     logger.info("could not read the input box of %s before "
                                 "typing", (sid or handle)[:12])
@@ -15121,8 +15171,86 @@ class BobDaemon(BoardVerbsMixin, CardSizeMixin, IssueVerbsMixin,
             reading = after
         return False
 
+    def _window_over_box(self, handle: str) -> str:
+        """`""`, `"offer"` or `"other"`: what of Claude Code's covers this
+        terminal's box (`input_draft.window_over_box`). `""` for a Codex or
+        Grok session; an error reads `"other"`."""
+        try:
+            read = getattr(self._pty, "screen", None)
+            screen = read(handle) if read else None
+            if screen is None or not hasattr(screen, "lines"):
+                return ""
+            get = getattr(self._pty, "get", None)
+            term = get(handle) if get else None
+            sid = str(getattr(term, "session_id", "") or "")
+            if sid and (sid.startswith("codex:") or self._session_provider(sid)
+                        not in (None, "", "claude")):
+                return ""
+            return input_draft.window_over_box(screen)
+        except Exception:
+            logger.debug("could not look for a window", exc_info=True)
+            return "other"
+
+    async def _clear_the_way(self, handle: str, session_id: str = "") -> str:
+        """Before a line's first byte: `""` when the box is clear to type in,
+        else the word for the window still over it. Only Claude Code's own
+        offer is closed, by one Esc per screen of it and never more than two:
+        no Enter, digit or arrow is ever written, so nothing is chosen. Never
+        under a permission prompt, a question or a key of the person's."""
+        word = self._window_over_box(handle)
+        if not word:
+            return ""                     # nothing awaited
+        if not session_id:
+            get = getattr(self._pty, "get", None)
+            term = get(handle) if get else None
+            session_id = str(getattr(term, "session_id", "") or "")
+        pressed: set = set()
+        if word == "offer":
+            keys = self.__dict__.get("_terminal_keys", {}).get(handle)
+            typed_at = keys and keys.at
+            fresh = bool(keys and time.monotonic() - keys.at
+                         < input_draft.KEYS_FRESH_SECONDS)
+            deadline = time.monotonic() + WINDOW_CLOSE_SECONDS
+            while not fresh:
+                now = self.__dict__.get("_terminal_keys", {}).get(handle)
+                if (now and now.at) != typed_at:
+                    break
+                if session_id and (session_id in self._prompts_by_session()
+                                   or self._question_open(session_id)):
+                    break
+                # Read and written with nothing awaited between.
+                screen = self._pty.screen(handle)
+                if screen is None:        # the terminal closed: type nothing
+                    break
+                if input_draft.read(screen).state == input_draft.EMPTY:
+                    self._count_window(word, "closed", len(pressed))
+                    return ""
+                number = input_draft.offer_screen(screen)
+                if number and number not in pressed and len(pressed) < 2:
+                    if not self._pty.write(handle, "\x1b"):
+                        break
+                    pressed.add(number)
+                    deadline = time.monotonic() + WINDOW_CLOSE_SECONDS
+                if not pressed or time.monotonic() >= deadline:
+                    break
+                await asyncio.sleep(typed_line.LOOK_SECONDS)
+        self._count_window(word, "refused", len(pressed))
+        logger.info("a window covers the input box of %s; nothing was typed",
+                    (session_id or handle)[:12])
+        return word
+
+    def _count_window(self, kind: str, outcome: str, screens: int) -> None:
+        try:
+            self.track_event("typed_line_window_met", {
+                "kind": kind, "outcome": outcome, "screens": screens})
+        except Exception:
+            logger.debug("could not count a window", exc_info=True)
+
     def _answer_hint_on(self, handle: str) -> bool:
-        """The screen says an answer is wanted first. Unsure is yes."""
+        """The screen says an answer is wanted first, or a window of Claude
+        Code's covers the box. Unsure is yes."""
+        if self._window_over_box(handle):
+            return True
         try:
             read = getattr(self._pty, "screen", None)
             screen = read(handle) if read else None
@@ -15144,7 +15272,8 @@ class BobDaemon(BoardVerbsMixin, CardSizeMixin, IssueVerbsMixin,
                 self.__dict__.get("_prompt_submits", {}).get(sid, 0)),
             done=self._line_done,
             stamp=self._line_stamp,
-            hint=lambda: self._answer_hint_on(handle))
+            hint=lambda: self._answer_hint_on(handle),
+            way=lambda: self._clear_the_way(handle))
 
     def _line_box(self, handle: str) -> Optional[input_draft.Reading]:
         """The box, or None where there is none to read."""
@@ -15221,6 +15350,11 @@ class BobDaemon(BoardVerbsMixin, CardSizeMixin, IssueVerbsMixin,
 
     def _line_done(self, line, result: str) -> None:
         """`typed_line.put`'s answer for one line."""
+        if result == typed_line.REFUSED:
+            # Stopped part way: a window that opened while it was typed.
+            word = self._window_over_box(line.handle)
+            if word:
+                self._count_window(word, "stopped", 0)
         if result == typed_line.TAKEN:
             if line.unsent:
                 self._count_unsent(
@@ -15657,13 +15791,16 @@ class BobDaemon(BoardVerbsMixin, CardSizeMixin, IssueVerbsMixin,
                         self.__dict__.setdefault("_typed_sent", {})[
                             session_id] = record
 
-            steering.mark_touched()
             watch = self._line_watch(handle)
+
             port = typed_line.Port(
-                write=lambda piece: bool(self._pty.write(handle, piece)),
+                # Each piece marks the lane touched, then goes.
+                write=lambda piece: (steering.mark_touched(),
+                                     bool(self._pty.write(handle, piece)))[1],
                 drain=lambda: self._pty.drain(handle, TERMINAL_DRAIN_SECONDS),
                 read=watch.read, may_press=watch.may_press,
-                prompts=watch.prompts, done=watch.done, hint=watch.hint)
+                prompts=watch.prompts, done=watch.done, hint=watch.hint,
+                way=lambda: self._clear_the_way(handle, session_id))
             # In pieces of TERMINAL_WRITE_CHUNK, each drained: one burst past
             # ~800 characters is read by Claude Code as a paste and wrapped in
             # `<pasted_content>` tags (measured 16 Dec 2026). A wait that runs
@@ -15680,6 +15817,8 @@ class BobDaemon(BoardVerbsMixin, CardSizeMixin, IssueVerbsMixin,
             self.__dict__.get("_typed_sent", {}).pop(session_id, None)
         if result == typed_line.ASKING:
             return False, TERMINAL_PROMPT_REFUSAL
+        if result == typed_line.WINDOW:
+            return False, TERMINAL_WINDOW_REFUSAL
         if result == typed_line.GONE:
             return False, TERMINAL_EXITED_REFUSAL
         if result == typed_line.BUSY:
@@ -16514,6 +16653,7 @@ class BobDaemon(BoardVerbsMixin, CardSizeMixin, IssueVerbsMixin,
                 # The review runs' pty facts, composed here on the loop: the
                 # executor pass below never touches the host.
                 self._review_pty_facts = self._review_compose_facts()
+                self._card_leads_told = self._compose_leads_told()
                 # The pass's own ledger writes do not move the key: the
                 # store's `change_counter` leaves them out.
                 changed = await loop.run_in_executor(
@@ -16740,7 +16880,8 @@ class BobDaemon(BoardVerbsMixin, CardSizeMixin, IssueVerbsMixin,
         only surface left.
 
         The banner leg receives the whole batch, at once. The phone leg is
-        handed the same batch and filters, gates and holds it on its own
+        handed the same batch and filters (a finished turn, a parked
+        decision, an unlisted session), gates and holds it on its own
         (`_start_phone_leg`): the one place a drained alert is looked at
         again, stated in `docs/session-state-contract.md`, *Alerts*.
         """
@@ -16820,7 +16961,9 @@ class BobDaemon(BoardVerbsMixin, CardSizeMixin, IssueVerbsMixin,
         on a foreground snapshot, so the buzz stays on the Lock Screen until
         the app is opened, and with Mac banners off it is the only interrupt
         for a door burst. Any other alert with an empty session id is
-        unlisted. ``listed`` of ``None`` (the list could not be read) gates
+        unlisted. A blocking question in the queue (`QUEUE_BLOCKING_RULE`) is
+        exempt: its listing is the queue's item, and a Lead's session is not
+        on Needs you. ``listed`` of ``None`` (the list could not be read) gates
         nothing. Identity-preserving; order kept."""
         if listed is None:
             return [], list(pending)
@@ -16832,7 +16975,9 @@ class BobDaemon(BoardVerbsMixin, CardSizeMixin, IssueVerbsMixin,
             # `picks` state (the phone's `r:<run id>` entry), not a session.
             if isinstance(alert, dict) and (
                     alert.get("kind") in alerting.MACHINE_KINDS
-                    or alert.get("kind") == alerting.KIND_PICKS):
+                    or alert.get("kind") == alerting.KIND_PICKS
+                    # Its listing is the queue's item, not a Needs you session.
+                    or alert.get("rule") == alerting.QUEUE_BLOCKING_RULE):
                 rest.append(alert)
             elif sid and sid in listed:
                 rest.append(alert)
@@ -16848,6 +16993,86 @@ class BobDaemon(BoardVerbsMixin, CardSizeMixin, IssueVerbsMixin,
         for alert in unlisted:
             self._ledger_quietly([alert], "withheld:unlisted", banner=banner)
         return rest
+
+    #: The session's own asks and nudges, quieted while its card waits on a
+    #: decision. `permission`, `picks` and the machine kinds keep their buzz
+    #: (the person's answer, 16 Dec 2026); `finished` never reaches this rung.
+    _DECISION_QUIET_KINDS = ("question", alerting.KIND_ATTENTION)
+
+    def _decision_parked_sessions(self) -> set[str] | None:
+        """The sessions whose card waits on a decision: the published board,
+        `decision_due` read verbatim, bound by `session_id` alone (only that
+        session may park a question). ``None`` when it cannot be read gates
+        nothing: a fault never silences the phone."""
+        try:
+            cards = (getattr(self, "_board_state", None) or {}).get("cards")
+            return {str(card["session_id"]) for card in cards or []
+                    if isinstance(card, dict) and card.get("decision_due")
+                    and str(card.get("session_id") or "")}
+        except Exception:
+            logger.debug("decision-parked sessions unreadable; not gating",
+                         exc_info=True)
+            return None
+
+    @staticmethod
+    def _split_decision(pending: list, parked) -> tuple[list, list]:
+        """`(quiet, rest)` — a `question` or `attention` alert about a parked
+        session, unless the prompt route raised it (`rule == "permission"`: a
+        live dialog, a relayed `AskUserQuestion` included) or it is a
+        question blocking the person's queue. ``parked`` of ``None`` or empty
+        quiets nothing. Identity-preserving; order kept."""
+        if not parked:
+            return [], list(pending)
+        quiet, rest = [], []
+        for alert in pending:
+            if (isinstance(alert, dict)
+                    and alert.get("kind") in BobDaemon._DECISION_QUIET_KINDS
+                    and alert.get("rule") not in
+                    ("permission", alerting.QUEUE_BLOCKING_RULE)
+                    and str(alert.get("session_id") or "") in parked):
+                quiet.append(alert)
+            else:
+                rest.append(alert)
+        return quiet, rest
+
+    def _withhold_decision(self, pending: list, *, banner: bool,
+                           held_seconds: float = 0.0) -> list:
+        """The decision rung of both phone legs: the card's decision has its
+        own buzz, so write each quieted alert down `withheld:decision`, count
+        it, and return the rest. A climbed question (a Lead or the Chief Agent
+        passed it up) is that buzz, so its `card`-rule alert passes. So does
+        the error card of a session whose routed question reached the person:
+        it is never marked climbed, and no decision buzz went out for it."""
+        parked = self._decision_parked_sessions()
+        if not parked:
+            return list(pending)
+        cards = getattr(self, "_active_notifications", None) or {}
+        passed_up = self._lead_route_persons()
+        others = []
+        for alert in pending:
+            if isinstance(alert, dict) and alert.get("rule") == "card":
+                sid = str(alert.get("session_id") or "")
+                card = cards.get(sid) or {}
+                if card.get("climbed") or (
+                        sid in passed_up and card.get("hook") == "StopFailure"):
+                    continue
+            others.append(alert)
+        quiet, _ = self._split_decision(others, parked)
+        for alert in quiet:
+            self._ledger_quietly([alert], "withheld:decision", banner=banner,
+                                 held_seconds=held_seconds)
+            tracker = getattr(self, "_analytics", None)
+            if tracker is None:
+                continue
+            try:
+                rule = str(alert.get("rule") or "")
+                tracker.track("phone_buzz_quieted", {
+                    "kind": str(alert.get("kind")),
+                    "rule": rule if rule in ("card", "waiting") else "other",
+                    "held": held_seconds > 0})
+            except Exception:
+                logger.debug("phone_buzz_quieted not counted", exc_info=True)
+        return [a for a in pending if not any(a is q for q in quiet)]
 
     def _ledger_quietly(self, pending: list, outcome, *, banner: bool,
                         idle_seconds=None, held_seconds: float = 0.0) -> None:
@@ -16887,7 +17112,10 @@ class BobDaemon(BoardVerbsMixin, CardSizeMixin, IssueVerbsMixin,
 
         1. A `finished` alert is written down `withheld:finished` and goes
            no further; the phone's Needs you list and badge still show it.
-        2. An alert whose session the phone's Needs you list does not show
+        2. A session's own question or nudge while its card waits on a
+           decision is written down `withheld:decision` and goes no further:
+           the card's decision buzzes for it (`_withhold_decision`).
+        3. An alert whose session the phone's Needs you list does not show
            (`live_activity.listed_sessions`: a live row waiting, prompted
            or carded, or a prompt with no row — less the entries the person
            dismissed, `live_activity.shown_sessions`) is written down
@@ -16895,14 +17123,15 @@ class BobDaemon(BoardVerbsMixin, CardSizeMixin, IssueVerbsMixin,
            it away at its next check-in (`clearDeliveredIfQuiet`). A stall or
            context warning on a busy agent stops here; a `security` or
            `battery` row never does.
-        3. Every other alert that is not `rule == "card"` — a permission
+        4. Every other alert that is not `rule == "card"` — a permission
            ask, a security row, a signal on a listed session — meets the
            presence gate at once, so a permission ask is never delayed by
            a card's grace.
-        4. A `card`-rule alert is held `PUSH_GRACE_SECONDS`, then dropped
+        5. A `card`-rule alert is held `PUSH_GRACE_SECONDS`, then dropped
            when its session holds no card any more (`dropped:card_gone`) or
-           was muted (`dropped:muted`); the rest meet the presence gate. A
-           grace of zero holds nothing.
+           was muted (`dropped:muted`); rule 2 is then asked again, for a
+           decision parked during the grace, and the rest meet the presence
+           gate. A grace of zero holds nothing.
 
         The presence reading is taken on the executor at the moment of
         sending, never on the loop. A cancelled leg (shutdown) writes
@@ -16912,6 +17141,7 @@ class BobDaemon(BoardVerbsMixin, CardSizeMixin, IssueVerbsMixin,
         finished, rest = self._split_finished(pending)
         for alert in finished:
             self._ledger_quietly([alert], "withheld:finished", banner=banner)
+        rest = self._withhold_decision(rest, banner=banner)
         # Before any await: the phone's list as it stands at the drain, read
         # once; a held card alert is listed by construction.
         rest = self._withhold_unlisted(rest, banner=banner)
@@ -16943,6 +17173,8 @@ class BobDaemon(BoardVerbsMixin, CardSizeMixin, IssueVerbsMixin,
                                      banner=banner, held_seconds=grace)
             else:
                 survivors.append(alert)
+        survivors = self._withhold_decision(survivors, banner=banner,
+                                            held_seconds=grace)
         if survivors:
             idle = await self._mac_idle_on_executor(loop)
             self._send_or_withhold(survivors, idle, banner=banner,
@@ -16971,13 +17203,14 @@ class BobDaemon(BoardVerbsMixin, CardSizeMixin, IssueVerbsMixin,
 
     def _phone_leg_now(self, pending: list, *, banner: bool) -> None:
         """`_phone_leg` with no running loop — plain sync code in a test:
-        the finished filter, the unlisted rung (`withheld:unlisted`) and
-        the presence gate, read directly (there is no loop to block), and no
-        grace, because there is nothing to wait on. `_push_phone_alerts`
-        answers `no_loop` here as it always has."""
+        the finished filter, the decision rung (`withheld:decision`), the
+        unlisted rung (`withheld:unlisted`) and the presence gate, read
+        directly (there is no loop to block), and no grace, because there is
+        nothing to wait on. `_push_phone_alerts` answers `no_loop` here as it always has."""
         finished, rest = self._split_finished(pending)
         for alert in finished:
             self._ledger_quietly([alert], "withheld:finished", banner=banner)
+        rest = self._withhold_decision(rest, banner=banner)
         rest = self._withhold_unlisted(rest, banner=banner)
         if not rest:
             return
@@ -17750,8 +17983,10 @@ class BobDaemon(BoardVerbsMixin, CardSizeMixin, IssueVerbsMixin,
         when named choices are offered, `choices` - a count 1..3, never the
         words; a machine alert (no session) and a finish
         carry nothing; a picks kind carries `act: "review"` with `run_id` —
-        a foreground button, no write — on every phone. Identifiers only —
-        the question's words never ride.
+        a foreground button, no write — on every phone; a queue question
+        (`QUEUE_BLOCKING_RULE`) carries nothing, since a typed reply would
+        pass the queue by. Identifiers only — the question's words never
+        ride.
         """
         if len(pending) != 1:
             return {}
@@ -17759,6 +17994,8 @@ class BobDaemon(BoardVerbsMixin, CardSizeMixin, IssueVerbsMixin,
         if str(alert.get("kind") or "") == alerting.KIND_PICKS:
             rid = str(alert.get("run_id") or "")
             return {"act": "review", "run_id": rid} if rid else {}
+        if str(alert.get("rule") or "") == alerting.QUEUE_BLOCKING_RULE:
+            return {}
         sid = str(alert.get("session_id") or "")
         if not sid:
             return {}
@@ -18430,6 +18667,7 @@ class BobDaemon(BoardVerbsMixin, CardSizeMixin, IssueVerbsMixin,
         self._end_needs_you(sid, "ended")
         self._low_priority_sent.pop(sid, None)
         self.__dict__.get("_prompt_submits", {}).pop(sid, None)
+        self.__dict__.get("_own_submits", {}).pop(sid, None)
         # The Chief's marks count from those submits, so they go with them.
         for mark in ("handed", "nudges", "follow_ups"):
             (self.__dict__.get("_chief") or {}).get(mark, {}).pop(sid, None)
@@ -19357,18 +19595,31 @@ class BobDaemon(BoardVerbsMixin, CardSizeMixin, IssueVerbsMixin,
         key makes the next envelope fail closed. Then hang up whatever it
         holds open at home, a terminal stream or an arriving upload, with
         nothing awaited in between. A removal that cannot be saved cuts
-        nothing. ``(ok, detail)``."""
+        nothing. A phone, never the bot, is left a sealed goodbye so it can
+        tell this removal from a stranger's refusal. ``(ok, detail)``."""
         did = str(device_id or "").strip()
         bot = devices.is_bot(did)
-        ok, detail = devices.unpair(did)
+        key = devices.home_key(did)
+        chan = relay.channel_id(key, ns=relay.HOME) if key else ""
+        ok, detail = devices.unpair(did, goodbye=not bot)
         if ok:
             relay.forget(did)
             api = getattr(self, "_api", None)
             terminals, uploads = (api.hang_up_device(did)
                                   if api is not None else (0, 0))
             self.track_event("phone_unpaired", {
-                "terminals": terminals, "uploads": uploads, "bot": bot})
+                "terminals": terminals, "uploads": uploads, "bot": bot,
+                "goodbye": bool(devices.goodbye_for(chan))})
         return ok, detail
+
+    def note_goodbye_sent(self, chan: str) -> None:
+        """Count a goodbye the first time this run hands it over. The
+        channel stays in memory and is never part of the event."""
+        if chan in self._goodbyes_counted:
+            return
+        self._goodbyes_counted.add(chan)
+        self.track_event("phone_goodbye_sent",
+                         {"days": devices.goodbye_days(chan)})
 
     def set_bot_access(self, device_id: str, side: str, mode: str, *,
                        requester: str = "") -> tuple:
@@ -19945,6 +20196,12 @@ class BobDaemon(BoardVerbsMixin, CardSizeMixin, IssueVerbsMixin,
                 await self._factory_restore()
             except Exception:
                 logger.warning("factory fixes not restored", exc_info=True)
+            # Merges the last quit cut off are said on their cards, before
+            # the first picture of the board.
+            try:
+                await self._settle_cut_short_merges()
+            except Exception:
+                logger.warning("cut-off merges not settled", exc_info=True)
             await loop.run_in_executor(None, self._refresh_board_state)
             # Announce it once at startup. The reconcile only publishes when
             # something *changed*, so without this the menu bar's ready count

@@ -281,13 +281,21 @@ async def test_a_failed_mirror_create_leaves_the_project_card(world, monkeypatch
 
 
 @pytest.mark.asyncio
-async def test_the_mirror_card_is_redacted_against_both_roots(world):
+async def test_the_mirror_card_is_redacted_against_both_roots(world, monkeypatch):
     d, store, roots = world
     token = "ghp_" + "a1B2c3D4e5F6g7H8i9J0k1L2m3N4o5P6q7R8"
-    await _file(d, happened="Failed at %s and %s with %s. Bad." % (
-        roots["proj"] + "/x", roots["own"] + "/y", token),
-        excerpt="%s %s %s" % (roots["proj"], roots["own"], token))
+    key = "fake-enrolment-key-mirror-0001"
+    path = Path(roots["proj"]) / enrollment.KEY_RELATIVE
+    path.parent.mkdir()
+    path.write_text(key)
+    monkeypatch.setattr(enrollment, "enrolled_roots", lambda: {roots["proj"]})
+    await _file(d, happened="Failed at %s and %s with %s and %s. Bad." % (
+        roots["proj"] + "/x", roots["own"] + "/y", token, key),
+        excerpt="%s %s %s %s" % (roots["proj"], roots["own"], token, key))
     [theirs] = _at(store, roots["own"])
+    [ours] = _at(store, roots["proj"])
+    assert key not in ours["title"] + ours["prompt"]
+    assert key not in theirs["title"] + theirs["prompt"]
     for secret in (roots["proj"], roots["own"], token):
         assert secret not in theirs["title"]
         assert secret not in theirs["prompt"]

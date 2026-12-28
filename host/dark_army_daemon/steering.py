@@ -171,6 +171,7 @@ TYPING_SITES = frozenset({
     "_finish_line_now",
     "_clear_own_words",
     "_clear_line_now",
+    "_clear_the_way",
 })
 
 #: Bodies the lane runs that reach a typing site without containing the call.
@@ -182,6 +183,7 @@ LANE_BODIES = frozenset({
     "_lead_answer_now",
     "_decision_deliver_now",
     "_decision_push_now",
+    "_line_watch",
 })
 
 

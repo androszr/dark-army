@@ -33,6 +33,11 @@ TURN_POLL_SECONDS = 1.0
 NOT_SENT_LINE = "This answer did not reach the agent."
 UNCONFIRMED_LINE = ("This answer was sent, but the agent has not reacted. "
                     "It may not have arrived.")
+#: Why a `not_sent` answer was not typed, where Dark Army knows: a window of
+#: Claude Code's covered the agent's input box.
+WINDOW = "window"
+WINDOW_LINE = ("This answer was not sent: a window is open in the agent's "
+               "terminal. Close it there, then press Send again.")
 HELD_LINE = ("Your answer is kept. The agent gets it as soon as a run place "
              "is free.")
 
@@ -91,11 +96,12 @@ def waiting(card: dict) -> bool:
             and str(card.get("column_name") or "") != "done")
 
 
-def line(card: dict) -> str:
-    """The sentence for the card's mark, `""` where there is none."""
+def line(card: dict, why: str = "") -> str:
+    """The sentence for the card's mark, `""` where there is none. `why` is
+    read for `not_sent` alone."""
     state = str(card.get("decision_delivery") or "")
     if state == NOT_SENT:
-        return NOT_SENT_LINE
+        return WINDOW_LINE if why == WINDOW else NOT_SENT_LINE
     if state == UNCONFIRMED:
         return UNCONFIRMED_LINE
     if state == HELD:

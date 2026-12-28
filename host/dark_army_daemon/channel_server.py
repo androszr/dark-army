@@ -896,7 +896,8 @@ DECISION_TOOL = {
         "Routine means: cheap to change later, spends no money, deletes and "
         "publishes nothing, touches no security, secret or permission, and "
         "changes nothing the person asked for. When in doubt, leave the mark "
-        "off."
+        "off. A request to raise a test limit is refused: take other tests "
+        "out instead."
     ),
     "inputSchema": {
         "type": "object",
@@ -1320,14 +1321,15 @@ WAITING_TOOL = {
     "name": WAITING_TOOL_NAME,
     "description": (
         "The person's question queue, in this chat. The Chief Agent's alone. "
-        "'show' returns the open questions, numbered; 'more' the next ones; "
-        "print that text exactly as returned, add nothing and end your turn. "
-        "After the person types their reply, call 'answer': Dark Army reads "
-        "their own typed line and answers the queue, then you report what it "
-        "says. Risky ones are listed but answered only on the Mac or phone; "
-        "the one exception is a test limit, which the person's own short "
-        "line from Dark Army's chat answers too. "
-        "Never answer, suggest or reword for them."
+        "'show' returns the open questions, each with a number that stays its "
+        "own and a code beside every answer; 'more' the next ones. After the "
+        "person types their reply, call 'answer': Dark Army reads their own "
+        "typed line and answers the queue. Print the list, and the answer's "
+        "text, exactly as returned, add nothing and end your turn. RISKY ones "
+        "are answered only by one code the person sends alone from Dark "
+        "Army's own chat, or on the Mac or phone. "
+        "Never answer, suggest or reword for them, and never name a code "
+        "yourself."
     ),
     "inputSchema": {
         "type": "object",
@@ -1463,7 +1465,9 @@ QUEUE_ASK_TOOL = {
         "https link) or a 'plan' (card_id). A ready 'merge' (a Done card_id) "
         "is only for a card the person asked to see before it merges, with "
         "their words in persons_word; whether to merge is otherwise yours to "
-        "decide, never a question. Each is accepted once. Your "
+        "decide, never a question. A higher test limit is refused: only when "
+        "the person asked for one, file the ask-raise line with card_id "
+        "'test-limits' and their words in persons_word. Each is accepted once. Your "
         "recommendation first. Never file next steps "
         "or a stand-by offer: put those in your reply; a 'next' filing is "
         "refused. The answer comes back typed into your chat; never ask it "
@@ -1536,7 +1540,9 @@ QUEUE_ASK_TOOL = {
             "persons_word": {
                 "type": "string", "maxLength": 300,
                 "description": ("With ready 'merge': the person's own words "
-                                "asking to see this card first.")},
+                                "asking to see this card first. With "
+                                "'test-limits': their words asking for the "
+                                "raise.")},
         },
     },
 }
@@ -1623,7 +1629,7 @@ HANDOFF_TOOL_NAME = tool_name("handoff_action")
 HANDOFF_ACTIONS = ("start", "start_new_tab", "refine", "edit", "priority",
                    "remove", "attach_plan", "attach_report", "review_only",
                    "message", "answer", "pick", "close", "request_start",
-                   "unqueue", "goal_limit", "deploy", "rebuild", "enroll",
+                   "unqueue", "goal_limit", "reopen", "deploy", "rebuild", "enroll",
                    "unenroll", "setting",
                    "delete_done", "hide_live", "order_merges")
 
@@ -1657,7 +1663,10 @@ HANDOFF_TOOL = {
         "(the card's terminal, finishing it), request_start, unqueue (take a "
         "card out of the start queue; it waits in Backlog). goal_limit "
         "(card_id of a goal, card_limit 40-100: how many cards that goal "
-        "may file) needs persons_word, and 40 puts it back. deploy (root: "
+        "may file) needs persons_word, and 40 puts it back. reopen (a "
+        "finished card that is not merged goes back to Backlog with change, "
+        "the person's own words on what to change; needs persons_word; "
+        "refused once merged or while merging). deploy (root: "
         "push, tag, release and TestFlight through the Deploy press) and "
         "rebuild (rebuild, install and restart Dark Army) need persons_word, "
         "the person's words quoted. rebuild alone also takes "
@@ -1693,6 +1702,10 @@ HANDOFF_TOOL = {
                                           "that goal may file."},
             "path": {"type": "string", "maxLength": 1024},
             "text": {"type": "string", "maxLength": 2000},
+            "change": {"type": "string", "maxLength": 3900,
+                       "description": "For reopen: the person's own words on "
+                                      "what to change, whole, never a "
+                                      "summary."},
             "target": {"type": "string", "enum": ["building", "review"],
                        "description": "For message: the card's building "
                                       "agent (the default) or its review."},
@@ -3553,7 +3566,7 @@ class ChannelServer:
         keys = ("card_id", "title", "summary", "notes", "priority", "path",
                 "text", "root", "row", "on", "persons_word",
                 "expected_count", "expected_token", "standing_decision",
-                "question", "target", "card_limit")
+                "question", "target", "card_limit", "change")
         passed = {k: args[k] for k in keys if k in args
                   and isinstance(args[k], (str, int, bool))}
         ids = args.get("card_ids")

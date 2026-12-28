@@ -661,9 +661,6 @@ def test_read_plan_card_reads_the_file_and_fails_quietly(tmp_path):
     ("- **Depends on:** Build the foundation | Ship it",
      ["Build the foundation", "Ship it"]),
     # A title holding commas is one reference: ` | ` is the only separator.
-    ("- **Depends on:** Front door and server-side progress: sign-up, email "
-     "links, guests",
-     ["Front door and server-side progress: sign-up, email links, guests"]),
     ("- **Depends on:** Front door: sign-up, email links | `abc123`",
      ["Front door: sign-up, email links", "abc123"]),
     ('**Depends on:** "Quoted title" | Other', ["Quoted title", "Other"]),

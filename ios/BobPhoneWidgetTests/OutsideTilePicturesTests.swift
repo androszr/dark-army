@@ -12,36 +12,152 @@ final class OutsideTilePicturesTests: XCTestCase {
 
     private static let now = Date().timeIntervalSince1970
 
-    private var faces: [FleetSummary.Face] {
-        [("ledger", "Ledger", "alert"), ("cipher", "Cipher", "work"),
-         ("vex", "Vex", "work"), ("relay", "Relay", "work")].map {
-            FleetSummary.Face(slug: $0.0, name: $0.1, doing: "Faster trail search",
-                              rule: $0.2, sessionId: $0.0)
+    /// Fixtures are JSON, so one file draws the note an older build wrote
+    /// (unknown keys ignored) and today's.
+    private func decoded<T: Decodable>(_ type: T.Type, _ object: [String: Any]) throws -> T {
+        try JSONDecoder().decode(type, from: JSONSerialization.data(withJSONObject: object))
+    }
+
+    /// Main's five-hour bar is stale beside a fresh one on the account the
+    /// agents run on. A build that keeps no account writes Main's.
+    private func bars(fresh: Bool) throws -> [[String: Any]] {
+        let busy: [String: Any] = ["provider": "claude", "label": "5h", "percent": 61,
+                                   "stale": false, "account": "bob", "window": "5 hours"]
+        let main: [String: Any] = ["provider": "claude", "label": "5h", "percent": 0,
+                                   "stale": true]
+        let kept = try JSONEncoder().encode(decoded(FleetSummary.Bar.self, busy))
+        let knows = String(decoding: kept, as: UTF8.self).contains("account")
+        return [fresh && knows ? busy : main]
+    }
+
+    private let work = [("ledger", "Ledger", "Faster trail search on long routes"),
+                        ("cipher", "Cipher", "Offline map tiles"),
+                        ("vex", "Vex", "Export a ride as a file"),
+                        ("relay", "Relay", "Quieter turn alerts")]
+
+    private func rows(_ count: Int, waiting: Int) -> [[String: Any]] {
+        work.prefix(count).enumerated().map { index, one in
+            ["slug": one.0, "name": one.1, "doing": "trails \u{00B7} " + one.2,
+             "project": "trails", "sessionId": one.0,
+             "rule": index < waiting ? "alert" : "work"]
         }
     }
 
-    private var asking: FleetSummary {
-        var note = FleetSummary(needsYou: 3, working: 4, generatedAt: Self.now,
-                                faces: faces, fleet: faces)
-        note.top = FleetSummary.Top(kind: "permission", sessionId: "ledger", requestId: "r1",
-                                    name: "Ledger", slug: "ledger", toolClass: "bash",
-                                    since: Self.now - 120)
-        return note
+    private enum State { case permission, question, several, one, nobody, unread, old }
+
+    private func note(_ state: State) throws -> FleetSummary {
+        let asking = state == .permission || state == .question || state == .old
+        let agents = state == .one ? 1 : (state == .nobody ? 0 : 4)
+        let fleet = rows(agents, waiting: asking ? 3 : 0)
+        var object: [String: Any] = [
+            "needsYou": asking ? 3 : 0, "working": asking ? 1 : agents, "todo": 14,
+            "generatedAt": state == .old ? Self.now - 7200 : Self.now,
+            "bars": try bars(fresh: state != .unread),
+            "fleet": fleet,
+            "faces": fleet.isEmpty ? [["slug": "overwatch", "name": "Overwatch"]] : fleet,
+            "stages": [["column": "prep", "name": "Prep", "count": 9],
+                       ["column": "backlog", "name": "Backlog", "count": 5],
+                       ["column": "in_progress", "name": "Run", "count": 3],
+                       ["column": "done", "name": "Done", "count": 54, "warn": true]],
+            "toReview": 8,
+            "nextUp": [["id": "c1", "title": "Show the climb ahead", "queued": false],
+                       ["id": "c2", "title": "Remember the last map", "queued": false],
+                       ["id": "c3", "title": "Night colours for the map", "queued": true]],
+            "chiefWaiting": 3,
+        ]
+        if asking {
+            let question = state == .question
+            object["top"] = ["kind": question ? "question" : "permission", "session_id": "ledger",
+                             "request_id": question ? "" : "r1", "name": "Ledger",
+                             "slug": "ledger", "tool_class": question ? "" : "bash",
+                             "since": Self.now - 120]
+        }
+        return try decoded(FleetSummary.self, object)
     }
 
-    private var quiet: FleetSummary {
-        FleetSummary(working: 4, generatedAt: Self.now,
-                     bars: [FleetSummary.Bar(provider: "claude", label: "5h",
-                                             percent: 34, stale: false)],
-                     faces: faces.map {
-                         FleetSummary.Face(slug: $0.slug, name: $0.name, rule: "work")
-                     })
+    private func card(_ kind: String) throws -> NeedsYouAttributes.ContentState {
+        var object: [String: Any] = ["working": 4, "standing_by": 2, "updated_at": Self.now,
+                                     "needs_you": 0]
+        if !kind.isEmpty {
+            object.merge(["nickname": "Ledger", "slug": "ledger", "kind": kind,
+                          "work": "Faster trail search on long routes", "needs_you": 1,
+                          "since": Self.now - 120, "session_id": "s-1"]) { $1 }
+            if kind == "permission" {
+                object["request_id"] = "r-1"
+                object["tool_class"] = "bash"
+            }
+        }
+        return try decoded(NeedsYouAttributes.ContentState.self, object)
     }
 
-    private var card: NeedsYouAttributes.ContentState {
-        .init(nickname: "Ledger", slug: "ledger", kind: "permission", work: "Run the tests",
-              since: Self.now - 120, sessionId: "s-1", requestId: "r-1", toolClass: "bash",
-              working: 3, needsYou: 1, standingBy: 0, updatedAt: Self.now)
+    private func chief(_ note: FleetSummary?) -> AnyView {
+        let entry = ChiefTalkWidget.entries(note: note, now: Date())[0]
+        return AnyView(ChiefTalkWidget.Face(waiting: entry.waiting, heard: entry.heard,
+                                            old: entry.old))
+    }
+
+    private func shots() throws -> [(String, AnyView, CGSize)] {
+        let small = CGSize(width: 170, height: 170)
+        let medium = CGSize(width: 364, height: 170)
+        let large = CGSize(width: 364, height: 382)
+        let circle = CGSize(width: 76, height: 76)
+        let wide = CGSize(width: 172, height: 76)
+        let lock = CGSize(width: 364, height: 160)
+        let states: [(String, State)] = [
+            ("asking-permission", .permission), ("asking-question", .question),
+            ("quiet-several", .several), ("quiet-one", .one), ("nobody", .nobody),
+            ("no-limits", .unread), ("old", .old)]
+        var out: [(String, AnyView, CGSize)] = []
+        for (name, state) in states {
+            let summary = try note(state)
+            let stale = state == .old
+            out.append(("small-\(name)",
+                        AnyView(SmallFleetView(summary: summary, stale: stale)), small))
+            out.append(("medium-\(name)", AnyView(MediumFleetView(
+                summary: summary, stale: stale, face: summary.faces.first)), medium))
+            out.append(("large-\(name)",
+                        AnyView(LargeFleetView(summary: summary, stale: stale)), large))
+        }
+        out.append(("small-not-connected", AnyView(NotConnectedView()), small))
+        out.append(("medium-not-connected", AnyView(NotConnectedView()), medium))
+        out.append(("large-not-connected", AnyView(NotConnectedView()), large))
+        for (name, state) in [("asking", State.permission), ("quiet", .several),
+                              ("nobody", .nobody), ("old", .old)] {
+            let summary = try note(state)
+            out.append(("circle-\(name)", AnyView(CircularFleetView(
+                summary: summary, stale: state == .old)), circle))
+            out.append(("wide-\(name)", AnyView(WideFleetView(
+                summary: summary, stale: state == .old)), wide))
+        }
+        out.append(("circle-not-connected", AnyView(CircularEmptyView()), circle))
+        out.append(("wide-not-connected", AnyView(NotConnectedView(wide: true)), wide))
+        var none = try note(.several)
+        none.chiefWaiting = 0
+        out.append(("chief-questions", chief(try note(.several)), small))
+        out.append(("chief-none", chief(none), small))
+        out.append(("chief-old", chief(try note(.old)), small))
+        out.append(("chief-not-connected", chief(nil), small))
+        for (name, kind, stale) in [("permission", "permission", false),
+                                    ("question", "question", false), ("quiet", "", false),
+                                    ("old-quiet", "", true), ("old-asking", "permission", true)] {
+            var state = try card(kind)
+            if stale { state.updatedAt = Self.now - 2400 }
+            let view = AnyView(NeedsYouLockScreenView(state: state, stale: stale))
+            out.append(("card-\(name)", view, lock))
+            out.append(("island-expanded-\(name)", view, lock))
+        }
+        for (name, kind, stale) in [("asking", "permission", false), ("quiet", "", false),
+                                    ("old", "", true)] {
+            let state = try card(kind)
+            out.append(("island-compact-\(name)", AnyView(HStack(spacing: 0) {
+                IslandCompactLeading(state: state, stale: stale)
+                Spacer(minLength: 0)
+                IslandCompactTrailing(state: state, stale: stale)
+            }.padding(.horizontal, 12).frame(width: 250, height: 37)), medium))
+            out.append(("island-minimal-\(name)",
+                        AnyView(IslandMinimal(state: state, stale: stale)), small))
+        }
+        return out
     }
 
     func testRenderTheTiles() throws {
@@ -51,48 +167,20 @@ final class OutsideTilePicturesTests: XCTestCase {
         }
         // The app's pictures draw the other variants; a tile has one.
         guard (env["DARK_ARMY_LOOK_VARIANT"] ?? "glass") == "glass" else { return }
-        var old = asking
-        old.generatedAt = Self.now - 7200
-        let small = CGSize(width: 170, height: 170)
-        let medium = CGSize(width: 364, height: 170)
-        let lockCard = CGSize(width: 364, height: 160)
-        let shots: [(String, AnyView, CGSize)] = [
-            ("small-asking", AnyView(SmallFleetView(summary: asking, stale: false)), small),
-            ("medium-asking", AnyView(MediumFleetView(summary: asking, stale: false,
-                                                      face: faces.first)), medium),
-            ("large-asking", AnyView(LargeFleetView(summary: asking, stale: false)),
-             CGSize(width: 364, height: 382)),
-            ("small-quiet", AnyView(SmallFleetView(summary: quiet, stale: false)), small),
-            ("medium-quiet", AnyView(MediumFleetView(summary: quiet, stale: false,
-                                                     face: quiet.faces.first)), medium),
-            ("old-numbers", AnyView(MediumFleetView(summary: old, stale: true, face: nil)), medium),
-            ("not-connected", AnyView(NotConnectedView()), medium),
-            ("circle", AnyView(CircularFleetView(summary: asking, stale: false)),
-             CGSize(width: 76, height: 76)),
-            ("wide", AnyView(WideFleetView(summary: asking, stale: false)),
-             CGSize(width: 172, height: 76)),
-            ("chief", AnyView(ChiefTalkWidget.Face(waiting: 3)), small),
-            ("card-asking", AnyView(NeedsYouLockScreenView(state: card, stale: false)), lockCard),
-            ("card-quiet", AnyView(NeedsYouLockScreenView(
-                state: .init(working: 4, needsYou: 0, standingBy: 2, updatedAt: Self.now),
-                stale: false)), lockCard),
-            ("island-expanded", AnyView(NeedsYouLockScreenView(state: card, stale: false)),
-             lockCard),
-        ]
         let out = URL(fileURLWithPath: outPath)
-        for (shot, tile, size) in shots {
+        for (shot, tile, size) in try shots() {
             // The system gives the cards no margin and an accessory almost none.
-            let bare = shot.hasPrefix("card") || shot.hasPrefix("island")
-            let padding: CGFloat = bare ? 0 : (shot == "wide" || shot == "circle" ? 4 : 14)
+            let island = shot.hasPrefix("island")
+            let bare = shot.hasPrefix("card") || island
+            let accessory = shot.hasPrefix("wide") || shot.hasPrefix("circle")
+            let padding: CGFloat = bare ? 0 : (accessory ? 4 : 14)
             let framed = tile
                 .padding(padding)
                 .frame(width: size.width, height: size.height)
-                .background(shot.hasPrefix("island") ? Color.black : WidgetTheme.bg)
+                .background(island ? Color.black : WidgetTheme.bg)
                 .clipShape(RoundedRectangle(cornerRadius: 24, style: .continuous))
-            for (scheme, style) in [("dark", UIUserInterfaceStyle.dark), ("light", .light)] {
-                try picture(framed, size: size, style: style)
-                    .write(to: out.appendingPathComponent("\(shot)--\(scheme)--glass.png"))
-            }
+            try picture(framed, size: size, style: .dark)
+                .write(to: out.appendingPathComponent("\(shot)--dark--glass.png"))
         }
     }
 

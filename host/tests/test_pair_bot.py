@@ -139,6 +139,7 @@ def test_a_second_bot_refuses_until_the_first_is_unpaired(server):
     assert first["relay_key"] not in dumped
     ok, _detail = daemon.unpair_device(first["device_id"])
     assert ok
+    assert "goodbyes" not in devices.load()
     third = daemon.pair_bot("Grok")
     assert third["ok"] is True
     assert third["device_id"] != first["device_id"]
@@ -205,6 +206,7 @@ def test_a_failed_relay_mint_rolls_the_row_back(server, monkeypatch):
     monkeypatch.setattr(relay, "create_channel", lambda device_id: "")
     result = daemon.pair_bot("Grok")
     assert result == {"ok": False, "detail": "could not open an away channel"}
+    assert "goodbyes" not in devices.load()
     assert devices.snapshot()["devices"] == []
     assert relay.channel_ids() == {}
 

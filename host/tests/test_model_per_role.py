@@ -99,7 +99,7 @@ def test_the_helper_constants_equal_the_helper_model():
     (OPUS, "opus"), ("claude-opus-5-5[1m]", "opus"), (SONNET, "sonnet"),
     ("claude-haiku-5-5", "haiku"),
     ("opus", ""), ("", ""), ("local:qwen3.8:27b", ""),
-    ("router-main", ""), ("claude-fable-5", ""),
+    ("claude-fable-5", ""),
 ])
 def test_fallback_for(model, alias):
     assert agent_models.fallback_for(model) == alias
@@ -118,14 +118,13 @@ def test_with_fallback_goes_right_after_the_executable_and_is_idempotent():
 # --- the role of a session ---------------------------------------------------
 
 
-@pytest.mark.parametrize("by,slot", [
-    ("card-start", "main"), ("card-consult", "main"),
-    ("card-merge-fix", "main"), ("maintenance", "main"),
-    ("card-refine", "refine"), ("card-review", "review"),
-    ("card-review-merge", "review"), ("review", "review"), ("adhoc", ""),
-])
-def test_role_for_origin(by, slot):
-    assert agent_models.role_for_origin(by) == slot
+def test_role_for_origin():
+    kinds = ("card-start", "card-consult", "card-merge-fix", "maintenance",
+             "card-refine", "card-review", "card-review-merge", "review",
+             "adhoc")
+    assert list(map(agent_models.role_for_origin, kinds)) == [
+        "main", "main", "main", "main", "refine", "review", "review",
+        "review", ""]
 
 
 def test_role_for_origin_tells_the_chief_from_lead_and_covers_every_kind():

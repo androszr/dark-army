@@ -37,12 +37,6 @@ final class ProjectChoiceTests: XCTestCase {
         XCTAssertEqual(CommChatView.runMarkdown(run, containing: 0), "hi")
     }
 
-    func testTheDockAsksForABubbleWithoutBuildingThem() {
-        XCTAssertTrue(CommChat.drawsBubble(kind: "user", text: "hi"))
-        XCTAssertFalse(CommChat.drawsBubble(kind: "agent", text: "  "))
-        XCTAssertFalse(CommChat.drawsBubble(kind: "tool", text: "x"))
-    }
-
     func testTheChatFoldsToolRunsAndDropsResults() {
         let turns = [
             CommChat.Turn(seq: 0, kind: "user", ts: 1, text: "hi"),

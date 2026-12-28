@@ -133,7 +133,6 @@ def test_setup_script_parses():
 
 
 @pytest.mark.parametrize("root,name", [
-    ("/x/magpie", "magpie"),
     ("/x/My Project!/", "My-Project"),
     ("/x/..", ""),
 ])

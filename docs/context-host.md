@@ -751,10 +751,10 @@ its submodules, and the session state model. `board.py`, `dispatch.py` and
     System Settings.
   - **`build_check.py`**, **`logsetup.py`**, **`dev_build.py`** — the build's
     decisions, the day-long log and the rebuild: `docs/menubar-app-contract.md`.
-  - Restart spawns a **fresh detached process** rather than `os.execv`,
-    which keeps the PID, so macOS will not re-register the
-    `NSStatusItem`. The teardown (`_restart_now`) runs on a **worker thread**
-    and touches no AppKit; `_on_restart` only marks the app as going down.
+  - Restart spawns a **fresh detached process**, never `os.execv` (it keeps
+    the PID, so macOS will not re-register the `NSStatusItem`); its teardown
+    runs on a worker and touches no AppKit. A SIGTERM is Quit
+    (`signal_quit.py`, `docs/kill-switch.md`).
 
 ### Session State Model
 

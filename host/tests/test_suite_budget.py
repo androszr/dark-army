@@ -418,7 +418,11 @@ def test_a_test_made_slower_in_place_is_added_time(repo, tmp_path_factory, monke
 def test_only_the_persons_yes_to_exactly_this_lets_it_grow(repo, monkeypatch):
     new = "host/tests/test_b.py"
     _write(repo, {new: _tests("test_new", "test_more")})
-    code, lines = sb.ask_raise(repo, "host", "it guards the merge")
+    held = (repo / "host/tests/budget/budget.json").read_bytes()
+    assert sb.ask_raise(repo, "host", "it guards the merge")[0] == 1
+    assert (repo / "host/tests/budget/budget.json").read_bytes() == held
+    code, lines = sb.ask_raise(repo, "host", "it guards the merge",
+                               asked="raise the test limit")
     assert code == 0 and lines[0].startswith("host +2 tests +0.02 s on card as ")
     # A review's stop reads what this prints, both lines, one run or two.
     answer = "\n".join(("VERDICT: STOP", STOP_CAUSE, *lines,
