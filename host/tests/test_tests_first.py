@@ -13,6 +13,7 @@ a run drives it: as a script, from inside a temp git repo, with a temp
 from __future__ import annotations
 
 import ast
+import hashlib
 import json
 import subprocess
 import sys
@@ -304,3 +305,58 @@ def test_check_with_unreadable_json_is_invalid(repo, scratch):
     done = _run(repo, scratch, "check", "--scratch", str(scratch))
     assert done.returncode == 2
     assert done.stdout.startswith("TESTS-FIRST: invalid")
+
+
+# --- a restarted card: product files an earlier run left ---------------------------
+
+def _inherit(repo, scratch, *names):
+    (scratch / "pre-ship-inherited.txt").write_text("".join(
+        "%s  %s\n" % (hashlib.sha256((repo / n).read_bytes()).hexdigest(), n)
+        for n in names))
+
+
+def test_inherited_product_files_are_named_and_never_red_before(repo, scratch, tmp_path):
+    _add_test(repo, "tests/test_old.py")
+    (repo / "app.py").write_text("x = 2\n")
+    _git(repo, "add", "-A")
+    _git(repo, "commit", "-q", "-m", "the first run")
+    _inherit(repo, scratch, "app.py", "tests/test_old.py")
+    assert _run(repo, scratch, "none", "--scratch", str(scratch),
+                "--reason", "the work was already there").returncode == 0
+    assert _record(scratch)["kind"] == "inherited"
+    checked = _run(repo, scratch, "check", "--scratch", str(scratch))
+    assert checked.stdout.startswith("TESTS-FIRST: inherited")
+    assert "1 product file(s)" in checked.stdout and "failed first" not in checked.stdout
+
+    (scratch / tf.RECORD_NAME).unlink()
+    assert _red(repo, scratch).returncode == 3
+    _add_test(repo, "tests/test_new.py")
+    assert _red(repo, scratch).returncode == 0
+    record = _record(scratch)
+    assert record["tests"] == ["tests/test_new.py"] and record["others"] == []
+    assert record["inherited"] == ["app.py", "tests/test_old.py"]
+    lines = _run(repo, scratch, "check", "--scratch", str(scratch), "--plan",
+                 str(_plan(tmp_path, ["app.py"]))).stdout.splitlines()
+    assert lines[0].startswith("TESTS-FIRST: inherited")
+    assert lines[0].endswith("; 1 new test file(s) failed first")
+    assert "TESTS: tests/test_new.py" in lines
+    assert any(line.startswith("RERUN: cd ") for line in lines)
+
+
+def test_an_inherited_file_changed_again_is_not_first(repo, scratch, tmp_path):
+    (repo / "app.py").write_text("x = 2\n")
+    _inherit(repo, scratch, "app.py")
+    (repo / "app.py").write_text("x = 3\n")
+    _add_test(repo)
+    assert _red(repo, scratch).returncode == 0
+    checked = _run(repo, scratch, "check", "--scratch", str(scratch), "--plan",
+                   str(_plan(tmp_path, ["app.py"])))
+    assert checked.stdout.startswith("TESTS-FIRST: not-first"), checked.stdout
+
+    # Only inherited tests and no product file: recorded as today.
+    (repo / "app.py").write_text("x = 1\n")
+    (scratch / tf.RECORD_NAME).unlink()
+    _inherit(repo, scratch, "tests/test_a.py")
+    assert _red(repo, scratch).returncode == 0
+    record = _record(scratch)
+    assert record["tests"] == ["tests/test_a.py"] and "inherited" not in record

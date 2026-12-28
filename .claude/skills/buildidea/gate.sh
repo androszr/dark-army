@@ -13,7 +13,8 @@
 # is a person's switch: every gate and baseline replay otherwise runs at low
 # priority through low-priority.sh.
 #
-#   gate.sh snapshot                       Phase 0 baseline (text only); links a card folder's host/.venv
+#   gate.sh snapshot [--plan <p>] [--shared]   Phase 0 baseline (text only), kept once a plan's is taken; links a card folder's host/.venv
+#                                          (inherited.py: an earlier run's work is this card's; --shared: a batch, whose folder holds other cards')
 #   gate.sh dispatch <n> <reason>          the orchestrator's row at every spawn
 #   gate.sh run <gate> <dispatch> -- <cmd…> run a gate, log it, count it, stop it
 #   gate.sh touched                        the tests this change touches, and why (tools/touched_tests.py); runs nothing
@@ -1736,14 +1737,64 @@ PY
     return 0
 }
 
+# Line 1 of the snapshot's scope file: `card`, `shared`, or nothing.
+run_scope() { head -n 1 "$SCRATCH/pre-ship-scope.txt" 2>/dev/null || true; }
+
+# What a shared-folder run changed, noted beside its plan for a later start
+# (inherited.py). Says nothing when there is nothing to note; never stops a gate.
+inherited_record() {
+    [ "$(run_scope)" = shared ] && [ -n "$(sed -n 2p "$SCRATCH/pre-ship-scope.txt")" ] || return 0
+    python3 "$SCRIPT_DIR/inherited.py" record --repo "$REPO" --scratch "$SCRATCH" "$@" >/dev/null 2>&1 \
+        || echo "gate.sh: could not write the run record: a restart would not know this run's files" >&2
+    return 0
+}
+
 cmd_snapshot() {
+    local plan="" shared=""
+    while [ $# -gt 0 ]; do
+        case "$1" in
+            --plan) plan="${2:?gate.sh snapshot --plan <plan path>}"; shift 2 ;;
+            --shared) shared=--shared; shift ;;
+            *) echo "gate.sh snapshot: unknown argument $1" >&2; exit 2 ;;
+        esac
+    done
+    [ -z "$plan" ] || [[ "$plan" == /* ]] || plan="$PWD/$plan"
     prune_stale_worktrees
     link_card_venv
-    git -C "$REPO" diff -- . "${SNAPSHOT_EXCLUDES[@]}" > "$SCRATCH/pre-ship.patch"
-    git -C "$REPO" diff --cached -- . "${SNAPSHOT_EXCLUDES[@]}" > "$SCRATCH/pre-ship-staged.patch"
-    git -C "$REPO" status --porcelain --untracked-files=all > "$SCRATCH/pre-ship-status.txt"
-    git -C "$REPO" rev-parse HEAD > "$SCRATCH/pre-ship-head.txt"
+    # A second snapshot of one run changes nothing: retaken, this run's own
+    # work would read as inherited. Another plan's is retaken.
+    local taken
+    taken="$(sed -n 2p "$SCRATCH/pre-ship-scope.txt" 2>/dev/null || true)"
+    if [ -n "$taken" ] && { [ -z "$plan" ] || [ "$plan" = "$taken" ]; }; then
+        echo "snapshot kept $SCRATCH/pre-ship.patch (taken for $taken)"
+        return 0
+    fi
+    local report="" ok=""
+    local -a keep_out=()
+    rm -f "$SCRATCH/pre-ship-scope.txt" "$SCRATCH/pre-ship-inherited.txt" "$SCRATCH/.snapshot-exclude"
+    if report="$(python3 "$SCRIPT_DIR/inherited.py" baseline --repo "$REPO" --scratch "$SCRATCH" --plan "$plan" $shared)"; then
+        ok=1
+        local spec
+        while IFS= read -r -d '' spec; do keep_out+=("$spec"); done < "$SCRATCH/.snapshot-exclude"
+    else
+        rm -f "$SCRATCH/pre-ship-scope.txt" "$SCRATCH/pre-ship-inherited.txt"
+        report=""
+        echo "gate.sh: inherited.py is missing or failed: plain snapshot, so anything already here counts as older work" >&2
+    fi
+    rm -f "$SCRATCH/.snapshot-exclude"
+    if [ -n "$ok" ] && [ "$(run_scope)" = card ]; then
+        # Everything here is this card's: nothing to set aside.
+        : > "$SCRATCH/pre-ship.patch"
+        : > "$SCRATCH/pre-ship-staged.patch"
+        : > "$SCRATCH/pre-ship-status.txt"
+    else
+        git -C "$REPO" diff -- . "${SNAPSHOT_EXCLUDES[@]}" ${keep_out[@]+"${keep_out[@]}"} > "$SCRATCH/pre-ship.patch"
+        git -C "$REPO" diff --cached -- . "${SNAPSHOT_EXCLUDES[@]}" ${keep_out[@]+"${keep_out[@]}"} > "$SCRATCH/pre-ship-staged.patch"
+        git -C "$REPO" status --porcelain --untracked-files=all -- . ${keep_out[@]+"${keep_out[@]}"} > "$SCRATCH/pre-ship-status.txt"
+        git -C "$REPO" rev-parse HEAD > "$SCRATCH/pre-ship-head.txt"
+    fi
     echo "snapshot $SCRATCH/pre-ship.patch"
+    [ -z "$report" ] || printf '%s\n' "$report"
 }
 
 # Drop binary hunks a leftover hand-rolled patch may still carry, so one
@@ -1768,6 +1819,7 @@ PY
 cmd_dispatch() {
     local n="${1:?dispatch ordinal}" reason="${2:?reason}"
     [[ "$n" =~ ^[0-9]+$ ]] || { echo "gate.sh dispatch: <n> is the dispatch's number (1, 2, …), not '$n'" >&2; exit 2; }
+    inherited_record
     append_row dispatch null "" null "$n" "" "$reason"
     echo "dispatch $n ($reason) recorded in $LEDGER"
     # A repair round, said once for the card's journey rail: copy this line
@@ -1916,6 +1968,7 @@ cmd_run() {
             ;;
     esac
     [ $# -gt 0 ] || { echo "gate.sh run: no command after --" >&2; exit 2; }
+    inherited_record
     # A destination `reuse phone` would refuse (an `id=`, say) is refused
     # before anything is built: no log, no ledger row, no attempt.
     local destination='-destination "platform=iOS Simulator,name=iPhone[A-Za-z0-9 ().-]*"'
@@ -2414,6 +2467,7 @@ cmd_baseline() {
         prune_stale_worktrees
         if [ "$was" -eq 0 ] && ! worktree_registered "$SCRATCH/baseline"; then gone=0; fi
         if [ "$gone" -eq 0 ]; then echo "baseline worktree removed"; else echo "no baseline worktree to remove"; fi
+        inherited_record --remove
         return 0
     fi
     [ $# -gt 0 ] || { echo "gate.sh baseline: no test ids" >&2; exit 2; }
@@ -2577,6 +2631,8 @@ cmd_classify() {
     local status_now status_then delta_blob
     status_now="$(git -C "$REPO" status --porcelain --untracked-files=all 2>/dev/null | awk '{print $2}')"
     status_then="$(awk '{print $2}' "$SCRATCH/pre-ship-status.txt" 2>/dev/null || true)"
+    # A card's own folder holds nobody else's work, so nothing is IN-FLIGHT.
+    [ "$(run_scope)" != card ] || status_now=""
     delta_blob=""
     [ -f "$paths_file" ] && delta_blob="$(cat "$paths_file")"
     local -a pending=() replay=() replay_owned=()
@@ -2788,6 +2844,9 @@ cmd_phone() {
     local paths="$SCRATCH/ship-delta-paths.txt" snap="$SCRATCH/pre-ship-status.txt" lines matched
     if [ -f "$paths" ]; then
         lines="$(cat "$paths")"
+    elif [ "$(run_scope)" = card ]; then
+        lines="$(git -C "$REPO" diff --name-only --no-renames "$(cat "$SCRATCH/pre-ship-head.txt")"
+                 git -C "$REPO" ls-files --others --exclude-standard)"
     else
         lines="$(git -C "$REPO" status --porcelain --untracked-files=all)"
         if [ -f "$snap" ]; then
@@ -2847,7 +2906,7 @@ cmd_venv() {
 }
 
 case "${1:-}" in
-    snapshot) cmd_snapshot ;;
+    snapshot) shift; cmd_snapshot "$@" ;;
     dispatch) shift; cmd_dispatch "$@" ;;
     run) shift; cmd_run "$@" ;;
     touched) pick_tests ;;

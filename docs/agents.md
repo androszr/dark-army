@@ -143,8 +143,9 @@ file and runs them once with `.claude/skills/buildidea/tests_first.py red`,
 which saves a record in the run's scratch (`tests-first.json`): the tests and
 that they failed. A plan with nothing testable says so with `none`. The
 verifier runs `check`, re-runs the tests itself and reports one line,
-`Tests first: RED BEFORE / NOT FIRST / NOT RECORDED / NONE`, that never fails
-the run. A finished card lists its tests first.
+`Tests first: RED BEFORE / NOT FIRST / NOT RECORDED / NONE / INHERITED`, that never
+fails the run. `INHERITED`: the card was started again and an earlier run had
+left its product files, so no test can be shown to have failed before them. A finished card lists its tests first.
 
 ## Area leads and banners
 

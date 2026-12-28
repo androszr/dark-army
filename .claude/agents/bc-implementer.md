@@ -39,8 +39,8 @@ experimental:
   the tree as it stood before this ship began (`$SCRATCH/pre-ship.patch`,
   `pre-ship-staged.patch`, `pre-ship-status.txt`, the saved untracked bytes).
   Everything in them is the user's pre-existing work.
-- `baseline_head` — `$SCRATCH/pre-ship-head.txt`, the commit the tree stood on
-  when those patches were taken; the baseline worktree is cut there, never at
+- `baseline_head` — `$SCRATCH/pre-ship-head.txt`, the commit this run is
+  measured from; the baseline worktree is cut there, never at
   the current `HEAD`, because the user commits while the run is going
 - `ledger` — the absolute path of `$SCRATCH/ship-attempts.json`, the run's
   attempt ledger (`## Attempt ledger` below)
@@ -66,6 +66,7 @@ experimental:
    `gate.sh venv` prints in a card worktree; a compile failure is a legitimate
    red). Exit 4: the tests already pass, so sharpen them. A plan with nothing a
    test can check gets `tests_first.py none --scratch "$SCRATCH" --reason '…'`.
+   On `INHERITED:`, record this run's new tests only.
    On a re-dispatch the record exists and is never redone. It is not a gate,
    writes no ledger row and never runs once product code exists.
    A test proves behaviour, not wording; prefer a new row in an existing table
@@ -175,7 +176,7 @@ green `pytest-touched` log can spare the verifier a second run, but only if its
 own `gate.sh reuse` re-proves it: edit nothing after the touched run.
 
 **A red test is not automatically yours.** On `main` other runs build in the same
-tree, and a card's own folder can hold an earlier run's work.
+tree; an earlier run's work in a card folder is the card's.
 Every red id outside the files you touched goes through `bash
 .claude/skills/buildidea/gate.sh classify <ids…>` **once**, each id one quoted argument, and the answer is one
 of three words per id:
