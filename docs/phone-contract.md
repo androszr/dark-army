@@ -297,7 +297,9 @@ bar keeps the one filled verb, and the menu row stays. It opens the *What
 should change?* box, and the page scrolls to it from there, from the menu row,
 the "Move to" rows and Edit alike, again on each press with the box already
 open. The box shows four lines and scrolls inside itself past eight (two and
-three at the largest text sizes); a text over the limit says by how much.
+three at the largest text sizes); a text over the limit says by how much. At
+those sizes the example under the field is not drawn; VoiceOver still speaks
+it as the field's hint.
 
 **Three tabs and three pages** (`PhoneCardLayout`): Summary, Work, Plan; the
 pages Details (cost and time, branch and merge, how the run went, who worked
@@ -329,7 +331,8 @@ at the ordinary text size: chips in the new look, `All` first, a chevron on
 the chosen project (pressed again it opens its screen); with no project
 listed nothing is pinned. A change of project or stage lands the list at its
 top. A chip tap that changes the project counts `phone_board_project_chosen`
-(`scope`, `scrolled`; never a name). The Mac's refusal of a + or a hide is
+(`scope`, `scrolled`, `where`; never a name; the Dashboard's strip sends the
+same event with `where` `dashboard` and no `scrolled`). The Mac's refusal of a + or a hide is
 drawn under the row. The project outcomes block is on the project's own
 screen.
 
@@ -463,8 +466,8 @@ only where the Mac sets `project_show_writable`, absent against an older Mac
 
 `PhoneProjectChoice` (`ProjectChoice.swift`, 1 Dec 2026) is the one stored
 choice, `""` for ALL, kept under one `UserDefaults` key across a relaunch and
-injected from `ContentView` into every tab and the sheet frame. Agents, Board
-and the card sheet's swipe lane read it; none keeps
+injected from `ContentView` into every tab and the sheet frame. Dashboard,
+Agents, Board and the card sheet's swipe lane read it; none keeps
 a `@SceneStorage("…project")` of its own. **Names are the board's open
 projects** (`Board.projects`, the Mac rail's own list) on every tab. A live
 session in a folder not on that list is drawn under ALL only, as on the Mac
@@ -1002,8 +1005,14 @@ The Menu has no Review and no Worktrees tile. A `review_picks` Needs you entry o
 
 **The Dashboard is the first tab** (`DashboardView.swift`; a fresh launch
 opens it, `PhoneTab.launch`), and it is one column: a headline, what waits,
-who is working, the limits and the Mac (*The answer comes first*, below). It
-follows no project choice: a waiting agent is never hidden. The **full
+who is working, the limits and the Mac (*The answer comes first*, below). The
+Board's project strip is pinned on top (28 Dec 2026, reversing an assumption of
+22 Dec that took it off), counting live agents: the road and **Working now**
+follow the choice (`DashboardView.rows`; under a project, no Lead Agents),
+while the asks, the decisions, the limits and the Mac never do, so a waiting
+agent is never hidden. With a project chosen the page says "Across all
+projects" under the headline and "The whole Mac, all projects" above the limits
+and the Mac. The **full
 Needs you list** is pushed on the Dashboard's own stack; a buzz or
 `bobphone://needs` lands on the Dashboard with the first ask at its top. It
 decides nothing itself (`DashboardRules`, `AskRules`) and the limits row
@@ -1011,9 +1020,16 @@ opens the usage sheet over its own tab (`PhoneRouter.openUsage(on:)`). The
 Mac row opens **Your Mac** (*Your Mac*), whose first card pushes
 `MacNowView`, "What your Mac is doing": the machine's figures, the resources
 and the local model. The phone draws no ring in its top bar; the composer's figures
-and the widget stay Main's (`ComposerUsageRule.isMainAccount`;
+stay Main's (`ComposerUsageRule.isMainAccount`;
 `docs/transport-contract.md`, *Usage bars name their account, never its
-email*). With two Claude accounts connected the usage sheet lists each
+email*), and the widgets show the limit of the account in use
+(`WidgetUsageRule`: among the Claude accounts with a fresh reading, the one
+with most sessions, then the one marked next, then Main; its five-hour
+figure, else its week, said as such; its name beside the figure when the Mac
+has more than one Claude account; with nothing fresh, "Limits not read yet"
+and no bar; Main alone, with no Claude
+figure and no session, counts as no Claude account and another provider
+leads). With two Claude accounts connected the usage sheet lists each
 account's bars, every line ending with the account's name
 (`UsageChipText.accountCaption`, byte-equal with the panel's) — never an
 email, which the phone is never sent.
@@ -1042,7 +1058,7 @@ read (`AskCards.swift`, `AskRules.swift`, `AskPress.swift`).
   `RemoteAuth.passedAtLeaving` keeps the pass for a held press that goes
   through `enqueue`; `enqueueHeld` needs none.
 - **The Dashboard's road** stands under the asks: where work waits, top to
-  bottom; a stage opens `RoadStageSheet`, which opens cards and the Board and
+  bottom, of the chosen project or of all; a stage opens `RoadStageSheet`, which opens cards and the Board and
   sends nothing (`docs/fleet-map-contract.md`, *The road*).
 - **The Dashboard** shows the pressed asks, the lead ask's card, then up to
   five rows and "All in Needs you"; with nothing waiting it offers the
@@ -1092,11 +1108,20 @@ it behind the face check.
 | `catchup` | the Agents tab with Catch up pushed |
 | `terminals` | the Agents tab, showing only agents with a terminal |
 | `usage` | the Dashboard, its usage sheet open |
+| `board?stage=prep\|backlog\|active\|done` | the Board on that stage; an unknown word just the Board |
+| `board?card=<id>` | that card's sheet over the Board |
 | `menu` | the Menu over the Dashboard |
 | `comm` | the Agents tab with the leads' chat pushed |
 | `accounts`, `rebuild` | Your Mac, over the tab in front |
 | `maintenance`, `flags` | Your Mac, with Night maintenance or Advanced pushed |
 | a Menu section | that page of the Menu, over the tab in front |
+
+A `card` is held as a link's agent is: in memory, behind the face check, tried
+again at each picture until the Mac has answered after the link, and dropped
+after a minute, on another tab or under an open sheet; the Board is then in
+front. While the Done archive or the left-out cards are still being read
+(`cardsStillLoading`) an answer does not end it, and it is tried again as the
+board's cards arrive. A link only navigates.
 
 `PhoneLanding.moved` answers those four for links and for saved places, so a
 page saved by an older build lands the same way; a place written here saves
@@ -1140,10 +1165,16 @@ seconds.
   (the Mac's or the relay's own words where there are some; a silent Mac is
   titled and worded by `MacSilence`, as the Dashboard is), when it was last
   heard, the `AwaySpan` line, how many presses wait, and **Check again**.
+  Where the last check-in reached nothing and something at the home address
+  refused the phone without proof (`client.doorRefuses`), a connecting or
+  silent panel adds `DoorRefusal.words` (once, when it is already the reason)
+  and a plain **Connect again** under **Check again**, which asks first
+  (*A lost pairing*). The connecting page does the same under **Try again**.
 - The plus hides when `away.canAct` is false; while the Mac is not answering a
   refresh button takes its place. A lost pairing is said once on a
   half-height sheet over whatever is in front (`UnpairedSheet`, *Outside the
-  app*); the label says `Not paired`, with no plus, and its panel shows the
+  app*); only the Mac's proof puts it there, so the label says `Not paired`
+  for nothing else, with no plus, and its panel shows the
   broken-link icon, **Connect again**, no line about waiting presses and no
   **Check again**.
 
@@ -1206,7 +1237,8 @@ its words.
 - **About**: the version, the design system and **New look**.
 - **Forget this Mac…** is the last row and, while paired, the only call of
   `onForget` (the top bar's *connect again* also calls it once the phone is
-  already unpaired). Every
+  already unpaired, and after its own confirmation when something refuses the
+  phone without proof). Every
   question that cannot be taken back, this one included, is one `lookAsk`
   sheet with the destructive button and a filled button that keeps things.
 
@@ -1937,8 +1969,8 @@ keeps. An un-pair drops the banked list with the log
 there, the next unlock would file the old Mac's buzzes under the new
 pairing's token — and the unlock gate's `else` (no Keychain record after
 `pairing.load()`) drops it again, because `bank` keeps accepting while the
-phone is unpaired (an old Mac pushes until its own un-pair; the 403 paths
-unregister nothing) and a guard inside `bank` would lose the cold launch's
+phone is unpaired (an old Mac pushes until its own un-pair; the proven-goodbye
+path unregisters nothing) and a guard inside `bank` would lose the cold launch's
 tray, whose read runs before `pairing.load()`. A pairing becoming current
 drops it a third time: `start(record:)` calls `PushRegistrar.forgetBanked()`
 when the token differs from `client.record`'s (compared before `stop()`
@@ -2120,7 +2152,7 @@ next unlock, `PhoneRouter.restore`'s rule), `adopt`s the pairing right after
 `PhoneRouter.shared.pair(token:)` — another Mac's place is deleted, file and
 all — and only then `arm`s it; a pairing made while unlocked is adopted in
 the record's change handler, and `forgetPairing()` (the deliberate un-pair
-and the 403 alike) and an unpaired gate delete it. **Applied once per
+and the Mac's proven goodbye alike) and an unpaired gate delete it. **Applied once per
 unlock, after Face ID**: `ContentView`'s one arrival runs `applyPlace()`,
 then the draft's tab, then the router's slot. The tab and section land at
 once; the trail waits for a picture (`generatedAt != 0`, the held one or the
@@ -2178,6 +2210,13 @@ tile wraps the hero's face in `FleetLinks.agent` (`bobphone://fleet?session=`),
 start the picture may not list it yet, so the id is kept and tried again at
 each picture (`openPendingAgent`) until the Mac has answered after the link,
 the person moves on, or a minute has passed.
+
+**Removing the Mac clears the widgets.** `forgetPairing()` ends by deleting the
+shared note and the stored last-reload keys and reloading both tiles and the
+Needs you control once (from a background run the reload is counted whatever
+the ledger holds; a note that cannot be deleted is overwritten empty); with no
+note on disk it reloads nothing. No client in the process writes a note for a
+dropped pairing again (the tokens are shared), until `start` takes it up.
 
 **The phone switches the bot's access** (26 Sep 2026). Where the Mac
 publishes `bot_access` on a devices row (`PhoneDevices.bot`), Settings shows
@@ -2689,6 +2728,34 @@ from `via`'s `didSet`): away is relay first then one home probe, home
 is two probes then the relay. It wires `onPromote` / counters and
 **never `onLive`**, so the outbox — and its Face ID ask — stays shut.
 
+**What a tile says and where it presses.** Every state is said in words, never
+a dash or an empty bar (`WidgetWords`), and the widget counts nothing: need
+you is `glanceNeedsYou`, working `counts.workingWithHelpers`, the stage counts
+`DashboardRules.stages`, "to review" the road's merge pile (`WorkRoad.joined`;
+a Mac with no road names that stage "Done"). The small tile is the face and
+number, the first agent and its card and a thin limit line. The medium tile
+with nobody waiting is "N working", "N in progress · N to review", two agent
+rows and the limit; with fewer than two agents, one row or none and four stage
+cells. The large tile is up to four agents (one fewer when the first ask's
+buttons sit under its row; an asker the list
+does not hold gets a row of its own above them), the four stages, the limit and, with fewer than
+three agents, up to three "Next up" cards (the review pile, then the queue;
+`FleetSummary.nextUp`). The Lock Screen circle is a number and a word, or the
+mask and "idle". A nil `chiefWaiting` (an older app, or a Mac with no queue)
+draws no line. The presses are `WidgetPress`:
+
+| Surface | Somebody waits | Quiet | Nobody working | Old or not connected |
+|---|---|---|---|---|
+| small, wide | the named agent, else `needs` | Agents | Board | `needs` |
+| circle | `needs` | Agents | Agents | `needs` |
+| medium, large | `needs` | Agents | Board | `needs` |
+| live card and island | the waiter, else `needs` | Agents | Agents | as fresh |
+
+On the medium and large tiles an agent's row, a stage cell, a "Next up" card
+and the limit are links of their own (agent, `board?stage=`, `board?card=`,
+`usage`); an old tile draws none of them. The note's `fleet` lists running
+agents first and marks no row as waiting while the need-you count is zero.
+
 **The tiles and the Live Activity wear the new look's dark values.** The
 widget and its tests compile `ios/Shared/LookColor.swift` and
 `PhoneLook.generated.swift`, and `WidgetTheme` maps its roles to `Look`'s dark
@@ -2759,9 +2826,10 @@ session keeps its own entry and the run yields; a plain wait on it is the
 run's (`ReviewRules.coveredStates`). Moving on to the buzz that raises it:
 `docs/transport-contract.md`, *The buzz says which kind it is*.
 
-**The card's tap** is `widgetURL(FleetLinks.waiter(...))`: the review link
+**The card's tap** is `widgetURL(FleetLinks.liveCard(...))`: the review link
 `bobphone://review?run=<id>` for a `picks` state with a `runId`, the agent link
-otherwise. The phone has no review screen: `PhoneTab.retired` lands the
+for any other waiter, else Needs you while somebody waits and the Agents list
+when nobody does. The phone has no review screen: `PhoneTab.retired` lands the
 review link on Needs you, behind the gate, where the run's entry is listed,
 and the banner's **Open review** button does the same.
 
@@ -2882,8 +2950,12 @@ not re-sent (`activity.sentToken`); an end posts an empty token. No
 push-to-start, no buttons (Allow / Deny / Acknowledge stay on the banner),
 no preference: the card follows `phone_push` and `remote_access`, the
 buzz's own gates. `stale-date` is `NeedsYouAttributes.staleAfter` (30 min):
-a Mac gone quiet dims the card and replaces the clock with a dash; iOS ends
-it at eight hours. The wire is `docs/transport-contract.md`, *The buzz has
+a Mac gone quiet dims the card, which draws no clock and says when it was last
+heard; iOS ends it at eight hours. With nobody waiting the card says in words
+how many agents work ("6 agents were working" once old), who needs you and how
+many stand by, and leaves out a count it does not have; the island's compact
+pills are the mask with the working count and a check mark, or a clock symbol
+once old. The wire is `docs/transport-contract.md`, *The buzz has
 a live-card leg*. Pinned by `LiveActivityRuleTests`,
 `NeedsYouActivityStateTests`, `test_phone_widget.py` and
 `test_live_activity.py`.
@@ -2908,8 +2980,8 @@ face-only card. The phone posts `shape` 2 with its activity token (the
 remembered key is `activity.sentToken.v2`, so an upgrade re-registers
 once); an older phone never says, the Mac stores shape 1 and keeps sending
 the face-only card, ending it when nobody waits. A mailbox that drops the
-five fields decodes them absent, and absent is not zero: a missing count
-draws a dash. The money and token fields are still decoded and are not drawn
+five fields decodes them absent, and absent is not zero: a missing count is
+said in words ("Working count not known") or left out. The money and token fields are still decoded and are not drawn
 on the card.
 
 ## Buttons without opening the app: Live Activity, widget, controls
@@ -2945,8 +3017,11 @@ card with no ask id offer nothing.
   card draws none. VoiceOver finds the words as one element and then **Deny,
   <name> wants …** and **Allow, …** as their own buttons. **The medium tile**
   (`BobFleetTile`) with somebody waiting is the face, "<name> wants to …", how
-  long and how many more, and the row; with nobody waiting up to four faces,
-  "N working" and one usage bar. It draws the same row for `FleetSummary.top` (`Top`: kind, ids, name, slug,
+  long and how many more, the muted "project · card" (from the fleet row,
+  never from the ask) and the row. For a waiting agent that is not a
+  permission ask the tile's row is a quiet Dismiss beside a filled **Answer**
+  (a question) or **Open**, a link to that agent; a question's card on the Lock
+  Screen has the same Dismiss and Answer. It draws the same row for `FleetSummary.top` (`Top`: kind, ids, name, slug,
   `tool_class`, composed by `widgetTop()` from the same
   `NeedsYouActivityRule.subject`, decoded tolerantly: an older note has none
   and the tile draws no button); a dimmed tile draws none. The tile's
@@ -3010,7 +3085,8 @@ voice never types then (`docs/transport-contract.md`, *An answer may be the
 person's own words*). **The control** `ChiefTalkControl`
 (iOS 18, Control Center, Lock Screen, Action button) and **the widget**
 `ChiefTalkWidget` (`.accessoryCircular`, `.systemSmall`: his face, the
-microphone and "N questions wait" from the App Group note's `chiefWaiting`;
+microphone and "N questions wait" or "No questions wait" from the App Group
+note's `chiefWaiting`, no line where it is nil;
 `.never` entries, no network, reloaded with the fleet tile; past the note's
 `generatedAt + dimAfter` the count gives way to "Last heard … ago") open `bobphone://chief?talk=1`
 (`FleetLinks.chiefTalkURL`, tagged `control`; the widget's tagged `widget`)
@@ -3574,10 +3650,24 @@ What the phone says before the app opens and while it is closed.
   real expiry; its tap (its local identifier, never a `PushRoute` word) lands
   on the Dashboard with the connection panel open (`PhoneLanding`'s
   `connection`).
-- **A lost pairing:** `UnpairedSheet`, once: "Your Mac no longer knows this
-  phone", "New cards you wrote are kept. Presses that were not sent are gone."
-  and **Connect again**, which forgets the dead record. Forgetting returns the
-  client to idle, so the next pairing is not told it is lost.
+- **A lost pairing:** the phone forgets its pairing by itself **only on the
+  Mac's sealed goodbye** (`docs/transport-contract.md`, *The LAN door is
+  sealed*), through the one rule `PhoneClient.forgetOnProof`, or when the
+  record has no home key at all. Every other 403, plain or a verb's own sealed
+  one, on any read, write, upload or terminal stream, forgets nothing: the
+  picture, the caches, unsent presses and the record stay, the address is not
+  promoted, the walk moves on and the relay is asked. Proven, `UnpairedSheet`
+  is shown once: "Your Mac no longer knows this phone", "New cards you wrote
+  are kept. Presses that were not sent are gone." and **Connect again**, which
+  forgets the dead record. Forgetting returns the client to idle, so the next
+  pairing is not told it is lost. Unproven, the status stays unreachable and
+  never `unpaired`; with no relay channel the reason is `DoorRefusal.words`,
+  and the connecting page and connection panel offer **Connect again** in the
+  plain role. It opens "Connect this phone again?" with **Connect again**
+  (destructive) and **Keep trying**, because the pairing may be perfectly good
+  and away from the Mac cannot be made again. A landing clears it. The
+  terminal pane shows the same words, never the stranger's. Pinned by
+  `StrangerRefusalTests`, `PairingGoodbyeTests` and `TerminalFramingTests`.
 - **An old Lock Screen card** with somebody waiting says "Last heard … ago"
   and offers no button.
 - **Tiles:** small (face, number, "<name> asks"), medium, large (the number,

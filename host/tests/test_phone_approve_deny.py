@@ -211,8 +211,8 @@ def test_the_card_reads_name_wants_to_and_the_spoken_sentence_matches():
 def test_the_medium_tile_is_one_hero_and_one_usage_block():
     views = _read(WIDGET / "WidgetViews.swift")
     medium = views.split("struct MediumFleetView")[1].split("struct LargeFleetView")[0]
-    assert "Text(summary.heroLine)" in medium
-    assert medium.count("ProviderMeter(bar: bar)") == 1
+    assert "Text(WidgetWords.head(summary))" in medium
+    assert medium.count("LimitLink(bar: summary.bars.first)") == 1
     assert "WidgetFaceColumn" not in views and "WidgetSlogans" not in views
     assert "NeedsYouAttributes.ContentState(kind: top.kind, toolClass: top.toolClass)" in medium
     summary = _read(ROOT / "ios" / "Shared" / "FleetSummary.swift")

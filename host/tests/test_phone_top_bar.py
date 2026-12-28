@@ -102,6 +102,19 @@ def test_the_unpaired_panel_is_broken_and_promises_nothing():
     assert ("if waiting > 0, state != .unpaired "
             "{ line(PillRule.waitingLine(waiting)) }") in panel
     assert "if stopped > 0 { line(PillRule.stoppedLine(stopped)) }" in panel
+    # A refusal nobody can prove: the words and a plain press that asks
+    # first. The lost pairing's own button above is as it was.
+    assert "client.doorRefuses, silent || state == .connecting" in panel
+    # The question never outlives the refusal, on either screen it is asked.
+    assert "if !client.doorRefuses { confirmingReconnect = false }" in text
+    assert ("if !doorRefuses { confirmingReconnect = false }"
+            in _read(TOP_BAR.parent / "BrandBar.swift"))
+    assert "line(DoorRefusal.words)" in panel
+    assert "role: .plain,\n                                                  action: { confirmingReconnect = true })" in panel
+    assert ".doorRefusalConfirmation(isPresented: $confirmingReconnect," in text
+    assert panel.count("action: onForget") == 1
+    brand = _read(BRAND_BAR)
+    assert "role: .destructive" in brand and "DoorRefusal.keepTrying" in brand
 
 
 # ---------------------------------------------------------------- the tabs

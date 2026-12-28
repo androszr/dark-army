@@ -42,7 +42,7 @@ UNREAD = frozenset({
     "position", "updated_at", "dispatched_at", "session_ended_at",
     "decision_session_id", "manual_session_id", "worktree_path",
     "crew_trail", "finding_key", "run_account", "attachments", "isolation",
-    "author_name",
+    "author_name", "merge_stop_mark",
 })
 # A mark the phone reads as true when it is absent, but only beside the words
 # it belongs to: with no words, a false one says nothing.

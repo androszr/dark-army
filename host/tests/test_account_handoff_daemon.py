@@ -944,25 +944,82 @@ async def test_a_prompt_that_met_the_limit_while_waiting_does_not_stop_the_move(
     assert w.d._handoff_policy().episode("old").fail_reason == ""
 
 
+_PROMPT = {"event": "dismiss", "hook": "UserPromptSubmit",
+           "session_id": "old", "provider": "claude"}
+
+
 @pytest.mark.asyncio
-async def test_only_a_persons_prompt_is_counted(world):
+async def test_dark_army_s_own_lines_are_not_counted_as_the_person(world):
     w = world
     w.run_card()
     w.d._session_states["old"]["state"] = "working"
-    msg = {"event": "dismiss", "hook": "UserPromptSubmit", "session_id": "old",
-           "provider": "claude"}
-    await w.d._handle_message({**msg, "machine_prompt": True})
+    # A helper's hand-back is no submit at all.
+    await w.d._handle_message({**_PROMPT, "machine_prompt": True})
     assert w.d._prompt_submits.get("old", 0) == 0
-    await w.d._handle_message(msg)
+    await w.d._handle_message({**_PROMPT, "own_prompt": True})
     assert w.d._prompt_submits["old"] == 1
-
-
-def test_the_prompt_counter_goes_when_the_session_is_forgotten(world):
-    w = world
-    w.run_card()
-    w.d._prompt_submits["old"] = 3
+    assert w.d._handoff_submits("old") == 0
+    await w.d._handle_message(_PROMPT)
+    assert w.d._prompt_submits["old"] == 2
+    assert w.d._handoff_submits("old") == 1
     w.d._forget_session("old", reason="closed")
     assert "old" not in w.d._prompt_submits
+    assert "old" not in w.d._own_submits
+
+
+async def _briefed_after_the_ask(w, **mark):
+    """The ask is typed and taken, then a second line lands, then the brief."""
+    w.run_card()
+    w.d._session_states["old"]["state"] = "idle"
+    w.d._decide_account_handoffs({"running": [w.row()]})
+    w.d._decide_account_handoffs({"sleeping": [w.row()]})
+    await w.flush()
+    await w.d._handle_message(_PROMPT)                  # the ask
+    await w.d._handle_message({**_PROMPT, **mark})
+    w.reply_with(BRIEF)
+    ep = w.d._handoff_policy().episode("old")
+    w.d._decide_account_handoffs({"sleeping": [w.row()]})
+    return ep
+
+
+@pytest.mark.asyncio
+async def test_a_briefing_after_the_ask_does_not_pause_the_move(world):
+    w = world
+    ep = await _briefed_after_the_ask(w, own_prompt=True)
+    assert ep.state == ah.LAUNCHING
+    assert w.d._handoff_consent(ep) == ""
+    await w.flush()
+    assert len(w.spawned) == 1
+
+
+@pytest.mark.asyncio
+async def test_a_persons_line_after_the_ask_still_pauses(world):
+    w = world
+    ep = await _briefed_after_the_ask(w)
+    assert ep.state == ah.PAUSED
+    await w.flush()
+    assert w.spawned == []
+
+
+@pytest.mark.asyncio
+async def test_an_own_line_mid_launch_does_not_abort_it(world):
+    w = world
+    w.run_card()
+    w.d._session_states["old"]["state"] = "idle"
+    real = w._spawn
+
+    async def spawn_then_briefed(root, argv, name, **kw):
+        out = await real(root, argv, name, **kw)
+        await w.d._handle_message({**_PROMPT, "own_prompt": True})
+        return out
+
+    w.mp.setattr(dispatch, "spawn_local", spawn_then_briefed)
+    _limit(w)
+    w.d._decide_account_handoffs({"waiting": [w.row()]})
+    await w.flush()
+    assert w.pty.closed == []
+    assert w.store.get(w.cid)["session_id"] != "old"
+    assert w.kinds() == ["session_handed_off"]
 
 
 @pytest.mark.asyncio

@@ -90,6 +90,11 @@ PTY_ASKING_REFUSAL = ("That terminal is asking for an answer first — answer it
 PTY_DRAFT_REFUSAL = ("There are unsent words in that terminal's input box. "
                      "Send them or clear them there first; nothing was typed.")
 
+#: Claude Code has a window of its own open over the box: nothing was typed.
+PTY_WINDOW_REFUSAL = ("Claude Code has a window open over that agent's input "
+                      "box, so nothing was typed. Open its terminal, close the "
+                      "window, then send again.")
+
 # The last line Dark Army typed into each terminal (`typed_line.RECORDS`), so
 # it knows its own words in the box from a person's.
 
@@ -213,8 +218,8 @@ async def _type_into_pty(handle, text: str, newline: bool,
     given, is awaited after the words land and before the gap; a False
     answer sends no Enter and replies `settled: False`. `still_clear`, when
     given, is asked after the gap and right before the Enter."""
-    steering.mark_touched()
     if not newline:
+        steering.mark_touched()
         return ptyhost.send(handle, text, False)
     # The words, a pause, then Enter as its own write. One write of
     # `text + "\r"` reaches the TUI as a single burst, which Claude Code
@@ -226,6 +231,7 @@ async def _type_into_pty(handle, text: str, newline: bool,
     last: dict = {"reply": None}
 
     def write(piece: str) -> bool:
+        steering.mark_touched()
         last["reply"] = ptyhost.send(handle, piece, False)
         return bool(last["reply"] and last["reply"].get("sent"))
 
@@ -236,7 +242,8 @@ async def _type_into_pty(handle, text: str, newline: bool,
         may_press=watch.may_press if watch else lambda line: False,
         prompts=watch.prompts if watch else lambda sid: 0,
         done=watch.done if watch else lambda line, result: None,
-        hint=watch.hint if watch else lambda: False)
+        hint=watch.hint if watch else lambda: False,
+        way=watch.way if watch else None)
     if line is not None and watch is not None:
         watch.stamp(line)
     result = await typed_line.put(
@@ -245,6 +252,8 @@ async def _type_into_pty(handle, text: str, newline: bool,
         drain_enter=False)
     if result == typed_line.ASKING:
         return {"matched": True, "sent": False, "error": PTY_ASKING_REFUSAL}
+    if result == typed_line.WINDOW:
+        return {"matched": True, "sent": False, "error": PTY_WINDOW_REFUSAL}
     if result == typed_line.BUSY:
         return {"matched": True, "sent": False, "settled": False}
     if result == typed_line.REFUSED:

@@ -1676,6 +1676,26 @@ with no `lanes` holds the line alone until it has merged or stopped.
 `review_seconds`; the app log has a `landing timing:` line per merge of this
 checkout, and `python3 tools/review_timing.py --landing --last 20` reads both.
 
+**What counts as still trying.** A stopped merge is in Needs you only once
+Dark Army has given up on it (`_merge_goes_on`): not while a review, press,
+landing or queued merge of the card runs, its group is joined, its next round
+is due (`_merge_continuing`, from the moment a merge ends until that round
+starts or is refused), or its goal will press again (tries left, or a SHIP it
+has not taken; never in a project the merge trip paused, while its other
+holds end by themselves and count as waiting). A goal that spent its tries with nothing recorded stops as
+`gave_up` and drops `goal_merging`. The kinds, words and mark are
+`board_queue.merge_stop_kind` / `merge_stop_mark`
+(`docs/session-state-contract.md`, *Silence is not a lost session*).
+
+**A merge a quit cut off.** A plain merge, a queued batch and a landing
+outside `lanes` have no record to run again, so `review-merge.json` keeps
+their ids (`cut_short`, and `cut_landed` for those main already held; saved
+when a merge or a batch starts). At the next start
+`_settle_cut_short_merges` reads each Done card with no merge state: landed,
+or its branch is on the main line, is recorded merged; one its goal still
+merges is left; any other stops as `blocked` with
+`merges.MERGE_CUT_SHORT_NOTE`. It starts no merge.
+
 **One Review & merge per project at a time, in a line** (6 Dec 2026).
 Several presses — one by one or *Review & merge all*, Mac or phone — form a
 line per project in `_card_press_waiting` (`why: "queued"`, its `since` when

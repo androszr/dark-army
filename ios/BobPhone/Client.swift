@@ -242,6 +242,11 @@ final class PhoneClient: ObservableObject {
     /// How the reconnection is going, for the screen to read. Written only
     /// by `noteAttempt` and cleared by `stop()`.
     @Published private(set) var link = LinkAttempt()
+    /// The last check-in reached nothing and something at the home address
+    /// refused this phone without proof (`DoorRefusal`).
+    @Published private(set) var doorRefuses = false
+    /// Whether this check-in's home look met that refusal.
+    private var doorRefusalMet = false
     /// What the running check-in is doing right now, in words, or "" between
     /// check-ins. Stamped by `notePhase` at each rung of `pollOnce` /
     /// `pollDirect` / `pollViaRelay` and cleared when `poll` finishes; the
@@ -645,7 +650,11 @@ final class PhoneClient: ObservableObject {
     private(set) var departedAt: Date?
     private let catchUpRequests = CatchUpRequests()
     private var historyGeneration = 0
-    private var record: PairingRecord?
+    private var record: PairingRecord? {
+        didSet { if let record { pairedToken = record.token } }
+    }
+    /// The last record's token, kept past `stop()` for the un-pair.
+    private var pairedToken = ""
 
     /// The pairing's addresses and identity for `ConnectionDetailsPage`; no
     /// token or key leaves the client.
@@ -896,6 +905,10 @@ final class PhoneClient: ObservableObject {
     /// budget; burning the budget on identical numbers every poll is how a
     /// tile goes stale for real.
     private var lastReloadFigures: FleetSummary?
+    /// The pairings an un-pair dropped, by token, shared by every client in
+    /// the process: a background or voice client still in flight writes no
+    /// note for one. Only `start` takes a token back out.
+    private static var widgetForgotten: Set<String> = []
     private var lastWidgetReload = Date.distantPast
     /// What the last summary write said: `"ok <epoch>"` or the failure in
     /// words, for the profile screen's WIDGET rows. Empty until the first
@@ -1002,10 +1015,13 @@ final class PhoneClient: ObservableObject {
         restarting = true
         stop()
         restarting = false
+        doorRefusalMet = false
+        doorRefuses = false
         // Forget the throttle's figures, not its clock: the first check-in
         // of a fresh session counts as changed, so a warm return does not
         // sit behind a dimmed tile because the numbers happen to match.
         lastReloadFigures = nil
+        Self.widgetForgotten.remove(record.token)
         cardSyncUnsupported = false
         terminalUnsupported = false
         conversationUnsupported = false
@@ -1296,6 +1312,8 @@ final class PhoneClient: ObservableObject {
 
     /// A live check-in landed, by either road.
     private func noteLanded(_ route: Via) {
+        if doorRefuses { doorRefuses = false }
+        doorRefusalMet = false
         landings += 1
         if route == .lan { homeLandings += 1; landedViaLine = false }
         throttled = false
@@ -1909,11 +1927,9 @@ final class PhoneClient: ObservableObject {
                 // the host, keep the pairing, promote nothing.
                 if answer.misdirected || answer.unverified { continue }
                 if index > 0 { onPromote?(host) }
-                // Only the door's own 403 — an unknown channel — means this
-                // phone is no longer paired; an inner 403 is one verb's own
-                // refusal and is shown, never acted on.
-                if answer.refusedAtTheDoor, answer.status == 403 {
-                    forgetPairing()
+                // Only the Mac's sealed goodbye means this phone is no
+                // longer paired; a verb's own 403 is shown, never acted on.
+                if forgetOnProof(answer.goodbye) {
                     return PhoneActionResult(ok: false, detail: "no longer paired")
                 }
                 guard answer.failure.isEmpty else {
@@ -2839,8 +2855,7 @@ final class PhoneClient: ObservableObject {
             }
             if answer.misdirected || answer.unverified { continue }
             if index > 0 { onPromote?(host) }
-            if answer.refusedAtTheDoor, answer.status == 403 {
-                forgetPairing()
+            if forgetOnProof(answer.goodbye) {
                 return PhoneActionResult(ok: false, detail: "no longer paired")
             }
             guard answer.failure.isEmpty else {
@@ -2935,8 +2950,7 @@ final class PhoneClient: ObservableObject {
                 }
                 if answer.misdirected || answer.unverified { continue }
                 if index > 0 { onPromote?(host) }
-                if answer.refusedAtTheDoor, answer.status == 403 {
-                    forgetPairing()
+                if forgetOnProof(answer.goodbye) {
                     return PhonePrepareResult(ok: false, detail: "no longer paired",
                                               prompt: "", workflow: "")
                 }
@@ -3031,6 +3045,9 @@ final class PhoneClient: ObservableObject {
         opening.attempt()
         await work.value
         pollsCompleted += 1
+        if polling == work, status == .unreachable {
+            setIfChanged(\.doorRefuses, doorRefusalMet)
+        }
         // A check-in that finished in the seconds after `.background`
         // bumped a counter after `suspend()`'s flush; landing it again
         // keeps the Keychain current if iOS then kills the app.
@@ -3050,6 +3067,7 @@ final class PhoneClient: ObservableObject {
     private func pollOnce(_ record: PairingRecord, probeHome: Bool = true) async {
         let waking = wakeCheckIn
         wakeCheckIn = false
+        doorRefusalMet = false
         let candidates = hostCandidates(record)
         let route = CheckInRoute.decide(
             live: status == .live, away: knowsItIsAway, waitedOn: waking,
@@ -3118,7 +3136,8 @@ final class PhoneClient: ObservableObject {
             }
             if status != .unpaired {
                 setIfChanged(\.status, .unreachable)
-                setIfChanged(\.lastError, attempted ? "Could not reach the Mac." : "Bad address.")
+                setIfChanged(\.lastError, doorRefusalMet ? DoorRefusal.words
+                             : attempted ? "Could not reach the Mac." : "Bad address.")
             }
         }
     }
@@ -3599,6 +3618,18 @@ final class PhoneClient: ObservableObject {
         askForLeftOut()
     }
 
+    /// Whether cards a check-in left out are still on their way, so a link
+    /// to one waits.
+    var cardsStillLoading: Bool {
+        let board = snapshot.board
+        return PhoneRouter.cardsPending(
+            doneWithheld: !board.doneViewToken.isEmpty && !board.doneReadEnded,
+            doneFailed: doneArchiveState == .failed,
+            leftOutOwed: !board.leftOut.token.isEmpty
+                && board.leftOut.token != heldLeftOutToken,
+            leftOutFailed: leftOutState == .failed)
+    }
+
     /// Write a published value only when it differs: Combine publishes an
     /// equal assignment too, and a quiet check-in must publish nothing.
     ///
@@ -3964,20 +3995,26 @@ final class PhoneClient: ObservableObject {
             // never promote it over the address that works.
             if answer.misdirected { continue }
             // Something answered that did not prove it is the Mac (a hotel
-            // page): the walk moves on, and away access is still asked.
+            // page, or its "forbidden"): the walk moves on, and away access
+            // is still asked.
             if answer.unverified {
-                opening.note(trouble: .foreignHome)
+                switch answer.status {
+                case 403:
+                    doorRefusalMet = true
+                    opening.note(trouble: .homeRefused)
+                default:
+                    opening.note(trouble: .foreignHome)
+                }
                 continue
             }
-            // Reached is reached: any answer is the Mac, so the walk stops
-            // here and the address is worth keeping. Treating a 403 as "try
-            // the next one" would draw a real unpairing as unreachability
-            // and knock on every address every poll.
+            // This is the Mac, so the walk stops here and the address is
+            // worth keeping. A removal the Mac cannot prove does look like a
+            // Mac that cannot be reached, on purpose: the screen then offers
+            // Connect again as the person's press.
+            // An earlier address's unproven refusal says nothing now.
+            doorRefusalMet = false
             if index > 0 { onPromote?(host) }
-            if answer.refusedAtTheDoor, answer.status == 403 {
-                forgetPairing()
-                return true
-            }
+            if forgetOnProof(answer.goodbye) { return true }
             // A sealed refusal (a skewed clock, a replay the Mac could not
             // fast-forward) is worded, not acted on: the pairing stands.
             guard answer.failure.isEmpty else {
@@ -4130,7 +4167,7 @@ final class PhoneClient: ObservableObject {
 
     /// Same host, key and timeout as the state 200 that just landed — a
     /// sealed `usage` frame, never a POST. 404 / 5xx / timeout / decode fail
-    /// keep the last bars. Only 403 un-pairs.
+    /// keep the last bars. Only the sealed goodbye un-pairs.
     private func pollUsage(host: String, record: PairingRecord,
                            timeout: TimeInterval) async {
         guard let home = homeChannel else { return }
@@ -4141,10 +4178,7 @@ final class PhoneClient: ObservableObject {
         // new pairing while we awaited. Do not publish Mac A's bars
         // under Mac B's token.
         guard record.token == self.record?.token else { return }
-        if answer.refusedAtTheDoor, answer.status == 403 {
-            forgetPairing()
-            return
-        }
+        if forgetOnProof(answer.goodbye) { return }
         guard answer.failure.isEmpty, answer.status == 200 else { return }
         guard let report = try? JSONDecoder().decode(
             UsageReport.self, from: answer.body) else { return }
@@ -4160,8 +4194,8 @@ final class PhoneClient: ObservableObject {
     /// The diary, on the leg the last state poll used — relay when the phone
     /// knows it is away, else the home address just answered (`host`), else
     /// the one on file. `since=` the newest entry held keeps the delta small;
-    /// the page is merged by id, sorted newest first and pruned. Only a 403
-    /// un-pairs, exactly as `pollUsage` does; every other failure keeps the
+    /// the page is merged by id, sorted newest first and pruned. Only the
+    /// sealed goodbye un-pairs, as in `pollUsage`; every failure keeps the
     /// last list. Never called from `backgroundRefresh`.
     /// False when the Mac did not answer with a diary.
     @discardableResult
@@ -4185,8 +4219,7 @@ final class PhoneClient: ObservableObject {
         }
         guard record.token == self.record?.token else { return false }
         guard let answer else { return false }
-        if answer.status == 403 {
-            forgetPairing()
+        if forgetOnProof(answer.goodbye) {
             return false
         }
         guard answer.failure.isEmpty, answer.status == 200,
@@ -4286,7 +4319,8 @@ final class PhoneClient: ObservableObject {
     }
 
     /// One page of the watched conversation, home or away. Returns the
-    /// page's `more`. A 403 un-pairs; a 404 latches `conversationUnsupported`.
+    /// page's `more`. The sealed goodbye un-pairs; a 404 latches
+    /// `conversationUnsupported`.
     @discardableResult
     func fetchConversation(host: String? = nil) async -> Bool {
         guard let record, !backgroundRun, !conversationUnsupported,
@@ -4315,8 +4349,7 @@ final class PhoneClient: ObservableObject {
             noteConversationMiss(sid, status: 0, words: ReadTrouble.noAnswer, away: away)
             return false
         }
-        if answer.status == 403 {
-            forgetPairing()
+        if forgetOnProof(answer.goodbye) {
             return false
         }
         // An unsealed home answer could be anybody's, a 421 included: none of
@@ -4445,10 +4478,10 @@ final class PhoneClient: ObservableObject {
                                        port: record.port)
     }
 
-    /// The stream came back a plain 403: not paired here, the same verdict
-    /// every other route draws from that code.
-    func noteTerminalStreamRefused() {
-        forgetPairing()
+    /// The stream's plain 403 carried the Mac's goodbye: the same rule
+    /// every other route asks.
+    func noteTerminalGoodbye(_ proof: PairingGoodbye.Proof) {
+        forgetOnProof(proof)
     }
 
     /// The away feed: the bytes the watched terminal printed since the
@@ -4485,8 +4518,7 @@ final class PhoneClient: ObservableObject {
         let answer = await channel.request(kind: "terminal", body: body,
                                            timeout: AwayRules.followLimit)
         guard record.token == self.record?.token else { return }
-        if answer.status == 403 {
-            forgetPairing()
+        if forgetOnProof(answer.goodbye) {
             return
         }
         if answer.status == 404 { terminalUnsupported = true }
@@ -4552,8 +4584,7 @@ final class PhoneClient: ObservableObject {
         }
         guard record.token == self.record?.token else { return nil }
         guard let answer else { return nil }
-        if answer.status == 403 {
-            forgetPairing()
+        if forgetOnProof(answer.goodbye) {
             return nil
         }
         guard answer.failure.isEmpty, answer.status == 200,
@@ -4620,8 +4651,7 @@ final class PhoneClient: ObservableObject {
         }
         guard record.token == self.record?.token else { return nil }
         guard let answer else { return nil }
-        if answer.status == 403 {
-            forgetPairing()
+        if forgetOnProof(answer.goodbye) {
             return nil
         }
         guard answer.failure.isEmpty, answer.status == 200 else { return nil }
@@ -4661,8 +4691,7 @@ final class PhoneClient: ObservableObject {
         }
         guard record.token == self.record?.token else { return nil }
         guard let answer else { return nil }
-        if answer.status == 403 {
-            forgetPairing()
+        if forgetOnProof(answer.goodbye) {
             return nil
         }
         guard answer.failure.isEmpty, answer.status == 200 else { return nil }
@@ -4694,8 +4723,7 @@ final class PhoneClient: ObservableObject {
         }
         guard record.token == self.record?.token else { return nil }
         guard let answer else { return nil }
-        if answer.status == 403 {
-            forgetPairing()
+        if forgetOnProof(answer.goodbye) {
             return nil
         }
         guard answer.failure.isEmpty, answer.status == 200 else { return nil }
@@ -4737,8 +4765,7 @@ final class PhoneClient: ObservableObject {
         }
         guard record.token == self.record?.token else { return nil }
         guard let answer else { return nil }
-        if answer.status == 403 {
-            forgetPairing()
+        if forgetOnProof(answer.goodbye) {
             return nil
         }
         // A 404 is a Mac that has never heard of this kind, and it will keep
@@ -4915,16 +4942,17 @@ final class PhoneClient: ObservableObject {
                     guard !Task.isCancelled, historyGeneration == generation else { return nil }
                     answer = await home.request(kind: "catch_up", body: body, host: host, port: record.port,
                                                 timeout: index == 0 ? 8 : Self.directProbe)
-                    if answer != nil { break }
+                    // A stranger's answer does not end the walk.
+                    if let answer, !answer.unverified { break }
                 }
             }
-            if answer == nil, !Task.isCancelled, historyGeneration == generation, let channel {
+            if answer?.unverified != false, !Task.isCancelled, historyGeneration == generation, let channel {
                 answer = await channel.request(kind: "catch_up", body: body, timeout: Self.relayLegCap)
             }
         }
         guard !Task.isCancelled, historyGeneration == generation, record.token == self.record?.token,
               let answer else { return nil }
-        if answer.status == 403 { forgetPairing(); return nil }
+        if forgetOnProof(answer.goodbye) || answer.unverified { return nil }
         if answer.status == 404 {
             var page = CatchUpPage()
             page.reason = "This Mac needs an update before decision history can be opened."
@@ -4980,8 +5008,8 @@ final class PhoneClient: ObservableObject {
         if merged != log { log = merged }
     }
 
-    /// The explicit un-pair press, from the profile screen. The 403 path
-    /// below is the *involuntary* one and does the same work; this is the
+    /// The explicit un-pair press, from the profile screen. The sealed
+    /// goodbye's path below is the *involuntary* one and does the same work; this is the
     /// deliberate one, and both have to drop the two pairing-scoped stores
     /// or a re-pair against another Mac reads its cards and replays its
     /// presses. Public because `ContentView.forget()` is outside this class.
@@ -4990,7 +5018,17 @@ final class PhoneClient: ObservableObject {
         forgetPairing()
     }
 
-    /// Un-pair: the fleet *and* the bars. A 403 that blanks only the
+    /// The only way a pairing ends without the person's press: the Mac's
+    /// sealed goodbye, for the pairing held now. A late answer from an
+    /// earlier pairing names another channel and ends nothing.
+    @discardableResult
+    func forgetOnProof(_ proof: PairingGoodbye.Proof?) -> Bool {
+        guard let proof, proof.channelId == homeChannel?.channelId else { return false }
+        forgetPairing()
+        return true
+    }
+
+    /// Un-pair: the fleet *and* the bars. A forget that blanks only the
     /// snapshot leaves Mac A's percentages on the Usage tab.
     private func forgetPairing() {
         catchUpRequests.cancel()
@@ -4999,6 +5037,8 @@ final class PhoneClient: ObservableObject {
         PhonePlaceStore.shared.forget()
         status = .unpaired
         lastError = "no longer paired"
+        doorRefusalMet = false
+        doorRefuses = false
         snapshot = Snapshot()
         // The digest outlives nothing: a stale one is never dangerous (it
         // simply fails to match), but one outliving its Mac is confusing.
@@ -5057,6 +5097,29 @@ final class PhoneClient: ObservableObject {
         // No pairing, no window, no reminder about one.
         leaseExpiresAt = 0
         forgetUsage()
+        clearWidgets()
+    }
+
+    /// The old Mac's names leave the tiles too. A second un-pair with no note
+    /// on disk does nothing, so repeated refusals cause no reload storm.
+    private func clearWidgets() {
+        if !pairedToken.isEmpty { Self.widgetForgotten.insert(pairedToken) }
+        // The stored reload facts describe the old note, whatever the delete
+        // below manages.
+        let defaults = UserDefaults.standard
+        defaults.removeObject(forKey: WidgetReloadBudget.lastReloadAtKey)
+        defaults.removeObject(forKey: WidgetReloadBudget.lastReloadNoteKey)
+        guard FleetSummary.clear() else { return }
+        lastReloadFigures = nil
+        lastWidgetReload = .distantPast
+        // In the background it is counted whatever the ledger says: the old
+        // names must go.
+        if backgroundRun || departedAt != nil {
+            let stamps = defaults.array(forKey: WidgetReloadBudget.stampsKey) as? [Double] ?? []
+            defaults.set(WidgetReloadBudget.spend(stamps: stamps, now: Date()),
+                         forKey: WidgetReloadBudget.stampsKey)
+        }
+        reloadWidgets()
     }
 
     // MARK: The phone's own usage notes (`PhoneAnalytics`)
@@ -5253,30 +5316,34 @@ final class PhoneClient: ObservableObject {
     /// live-fleet rows, cut to `FleetSummary.maxFleet`. Each line is the
     /// project and what the agent is on (its card, else its title, else
     /// its tool), the dashboard's own `doing` ladder. Never the idle cast.
+    /// With nobody needing you the running ones come first and no row is
+    /// marked as waiting, so no row argues with "Nobody needs you".
     private func widgetFleet() -> [FleetSummary.Face] {
         func line(_ agent: Agent) -> String {
             let doing: String
             if !agent.cardTitle.isEmpty { doing = agent.cardTitle }
-            else if !agent.name.isEmpty { doing = agent.name }
+            else if !agent.name.isEmpty && !agent.unnamed { doing = agent.name }
             else { doing = agent.currentTool }
             if agent.project.isEmpty { return doing }
             return doing.isEmpty ? agent.project : agent.project + " \u{00B7} " + doing
         }
+        let asks = snapshot.glanceNeedsYou > 0
         func rows(_ agents: [Agent], bucket: String) -> [FleetSummary.Face] {
             let rule = Cast.state(forBucket: bucket).rawValue
             return agents.map { agent in
                 FleetSummary.Face(
                     slug: Cast.character(for: agent),
-                    name: String((agent.nickname.isEmpty
-                                  ? String(agent.sessionId.prefix(6)) : agent.nickname)
-                        .prefix(FleetSummary.maxNameChars)),
+                    // An unnamed agent shows no made-up name.
+                    name: String(agent.nickname.prefix(FleetSummary.maxNameChars)),
                     doing: line(agent),
                     rule: rule,
-                    sessionId: agent.sessionId)
+                    sessionId: agent.sessionId,
+                    project: agent.project)
             }
         }
-        return Array((rows(snapshot.agents.waiting, bucket: "waiting")
-                      + rows(snapshot.agents.running, bucket: "running"))
+        let waiting = rows(snapshot.agents.waiting, bucket: asks ? "waiting" : "idle")
+        let running = rows(snapshot.agents.running, bucket: "running")
+        return Array((asks ? waiting + running : running + waiting)
             .prefix(FleetSummary.maxFleet))
     }
 
@@ -5296,71 +5363,70 @@ final class PhoneClient: ObservableObject {
                                       count: $0.count, warn: $0.warn) }
     }
 
-    /// The home-screen tile's note: written after every check-in (LAN and
-    /// relay alike), read by the widget's provider, which does no network.
-    /// Counts are the daemon's own — `counts.attention` / `counts.working`
-    /// straight off the snapshot, to-do as Prep + Backlog each read on its
-    /// own (the menu bar's recipe; one junk value must not zero the other).
-    /// Bars reduce to one per provider: that provider's **headline window**,
-    /// which is the first one the daemon lists for it.
-    private func publishWidgetSummary() {
-        // One bar per provider, and it is a *chosen window* rather than a
-        // chosen number: the first bar the daemon lists for that provider.
-        // `limits.cached_bars` orders every provider's block "session first,
-        // then the weekly windows", and `UsageView` already leans on that
-        // same order, so the head of the block is Claude's 5h, Codex's 5h
-        // and Grok's week — the figures the menu-bar strip draws.
-        //
-        // Picking the *highest percent* instead was the reported bug. It is
-        // not a window at all: the tile hopped between the 5h and the weekly
-        // meter as the two numbers crossed, so it settled on whichever moves
-        // least and sat there looking frozen while the app's own 5h figure
-        // climbed all day. It also let a fresh long window stand in for a
-        // stale short one — Codex's 7d shown in place of its 5h — which is a
-        // different account of a different span, published as if it were the
-        // same meter.
-        //
-        // A stale headline stays stale, drawn as the widget's "–". That is
-        // `menu_format.limit_percent`'s doctrine and the reason substitution
-        // is wrong here: stale means the window this figure measured has
-        // already reset, so the number is not old but *wrong*, and no other
-        // window is an answer to the question it was asking.
-        var order: [String] = []
-        var headline: [String: UsageBar] = [:]
-        // Main's bars only: the widget shows Main's account, never another
-        // Claude account's (`ComposerUsageRule.isMainAccount`).
-        for bar in usage where headline[bar.provider] == nil && ComposerUsageRule.isMainAccount(bar) {
-            headline[bar.provider] = bar
-            order.append(bar.provider)
+    /// One bar per provider, the headline first: the limit of the Claude
+    /// account most agents run on (`WidgetUsageRule`), then each other
+    /// provider's first listed window. A chosen window, never the highest
+    /// number; a stale one stays stale and the tile says it was not read.
+    private func widgetBars() -> [FleetSummary.Bar] {
+        let accounts = snapshot.accounts.accounts.map {
+            WidgetUsageRule.Account(id: $0.id, label: $0.label, sessions: $0.sessions,
+                                    next: $0.next, main: $0.main)
         }
-        let bars = order.compactMap { provider -> FleetSummary.Bar? in
-            guard let bar = headline[provider] else { return nil }
-            // No reading is the same admission as a reset window: a missing
-            // percent must never be published as a confident 0%.
-            return FleetSummary.Bar(
-                provider: provider,
-                // The Usage tab's own shortener, not a second rule: a tile
-                // row is narrower than a tab row, and "Current week (Fable)"
-                // was being published where "7d·Fable" belongs.
-                label: UsageChipText.label(kind: bar.kind,
-                                           shortLabel: bar.shortLabel,
-                                           title: bar.title),
-                percent: bar.percent ?? 0,
-                stale: bar.stale || bar.percent == nil)
+        return WidgetUsageRule.picks(bars: usage, accounts: accounts).map { pick in
+            FleetSummary.Bar(
+                provider: pick.provider,
+                // The Usage tab's own shortener, not a second rule.
+                label: pick.bar.map {
+                    UsageChipText.label(kind: $0.kind, shortLabel: $0.shortLabel,
+                                        title: $0.title)
+                } ?? "",
+                percent: pick.percent,
+                stale: pick.stale,
+                account: pick.name,
+                window: pick.window)
         }
+    }
+
+    /// The home-screen tile's note, composed from the picture held. Counts are
+    /// the daemon's own — `glanceNeedsYou` / `counts.working` straight off the
+    /// snapshot, to-do as Prep + Backlog each read on its own (the menu bar's
+    /// recipe; one junk value must not zero the other), to review and what
+    /// comes next off the road.
+    func widgetNote() -> FleetSummary {
         let counts = snapshot.board.counts
-        let summary = FleetSummary(
+        let road = WorkRoad.joined(snapshot.workRoad, selected: [])
+        var next: [FleetSummary.Next] = []
+        if let road {
+            let cards = road.merge.cards.map { ($0, false) } + road.queue.cards.map { ($0, true) }
+            for (row, queued) in cards where next.count < 3 {
+                if row.id.isEmpty || next.contains(where: { $0.id == row.id }) { continue }
+                next.append(FleetSummary.Next(id: row.id, title: row.title, queued: queued))
+            }
+        }
+        return FleetSummary(
             needsYou: snapshot.glanceNeedsYou,
             working: snapshot.counts.workingWithHelpers,
             todo: (counts["prep"] ?? 0) + (counts["backlog"] ?? 0),
             generatedAt: Date().timeIntervalSince1970,
             dimAfter: BackgroundRefresh.dimAfterSeconds,
-            bars: bars,
+            bars: widgetBars(),
             faces: widgetFaces(),
             top: widgetTop(),
             fleet: widgetFleet(),
             stages: widgetStages(),
-            chiefWaiting: ChiefQueuePane.awakeCount(snapshot.mission.chiefAsks))
+            chiefWaiting: snapshot.board.liveActivityQueue
+                ? ChiefQueuePane.awakeCount(snapshot.mission.chiefAsks) : nil,
+            toReview: road?.merge.count,
+            nextUp: next)
+    }
+
+    /// The home-screen tile's note: written after every check-in (LAN and
+    /// relay alike), read by the widget's provider, which does no network.
+    /// Nothing is written once the pairing is gone, so a late answer cannot
+    /// put the old Mac's names back.
+    func publishWidgetSummary() {
+        guard let record, !Self.widgetForgotten.contains(record.token) else { return }
+        let summary = widgetNote()
         let writeError = summary.store()
         let report = writeError.isEmpty
             ? "ok \(Int(summary.generatedAt))" : writeError
@@ -5388,6 +5454,11 @@ final class PhoneClient: ObservableObject {
             guard spendCountedReload() else { return }
         }
         recordReload(of: summary)
+        reloadWidgets()
+    }
+
+    /// Both tiles and the control, reloaded together.
+    private func reloadWidgets() {
         WidgetCenter.shared.reloadTimelines(ofKind: "BobFleetTile")
         // The Chief's tile rides every such reload: it dates its count from the
         // same note.

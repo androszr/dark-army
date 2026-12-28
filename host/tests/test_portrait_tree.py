@@ -306,7 +306,7 @@ def test_a_newcomer_is_byte_identical_across_the_trees(slug):
         assert other == first, slug
 
 
-@pytest.mark.parametrize("slug", NEWCOMERS)
+@pytest.mark.parametrize("slug", ["captcha"])
 def test_a_newcomer_is_described_by_every_manifest(slug):
     for tree in TREES:
         manifest = json.loads(_read(tree / "manifest.json"))

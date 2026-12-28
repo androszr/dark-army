@@ -35,6 +35,7 @@ CLEARED = "cleared"      # cleared unsent, a late prompt hook still waited for
 TAKEN, PENDING, UNSEEN = "taken", "pending", "unseen"
 REFUSED, BUSY, GONE, UNTRACKED = "held_back", "busy", "gone", "untracked"
 ASKING = "asking"        # the answer hint was up: nothing was written
+WINDOW = "window"        # a window covers the box: no byte of the line went
 # What `judge` answers, beside `input_draft.UNREAD`.
 OWN, SWALLOWED, NOT_THERE, OTHER = "own", "swallowed", "gone", "other"
 
@@ -128,8 +129,12 @@ class Port:
     may_press: Callable[[Line], bool]
     prompts: Callable[[str], int]
     done: Callable[[Line, str], None]
-    #: The screen says an answer is wanted first (`input_draft.answer_hint`).
+    #: The screen says an answer is wanted first (`input_draft.answer_hint`),
+    #: or a window covers the box (`input_draft.window_over_box`).
     hint: Callable[[], bool] = lambda: False
+    #: Before a line's first byte: close the one window that may be closed.
+    #: A word says one is still there.
+    way: Optional[Callable[[], Awaitable[str]]] = None
 
 
 #: handle -> the last line typed there.
@@ -148,7 +153,7 @@ def spell_tabs(text: str) -> str:
 
 
 def clean(text: str) -> str:
-    return "".join(c for c in str(text or "")
+    return "".join(c for c in str(text or "").replace("\t", " ")
                    if c == "\n" or (c >= " " and c != "\x7f"))
 
 
@@ -280,6 +285,8 @@ async def _type(port: Port, pieces: list, look: bool, gap: float) -> str:
     for index, piece in enumerate(pieces):
         if index and not look:
             await asyncio.sleep(gap)
+        if port.hint():
+            return REFUSED            # opened since the last piece
         if not port.write(piece):
             return GONE
         if port.drain is not None and not await port.drain():
@@ -366,8 +373,10 @@ async def put(port: Port, text: str, line: Optional[Line], *, chunk: int,
     """Type `text` and Enter, under the handle's lock. `line` is the record of
     the words (None for a bare Enter). Unfenced tabs go out as spaces (`spell_tabs`).
     `still_clear` is asked after the pause and right before the Enter, and
-    the answer hint there and before the first byte. `entered` is called as
-    soon as the first Enter is written."""
+    the answer hint before each piece and there. `port.way` goes first.
+    `entered` is called as soon as the first Enter is written."""
+    if text and port.way is not None and await port.way():
+        return WINDOW
     if text and port.hint():
         return ASKING
     reading = port.read() if line is not None else None

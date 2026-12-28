@@ -55,6 +55,8 @@ struct PhoneTopBar: ViewModifier {
     @ObservedObject private var presses = CardPress.presses
     @State private var showingNeedsYou = false
     @State private var showingLink = false
+    /// The question before Connect again on an unproven refusal.
+    @State private var confirmingReconnect = false
     @State private var showingUnsent = false
     /// The Chief Agent's questions, pushed from his label or the queue link.
     @State private var showingQuestions = false
@@ -66,6 +68,12 @@ struct PhoneTopBar: ViewModifier {
         content
             // Hung over the page, under the bar: opening it moves nothing.
             .overlay(alignment: .top) { if showingLink { linkPanel } }
+            .doorRefusalConfirmation(isPresented: $confirmingReconnect,
+                                     connectAgain: onForget)
+            // The Mac answered while the question was up: it goes away.
+            .onChange(of: client.doorRefuses) {
+                if !client.doorRefuses { confirmingReconnect = false }
+            }
             .lookBars(top: { bar }, bottom: { EmptyView() })
             .overlay(alignment: .bottom) { afterIdea }
             .sheet(isPresented: composingBinding,
@@ -452,6 +460,10 @@ struct PhoneTopBar: ViewModifier {
                 }
             }
             line(sentence)
+            // A refusal nobody can prove is the Mac's.
+            if client.doorRefuses, silent || state == .connecting {
+                if sentence != DoorRefusal.words { line(DoorRefusal.words) }
+            }
             if let window {
                 line(window.text.replacingOccurrences(of: "// ", with: ""))
             }
@@ -462,6 +474,13 @@ struct PhoneTopBar: ViewModifier {
                 LookVerbButton(verb: LookVerb(id: "again", title: "Check again",
                                               symbol: "arrow.clockwise", role: .plain,
                                               action: retry), wide: true)
+                if client.doorRefuses, silent || state == .connecting {
+                    LookVerbButton(verb: LookVerb(id: "connect-again",
+                                                  title: UnpairedWords.connectAgain,
+                                                  symbol: "qrcode.viewfinder", role: .plain,
+                                                  action: { confirmingReconnect = true }),
+                                   wide: true)
+                }
             } else {
                 // The way back once the lost pairing's sheet was swiped away.
                 LookVerbButton(verb: LookVerb(id: "connect-again",

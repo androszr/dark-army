@@ -1327,13 +1327,13 @@ class MergeLanesMixin:
         self._landing_result = {**(self._landing_result or {}), cid: result}
 
     async def _lane_after_landing(self, cid: str, landing: dict,
-                                  result: tuple, done_round: int) -> None:
+                                  result: tuple, done_round: int) -> bool:
         """What a landing that did not reach main does next, for this card
         alone: back into the line, or its own next round, or a stop in
-        words."""
+        words. Answers whether it scheduled a round."""
         card = await self._board_call("get", cid)
         if card is None or str(card.get("column_name") or "") != "done":
-            return
+            return False
         kind = result[0]
         if kind == "again":
             # A train it was on did not land, and not because of this card:
@@ -1341,11 +1341,11 @@ class MergeLanesMixin:
             self._review_merge_pending = {
                 **(self._review_merge_pending or {}),
                 cid: {**landing, **result[1]}}
-            return
+            return False
         if kind == "timed_out":
             # Its stop is recorded, and it is not retried.
             await self._lane_keep_review(cid, kind, landing.get("tip"))
-            return
+            return False
         if kind == "busy":
             tries = int(landing.get("tries") or 0) + 1
             if tries >= merges.LANDING_RETRIES:
@@ -1357,12 +1357,12 @@ class MergeLanesMixin:
                     reason="lock_wait" if lock else "")
                 await self._lane_keep_review(cid, result[1],
                                              landing.get("tip"))
-                return
+                return False
             entry = {k: v for k, v in landing.items() if k != "held_since"}
             entry["tries"] = tries
             self._review_merge_pending = {
                 **(self._review_merge_pending or {}), cid: entry}
-            return
+            return False
         next_round = done_round + 1
         if next_round >= merges.REVIEW_MERGE_MAX_ROUNDS:
             logger.info("review+merge: card %s used its %d rounds; the stop "
@@ -1371,7 +1371,7 @@ class MergeLanesMixin:
                 await self._merge_stop(cid, "blocked",
                                        merges.LANDING_ROUNDS_NOTE,
                                        reason="rounds")
-            return
+            return False
         if kind == "related":
             self._lane_meta_set(
                 cid, again=result[1], red="",
@@ -1383,3 +1383,4 @@ class MergeLanesMixin:
             cid, next_round, stop_if_refused=kind == "related"))
         self._merge_tasks.add(task)
         task.add_done_callback(self._merge_tasks.discard)
+        return True

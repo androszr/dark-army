@@ -219,7 +219,73 @@ def test_a_report_with_no_block_is_nobodys_to_settle():
     line = chief.settle_line("mission", _report(chief.SETTLE_MARKER, "Order?"),
                              "Bravo")
     assert line.startswith("\u26a0 Lead Agents (Bravo) " + chief.SETTLE_WORDS)
+    assert ": For the Chief Agent to settle: Order?" in line   # no bold mark
     assert chief.wake_class(line) == "now"        # never held for a digest
+
+
+def _marked(question, *options, bold=True):
+    heading = chief.SETTLE_MARKER
+    if bold:
+        heading = f"**{heading}**"
+    rows = "".join(f"\n{i}. {o}" for i, o in enumerate(options, 1))
+    return f"{heading} {question}{rows}"
+
+
+_HELD = ("Two finished cards are held for Release 2. Should they go ahead now?",
+         "Release both now (recommended): I press mine, they merge in turn, "
+         "and a new count must happen anyway.",
+         "Keep holding them.")
+
+
+@pytest.mark.parametrize("above,asked,stopped,want", [
+    ("", _marked(*_HELD), False, "chief"),
+    ("", _marked(*_HELD, bold=False), False, "chief"),
+    ("", _marked("Should the lag fix wait?", "Yes: Release 2 comes first."),
+     False, "chief"),
+    ("", _marked("May I restart now?", "Not before the 8 am deploy."),
+     False, "chief"),
+    ("", _marked("The force-quit fix is in. Rebuild now?"), False, "chief"),
+    ("The review said STOP.", _marked(
+        "Start it again?", "No: it starts once a merge has cleared."),
+     False, "chief"),
+    ("", _marked(*_HELD), True, "person"),
+    ("", _marked("Two cards are held, one with a failed check. Go ahead?",
+                 "Release both"), False, "person"),
+    ("", _marked("Two cards are held. Go ahead?",
+                 "Release both: they go to TestFlight"), False, "person"),
+    ("", _marked("Both are ready. Go ahead?", "Release both now"),
+     False, "person"),
+    ("", _marked("Should Release 2 go out today?"), False, "person"),
+    ("", _marked("May the deploy go ahead?"), False, "person"),
+    ("", _marked("May I clean up?", "Yes: I delete the old folder"),
+     False, "person"),
+    ("", _marked("May I run it?", "Yes: it costs $5"), False, "person"),
+    ("", _marked("What about the lamp card?",
+                 "Go on: I press Review & merge, though the review said STOP"),
+     False, "person"),
+    *[("", _marked("Go ahead with the lamp card?", f"Yes: {why}"),
+       True, "person") for why in (
+        "merge it despite the failed check", "merge it anyway",
+        "Dark Army merges it tonight", "I'll then merge it",
+        "the card is merged tonight", "I press it and it merges",
+        "it will merge tonight", "the lamp card merges now",
+        "merging despite the failed check")],
+    *[("", _marked(asked), False, "person") for asked in (
+        "May I cut Release 2?", "May I make Release 2 tonight?",
+        "May I send Release 2 out?", "Release 2 is ready. Send it?",
+        "Shall I start Release 2?",
+        "Which one?\n1. Release 2 tonight",
+        "May I press Review & merge? There is a merge clash.",
+        "May I press Review & merge on the lamp card with the merge clash?",
+        "May I force-quit card 12's session?")],
+    *[("", _marked("Two cards are held. Go ahead?", f"Release both {to}"),
+       False, "person") for to in (
+        "to production", "to the store")],
+])
+def test_a_marked_block_is_judged_by_the_act_it_asks_for(above, asked,
+                                                         stopped, want):
+    words = f"{above}\n\n{asked}".strip()
+    assert chief.question_owner(words, stopped=stopped) == want
 
 
 @pytest.mark.parametrize("words", [

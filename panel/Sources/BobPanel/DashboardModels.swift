@@ -603,15 +603,6 @@ enum DashboardRules {
         return "\(selected.count) projects"
     }
 
-    /// The line under a narrowed Decide now: how many wait outside the
-    /// scope. Nil when none do — nothing waiting is ever hidden silently.
-    static func elsewhere(total: Int, shown: Int) -> String? {
-        let hidden = total - shown
-        guard hidden > 0 else { return nil }
-        return hidden == 1 ? "1 more waiting in another project"
-                           : "\(hidden) more waiting in other projects"
-    }
-
     /// How many of a list's rows to draw and how many are left over: the
     /// first `cap`, or every row once expanded. `more` is what the foot
     /// line offers to show.

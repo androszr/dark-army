@@ -29,7 +29,8 @@ from datetime import datetime
 from typing import NamedTuple, Optional
 from pathlib import Path
 
-from . import channel_server, lead_fresh, lead_permission, merges, mission, paths
+from . import board_queue, channel_server, lead_fresh, lead_permission
+from . import merges, mission, paths
 from . import typed_line
 from .board_queue import CLAIMING_LINK_STATES, in_open_projects
 
@@ -963,6 +964,8 @@ HELD_WHY_WORDS = {
             "yet; Dark Army is seeing to it", "Dark Army's line not sent yet"),
     "draft": ("unsent words are in its input box, and Dark Army cannot tell "
               "whose", "unsent words in its input box"),
+    "window": ("a window is open over its input box",
+               "window open in its terminal"),
     "limit": ("it is stopped on its usage limit", "usage limit"),
     "answer": ("its last answer has not been taken yet", "answer not taken"),
     "loop": ("its turn has not ended for {n} min (waiting in a shell loop)",
@@ -1099,9 +1102,13 @@ def needs_plan(card) -> bool:
 def card_marks(cards) -> dict:
     """`{id: (column, link_state, health, title, project, review_phase,
     merge_state, review_verdict, needs_plan, awaits_press, unjudged,
-    limits_stop, limits_only)}` for every card the board snapshot carries. Positions 5–7 follow a Review &
-    merge press step by step; then `needs_plan`, `merges.awaits_press` and
-    why a blocked review ended with no verdict (`merge_unjudged`)."""
+    limits_stop, limits_only, merge_stop_mark)}` for every card the board
+    snapshot carries. Positions 5–7 follow a Review & merge press step by
+    step; then `needs_plan`, `merges.awaits_press`, why a blocked review ended
+    with no verdict (`merge_unjudged`), the test-limit word, whether that
+    limit alone holds the card and the stop the daemon published (`""` none;
+    `None` on a bare stored row, which carries no `needs_you` and is read by
+    its merge state and verdict)."""
     out = {}
     for card in cards or ():
         if not isinstance(card, dict):
@@ -1122,8 +1129,14 @@ def card_marks(cards) -> dict:
                     merges.awaits_press(card),
                     str(card.get("merge_unjudged") or ""),
                     str(card.get("limits_stop") or ""),
-                    merges.limits_only(card))
+                    merges.limits_only(card),
+                    _published_stop(card))
     return out
+
+
+def _published_stop(card: dict):
+    mark = str(card.get("merge_stop_mark") or "")
+    return mark if mark or "needs_you" in card else None
 
 def latch_pressable(prev, cards: dict) -> dict:
     """`cards` (`card_marks`) with "may be pressed" held while a card stays in
@@ -1140,9 +1153,10 @@ def latch_pressable(prev, cards: dict) -> dict:
             seen = bool(before and len(before) > 9 and before[9]
                         and mark[0] == "done" and before[0] == "done"
                         and mark[6] == before[6] and mark[7] == before[7]
-                        # Older saved marks end before this word.
+                        # Older saved marks end before these words.
                         and (tuple(mark[11:12]) or ("",))
-                        == (tuple(before[11:12]) or ("",)))
+                        == (tuple(before[11:12]) or ("",))
+                        and mark_of(mark) == mark_of(before))
         out[cid] = mark[:9] + (True,) + mark[10:] if seen else mark
     return out
 
@@ -1208,8 +1222,12 @@ _REVIEW_PHASE_LINES = {
 }
 #: How a merge ended (`merge_state`); every one but `merged` is the
 #: person's call, so it is urgent.
-_MERGE_STOP_WORDS = {"conflict": "a conflict", "checks_failed": "a failed check",
-                     "blocked": "blocked"}
+_MERGE_STOP_WORDS = {
+    "conflict": "a conflict", "checks_failed": "a failed check",
+    "blocked": "blocked", "unsaved": "unsaved edits in the main folder",
+    "folder_dirty": "unsaved work in the card's own folder",
+    "gave_up": "the last of Dark Army's own tries",
+}
 #: What a `blocked` merge says instead when the review ended with no verdict
 #: (`merges.unjudged_cause`).
 _UNJUDGED_STOP_WORDS = {"usage limit": "a usage limit",
@@ -1225,6 +1243,53 @@ def merge_stop_words(merge: str, cause: str = "") -> str:
     return _MERGE_STOP_WORDS.get(merge, "")
 
 
+def card_label(mark: tuple) -> str:
+    """A card's title and project as a briefing line names it."""
+    return f"{mark[3]} ({mark[4]})" if mark[4] else mark[3]
+
+
+def mark_of(mark: tuple) -> str:
+    """The published stop on a `card_marks` entry, `""` for none."""
+    return str(mark[13] or "") if len(mark) > 13 else ""
+
+
+def _limit_check(kind: str, mark: tuple) -> bool:
+    """Whether a red merge check stopped on the limit on tests alone."""
+    return kind == "checks_failed" and len(mark) > 12 and bool(mark[12])
+
+
+def stop_urgent(mark: tuple) -> bool:
+    """Whether the published stop is the person's: not a limit's red check."""
+    return not _limit_check(board_queue.stop_mark_kind(mark_of(mark)), mark)
+
+
+def stop_line(mark: tuple, label: str) -> str:
+    """The `⛔` line of the published stop on a `card_marks` entry."""
+    kind = board_queue.stop_mark_kind(mark_of(mark))
+    if kind == "review_stop":
+        return _review_stop_line(mark[11], label)
+    return _merge_stop_line(kind, mark, label)
+
+
+def _merge_stop_line(kind: str, mark: tuple, label: str) -> str:
+    words = merge_stop_words(kind, mark[10] if len(mark) > 10 else "")
+    tail = ("the limit on tests alone, no raise: hand it to a Lead to "
+            "have tests taken out" if _limit_check(kind, mark)
+            else "the person's call")
+    return f"\u26d4 Merge stopped on {words}: {label} \u2014 {tail}"
+
+
+def _review_stop_line(word: str, label: str) -> str:
+    if word in merges.LIMITS_STOP_WORDS:
+        tail = ("no raise: hand it to a Lead to have tests taken out"
+                if word == "refused"
+                else merges.stop_words({"limits_stop": word}))
+        return ("\u26d4 Review stopped only on the test limits: "
+                f"{label} \u2014 {tail}")
+    return (f"\u26d4 Review said STOP: {label} "
+            "\u2014 the person's call")
+
+
 def _review_lines(before: tuple, mark: tuple, label: str) -> tuple[list, bool]:
     """What a Review & merge press did since the last look. Pure."""
     lines: list = []
@@ -1233,29 +1298,27 @@ def _review_lines(before: tuple, mark: tuple, label: str) -> tuple[list, bool]:
     was = before[5:8] if len(before) >= 8 else ("", "", "")
     if phase and phase != was[0] and phase in _REVIEW_PHASE_LINES:
         lines.append(f"{_REVIEW_PHASE_LINES[phase]}: {label}")
+    # A published card speaks through its stop's mark; a bare row through
+    # its merge state and verdict.
+    published = len(mark) > 13 and mark[13] is not None
     if merge != was[1]:
         if merge == "merged":
             lines.append(f"\u2934 Merged: {label}")
-        elif merge in _MERGE_STOP_WORDS:
-            words = merge_stop_words(merge, mark[10] if len(mark) > 10 else "")
-            limit = merge == "checks_failed" and len(mark) > 12 and mark[12]
-            urgent = not limit
-            tail = ("the limit on tests alone, no raise: hand it to a Lead to "
-                    "have tests taken out" if limit else "the person's call")
-            lines.append(f"\u26d4 Merge stopped on {words}: "
-                         f"{label} \u2014 {tail}")
-    if verdict == "stop" and was[2] != "stop":
-        word = mark[11] if len(mark) > 11 else ""
+        elif not published and merge in _MERGE_STOP_WORDS:
+            urgent = not _limit_check(merge, mark)
+            lines.append(_merge_stop_line(merge, mark, label))
+    word = mark[11] if len(mark) > 11 else ""
+    new_stop = verdict == "stop" and was[2] != "stop"
+    if published:
+        if mark_of(mark) and mark_of(mark) != mark_of(before):
+            urgent = stop_urgent(mark)
+            lines.append(stop_line(mark, label))
+        elif new_stop and word == "approved":
+            urgent = False
+            lines.append(_review_stop_line(word, label))
+    elif new_stop:
         urgent = word != "approved"
-        if word in merges.LIMITS_STOP_WORDS:
-            tail = ("no raise: hand it to a Lead to have tests taken out"
-                    if word == "refused"
-                    else merges.stop_words({"limits_stop": word}))
-            lines.append("\u26d4 Review stopped only on the test limits: "
-                         f"{label} \u2014 {tail}")
-        else:
-            lines.append(f"\u26d4 Review said STOP: {label} "
-                         "\u2014 the person's call")
+        lines.append(_review_stop_line(word, label))
     return lines, urgent
 
 
@@ -1286,6 +1349,11 @@ def diff(prev_cards: dict, cur_cards: dict, prev_wait: dict,
         before = prev_cards.get(cid)
         unplanned = len(mark) > 8 and bool(mark[8])
         if before is None:
+            if mark_of(mark):
+                # An old finished card back on the frame for its stop.
+                urgent = urgent or stop_urgent(mark)
+                lines.append(stop_line(mark, f"{title}{where}"))
+                continue
             lines.append(f"\uff0b New card in {_COLUMN_WORDS.get(column, column)}: "
                          f"{title}{where}{NO_PLAN_WORDS if unplanned else ''}")
             continue
@@ -1565,6 +1633,12 @@ def gist(words) -> str:
     return _clip(line, GIST_CHARS)
 
 
+def _quoted_block(text: str, b) -> str:
+    """The block as a line quotes it: a bold heading's closing stars fall
+    after the marker, so they are left out."""
+    return text[b.start:b.after] + text[b.after:b.end].lstrip("*_")
+
+
 def ask_line(target: str, words: str, label: str = "") -> str:
     """A delegate the person spoke to directly ends on a question: carried to
     Bob, who alone asks the person. The quote starts at the marker, after one
@@ -1573,7 +1647,7 @@ def ask_line(target: str, words: str, label: str = "") -> str:
     about = gist(text)
     b = ask_block(text)
     if b:
-        text = text[b.start:b.end]
+        text = _quoted_block(text, b)
     web = FROM_THE_WEB if target == "scout" else ""
     head = f"\u2753 {who_of(target, label)}{web} asks"
     if about:
@@ -1892,16 +1966,98 @@ def merge_owned(words, titles=()) -> bool:
 _MERGE_WORD_RE = re.compile(r"\bmerg\w*", re.I)
 
 
+#: A block under `SETTLE_MARKER` is judged by the act it asks for
+#: (`_settle_owner`). What only looks like one: the name "Release 2", a time
+#: ("before the 8 am deploy"), a fix called after a force-quit.
+_RELEASE_NAME_RE = re.compile(r"\bRelease \d+(?!\.?\d)")
+_NOT_THE_ACT_RE = re.compile(
+    r"\b(?:before|after|during|until|miss)\s+the\s+"
+    r"(?:\d{1,2}\s*(?:am|pm)\s+)?(?:deploy|push|release)\b"
+    r"|(?:(?<=\bthe )|(?<=\ba )|(?<=\bthis )|(?<=\bthat ))"
+    r"force-quit(?=\s+(?:fix|bug|card)\b)", re.I)
+#: Any of these, and "Release 2" may be going out: it counts as publishing.
+_GOES_OUT_RE = re.compile(
+    r"\b(?:versions?|apps?|builds?|tag\w*|push\w*|publish\w*|github|"
+    r"testflight|website|users?|customers?|testers?|everyone|public|ship\w*|"
+    r"production|prod|store|pypi|npm|go(?:es)?\s+(?:out|live))\b|\d\.\d"
+    r"|\b(?:cut(?:s|ting)?|mak(?:es?|ing)|send(?:s|ing)?|start|finish|run|do)"
+    r"\s+(?:the\s+)?release \d+|\bsend\s+(?:it|them|this)\b"
+    r"|\brelease \d+\s+(?:now|today|tonight|tomorrow|to|"
+    r"go(?:es)?\s+(?:now|today|ahead(?!\s+of)))\b", re.I)
+#: "Release both now" over cards said to be held lets them merge.
+_LET_GO_RE = re.compile(
+    r"\brelease\s+(?:both|them|these|those|all|the\s+(?:two\s+)?cards?)\b",
+    re.I)
+_HELD_CARDS_RE = re.compile(
+    r"\bcards?\b[^.?!\n]{0,40}\bheld\b|\bheld\b[^.?!\n]{0,40}\bcards?\b", re.I)
+#: Asking to merge, in the question or an option's name; and in an
+#: explanation, only a merge it proposes: the asker's own act, "merge it" as
+#: an order, or one said to happen now.
+_MERGE_ASKED_RE = re.compile(
+    r"\bmerg\w*|\bland\b|\bgo(?:es)?\s+(?:in|to\s+main)\b"
+    r"|\bpress\s+(?:it|them|this|these|both|all|the\s+group)\b", re.I)
+_MERGE_OWN_ACT_RE = re.compile(
+    r"\bpress\w*\s+" + _REVIEW_MERGE + r"\b"
+    r"|\b(?:I|we)(?:['\u2019]ll|\s+will|\s+would)?(?:\s+then)?\s+merge\b"
+    r"|^\W*(?:(?:then|just|now|also|and)\s+)?(?:merge|land)\b"
+    r"|\bmerges\s+(?:it|them|this|both|now|today|tonight|tomorrow|anyway|"
+    r"despite)\b|\bwill\s+merge\b"
+    r"|\bmerging\s+(?:it|them|this|both|now|anyway|despite)\b"
+    r"|\bpress(?:es)?\s+(?:it|them|this|these|both|all|the\s+group)\b"
+    r"|\b(?:is|are|gets?|will\s+be)\s+merged\s+(?:now|today|tonight|tomorrow)\b",
+    re.I | re.M)
+#: A merge only named, which asks for none. It is still read for a stop.
+_MERGE_NAMED_RE = re.compile(
+    r"\bmerge\s+(?:line|order|clash)\b|\b(?:is|are|has|have)\s+merged\b", re.I)
+#: "Sends me the diff" is neither a merge nor the stop word "send".
+_SENDS_ME_RE = re.compile(r"\bsends?\s+(?:me|us)\b", re.I)
+
+
+def _settle_owner(text: str, b, titles, stopped: bool) -> str:
+    """Whose a block under `SETTLE_MARKER` is: the Chief Agent's, unless it
+    asks to spend, delete or publish, or to merge a card with a STOP, a
+    conflict or a failed check. A merge is read in the question and the
+    options' names; a risky act in the explanations too, because "Yes: I
+    delete it" asks for it there. In doubt it is the person's."""
+    asked, why = [], []
+    for row in text[b.after:b.end].splitlines():
+        m = _OPTION_RE.match(row)
+        name, rest = split_option(m.group(1)) if m else (row, "")
+        asked.append(name)
+        why.append(rest)
+    asked = _DENIAL_RE.sub(" ", _drop_titles("\n".join(asked), titles))
+    why = _DENIAL_RE.sub(" ", _drop_titles("\n".join(why), titles))
+    block = f"{asked}\n{why}"
+    goes_out = _GOES_OUT_RE.search(block)
+    let_go = (not goes_out and _LET_GO_RE.search(asked)
+              and _HELD_CARDS_RE.search(block))
+    read = _SENDS_ME_RE.sub(" ", asked)
+    named = _MERGE_NAMED_RE.sub(" ", read)
+    if let_go or (_MERGE_WORD_RE.search(block) and (
+            _MERGE_ASKED_RE.search(named) or _MERGE_OWN_ACT_RE.search(why))):
+        report = f"{text[:b.start]}\n{text[b.end:]}\n{why}"
+        if (stopped or _MERGE_STOP_RE.search(read)
+                or _report_stops(report, titles)):
+            return "person"
+    block = _NOT_THE_ACT_RE.sub(" ", block)
+    if not goes_out:
+        block = _RELEASE_NAME_RE.sub(" ", block)
+    if let_go:
+        block = _LET_GO_RE.sub(" ", block)
+    return "person" if any(rx.search(block) for rx in (
+        _RISKY_RE, _RISKY_PASSIVE_RE, _PERSONS_RE)) else "chief"
+
+
 def question_owner(words, refused: bool = False, titles=(),
                    stopped: bool = False) -> str:
     """Whose a report's closing block is: `person` or `chief`. A question only
     about merging is the Chief Agent's (`merge_owned`), unless the card it is
-    about is `stopped` (a STOP, a conflict or a failed check); a block about
-    merging with any of those is the person's whatever its marker. A block that
-    names spending, deleting or publishing is the person's whatever marker it
-    carries. One under `SETTLE_MARKER` is the Chief Agent's; so is one about
-    a hand-off or a permission from a tab Dark Army itself refused
-    (`refused`). Everything else is the person's, as before. Pure."""
+    about is `stopped` (a STOP, a conflict or a failed check). One under
+    `SETTLE_MARKER` is judged by the act it asks for (`_settle_owner`). An
+    unmarked block about merging with any of those is the person's, as is one
+    that names spending, deleting or publishing; one about a hand-off or a
+    permission from a tab Dark Army itself refused (`refused`) is his.
+    Everything else is the person's. Pure."""
     text = str(words or "")
     b = ask_block(text)
     if b is None:
@@ -1909,6 +2065,8 @@ def question_owner(words, refused: bool = False, titles=(),
     block = text[b.start:b.end]
     if not stopped and merge_owned(text, titles):
         return "chief"
+    if SETTLE_MARKER.lower() in text[b.start:b.after].lower():
+        return _settle_owner(text, b, titles, stopped)
     if _MERGE_WORD_RE.search(block) and (
             stopped or _MERGE_STOP_RE.search(
                 _DENIAL_RE.sub(" ", _drop_titles(block, titles)))
@@ -1917,8 +2075,6 @@ def question_owner(words, refused: bool = False, titles=(),
     if _RISKY_RE.search(block) or _PERSONS_RE.search(block):
         return "person"
     if asks_raise(text, titles):
-        return "chief"
-    if SETTLE_MARKER.lower() in text[b.start:b.after].lower():
         return "chief"
     if refused and _PERMISSION_RE.search(block):
         return "chief"
@@ -1957,7 +2113,7 @@ def settle_line(target: str, words: str, label: str = "",
     about = gist(text)
     b = ask_block(text)
     if b:
-        text = text[b.start:b.end]
+        text = _quoted_block(text, b)
     web = FROM_THE_WEB if target == "scout" else ""
     head = f"\u26a0 {who_of(target, label)}{web} {SETTLE_WORDS}"
     if about:
@@ -2990,19 +3146,26 @@ def _open_asks_words(permissions: int, questions: int) -> str:
             (max(0, int(questions)), "question", " on screen")) if count)
 
 
-def waiting_line(items, permissions: int = 0, questions: int = 0) -> str:
+def waiting_line(items, permissions: int = 0, questions: int = 0,
+                 chat: int = 0) -> str:
     """How many decisions wait for the person, from the queue's awake items
     (`chief_queue_awake`), and what is open on screen
-    (`BobDaemon.open_asks_for_person`), which only an app can answer."""
+    (`BobDaemon.open_asks_for_person`), which only an app can answer; `chat`
+    are questions written in a chat, answered there."""
     items = list(items or ())
     asks = _open_asks_words(permissions, questions)
     it = "it" if permissions + questions == 1 else "them"
     there = f"answer {it} on the Mac or phone."
+    one = chat == 1
+    said = (f"{chat} question{'' if one else 's'} asked in a chat "
+            f"{'waits' if one else 'wait'} for you: answer "
+            f"{'it' if one else 'them'} there.") if chat > 0 else ""
     if not items:
         if not asks:
-            return "No decisions wait for you."
+            return said or "No decisions wait for you."
         verb = "waits" if permissions + questions == 1 else "wait"
-        return f"{asks} {verb} for you: {there}"
+        line = f"{asks} {verb} for you: {there}"
+        return f"{line} {said}" if said else line
     ready = [str(i.get("ready") or "") for i in items]
     ready = [r if r in ("merge", "design", "plan") else "" for r in ready]
     kinds = ", ".join(
@@ -3011,7 +3174,9 @@ def waiting_line(items, permissions: int = 0, questions: int = 0) -> str:
     head = ("1 decision waits" if len(items) == 1
             else f"{len(items)} decisions wait")
     line = f"{head} for you: {kinds}. Type /waiting to answer."
-    return f"{line} Also {asks}: {there}" if asks else line
+    if asks:
+        line = f"{line} Also {asks}: {there}"
+    return f"{line} {said}" if said else line
 
 
 def compose(lines: list, limit: int = BRIEFING_CHARS,
@@ -3159,6 +3324,8 @@ _HELD_WHY = {
             "had not sent, so it did not get {n} waiting hand-off{s}"),
     "draft": ("input box held unsent words, and Dark Army cannot tell whose, "
               "so it did not get {n} waiting hand-off{s}"),
+    "window": ("input box had a window open over it, so it did not get {n} "
+               "waiting hand-off{s}"),
 }
 
 
@@ -3265,6 +3432,18 @@ def _clean_notes(raw) -> list:
             if isinstance(n, str) and n.strip()][-8:]
 
 
+#: The most stopped cards remembered as told (`stops_told`), oldest dropped.
+MAX_STOPS_TOLD = 64
+
+
+def _clean_stops_told(raw) -> dict:
+    """`{card id: mark}` of the stops the Chief Agent was told of."""
+    items = [(cid[:64], mark[:128]) for cid, mark in
+             (raw.items() if isinstance(raw, dict) else ())
+             if isinstance(cid, str) and isinstance(mark, str) and mark]
+    return dict(items[-MAX_STOPS_TOLD:])
+
+
 def load_lines(path) -> dict:
     """`{queued: {tab: [entry]}, delivered: {sid: digest}, fresh: bool}` from
     the private file at `path`. Every key is defaulted, an unknown key and a
@@ -3273,6 +3452,7 @@ def load_lines(path) -> dict:
     is carried again)."""
     out = {"queued": {}, "delivered": {}, "told": {}, "coordinating": {},
            "cancelled": {}, "grants": {}, "work": {}, "leads": {},
+           "stops_told": {},
            "rested": {}, "notes": [], "fresh": True}
     try:
         raw = json.loads(Path(path).read_text(encoding="utf-8"))
@@ -3286,6 +3466,7 @@ def load_lines(path) -> dict:
     out["grants"] = lead_permission.clean_grants(raw.get("grants"))
     out["work"] = lead_permission.clean_work(raw.get("work"))
     out["notes"] = _clean_notes(raw.get("notes"))
+    out["stops_told"] = _clean_stops_told(raw.get("stops_told"))
     out["leads"] = lead_fresh.clean_leads(raw.get("leads"))
     out["rested"] = lead_fresh.clean_rested(raw.get("rested"))
     queued = raw.get("queued")
@@ -3339,6 +3520,7 @@ def save_lines(path, data: dict) -> None:
         "grants": lead_permission.clean_grants(data.get("grants")),
         "work": lead_permission.clean_work(data.get("work")),
         "notes": _clean_notes(data.get("notes")),
+        "stops_told": _clean_stops_told(data.get("stops_told")),
         "leads": lead_fresh.clean_leads(data.get("leads")),
         "rested": lead_fresh.clean_rested(data.get("rested"))})
 

@@ -139,15 +139,16 @@ def test_a_board_project_choice_is_counted_without_the_name(tmp_path):
     daemon = _Daemon(tmp_path)
     events = [
         {"event": "phone_board_project_chosen",
-         "props": {"scope": "one", "scrolled": True}},
+         "props": {"scope": "one", "scrolled": True, "where": "dashboard"}},
         {"event": "phone_board_project_chosen",
-         "props": {"scope": "dark-army", "scrolled": False}},
+         "props": {"scope": "dark-army", "scrolled": False, "where": "dark-army"}},
     ]
     status, reply, _ = _send(daemon, events)
     assert status == 200 and reply["accepted"] == 2
     rows = [r["properties"] for r in daemon.rows()]
     assert rows[0]["scope"] == "one" and rows[0]["scrolled"] is True
     assert "scope" not in rows[1] and rows[1]["scrolled"] is False
+    assert rows[0]["where"] == "dashboard" and "where" not in rows[1]
 
 
 @pytest.mark.parametrize("how", ["no_key", "switched_off", "environment"])
@@ -461,4 +462,7 @@ def test_an_opening_is_admitted_with_only_its_listed_words():
     other = phone_analytics.clean_event("phone_opening_ended", {
         "outcome": "crashed", "route": "lan", "last_step": "nowhere",
         "trouble": "Home Wi-Fi 5G"})
+    assert phone_analytics.clean_event(
+        "phone_opening_ended",
+        {"trouble": "home_refused"}) == {"trouble": "home_refused"}
     assert other == {} or not {"outcome", "route", "last_step", "trouble"} & set(other)

@@ -22,16 +22,26 @@ REPORT = ("Done.\n\n## Work done\n**Asked:** x\n**Changed:** y\n"
 LEFT_OPEN = "All filed.\n\nclose-out: terminal left open; the person closes it"
 
 TABLE = [
-    ("a report", REPORT, True),
-    ("a report with a tldr", REPORT + "\n<!-- bob-tldr: pick -->", False),
-    ("a report with actions", REPORT + "\n<!-- bob-actions: A | B -->", False),
-    ("a left-open line", LEFT_OPEN, True),
+    ("a report", REPORT, True, ""),
+    ("a report with a tldr", REPORT + "\n<!-- bob-tldr: pick -->", False, "ask"),
+    ("a report with actions", REPORT + "\n<!-- bob-actions: A | B -->", False,
+     "ask"),
+    ("a left-open line", LEFT_OPEN, True, ""),
     ("a left-open line quoted mid-message",
-     "close-out: terminal left open\nShall I go on?", False),
-    ("a left-open line with a tldr", LEFT_OPEN + "\n<!-- BOB-TLDR: x -->", False),
-    ("plain prose", "The file is at host/x.py.", False),
-    ("a heading that is not the report", "## Work done later", False),
-    ("empty", "", False),
+     "close-out: terminal left open\nShall I go on?", False, ""),
+    ("a left-open line with a tldr", LEFT_OPEN + "\n<!-- BOB-TLDR: x -->",
+     False, "ask"),
+    ("plain prose", "The file is at host/x.py.", False, ""),
+    ("a heading that is not the report", "## Work done later", False, ""),
+    ("empty", "", False, ""),
+    ("nothing is needed", "The helper is still out.\n\n**Nothing is needed "
+     "from you.**", False, "clear"),
+    ("nothing needed said in the tldr", "Still running.\n<!-- bob-tldr: Nothing "
+     "is needed from you. -->", False, "clear"),
+    ("nothing needed beside a question", "Which one?\nNo action needed.",
+     False, ""),
+    ("an ask for the Chief Agent alone", "Waiting.\nFor the Chief Agent to "
+     "settle: <!-- bob-actions: A | B -->", False, ""),
 ]
 
 
@@ -43,8 +53,11 @@ def _script_namespace():
     return ns
 
 
-@pytest.mark.parametrize("name,text,want", TABLE, ids=[t[0] for t in TABLE])
-def test_the_script_and_the_daemon_agree(name, text, want, tmp_path):
+@pytest.mark.parametrize("name,text,want,closing", TABLE,
+                         ids=[t[0] for t in TABLE])
+def test_the_script_and_the_daemon_agree(name, text, want, closing, tmp_path):
+    assert ss.closing_kind(text) == closing
+    assert _script_namespace()["_closing_kind"](text) == closing
     tp = tmp_path / "s.jsonl"
     tp.write_text(json.dumps({"type": "assistant", "message": {
         "role": "assistant", "content": [{"type": "text", "text": text}]}}) + "\n")
@@ -214,3 +227,19 @@ def test_repeated_unclosed_markers_are_read_in_no_time():
         started = time.monotonic()
         assert (ss.asks_person(text), script(text)) == (False, False)
         assert time.monotonic() - started < 2
+
+
+#: The Lead's report of 28 Dec: a card title, quoted, holding a quoted question.
+TITLE = ('- "iPhone: the "What should change?" box fits the smallest screen" '
+         'is already being built')
+
+
+@pytest.mark.parametrize("text,asks", [
+    (TITLE, False),
+    (TITLE + ' (see "x"). Which one?', True),
+    ('He asked "why? and left the "rest" open', True),
+], ids=["the title alone", "a question of its own", "unpaired quotes"])
+def test_quoted_title_is_read_as_quoted(text, asks):
+    names = _script_namespace()
+    assert (ss.asks_outright(text), names["_asks_outright"](text)) == (asks, asks)
+    assert (ss.asks_person(text), names["_asks_person"](text)) == (asks, asks)

@@ -112,6 +112,14 @@ class HandoffMixin:
             text = ss.closing_words(path) if path else ""
         return account_handoff.MARKER in text
 
+    def _handoff_submits(self, sid: str) -> int:
+        """The lines the person typed to `sid`: every counted submit less the
+        ones Dark Army typed as its own (`own_prompt`). The shared count
+        still includes them; lead question routing reads such a turn as `own`,
+        not the person's (`_lead_note_turn`)."""
+        own = (self.__dict__.get("_own_submits") or {}).get(sid, 0)
+        return max(0, int(self._prompt_submits.get(sid, 0)) - int(own))
+
     def _handoff_holds(self, sid: str) -> bool:
         """Whether `sid` is being moved to another account: Dark Army's own
         briefings and hand-offs wait, so they neither read as the person
@@ -172,7 +180,7 @@ class HandoffMixin:
                 or (self._pending_questions or {}).get(ep.sid)):
             return "prompt_open"
         allowed = ep.asked_submits + (1 if ep.asked_at is not None else 0)
-        if int(self._prompt_submits.get(ep.sid, 0)) > allowed:
+        if self._handoff_submits(ep.sid) > allowed:
             return "person_typed"
         return ""
 
@@ -324,7 +332,7 @@ class HandoffMixin:
             from_label=(self._account_label(acct) or launch_accounts.MAIN_LABEL),
             pct=None, opened_at=now, handle=handle, pid=int(term.pid or 0),
             episode_id=secrets.token_hex(6), started_at=now)
-        policy.open(ep, int(self._prompt_submits.get(sid, 0)))
+        policy.open(ep, self._handoff_submits(sid))
         policy.note_launching(sid)
         tasks = self.__dict__.setdefault("_handoff_tasks", {})
         tasks[sid] = asyncio.ensure_future(self._handoff_run(ep))
@@ -446,7 +454,7 @@ class HandoffMixin:
             idle=(category == "sleeping" and not card and not question
                   and not (self._session_states.get(sid) or {}).get(
                       "with_who")),
-            submits=int(self._prompt_submits.get(sid, 0)),
+            submits=self._handoff_submits(sid),
             closing_words=closing)
 
     def _handoff_open(self, sid, entry, category, card, readings, five, seven,
@@ -503,7 +511,7 @@ class HandoffMixin:
             pct=window if isinstance(window, (int, float)) else None,
             opened_at=now, handle=handle, pid=int(term.pid or 0),
             episode_id=secrets.token_hex(6), started_at=now)
-        return policy.open(ep, int(self._prompt_submits.get(sid, 0)))
+        return policy.open(ep, self._handoff_submits(sid))
 
     def _handoff_declined_logged(self) -> set:
         return self.__dict__.setdefault("_handoff_declined", set())
@@ -657,7 +665,7 @@ class HandoffMixin:
         elif (reason == "person_typed" and ep.state == S.LAUNCHING
               and ep.mode != "local"
               and policy.pause(ep.sid, time.time(),
-                               int(self._prompt_submits.get(ep.sid, 0)))):
+                               self._handoff_submits(ep.sid))):
             # Before the bind a person typing is "not now": the new pane is
             # already closed, so wait for quiet and try again.
             logger.info("Hand-off of %s paused: try %d of %d",

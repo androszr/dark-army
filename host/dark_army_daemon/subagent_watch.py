@@ -70,13 +70,15 @@ and the card rung both ask it.
 
 The cost, stated plainly: a session whose helper, or whose helper's own
 command, is still running has a plain-prose ask held back, at most
-`background_watch.PARK_MAX_SECONDS`. That is the price of not raising a card
+`background_watch.PARK_MAX_SECONDS` (four hours while that command is seen
+working, and never past ninety minutes for a turn that asked). That is the price of not raising a card
 every time an agent delegates. `docs/session-state-contract.md`, *Parked
 turns*, holds the rules.
 """
 
 from __future__ import annotations
 
+import json
 import os
 import re
 import stat as stat_mod
@@ -368,13 +370,11 @@ CATCH_UP_WINDOWS = 16
 MAX_NAMED_SPAWNS = 512
 
 
-def _async_launch_id(line: bytes) -> Optional[str]:
-    """The child the harness itself reported setting to work on this record:
-    the `agentId` of an async spawn, or the `resumedAgentId` of a finished
-    one woken by `SendMessage` (which carries no `status`). Else None; a
-    record that will not parse reports nothing."""
-    import json
-
+def _async_launch(line: bytes) -> "Optional[tuple]":
+    """`(child id, record time)` for the child the harness itself reported
+    setting to work on this record: the `agentId` of an async spawn, or the
+    `resumedAgentId` of a finished one woken by `SendMessage` (which carries no
+    `status`). Else None; a record that will not parse reports nothing."""
     try:
         record = json.loads(line)
     except ValueError:
@@ -388,37 +388,78 @@ def _async_launch_id(line: bytes) -> Optional[str]:
     if not aid and result.get("status") == "async_launched":
         aid = result.get("agentId")
     if isinstance(aid, str) and SAFE_ID.match(aid):
-        return aid
+        return aid, background_watch._stamp(record)
     return None
 
 
-def _settle(line: bytes, pending: "dict[str, float]", parked: set) -> None:
-    """Apply every `<task-notification>` on this record, in order.
+def _delivery(line: bytes) -> "Optional[tuple]":
+    """`(text, record time)` when this record *delivers* a notification: a
+    `queue-operation` `enqueue`, a `user` record that opens with the
+    envelope, or a `queued_command` attachment (all a forked history holds).
+    A `remove`, a reminder, a request blob, a tool result and an assistant
+    record only quote one, and quoting is not coming back (28 Dec 2026: a
+    helper woken 14 seconds after it finished was dropped by the queue's
+    `remove` of its old note)."""
+    try:
+        record = json.loads(line)
+    except ValueError:
+        return None
+    if not isinstance(record, dict):
+        return None
+    kind = record.get("type")
+    text = None
+    if kind == "queue-operation" and record.get("operation") == "enqueue":
+        text = record.get("content")
+    elif kind == "user":
+        message = record.get("message")
+        text = message.get("content") if isinstance(message, dict) else None
+    elif kind == "attachment":
+        attachment = record.get("attachment")
+        if (isinstance(attachment, dict)
+                and attachment.get("type") == "queued_command"):
+            text = attachment.get("prompt")
+    if isinstance(text, list):
+        text = next((part.get("text") for part in text
+                     if isinstance(part, dict) and part.get("type") == "text"),
+                    None)
+    if not isinstance(text, str) or not text.lstrip().startswith(
+            NOTIFICATION_OPEN.decode()):
+        return None
+    return text, background_watch._stamp(record)
 
-    A notification carrying `PARKED_NOTE` parks a child still pending; any
-    other one is its return and forgets it. A parked note never brings back
-    a child already returned: a later record (an API request blob) quotes
-    the whole conversation, the interim note before the final one.
-    """
-    blocks = line.split(NOTIFICATION_OPEN)
-    if len(blocks) == 1:
-        # No notification envelope: every id named is a return, as before.
-        for m in NOTIFIED_ID.finditer(line):
-            aid = m.group(1).decode("ascii", "replace")
-            pending.pop(aid, None)
-            parked.discard(aid)
+
+def _settle(line: bytes, pending: "dict[str, float]", parked: set,
+            since: dict, returned: dict, named: set, now: float) -> None:
+    """Apply every notification this record delivers, in order.
+
+    A return ends a child only when it is not older than the launch or resume
+    it would end (either time unknown: it ends, towards telling the person).
+    A note carrying `PARKED_NOTE` parks a child still out, and brings back one
+    already returned only when the note is newer than that return."""
+    got = _delivery(line)
+    if got is None:
         return
-    for block in blocks[1:]:
+    text, at = got
+    for block in text.encode("utf-8", "replace").split(NOTIFICATION_OPEN)[1:]:
         m = NOTIFIED_ID.search(block)
         if m is None:
             continue
         aid = m.group(1).decode("ascii", "replace")
-        if aid not in pending:
-            continue
         if PARKED_NOTE.search(block) is not None:
-            parked.add(aid)
-        else:
-            pending.pop(aid, None)
+            if aid in pending:
+                parked.add(aid)
+            elif (at is not None and aid in returned
+                    and at > returned[aid]
+                    and len(pending) < MAX_PENDING_SPAWNS):
+                pending[aid] = now
+                since[aid] = at
+                parked.add(aid)
+            continue
+        if at is not None and aid in named:
+            returned[aid] = max(at, returned.get(aid, at))
+        started = since.get(aid)
+        if aid in pending and (at is None or started is None or at >= started):
+            pending.pop(aid)
             parked.discard(aid)
 
 
@@ -428,7 +469,8 @@ class BackgroundSpawns:
 
     `{transcript path: [offset read to, {agent_id: first seen},
     {agent_ids parked on their own background work},
-    {every agent_id seen launched}]}`. One instance lives on the daemon and
+    {every agent_id seen launched}, {agent_id: its launch or resume record's
+    time}, {agent_id: its last return's time}]}`. One instance lives on the daemon and
     is asked from two threads — the enrich pass on the executor and the card
     decision on the loop — so every public call takes `_lock`, over one
     transcript at a time and never across an `await`.
@@ -458,9 +500,9 @@ class BackgroundSpawns:
             got = self._seen.get(transcript_path)
             if got is None or st.st_size < got[0]:
                 got = [max(0, st.st_size - SPAWN_WINDOW_BYTES), {}, set(),
-                       set()]
+                       set(), {}, {}]
                 self._seen[transcript_path] = got
-            offset, pending, parked, named = got
+            offset, pending, parked, named, since, returned = got
             if st.st_size > offset:
                 os.lseek(fd, offset, os.SEEK_SET)
                 want = min(st.st_size - offset, SPAWN_WINDOW_BYTES)
@@ -478,17 +520,20 @@ class BackgroundSpawns:
                 if cut >= 0:
                     for line in data[:cut].split(b"\n"):
                         if ASYNC_LAUNCHED in line or RESUMED in line:
-                            aid = _async_launch_id(line)
+                            launched = _async_launch(line)
+                            aid = launched[0] if launched else None
                             if aid and (aid in pending
                                         or len(pending) < MAX_PENDING_SPAWNS):
                                 # A resume starts a fresh stretch of work:
                                 # new clock, not parked.
                                 pending[aid] = now
+                                since[aid] = launched[1]
                                 parked.discard(aid)
                                 if len(named) < MAX_NAMED_SPAWNS:
                                     named.add(aid)
                         if b"task-id>" in line:
-                            _settle(line, pending, parked)
+                            _settle(line, pending, parked, since, returned,
+                                    named, now)
                     got[0] = offset + cut + 1
                 elif len(data) == SPAWN_WINDOW_BYTES:
                     # One record longer than the whole window (a pasted
@@ -512,7 +557,7 @@ class BackgroundSpawns:
                     pass
 
     def running(self, transcript_path: str, now: Optional[float] = None,
-                catch_up: bool = False) -> "list[str]":
+                catch_up: bool = False, moving=None) -> "list[str]":
         """The async children of this transcript still out, in launch order.
         Empty for anything but a Claude Code transcript.
 
@@ -523,7 +568,13 @@ class BackgroundSpawns:
             return []
         now = time.time() if now is None else now
         with self._lock:
-            return self._running(transcript_path, now, catch_up)
+            return self._running(transcript_path, now, catch_up, moving)
+
+    def pending(self, transcript_path: str) -> "list[str]":
+        """The children this parent has not had back, out or not."""
+        with self._lock:
+            seen = self._seen.get(transcript_path)
+            return list(seen[1]) if seen else []
 
     def names(self, transcript_path: str) -> "set[str]":
         """Every child this parent's transcript has been seen to launch,
@@ -533,7 +584,7 @@ class BackgroundSpawns:
             return set(seen[3]) if seen else set()
 
     def _running(self, transcript_path: str, now: float,
-                 catch_up: bool) -> "list[str]":
+                 catch_up: bool, moving=None) -> "list[str]":
         out: "list[str]" = []
         memo = self._tails.get(transcript_path) or {}
         fresh: "dict[str, tuple]" = {}
@@ -573,13 +624,17 @@ class BackgroundSpawns:
                     out.append(aid)
                 continue
             if launches is None:
-                launches = background_watch.launched(str(child))
+                launches = background_watch.launched(str(child), moving)
                 fresh[aid] = (key, last, launches)
             running, saw_any, newest = background_watch.judge_launches(
-                launches, now)
+                launches, now, moving)
             if running:
-                # Its turn ended while its own command runs on.
-                if quiet <= PARKED_STALE_SECONDS:
+                # Its turn ended while its own command runs on. A command seen
+                # working stretches the two hours to four.
+                if quiet <= PARKED_STALE_SECONDS or (
+                        moving is not None
+                        and quiet <= background_watch.LINE_PARK_MAX_SECONDS
+                        and any(moving(task) for task in running)):
                     out.append(aid)
             elif saw_any:
                 # The command is over; the harness is about to resume it.
@@ -608,7 +663,7 @@ class BackgroundSpawns:
 def helpers_out(live: Iterable[str], stamped_at: Optional[float],
                 transcript_path: str, spawns: BackgroundSpawns,
                 now: Optional[float] = None, catch_up: bool = False,
-                *, park_max: float) -> "list[str]":
+                *, park_max: float, moving=None) -> "list[str]":
     """The one answer to "which of this Claude session's helpers are out",
     asked by the row and by the card rung alike.
 
@@ -623,6 +678,7 @@ def helpers_out(live: Iterable[str], stamped_at: Optional[float],
            if held or still_running(transcript_for(transcript_path, aid),
                                     None, now) is not None]
     listed = set(out)
-    out.extend(aid for aid in spawns.running(transcript_path, now, catch_up)
+    out.extend(aid for aid in spawns.running(transcript_path, now, catch_up,
+                                             moving)
                if aid not in listed)
     return out

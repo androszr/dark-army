@@ -406,7 +406,10 @@ on a real CLI, `DARK_ARMY_REAL_CLAUDE=1`) and `test_terminal_line_enter.py`.
 
 *The words.* A tab outside a bracketed paste is typed as four spaces (`typed_line.spell_tabs`): Claude
 Code 2.1.352 draws an unfenced tab as four but moves its cursor by one, so the
-pieces after it land early and the message arrives reordered. Pieces of
+pieces after it land early and the message arrives reordered. So no tab key is ever sent for words, and
+the phone's line takes a tab like the desk's (every other C0 byte and DEL is still refused from the
+phone). A chat that still finds a message in another order says so (`docs/comm-composer.md`, *A
+message that arrived changed*). Pieces of
 `PTY_WRITE_CHUNK` (256); a leading Ctrl-U stays on the first piece. After each
 piece it looks every 20 ms until the box shows the words so far. A box that is
 empty or shows an earlier point is a program behind: after `BEHIND_SECONDS`
@@ -522,8 +525,33 @@ inverse cell, so they read as empty (measured on 2.1.352 at 100 columns).
 scrolled off, indented rows with content are a draft. Anything else is
 unread (a picker, history search).
 
-*Which way it fails.* A sure draft holds; a sure empty box types; an unread
-box types as before, unless the person's keys say words are open (a printable
+*A window over the box* (`input_draft.window_over_box`, 28 Dec 2026). An
+unread box whose screen shows one of Claude Code's own windows takes no words:
+it would swallow them. A window is a footer naming how to leave it (`esc to
+cancel` / `close` / `go back` / `exit`, never `esc to interrupt`) under a
+full-width rule of `─` or `▔`, holding the cursor or ending the screen. Nothing
+of Dark Army's is typed into one, on either typing route
+(`PTY_WINDOW_REFUSAL`), and the answer hint is true while it is up, so no
+Enter or Ctrl-U reaches it; one that opens between pieces stops the line. One
+window is closed first: Claude Code's offer to set auto mode up, matched whole
+(its title as the block's first words, then exactly one of its two screens'
+rows and footer, folded so a narrow screen reads the same). `_clear_the_way`
+writes one Esc per screen of it, at most two, never an Enter, a digit or an
+arrow, so nothing is chosen, and only with no permission prompt, no question
+and no key of the person's within `KEYS_FRESH_SECONDS`; if the box does not
+read empty within `WINDOW_CLOSE_SECONDS`, the line is refused. A footer that
+wraps on a narrow screen is read over its last three rows. A waiting hand-off
+refused by a window goes back on its Lead's line (held as `window`) and is not
+tried again while a window is up, so one hand-off counts and presses once. The first
+screen is raised by Claude Code itself, so its match rests on measurements of
+2.1.352; the second is checked against the real program
+(`DARK_ARMY_REAL_CLAUDE=1`). `typed_line_window_met` counts each meeting.
+Dark Army also launches its own sessions with the offer switched off
+(`dispatch.offer_off_argv`); this reading covers tabs started by hand or
+before that.
+
+*Which way it fails.* A sure draft holds; a sure empty box types; a window
+over the box refuses; any other unread box types as before, unless the person's keys say words are open (a printable
 key or a paste since the last Enter, Ctrl-U or Ctrl-C; terminal reports are
 not keys). A key under `KEYS_FRESH_SECONDS` (2) old holds too, since the echo
 may trail. Codex and Grok terminals are not judged. `input_box_unread` counts

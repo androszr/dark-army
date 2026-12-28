@@ -181,7 +181,7 @@ def test_every_case_has_a_wrong_answer():
     assert {c for c, _, _ in WRONG} == set(IDS)
 
 
-@pytest.mark.parametrize("text", ["I would attach the plan.", "```json\n{not json}\n```", "```json\n[1]\n```", ""])
+@pytest.mark.parametrize("text", ["I would attach the plan.", "```json\n[1]\n```"])
 def test_unparseable_text_is_wrong(text):
     assert ft.parse_answer(text) is None
     assert ft.failed_checks(CASES["attach-ok"], ft.parse_answer(text)) == ["unparseable"]

@@ -38,7 +38,7 @@ strip, the **Map** (`FleetMapPane`, **expand**; `fleet_map_portrait_pressed`
 the fold *what is using this Mac* (`GET /api/processes` every 5 s) and the local model. **It follows the project
 rail**: the rail's choice is what the band, the strip, the Map and the lists keep
 (`DashboardRules.inScope`; the band's "+N elsewhere" goes back to All); the
-prompt reads `~/dashboard/<scope>`; machine, limits, spend stay fleet-wide. Ages ride `DashboardAgeClock` leaf `TimelineView`s gated on
+toolbar's line names it; machine, limits, spend stay fleet-wide. Ages ride `DashboardAgeClock` leaf `TimelineView`s gated on
 `client.visible`; stages and the session → card map are cached
 (`DashboardCardCache`). It decides nothing itself (`DashboardRules`): every press goes through `PanelView`'s
 navigation (`WindowNav`), so the toolbar's Back returns to it. The wide pane stays mounted beneath
@@ -746,9 +746,9 @@ byte-pinned to `ios/BobPhone/CommRules.swift` from `enum CommRules {` down
 (`test_comm_rules.py`, which also runs it under `swiftc`). Escape on Comm
 is `RailLayout.escapeRung` after the composer's own claim on it (*The composer keeps up with the terminal*); the arrows walk no rows there.
 Hold to talk from any app: `docs/comm-composer.md`.
-A sent bubble leaves once a person's turn records it (`CommChat.heard`, the
-phone's two bubble paths too): equal or held words, or, from 40 non-blank
-characters, the same ones in another order. One turn takes one bubble.
+A sent bubble leaves once a turn records it (`CommChat.heard`): equal or held
+words, or the same 40 or more in another order, marked *arrived changed*
+(`docs/comm-composer.md`).
 
 Three rules in the API layer (`Models.swift` — envelope and fleet — with
 `BoardModels`, `EnrollmentModels`, `TerminalModels`, `ActionModels`;

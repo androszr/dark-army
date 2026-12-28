@@ -319,12 +319,16 @@ class LeadFreshMixin:
         finally:
             taking.discard(tab)
         where = chief.who_of("mission", label)
-        if not ok and reason == session_io.PTY_DRAFT_REFUSAL:
+        refused_by_window = reason == session_io.PTY_WINDOW_REFUSAL
+        if not ok and (refused_by_window
+                       or reason == session_io.PTY_DRAFT_REFUSAL):
             # Nothing was typed: the job goes back to the front of the line,
             # behind a replacing hand-off that arrived meanwhile.
             self._permission_restamp(item, tab, stamp)
+            item["window_tried"] = refused_by_window
             line.insert(1 if line and line[0].get("now") else 0, item)
-            self._chief_note_hold(tab, "draft")
+            self._chief_note_hold(
+                tab, "window" if refused_by_window else "draft")
             self._chief_save_lines()
             return
         if job["how"] == "kept":

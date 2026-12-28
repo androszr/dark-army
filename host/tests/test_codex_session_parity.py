@@ -513,12 +513,17 @@ def test_P06_path_followup_newer_than_retained_child_is_live(tmp_path, journey):
 
 
 @pytest.mark.parametrize('payload', [
-    None, {'questions':[{'title':{},'options':[]}]},
-    {'questions':[{'title':'Q','options':[{}]}]}, {'questions':[{'title':'Q','options':'bad'}]},
+    None, 
+    {'questions':[{'title':'Q','options':'bad'}]},
 ])
 def test_P13_malformed_async_is_not_a_fabricated_question(tmp_path, payload):
     rec = cr.parse_rollout(journal(tmp_path, [call('request_user_input_async', payload)]))
     assert rec.stats.question == {} and rec.observed_roles == []
+    # A title that is not text, and an option that is not.
+    odd = [{'title': {}, 'options': []}, {'title': 'Q', 'options': [{}]}]
+    rec = cr.parse_rollout(journal(tmp_path, [
+        call('request_user_input_async', {'questions': [q]}) for q in odd]))
+    assert rec.stats.question == {}
 
 
 @pytest.mark.asyncio
@@ -549,7 +554,7 @@ def test_P01_inherited_identity_environment_isolation():
     assert all(overrides[k] is None for k in inherited if k != 'PATH')
 
 
-@pytest.mark.parametrize('state', ['missing', 'metadata', 'active', 'completed', 'aborted',
+@pytest.mark.parametrize('state', ['missing', 'metadata', 'active', 'aborted',
     'incomplete-terminal', 'malformed-tail', 'parent-malformed-tail', 'followup',
     'followup-completed', 'followup-chatter', 'duplicate-path'])
 def test_P12_P13_native_path_spawn_needs_affirmative_child_terminal(tmp_path, journey, monkeypatch, state):

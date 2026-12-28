@@ -15,11 +15,13 @@ import pytest
 
 from dark_army_daemon import (board as board_mod, board_queue,
                               decision_delivery as dd, devices, dispatch,
-                              paths, session_io, steering)
+                              paths, relay, session_io, steering)
 from dark_army_daemon import daemon as dm
 from dark_army_daemon.board import (DECISION_CHANGED_REFUSAL,
                                     MAX_DECISION_CHARS, BoardStore)
 from dark_army_daemon.daemon import BobDaemon
+from dark_army_daemon.vtgrid import Screen
+from tests.test_input_draft import model_list, offer_one, paint
 
 QUESTION = "Keep the old column or drop it? I recommend keeping it."
 SID = "s1"
@@ -290,6 +292,42 @@ class Terminal:
         return "".join(w for w in self.writes if w != "\r")
 
 
+class Windowed(Terminal):
+    """`Terminal` with a grid: the box, or a window drawn over it that one Esc
+    closes."""
+
+    def __init__(self, d, window):
+        super().__init__(d, hook=True)
+        self.window = window
+        self.box = ""
+        self.grid = Screen(80, 24)
+        self._draw()
+
+    def _draw(self):
+        if self.window:
+            paint(self.grid, self.window(80))
+            return
+        rule = "\u2500" * 80
+        rows = [self.box[i:i + 76] for i in range(0, len(self.box), 76)] or [""]
+        self.grid.feed("\x1b[2J\x1b[H" + rule + "\r\n\u276f\u00a0"
+                       + "\r\n  ".join(rows) + "\x1b7\r\n" + rule
+                       + "\x1b8")
+
+    def write(self, handle, text="", data=None):
+        if self.window:
+            self.writes.append(text)
+            if text == "\x1b" and self.window is offer_one:
+                self.window = None
+        else:
+            super().write(handle, text, data)
+            self.box = "" if text == "\r" else self.box + text
+        self._draw()
+        return True
+
+    def screen(self, handle):
+        return self.grid
+
+
 @pytest.fixture
 def world(tmp_path, monkeypatch):
     monkeypatch.setattr(dd, "TURN_SECONDS", 0.3)
@@ -366,6 +404,26 @@ class World:
     def delivered(self):
         return [p for e, p in self.tracked if e == "card_answer_delivered"]
 
+    def phone(self):
+        """A paired phone buzzes can reach: the bodies sent to it."""
+        buzzes: list = []
+
+        async def push_alert(device_id, body):
+            buzzes.append(body)
+            return True
+
+        d = self.d
+        d.phone_push_enabled = d.remote_access_enabled = True
+        d._relay_connector = SimpleNamespace(push_alert=push_alert)
+        self.monkeypatch.setattr(relay, "channel_ids", lambda: ["d1"])
+        self.monkeypatch.setattr(relay, "push_token", lambda device: "tok")
+        return buzzes
+
+    def windowed(self, window):
+        """A terminal that draws its box, with `window` over it."""
+        self.term = self.d._pty = Windowed(self.d, window)
+        return self.term
+
     def outcomes(self):
         return [p["outcome"] for p in self.delivered()]
 
@@ -393,6 +451,7 @@ async def test_hosted_terminal_idle_agent_gets_the_line_and_starts(world):
 async def test_no_turn_after_a_channel_takes_the_line_is_said(world, caplog):
     card = _parked(world.store)
     world.channel()
+    buzzes = world.phone()
     ok, detail = await world.answer(card)
     assert ok, detail
     await world.settle()
@@ -403,6 +462,9 @@ async def test_no_turn_after_a_channel_takes_the_line_is_said(world, caplog):
     assert any(r.levelname == "WARNING" and "keep it" not in r.getMessage()
                for r in caplog.records)
     assert world.outcomes() == ["unconfirmed"]
+    assert world.delivered()[0]["buzzed"] is True
+    assert [b["need"] for b in buzzes] == [
+        "Open the card and press Send again"]
 
 
 @pytest.mark.asyncio
@@ -422,6 +484,7 @@ async def test_push_false_is_marked_warned_and_can_be_sent_again(world, caplog):
     card = _parked(world.store)
     world.channel()
     world.push_result = False
+    buzzes = world.phone()
     ok, _ = await world.answer(card)
     assert ok
     assert world.delivery(card) == dd.NOT_SENT
@@ -429,6 +492,7 @@ async def test_push_false_is_marked_warned_and_can_be_sent_again(world, caplog):
         "This answer did not reach the agent.")
     assert any(r.levelname == "WARNING" for r in caplog.records)
     assert world.outcomes() == ["not_sent"]
+    assert world.delivered()[0]["buzzed"] is True and len(buzzes) == 1
     world.push_result = True
     ok, detail = await world.resend(card)
     assert ok, detail
@@ -992,3 +1056,75 @@ async def test_a_removed_phone_waiting_answer_is_marked_not_sent(
     assert world.outcomes() == ["not_sent"]
     assert world.pushed == []
     devices.reset()
+
+
+# --- a window of Claude Code's own over the agent's box -----------------------
+
+
+@pytest.mark.asyncio
+async def test_an_answer_reaches_the_agent_with_the_offer_over_the_box(world):
+    card = _parked(world.store)
+    term = world.windowed(offer_one)
+    buzzes = world.phone()
+    ok, detail = await world.answer(card)
+    assert ok, detail
+    await world.settle()
+    assert term.writes[0] == "\x1b" and term.writes.count("\x1b") == 1
+    assert term.enters == 1
+    assert term.words.count("keep it") == 1
+    assert world.delivery(card) == ""
+    assert world.outcomes() == ["arrived"] and buzzes == []
+    assert world.delivered()[0]["buzzed"] is False
+
+
+@pytest.mark.asyncio
+async def test_an_answer_refused_by_a_window_over_the_box_can_be_sent_again(
+        world):
+    card = _parked(world.store)
+    term = world.windowed(model_list)
+    buzzes = world.phone()
+    ok, _ = await world.answer(card)
+    assert ok
+    assert term.writes == []
+    assert world.delivery(card) == dd.NOT_SENT
+    assert world.published(card)["decision_undelivered"] == dd.WINDOW_LINE
+    assert world.delivered()[0]["buzzed"] is True
+    assert buzzes == [{
+        "title": "Your answer did not arrive", "badge": buzzes[0]["badge"],
+        "kind": "attention", "work": "rework the store",
+        "card_id": card["id"],
+        "need": "Close the window in its terminal, then press Send again"}]
+    assert await world.resend(card) == (False, dm.TERMINAL_WINDOW_REFUSAL)
+    assert term.writes == [] and len(buzzes) == 1
+    assert world.published(card)["decision_undelivered"] == dd.WINDOW_LINE
+    term.window = None
+    term._draw()
+    ok, detail = await world.resend(card)
+    assert ok, detail
+    await world.settle()
+    assert term.enters == 1 and term.words.count("keep it") == 1
+    assert world.delivery(card) == ""
+
+
+@pytest.mark.asyncio
+async def test_one_buzz_per_question_with_a_window_over_the_box(world):
+    card = _parked(world.store)
+    world.windowed(model_list)
+    buzzes = world.phone()
+    await world.answer(card)
+    assert world.d._answer_buzz(world.store.get(card["id"]), True) is False
+    assert len(buzzes) == 1
+    other = "Which index?"
+    await world.d.flag_decision_by_session(SID, other)
+    await world.d.answer_card_decision(card["id"], "the old one", other)
+    assert world.delivery(card) == dd.NOT_SENT
+    # The new question's own buzz goes out between them.
+    assert [b["title"] for b in buzzes].count("Your answer did not arrive") == 2
+    # Send again on a kept answer is a press read at once: no buzz.
+    world.store.mark_decision_delivery(
+        card["id"], SID, other, (dd.NOT_SENT,), dd.HELD)
+    await world.d._publish_board()
+    world.d._answer_buzzed.clear()
+    await world.resend(card, "the old one", other)
+    assert world.delivery(card) == dd.NOT_SENT
+    assert [b["title"] for b in buzzes].count("Your answer did not arrive") == 2
