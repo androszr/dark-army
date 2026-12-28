@@ -177,8 +177,8 @@ def test_the_commit_is_refused_when_the_key_is_not_ignored(
     enrollment.migrate_key_folders()
     git(old, "add", "-A")
     git(side, "add", "-A")
-    for folder in (old, side):
-        assert ".dark-army/key" not in git(folder, "ls-files").stdout.split()
+    assert ".dark-army/key" not in git(old, "ls-files").stdout.split()
+    assert ".dark-army/key" not in git(side, "ls-files").stdout.split()
 
 
 def test_the_first_commit_neither_signs_nor_runs_hooks(tmp_path, identity):

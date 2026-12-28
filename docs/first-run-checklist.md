@@ -264,6 +264,11 @@ with **Open terminal**, which opens that very terminal. The line goes when the
 session reports or the terminal ends. Dark Army writes nothing into Claude's
 own files to get past those screens.
 
+A key git still shows after enrolment (a project tracking its own
+`.dark-army/.gitignore`) is named in the clone's `info/exclude`
+(`_keep_key_ignored`, at enrolment and each launch). A started Claude that
+says nothing is `quiet_launch.py`.
+
 ## An agent's first press
 
 The first **start** of the Chief Agent, the Delivery Lead, Support Agents or

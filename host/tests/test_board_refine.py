@@ -191,10 +191,12 @@ async def test_refinement_dispatches_the_card_tool(
     assert "dark_army_attach_plan" in argv[-1]
     # The written-out Start orders, one card or several, end the run the same
     # way, and keep the tab while a hand check is left to read.
-    for orders in (plain_prompts.build_orders("plans/x.md"),
-                   "\n".join(plain_prompts.batch_build_head(2))):
-        assert "dark-army-close-out --done" in orders
-        assert "numbered steps" in orders and "leave this tab open" in orders
+    one = plain_prompts.build_orders("plans/x.md")
+    several = "\n".join(plain_prompts.batch_build_head(2))
+    assert "dark-army-close-out --done" in one
+    assert "numbered steps" in one and "leave this tab open" in one
+    assert "dark-army-close-out --done" in several
+    assert "numbered steps" in several and "leave this tab open" in several
     folder = ".agents" if tool == "codex" else ".claude"
     assert not REAL_HAS_SKILL(str(tmp_path), tool, "buildidea")
     skill = tmp_path / folder / "skills" / "buildidea"

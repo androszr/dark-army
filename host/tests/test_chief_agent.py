@@ -62,12 +62,12 @@ async def test_the_chief_opens_once_with_his_own_brief_and_grant(
         # before the record was kept is read off each agent's own file.
         assert "chief" in snap["opened"]
         assert d._mission["opened"] == ["chief"]
-        files = [tmp_path / name for name in ("scout", "fixes", "queue")]
+        files = scout, fixes, queue = (
+            tmp_path / "scout", tmp_path / "fixes", tmp_path / "queue")
         assert mission.opened_before(*files) == frozenset()
-        for path, body in zip(files, (
-                '{"on": false}', '{"first_on": 5}',
-                '{"items": [{"source": "chief"}]}')):
-            path.write_text(body, encoding="utf-8")
+        scout.write_text('{"on": false}', encoding="utf-8")
+        fixes.write_text('{"first_on": 5}', encoding="utf-8")
+        queue.write_text('{"items": [{"source": "chief"}]}', encoding="utf-8")
         assert mission.opened_before(*files) == {"scout", "delivery", "chief"}
         # A second press finds him alive and spawns nothing.
         _ready(d)

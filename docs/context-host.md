@@ -230,9 +230,8 @@ its submodules, and the session state model. `board.py`, `dispatch.py` and
     The map section: `docs/fleet-map-contract.md`.
 
     **The loopback door has a desk token and a session token.** The desk
-    token is memory only, is there only once the port is bound (the panel reads
-    it as proof the port is Dark Army's) and reaches the panel over its stdin
-    pipe; the file
+    token is memory only, set once the port binds, reaching the panel on
+    stdin; the file
     is the session token, which only closes terminals, pops the panel and
     reads (`_session_authorised`, `SESSION_ACTIONS`, `SESSION_READS`;
     `docs/transport-contract.md`, *The loopback door has two tokens*).
@@ -554,7 +553,7 @@ its submodules, and the session state model. `board.py`, `dispatch.py` and
     The hook socket authenticates nothing. Enrolling a project writes
     `<root>/.dark-army/key` (0600, in a 0700 folder whose own `.gitignore`
     is `*`, plus a `.dark-army/` line appended once to that project's
-    `.gitignore` where it is a git repository with no commit yet; a key git still shows is named in the clone's `info/exclude`, `_keep_key_ignored`, at enrolment and each launch) and records its **SHA-256 digest** — never the
+    `.gitignore` where it is a git repository with no commit yet) and records its **SHA-256 digest** — never the
     key — in `~/.dark-army/enrollment.json` (`paths._PRIVATE_FILES`).
     **Enrolling starts git** (`_start_git`, `_first_commit`): a root in no
     work tree gets `git init -b main` (never nested) and, with no commit yet,
@@ -596,9 +595,6 @@ its submodules, and the session state model. `board.py`, `dispatch.py` and
     go quiet from one filter. Dispatch alone re-checks: `_dispatch_card_locked`
     and `_refine_card_locked` refuse an unenrolled root at the instant of the
     press, and `_known_project_roots()` is intersected with the ledger.
-
-    **A started Claude that says nothing** is `quiet_launch.py`
-    (`docs/first-run-checklist.md`).
 
     **A quiet machine says why.** `enrollment_snapshot()` feeds both
     `ApiServer.state()["enrollment"]` and the panel; **no key and no digest
