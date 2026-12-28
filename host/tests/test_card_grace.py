@@ -119,6 +119,12 @@ def test_the_end_of_a_stretch_is_logged_with_its_outcome(caplog):
         await d._handle_message(_tool())
     asyncio.run(go())
     assert "Needs-you ended for s: self_resumed after 0s" in caplog.text
+    # A line Dark Army typed ends the next one: nobody answered it.
+    d._raise_card("s", _stop())
+    asyncio.run(d._handle_message({
+        "event": "dismiss", "hook": "UserPromptSubmit", "session_id": "s",
+        "own_prompt": True}))
+    assert "Needs-you ended for s: own_prompt after" in caplog.text
 
 
 @pytest.mark.parametrize("msg,outcome", [

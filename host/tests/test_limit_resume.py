@@ -492,6 +492,11 @@ def test_limit_stop_that_keeps_failing_or_is_given_up_on_is_a_wait_once(
             "event": "dismiss", "hook": "UserPromptSubmit",
             "session_id": "s1"})
         daemon._decide_limit_resumes(_snapshot())  # the episode is dropped
+        # Nobody typed these, so the count of stops goes on.
+        for mark in ("machine_prompt", "own_prompt"):
+            await daemon._handle_message({
+                "event": "dismiss", "hook": "UserPromptSubmit",
+                "session_id": "s1", mark: True})
 
     async def recheck():
         await daemon._recheck_parked_turns()

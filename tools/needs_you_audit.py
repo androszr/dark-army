@@ -9,8 +9,9 @@ A *stretch* runs from a raised Stop or idle-Notification card to the first
 event that ends it. Logs from a build with the `Needs-you ended` line read
 that line; older logs are rebuilt from the hook messages. How it ended:
 `finished` (the run had ended on a report), `self_resumed` (it carried on
-by itself), `machine_prompt` (a helper or task reported back), `person` (a
-person typed or answered), `ended`, `dismissed`, `withdrawn` (Dark Army took
+by itself), `machine_prompt` (a helper or task reported back), `own_prompt`
+(a line of Dark Army's own started a turn), `person` (a person typed or
+answered), `ended`, `dismissed`, `withdrawn` (Dark Army took
 its own card back), `parked`.
 
 "By cause" counts every wait the daemon logged with its cause: false is one
@@ -55,8 +56,8 @@ RAISED = re.compile(r"^Needs-you raised for (\S+): cause=(\w+) row=(\w+) "
 TOLD = re.compile(r"^Needs-you told for (\S+)")
 
 RESUME_EVENTS = {"tool_use", "tool_done", "tool_failed", "subagent_start"}
-OUTCOMES = ("finished", "self_resumed", "machine_prompt", "person", "ended",
-            "dismissed", "withdrawn", "parked")
+OUTCOMES = ("finished", "self_resumed", "machine_prompt", "own_prompt",
+            "person", "ended", "dismissed", "withdrawn", "parked")
 FALSE_OUTCOMES = ("self_resumed", "machine_prompt", "withdrawn", "dismissed")
 
 

@@ -4632,8 +4632,10 @@ class BobDaemon(BoardVerbsMixin, CardSizeMixin, IssueVerbsMixin,
             held = self._session_states.get(session_id) or {}
             self.__dict__.setdefault("_turn_prompt", {})[session_id] = (
                 self._prompt_submits[session_id], time.time(),
-                held.get("state") in ("working", "thinking")
-                and not held.get("turn_parked_at"))
+                # Dark Army's own line is never the hand-off's.
+                msg.get("own_prompt") is True
+                or (held.get("state") in ("working", "thinking")
+                    and not held.get("turn_parked_at")))
             if msg.get("own_prompt") is True:
                 self._own_submits[session_id] = (
                     self._own_submits.get(session_id, 0) + 1)
@@ -4755,6 +4757,8 @@ class BobDaemon(BoardVerbsMixin, CardSizeMixin, IssueVerbsMixin,
                 outcome = "ended"
             elif msg.get("machine_prompt") is True:
                 outcome = "machine_prompt"
+            elif msg.get("own_prompt") is True:
+                outcome = "own_prompt"
             else:
                 outcome = "person"
             self._drop_card(session_id, outcome)
@@ -9274,8 +9278,14 @@ class BobDaemon(BoardVerbsMixin, CardSizeMixin, IssueVerbsMixin,
             self._forget_session(session_id, "ended")
         elif step.hook == "UserPromptSubmit":
             machine = bool(getattr(step, "machine_prompt", False))
-            who = self._lead_note_turn(
-                session_id, machine, bool(getattr(step, "own_prompt", False)))
+            own = bool(getattr(step, "own_prompt", False))
+            who = self._lead_note_turn(session_id, machine, own)
+            # Only the person's own prompt starts the count of limit stops
+            # again, never Dark Army's `continue` or a line nobody typed.
+            policy = getattr(self, "_limit_resume", None)
+            if not machine and not own and (
+                    policy is None or session_id not in policy.sending()):
+                self.__dict__.get("_limit_stops", {}).pop(session_id, None)
             self._step_prompt(session_id, step.now, machine=machine)
             self._lead_note_started(session_id, who)
             if not machine:
@@ -9316,10 +9326,6 @@ class BobDaemon(BoardVerbsMixin, CardSizeMixin, IssueVerbsMixin,
         entry.pop("turn_closing", None)
         entry.pop("asked_chief", None)
         entry.pop("limit_hidden", None)
-        # Dark Army's own `continue` keeps the count of stops it did not cure.
-        policy = getattr(self, "_limit_resume", None)
-        if policy is None or session_id not in policy.sending():
-            self.__dict__.get("_limit_stops", {}).pop(session_id, None)
         if entry.get("ask_note") in _HELD_NOTES.values():
             entry["ask_note"] = ""
         getattr(self, "_parked_turns", {}).pop(session_id, None)
