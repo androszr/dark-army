@@ -10253,6 +10253,8 @@ class BoardVerbsMixin:
                 # Extra tabs outlive a fresh main terminal: they are their
                 # own terminals (`open_mission_tab`).
                 "extras": list((self._mission or {}).get("extras") or []),
+                # Which team agents were ever opened is kept for good.
+                "opened": sorted(mission.opened_kinds(self._mission)),
                 # And so does the name a person gave the main tab.
                 "main_name": mission.clean_tab_name(
                     (self._mission or {}).get("main_name")),
@@ -10628,6 +10630,10 @@ class BoardVerbsMixin:
                 entry["name"] = (SUPPORT_TAB_NAME if not live_support
                                  else f"{SUPPORT_TAB_NAME} {len(live_support) + 1}")
             self._set_mission_extras(live + [entry])
+            kind = single or ("support" if support else "")
+            if kind:
+                self._mission = {**self._mission, "opened": sorted(
+                    mission.opened_kinds(self._mission) | {kind})}
             await loop.run_in_executor(None, self._save_mission)
             self._adhoc_launches[secrets.token_hex(4)] = {
                 "project": label, "root": canonical, "handle": handle,
@@ -10861,6 +10867,10 @@ class BoardVerbsMixin:
             "root": str(record.get("root") or ""),
             "name": mission.NAME,
             "opened_at": float(record.get("opened_at") or 0.0),
+            # Team agents this Mac has opened before, by kind.
+            "opened": sorted(mission.opened_kinds(record)
+                             | getattr(self, "_team_opened_before",
+                                       frozenset())),
             # Extra tabs opened with the Comm tab's +, oldest first.
             "tabs": tabs,
             # What the + offers: Claude or the local model, composed here

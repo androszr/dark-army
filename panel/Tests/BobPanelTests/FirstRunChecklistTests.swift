@@ -369,14 +369,21 @@ final class FirstRunChecklistTests: XCTestCase {
     func testCompletionDefaultsFalseAndRoundTrips() throws {
         // An agent asks first only for somebody who has never opened it: a
         // set-up install counts as having opened them all.
-        XCTAssertEqual(FirstVisit.seeded(saved: nil, setUp: true),
+        // A Mac already set up has visited all; a newcomer shown the list
+        // has visited none, even once they complete it; a record stands.
+        XCTAssertEqual(FirstVisit.settled(saved: nil, listShown: false,
+                                          completed: true),
                        FirstVisit.places.map(\.rawValue))
-        XCTAssertEqual(FirstVisit.seeded(saved: nil, setUp: false), [])
-        XCTAssertEqual(FirstVisit.seeded(saved: ["scout"], setUp: true), ["scout"])
-        XCTAssertTrue(FirstVisit.asks(.chief, visited: [], open: false))
-        XCTAssertFalse(FirstVisit.asks(.chief, visited: ["chief"], open: false))
-        XCTAssertFalse(FirstVisit.asks(.chief, visited: [], open: true))
-        XCTAssertFalse(FirstVisit.asks(.leads, visited: [], open: false))
+        XCTAssertEqual(FirstVisit.settled(saved: nil, listShown: true,
+                                          completed: false), [])
+        XCTAssertNil(FirstVisit.settled(saved: nil, listShown: false,
+                                        completed: false))
+        XCTAssertNil(FirstVisit.settled(saved: [], listShown: false,
+                                        completed: true))
+        XCTAssertTrue(FirstVisit.asks(.chief, visited: [], opened: []))
+        XCTAssertFalse(FirstVisit.asks(.chief, visited: ["chief"], opened: []))
+        XCTAssertFalse(FirstVisit.asks(.chief, visited: [], opened: ["chief"]))
+        XCTAssertFalse(FirstVisit.asks(.leads, visited: [], opened: []))
         XCTAssertFalse(PanelPlacement.checklistCompleted())
         PanelPlacement.saveChecklistCompleted(true)
         XCTAssertTrue(PanelPlacement.checklistCompleted())

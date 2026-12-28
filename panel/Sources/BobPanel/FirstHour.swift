@@ -174,13 +174,15 @@ extension WindowPlace: Identifiable {
 }
 
 /// The team places that start an agent on the first press. Somebody who has
-/// opened one before is never asked; everybody already set up counts as
-/// having opened them all.
+/// opened one before is never asked.
 enum FirstVisit {
     /// The places asked about, by `WindowPlace`'s raw name.
     static let places: [WindowPlace] = [.chief, .delivery, .support, .scout]
 
     static let openWord = "Open"
+
+    /// Said by a spoken hold that would have started him.
+    static let talkRefusal = "Open the Chief Agent from the window once first."
 
     /// The one sentence shown before the first start.
     static func sentence(_ place: WindowPlace) -> String {
@@ -202,22 +204,73 @@ enum FirstVisit {
         }
     }
 
-    /// The record to start from: what is saved, else every place for somebody
-    /// already set up and none for a newcomer.
-    static func seeded(saved: [String]?, setUp: Bool) -> [String] {
-        saved ?? (setUp ? places.map(\.rawValue) : [])
+    /// Whether this start shows the sentence first. `visited` is the panel's
+    /// own record, `opened` what the Mac has seen opened.
+    static func asks(_ place: WindowPlace, visited: [String],
+                     opened: [String]) -> Bool {
+        places.contains(place) && !visited.contains(place.rawValue)
+            && !opened.contains(place.rawValue)
     }
 
-    /// Whether this press shows the sentence instead of starting the agent.
-    static func asks(_ place: WindowPlace, visited: [String], open: Bool) -> Bool {
-        places.contains(place) && !open && !visited.contains(place.rawValue)
+    /// What to record once the opening has decided what this Mac is, or nil
+    /// to record nothing: a list already saved stands; a newcomer who was
+    /// shown the setup list has visited none, so completing it later never
+    /// counts for them; a Mac already set up has visited all.
+    static func settled(saved: [String]?, listShown: Bool,
+                        completed: Bool) -> [String]? {
+        if saved != nil { return nil }
+        if listShown { return [] }
+        return completed ? places.map(\.rawValue) : nil
+    }
+}
+
+/// The one gate every start of a team agent passes, wherever it was pressed.
+/// Opening one that already runs never comes here.
+@MainActor
+final class FirstVisitGate: ObservableObject {
+    static let shared = FirstVisitGate()
+
+    struct Ask: Identifiable {
+        let place: WindowPlace
+        let start: () -> Void
+        var id: String { place.rawValue }
     }
 
-    static func load() -> [String] {
-        let visited = seeded(saved: PanelPlacement.agentsVisited(),
-                             setUp: PanelPlacement.checklistCompleted())
-        PanelPlacement.saveAgentsVisited(visited)
-        return visited
+    /// The question on screen.
+    @Published var pending: Ask?
+
+    /// Run `start` now, or ask first.
+    func start(_ place: WindowPlace, opened: [String],
+               _ start: @escaping () -> Void) {
+        guard FirstVisit.asks(place,
+                              visited: PanelPlacement.agentsVisited() ?? [],
+                              opened: opened) else {
+            start()
+            return
+        }
+        pending = Ask(place: place, start: start)
+    }
+
+    /// The person answered **Open**.
+    func confirm(_ ask: Ask) {
+        pending = nil
+        var visited = PanelPlacement.agentsVisited() ?? []
+        if !visited.contains(ask.place.rawValue) {
+            visited.append(ask.place.rawValue)
+            PanelPlacement.saveAgentsVisited(visited)
+        }
+        PanelAnalytics.track("first_hour_pressed",
+                             ["what": "first_agent", "agent": ask.place.rawValue])
+        ask.start()
+    }
+
+    /// The opening has decided (`FirstVisit.settled`).
+    func settle(listShown: Bool, completed: Bool) {
+        if let record = FirstVisit.settled(
+            saved: PanelPlacement.agentsVisited(), listShown: listShown,
+            completed: completed) {
+            PanelPlacement.saveAgentsVisited(record)
+        }
     }
 }
 

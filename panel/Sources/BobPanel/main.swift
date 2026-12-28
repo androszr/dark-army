@@ -236,6 +236,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         // this process's, and the windows join neither `publishSeen()` nor
         // `client.visible`.
         TalkController.shared.attach(client: client)
+        TalkController.shared.mayStartChief = { [weak client] in
+            !FirstVisit.asks(.chief,
+                             visited: PanelPlacement.agentsVisited() ?? [],
+                             opened: client?.snapshot.mission.opened ?? [])
+        }
         // `ui_look` rides the event, and Classic look arrives with the first
         // context push, so the one `panel_opened` of this launch waits for it
         // (the desk token lands in the same push) and is sent exactly once.

@@ -287,9 +287,8 @@ struct PanelView: View {
     /// The remembered completion, read once from `panel-position.json` and
     /// written back the moment it becomes true.
     @State private var checklistCompleted = PanelPlacement.checklistCompleted()
-    /// The team places opened before (`FirstVisit`), and the one being asked.
-    @State private var agentsVisited = FirstVisit.load()
-    @State private var firstVisit: WindowPlace?
+    /// The first-press question (`FirstVisitGate`).
+    @ObservedObject private var firstVisit = FirstVisitGate.shared
     @State private var quietShown: QuietLaunch?
     /// The checklist's Enrol press: in flight, and the daemon's last refusal.
     @State private var checklistEnrolling = false
@@ -782,14 +781,10 @@ struct PanelView: View {
             QuietTerminalSheet(launch: launch, client: client,
                                close: { quietShown = nil })
         }
-        .sheet(item: $firstVisit) { place in
-            FirstVisitSheet(place: place, cancel: { firstVisit = nil }) {
-                firstVisit = nil
-                PanelAnalytics.track("first_hour_pressed",
-                                     ["what": "first_agent", "agent": place.rawValue])
-                visited(place)
-                goPlace(place)
-            }
+        .sheet(item: $firstVisit.pending) { ask in
+            FirstVisitSheet(place: ask.place,
+                            cancel: { firstVisit.pending = nil },
+                            open: { firstVisit.confirm(ask) })
         }
         .onReceive(NotificationCenter.default.publisher(for: .panelShowSetup)) { _ in
             showSetupAgain()
@@ -872,7 +867,8 @@ struct PanelView: View {
     private func placeBar(for place: WindowPlace) -> PlaceBar {
         let shown = boardMirror.projectFilter
         var bar = PlaceBar(title: place.title, detail: WindowToolbar.detail(
-            shown: shown, order: client.snapshot.board.projects.map(\.name), link: client.link))
+            shown: shown, order: client.snapshot.board.projects.map(\.name), link: client.link,
+            blocked: !client.context.apiBlocked.isEmpty))
         switch place {
         case .board: bar.search = .board
         case .library:
@@ -1569,13 +1565,6 @@ struct PanelView: View {
     private func goPlace(_ place: WindowPlace, via: PanelVia? = nil) {
         actions.disarm()
         if let via { PanelUsage.shared.stamp(via) }
-        // A first press on an agent says what it will do before it starts.
-        if FirstVisit.asks(place, visited: agentsVisited,
-                           open: agentTabOpen(place)) {
-            firstVisit = place
-            return
-        }
-        visited(place)
         switch place {
         case .chief:
             openChiefFromBanner(surface: "rail")
@@ -1588,34 +1577,38 @@ struct PanelView: View {
             if let tab = ProjectRailRules.deliveryTab(in: client.snapshot.mission) {
                 openMissionTab(tab.id)
             } else {
-                nav.agentNotes[.delivery] = nil
-                Task { @MainActor in
-                    let result = await client.deliveryOpen()
-                    guard result.ok else {
-                        nav.agentNotes[.delivery] = result.detail.isEmpty
-                            ? DeliveryLead.refusedNote : result.detail
-                        return
+                startTeamAgent(.delivery) {
+                    nav.agentNotes[.delivery] = nil
+                    Task { @MainActor in
+                        let result = await client.deliveryOpen()
+                        guard result.ok else {
+                            nav.agentNotes[.delivery] = result.detail.isEmpty
+                                ? DeliveryLead.refusedNote : result.detail
+                            return
+                        }
+                        let id = result.detail
+                        await client.awaitMissionTab(id)
+                        openMissionTab(id)
                     }
-                    let id = result.detail
-                    await client.awaitMissionTab(id)
-                    openMissionTab(id)
                 }
             }
         case .support:
             if let tab = ProjectRailRules.supportTab(in: client.snapshot.mission) {
                 openMissionTab(tab.id)
             } else {
-                nav.agentNotes[.support] = nil
-                Task { @MainActor in
-                    let result = await client.supportOpen()
-                    guard result.ok else {
-                        nav.agentNotes[.support] = result.detail.isEmpty
-                            ? WindowBannerRules.supportRefused : result.detail
-                        return
+                startTeamAgent(.support) {
+                    nav.agentNotes[.support] = nil
+                    Task { @MainActor in
+                        let result = await client.supportOpen()
+                        guard result.ok else {
+                            nav.agentNotes[.support] = result.detail.isEmpty
+                                ? WindowBannerRules.supportRefused : result.detail
+                            return
+                        }
+                        let id = result.detail
+                        await client.awaitMissionTab(id)
+                        openMissionTab(id)
                     }
-                    let id = result.detail
-                    await client.awaitMissionTab(id)
-                    openMissionTab(id)
                 }
             }
         case .scout:
@@ -1623,7 +1616,7 @@ struct PanelView: View {
                 openMissionTab(tab.id)
             } else {
                 nav.go(.scout)
-                openScout()
+                startTeamAgent(.scout) { openScout() }
             }
         case .terminals:
             aimTerminals(at: selected)
@@ -1719,7 +1712,7 @@ struct PanelView: View {
     private var scoutPlace: some View {
         ScoutPlace(open: ProjectRailRules.isScout(leadSelected, mission: snapshot.mission),
                    note: scoutOpening ? "Opening Scout." : nav.agentNotes[.scout] ?? "",
-                   onOpen: { openScout() },
+                   onOpen: { startTeamAgent(.scout) { openScout() } },
                    chat: { missionColumn },
                    ideas: { scoutingList })
     }
@@ -2410,16 +2403,18 @@ struct PanelView: View {
             opened()
             return
         }
-        Task { @MainActor in
-            let result = await client.chiefOpen()
-            guard result.ok else { return }
-            let id = result.detail
-            await client.awaitMissionTab(id)
-            if let tab = client.snapshot.mission.tabs.first(where: { $0.id == id }) {
-                CommDrafts.restore(tab.sessionId, prefill)
-                opened()
+        startTeamAgent(.chief) {
+            Task { @MainActor in
+                let result = await client.chiefOpen()
+                guard result.ok else { return }
+                let id = result.detail
+                await client.awaitMissionTab(id)
+                if let tab = client.snapshot.mission.tabs.first(where: { $0.id == id }) {
+                    CommDrafts.restore(tab.sessionId, prefill)
+                    opened()
+                }
+                pressSupport(id)
             }
-            pressSupport(id)
         }
     }
 
@@ -2431,18 +2426,24 @@ struct PanelView: View {
             pressSupport(tab.id)
             return
         }
-        nav.agentNotes[.chief] = nil
-        Task { @MainActor in
-            let result = await client.chiefOpen()
-            guard result.ok else {
-                nav.agentNotes[.chief] = result.detail.isEmpty
-                    ? ChiefAgent.refusedNote : result.detail
-                return
+        startTeamAgent(.chief) {
+            nav.agentNotes[.chief] = nil
+            Task { @MainActor in
+                let result = await client.chiefOpen()
+                guard result.ok else {
+                    nav.agentNotes[.chief] = result.detail.isEmpty
+                        ? ChiefAgent.refusedNote : result.detail
+                    return
+                }
+                let id = result.detail
+                await client.awaitMissionTab(id)
+                pressSupport(id)
             }
-            let id = result.detail
-            await client.awaitMissionTab(id)
-            pressSupport(id)
         }
+    }
+
+    private func startTeamAgent(_ place: WindowPlace, _ start: @escaping () -> Void) {
+        firstVisit.start(place, opened: client.snapshot.mission.opened, start)
     }
 
     /// The talk bubble's **Open Comm**: the main Lead's chat, where a hold that
@@ -3200,6 +3201,11 @@ struct PanelView: View {
             checklistCompleted = true
             PanelPlacement.saveChecklistCompleted(true)
         }
+        if onboarding.decided {
+            FirstVisitGate.shared.settle(
+                listShown: onboarding.placement == .checklist,
+                completed: checklistCompleted)
+        }
     }
 
     /// B5: no folder of the person's own is enrolled yet, so the checklist
@@ -3260,24 +3266,6 @@ struct PanelView: View {
         onboarding.placement = .checklist
         nav.go(.dashboard)
         advanceChecklist()
-    }
-
-    private func agentTabOpen(_ place: WindowPlace) -> Bool {
-        let mission = client.snapshot.mission
-        switch place {
-        case .chief: return ProjectRailRules.chiefTab(in: mission) != nil
-        case .delivery: return ProjectRailRules.deliveryTab(in: mission) != nil
-        case .support: return ProjectRailRules.supportTab(in: mission) != nil
-        case .scout: return ProjectRailRules.scoutTab(in: mission) != nil
-        default: return false
-        }
-    }
-
-    private func visited(_ place: WindowPlace) {
-        guard FirstVisit.places.contains(place),
-              !agentsVisited.contains(place.rawValue) else { return }
-        agentsVisited.append(place.rawValue)
-        PanelPlacement.saveAgentsVisited(agentsVisited)
     }
 
     /// The strip over the page: a quiet launch anywhere, what the Mac lacks

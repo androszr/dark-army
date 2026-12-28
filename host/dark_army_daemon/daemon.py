@@ -3097,6 +3097,11 @@ class BobDaemon(BoardVerbsMixin, CardSizeMixin, IssueVerbsMixin,
         # `_save_mission` on the executor; the terminal itself is the
         # broker's across a restart, this is only how to find it again.
         self._mission: dict = mission.load_record(paths_mod.MISSION_PATH)
+        # The team agents opened before this was recorded (`mission.opened`):
+        # the panel's first-press question is for the others.
+        self._team_opened_before = mission.opened_before(
+            paths_mod.SCOUT_AGENT_PATH, paths_mod.FACTORY_FIXES_PATH,
+            paths_mod.CHIEF_QUEUE_PATH)
         # Rebuild & restart's published facts (`rebuild_state`): the menu-bar
         # app owns the truth and tells us through `set_rebuild_state`; a
         # fresh process is seeded from the stamp the last successful rebuild

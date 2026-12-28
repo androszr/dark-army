@@ -557,6 +557,12 @@ final class WindowFixRuleTests: XCTestCase {
         XCTAssertEqual(LookPill(kind: .connecting, action: {}).words, "Connecting…")
         XCTAssertEqual(WindowToolbar.detail(shown: [], order: [], link: .connecting),
                        "All projects")
+        // Another program holds the port: neither clear nor live.
+        XCTAssertEqual(WindowToolbar.pill(link: .live, needs: 0, blocked: true),
+                       .notAnswering("Not connected"))
+        XCTAssertEqual(WindowToolbar.detail(shown: [], order: [], link: .live,
+                                            blocked: true),
+                       "All projects · not connected")
     }
 
     func testThePhoneLinkBannerSaysSinceWhen() throws {
