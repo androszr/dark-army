@@ -850,18 +850,12 @@ struct MissionChatPane: View {
             : agent.tabGone ? MessageRoute.tabGone : ""
         return .of(terminal: canSend, channel: agent.channel, replyVia: agent.replyVia,
                    stopped: a.category == .waiting || a.category == .sleeping,
-                   asking: asking, replyReaches: permissions.isEmpty && replyReaches,
+                   asking: asking,
+                   replyReaches: MessageRoute.replyReaches(
+                    permission: !permissions.isEmpty,
+                    ownWords: ChiefTalkPick.ownWordsQuestion(questions) != nil,
+                    shape: ask?.shape),
                    gone: ended, note: note)
-    }
-
-    /// Whether a reply can answer the open question: one asked in words, or
-    /// one that cannot be answered by a button from here.
-    private var replyReaches: Bool {
-        if ChiefTalkPick.ownWordsQuestion(questions) != nil { return true }
-        switch ask?.shape {
-        case .row, .readOnly: return true
-        default: return false
-        }
     }
 
     private var field: some View {

@@ -372,45 +372,7 @@ extension AppDelegate {
                 // text box is given up first, then the list under the coral
                 // label, the floating Chief column, an open report, the open
                 // agent and the drill; then Back. It never hides the window.
-                let onBoard = RailLayout.boardOnShow(self.windowNav.spot)
-                switch RailLayout.escapeRung(editing: self.keys.editing,
-                                             filterActive: self.keys.filterActive,
-                                             listOpen: self.keys.listOpen,
-                                             columnOpen: self.windowNav.column.overlayOpen,
-                                             boardLook: onBoard && self.boardState.look != nil,
-                                             boardShip: onBoard && self.boardState.shipOpen,
-                                             boardSearching: onBoard && self.boardState.searching,
-                                             boardPicked: onBoard && !self.boardState.pick.isEmpty,
-                                             detailOpen: self.keys.detailOpen,
-                                             drilledIn: self.keys.drilledIn) {
-                case .endEditing:
-                    // Ends typing, or clears the search that is left: a
-                    // filter is a thing you back out of even when the field
-                    // no longer has focus. A focused reply field's caret
-                    // lives inside its own view, so it is resigned here too.
-                    if onBoard, self.boardState.searchFocused { self.boardState.clearWords() }
-                    self.keys.escapeText()
-                    self.panel?.makeFirstResponder(nil)
-                case .closeList:
-                    self.keys.send(.closeList)
-                case .closeColumn:
-                    self.windowNav.column.overlayOpen = false
-                case .closeLook:
-                    self.boardState.look = nil
-                case .closeShip:
-                    self.boardState.shipOpen = false
-                case .clearSearch:
-                    self.boardState.clearSearch()
-                case .clearChoice:
-                    self.boardState.pick.clear()
-                    self.boardState.pickRefusal = ""
-                case .deselect:
-                    self.keys.send(.deselect)
-                case .popDrill:
-                    self.keys.send(.back)
-                case .back:
-                    self.keys.send(.leavePlace)
-                }
+                self.backOut()
                 return nil
             }
             // **The board's own keys** (`BoardKeys`, the one table), before
@@ -502,6 +464,49 @@ extension AppDelegate {
                 return nil
             }
             return event
+        }
+    }
+
+    /// Escape in the main window: the one thing that is innermost goes.
+    func backOut() {
+        let onBoard = RailLayout.boardOnShow(windowNav.spot)
+        switch RailLayout.escapeRung(editing: keys.editing,
+                                     filterActive: keys.filterActive,
+                                     listOpen: keys.listOpen,
+                                     columnOpen: windowNav.column.overlayOpen,
+                                     boardLook: onBoard && boardState.look != nil,
+                                     boardShip: onBoard && boardState.shipOpen,
+                                     boardSearching: onBoard && boardState.searching,
+                                     boardPicked: onBoard && !boardState.pick.isEmpty,
+                                     detailOpen: keys.detailOpen,
+                                     drilledIn: keys.drilledIn) {
+        case .endEditing:
+            // Ends typing, or clears the search that is left: a
+            // filter is a thing you back out of even when the field
+            // no longer has focus. A focused reply field's caret
+            // lives inside its own view, so it is resigned here too.
+            if onBoard, boardState.searchFocused { boardState.clearWords() }
+            keys.escapeText()
+            panel?.makeFirstResponder(nil)
+        case .closeList:
+            keys.send(.closeList)
+        case .closeColumn:
+            windowNav.column.overlayOpen = false
+        case .closeLook:
+            boardState.look = nil
+        case .closeShip:
+            boardState.shipOpen = false
+        case .clearSearch:
+            boardState.clearSearch()
+        case .clearChoice:
+            boardState.pick.clear()
+            boardState.pickRefusal = ""
+        case .deselect:
+            keys.send(.deselect)
+        case .popDrill:
+            keys.send(.back)
+        case .back:
+            keys.send(.leavePlace)
         }
     }
 }

@@ -687,10 +687,12 @@ def test_the_mac_composer_keeps_up_with_the_terminal():
     ask = pane[pane.index("private func askToClear()"):]
     ask = ask[:ask.index("\n    }\n")]
     assert "title: CommRules.clearQuestion" in ask
+    # A reply never goes under an open permission (`MessageRoute.replyReaches`).
+    assert "permission: !permissions.isEmpty,\n                    ownWords:" in pane
     assert "perform: { press(CommRules.clearLine) }" in ask
     assert pane.count("CommRules.clearLine") == 1, "nothing clears without asking"
     monitor = (PANEL / "KeyMonitor.swift").read_text()
-    assert monitor.index("as? CyberNSTextView") < monitor.index("switch RailLayout.escapeRung(")
+    assert monitor.index("as? CyberNSTextView") < monitor.index("self.backOut()")
     complete = (PANEL / "CommCompletion.swift").read_text()
     assert "/api/comm/complete?session=" in complete
     assert "cwd=" not in complete and "path=" not in complete, "the daemon names the folder"

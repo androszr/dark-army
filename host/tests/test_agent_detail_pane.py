@@ -138,6 +138,7 @@ def test_both_focus_callbacks_gate_the_letter_verbs():
 def test_escape_ladder_reads_rail_layout_in_order():
     main = _read(KEY_MONITOR)
     assert main.count("RailLayout.escapeRung(") == 1
+    assert main.count("self.backOut()") == 1
     ladder = _block(main, "switch RailLayout.escapeRung(")
     ending = ladder.index("case .endEditing")
     order = [ending] + [ladder.index("case .%s" % name) for name in
@@ -147,8 +148,8 @@ def test_escape_ladder_reads_rail_layout_in_order():
     assert order == sorted(order)
     # Escape never puts the window away: the last rung goes Back.
     assert "case .hide" not in ladder
-    assert "self.keys.send(.deselect)" in ladder
-    assert "self.keys.send(.leavePlace)" in ladder
+    assert "keys.send(.deselect)" in ladder
+    assert "keys.send(.leavePlace)" in ladder
 
 
 def test_deselect_intent_and_detail_flag_exist():

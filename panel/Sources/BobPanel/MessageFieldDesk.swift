@@ -50,6 +50,17 @@ enum MessageRoute: Equatable {
         return .none(reason: note.isEmpty ? elsewhere : note)
     }
 
+    /// Whether a reply can answer what stands open: never a permission, else
+    /// a question asked in words, or one no button here answers.
+    static func replyReaches(permission: Bool, ownWords: Bool, shape: AskShape?) -> Bool {
+        guard !permission else { return false }
+        if ownWords { return true }
+        switch shape {
+        case .row, .readOnly: return true
+        default: return false
+        }
+    }
+
     /// What Send does, for its help.
     var help: String {
         switch self {

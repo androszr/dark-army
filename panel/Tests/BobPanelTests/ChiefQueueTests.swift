@@ -159,6 +159,19 @@ final class ChiefQueueTests: XCTestCase {
         XCTAssertEqual(ChiefQueueRules.awakeCount(asks), 2)
         XCTAssertEqual(ChiefQueueRules.snoozedCount(asks), 1)
         XCTAssertEqual(ChiefAsks.count(asks), 2)
+        // The sidebar's Chief row is marked by a queued question that is awake
+        // or by his own session, never by a snoozed one.
+        func marked(_ asks: [ChiefAsk], waits: Bool = false) -> Bool {
+            var snap = Snapshot()
+            snap.mission.chiefAsks = asks
+            snap.mission.tabs = [MissionTab(id: "c", sessionId: "chief-s", chief: true)]
+            if waits { snap.agents.waiting = [Agent.stub(sessionId: "chief-s")] }
+            return WindowSidebar.state(.chief, in: snap).waiting
+        }
+        XCTAssertTrue(marked(asks), "one is awake")
+        XCTAssertFalse(marked([asleep("s")]), "all are snoozed")
+        XCTAssertTrue(marked([], waits: true), "he waits himself")
+        XCTAssertFalse(marked([]))
         XCTAssertFalse(ChiefQueueRules.queueIsUrgent([asleep("s")]))
         XCTAssertTrue(ChiefQueueRules.queueIsUrgent([asleep("s"), ask("a")]))
     }

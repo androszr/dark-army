@@ -80,7 +80,7 @@ def test_escape_is_unchanged_and_the_tabs_ride_one_chord_rung():
     assert "DetailTab" not in triage
     assert "RailLayout.escapeRung(" in monitor
     # One chord rung: `ui_counts.EXACT_COUNTS` counts it once in the monitor.
-    assert monitor.index("TriageKeys.detailChord(") < monitor.index("RailLayout.escapeRung(")
+    assert monitor.index("TriageKeys.detailChord(") < monitor.index("self.backOut()")
 
 
 def test_a_waiting_ask_is_drawn_on_every_tab():

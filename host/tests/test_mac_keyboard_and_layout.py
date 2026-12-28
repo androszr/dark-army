@@ -176,7 +176,7 @@ def test_the_monitor_reads_the_window_keys_once_below_the_terminal_branch():
     chord = code.index("WindowCommands.command(")
     assert code.index("TerminalFocus.holdsCaret(") < chord
     assert chord < code.index("if self.keys.controlFocused { return event }")
-    assert chord < code.index("RailLayout.escapeRung(")
+    assert chord < code.index("self.backOut()")
     assert chord < code.index("guard !self.keys.editing else { return event }")
     # Find steers its own list above the sheet guard.
     palette = code.index("CommandPalette.key(for: event.keyCode)")

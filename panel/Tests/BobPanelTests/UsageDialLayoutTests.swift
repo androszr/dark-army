@@ -44,7 +44,14 @@ final class UsageDialLayoutTests: XCTestCase {
                        size(try main(withFable: false)).height)
     }
 
-    func testTheCentreHasRoomForAFullFigure() {
+    func testTheCentreHasRoomForAFullFigure() throws {
+        // The toolbar's ring: a dash for a figure that is old or not there.
+        func said(_ rest: String) throws -> String {
+            LookRings.figure(UsageDialRules.live(try bars(#"[{"kind":"session"\#(rest)}]"#)[0]))
+        }
+        XCTAssertEqual(try said(#","percent":9"#), "9")
+        XCTAssertEqual(try said(#","percent":9,"stale":true"#), "–")
+        XCTAssertEqual(try said(""), "–")
         XCTAssertGreaterThanOrEqual(UsageDialRings.interior(UsageDialView.ring), 24)
     }
 

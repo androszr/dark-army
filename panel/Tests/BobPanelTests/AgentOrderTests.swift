@@ -95,6 +95,12 @@ final class AgentOrderTests: XCTestCase {
             "idle: adhoc-s quiet-s",
             "finished: dead-s nostamp-s",
         ])
+        XCTAssertEqual(try tile(build(s, waiting: ["lead-s"]), "lead-s").mark, .waiting,
+                       "a running one that waits wears the mark")
+        // Long at rest, asleep or finished and still there: never in a fold.
+        let resting = build(try snapshot(Self.busy), waiting: ["adhoc-s", "quiet-s"])
+        XCTAssertEqual(group(resting, .needsYou).map(\.id), ["quiet-s", "adhoc-s"])
+        XCTAssertTrue(group(resting, .idle).isEmpty)
     }
 
     func testALeadIsWaitingOnlyWhenTheListSaysSo() throws {
@@ -301,6 +307,11 @@ final class AgentOrderTests: XCTestCase {
         XCTAssertEqual(try target("sup-s"), .missionTab("s"))
         XCTAssertEqual(try target("card-s"), .session("card-s"))
         let gone = build(try snapshot(Self.gone))
+        // Jump: a terminal of Dark Army's own or one it can bring forward.
+        XCTAssertTrue(try tile(sections, "main-s").canJump, "its own terminal alone")
+        XCTAssertTrue(try tile(sections, "card-s").canJump, "an editor's terminal alone")
+        XCTAssertFalse(try tile(sections, "adhoc-s").canJump, "no terminal")
+        XCTAssertFalse(try tile(gone, "card:g1").canJump, "nobody is there")
         XCTAssertEqual(AgentPress.target(try tile(gone, "card:g1")), .card("g1"))
         XCTAssertEqual(AgentPress.analytics(try tile(sections, "lead-s")), "lead_open")
         XCTAssertEqual(AgentPress.analytics(try tile(sections, "sup-s")), "support_open")

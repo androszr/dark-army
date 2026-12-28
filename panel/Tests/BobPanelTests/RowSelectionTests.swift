@@ -123,6 +123,58 @@ extension RowSelectionTests {
         XCTAssertNil(RowSelection.step(.inProgress))
     }
 
+    /// Several cards wait behind Undo like one, and what goes is what was
+    /// pressed, read again at the end of the wait.
+    @MainActor
+    func testSeveralCardsWaitForUndoAndAreReadAgain() async {
+        func desk(_ cards: [BoardCard], pick: [String]) -> (BoardPickActions, () -> [BoardPickSend]) {
+            final class Wire { var sent: [BoardPickSend] = [] }
+            let wire = Wire(), state = BoardState(), client = DaemonClient()
+            client.snapshot.board.dispatchEnabled = true
+            client.snapshot.board.cards = cards
+            pick.forEach { state.pick.toggle($0) }
+            let actions = BoardPickActions(
+                state: state, client: client, presses: LookPresses(seconds: 60) { _ in },
+                transport: { wire.sent.append($0); return ActionResult(ok: true, detail: "") })
+            return (actions, { wire.sent })
+        }
+        func settle() async { for _ in 0..<60 { await Task.yield() } }
+        let four = ["a", "b", "c", "d"].map { planned($0) }
+
+        let (undone, none) = desk([prep("a"), prep("b")], pick: ["a", "b"])
+        undone.press()
+        await settle()
+        XCTAssertEqual(none(), [], "a press alone sends nothing")
+        XCTAssertNotNil(undone.presses.current)
+        undone.presses.undo()
+        await settle()
+        XCTAssertEqual(none(), [], "Undo takes it back")
+        XCTAssertEqual(undone.state.pick.ticked, ["a", "b"])
+        undone.press()
+        undone.presses.flush()
+        await settle()
+        XCTAssertEqual(none(), [.plan(["a", "b"])])
+
+        let (start, sent) = desk(four, pick: ["a", "b", "c"])
+        start.press()
+        start.state.pick.toggle("d")
+        start.client.snapshot.board.cards[2].sessionId = "taken"
+        start.presses.flush()
+        await settle()
+        XCTAssertEqual(sent(), [.start(["a", "b"])],
+                       "the cards that were pressed, less the one that began meanwhile")
+        XCTAssertEqual(start.state.pickRefusal, "Left out: \(four[2].title)")
+        XCTAssertEqual(start.state.pick.ticked, ["c", "d"], "both stay picked")
+
+        let (late, nothing) = desk(four, pick: ["a", "b"])
+        late.press()
+        late.client.snapshot.board.cards[0].column = BoardColumn.done.rawValue
+        late.presses.flush()
+        await settle()
+        XCTAssertEqual(nothing(), [], "no step in common any more")
+        XCTAssertTrue(late.state.pickRefusal.hasPrefix("Those cards have changed"))
+    }
+
     @MainActor
     func testPicksOutliveASearchAndLeaveWithTheirCard() {
         let state = BoardState()
@@ -138,7 +190,29 @@ extension RowSelectionTests {
         board.cards = [planned("b")]
         state.reconcile(with: board)
         XCTAssertEqual(state.pick.ticked, ["b"])
-        state.clearSearch()
-        XCTAssertEqual(state.query, "")
+        // A goal is matched by its card's own words for it, blanks aside.
+        var filed = planned("b")
+        filed.goalId = "  "
+        XCTAssertEqual(BoardState.goal(of: filed), "", "no goal")
+        filed.goalId = " g "
+        XCTAssertEqual(BoardState.goal(of: filed), "g")
+        filed.kind = "goal"
+        XCTAssertEqual(BoardState.goal(of: filed), "b", "a goal's own card")
+
+        // Escape on the board: typing first, then the search, then the picks.
+        let app = AppDelegate(), desk = app.boardState
+        app.windowNav.go(.board)
+        desk.query = "zebra"
+        desk.pick = state.pick
+        app.keys.editing = true
+        app.backOut()
+        XCTAssertEqual(app.keys.event?.intent, .endEditing)
+        XCTAssertEqual(desk.query, "zebra", "the words stay")
+        app.keys.editing = false
+        app.backOut()
+        XCTAssertEqual(desk.query, "")
+        XCTAssertEqual(desk.pick.ticked, ["b"])
+        app.backOut()
+        XCTAssertTrue(desk.pick.isEmpty)
     }
 }

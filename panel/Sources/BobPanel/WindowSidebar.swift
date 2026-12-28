@@ -346,8 +346,8 @@ struct WindowSidebar: View {
 
     /// Whether somebody waits on each agent place, and whether it works. No
     /// number: their waits are not in the inbox on either app.
-    private func state(_ target: WindowPlace) -> (waiting: Bool, working: Bool, tabs: Int) {
-        let snap = client.snapshot
+    static func state(_ target: WindowPlace,
+                      in snap: Snapshot) -> (waiting: Bool, working: Bool, tabs: Int) {
         let waiting = ProjectRailRules.split(snap.agents.waiting, mission: snap.mission)
         let working = ProjectRailRules.split(snap.agents.running, mission: snap.mission)
         let tabs = snap.mission.tabs
@@ -371,7 +371,7 @@ struct WindowSidebar: View {
     }
 
     private func agentRow(_ target: WindowPlace) -> some View {
-        let state = state(target)
+        let state = Self.state(target, in: client.snapshot)
         let opening = (target == .chief && chiefOpening) || (target == .support && supportOpening)
         let glyph = WindowCommands.glyph(.go(target))
         let note = notes[target] ?? ""

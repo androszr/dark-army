@@ -198,6 +198,11 @@ final class CardTopRowTests: XCTestCase {
         XCTAssertEqual(offered(far), ["chat"], "no terminal to reach, and its page opens")
         XCTAssertEqual(far.view.doors.firstTitle, "Open agent", "its page has no chat")
         XCTAssertFalse(far.view.press(.jump), "the key does nothing without a terminal")
+        let editor = desk("in_progress", agents: AgentRows.row("s", jump: true)) {
+            $0.sessionId = "s"; $0.linkState = "live"
+        }
+        XCTAssertEqual(offered(editor), ["chat", "terminal"], "an editor's terminal is reached")
+        XCTAssertEqual(editor.view.doors.firstTitle, "Open agent", "and it still has no chat")
     }
 
     func testAnAgentThatIsGoneIsSaidInWords() {
@@ -320,9 +325,11 @@ final class CardTopRowTests: XCTestCase {
 /// Made-up agents in the shape the board's agents arrive in.
 enum AgentRows {
     /// `own`: its terminal is one Dark Army hosts.
-    static func row(_ id: String, name: String = "Vex", own: Bool = false) -> String {
+    static func row(_ id: String, name: String = "Vex", own: Bool = false,
+                    jump: Bool = false) -> String {
         """
-        {"session_id": "\(id)", "nickname": "\(name)", "alive": true, "own_terminal": \(own)}
+        {"session_id": "\(id)", "nickname": "\(name)", "alive": true, "own_terminal": \(own),
+         "can_jump": \(jump)}
         """
     }
 

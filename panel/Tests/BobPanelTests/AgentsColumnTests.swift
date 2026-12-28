@@ -340,6 +340,22 @@ final class AgentsColumnTests: XCTestCase {
         PanelPlacement.saveAgentsLook(.tiles)
         defer { PanelPlacement.saveAgentsLook(was) }
         XCTAssertGreaterThan(try rows(370), try rows(380) + 60)
+
+        // A tile grows to its title's lines and no further, however long it is.
+        func height(_ title: String, _ look: AgentsLook = .tiles) throws -> CGFloat {
+            var tile = try worker()
+            tile.title = title
+            let host = NSHostingView(rootView: AgentTileView(tile: tile, look: look, ticking: false)
+                .frame(width: 360).fixedSize(horizontal: false, vertical: true))
+            host.layoutSubtreeIfNeeded()
+            return host.fittingSize.height
+        }
+        let endless = String(repeating: "a very long title ", count: 20)
+        let one = try height("Short"), long = try height(endless)
+        XCTAssertGreaterThan(long, one + 8, "a second line")
+        XCTAssertLessThan(long, one + 60, "and an end to them")
+        XCTAssertEqual(long, try height(endless + endless), accuracy: 1)
+        XCTAssertEqual(try height(endless, .rows), try height("Short", .rows), accuracy: 1)
     }
 
     func testTheChosenLookIsKeptAndAnUnknownOneIsTiles() throws {
@@ -437,8 +453,13 @@ final class AgentsColumnTests: XCTestCase {
         let client = DaemonClient(), board = BoardState()
         client.snapshot = gone()
         board.refusals["g1"] = "from the board"
-        let list = column(client, board: board)
+        var list = column(client, board: board)
         XCTAssertEqual(list.refusal(AgentTile(id: "card:g1", group: .cards, gone: true,
                                               cardId: "g1")), "")
+        // A refused jump says why on its own agent and on no other.
+        list.refusals = ["a": "no terminal to open"]
+        XCTAssertEqual(list.refusal(AgentTile(id: "a", group: .cards, sessionId: "a")),
+                       "no terminal to open")
+        XCTAssertEqual(list.refusal(AgentTile(id: "b", group: .cards, sessionId: "b")), "")
     }
 }

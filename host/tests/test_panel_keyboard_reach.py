@@ -158,7 +158,7 @@ def test_the_monitor_reads_the_detail_tab_chord_once_above_escape():
     code = _code(_read(MONITOR))
     chord = code.index("TriageKeys.detailChord(")
     assert code.index("if self.keys.controlFocused { return event }") < chord
-    assert chord < code.index("RailLayout.escapeRung(")
+    assert chord < code.index("self.backOut()")
     assert "self.keys.detailTabsShown.contains(" in code[chord:chord + 700]
     # The table stays Foundation-only: `triage_probe` compiles it on its own.
     keys = _read(TRIAGE_KEYS)

@@ -65,3 +65,8 @@ def test_every_editor_box_is_named_for_a_screen_reader():
         body = body[:body.index("\n}\n" if helper.startswith("struct") else "\n    }\n")]
         assert ".accessibilityLabel(label)" in body
         assert ".accessibilityHint(hint)" in body
+    # Neither Edit page has groups to head any more. The new-card form still
+    # opens with a heading VoiceOver reads as one.
+    form = (ROOT / "panel/Sources/BobPanel/BoardCardSheet.swift").read_text()
+    head = form[form.index('Text("New card")'):]
+    assert ".accessibilityAddTraits(.isHeader)" in head[:head.index("Spacer(")]

@@ -20,12 +20,14 @@ struct LookBarButton: Identifiable {
     var menu: (() -> AnyView)?
     /// What the arrow is called aloud.
     var menuWords: String
+    /// What a row of that list asks before it acts, at the arrow.
+    var menuAsk: Binding<LookAsk?>
     let action: () -> Void
 
     init(id: String, symbol: String, label: String, isOn: Bool = false,
          waiting: Bool = false, fresh: Bool = false, enabled: Bool = true, count: Int = 0,
          menu: (() -> AnyView)? = nil, menuWords: String = "",
-         action: @escaping () -> Void) {
+         menuAsk: Binding<LookAsk?> = .constant(nil), action: @escaping () -> Void) {
         self.id = id
         self.symbol = symbol
         self.label = label
@@ -36,6 +38,7 @@ struct LookBarButton: Identifiable {
         self.count = count
         self.menu = menu
         self.menuWords = menuWords
+        self.menuAsk = menuAsk
         self.action = action
     }
 }
@@ -111,6 +114,7 @@ struct LookBarGroup: View {
         .clickable()
         .accessibilityLabel(button.menuWords.isEmpty ? "More for \(button.label)"
             : button.menuWords)
+        .lookAsk(button.menuAsk)
     }
 }
 
@@ -218,6 +222,9 @@ struct LookRings: View {
         self.newTerminal = newTerminal
     }
 
+    /// A window with no figure to trust shows a dash, never a number.
+    static func figure(_ live: Double?) -> String { live.map { "\(Int($0))" } ?? "–" }
+
     static func ink(_ tier: UsageDialRules.Tier) -> LookColor {
         switch tier {
         case .critical: return Look.danger
@@ -258,7 +265,7 @@ struct LookRings: View {
                     .lookFont(.fine, .bold)
                     .foregroundStyle(Look.muted)
                 dial(live: live, elapsed: UsageDialRules.elapsed(ring.bar))
-                Text(live.map { "\(Int($0))" } ?? "–")
+                Text(Self.figure(live))
                     .lookFont(.fine, .semibold)
                     .monospacedDigit()
                     .foregroundStyle(Look.text)

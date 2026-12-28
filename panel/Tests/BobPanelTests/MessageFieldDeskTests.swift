@@ -21,6 +21,14 @@ final class MessageFieldDeskTests: XCTestCase {
         XCTAssertEqual(route(), .none(reason: "This agent runs in another app — write to it there"))
         XCTAssertEqual(route(note: "Codex is busy."), .none(reason: "Codex is busy."))
         XCTAssertEqual(route(gone: true), .none(reason: "This agent has ended"))
+        func reaches(_ shape: AskShape?, words: Bool = false, permission: Bool = false) -> Bool {
+            MessageRoute.replyReaches(permission: permission, ownWords: words, shape: shape)
+        }
+        XCTAssertTrue(reaches(.readOnly(note: "x")), "choices only read here are answered in words")
+        XCTAssertTrue(reaches(.row, words: true) && reaches(.pickOne, words: true))
+        XCTAssertFalse(reaches(.pickOne) || reaches(.openAgent(parts: 2)) || reaches(nil))
+        XCTAssertFalse(reaches(.readOnly(note: "x"), words: true, permission: true),
+                       "no words answer a permission")
     }
 
     func testTheButton() {
