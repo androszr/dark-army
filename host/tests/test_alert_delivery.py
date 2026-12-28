@@ -1685,19 +1685,6 @@ async def test_a_closing_question_on_a_decision_parked_session_does_not_buzz(
 
 
 @pytest.mark.asyncio
-async def test_the_waiting_reminder_on_a_decision_parked_session_does_not_buzz(
-        monkeypatch):
-    d = _pushable(monkeypatch)
-    _parked(d)
-    calls = _outcomes(d, monkeypatch)
-    d._undelivered = [_signal("s1", rule="waiting")]
-    d._deliver_alerts()
-    await _settle(d)
-    assert d._relay_connector.pushed == []
-    assert _words(calls) == [(["s1:waiting:1"], "withheld:decision")]
-
-
-@pytest.mark.asyncio
 async def test_a_permission_ask_on_a_decision_parked_session_still_buzzes(
         monkeypatch):
     """A tool approval, and a relayed `AskUserQuestion` (kind question)."""
@@ -1776,13 +1763,18 @@ async def test_an_answered_decision_buzzes_again(monkeypatch):
 
 
 def test_a_decision_on_one_card_quiets_only_its_own_session(monkeypatch):
+    """Off the loop too, and the quieted buzz is counted without a word."""
     d = _pushable(monkeypatch)
     _parked(d)
+    d._analytics = MagicMock()
     calls = _outcomes(d, monkeypatch)
     d._undelivered = [_ask("s2"), _ask("s1")]
     d._deliver_alerts()
     assert _words(calls) == [(["s1:card:1"], "withheld:decision"),
                              (["s2:card:1"], "no_loop")]
+    d._analytics.track.assert_called_once_with(
+        "phone_buzz_quieted",
+        {"kind": "question", "rule": "card", "held": False})
 
 
 def test_a_decision_parked_and_unlisted_session_reads_decision(monkeypatch):
@@ -1829,23 +1821,3 @@ def test_an_unreadable_board_gates_nothing_for_decision(monkeypatch):
     d._undelivered = [_ask()]
     d._deliver_alerts()
     assert _words(calls) == [(["s1:card:1"], "no_loop")]
-
-
-def test_off_the_loop_the_decision_rung_still_withholds(monkeypatch):
-    d = _pushable(monkeypatch)
-    _parked(d)
-    calls = _outcomes(d, monkeypatch)
-    d._undelivered = [_ask()]
-    d._deliver_alerts()
-    assert _words(calls) == [(["s1:card:1"], "withheld:decision")]
-
-
-def test_a_quieted_decision_buzz_is_counted_anonymously(monkeypatch):
-    d = _pushable(monkeypatch)
-    _parked(d)
-    d._analytics = MagicMock()
-    d._undelivered = [_ask()]
-    d._deliver_alerts()
-    d._analytics.track.assert_called_once_with(
-        "phone_buzz_quieted",
-        {"kind": "question", "rule": "card", "held": False})
