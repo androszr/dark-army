@@ -430,6 +430,16 @@ def test_the_phone_counts_the_work_cards_presses(action):
 
 def test_a_card_opened_from_the_queue_column_is_listed():
     assert "queue" in phone_analytics.PHONE_EVENTS["phone_card_opened"]["column"]
+    # The change box's event is listed too, by where it was opened.
+    clean = phone_analytics.clean_event
+    assert clean("phone_reopen_box_opened",
+                 {"from": "page", "state": "done"}) == {
+        "from": "page", "state": "done"}
+    assert clean("phone_reopen_box_opened",
+                 {"from": "menu", "state": "merged"}) == {
+        "from": "menu", "state": "merged"}
+    assert not clean("phone_reopen_box_opened",
+                     {"from": "a title", "state": "secret words"})
 
 
 def test_an_opening_is_admitted_with_only_its_listed_words():

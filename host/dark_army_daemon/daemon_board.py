@@ -5807,7 +5807,8 @@ class BoardVerbsMixin:
         await self._publish_board()
         return True, detail
 
-    async def reset_card(self, card_id: str, fields: dict = None) -> tuple:
+    async def reset_card(self, card_id: str, fields: dict = None, *,
+                         check=None) -> tuple:
         """Forget a card's session and any dispatch note. `(card_or_None, detail)`.
 
         The recovery path the board offers in words — *send it back to Ready*,
@@ -5826,6 +5827,11 @@ class BoardVerbsMixin:
 
         `fields` rides on top through the ordinary allow-list, so *Send back*
         moves the column in the same update.
+
+        `check` is a plain function of the fresh row, called under both locks as
+        the last thing before the write: a non-empty string refuses and writes
+        nothing. A caller whose right to reset can end while this runs (a
+        Lead's hand-off) passes one; without it nothing changes.
 
         **The plan gate deliberately does not ride here**, even though `fields`
         can carry a `column_name` and this verb takes no `allow_unplanned`.
@@ -5873,6 +5879,10 @@ class BoardVerbsMixin:
             self._restore_change_request(
                 before, str(update.get("column_name")
                             or (before or {}).get("column_name") or ""), update)
+            if check is not None:
+                refusal = check(await self._board_call("get", card_id) or {})
+                if refusal:
+                    return None, refusal
             card, detail = await self._board_call("update", card_id, update)
             if (card is not None
                     and str((before or {}).get("column_name") or "") == "done"
