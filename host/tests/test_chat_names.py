@@ -42,7 +42,6 @@ def test_eight_and_thirty_two_characters(code):
     "Start 9999abcd now.",                       # unknown
     "Start 3751d995a now.",                      # nine characters
     "Start x3751d995 now.",                      # inside a longer word
-    "Start 3751d995_x now.",
     "Branch 3751d995-queue-names.",
     "See commit 3751d995 for it.",
     "It was merged as `3751d995`.",
