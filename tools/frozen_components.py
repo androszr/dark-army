@@ -188,14 +188,16 @@ def python_dists(bundle: Path) -> dict[tuple[str, str], dict]:
                     entry["texts"].append((n[len(prefix):], read(n).rstrip()))
 
     lib = bundle / "Contents" / "Resources" / "lib"
-    with zipfile.ZipFile(lib / "python312.zip") as zf:
+    # The builder's Python names both: python3.12 and python312.zip, or later.
+    tree = next((p for p in sorted(lib.glob("python3.*")) if p.is_dir()),
+                lib / "python3.12")
+    with zipfile.ZipFile(lib / f"{tree.name.replace('.', '')}.zip") as zf:
         names = zf.namelist()
         def read(n: str) -> str:
             return zf.read(n).decode("utf-8", "replace")
         for n in names:
             if n.endswith(".dist-info/METADATA"):
                 add(n[: -len("METADATA")], read, names)
-    tree = lib / "python3.12"
     files = [p.relative_to(tree).as_posix() for p in tree.rglob("*") if p.is_file()]
     for n in files:
         if n.endswith(".dist-info/METADATA"):

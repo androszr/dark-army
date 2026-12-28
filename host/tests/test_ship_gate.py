@@ -2401,7 +2401,8 @@ def test_green_quick_runs_leave_the_confirming_allowance_alone(run):
     assert not any(r.get("confirm") for r in _ledger(scratch))
 
 
-@pytest.mark.parametrize("gate", ["pytest-targeted", "pytest-touched", "swift", "phone"])
+# `pytest-targeted` does the same in `test_a_new_dispatch_has_its_own_confirming_run`.
+@pytest.mark.parametrize("gate", ["pytest-touched", "swift", "phone"])
 def test_a_spent_gate_gets_one_confirming_run_on_a_changed_tree(run, gate):
     repo, scratch = run
     if gate == "pytest-touched":
@@ -2482,7 +2483,10 @@ def test_a_new_dispatch_has_its_own_confirming_run(run):
         _spend(repo, scratch, "pytest-targeted", dispatch)
         _change(repo)
         done = _run_gate(repo, scratch, "pytest-targeted", _GREEN, dispatch)
-        assert done.returncode == 0 and "CONFIRMING RUN:" in done.stdout, done.stdout
+        assert done.returncode == 0, done.stdout + done.stderr
+        assert ("CONFIRMING RUN: the tree changed since the red run — one run, then stop"
+                in done.stdout)
+        assert [bool(r.get("confirm")) for r in _ledger(scratch)][-4:] == [False, False, False, True]
 
 
 def test_an_ended_run_does_not_use_up_the_confirming_run(run):

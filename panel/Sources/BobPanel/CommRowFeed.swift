@@ -30,6 +30,7 @@ struct CommRowFacts: Equatable {
     static func slim(_ agent: Agent) -> Agent {
         var row = Agent.stub(sessionId: agent.sessionId)
         row.cwd = agent.cwd
+        row.compactingSince = agent.compactingSince
         row.subagentRows = agent.subagentRows
         row.question = agent.question
         row.questions = agent.questions
