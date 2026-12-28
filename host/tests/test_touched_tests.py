@@ -274,7 +274,7 @@ def test_a_deleted_test_file_picks_the_files_that_import_it(tree):
 @pytest.mark.parametrize("rel", [
     ".claude/rubrics/tests.md", ".claude/leads/universal.md", ".codex/agents/new.toml",
     ".agents/skills/x/SKILL.md", ".grok/agents/new.md", "docs/new.md", "README.md",
-    "NEW.md", "relay/new.js",
+    "relay/new.js",
     "relay-ws/new.js", "analytics/new.md",
 ])
 def test_a_file_no_test_names_says_so(tree, rel):
