@@ -206,7 +206,8 @@ final class AgentsColumnTests: XCTestCase {
         press(view, dragTo: NSPoint(x: 90, y: 6))
         wait()
         XCTAssertGreaterThan(view.selectedRange().length, 0, "the drag selected nothing")
-        let board = NSPasteboard(name: NSPasteboard.Name("AgentsColumnTests"))
+        let board = NSPasteboard(name: .init("AgentsColumnTests-\(UUID().uuidString)"))
+        defer { board.releaseGlobally() }
         let types = view.writablePasteboardTypes
         board.declareTypes(types, owner: nil)
         XCTAssertTrue(view.writeSelection(to: board, types: types))

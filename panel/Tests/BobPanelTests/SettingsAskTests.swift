@@ -11,7 +11,7 @@ final class SettingsAskTests: XCTestCase {
     private var client: DaemonClient!
     private var state: SettingsWindowState!
     private var actions: SettingsActions!
-    private let board = NSPasteboard(name: NSPasteboard.Name("settings-ask-tests"))
+    private let board = NSPasteboard(name: .init("settings-ask-tests-\(UUID().uuidString)"))
 
     override func setUp() async throws {
         sent = []
@@ -29,7 +29,7 @@ final class SettingsAskTests: XCTestCase {
         Panel.record = nil
         URLProtocol.unregisterClass(SettingsAskSpy.self)
         PanelAnalytics.client = nil
-        board.clearContents()
+        board.releaseGlobally()
     }
 
     private func seed() {

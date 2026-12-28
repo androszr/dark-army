@@ -11,7 +11,7 @@ import XCTest
 final class ChiefColumnScrollTests: XCTestCase {
     private let chiefSession = "s-scroll-chief"
     private let leadSession = "s-scroll-lead"
-    private let suite = "ChiefColumnScrollTests"
+    private let suite = "ChiefColumnScrollTests-\(UUID().uuidString)"
     private var windows: [NSWindow] = []
     private var frames = 0
 
