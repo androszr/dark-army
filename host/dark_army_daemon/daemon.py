@@ -2215,6 +2215,8 @@ class BobDaemon(BoardVerbsMixin, CardSizeMixin, IssueVerbsMixin,
         # first frame already carries the section.
         self._flags_load()
         self._active_notifications: dict[str, dict] = {}
+        # Removed phones' goodbyes already counted this run.
+        self._goodbyes_counted: set[str] = set()
         # Channels, keyed by the loopback port each one listens on — the only
         # thing about a channel that is guaranteed unique, since two sessions in
         # one repo share a cwd and a pid can be reused. See channel_server.py.
@@ -19593,18 +19595,31 @@ class BobDaemon(BoardVerbsMixin, CardSizeMixin, IssueVerbsMixin,
         key makes the next envelope fail closed. Then hang up whatever it
         holds open at home, a terminal stream or an arriving upload, with
         nothing awaited in between. A removal that cannot be saved cuts
-        nothing. ``(ok, detail)``."""
+        nothing. A phone, never the bot, is left a sealed goodbye so it can
+        tell this removal from a stranger's refusal. ``(ok, detail)``."""
         did = str(device_id or "").strip()
         bot = devices.is_bot(did)
-        ok, detail = devices.unpair(did)
+        key = devices.home_key(did)
+        chan = relay.channel_id(key, ns=relay.HOME) if key else ""
+        ok, detail = devices.unpair(did, goodbye=not bot)
         if ok:
             relay.forget(did)
             api = getattr(self, "_api", None)
             terminals, uploads = (api.hang_up_device(did)
                                   if api is not None else (0, 0))
             self.track_event("phone_unpaired", {
-                "terminals": terminals, "uploads": uploads, "bot": bot})
+                "terminals": terminals, "uploads": uploads, "bot": bot,
+                "goodbye": bool(devices.goodbye_for(chan))})
         return ok, detail
+
+    def note_goodbye_sent(self, chan: str) -> None:
+        """Count a goodbye the first time this run hands it over. The
+        channel stays in memory and is never part of the event."""
+        if chan in self._goodbyes_counted:
+            return
+        self._goodbyes_counted.add(chan)
+        self.track_event("phone_goodbye_sent",
+                         {"days": devices.goodbye_days(chan)})
 
     def set_bot_access(self, device_id: str, side: str, mode: str, *,
                        requester: str = "") -> tuple:

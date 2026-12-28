@@ -461,4 +461,7 @@ def test_an_opening_is_admitted_with_only_its_listed_words():
     other = phone_analytics.clean_event("phone_opening_ended", {
         "outcome": "crashed", "route": "lan", "last_step": "nowhere",
         "trouble": "Home Wi-Fi 5G"})
+    assert phone_analytics.clean_event(
+        "phone_opening_ended",
+        {"trouble": "home_refused"}) == {"trouble": "home_refused"}
     assert other == {} or not {"outcome", "route", "last_step", "trouble"} & set(other)
