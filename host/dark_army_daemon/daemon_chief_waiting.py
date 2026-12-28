@@ -4,7 +4,9 @@ the Chief Agent's chat (`docs/chief-agent.md`, *Typing /waiting*).
 The tool carries an action and nothing else. Dark Army draws the list from
 `chief_asks_snapshot()`, reads the person's own typed line from his
 transcript and answers through `chief_queue_answer`, so no model can put a
-choice in the person's mouth. The list is memory only.
+choice in the person's mouth. The list is memory only, and so are the notes
+of the lines a person's own door carried into his chat, which a test limit
+needs (`docs/chief-agent.md`, *A test limit in the chat*).
 """
 
 from __future__ import annotations
@@ -12,8 +14,9 @@ from __future__ import annotations
 import asyncio
 import logging
 import time
+from collections import deque
 
-from . import background_watch, chief, chief_waiting, session_stats
+from . import background_watch, chief, chief_waiting, session_stats, steering
 
 logger = logging.getLogger("dark-army.chief")
 
@@ -34,6 +37,41 @@ NO_MORE = "There are no more questions on this list."
 
 class ChiefWaitingMixin:
     """The Chief Agent's /waiting. Mixed into `BobDaemon`."""
+
+    # --- the person's own lines ------------------------------------------------
+
+    def _chief_waiting_heard(self, entry: steering.Entry) -> None:
+        """Note a line a person's door is about to type into his chat: a
+        digest, never the words. Every such line is noted, so a later "wait"
+        is the newest one. One sent again, replayed, or saying a choice an
+        agent offered is noted and never counts."""
+        if (entry.kind not in ("reply", "terminal_line")
+                or not self._is_chief_session(entry.session_id)):
+            return
+        words = chief_waiting.folded_words((entry.payload or {}).get("text"))
+        row = self._reply_row(entry.session_id) or {}
+        offered = {chief_waiting.folded_words(o)
+                   for o in row.get("reply_options") or []}
+        self.__dict__.setdefault(
+            "_chief_waiting_notes", deque(maxlen=20)).append(
+                chief_waiting.Heard(
+                    entry.handle, entry.session_id, entry.created_at,
+                    chief_waiting.words_digest(words),
+                    counts=not (entry.replayed or entry.resent
+                                or words in offered)))
+
+    def _chief_waiting_unheard(self, entry: steering.Entry) -> None:
+        """The line was refused: it was not typed, so it answers nothing."""
+        for note in self.__dict__.get("_chief_waiting_notes") or ():
+            if note.handle == entry.handle:
+                note.counts = False
+
+    def _chief_waiting_newest(self, session_id: str):
+        for note in reversed(
+                self.__dict__.get("_chief_waiting_notes") or ()):
+            if note.session_id == session_id:
+                return note
+        return None
 
     async def _handle_chief_waiting_request(self, msg: dict) -> dict:
         port = int(msg.get("port") or 0)
@@ -85,8 +123,10 @@ class ChiefWaitingMixin:
         return f"{entry.get('who') or 'An agent'} waits for this"
 
     def _chief_waiting_entry(self, entry: dict, stored: dict) -> dict:
-        """A listed entry, marked when the chat may never answer it."""
-        return {**entry, "risky": chief.chat_risky(stored)}
+        """A listed entry, marked when the chat may never answer it, or only
+        by the person's own line (`limit`)."""
+        return {**entry, "risky": chief.chat_risky(stored),
+                "limit": self._limits_asking(stored.get("id"))}
 
     def _chief_waiting_page(self, session_id: str, listed, action: str,
                             anchored) -> tuple:
@@ -202,9 +242,16 @@ class ChiefWaitingMixin:
             self._chief_waiting_read("unreadable", 0, 0)
             return True, reply.problem
         # On the executor: it parses the whole transcript again.
-        said = await asyncio.get_running_loop().run_in_executor(
-            None, chief_waiting.said_between, lines, listed["made_at"],
-            line.offset)
+        # A limit's choice buttons are read from when its question was filed.
+        since = min([listed["made_at"]] + [
+            float(a.get("at") or 0)
+            for a in self._chief_state().get("open_asks") or []
+            if self._limits_asking(a.get("id"))])
+        records = await asyncio.get_running_loop().run_in_executor(
+            None, chief_waiting.said_records, lines, since, line.offset)
+        said = chief_waiting.said_text(records, listed["made_at"])
+        # Read after the last await before the picks.
+        heard = self._chief_waiting_newest(session_id)
         out, answered, gone, changed = [], 0, 0, 0
         risky = list(reply.risky)
         for pick in reply.picks:
@@ -228,9 +275,28 @@ class ChiefWaitingMixin:
                 out.append(f"{head}: this question changed, type /waiting "
                            "again")
                 continue
+            proof = None
+            if entry.get("limit"):
+                why = chief_waiting.limit_line(
+                    line, heard, listed["shown_at"], time.time(),
+                    offered=chief_waiting.offered_choices(
+                        chief_waiting.said_text(
+                            records, float(item.get("at") or 0))))
+                # Proof is only what was on screen when they sent it.
+                if not why and not chief_waiting.shown_in(
+                        number, entry, chief_waiting.said_text(
+                            records, listed["made_at"], heard.at)):
+                    why = "no_door"
+                self._chief_waiting_limit(why or "counted")
+                if why:
+                    out.append(f"{head}: "
+                               + chief_waiting.LIMIT_WHY[why].format(n=number))
+                    continue
+                heard.ask_id = entry["id"]
+                proof = heard
             ok, detail = await self.chief_queue_answer(
                 ask_id=entry["id"], option=pick["option"], text=pick["text"],
-                parts=pick["parts"], surface="chat")
+                parts=pick["parts"], surface="chat", heard=proof)
             if detail == chief.CHAT_RISKY_REFUSAL and not ok:
                 risky.append(number)
             elif ok:
@@ -275,3 +341,10 @@ class ChiefWaitingMixin:
                 "outcome": outcome, "answered": answered, "gone": gone})
         except Exception:
             logger.debug("could not count a read reply", exc_info=True)
+
+    def _chief_waiting_limit(self, outcome: str) -> None:
+        """A closed word only, never the line, the branch or a number."""
+        try:
+            self.track_event("limit_chat_reply_read", {"outcome": outcome})
+        except Exception:
+            logger.debug("could not count a limit reply", exc_info=True)

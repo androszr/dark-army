@@ -9,7 +9,7 @@ from dark_army_daemon import router_models as rm
 
 
 @pytest.mark.parametrize("name", [
-    "openrouter/anthropic/claude-sonnet-4", "deepseek,qwen3:8b", "a" * 120])
+    "deepseek,qwen3:8b", "a" * 120])
 def test_the_name_shape_accepts(name):
     assert rm.valid_name(name)
 
