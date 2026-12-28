@@ -329,16 +329,20 @@ final class RelayChannel {
         var macTiming: [String: Double] = [:]
         /// The phone's own stamps for the same trip.
         var legs = LinkLegs()
-        /// Set by `HomeChannel` alone: the Mac's phone door itself answered
-        /// with `status` (a plain HTTP refusal — 403 is "not paired here")
-        /// rather than a sealed frame carrying an inner status. Only this
-        /// kind of 403 means the pairing is gone; an inner 403 is one verb's
-        /// own refusal and must not forget the pairing.
+        /// Set by `HomeChannel` alone: something at the home address answered
+        /// with a plain HTTP status rather than a sealed frame. It says
+        /// nothing about who answered: anybody on the network can.
         var refusedAtTheDoor = false
         /// Set by `HomeChannel` alone: what answered at the home address did
         /// not prove it is the Mac — a 200 that does not open, or a plain
-        /// status other than 403 and 421 (a hotel page). The walk moves on.
+        /// status other than 421, a 403 with no goodbye included (a hotel
+        /// proxy says "forbidden" too). The walk moves on and nothing is
+        /// forgotten.
         var unverified = false
+        /// Set by `HomeChannel` alone: the plain 403 carried the Mac's sealed
+        /// goodbye. The one thing that ends a pairing without a press
+        /// (`PhoneClient.forgetOnProof`).
+        var goodbye: PairingGoodbye.Proof?
         /// The answer came down the live line.
         var viaLine = false
         /// The door answered **421 Misdirected Request**: this address is
@@ -793,5 +797,34 @@ final class RelayChannel {
         default:
             break
         }
+    }
+}
+
+/// The Mac's sealed goodbye: the one proof, from a door anybody can imitate,
+/// that the Mac removed this phone. It rides a plain 403 as a blob under the
+/// pairing's own home key, bound to a name no other message uses. It has no
+/// counter and no time, so one kept for weeks still opens, and one from an
+/// earlier pairing opens under no later key (`devices.py`, `GOODBYE_NAME`).
+enum PairingGoodbye {
+    static let name = "pairing-ended|v1"
+    static let maxChars = 512
+
+    /// What `open` found. Nothing outside this file can make one.
+    struct Proof: Equatable {
+        let channelId: String
+        fileprivate init(channelId: String) { self.channelId = channelId }
+    }
+
+    /// The proof in a plain refusal's JSON body, or nil.
+    static func open(key: Data, body: Data) -> Proof? {
+        guard let refusal = try? JSONSerialization.jsonObject(with: body) as? [String: Any],
+              let text = refusal["goodbye"] as? String, text.count <= maxChars,
+              let raw = Data(base64Encoded: text),
+              let plain = RelayTransport.openBlob(key: key, direction: .macToPhone,
+                                                  frameId: name, raw: raw, ns: .home),
+              let message = try? JSONSerialization.jsonObject(with: plain) as? [String: Any],
+              message["v"] as? Int == 1, message["kind"] as? String == "goodbye"
+        else { return nil }
+        return Proof(channelId: RelayTransport.channelId(key: key, ns: .home))
     }
 }

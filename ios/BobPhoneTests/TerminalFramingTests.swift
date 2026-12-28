@@ -166,6 +166,35 @@ final class TerminalFramingTests: XCTestCase {
         XCTAssertEqual(parsed.contentLength, 0)
     }
 
+    func testOnlyARefusalWithTheGoodbyeSaysThePairingIsOver() {
+        let key = Data(repeating: 7, count: 32)
+        let sealed = { (frame: String, data: String) in
+            RelayTransport.sealBlob(key: key, direction: .macToPhone, frameId: frame,
+                                    data: Data(data.utf8))!.base64EncodedString()
+        }
+        let proof = sealed(PairingGoodbye.name, #"{"v": 1, "kind": "goodbye"}"#)
+        let inner = RelayTransport.seal(key: key, direction: .macToPhone, ctr: 1, kind: "err",
+                                        body: ["re": "f", "status": 403, "error": "no"],
+                                        ns: .home)!
+        var goodbyes = 0
+        var words: [String] = []
+        let answered = { (status: String, type: String, body: String) in
+            let stream = SealedTerminalStream(host: "10.0.0.2", port: 1, channelId: "c",
+                                              key: key, openingWire: "w", frameId: "f")
+            stream.onGoodbye = { _ in goodbyes += 1 }
+            stream.onRefused = { _, detail, _ in words.append(detail) }
+            stream.receivedForTests(Data(
+                ("HTTP/1.1 \(status)\r\nContent-Type: \(type)\r\n"
+                 + "Content-Length: \(body.utf8.count)\r\n\r\n\(body)").utf8))
+        }
+        answered("403 Forbidden", "application/json", #"{"goodbye": "\#(proof)"}"#)
+        answered("403 Forbidden", "application/json", #"{"error": "call this number"}"#)
+        answered("200 OK", "text/plain", inner)
+        XCTAssertEqual(goodbyes, 1)
+        // A stranger's own words are never drawn; the Mac's sealed ones are.
+        XCTAssertEqual(words.dropFirst(), [DoorRefusal.words, "no"])
+    }
+
     // MARK: - the away phone's poll frame
 
     private func bytesFrame(_ json: String) throws -> TerminalBytesFrame {

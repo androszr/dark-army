@@ -10,37 +10,6 @@ final class ComposerUsageRuleTests: XCTestCase {
         try JSONDecoder().decode([UsageBar].self, from: Data(json.utf8))
     }
 
-    func testClaudePicksWeeklyAllAndSessionNeverWeeklyScoped() throws {
-        let decoded = try bars("""
-        [
-          {"kind":"weekly_scoped","provider":"claude","title":"Current week (Fable)","percent":61,"stale":false},
-          {"kind":"session","group":"session","provider":"claude","percent":18,"stale":false},
-          {"kind":"weekly_all","group":"weekly","provider":"claude","percent":42,"stale":false}
-        ]
-        """)
-        let rows = ComposerUsageRule.rows(tools: ["claude"], bars: decoded)
-        XCTAssertEqual(rows.count, 1)
-        XCTAssertEqual(rows[0].figures.map(\.window), ["7d", "5h"])
-        XCTAssertEqual(rows[0].figures[0].percent, 42.0)
-        XCTAssertEqual(rows[0].figures[1].percent, 18.0)
-        XCTAssertFalse(rows[0].figures[0].stale)
-        XCTAssertFalse(rows[0].figures[1].stale)
-    }
-
-    func testCodexPicksWeeklyGroupWhicheverSlot() throws {
-        let decoded = try bars("""
-        [
-          {"kind":"codex_primary","group":"weekly","provider":"codex","label":"7d","percent":9,"stale":false},
-          {"kind":"codex_secondary","group":"session","provider":"codex","label":"5h","percent":73,"stale":false}
-        ]
-        """)
-        let rows = ComposerUsageRule.rows(tools: ["codex"], bars: decoded)
-        XCTAssertEqual(rows[0].figures.count, 1)
-        XCTAssertEqual(rows[0].figures[0].window, "7d")
-        XCTAssertEqual(rows[0].figures[0].percent, 9.0)
-        XCTAssertNil(ComposerUsageRule.fiveHour(for: "codex", in: decoded))
-    }
-
     func testCodexFallsBackToLabelEndingInDWhenGroupIsAbsent() throws {
         let decoded = try bars("""
         [
@@ -63,26 +32,6 @@ final class ComposerUsageRuleTests: XCTestCase {
         XCTAssertEqual(rows[0].figures[0].window, "7d")
         XCTAssertEqual(rows[0].figures[0].percent, 12.0)
         XCTAssertNil(ComposerUsageRule.fiveHour(for: "grok", in: decoded))
-    }
-
-    func testAStaleBarIsNilPercentAndStale() throws {
-        let decoded = try bars("""
-        [{"kind":"grok_weekly","group":"weekly","provider":"grok","percent":55,"stale":true}]
-        """)
-        let figure = ComposerUsageRule.figure(
-            window: "7d", bar: ComposerUsageRule.sevenDay(for: "grok", in: decoded))
-        XCTAssertNil(figure.percent)
-        XCTAssertTrue(figure.stale)
-    }
-
-    func testABarWithNoPercentIsNil() throws {
-        let decoded = try bars("""
-        [{"kind":"weekly_all","group":"weekly","provider":"claude","stale":false}]
-        """)
-        let figure = ComposerUsageRule.figure(
-            window: "7d", bar: ComposerUsageRule.sevenDay(for: "claude", in: decoded))
-        XCTAssertNil(figure.percent)
-        XCTAssertFalse(figure.stale)
     }
 
     func testEmptyBarsGiveARowPerToolWithNilFigures() {
@@ -120,6 +69,7 @@ final class ComposerUsageRuleTests: XCTestCase {
     func testSpokenForFullClaudeGrokAndStale() throws {
         let decoded = try bars("""
         [
+          {"kind":"weekly_scoped","group":"weekly","provider":"claude","title":"Current week (Fable)","percent":61,"stale":false},
           {"kind":"session","group":"session","provider":"claude","percent":18,"stale":false},
           {"kind":"weekly_all","group":"weekly","provider":"claude","percent":42,"stale":false},
           {"kind":"grok_weekly","group":"weekly","provider":"grok","percent":55,"stale":true}

@@ -149,7 +149,7 @@ def test_set_board_parallel_root_400s_on_a_malformed_payload(payload):
     assert daemon.asked == []
 
 
-@pytest.mark.parametrize("wire", ["0", ])
+@pytest.mark.parametrize("wire", ["0"])
 def test_set_board_parallel_root_hands_a_root_and_an_int_over(wire):
     daemon = _StubDaemon()
     status, _, _ = _run(_server(daemon), "set_board_parallel_root",
