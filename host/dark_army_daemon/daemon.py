@@ -2123,8 +2123,9 @@ def _acquire_lock(takeover: bool = False) -> FileLock:
     `takeover` is the menu-bar app's start: a daemon already holding the
     lock is stopped and the lock taken. If it still cannot be, `SystemExit`
     ends the menu-bar app's daemon thread (the app stays up and
-    `_health_check` recovers it). Without it (a headless start) the running daemon wins and
-    this one exits 0. The caller releases the returned lock at shutdown.
+    `_health_check` recovers it). Without it (a headless start) the running
+    daemon wins and this one exits 0. The caller releases the returned lock
+    at shutdown.
     """
     ensure_state_dir()
     lock = FileLock(str(LOCK_PATH))

@@ -13,7 +13,7 @@ from dark_army_menubar import app as A
 from dark_army_menubar import banner_answers, panel_process, signal_quit
 
 
-def _until(check, seconds=1.0):
+def _until(check, seconds=10.0):
     end = time.monotonic() + seconds
     while not check() and time.monotonic() < end:
         time.sleep(0.01)

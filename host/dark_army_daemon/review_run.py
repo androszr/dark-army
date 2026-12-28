@@ -58,7 +58,8 @@ KEEP_FINISHED_SECONDS = 7 * 24 * 3600.0
 _RESTART_HOW = (
     "osascript -e 'quit app \"Dark Army\"', wait until the app's pid is gone "
     "(up to 15 seconds; then kill -TERM the 'Dark Army.app/Contents/MacOS/"
-    "Dark Army' parent), sleep 2, open -a \"/Applications/Dark Army.app\", "
+    "Dark Army' parent and wait again, up to 15 seconds, until its pid is "
+    "gone: it closes cleanly on that signal), sleep 2, open -a \"/Applications/Dark Army.app\", "
     "then wait for curl -s http://127.0.0.1:19874/api/state to answer. Never "
     "signal the pty broker: it holds this terminal and this run continues "
     "after the app comes back"

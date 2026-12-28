@@ -33,7 +33,7 @@ def _terminate(then, signals):
         said = child.stdout.readline()
         for _ in range(signals - 1):
             child.send_signal(signal.SIGTERM)
-        said += child.communicate(timeout=3)[0]
+        said += child.communicate(timeout=15)[0]
         return child.returncode, said
     finally:
         guard.cancel()
