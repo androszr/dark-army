@@ -160,7 +160,8 @@ there is left alone. Every folder that stays between runs is looked at before it
 is used, and made new when a link stands in its place. A build folder is
 also walked through before each build: with a link in it that leads out, or a file
 that has a second name, or a folder that cannot be read, it is made new, for a build
-would write there. When something locked keeps it from going, nothing is built there. Builds of
+would write there. A locked file in it keeps that kind refused on that Mac until it is unlocked
+there by hand (`chflags -h nouchg`); Prepare does not cure it. Builds of
 both apps leave only links inside. The iPhone app stays installed in the simulator, once: each run replaces it.
 
 ## A merge, tested on both

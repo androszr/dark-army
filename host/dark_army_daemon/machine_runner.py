@@ -535,8 +535,8 @@ def testing(tree: Path, folder: Path, head: dict) -> tuple:
     build = shared(head["kind"])
     if os.path.lexists(str(build / BUILDING)) or leads_out(build):
         machine_watch.remove(home().resolve(), "swift", head["kind"])
-        if os.path.lexists(str(build)):  # something in it is locked
-            raise Stop("not_ready")
+        if os.path.lexists(str(build)):
+            raise Stop("locked")
         build = shared(head["kind"])
     machine_watch.write_new(build, BUILDING, "")
     os.utime(str(build))  # used now: the oldest goes first when room is short

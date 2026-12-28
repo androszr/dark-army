@@ -344,7 +344,7 @@ def test_swift_a_run_goes_there_and_a_few_red_ones_run_again_in_this_line(
     said_there = (home / "swift-said").read_text()
     code, out, err = run()
     os.chflags(build / "locked", 0, follow_symlinks=False)
-    assert code and "needs Prepare" in err and (home / "swift-said").read_text() == said_there
+    assert code and "chflags -h nouchg" in err and (home / "swift-said").read_text() == said_there
     (build / "locked").unlink()
     (build / "good").write_text("")
     om.link.change_state(folder, ID, lambda s: s.update(swift_rest={}))
@@ -365,8 +365,7 @@ def test_swift_a_run_goes_there_and_a_few_red_ones_run_again_in_this_line(
             _rows(folder, "test-machine-runs.jsonl")] == [
         ("phone", "passed", ""), ("panel", "passed", ""), ("panel", "passed", ""),
         ("panel", "passed", ""),
-        *[("panel", "nothing", "not_ready"), ("panel", "failed", "not_ready")],
-        *[("panel", "nothing", "unclear"), ("panel", "failed", "unclear")] * 2,
+        *[("panel", "nothing", "unclear"), ("panel", "failed", "unclear")] * 3,
         ("panel", "failed", "")]
     # The few count for the card as the whole run they stand for.
     last = _rows(folder, tool.RECORD_NAME)[-1]
