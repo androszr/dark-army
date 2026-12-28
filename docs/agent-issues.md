@@ -52,11 +52,15 @@ continued lines; it goes whole, a bare username too, and placeholders stay),
 a whole environment-assignment line
 (before the keyword rung, so one line is one replacement), a keyword followed
 by `:` or `=` and a value, the credentials in a URL, and finally paths. The
-keyword rung takes `password`, `passwd`, `secret`, `token`, `api_key` and the
-compound `private|secret|access|auth|signing|encryption` `_key` (never a bare
+keyword rung takes `password`, `passwd`, `pwd`, `secret`, `token`, `api_key`
+and the compound `private|secret|access|auth|signing|encryption` `_key` (never a bare
 `key`), with a plural or a `_suffix` (`secret_key`, `AWS_SECRET_ACCESS_KEY`,
-`tokens`), a quoted key, and a value that is quoted, unclosed or bare; only an
-exact `[secret removed]` or `<…>` placeholder is left. The path rung turns the
+`tokens`), a quoted key, and a value that is quoted, unclosed or bare. A
+joined-up name is caught when one lower-case run stands before a capitalised
+keyword (`clientSecret`, `accessToken`, `secretAccessKey`), while `mytoken` is
+not; at most eight `_suffix` parts are read, and `pass` is deliberately not a
+keyword. Only an exact `[secret removed]` or `<…>` placeholder is left, and text
+glued onto the marker goes with it. The path rung turns the
 project root into `<project>`, then every other absolute path under the home
 folder, `/Users/`, `/private/`, `/var/folders/`, `/Volumes/`, `/opt/`,
 `/home/`, `/tmp/` (also as a `file://` address) or `~/` into
