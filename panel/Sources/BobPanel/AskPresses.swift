@@ -81,9 +81,14 @@ final class AskPresses: ObservableObject {
         /// Those words left with their question for the agent's chat, or are
         /// said on the card where the agent has none.
         var returned = false
+        /// The questions one press for several answers, each with its words.
+        var members: [Ask.Key: String] = [:]
     }
 
     @Published private var slots: [Ask.Key: Slot] = [:]
+    /// The answer Dark Army last took for a queued question, in words. What
+    /// was only pressed, taken back or refused is never here.
+    @Published private var sent: [Ask.Key: String] = [:]
     @Published private var visible: [Place: Int] = [:]
     private var stamp = 0
 
@@ -243,9 +248,14 @@ final class AskPresses: ObservableObject {
     func answerAll(_ asks: [ChiefAsk], group: String, from: Place) {
         guard let ask = AskModel.ask(group: asks),
               asks.allSatisfy({ state(.queue(id: $0.id)) == .open }) else { return }
-        hold(ask, wire: .queueGroup(group: group),
-             words: AskRules.heldAnswer(label: ChiefQueueRules.groupAnswer(asks.count)),
-             from: from, byKey: false)
+        let all = ChiefQueueRules.groupAnswer(asks.count)
+        let members = asks.map { one in
+            (Ask.Key.queue(id: one.id), AskRules.heldAnswer(
+                label: (one.options.first.map { $0.label + ", " } ?? "") + all))
+        }
+        hold(ask, wire: .queueGroup(group: group), words: AskRules.heldAnswer(label: all),
+             from: from, byKey: false,
+             members: Dictionary(members, uniquingKeysWith: { first, _ in first }))
     }
 
     func permit(_ ask: Ask, allow: Bool, from: Place, byKey: Bool) {
@@ -276,7 +286,8 @@ final class AskPresses: ObservableObject {
     }
 
     private func hold(_ ask: Ask, wire: AskWire, words: String, from: Place,
-                      byKey: Bool, answerable: Bool? = nil, typed: String = "") {
+                      byKey: Bool, answerable: Bool? = nil, typed: String = "",
+                      members: [Ask.Key: String] = [:]) {
         guard answerable ?? ask.answerableHere, !ask.proof.isEmpty, !busy(ask)
         else { return }
         // A wait still running on the question before this one would send
@@ -288,8 +299,9 @@ final class AskPresses: ObservableObject {
         slots[ask.id] = Slot(ask: ask, presses: presses, wire: wire, words: words,
                              from: from, byKey: byKey,
                              state: .held(words: words, since: at), stamp: stamp,
-                             typed: typed)
+                             typed: typed, members: members)
         let key = ask.id
+        for key in [key] + members.keys { sent[key] = nil }
         // Risky: the person was asked already, so it goes with no wait.
         if ask.risky {
             fire(key)
@@ -345,6 +357,7 @@ final class AskPresses: ObservableObject {
             guard let self else { return }
             if report { self.report(slot, outcome: result.ok ? "sent" : "refused") }
             let why = result.detail.isEmpty ? Self.noReason : result.detail
+            if result.ok { self.record(slot, detail: result.detail) }
             self.onEnd?(key, slot.stamp, result.ok ? .sent : .refused(why))
             // Dropped or pressed again meanwhile: that press owns the card.
             guard self.slots[key]?.stamp == slot.stamp else { return }
@@ -358,6 +371,17 @@ final class AskPresses: ObservableObject {
                 if !slot.typed.isEmpty { self.prune() }
             }
         }
+    }
+
+    private func record(_ slot: Slot, detail: String) {
+        guard case .queue = slot.ask.id, !slot.words.isEmpty else { return }
+        guard !slot.members.isEmpty else {
+            sent[slot.ask.id] = slot.words
+            return
+        }
+        // "answered 1; ...": some went and nothing says which.
+        guard !detail.contains(";") else { return }
+        sent.merge(slot.members) { _, new in new }
     }
 
     /// Typed words outlive their question: they go to the agent's chat, and
@@ -392,12 +416,36 @@ final class AskPresses: ObservableObject {
     // MARK: - reading
 
     func state(_ key: Ask.Key) -> State {
-        slots[key]?.state ?? .open
+        guard let group = group(over: key) else { return slots[key]?.state ?? .open }
+        guard case .held(_, let since) = group.state else { return group.state }
+        return .held(words: group.members[key] ?? group.words, since: since)
+    }
+
+    /// The press for several that holds or sends `key`'s answer now: until it
+    /// is sent, refused or taken back, nobody answers `key` by itself.
+    private func group(over key: Ask.Key) -> Slot? {
+        slots.values.first {
+            guard $0.members[key] != nil else { return false }
+            switch $0.state {
+            case .held, .sending: return true
+            case .open, .refused: return false
+            }
+        }
+    }
+
+    /// What a card may say was answered to `key`: what went or is on its way.
+    func given(_ key: Ask.Key) -> String? {
+        if case .sending = state(key) {
+            let words = group(over: key)?.members[key] ?? slots[key]?.words ?? ""
+            return words.isEmpty ? nil : words
+        }
+        return sent[key]
     }
 
     /// What `ask`'s card shows: nothing said about an earlier question of the
     /// same session.
     func state(of ask: Ask) -> State {
+        if group(over: ask.id) != nil { return state(ask.id) }
         guard let slot = slots[ask.id], slot.ask.proof == ask.proof else { return .open }
         return slot.state
     }
@@ -449,7 +497,7 @@ final class AskPresses: ObservableObject {
     }
 
     /// Where `key` was pressed.
-    func place(of key: Ask.Key) -> Place? { slots[key]?.from }
+    func place(of key: Ask.Key) -> Place? { (group(over: key) ?? slots[key])?.from }
 
     /// Asks with something to show that `listed` no longer carries, oldest
     /// press first: a held or refused answer keeps its card. What was
@@ -485,10 +533,11 @@ final class AskPresses: ObservableObject {
 
     // MARK: - taking back
 
-    /// Takes back `key`'s held answer, or the newest.
+    /// Takes back `key`'s held answer, or the newest. One held with others
+    /// is taken back with them.
     func undo(_ key: Ask.Key? = nil) {
         guard let key = key ?? held.last?.key, case .held = state(key) else { return }
-        slots[key]?.presses.undo()
+        (group(over: key) ?? slots[key])?.presses.undo()
     }
 
     /// A refusal read.

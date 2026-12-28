@@ -264,21 +264,12 @@ private struct ChatRawButton: View {
 
 // MARK: the question
 
-/// What was answered from a card, for as long as the panel runs: the queue
-/// forgets an answered item, and the card still says what was picked.
+/// Which queue item a card asked, for as long as the panel runs: the queue
+/// forgets an answered item, and the card still says what was answered
+/// (`AskPresses.given`).
 @MainActor
 enum ChatGiven {
-    static var words: [String: String] = [:]
-
-    /// The words to keep as an answer moves from `old` to `new`; nil leaves
-    /// them. A question open again while it is still queued was not answered.
-    static func keep(_ old: AskPresses.State, _ new: AskPresses.State, queued: Bool,
-                     had: String?) -> String? {
-        if case .held(let words, _) = new { return words }
-        if case .refused = new { return "" }
-        if new == .open, queued, had != nil { return "" }
-        return nil
-    }
+    static var items: [String: String] = [:]
 }
 
 /// The question and its answers, shared by the question card, a briefing's
@@ -299,12 +290,12 @@ struct ChatQuestionBox: View {
     /// The one holder every place answers through: what is pressed here shows
     /// as held in the queue too, and the other way round, so it goes once.
     @ObservedObject var presses: AskPresses = .shared
-    @State private var given = ""
     /// The answer waiting now was pressed on a chat's card.
     @State private var pressedHere = false
 
     var body: some View {
         let ask = entry.flatMap { env.ask($0.id) }
+        let given = (entry?.id ?? ChatGiven.items[key]).flatMap { presses.given(.queue(id: $0)) }
         VStack(alignment: .leading, spacing: 8) {
             if let ask {
                 AgentAskView(ask: ask, from: .chat, keyboard: false, ownWords: .hidden,
@@ -319,13 +310,13 @@ struct ChatQuestionBox: View {
                     .lookFont(.strong)
                     .foregroundStyle(Look.text)
                     .fixedSize(horizontal: false, vertical: true)
-                if given.isEmpty {
-                    plain
-                } else {
+                if let given {
                     Label(given, systemImage: "checkmark")
                         .lookFont(.detail, .semibold)
                         .foregroundStyle(Look.accent)
                         .fixedSize(horizontal: false, vertical: true)
+                } else {
+                    plain
                 }
             }
         }
@@ -333,16 +324,14 @@ struct ChatQuestionBox: View {
             if new != .open, let ask { pressedHere = presses.place(of: ask.id) == .chat }
             moved(old, new, queued: entry.map { env.ask($0.id) != nil } ?? false)
         }
-        .onAppear { given = ChatGiven.words[key] ?? "" }
+        .onChange(of: entry?.id, initial: true) { _, id in
+            if let id { ChatGiven.items[key] = id }
+        }
     }
 
     private func moved(_ old: AskPresses.State, _ new: AskPresses.State, queued: Bool) {
         if pressedHere, new == .sending { trackCard(kind, "option") }
         if pressedHere, case .held = old, new == .open, queued { trackCard(kind, "undo") }
-        guard let words = ChatGiven.keep(old, new, queued: queued, had: ChatGiven.words[key])
-        else { return }
-        ChatGiven.words[key] = words.isEmpty ? nil : words
-        given = words
     }
 
     @ViewBuilder

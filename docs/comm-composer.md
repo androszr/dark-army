@@ -600,7 +600,9 @@ The words an agent receives do not change.
   A press is `chief_queue_answer` and nothing else, held five seconds with
   Undo. On the Mac the card draws the one question view and its press is
   `AskPresses`', so an answer held anywhere shows as held here; once the item
-  leaves the queue the card says what was answered (`ChatGiven`). The card
+  leaves the queue the card says what was answered: the answer Dark Army took
+  (`AskPresses.given`), or none. While one press answers a group, each of its
+  questions is held with it everywhere, and Undo frees them all. The card
   keeps its buttons while the queue or a row under Work in hand offers the same
   answers: one holder, so two presses send one answer. A question put off is
   answered from the card too, while the queue shows only *Wake*

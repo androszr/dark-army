@@ -8,14 +8,111 @@ import XCTest
 @MainActor
 final class ChatCardTests: XCTestCase {
     func testTheCardKeepsWhatWasAnsweredAndNotWhatWasTakenBack() {
-        typealias State = AskPresses.State
-        let held = State.held(words: "You answered: Push", since: Date())
-        XCTAssertEqual(ChatGiven.keep(.open, held, queued: true, had: nil), "You answered: Push")
-        XCTAssertNil(ChatGiven.keep(held, .sending, queued: true, had: "x"))
-        XCTAssertEqual(ChatGiven.keep(held, .open, queued: true, had: "x"), "", "Undo")
-        XCTAssertNil(ChatGiven.keep(.sending, .open, queued: false, had: "x"),
-                     "answered: it left the queue")
-        XCTAssertEqual(ChatGiven.keep(.sending, .refused("no"), queued: true, had: "x"), "")
+        let one = ChiefAsk(id: "a", who: "Vex", question: "Do a?",
+                           options: [.init(label: "Push"), .init(label: "Wait")],
+                           lane: "next", group: "vex", groupBulk: true)
+        var two = one
+        two.id = "b"
+        let a = AskModel.ask(queue: one), b = AskModel.ask(queue: two)
+        var picture = Snapshot()
+        var sent: [AskWire] = []
+        var result = ActionResult(ok: true, detail: "answered 2")
+        func desk() -> AskPresses {
+            sent = []
+            picture.mission.chiefAsks = [one, two]
+            return AskPresses(seconds: 60, send: { sent.append($0); return result },
+                              snapshot: { picture }, track: { _, _ in }, countUndo: { _ in })
+        }
+        /// The card once its question has left the queue.
+        func card(_ presses: AskPresses, says words: String) -> Bool {
+            let env = ChatCardEnv(session: "s", speaker: "Chief", entries: [],
+                                  selection: CommTranscriptSelection(), openCard: { _ in },
+                                  ask: { _ in nil })
+            func box(_ entry: CommChat.QueueEntry?) -> DemoWindow {
+                DemoWindow(size: NSSize(width: 360, height: 200)) {
+                    ChatQuestionBox(key: "given", question: "Do b?", written: [], entry: entry,
+                                    note: "", kind: "question", env: env, presses: presses)
+                }
+            }
+            let queued = box(ChatCardEnv.entries([two]).first)
+            XCTAssertTrue(queued.comes { ChatGiven.items["given"] == "b" })
+            queued.close()
+            let window = box(nil)
+            defer { window.close() }
+            return window.says(words)
+        }
+
+        // One by itself: only what went is kept.
+        var presses = desk()
+        presses.answer(b, option: 1, from: .chat, byKey: false)
+        XCTAssertNil(presses.given(b.id), "held is not given")
+        presses.undo(b.id)
+        XCTAssertNil(presses.given(b.id), "Undo")
+        presses.answer(b, option: 1, from: .chat, byKey: false)
+        presses.flush()
+        XCTAssertEqual(presses.given(b.id), "You answered: Wait", "on its way")
+        XCTAssertTrue(PumpWait.until { !sent.isEmpty })
+        picture.mission.chiefAsks = [one]
+        presses.prune()
+        XCTAssertTrue(card(presses, says: "You answered: Wait"), "answered: it left the queue")
+        // It left while the answer waited, so the answer never went.
+        presses = desk()
+        presses.answer(b, option: 1, from: .chat, byKey: false)
+        picture.mission.chiefAsks = [one]
+        XCTAssertFalse(card(presses, says: "You answered"))
+        presses.flush()
+        XCTAssertFalse(card(presses, says: "You answered"))
+        result = ActionResult(ok: false, detail: "no")
+        presses = desk()
+        presses.answer(b, option: 1, from: .chat, byKey: false)
+        presses.flush()
+        XCTAssertTrue(PumpWait.until { presses.state(b.id) == .refused("no") })
+        XCTAssertNil(presses.given(b.id), "refused")
+        result = ActionResult(ok: true, detail: "answered 2")
+
+        // One press for both holds each of them, wherever it is drawn.
+        presses = desk()
+        presses.answerAll([one, two], group: "vex", from: .queue)
+        presses.answer(b, option: 1, from: .chat, byKey: false)
+        XCTAssertEqual(presses.held.count, 1, "b was held on its own as well")
+        XCTAssertNotEqual(presses.state(of: b), .open)
+        presses.undo(b.id)
+        XCTAssertEqual(presses.held.count, 0, "its Undo is the group's")
+        presses.answer(b, option: 1, from: .chat, byKey: false)
+        XCTAssertEqual(presses.held.map(\.words), ["You answered: Wait"], "free again")
+        presses.answerAll([one, two], group: "vex", from: .queue)
+        XCTAssertEqual(presses.held.count, 1, "one of them held blocks the press for both")
+        presses.undo(b.id)
+
+        presses.answerAll([one, two], group: "vex", from: .queue)
+        presses.flush()
+        presses.answer(b, option: 1, from: .chat, byKey: false)
+        XCTAssertTrue(PumpWait.until { !sent.isEmpty })
+        picture.mission.chiefAsks = []
+        presses.prune()
+        XCTAssertEqual(sent, [.queueGroup(group: "vex")])
+        XCTAssertTrue(card(presses, says: "You answered: Push, the recommended choice for both"))
+        XCTAssertFalse(card(presses, says: "Wait"))
+        XCTAssertEqual(presses.state(of: a), .open)
+        // Some went and nothing says which: none is named.
+        result = ActionResult(ok: true, detail: "answered 1; that question is no longer waiting")
+        presses = desk()
+        presses.answerAll([one, two], group: "vex", from: .queue)
+        presses.flush()
+        XCTAssertTrue(PumpWait.until { !sent.isEmpty })
+        PumpWait.turn(0.02)
+        picture.mission.chiefAsks = []
+        presses.prune()
+        XCTAssertNil(presses.given(b.id))
+        // Refused as a whole: each may be answered by itself again.
+        result = ActionResult(ok: false, detail: "no")
+        presses = desk()
+        presses.answerAll([one, two], group: "vex", from: .queue)
+        presses.flush()
+        XCTAssertTrue(PumpWait.until { presses.state(of: b) == .open })
+        presses.answer(b, option: 1, from: .chat, byKey: false)
+        XCTAssertEqual(presses.held.count, 1)
+        DemoWindow.stopAccessibility()
     }
 
     func testReviewAndMergeIsOfferedOnlyForOneCardThatOffersIt() {
