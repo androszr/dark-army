@@ -168,6 +168,7 @@ async def test_another_assistant_is_the_persons(plan, monkeypatch, provider):
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize("fields", [
+    {"refine_state": "ended"},
     {"refine_state": "dispatching"},
     {"column": "backlog"},
     {"kind": "goal"},
