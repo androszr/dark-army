@@ -28,6 +28,9 @@ logger = logging.getLogger("dark-army")
 
 EXECUTABLE_NAME = "BobPanel"
 
+#: How long `quit` waits for the panel to leave before killing it.
+PANEL_QUIT_WAIT_SECONDS = 2
+
 
 def find_executable() -> Optional[str]:
     """The panel binary: bundled first, then a dev build in the checkout.
@@ -433,7 +436,7 @@ class PanelProcess:
             # act. A panel too wedged to drain its pipe misses the deadline
             # and is killed, exactly as before.
             self._send({"action": "quit"})
-            proc.wait(timeout=2)
+            proc.wait(timeout=PANEL_QUIT_WAIT_SECONDS)
         except Exception:
             try:
                 proc.kill()

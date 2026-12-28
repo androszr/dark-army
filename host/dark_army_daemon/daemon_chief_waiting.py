@@ -5,24 +5,32 @@ The tool carries an action and nothing else. Dark Army draws the list from
 `chief_asks_snapshot()`, reads the person's own typed line from his
 transcript and answers through `chief_queue_answer`, so no model can put a
 choice in the person's mouth. The list is memory only, and so are the notes
-of the lines a person's own door carried into his chat, which a test limit
-needs (`docs/chief-agent.md`, *A test limit in the chat*).
+of the lines a person's own door carried into his chat, which a risky question
+needs (`docs/chief-agent.md`, *Risky ones*). Each question's number lasts
+until it is answered and is kept in `waiting-numbers.json`
+(`waiting_numbers.py`).
 """
 
 from __future__ import annotations
 
 import asyncio
+import json
 import logging
+import threading
 import time
 from collections import deque
 
-from . import background_watch, chief, chief_waiting, session_stats, steering
+from . import (background_watch, chief, chief_waiting, paths, session_stats,
+               steering, waiting_numbers)
 
 logger = logging.getLogger("dark-army.chief")
 
 ACTIONS = ("show", "more", "answer")
 #: The largest transcript read whole; a longer one is refused.
 TRANSCRIPT_MAX_BYTES = 256 * 1024 * 1024
+#: How many texts handed to him are remembered. One forgotten (a restart too)
+#: only sends a risky question to the Mac or phone.
+TEXTS_KEPT = 200
 #: Why a chat answer is refused, and both ways out.
 UNTRUSTED_REFUSAL = ("Nothing was answered: {why}. Answer in Dark Army's "
                      "queue instead, or reopen the Chief Agent's tab and type "
@@ -58,7 +66,110 @@ class ChiefWaitingMixin:
                     entry.handle, entry.session_id, entry.created_at,
                     chief_waiting.words_digest(words),
                     counts=not (entry.replayed or entry.resent
-                                or words.casefold() in offered)))
+                                or words.casefold() in offered),
+                    stood=self._chief_waiting_stood(entry.session_id, words)))
+
+    def _chief_waiting_stood(self, session_id: str, words: str):
+        """Start reading what stands in his chat as a lone code is sent, when
+        a list is out: the record a risky answer is proved by. A future of the
+        transcript's anchor; typing never waits for it."""
+        listed = self.__dict__.get("_chief_waiting_list")
+        if (not listed or listed["sid"] != session_id
+                or not chief_waiting.is_code(words)):
+            return None
+        try:
+            loop = asyncio.get_running_loop()
+        except RuntimeError:
+            return None
+
+        def look():
+            try:
+                data = self._chief_waiting_bytes(session_id)
+            except Exception:
+                logger.debug("could not read the chat at a send",
+                             exc_info=True)
+                return None
+            return None if data is None else chief_waiting.anchor(data)
+
+        return loop.run_in_executor(None, look)
+
+    async def _chief_waiting_sent(self, heard, lines: list, since: float,
+                                  before: int):
+        """What the Chief Agent wrote from `since`, `[(at, text)]`, that
+        already stood when the noted line was sent and is unchanged, or
+        None."""
+        if heard is None or heard.stood is None:
+            return None
+        anchored = await heard.stood
+        if anchored is None:
+            return None
+
+        def look():
+            data = b"\n".join(lines)
+            if (len(data) < anchored[0]
+                    or chief_waiting.anchor(data, anchored[0]) != anchored):
+                return None
+            return chief_waiting.said_records(
+                data[:anchored[0]].split(b"\n"), since, before)
+
+        return await asyncio.get_running_loop().run_in_executor(None, look)
+
+    # --- the numbers -----------------------------------------------------------
+
+    def _waiting_numbers(self) -> dict:
+        """The number record, read once."""
+        rec = self.__dict__.get("_waiting_numbers_rec")
+        if rec is None:
+            try:
+                with open(paths.WAITING_NUMBERS_PATH, "rb") as handle:
+                    raw = json.loads(handle.read(1_000_000))
+            except (OSError, ValueError, RecursionError):
+                raw = None
+            rec = self.__dict__["_waiting_numbers_rec"] = (
+                waiting_numbers.clean(raw))
+        return rec
+
+    def _waiting_numbers_change(self, verb, ids):
+        """Run one `waiting_numbers` verb and save what changed."""
+        rec = self._waiting_numbers()
+        before = json.dumps(rec, sort_keys=True)
+        out = verb(rec, ids, waiting_numbers.month_of(time.time()))
+        if json.dumps(rec, sort_keys=True) != before:
+            self._waiting_numbers_save()
+        return out
+
+    def _waiting_numbers_save(self) -> None:
+        """Write a copy on the executor, the latest winning; at once where no
+        loop runs."""
+        rec = json.loads(json.dumps(self._waiting_numbers()))
+        path = paths.WAITING_NUMBERS_PATH
+        seq = self.__dict__["_waiting_numbers_seq"] = (
+            self.__dict__.get("_waiting_numbers_seq", 0) + 1)
+        lock = self.__dict__.setdefault("_waiting_numbers_lock",
+                                        threading.Lock())
+
+        def write() -> None:
+            with lock:
+                if seq < self.__dict__.get("_waiting_numbers_saved", 0):
+                    return
+                try:
+                    paths.atomic_write_json(path, rec)
+                except OSError:
+                    logger.warning("could not save the waiting numbers",
+                                   exc_info=True)
+                    return
+                self.__dict__["_waiting_numbers_saved"] = seq
+
+        try:
+            loop = asyncio.get_running_loop()
+        except RuntimeError:
+            write()
+            return
+        fut = loop.run_in_executor(None, write)
+        self.__dict__["_waiting_numbers_write"] = fut
+        saves = self.__dict__.setdefault("_chief_saves", set())
+        saves.add(fut)
+        fut.add_done_callback(saves.discard)
 
     def _chief_waiting_unheard(self, entry: steering.Entry) -> None:
         """The line was refused: it was not typed, so it answers nothing."""
@@ -104,8 +215,13 @@ class ChiefWaitingMixin:
             line = seen[0]
             if line is None or line.at <= listed["shown_at"]:
                 return False, chief_waiting.NOT_NEWER
-        return self._chief_waiting_page(
+        page = self._chief_waiting_page(
             session_id, listed, action, None if seen is None else seen[1])
+        # A number that was printed is on disk.
+        write = self.__dict__.get("_waiting_numbers_write")
+        if write is not None:
+            await write
+        return page
 
     # --- the list --------------------------------------------------------------
 
@@ -123,8 +239,9 @@ class ChiefWaitingMixin:
         return f"{entry.get('who') or 'An agent'} waits for this"
 
     def _chief_waiting_entry(self, entry: dict, stored: dict) -> dict:
-        """A listed entry, marked when the chat may never answer it, or only
-        by the person's own line (`limit`)."""
+        """A listed entry, marked risky when the chat may answer it only by
+        one code the person sent alone, and `limit` when it is a test
+        limit."""
         return {**entry, "risky": chief.chat_risky(stored),
                 "limit": self._limits_asking(stored.get("id"))}
 
@@ -139,12 +256,16 @@ class ChiefWaitingMixin:
         if action == "show":
             stored = {a.get("id"): a for a in
                       self._chief_state().get("open_asks") or []}
+            numbers = self._waiting_numbers_change(
+                waiting_numbers.give, [e["id"] for e in awake])
             listed = {"sid": session_id, "made_at": time.time(),
-                      "entries": [self._chief_waiting_entry(
-                          e, stored.get(e["id"]) or {}) for e in awake],
-                      "digests": [chief_waiting.digest(stored.get(e["id"]) or {})
-                                  for e in awake],
-                      "shown": 0, "used": (listed or {}).get("used") or set()}
+                      "entries": {numbers[e["id"]]: self._chief_waiting_entry(
+                          e, stored.get(e["id"]) or {}) for e in awake},
+                      "digests": {numbers[e["id"]]: chief_waiting.digest(
+                          stored.get(e["id"]) or {}) for e in awake},
+                      "shown": 0, "used": (listed or {}).get("used") or set(),
+                      # Every text returned for this list.
+                      "texts": [], "page": []}
         if action == "show" and not awake:
             # Nothing to number, so there is nothing to hold still.
             self.__dict__.pop("_chief_waiting_list", None)
@@ -152,14 +273,23 @@ class ChiefWaitingMixin:
             text = chief.waiting_line((), *self.open_asks_for_person())
             return True, text + (f" {snoozed} snoozed." if snoozed else "")
         start = listed["shown"]
-        page = listed["entries"][start:start + chief_waiting.PAGE]
+        page = list(listed["entries"].items())[
+            start:start + chief_waiting.PAGE]
         if not page:
             text = NO_MORE
         else:
             listed["shown"] = start + len(page)
+            listed["page"] = [n for n, _e in page]
+            words = self.__dict__.setdefault("_chief_waiting_words_shown", {})
+            for _number, entry in page:
+                entry["holds"] = self._chief_waiting_holds(entry)
+                # Kept after the question is gone; never dropped, as one
+                # forgotten would let a suggested code count.
+                words[chief_waiting.filed_words(entry)] = time.time()
             text = chief_waiting.page_text(
-                [(e, self._chief_waiting_holds(e)) for e in page], start + 1,
+                page,
                 len(listed["entries"]) - listed["shown"], snoozed)
+        self._chief_waiting_returned(listed, text)
         listed["shown_at"] = time.time()
         # Where the chat stood: a reply is written after this, and nothing
         # before it may change. None (unreadable) refuses the answer.
@@ -170,6 +300,31 @@ class ChiefWaitingMixin:
                 len(listed["entries"]), snoozed,
                 "first" if action == "show" else "more")
         return True, text
+
+    def _chief_waiting_returned(self, listed: dict, text: str) -> None:
+        """Keep a text Dark Army hands him: for this list, and for the lists
+        after it, whose risky questions are read back to their filing."""
+        listed["texts"].append(text)
+        self.__dict__.setdefault(
+            "_chief_waiting_texts", deque(maxlen=TEXTS_KEPT)).append(text)
+
+    def _chief_waiting_named(self, number: int, filed_at: float, records: list,
+                             listed: dict) -> bool:
+        """Whether an agent named this risky question's code since it was
+        filed: in his own words before this list or since, or in the words of
+        a question on it or shown since then."""
+        made = listed["made_at"]
+        letters = len(listed["entries"][number].get("questions") or ())
+        return any(chief_waiting.named_code(number, said, ours, letters)
+                   for said, ours in (
+            (chief_waiting.said_text(records, filed_at, made),
+             self.__dict__.get("_chief_waiting_texts") or ()),
+            (chief_waiting.said_text(records, made), listed["texts"]),
+            ("\n".join([
+                *map(chief_waiting.filed_words, listed["entries"].values()),
+                *(words for words, at in (self.__dict__.get(
+                    "_chief_waiting_words_shown") or {}).items()
+                  if at >= filed_at)]), ())))
 
     # --- the reply -------------------------------------------------------------
 
@@ -236,22 +391,36 @@ class ChiefWaitingMixin:
         if line.ident in listed["used"]:
             return False, USED_REFUSAL
         listed["used"].add(line.ident)
-        entries = dict(enumerate(listed["entries"][:listed["shown"]], 1))
-        reply = chief_waiting.read_reply(line.text, entries)
+        entries = dict(list(listed["entries"].items())[:listed["shown"]])
+        reply = chief_waiting.read_reply(line.text, entries, listed["page"])
         if reply.problem:
             self._chief_waiting_read("unreadable", 0, 0)
+            self._chief_waiting_returned(listed, reply.problem)
             return True, reply.problem
         # On the executor: it parses the whole transcript again.
-        # A limit's choice buttons are read from when its question was filed.
+        # A risky one's choice buttons are read from when it was filed.
+        risky_ids = {e["id"] for e in entries.values()
+                     if chief_waiting.is_risky(e)}
         since = min([listed["made_at"]] + [
             float(a.get("at") or 0)
             for a in self._chief_state().get("open_asks") or []
-            if self._limits_asking(a.get("id"))])
-        records = await asyncio.get_running_loop().run_in_executor(
-            None, chief_waiting.said_records, lines, since, line.offset)
+            if a.get("id") in risky_ids])
+        records, began = await asyncio.get_running_loop().run_in_executor(
+            None, lambda: (
+                chief_waiting.said_records(lines, since, line.offset),
+                chief_waiting.began_at(lines)))
         said = chief_waiting.said_text(records, listed["made_at"])
-        # Read after the last await before the picks.
+        noted = self._chief_waiting_newest(session_id)
+        sent = None
+        if any(chief_waiting.is_risky(entries[p["number"]])
+               for p in reply.picks):
+            sent = await self._chief_waiting_sent(
+                noted, lines, listed["made_at"], line.offset)
+        # Read after the last await before the picks; another line noted
+        # meanwhile takes this one's proof away.
         heard = self._chief_waiting_newest(session_id)
+        if heard is not noted:
+            heard = None
         out, answered, gone, changed = [], 0, 0, 0
         risky = list(reply.risky)
         for pick in reply.picks:
@@ -270,27 +439,47 @@ class ChiefWaitingMixin:
                 out.append(f"{head}: already answered elsewhere, nothing was "
                            "done")
                 continue
-            if chief_waiting.digest(item) != listed["digests"][number - 1]:
+            # A number dropped at an answer no longer names this question,
+            # though a card may ask the same words again.
+            if (chief_waiting.digest(item) != listed["digests"][number]
+                    or self._waiting_numbers()["open"].get(
+                        str(item.get("id"))) != number):
                 changed += 1
                 out.append(f"{head}: this question changed, type /waiting "
                            "again")
                 continue
             proof = None
-            if entry.get("limit"):
-                why = chief_waiting.limit_line(
+            if chief_waiting.is_risky(entry):
+                how = chief_waiting.codes(number, entry)
+                why = chief_waiting.alone_line(
                     line, heard, listed["shown_at"], time.time(),
                     offered=chief_waiting.offered_choices(
                         chief_waiting.said_text(
                             records, float(item.get("at") or 0))))
                 # Proof is only what was on screen when they sent it.
-                if not why and not chief_waiting.shown_in(
+                if not why and (sent is None or not chief_waiting.shown_in(
                         number, entry, chief_waiting.said_text(
-                            records, listed["made_at"], heard.at)):
+                            sent, listed["made_at"], heard.at))):
                     why = "no_door"
-                self._chief_waiting_limit(why or "counted")
+                if not why and not chief_waiting.shown_alone(
+                        number, entry, [r for r in sent if r[0] < heard.at],
+                        listed["texts"]):
+                    why = "not_shown"
+                if not why and self._chief_waiting_named(
+                        number, float(item.get("at") or 0), records, listed):
+                    why = "named"
+                # What he wrote in the chat before this one is not read.
+                if not why and float(item.get("at") or 0) < began:
+                    why = "older"
+                if entry.get("limit"):
+                    self._chief_waiting_limit(why or "counted")
+                else:
+                    self._chief_waiting_risky(why or "counted")
                 if why:
-                    out.append(f"{head}: "
-                               + chief_waiting.LIMIT_WHY[why].format(n=number))
+                    out.append(f"{head}: " + (
+                        chief_waiting.ALONE_WHY[why].format(codes=how) if how
+                        else f"not answered; it is "
+                             f"{chief_waiting.ON_THE_APPS}"))
                     continue
                 heard.ask_id = entry["id"]
                 proof = heard
@@ -309,15 +498,35 @@ class ChiefWaitingMixin:
             out.append("Left for you, they need your own words: "
                        + ", ".join(str(n) for n in reply.left) + ".")
         if risky:
-            out.append(f"Risky, {chief_waiting.ON_THE_APPS}: "
-                       + ", ".join(str(n) for n in sorted(risky)) + ".")
+            named = " \u00b7 ".join(
+                chief_waiting.codes(n, entries[n])
+                or f"{n} (Mac or phone only)" for n in sorted(risky))
+            out.append(f"Risky, not taken: {named}. Send one code alone from "
+                       "Dark Army's own chat, or answer on the Mac or phone.")
         if not out:
             out.append("Nothing was answered.")
         outcome = ("answered" if answered == len(reply.picks) and answered
                    else "stale" if not answered and (gone or changed)
                    else "partly")
         self._chief_waiting_read(outcome, answered, gone)
+        self._chief_waiting_returned(listed, "\n".join(out))
         return True, "\n".join(out)
+
+    def _chief_waiting_spend(self, item: dict, option: int, picks,
+                             text: str, heard) -> bool:
+        """Whether this chat pick may answer a risky question: a line Dark
+        Army carried in itself, matched to this question, once. A question on
+        the test-limit record answers by `_limits_chat`'s own rule."""
+        ident = item.get("id")
+        if any(r["id"] == ident for r in self._limits()):
+            return self._limits_chat(item, option, heard)
+        if not (isinstance(heard, chief_waiting.Heard) and heard.counts
+                and heard.ask_id and heard.ask_id == ident
+                and not text and (option or picks)
+                and not any(words for _option, words in picks or ())):
+            return False
+        heard.counts = False
+        return True
 
     @staticmethod
     def _chief_waiting_words(entry: dict, pick: dict) -> str:
@@ -341,6 +550,13 @@ class ChiefWaitingMixin:
                 "outcome": outcome, "answered": answered, "gone": gone})
         except Exception:
             logger.debug("could not count a read reply", exc_info=True)
+
+    def _chief_waiting_risky(self, outcome: str) -> None:
+        """A closed word only, never the line, a number or an answer."""
+        try:
+            self.track_event("risky_chat_reply_read", {"outcome": outcome})
+        except Exception:
+            logger.debug("could not count a risky reply", exc_info=True)
 
     def _chief_waiting_limit(self, outcome: str) -> None:
         """A closed word only, never the line, the branch or a number."""

@@ -1999,6 +1999,12 @@ class DaemonObserver(Protocol):
 
 #: The app bundle a daemon can run from, as a whole path component.
 _OUR_BUNDLES = ("Dark Army.app",)
+
+#: How long a takeover start waits for the old copy to close. The longest
+#: clean Quit is 2 + 2 + 8 s, a SIGTERM's deadline is 13 s
+#: (`signal_quit.DEADLINE_SECONDS`), and the last second covers process exit
+#: and the kernel releasing the lock.
+TAKEOVER_WAIT_SECONDS = 14.0
 #: Its frozen executable's name.
 _OUR_EXECUTABLES = ("Dark Army",)
 #: What a daemon runs as from source (`python -m <module>`), exact modules
@@ -2067,7 +2073,9 @@ def _decline_to_signal(pid: int, verdict: Optional[bool]) -> None:
 
 
 def _stop_existing_daemon() -> bool:
-    """Ask the daemon the pid file names to quit, and wait up to 3s for it.
+    """Ask the daemon the pid file names to quit, and wait up to
+    `TAKEOVER_WAIT_SECONDS` for it: the old app quits cleanly on SIGTERM,
+    which takes up to 13s.
 
     True once it is gone, including when it already was. The process is
     identified before anything is sent (`_looks_like_bob_daemon`): pids are
@@ -2084,13 +2092,14 @@ def _stop_existing_daemon() -> bool:
             _decline_to_signal(pid, verdict)
             return False
         holder.terminate()
-        holder.wait(timeout=3.0)
+        holder.wait(timeout=TAKEOVER_WAIT_SECONDS)
     except psutil.NoSuchProcess:
         return True
     except psutil.AccessDenied:
         return False
     except psutil.TimeoutExpired:
-        logger.warning("The daemon on PID %d was still running 3s after SIGTERM", pid)
+        logger.warning("The daemon on PID %d was still running %.0fs after "
+                       "SIGTERM", pid, TAKEOVER_WAIT_SECONDS)
         return False
     return True
 
@@ -2112,9 +2121,11 @@ def _acquire_lock(takeover: bool = False) -> FileLock:
     """Hold the one-daemon-per-account lock, or leave.
 
     `takeover` is the menu-bar app's start: a daemon already holding the
-    lock is stopped and the lock taken, and the process exits 1 if it still
-    cannot be. Without it (a headless start) the running daemon wins and
-    this one exits 0. The caller releases the returned lock at shutdown.
+    lock is stopped and the lock taken. If it still cannot be, `SystemExit`
+    ends the menu-bar app's daemon thread (the app stays up and
+    `_health_check` recovers it). Without it (a headless start) the running
+    daemon wins and this one exits 0. The caller releases the returned lock
+    at shutdown.
     """
     ensure_state_dir()
     lock = FileLock(str(LOCK_PATH))
@@ -2125,6 +2136,9 @@ def _acquire_lock(takeover: bool = False) -> FileLock:
     logger.info("Another daemon holds the lock; stopping it to take over")
     _stop_existing_daemon()
     if not _lock_now(lock):
+        logger.error("The daemon lock was still held %.0fs after asking its "
+                     "holder to quit; this copy's daemon is not starting",
+                     TAKEOVER_WAIT_SECONDS)
         _exit_with("The daemon lock was still held after stopping its holder", 1)
     return lock
 
@@ -17064,9 +17078,9 @@ class BobDaemon(BoardVerbsMixin, CardSizeMixin, IssueVerbsMixin,
     def _phone_leg_now(self, pending: list, *, banner: bool) -> None:
         """`_phone_leg` with no running loop — plain sync code in a test:
         the finished filter, the decision rung (`withheld:decision`), the
-        unlisted rung (`withheld:unlisted`) and the presence gate, read directly (there is no loop to block), and no
-        grace, because there is nothing to wait on. `_push_phone_alerts`
-        answers `no_loop` here as it always has."""
+        unlisted rung (`withheld:unlisted`) and the presence gate, read
+        directly (there is no loop to block), and no grace, because there is
+        nothing to wait on. `_push_phone_alerts` answers `no_loop` here as it always has."""
         finished, rest = self._split_finished(pending)
         for alert in finished:
             self._ledger_quietly([alert], "withheld:finished", banner=banner)
