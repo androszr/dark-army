@@ -103,23 +103,24 @@ final class BoardLinesTests: XCTestCase {
         let cards = [plain("one", "backlog") { $0.planPath = "/p/plan.md"; $0.isolation = "on" }]
         let controls = ["Agents at once in \(Self.project)", "Separate folders", "Start the 1 planned card"]
         for steers in [true, false] {
-            let (window, client, _) = mount(board(cards), steers: steers, says: ["Made-up one"]) {
+            let (window, _, _) = mount(board(cards), steers: steers, says: ["Made-up one"]) {
                 $0.projectFilter = [Self.project]
             }
             defer { window.close() }
-            var labels = window.labels()
+            let labels = window.labels()
             for control in controls {
                 XCTAssertEqual(labels.contains(control), steers, "\(control): \(labels)")
             }
-            guard steers else { continue }
-            // Not a repository and nothing planned: neither control is there.
-            client.snapshot.board = board([plain("one", "prep")])
-            window.rest { !window.says("Separate folders") && !window.says("Start the ") }
-            labels = window.labels()
-            XCTAssertTrue(labels.contains(controls[0]), labels)
-            XCTAssertFalse(labels.contains("Separate folders"))
-            XCTAssertFalse(labels.contains("Start the "))
         }
+        // Not a repository and nothing planned: neither control is there.
+        let (window, _, _) = mount(board([plain("one", "prep")]), says: [controls[0], "Made-up one"]) {
+            $0.projectFilter = [Self.project]
+        }
+        defer { window.close() }
+        let labels = window.labels()
+        XCTAssertTrue(labels.contains(controls[0]), labels)
+        XCTAssertFalse(labels.contains("Separate folders"))
+        XCTAssertFalse(labels.contains("Start the "))
     }
 
     func testTwoGoalsOneInFullAndOneThatEndsLetsGo() {
@@ -200,11 +201,9 @@ final class BoardLinesTests: XCTestCase {
         XCTAssertEqual(BoardShip.words(shown.deploy, live: shown.live) { _ in true },
                        "Nothing waiting to go out \u{00B7} 3 branches with no card")
         XCTAssertEqual(BoardShip.branches(shown.deploy) { _ in false }, 0)
-        let (window, _, state) = mount(shown, width: 1440)
-        defer { window.close() }
         for lines in [false, true] {
-            state.compactCards = lines
-            state.shipOpen = false
+            let (window, _, state) = mount(shown, width: 1440) { $0.compactCards = lines }
+            defer { window.close() }
             if !state.rowFolded(.done) { state.toggleRowFold(.done) }
             window.comes { window.says("3 branches") }
             XCTAssertTrue(window.says("3 branches"))

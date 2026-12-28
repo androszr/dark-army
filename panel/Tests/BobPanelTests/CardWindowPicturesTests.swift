@@ -55,12 +55,12 @@ final class CardWindowPicturesTests: XCTestCase {
         let long = card("backlog", "Plan the toy railway timetable and then check every "
                         + "made-up corner of the station twice over")
         for text in [DynamicTypeSize.large, .xxxLarge, .accessibility2] {
-            for page in [CardToolbarRule.Page.tab(.summary), .tab(.work), .tab(.plan), .edit] {
-                let made = make(long)
-                made.model.page = page
-                let host = NSHostingController(
-                    rootView: made.view.environment(\.dynamicTypeSize, text))
-                for width in [CardWindowMetrics.minWidth, 900, CardWindowMetrics.defaultWidth] {
+            for width in [CardWindowMetrics.minWidth, 900, CardWindowMetrics.defaultWidth] {
+                for page in [CardToolbarRule.Page.tab(.summary), .tab(.work), .tab(.plan), .edit] {
+                    let made = make(long)
+                    made.model.page = page
+                    let host = NSHostingController(
+                        rootView: made.view.environment(\.dynamicTypeSize, text))
                     let fits = host.sizeThatFits(in: CGSize(width: width, height: 700))
                     XCTAssertLessThanOrEqual(fits.width, width + 0.5, "\(page) at \(width)")
                 }
