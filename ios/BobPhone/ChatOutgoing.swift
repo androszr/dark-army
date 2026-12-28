@@ -159,3 +159,19 @@ enum ChatOutgoing {
         return "Not sent \u{2014} \(why.isEmpty ? "it did not reach your Mac" : why). \(what)"
     }
 }
+
+/// *It is fine*, remembered across a relaunch: the last 64 record ids.
+enum ChatChangedKept {
+    private static let key = "chat_changed_kept"
+
+    static func all() -> Set<String> {
+        Set(UserDefaults.standard.stringArray(forKey: key) ?? [])
+    }
+
+    static func add(_ id: String) -> Set<String> {
+        var list = (UserDefaults.standard.stringArray(forKey: key) ?? []).filter { $0 != id }
+        list.append(id)
+        UserDefaults.standard.set(Array(list.suffix(64)), forKey: key)
+        return all()
+    }
+}

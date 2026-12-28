@@ -657,12 +657,12 @@ enum CommChat {
         // One past its lifetime is matched after the others, and stays only
         // where it turns out to have arrived changed.
         record(open.filter { !young(list[$0]) })
-        func holdsTheButton(_ echo: Echo) -> Bool {
+        func awaitsItsTurn(_ echo: Echo) -> Bool {
             echo.turn == nil && now - echo.sentAt < resendHold && list.contains {
                 $0.changedSeq != nil && resending($0.text, after: $0.sentAt, in: [echo])
             }
         }
-        return list.filter { young($0) || holdsTheButton($0) }
+        return list.filter { young($0) || awaitsItsTurn($0) }
     }
 
     /// The echoes still to draw at the foot: not recorded, and not older than
