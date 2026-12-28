@@ -124,7 +124,8 @@ def test_the_old_pages_are_gone():
 
 def test_the_row_takes_an_end_word_and_a_note():
     cards = _code(PHONE / "LookCards.swift")
-    assert 'trailing: String = ""' in cards and 'note: String = ""' in cards
+    assert 'trailing: String = ""' in cards
+    assert 'note: (words: String, putAway: () -> Void)? = nil' in cards
 
 
 def test_the_swipe_and_the_menu_hang_off_the_list_rows_root():

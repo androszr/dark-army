@@ -3,6 +3,7 @@
 
 from __future__ import annotations
 
+import json
 import time
 from datetime import date, timedelta
 from pathlib import Path
@@ -10,10 +11,12 @@ from unittest.mock import ANY, AsyncMock, MagicMock
 
 import pytest
 
-from dark_army_daemon import (channel_server, daemon_handoff_verbs as hv,
-                              goals, lead_permission, lead_route)
+from dark_army_daemon import (card_change_request as ccr, channel_server,
+                              daemon_handoff_verbs as hv, goals,
+                              lead_permission, lead_route)
 from tests.test_mission_control import (  # noqa: F401 — fixtures
     checkout, daemon)
+from tests.test_change_request import _capture, _done, project  # noqa: F401
 from tests.test_lead_words import Words
 
 REPO = Path(__file__).resolve().parents[2]
@@ -1141,3 +1144,132 @@ async def test_goal_pilot_with_a_question_is_left_alone(chief_words, sender):
             "persons_word": "new look first"})
         assert not ok and "It matched:" in detail, row["text"]
     assert not w.typed
+
+
+# --- reopen a finished card with the person's words ---------------------------
+
+ASKED = "PLANTEDSENTENCE: make the empty state one line.\n"
+
+
+def _finished(store, root, **columns):
+    """A finished card on an unmerged branch, its dead run still linked."""
+    card = _done(store, root)
+    fields = {"worktree_branch": "card/x", "session_id": "s-old",
+              "link_state": "ended", **columns}
+    with store._lock, store._conn:
+        store._conn.execute(
+            f"UPDATE cards SET {', '.join(k + '=?' for k in fields)} "
+            "WHERE id=?", (*fields.values(), card["id"]))
+    return card["id"]
+
+
+async def _reopen(d, cid, **args):
+    args = {"card_id": cid, "persons_word": "reopen it", "change": ASKED,
+            **args}
+    return await d.handoff_action("lead-main", "reopen", args)
+
+
+@pytest.mark.slow
+@pytest.mark.asyncio
+async def test_reopen_moves_a_finished_card_to_backlog_with_the_words(
+        daemon, project, monkeypatch):
+    d, store = daemon
+    events = _real_handoff(d, monkeypatch)
+    diary: list = []
+    monkeypatch.setattr(d, "_log_event",
+                        lambda kind, **kw: diary.append((kind, kw)))
+    seen = _capture(d, monkeypatch, project)
+    cid = _finished(store, project)
+    words = (ASKED * 100)[:ccr.MAX_CHARS - 1] + "Z"
+    # A press that only waits in the Review & merge line holds nothing.
+    monkeypatch.setattr(d, "_card_press_waiting",
+                        {cid: {"verb": "review_merge"}}, raising=False)
+    ok, detail, _ = await _reopen(d, cid, change=words)
+    assert ok, detail
+    assert "Backlog" in detail and "start" in detail
+    card = store.get(cid)
+    assert card["column_name"] == "backlog"
+    assert card["change_request"] == words and len(words) == 3900
+    assert card["session_id"] == "" and card["link_state"] == ""
+    assert card["worktree_branch"] == "card/x"
+    assert store.messages(cid)[-1]["text"] == (
+        "Reopened by Lead Agents on the person's word: reopen it")
+    assert seen["spawned"] == 0
+    assert "PLANTEDSENTENCE" not in json.dumps([diary, events], default=str)
+    assert diary[-1][1]["detail"]["persons_word"] == "reopen it"
+    # The next press is Start, and it carries the words.
+    ok, detail, _ = await d.handoff_action("lead-main", "start",
+                                           {"card_id": cid})
+    assert ok, detail
+    assert words in seen["argv"][-1][-1]
+    # The words cross the channel uncut.
+    sent = {}
+    server = object.__new__(channel_server.ChannelServer)
+    server.port, server.secret = 1, "s"
+    monkeypatch.setattr(server, "call_daemon",
+                        lambda msg: sent.update(msg) or {"ok": True},
+                        raising=False)
+    server._call_handoff_action({"action": "reopen", "card_id": "c1",
+                                 "persons_word": "w", "change": words})
+    assert sent["args"]["change"] == words
+    prop = channel_server.HANDOFF_TOOL["inputSchema"]["properties"]["change"]
+    assert prop["maxLength"] == ccr.MAX_CHARS
+    assert hv.needs_word("reopen")
+    assert "reopen" not in hv.DIRECT_ACTIONS + hv.UNCOORDINATED_ACTIONS
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("case,args,columns,refusal", [
+    ("no_word", {"persons_word": ""}, {}, "WORD_REFUSAL"),
+    ("empty", {"change": " \n "}, {}, "REOPEN_EMPTY_REFUSAL"),
+    ("backlog", {}, {"column_name": "backlog"}, "REOPEN_NOT_DONE_REFUSAL"),
+    ("merged", {}, {"merge_state": "merged"}, "REOPEN_MERGED_REFUSAL"),
+    ("merging", {}, {}, "REOPEN_MERGING_REFUSAL"),
+    # A Fix helper on a stopped merge: just started, or seen at work.
+    ("fix_started", {}, {}, "REOPEN_MERGING_REFUSAL"),
+    ("fix_at_work", {}, {"merge_state": "conflict"}, "REOPEN_MERGING_REFUSAL"),
+    ("reviewing", {}, {}, "REOPEN_MERGING_REFUSAL"),
+])
+async def test_reopen_is_refused(daemon, project, monkeypatch, case, args,
+                                 columns, refusal):
+    d, store = daemon
+    _real_handoff(d, monkeypatch)
+    cid = _finished(store, project, **columns)
+    held = {
+        "merging": ("_merging", {cid: {"root": str(project)}}),
+        "fix_started": ("_merge_helpers",
+                        {cid: {"kind": "fix", "since": time.time()}}),
+        "fix_at_work": ("_merge_fixer", lambda card_id, path: (True, "s-fix")),
+        "reviewing": ("_consults", {cid: {"purpose": "review_merge"}}),
+    }.get(case)
+    if held:
+        monkeypatch.setattr(d, *held, raising=False)
+    before = store.get(cid)
+    ok, detail, _ = await _reopen(d, cid, **args)
+    assert not ok and detail == getattr(hv, refusal)
+    assert store.get(cid) == before
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("change", ["taken_back", "merge_began"])
+async def test_reopen_is_judged_again_at_the_write(daemon, project,
+                                                   monkeypatch, change):
+    d, store = daemon
+    _real_handoff(d, monkeypatch)
+    cid = _finished(store, project)
+
+    def meanwhile(card):
+        """Runs inside `reset_card`, between its read and its write."""
+        if change == "taken_back":
+            d._chief_state()["delegations"].clear()
+        else:
+            d._merging = {cid: {"root": str(project)}}
+        return False
+
+    monkeypatch.setattr(d, "_batch_owned_by", meanwhile)
+    before = store.get(cid)
+    ok, detail, _ = await _reopen(d, cid)
+    assert not ok
+    assert ("you do not hold" in detail if change == "taken_back"
+            else detail == hv.REOPEN_MERGING_REFUSAL)
+    assert store.get(cid) == before

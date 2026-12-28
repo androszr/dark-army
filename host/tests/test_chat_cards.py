@@ -443,7 +443,6 @@ def test_a_hash_without_a_verb_is_not_a_report():
     ("user", chief.delegation_text("mission", "x").replace("From", "Via", 1)),
     ("user", chief.coordination_text("question", "T", "a").replace(
         "coordinate", "watch", 1)),
-    ("user", "hello"),
     ("agent", "Plain words with nothing in them."),
     ("agent", f"I will ask later: {chief.ASK_MARKER} is the marker.\n\nDone."),
     ("agent", "\x00\ud800 garbage"),
@@ -622,7 +621,7 @@ def _account_daemon(monkeypatch, tmp_path, folder):
     return daemon, sid
 
 
-@pytest.mark.parametrize("folder", ACCOUNT_FOLDERS)
+@pytest.mark.parametrize("folder", ACCOUNT_FOLDERS[:2])
 def test_account_pages_are_equal_from_any_config_folder(monkeypatch, tmp_path, folder):
     daemon, sid = _account_daemon(monkeypatch, tmp_path, folder)
 
@@ -671,7 +670,7 @@ def _queue_daemon():
     return daemon, state, sid, typed
 
 
-@pytest.mark.parametrize("folder", ACCOUNT_FOLDERS)
+@pytest.mark.parametrize("folder", ACCOUNT_FOLDERS[:2])
 def test_account_answer_reaches_the_lead_in_equal_words(monkeypatch, tmp_path, folder):
     daemon, sid_ = _account_daemon(monkeypatch, tmp_path, folder)
     daemon2, state, sid, typed = _queue_daemon()

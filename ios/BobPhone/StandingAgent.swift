@@ -125,7 +125,7 @@ struct AgentSideSheet: View {
                 }
             }
         }
-        .environmentObject(own)
+        .phoneSheets(own)
         .onAppear {
             own.handOff = handOff
             PhoneAnalytics.shared.pushOverlay(Self.screen)

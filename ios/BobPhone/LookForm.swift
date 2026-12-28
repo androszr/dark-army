@@ -10,15 +10,19 @@ struct LookField: View {
     private let many: Bool
     /// The dictation id: a microphone in the label row, where given.
     private let mic: String?
+    /// A field that grows only so far and then scrolls inside itself: so many
+    /// lines at once, so many at most. Nil grows with its words.
+    private let lines: ClosedRange<Int>?
     @ObservedObject private var dictation = DictationEngine.shared
 
     init(_ label: String, text: Binding<String>, hint: String = "", many: Bool = false,
-         mic: String? = nil) {
+         mic: String? = nil, lines: ClosedRange<Int>? = nil) {
         self.label = label
         self.text = text
         self.hint = hint
         self.many = many
         self.mic = mic
+        self.lines = lines
     }
 
     var body: some View {
@@ -36,6 +40,7 @@ struct LookField: View {
                 }
             }
             TextField("", text: text, axis: .vertical)
+                .modifier(LookFieldLines(lines: lines))
                 .lookFont(.body)
                 .foregroundStyle(Look.text)
                 .hidesKeyboard()
@@ -52,6 +57,19 @@ struct LookField: View {
                     .foregroundStyle(Look.warning)
                     .fixedSize(horizontal: false, vertical: true)
             }
+        }
+    }
+}
+
+/// A range of lines on the text field alone, so it never reaches the label.
+private struct LookFieldLines: ViewModifier {
+    let lines: ClosedRange<Int>?
+
+    func body(content: Content) -> some View {
+        if let lines {
+            content.lineLimit(lines)
+        } else {
+            content
         }
     }
 }

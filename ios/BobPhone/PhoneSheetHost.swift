@@ -550,6 +550,26 @@ private extension SheetDetent {
     var presentation: PresentationDetent { self == .medium ? .medium : .large }
 }
 
+/// The router for a tab that only calls `show`: read as a plain value, so
+/// opening a sheet does not redraw the screen behind it.
+private struct PhoneSheetsKey: EnvironmentKey {
+    static let defaultValue: PhoneSheetRouter? = nil
+}
+
+extension View {
+    /// The router, both ways a screen reads it.
+    func phoneSheets(_ router: PhoneSheetRouter) -> some View {
+        environmentObject(router).environment(\.phoneSheets, router)
+    }
+}
+
+extension EnvironmentValues {
+    var phoneSheets: PhoneSheetRouter? {
+        get { self[PhoneSheetsKey.self] }
+        set { self[PhoneSheetsKey.self] = newValue }
+    }
+}
+
 /// The one sheet's chrome stays mounted while its keyed subject changes.
 struct PhoneSheetFrame: View {
     @EnvironmentObject private var router: PhoneSheetRouter
@@ -714,6 +734,8 @@ struct PhoneSheetFrame: View {
         .environment(\.decryptActive, true)
         .interactiveDismissDisabled(kind == .notification && resolvedNotification != router.topState?.id)
         .onAppear {
+            // The next main-loop turn: the sheet has been drawn by then.
+            DispatchQueue.main.async { PhoneAnalytics.shared.sheetDrawn() }
             // Returning from a full-screen terminal can appear again. Only
             // the first arrival initializes height; Done preserves it.
             guard !didAimInitialDetent else { return }

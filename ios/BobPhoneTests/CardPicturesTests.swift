@@ -168,6 +168,13 @@ final class CardPicturesTests: XCTestCase {
             Shot(name: "reopen", card: done, asking: ""),
             Shot(name: "reopen-typed", card: done,
                  asking: "Make the empty state one line and move the button under it."),
+            Shot(name: "reopen-long", card: done, asking: String(
+                repeating: "Make the empty state one line and move the button.\n",
+                count: 76) + String(repeating: "x", count: 24)),
+            Shot(name: "merging", card: card("done") {
+                $0.worktreeBranch = "card/sample"
+                $0.mergeState = "merging"
+            }),
             Shot(name: "waiting-words", card: card("backlog") {
                 $0.planPath = "/sample/plan.md"
                 $0.changeRequest = "Make the empty state one line and move the button under it."
@@ -222,6 +229,32 @@ final class CardPicturesTests: XCTestCase {
                 if let page = seen.all.last(where: { $0.0 == "page" })?.1 {
                     if name == "summary" { heights[variant] = page.height }
                     XCTAssertLessThanOrEqual(page.width, width + 0.5, "page too wide: \(at)")
+                }
+                // *Ask for a change* stands on a finished card's own page,
+                // above the bar, with no menu opened.
+                let askChange = seen.all.last { $0.0 == "askChange" }?.1
+                if name == "merge" {
+                    let button = try XCTUnwrap(askChange, "no Ask for a change: \(at)")
+                    // At the largest text the page scrolls to reach it; at the
+                    // normal size it is in view as the card opens.
+                    // The look pictures also run with the phone itself set
+                    // large, where "glass" is not the normal size.
+                    if variant == "glass", !UIApplication.shared
+                        .preferredContentSizeCategory.isAccessibilityCategory {
+                        XCTAssertTrue(window.insetBy(dx: -0.5, dy: -0.5).contains(button),
+                                      "button \(button) outside \(window): \(at)")
+                        XCTAssertLessThanOrEqual(button.maxY, bar.minY + 0.5,
+                                                 "button under the bar: \(at)")
+                    }
+                }
+                if ["summary", "merging", "reopen-long"].contains(name) {
+                    XCTAssertNil(askChange, at)
+                }
+                // A long paste scrolls inside the box, which stays short.
+                if name == "reopen-long" {
+                    let box = try XCTUnwrap(seen.all.last { $0.0 == "changeBox" }?.1,
+                                            "no change box: \(at)")
+                    XCTAssertLessThan(box.height, window.height, at)
                 }
                 let buttons = seen.all.filter { $0.0 == "button" }.map(\.1)
                 XCTAssertFalse(buttons.isEmpty, "no button measured: \(at)")

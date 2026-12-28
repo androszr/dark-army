@@ -83,7 +83,7 @@ struct CommView: View {
     @State private var showingSide = false
     /// A card opened in that sheet, shown once the sheet has gone.
     @State private var fromSide: PhoneSheet?
-    @EnvironmentObject private var sheets: PhoneSheetRouter
+    @Environment(\.phoneSheets) private var sheets
     @Environment(\.dismiss) private var dismiss
     @State private var openedThisVisit = false
     /// The helper tab showing, by agent id; `""` is Lead Agents.
@@ -488,7 +488,7 @@ struct CommView: View {
         .sheet(isPresented: $showingSide, onDismiss: {
             guard let entry = fromSide else { return }
             fromSide = nil
-            sheets.show(entry)
+            sheets?.show(entry)
         }) {
             if let standing {
                 AgentSideSheet(agent: standing, client: client) { entry in

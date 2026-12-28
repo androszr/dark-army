@@ -197,7 +197,8 @@ Each is stated in full where named. Standing no's: `docs/decisions/`.
   delegate while he runs: his start, Review & merge, delegate, cancel, change of waits and
   speed-up are the person's own presses, guards and all (Review & merge
   needs no word of theirs: he decides, a Lead presses, and a STOP, a
-  conflict or failed check, or a card they asked to see first stays theirs);
+  conflict or failed check, or a card they asked to see first stays theirs,
+  bar a test-limit STOP: its Lead's);
   only Lead
   Agents shares one (Review & merge), plus, on cards he handed,
   `dark_army_done_card` and `dark_army_handoff_action` (its Start also on

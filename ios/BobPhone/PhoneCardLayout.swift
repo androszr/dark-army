@@ -33,6 +33,14 @@ enum PhoneCardLayout {
         }
     }
 
+    /// Whether the card's own page draws *Ask for a change*: a finished card on
+    /// a Mac that keeps the words, with the box closed. Not while merging, when
+    /// the Mac would refuse the move; a merged card shows it, as its menu does.
+    static func asksForChange(column: String, supported: Bool,
+                              kind: CardStateKind, open: Bool) -> Bool {
+        column == "done" && supported && !open && kind != .merging
+    }
+
     /// A card that asks something of the person: rows open Work and Plan in
     /// place of the tabs.
     static func asksPerson(_ kind: CardStateKind) -> Bool {

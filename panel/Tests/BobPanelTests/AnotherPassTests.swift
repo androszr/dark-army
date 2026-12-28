@@ -37,9 +37,14 @@ final class AnotherPassTests: XCTestCase {
     }
 
     func testTheLimitCountsScalarsAsTheDaemonDoes() {
-        XCTAssertFalse(AnotherPass.over(String(repeating: "x", count: 1000)))
-        XCTAssertTrue(AnotherPass.over(String(repeating: "x", count: 1001)))
-        XCTAssertTrue(AnotherPass.over(String(repeating: "e\u{301}", count: 501)))
+        XCTAssertFalse(AnotherPass.over(String(repeating: "x", count: 3900)))
+        XCTAssertTrue(AnotherPass.over(String(repeating: "x", count: 3901)))
+        XCTAssertTrue(AnotherPass.over(String(repeating: "e\u{301}", count: 1951)))
+        XCTAssertNil(AnotherPass.tooLong(String(repeating: "x", count: 3900)))
+        XCTAssertEqual(AnotherPass.tooLong(String(repeating: "x", count: 3901)),
+                       "1 character too long. The most is 3900.")
+        XCTAssertEqual(AnotherPass.tooLong(String(repeating: "x", count: 3912)),
+                       "12 characters too long. The most is 3900.")
         XCTAssertEqual(AnotherPass.cleaned("a\u{0}b\tc"), "a b c")
     }
 

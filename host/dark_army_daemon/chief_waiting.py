@@ -175,9 +175,8 @@ def _person_text(obj: dict) -> Optional[str]:
     return None
 
 
-def newest_person_line(lines) -> Optional[PersonLine]:
-    """The last line the person typed, from a transcript."""
-    best = None
+def person_lines(lines):
+    """Each line the person typed, from a transcript, oldest first."""
     for offset, obj in _records(lines):
         text = _person_text(obj)
         if text is None or not text.strip():
@@ -191,7 +190,14 @@ def newest_person_line(lines) -> Optional[PersonLine]:
         if isinstance(att, dict) and att.get("timestamp"):
             stamp = str(att["timestamp"])
         ident = str(obj.get("uuid") or "") or stamp + "|" + text
-        best = PersonLine(ident, _when(stamp), text, offset)
+        yield PersonLine(ident, _when(stamp), text, offset)
+
+
+def newest_person_line(lines) -> Optional[PersonLine]:
+    """The last line the person typed, from a transcript."""
+    best = None
+    for best in person_lines(lines):
+        pass
     return best
 
 

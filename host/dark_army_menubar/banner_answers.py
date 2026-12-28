@@ -199,6 +199,9 @@ def compose(alert: dict, row: Optional[dict], prompt: Optional[dict],
     project = plain((row or {}).get("project"), 40)
     if kind == KIND_TOOL_ASK and alert.get("request_id"):
         return _compose_permission(out, alert, prompt, who or project, project)
+    if alert.get("rule") == alerting.QUEUE_BLOCKING_RULE:
+        # Its own words and Open / Mute: a typed Answer would pass the queue by.
+        return out
     if kind == KIND_QUESTION and row is not None:
         return _compose_question(out, alert, row, takes_reply,
                                  who or project, project)

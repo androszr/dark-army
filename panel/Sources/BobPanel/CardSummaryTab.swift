@@ -985,9 +985,8 @@ struct ChangeRequestBox: View {
             }
             CardLine(AnotherPass.example, style: .fine)
             HStack(spacing: 8) {
-                if AnotherPass.over(text) {
-                    CardLine("Keep it under \(AnotherPass.maxChars) characters.",
-                             ink: Look.warning, style: .fine)
+                if let excess = AnotherPass.tooLong(text) {
+                    CardLine(excess, ink: Look.warning, style: .fine)
                 }
                 Spacer(minLength: 8)
                 LookVerbButton(verb: LookVerb(id: "cancel", title: "Cancel", role: .quiet) {

@@ -235,6 +235,28 @@ async def test_unhanded_refused_for_done_and_review_follow(world):
     got, detail = await world.d.chief_done_card("lead-1", mine, "built")
     assert got is not None, detail
 
+    # Reopen: a held finished card until it is merged, and no card not held.
+    def branch(cid, state=""):
+        with world.store._lock, world.store._conn:
+            world.store._conn.execute(
+                "UPDATE cards SET column_name='done', worktree_branch='card/x',"
+                " merge_state=? WHERE id=?", (state, cid))
+        world.publish()
+
+    words = {"persons_word": "reopen it", "change": "Bigger"}
+    branch(other)
+    ok, detail = await world.press("reopen", other, **words)
+    assert not ok and "you do not hold" in detail, detail
+    branch(mine, "merged")
+    ok, detail = await world.press("reopen", mine, **words)
+    assert not ok and detail == hv.REOPEN_MERGED_REFUSAL, detail
+    assert "new card" in detail
+    assert world.store.get(mine)["column_name"] == "done"
+    branch(mine)
+    ok, detail = await world.press("reopen", mine, **words)
+    assert ok, detail
+    assert world.store.get(mine)["column_name"] == "backlog"
+
 
 @pytest.mark.asyncio
 async def test_unhanded_refused_on_the_attach_rung(world):

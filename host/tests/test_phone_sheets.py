@@ -98,8 +98,12 @@ def test_one_sheet_and_one_full_screen_terminal():
 @pytest.mark.parametrize("name", CONVERTED)
 def test_every_converted_surface_uses_shared_router(name):
     code = _code((PHONE / f"{name}.swift").read_text())
-    assert "@EnvironmentObject private var sheets: PhoneSheetRouter" in code
-    assert "sheets.show(" in code
+    # The Board only calls `show`, so it reads the router as a plain value and
+    # a press does not redraw it.
+    plain = name == "BoardView"
+    assert (r"@Environment(\.phoneSheets) private var sheets" if plain else
+            "@EnvironmentObject private var sheets: PhoneSheetRouter") in code
+    assert ("sheets?.show(" if plain else "sheets.show(") in code
     # The Board's card is a `DecryptButton` with a label closure.
     # Agents presses through `AgentRow`, whose `LookRow` is a DecryptButton.
     assert "DecryptButton(action:" in code or (
@@ -142,6 +146,9 @@ def test_presenter_identity_is_independent_of_the_subject():
     app = _code((PHONE / "BobPhoneApp.swift").read_text())
     router = _code((PHONE / "PhoneSheetHost.swift").read_text())
     assert "@StateObject private var sheets = PhoneSheetRouter()" in app
+    # The screen behind and the sheet's own content both get the router both
+    # ways: without the plain value a press on a tab opens nothing.
+    assert app.count(".phoneSheets(sheets)") == 2
     assert "get: { sheets.presentation }" in app
     assert "if $0 == nil { sheets.close() }" in app
     assert "sheets.route(route)" in app

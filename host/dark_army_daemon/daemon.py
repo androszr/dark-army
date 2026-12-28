@@ -16828,7 +16828,9 @@ class BobDaemon(BoardVerbsMixin, CardSizeMixin, IssueVerbsMixin,
         on a foreground snapshot, so the buzz stays on the Lock Screen until
         the app is opened, and with Mac banners off it is the only interrupt
         for a door burst. Any other alert with an empty session id is
-        unlisted. ``listed`` of ``None`` (the list could not be read) gates
+        unlisted. A blocking question in the queue (`QUEUE_BLOCKING_RULE`) is
+        exempt: its listing is the queue's item, and a Lead's session is not
+        on Needs you. ``listed`` of ``None`` (the list could not be read) gates
         nothing. Identity-preserving; order kept."""
         if listed is None:
             return [], list(pending)
@@ -16840,7 +16842,9 @@ class BobDaemon(BoardVerbsMixin, CardSizeMixin, IssueVerbsMixin,
             # `picks` state (the phone's `r:<run id>` entry), not a session.
             if isinstance(alert, dict) and (
                     alert.get("kind") in alerting.MACHINE_KINDS
-                    or alert.get("kind") == alerting.KIND_PICKS):
+                    or alert.get("kind") == alerting.KIND_PICKS
+                    # Its listing is the queue's item, not a Needs you session.
+                    or alert.get("rule") == alerting.QUEUE_BLOCKING_RULE):
                 rest.append(alert)
             elif sid and sid in listed:
                 rest.append(alert)
@@ -17758,8 +17762,10 @@ class BobDaemon(BoardVerbsMixin, CardSizeMixin, IssueVerbsMixin,
         when named choices are offered, `choices` - a count 1..3, never the
         words; a machine alert (no session) and a finish
         carry nothing; a picks kind carries `act: "review"` with `run_id` —
-        a foreground button, no write — on every phone. Identifiers only —
-        the question's words never ride.
+        a foreground button, no write — on every phone; a queue question
+        (`QUEUE_BLOCKING_RULE`) carries nothing, since a typed reply would
+        pass the queue by. Identifiers only — the question's words never
+        ride.
         """
         if len(pending) != 1:
             return {}
@@ -17767,6 +17773,8 @@ class BobDaemon(BoardVerbsMixin, CardSizeMixin, IssueVerbsMixin,
         if str(alert.get("kind") or "") == alerting.KIND_PICKS:
             rid = str(alert.get("run_id") or "")
             return {"act": "review", "run_id": rid} if rid else {}
+        if str(alert.get("rule") or "") == alerting.QUEUE_BLOCKING_RULE:
+            return {}
         sid = str(alert.get("session_id") or "")
         if not sid:
             return {}
@@ -18439,7 +18447,7 @@ class BobDaemon(BoardVerbsMixin, CardSizeMixin, IssueVerbsMixin,
         self._low_priority_sent.pop(sid, None)
         self.__dict__.get("_prompt_submits", {}).pop(sid, None)
         # The Chief's marks count from those submits, so they go with them.
-        for mark in ("handed", "nudges"):
+        for mark in ("handed", "nudges", "follow_ups"):
             (self.__dict__.get("_chief") or {}).get(mark, {}).pop(sid, None)
         # Both are keyed by session id and neither had a removal path, so a daemon
         # running for weeks kept one entry per session it had ever seen. This is
