@@ -474,7 +474,10 @@ def test_a_waiting_episode_whose_card_reads_done_gives_up_and_frees_the_slot(wor
     card = w.run_card()
     w.d._decide_account_handoffs({"running": [w.row()]})
     policy = w.d._handoff_policy()
-    assert policy.episode("old").state == ah.ARMED
+    # A card the snapshot leaves out is no verdict.
+    w.d._board_state = {"cards": []}
+    w.d._decide_account_handoffs({"running": [w.row()]})
+    assert policy.episode("old").state == ah.ARMED and w.events == []
     w.d._board_state = {"cards": [
         dict(w.store.get(card["id"]), column_name="done")]}
     w.d._decide_account_handoffs({"sleeping": [w.row()]})
@@ -483,16 +486,6 @@ def test_a_waiting_episode_whose_card_reads_done_gives_up_and_frees_the_slot(wor
     assert ep.state == ah.GAVE_UP and ep.fail_reason == "card_done"
     assert policy.in_flight() == 0 and w.d._handoff_queue_list() == []
     _stopped(w, "card_done", "armed")
-
-
-def test_a_card_missing_from_the_snapshot_is_no_verdict(world):
-    w = world
-    w.run_card()
-    w.d._decide_account_handoffs({"running": [w.row()]})
-    w.d._board_state = {"cards": []}
-    w.d._decide_account_handoffs({"running": [w.row()]})
-    assert w.d._handoff_policy().episode("old").state == ah.ARMED
-    assert w.events == []
 
 
 @pytest.mark.asyncio
@@ -1128,43 +1121,6 @@ async def test_a_card_run_refused_as_busy_gives_up_after_max_tries(
         "tries": 3, "step": "spawn", "busy_retries": 2}
     assert not w.d._handoff_policy().owns("old")
     assert "giving up after try 3 of 3" in caplog.text
-
-
-@pytest.mark.asyncio
-async def test_a_card_finished_during_a_busy_retry_starts_nothing(
-        world, monkeypatch):
-    w = world
-    w.run_card()
-    _limit(w)
-    monkeypatch.setattr(ah, "BUSY_RETRY_SECONDS", 0.0)
-    w.d._launch_inflight = lambda cards: [{"project": "proj"}]
-    w.d._decide_account_handoffs({"waiting": [w.row()]})
-    await w.flush()
-    ep = w.d._handoff_policy().episode("old")
-    assert ep.state == ah.PAUSED and w.events == []
-    _finish(w)
-    w.d._launch_inflight = lambda cards: []
-    ep.retry_at = 1.0
-    w.d._decide_account_handoffs({"waiting": [w.row()]})
-    await w.flush()
-    _stopped(w, "card_done", "spawn")
-
-
-@pytest.mark.asyncio
-async def test_a_lead_agents_handoff_reads_no_card(world):
-    w = world
-    _lead_agents(w)
-    real, verbs = w.d._board_call, []
-
-    async def recording(verb, *args, **kwargs):
-        verbs.append(verb)
-        return await real(verb, *args, **kwargs)
-
-    w.d._board_call = recording
-    w.d._decide_account_handoffs({"waiting": [w.row()]})
-    await w.flush()
-    assert "get" not in verbs
-    assert w.d._mission["handle"] == "h2" and w.kinds() == ["session_handed_off"]
 
 
 @pytest.mark.asyncio

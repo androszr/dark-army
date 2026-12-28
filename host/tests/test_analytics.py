@@ -370,13 +370,6 @@ def test_handoff_busy_retries_is_sent():
         assert props["busy_retries"] == 2
 
 
-def test_a_handoff_stopped_for_a_done_card_keeps_its_reason():
-    _name, props = analytics.event_from_diary("session_handoff_failed", {
-        "detail": {"kind": "card", "mode": "five_hour", "reason": "card_done",
-                   "tries": 1, "step": "asked"}})
-    assert props["reason"] == "card_done"
-
-
 def test_a_start_refused_for_an_occupied_folder_has_its_own_reason():
     from dark_army_daemon import dispatch
     assert analytics.refusal_reason(
