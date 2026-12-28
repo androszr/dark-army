@@ -14,6 +14,9 @@ final class CardStateRuleTests: XCTestCase {
     }
 
     func testAWaitingSessionAsksForAnAnswerWithHowLong() {
+        var unplanned = card("prep")
+        unplanned.refineState = "ended"
+        XCTAssertEqual(read(unplanned).headline, "Planning ended without a plan")
         var facts = CardStateFacts()
         facts.bucket = "waiting"
         facts.agent = "Mira"

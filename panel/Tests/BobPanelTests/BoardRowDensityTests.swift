@@ -59,6 +59,11 @@ final class BoardRowDensityTests: XCTestCase {
         XCTAssertEqual(kind("backlog") { $0.dispatchError = "no" }, .notStarted)
         XCTAssertEqual(kind("backlog") { $0.linkState = "dispatching" }, .starting)
         XCTAssertEqual(kind("prep") { $0.refineState = "live" }, .planning)
+        var unplanned = BoardCard()
+        unplanned.column = "prep"
+        unplanned.refineState = "ended"
+        XCTAssertEqual(CardStateRule.read(unplanned, facts: CardStateFacts(), now: 0)
+            .headline, "Planning ended without a plan")
         XCTAssertEqual(kind("in_progress") { $0.beingWorked = true }, .building)
         XCTAssertEqual(kind("backlog") { $0.queueState = "queued" }, .inLine)
         XCTAssertEqual(kind("backlog") {
