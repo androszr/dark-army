@@ -8320,7 +8320,9 @@ class BobDaemon(BoardVerbsMixin, CardSizeMixin, IssueVerbsMixin,
                         self._count_on_session(sid, "permission_denied")
                     self._schedule_display_push()
                     return True, ""
-                await asyncio.sleep(0.5)
+                # Never past the deadline itself.
+                await asyncio.sleep(
+                    min(0.5, max(0.0, deadline - time.monotonic())))
             return False, ("The key was pressed but Grok has not recorded "
                            "an answer — check the terminal.")
         finally:
