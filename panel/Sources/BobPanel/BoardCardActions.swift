@@ -740,6 +740,9 @@ struct BoardCardActions {
     /// the loose cards), top first: a move past a card drawn elsewhere would
     /// change nothing on screen.
     private func columnPlaces(_ card: BoardCard) -> [BoardCardMenu.Place] {
+        // A queued card is left out of its own answer below, so sorting the
+        // column for it would buy nothing.
+        if card.isQueued { return [] }
         let column = BoardColumn(rawValue: card.column) ?? .backlog
         let known = BoardEpics.groups(card.column) ? Set(board.epics.map(\.id)) : []
         func epic(_ c: BoardCard) -> String { known.contains(c.epicId) ? c.epicId : "" }

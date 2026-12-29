@@ -84,6 +84,11 @@ taking `main` in conflicts with one, keep `main`'s side and fit the card to it.
   decoration goes through `LayerLoop`, which the window server plays; a clock
   ticks as often as what it draws changes, at most twice a second. The four
   files with a faster clock are listed, with the reason, in the test.
+- **A card that did not change is not redrawn**, in the Queue as in every
+  column (`BoardQueueCell.equatable()`, and `columnPlaces` answers a queued card
+  at once so comparing stays cheap). Every queued card is drawn, and one changed
+  card on a board of 828 cards with 20 queued redrew all 20: 1,955 million
+  instructions against 707 with the check (29 Dec 2026, lines view).
 - **A far tray is empty space.** Every lazy stack costs something on every
   scrolled frame, however far away, and the board has one per epic tray. A
   tray of closed lines more than a screen away is `NearbyLines`' blank of
