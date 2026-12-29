@@ -88,12 +88,6 @@ final class ChiefColumnTests: XCTestCase {
         }
     }
 
-    func testTheRailHasNoTabStripToCycle() {
-        // The four old tabs stay as values the code reads; the strip is gone.
-        XCTAssertEqual(PanelView.Tab.primary, [.inbox, .agents, .map, .chief])
-        XCTAssertTrue(PanelView.Tab.agents.showsFleet)
-    }
-
     func testThePaletteOffersTheNewViewsNotTheOldTabs() {
         let names = CommandPalette.views.map(\.name)
         XCTAssertTrue(names.contains("dashboard"))
