@@ -7569,7 +7569,7 @@ class BobDaemon(BoardVerbsMixin, CardSizeMixin, IssueVerbsMixin,
         size = len(text or "")
         try:
             self.analytics().track("question_answered_own_words", {
-                "door": steering.CALLER.get().source,
+                "door": steering.pressing().source,
                 "outcome": outcome,
                 "chars_bucket": ("lt_50" if size < 50
                                  else "lt_200" if size < 200 else "gte_200"),

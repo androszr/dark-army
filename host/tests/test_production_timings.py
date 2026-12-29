@@ -19,6 +19,7 @@ def test_broadcast_quiet_interval_is_one_second():
 
 def test_steer_reply_wait_is_twenty_seconds():
     assert steering.STEER_REPLY_WAIT_SECONDS == 20, "test_message_queue_detail privacy walk shortens it"
+    assert steering.STEER_SHUTDOWN_GRACE_SECONDS == 1.0, "test_chief_queue passes stop(0)"
 
 
 def test_relay_supervise_is_five_seconds():

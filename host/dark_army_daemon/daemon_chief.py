@@ -55,6 +55,7 @@ import secrets
 import subprocess
 import threading
 import time
+from dataclasses import replace
 from datetime import datetime
 from typing import Optional
 
@@ -276,6 +277,11 @@ class ChiefMixin:
                      # the items themselves are rebuilt from the board.
                      "reminded_cards": chief.load_reminded_cards(
                          paths.CHIEF_QUEUE_PATH),
+                     # Which questions each iPhone group press found, so
+                     # its repeat answers those and no other.
+                     "group_presses": chief.load_group_presses(
+                         paths.CHIEF_QUEUE_PATH, time.time(),
+                         steering.STEER_RETENTION_SECONDS),
                      # What the queue ever marked risky (`chief.hold_risky`).
                      "risky_marks": chief.load_risky_marks(
                          paths.CHIEF_QUEUE_PATH),
@@ -1159,8 +1165,14 @@ class ChiefMixin:
     def _chief_waiting_lost(self, target: str, label: str, reason: str,
                             partly: bool = False, note=None) -> None:
         """A line waiting for a tab was refused: the Chief Agent hands it
-        over again, after a look where part of it may have landed."""
+        over again, after a look where part of it may have landed. An answer
+        whose iPhone was removed is asked again, never handed over."""
         who = chief.who_of(target, label)
+        if reason == steering.STEER_REMOVED_REFUSAL:
+            (note or self._chief_note)(
+                f"\u26a0 {who} did not get a waiting answer ({reason}). Do "
+                "not hand that answer over; ask the person again.")
+            return
         (note or self._chief_note)(
             f"\u26a0 {who} may only partly have received a waiting hand-off "
             f"({reason}); check its terminal before handing it over again."
@@ -1755,6 +1767,11 @@ class ChiefMixin:
         if handover:
             # Typed before the words (`_delegate_queued`).
             entry["handover"] = handover
+        # A person's answer is dropped once the iPhone that sent it is
+        # removed; a hand-off or a milestone is Dark Army's own line.
+        device = steering.pressing().device if kind == "answer" else ""
+        if device:
+            entry["device"] = device
         # A replacing hand-off is first in line: it is read before anything
         # already waiting.
         if now or front:
@@ -1774,10 +1791,10 @@ class ChiefMixin:
                 and self._delegate_draft(sid):
             self._note_draft_held(sid, route="handoff")
             return True, (f"{where} has {self._delegate_unsent_words(sid)}; "
-                          "Dark Army hands this over the moment they are sent "
-                          "or cleared" + after)
-        return True, (f"{where} is busy; Dark Army hands this over the moment "
-                      "it finishes" + after)
+                          f"{chief.HANDS_OVER} they are sent or cleared"
+                          + after)
+        return True, (f"{where} is busy; {chief.HANDS_OVER} it finishes"
+                      + after)
 
     def _chief_waiting_by_session(self) -> dict:
         """`{session id: [waiting hand-off]}` for each Lead tab with a line,
@@ -2538,11 +2555,18 @@ class ChiefMixin:
                 try:
                     routed = ({"route": item["route"]}
                               if item.get("route") else {})
-                    ok, reason = await self._delegate_send(
-                        session_id, sid, target, item["text"], label,
-                        kind=item.get("kind", "handoff"),
-                        card=item.get("card", ""), cards=item.get("cards"),
-                        **routed)
+                    # An answer keeps its own iPhone, and no mark: the
+                    # item has left the line, and the file, already.
+                    sender = (steering.calling(steering.Caller(
+                                  "phone", device=item["device"]))
+                              if item.get("device")
+                              else contextlib.nullcontext())
+                    with sender:
+                        ok, reason = await self._delegate_send(
+                            session_id, sid, target, item["text"], label,
+                            kind=item.get("kind", "handoff"),
+                            card=item.get("card", ""), cards=item.get("cards"),
+                            **routed)
                 finally:
                     taking.discard(tab)
                 refused_by_window = reason == session_io.PTY_WINDOW_REFUSAL
@@ -3863,6 +3887,9 @@ class ChiefMixin:
         notified = dict(self._queue_prune_notified(self._chief_state()))
         settled = chief.today_settled(self._chief_state().get("settled"),
                                       time.time())
+        pressed = chief.clean_group_presses(
+            self._chief_state().get("group_presses"), time.time(),
+            steering.STEER_RETENTION_SECONDS)
         path = paths.CHIEF_QUEUE_PATH
         seq = self.__dict__["_queue_save_seq"] = (
             self.__dict__.get("_queue_save_seq", 0) + 1)
@@ -3874,7 +3901,8 @@ class ChiefMixin:
                     return                          # a newer one already landed
                 try:
                     chief.save_queue(path, items, snoozed, ready_asked,
-                                     reminded, marks, notified, settled)
+                                     reminded, marks, notified, settled,
+                                     pressed)
                 except OSError:
                     logger.warning("could not save the question queue",
                                    exc_info=True)
@@ -5567,32 +5595,56 @@ class ChiefMixin:
                                       if a.get("id") not in snoozed
                                       and not self._queue_with_him(
                                           a, time.time())])
-            bulk = chief.group_bulk_ids(asks)
-            members = [a for a in asks if a.get("id") in bulk
-                       and chief._group_of(a) == group]
+            # An iPhone's press carries a mark. A repeat of it answers what
+            # is left of the questions it first found, even a lone one; the
+            # iPhone's own check does not see a lone newcomer.
+            press = steering.pressing()
+            key = steering.entry_mark(press.dedupe, "group", group, {})
+            seen = state.setdefault("group_presses", {}).get(key)
+            if seen is None:
+                bulk = chief.group_bulk_ids(asks)
+                members = [a for a in asks if a.get("id") in bulk
+                           and chief._group_of(a) == group]
+            else:
+                members = chief.group_repeat_members(asks, group, seen["ids"])
             if not members:
                 return False, "nothing in that group can be answered together"
-            done, last, queued, waiting = 0, "", "", 0
+            if key and seen is None:
+                # Saved with the first member's removal, before it is routed.
+                state["group_presses"][key] = {
+                    "at": time.time(),
+                    "ids": [str(a.get("id") or "") for a in members]}
+            typed, waiting, refused, last = 0, 0, 0, ""
             for item in members:
-                ok, detail = await self._queue_answer_item(
-                    item, 1, "", surface, bulk=True)
-                if ok:
-                    done += 1
-                    if detail == steering.STEER_QUEUED_NOTE:
-                        queued = detail
-                        waiting += 1
-                else:
+                # Two members may be answered in the same words: each gets a
+                # mark of its own, or the second reads as the first again.
+                mine = contextlib.nullcontext()
+                if press.dedupe:
+                    mine = steering.calling(replace(
+                        press, dedupe=steering.entry_mark(
+                            press.dedupe, "member",
+                            str(item.get("id") or ""), {})))
+                with mine:
+                    ok, detail = await self._queue_answer_item(
+                        item, 1, "", surface, bulk=True)
+                if not ok:
+                    refused += 1
                     last = detail
-            if not done:
+                elif (detail == steering.STEER_QUEUED_NOTE
+                        or chief.HANDS_OVER in str(detail or "")):
+                    waiting += 1          # in a lane, or in a Lead's line
+                else:
+                    typed += 1
+            try:
+                self.track_event("queue_group_answered", {
+                    "surface": "phone" if surface == "phone" else "mac",
+                    "members": len(members), "typed": typed,
+                    "waiting": waiting, "refused": refused})
+            except Exception:
+                logger.debug("could not count a group answer", exc_info=True)
+            if refused == len(members):
                 return False, last
-            if not last:
-                return True, queued or f"answered {done}"
-            # An older iPhone reads the reason only after "answered N; ", and
-            # one still waiting is not counted as answered.
-            said = f"answered {done - waiting}; {last}"
-            if waiting:
-                said += f"; {waiting} still waiting, not typed yet"
-            return True, said
+            return True, chief.group_answered(typed, waiting, last)
         if not ask_id or len(ask_id) > 64:
             return False, "say which question"
         if parts is not None:

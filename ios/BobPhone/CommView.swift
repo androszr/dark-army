@@ -538,6 +538,19 @@ struct CommView: View {
                 .onAppear { area = proxy.size.height }
                 .onChange(of: proxy.size.height) { _, height in area = height }
         })
+        // After the backgrounds, so they and `area` get the full height too.
+        // On the chat alone: the queue beside it keeps the ordinary room.
+        .chatKeyboardRoom(typing: composerFocused, stuck: roomKept)
+    }
+
+    /// Counted only for the page in front.
+    private var roomKept: ((Bool) -> Void)? {
+        guard chatShown else { return nil }
+        let surface = chromeOwner
+        return { typed in
+            PhoneAnalytics.shared.chatRoomKept(surface: surface,
+                                               after: typed ? "typed" : "opened")
+        }
     }
 
     private var pageAsked: some View {

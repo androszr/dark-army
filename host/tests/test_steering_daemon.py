@@ -506,10 +506,22 @@ async def test_a_phone_resend_with_the_same_mark_types_once(world):
     with steering.calling(steering.Caller("phone", digest)):
         first = await world.d.reply_to_session("s1", "once")
         again = await world.d.reply_to_session("s1", "once")
-    assert first == again == (True, "")
-    assert len(world.sent) == 1
-    row = world.store._conn.execute("SELECT * FROM steer_queue").fetchone()
-    assert row["dedupe"] == digest and "token-aaaaaaaa" not in str(dict(row))
+        assert first == again == (True, "")
+        assert len(world.sent) == 1
+        # One press may type several things; other words are not a repeat.
+        assert await world.d.reply_to_session("s1", "more") == (True, "")
+        assert len(world.sent) == 2
+
+        async def child():
+            return steering.pressing()
+
+        # A task the press starts carries no mark.
+        assert (await asyncio.ensure_future(child())).dedupe == ""
+    rows = [dict(r) for r in world.store._conn.execute(
+        "SELECT * FROM steer_queue")]
+    assert steering.entry_mark(digest, "reply", "s1", {"text": "once"}) in [
+        r["dedupe"] for r in rows]
+    assert digest not in str(rows) and "token-aaaaaaaa" not in str(rows)
 
 
 @pytest.mark.asyncio
