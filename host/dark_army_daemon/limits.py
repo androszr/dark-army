@@ -330,7 +330,7 @@ def claude_payloads(entries, account: str = "") -> list[dict]:
     absent or `""` for Main — and only rows whose `account` equals `account`
     are kept, so a second subscription's figures never furnish Main's bars,
     and Main's never furnish another's. Rate limits are per account: one
-    `pick_live` across two of them elects whichever ticked last."""
+    `pick_live` across two of them mixes two subscriptions' windows."""
     out = []
     wanted = str(account or "")
     for entry in entries:

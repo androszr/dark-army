@@ -277,7 +277,9 @@ whole minutes) wins, with the same reset the higher percentage, because an
 idle chat sends old lines again under a new received time. That time decides
 only where a reset is missing: such a figure counts from the moment it
 arrived. So a line without a window never hides it, and an old line changes
-nothing. Each window keeps its percentage, reset and own time
+nothing. Signing one folder in to a different subscription looks the same: the
+old login's figure stands until its reset passes, if that is the later one.
+Each window keeps its percentage, reset and own time
 (`five_hour_received_at`, `seven_day_received_at`; `received_at` is the newest
 of them, and serves a file written before). A window whose reset has passed
 reads 0; so does one with no reset once it is older than the window is long
