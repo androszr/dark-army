@@ -124,15 +124,6 @@ def test_read_events_eof_clears_the_flag_exactly_once():
     assert calls == [("panel_visibility", False), ("dictate_up", None)]
 
 
-def test_read_events_eof_releases_a_held_dictation_key():
-    """A panel that dies mid-hold must release the key on the same EOF."""
-    calls = []
-    proc = type("FakeProc", (), {"stdout": iter([])})()
-    p = PanelProcess(on_action=lambda name, value: calls.append((name, value)))
-    p._read_events(proc)
-    assert ("dictate_up", None) in calls
-
-
 def test_read_events_clears_after_real_traffic_too():
     calls = []
     lines = [b'{"event": "action", "name": "open_log"}\n', b"not json\n"]

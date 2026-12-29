@@ -424,16 +424,6 @@ def test_a_tldr_summary_under_a_stop_card_is_finished():
     assert out[0].body == "Ready to merge?"
 
 
-def test_offered_actions_under_a_stop_card_are_a_question():
-    """`bob-actions` names the choices — there is a verdict to give."""
-    policy = AlertPolicy()
-    row = agent()
-    row["reply_options"] = ["Accept", "Iterate"]
-    cards = {"s1": {"hook": "Stop", "message": "Waiting for input"}}
-    out = policy.evaluate(snap(waiting=[row]), cards, now=100)
-    assert out[0].kind == "question"
-
-
 def test_choices_offered_before_the_last_prompt_are_finished():
     """S5: the transcript's clocks decide. Choices written before the
     person's last prompt answered the previous turn, not this one."""

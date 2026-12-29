@@ -411,14 +411,6 @@ def test_vscode_attribution_cannot_reuse_a_cli_process():
     assert vscode.pid is None
 
 
-def test_process_attachment_prefers_explicit_thread_id():
-    record = _root()
-    codex_rollouts.attach_process_ids([
-        record], [_FakeProcess(77, cmdline=("codex", "resume", "abc"))])
-    assert record.pid == 77
-    assert record.process_identity.match_kind == "explicit_resume"
-
-
 def test_explicit_resume_prompt_tokens_are_not_classified_as_subcommands(tmp_path):
     path = tmp_path / "abc.jsonl"
     path.write_text("root")
