@@ -18,7 +18,8 @@ ROOT = Path(__file__).resolve().parents[2]
 PHONE = ROOT / "ios" / "BobPhone"
 RULES = ("CommRules.swift", "CommChat.swift", "MessageFieldRules.swift",
          "FieldLines.swift", "ChatJump.swift", "ChatOutgoing.swift",
-         "ChatPageRules.swift", "PillRule.swift", "ChatDrafts.swift")
+         "ChatPageRules.swift", "PillRule.swift", "ChatDrafts.swift",
+         "ChiefPaneRules.swift")
 
 MAIN = r'''
 import Foundation
@@ -210,6 +211,31 @@ case "label":
     precondition(!PillRule.chief(.unpaired, questions: 2).questions)
     precondition(ChatPageRules.shortJump("\u{2193} Newest") == "\u{2193}")
     precondition(ChatPageRules.shortJump("\u{2193} 12 new") == "\u{2193} 12")
+    // The Queue | Chat switch: what is drawn, what is said, when it calls.
+    typealias Q = ChiefPaneRules
+    precondition(Q.queueName == "Queue" && Q.chatName == "Chat")
+    for (awake, snoozed, known, drawn, spoken, calls) in [
+        (3, 0, true, "Queue \u{00B7} 3", "Queue, 3 questions wait", true),
+        (1, 0, true, "Queue \u{00B7} 1", "Queue, 1 question waits", true),
+        (0, 0, true, "Queue \u{00B7} 0", "Queue, no question waits", false),
+        (2, 1, true, "Queue \u{00B7} 2 \u{00B7} 1 snoozed", "Queue, 2 questions wait, 1 snoozed", true),
+        (0, 1, true, "Queue \u{00B7} 0 \u{00B7} 1 snoozed", "Queue, no question waits, 1 snoozed", false),
+        (3, 1, false, "Queue", "Queue", false),
+    ] {
+        let badge = Q.queue(awake: awake, snoozed: snoozed, known: known)
+        precondition(Q.words(badge) == drawn && badge.spoken == spoken && badge.calls == calls)
+        // Only the awake number takes the coral.
+        precondition(badge.count == (known ? String(awake) : ""))
+    }
+    precondition(ChatPageRules.showsSwitch(fullHeight: false, typing: false, largestText: true))
+    precondition(ChatPageRules.showsSwitch(fullHeight: false, typing: true, largestText: false))
+    precondition(!ChatPageRules.showsSwitch(fullHeight: false, typing: true, largestText: true))
+    precondition(!ChatPageRules.showsSwitch(fullHeight: true, typing: false, largestText: false))
+    precondition(ChatPageRules.hisLine(permission: true, questions: 1)
+        == "The Chief Agent needs your permission")
+    precondition(ChatPageRules.hisLine(permission: false, questions: 2)
+        == "The Chief Agent asks you something")
+    precondition(ChatPageRules.hisLine(permission: false, questions: 0) == "")
 case "failure":
     typealias P = ChatPageRules
     // A chat nothing was written in yet is new, not failed.
@@ -323,9 +349,11 @@ def test_the_rules(rules_binary, case):
                                   "ChatJump.swift", "ChatOutgoing.swift",
                                   "ChatPageRules.swift"])
 def test_the_rule_files_are_foundation_only(name):
-    imports = [line for line in (PHONE / name).read_text().splitlines()
+    # The switch's words travel with the page's rules.
+    files = {"ChatPageRules.swift": (name, "ChiefPaneRules.swift")}.get(name, (name,))
+    imports = [line for file in files for line in (PHONE / file).read_text().splitlines()
                if line.startswith("import ")]
-    assert imports == ["import Foundation"]
+    assert imports == ["import Foundation"] * len(files)
 
 
 def test_the_chat_says_why_the_microphone_did_not_start():
@@ -355,12 +383,17 @@ def test_no_menu_offers_to_hide_the_keyboard():
         assert "Hide keyboard" not in (PHONE / name).read_text()
 
 
-def test_there_is_one_way_to_the_questions_and_no_switch():
+def test_there_is_one_switch_and_one_way_to_the_queue():
     comm = (PHONE / "CommView.swift").read_text()
     bar = (PHONE / "PhoneTopBar.swift").read_text()
-    assert "chiefPane" not in comm and ".pickerStyle(.segmented)" not in comm
-    assert bar.count("ChiefQuestionsPage(") == 1
-    assert "router.takeQueue()" in bar and "takeQueue" not in comm
+    assert comm.count("LookSegments(") == 1
+    # The link is read once, by the tab that owns both sides.
+    assert "router.takeQueue()" in comm and "takeQueue" not in bar
+    # Needs you is the bar's one push.
+    assert bar.count("navigationDestination(") == 1
+    pages = (PHONE / "ChiefAgent.swift").read_text() + (PHONE / "NewLookView.swift").read_text()
+    assert '"Questions"' not in pages
+    assert "ChiefQueueDesk()" in comm
 
 
 def test_every_held_answer_asks_first_then_sends_with_no_task():
@@ -643,7 +676,7 @@ def test_the_largest_text_is_drawn_whole():
 
 def test_the_starting_ring_and_portrait_are_one_shape():
     intro = _code("ChiefAgent.swift").split("struct ChiefAgentIntro", 1)[1].split(
-        "struct ChiefQuestionsPage", 1)[0]
+        "struct ChiefQueueSide", 1)[0]
     assert "LookFace(slug: \"chief\"" in intro
     assert "ChiefAgentFace(" not in intro and "Circle()" not in intro
 

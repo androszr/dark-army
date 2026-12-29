@@ -243,7 +243,7 @@ struct NewLookView: View {
             LookPillView(pill: LookPill(kind: .away) {})
             LookPillView(pill: LookPill(kind: .notAnswering("As of 12 min ago")) {})
         }
-        LookTopBar(lead: .back {}, title: "Questions", detail: "3 waiting",
+        LookTopBar(lead: .back {}, title: "Queue", detail: "3 waiting",
                    buttons: [LookBarButton(id: "more", symbol: "ellipsis", label: "More") {}])
             .padding(.horizontal, -Look.Size.edge)
         LookTopBar(lead: .menu {},

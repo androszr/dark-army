@@ -121,6 +121,15 @@ struct CommView: View {
     /// Messages seen waiting for the Mac, so one that goes by itself is
     /// counted.
     @State private var waited: Set<String> = []
+    /// Which side of the Chief Agent's tab shows. It opens on the chat.
+    @State private var pane: ChiefQueuePane = .chat
+    /// What the Queue side remembers while the chat shows. Held, not watched:
+    /// only the queue observes it, so typing there redraws no chat.
+    @State private var desk = ChiefQueueDesk()
+
+    /// Whether the chat is what the person sees: a hidden one neither polls
+    /// nor writes the jump's words.
+    private var chatShown: Bool { selected && (!chief || pane == .chat) }
 
     /// Every page's unsent words and pictures (`ChatDrafts`).
     private var drafts: ChatDrafts { client.chatDrafts }
@@ -378,6 +387,100 @@ struct CommView: View {
     /// The page and what watches it, in four parts: as one expression it is
     /// more than Xcode 26 can type-check (GitHub's second TestFlight machine).
     private var pageStack: some View {
+        Group {
+            if chief { sides } else { chatPage }
+        }
+        .onAppear {
+            client.openChatDrafts()
+            moveScoutWords()
+            openedThisVisit = false
+            if pinned, !pinnedTabId.isEmpty { terminalTab = pinnedTabId }
+            if !pinned, let lead = AgentsRules.leadToOpen(openTab, taken: openTabTaken,
+                                                         extra: extraIds) {
+                openTabTaken = true
+                pendingTab = lead
+                let next = ChatDrafts.arrive(kept: terminalTab, pending: pendingTab,
+                                             extra: extraIds)
+                pendingTab = next.pending
+                terminalTab = next.shown
+            }
+            openIfNeeded(force: false)
+            takeQueueLink()
+            armTalkIfAsked()
+        }
+    }
+
+    /// The Chief Agent's tab: the Queue | Chat switch over its two sides. The
+    /// chat stays mounted under the queue, so its place, its words and its
+    /// picks are all there on return.
+    private var sides: some View {
+        VStack(spacing: 0) {
+            if ChatPageRules.showsSwitch(fullHeight: fullHeight, typing: composerFocused,
+                                         largestText: dynamicTypeSize.isAccessibilitySize) {
+                paneSwitch
+            }
+            ZStack {
+                chatPage
+                    .opacity(pane == .chat ? 1 : 0)
+                    .allowsHitTesting(pane == .chat)
+                    .accessibilityHidden(pane == .queue)
+                if pane == .queue { queueSide }
+            }
+        }
+        .background(ChatInk.bg)
+        .onChange(of: pane) { _, side in
+            guard side == .queue else { return }
+            composerFocused = false
+            fullHeight = false
+            arm.disarm()
+            if DictationEngine.shared.isListening("comm.ask") {
+                DictationEngine.shared.stop(.system)
+            }
+        }
+        .onChange(of: router.queueSignal) { _, _ in takeQueueLink() }
+    }
+
+    private var paneSwitch: some View {
+        let badge = ChiefPaneRules.queue(
+            awake: ChiefQueuePane.awakeCount(mission.chiefAsks),
+            snoozed: ChiefQueuePane.snoozedCount(mission.chiefAsks),
+            known: client.snapshot.generatedAt != 0)
+        return LookSegments(
+            items: [(id: "queue", title: ChiefPaneRules.queueName),
+                    (id: "chat", title: ChiefPaneRules.chatName)],
+            choice: Binding(get: { pane == .queue ? "queue" : "chat" },
+                            set: { pane = $0 == "queue" ? .queue : .chat }),
+            badges: ["queue": badge])
+            .background(ChatFrameMark(kind: "panes " + ChiefPaneRules.words(badge)))
+            .padding(.horizontal, Look.Size.edge)
+            .padding(.vertical, 4)
+    }
+
+    private var queueSide: some View {
+        ChiefQueueSide(client: client, page: .chief, desk: desk, hisLine: hisLine,
+                       openChat: {
+                           helper = ""
+                           pane = .chat
+                       })
+    }
+
+    /// His own open question or permission, in words for the Queue side. Read
+    /// without `dismissedAsk` and `helper`, each of which hides it from `ask`.
+    private var hisLine: String {
+        let session = activeSessionId
+        guard !session.isEmpty else { return "" }
+        let open = (row?.0.questionList ?? []).filter { !$0.text.isEmpty || !$0.options.isEmpty }
+        return ChatPageRules.hisLine(
+            permission: client.snapshot.permissions.contains { $0.sessionId == session },
+            questions: open.count)
+    }
+
+    /// A queue link, the bar's label or the line over the field.
+    private func takeQueueLink() {
+        if chief, router.takeQueue() { pane = .queue }
+    }
+
+    private var chatPage: some View {
         VStack(alignment: .leading, spacing: 0) {
             // The Chief Agent's bar is the tab root's (`PhoneTopBar`); every
             // other page draws its own.
@@ -395,7 +498,7 @@ struct CommView: View {
                     agentId: helper,
                     label: CommHelperTabs.label(helperLabel, id: helper),
                     row: selectedHelper,
-                    selected: selected)
+                    selected: chatShown)
                     .id(helper)
             } else {
                 // One page per terminal, tagged by tab id so a tab closing in
@@ -435,28 +538,15 @@ struct CommView: View {
                 .onAppear { area = proxy.size.height }
                 .onChange(of: proxy.size.height) { _, height in area = height }
         })
-        .onAppear {
-            client.openChatDrafts()
-            moveScoutWords()
-            openedThisVisit = false
-            if pinned, !pinnedTabId.isEmpty { terminalTab = pinnedTabId }
-            if !pinned, let lead = AgentsRules.leadToOpen(openTab, taken: openTabTaken,
-                                                         extra: extraIds) {
-                openTabTaken = true
-                pendingTab = lead
-                let next = ChatDrafts.arrive(kept: terminalTab, pending: pendingTab,
-                                             extra: extraIds)
-                pendingTab = next.pending
-                terminalTab = next.shown
-            }
-            openIfNeeded(force: false)
-            armTalkIfAsked()
-        }
     }
 
     private var pageAsked: some View {
         pageStack
-        .onChange(of: router.talkSignal) { _, _ in armTalkIfAsked() }
+        // A talk link leaves the queue: his chat has the stop button.
+        .onChange(of: router.talkSignal) { _, _ in
+            if chief { pane = .chat }
+            armTalkIfAsked()
+        }
         .onChange(of: pinnedTabId) { _, _ in armTalkIfAsked() }
         .onChange(of: composerFocused) { _, focused in
             chrome.field(chromeOwner, focused: focused)
@@ -469,6 +559,13 @@ struct CommView: View {
             if word == "send" { send() }
             if word == "full" { fullHeight = true }
             if word == "smaller" { fullHeight = false }
+            if word == "chat" { pane = .chat }
+            // Words typed under *Something else*, for one listed question.
+            if word.hasPrefix("other:") {
+                let parts = word.split(separator: ":", maxSplits: 2).map(String.init)
+                desk.otherText[parts[1]] = parts[2]
+                desk.otherOpen[parts[1]] = true
+            }
             if word.hasPrefix("edit:") { editMessage(String(word.dropFirst(5))) }
         }
         #endif
@@ -976,7 +1073,7 @@ struct CommView: View {
     /// beside it never takes the watched conversation.
     private func missionPage(_ id: String) -> some View {
         VStack(alignment: .leading, spacing: 0) {
-            CommPhoneSweep(phase: phase(for: id), ticking: selected && id == terminalTab)
+            CommPhoneSweep(phase: phase(for: id), ticking: chatShown && id == terminalTab)
             if status(for: id) == "starting", pinned {
                 ScrollView { pinnedIntro(starting: true) }
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -984,7 +1081,7 @@ struct CommView: View {
                 closed(id)
             } else {
                 CommChatView(client: client, session: pageSession(id),
-                             selected: selected && id == terminalTab, status: status(for: id),
+                             selected: chatShown && id == terminalTab, status: status(for: id),
                              echoes: [],
                              outgoing: outgoing(for: id),
                              changed: changedArrivals(for: id),
@@ -1000,7 +1097,7 @@ struct CommView: View {
                                  drafts.restore(text: text, paths: [], reason: "", to: draftKey)
                                  composerFocused = true
                              },
-                             beside: selected && id == terminalTab && showsWorking
+                             beside: chatShown && id == terminalTab && showsWorking
                                  ? AnyView(WorkingPill(client: client, session: activeSessionId) {
                                      showingWork = true
                                  })
@@ -1082,7 +1179,7 @@ struct CommView: View {
         }
     }
 
-    /// What he still has, one fine line; the press opens Questions.
+    /// What he still has, one fine line; the press opens the Queue side.
     private var heldLine: some View {
         DecryptButton(action: { PhoneRouter.shared.openQuestions() }) {
             Text(ChiefQueuePane.heldLine(waiting: mission.chiefHeld.waiting.count,
@@ -1424,6 +1521,8 @@ struct CommView: View {
     private func armTalkIfAsked() {
         guard chief, selected, !pinnedTabId.isEmpty, !opening else { return }
         guard router.takeTalk() else { return }
+        // A cold start by a talk link lands here before any signal does.
+        pane = .chat
         guard ChiefTalkRules.armsOnArrival(talk: true, listening: voice.isListening("comm.ask")) else { return }
         switch ChatPageRules.talkArrival(over: ask) {
         case .listen: break

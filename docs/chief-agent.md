@@ -1475,8 +1475,9 @@ prompt keeps its name.
 - **Phone.** The bottom bar is Dashboard, **Chief** (a briefcase,
   `ChiefAgent.tabSymbol`), Board, Agents, Search (`PhoneTab.chief`). His tab is
   `CommView(chief: true)`: his one conversation with his header, opened
-  once per visit with `chief_open`; his waiting questions are counted on the
-  bar's label, which opens the **Questions** page.
+  once per visit with `chief_open`; a **Queue | Chat** switch always stands in
+  it, and his waiting questions are counted on it and on the bar's label,
+  which shows the Queue side.
   - The leads are a **Lead Agents** row on Agents.
   - `PhoneTab.comm` stays as a case, so a draft, a link or a jump naming
     `comm` lands there (`PhoneLanding`).
@@ -1836,7 +1837,7 @@ queue*). The column draws no Needs you list, so a
 queued card decision shows once, in the queue. Only chat and dismiss are
 `chief_ask_answered`; every other answer is `queue_item_answered`.
 
-**The phone.** The Chief Agent tab's **Questions** page draws the
+**The phone.** The Chief Agent tab's **Queue** side draws the
 same list, with Snooze, the Snoozed group and the several-part Send (`ChiefQueueView`; `docs/phone-contract.md`).
 
 **A Lead's question and the briefing.** A held line is the same line with its

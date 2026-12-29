@@ -58,8 +58,6 @@ struct PhoneTopBar: ViewModifier {
     /// The question before Connect again on an unproven refusal.
     @State private var confirmingReconnect = false
     @State private var showingUnsent = false
-    /// The Chief Agent's questions, pushed from his label or the queue link.
-    @State private var showingQuestions = false
 
     /// The Chief Agent's own tab: his face, his count and no plus.
     private var chiefTab: Bool { tab == .chief && answersSignals }
@@ -80,9 +78,6 @@ struct PhoneTopBar: ViewModifier {
                    onDismiss: { router.sheetGone(PhoneRouter.ideaSheet) }) {
                 composerSheet
             }
-            .navigationDestination(isPresented: $showingQuestions) {
-                ChiefQuestionsPage(client: client, page: pushes ?? tab)
-            }
             .navigationDestination(isPresented: $showingNeedsYou) {
                 NeedsYouView(client: client, page: pushes ?? tab)
             }
@@ -95,7 +90,6 @@ struct PhoneTopBar: ViewModifier {
             // signal, so `.onAppear` asks too.
             .onAppear {
                 applyResume()
-                applyQueue()
                 Task { @MainActor in applyConnection() }
                 if opens == .link { showingLink = true }
                 if opens == .unsent { showingUnsent = true }
@@ -107,14 +101,12 @@ struct PhoneTopBar: ViewModifier {
             .onChange(of: router.composeSignal) {
                 Task { @MainActor in applyResume() }
             }
-            // A talk link leaves Questions: his chat has the stop button.
+            // A talk link and a queue link each show a side of his tab.
             .onChange(of: router.talkSignal) {
-                guard chiefTab else { return }
-                showingQuestions = false
-                showingNeedsYou = false
+                if chiefTab { showingNeedsYou = false }
             }
             .onChange(of: router.queueSignal) {
-                Task { @MainActor in applyQueue() }
+                if chiefTab { showingNeedsYou = false }
             }
             // A turn later: the same arrival closes the panel first.
             .onChange(of: router.connectionSignal) {
@@ -229,12 +221,6 @@ struct PhoneTopBar: ViewModifier {
         }
     }
 
-    /// `bobphone://chief?pane=queue` opens Questions, on his tab's root only.
-    private func applyQueue() {
-        guard chiefTab, router.takeQueue() else { return }
-        showingQuestions = true
-    }
-
     // MARK: - the bar
 
     @ViewBuilder
@@ -283,8 +269,8 @@ struct PhoneTopBar: ViewModifier {
     }
 
     private func spoken(questions: Int) -> String {
-        questions == 1 ? "1 question from the Chief Agent, open it"
-            : "\(questions) questions from the Chief Agent, open them"
+        questions == 1 ? "1 question in the queue, open it"
+            : "\(questions) questions in the queue, open it"
     }
 
     private func count(_ state: PillRule.State) -> Int {
@@ -293,7 +279,7 @@ struct PhoneTopBar: ViewModifier {
     }
 
     private func press(_ state: PillRule.State, questions: Bool) {
-        if questions { showingQuestions = true } else { press(state) }
+        if questions { router.openQuestions() } else { press(state) }
     }
 
     private var plainBar: some View {

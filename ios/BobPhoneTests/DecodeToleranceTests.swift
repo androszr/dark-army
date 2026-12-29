@@ -998,7 +998,6 @@ extension DecodeToleranceTests {
     func testTheQueueNeverTakesTheLabelUnlessSomethingWaits() {
         XCTAssertFalse(PillRule.chief(.clear, questions: 0).questions)
         XCTAssertEqual(PillRule.chief(.clear, questions: 2).state, .needsYou(2))
-        XCTAssertEqual(ChiefQueuePane.queueLabel(count: 3), "Queue \u{00B7} 3")
         XCTAssertEqual(ChiefQueuePane.heldLine(waiting: 0, settled: 0), "")
         XCTAssertEqual(ChiefQueuePane.heldLine(waiting: 1, settled: 2),
                        "1 question is with the Chief Agent")
@@ -1094,9 +1093,6 @@ extension DecodeToleranceTests {
             .clear, questions: ChiefQueuePane.awakeCount(items)).state, .needsYou(2))
         XCTAssertFalse(PillRule.chief(
             .clear, questions: ChiefQueuePane.awakeCount([items[0]])).questions)
-        XCTAssertEqual(ChiefQueuePane.queueLabel(awake: 2, snoozed: 1),
-                       "Queue \u{00B7} 2 queued \u{00B7} 1 snoozed")
-        XCTAssertEqual(ChiefQueuePane.queueLabel(awake: 2, snoozed: 0), "Queue \u{00B7} 2")
         XCTAssertTrue(ChiefQueuePane.canSnooze(items[1]))
         XCTAssertFalse(ChiefQueuePane.canSnooze(items[2]))
         XCTAssertFalse(ChiefQueuePane.canSnooze(items[0]))
