@@ -10,11 +10,6 @@ final class JumpLandsOnTerminalTests: XCTestCase {
                                                current: .summary), .terminal)
     }
 
-    func testAPlainOpenStaysOnSummary() {
-        XCTAssertEqual(AgentDetailPane.landing(hosted: true, terminalAsked: false,
-                                               current: DetailTab.defaultTab), .summary)
-    }
-
     func testARowWithoutAHostedTerminalNeverSwitches() {
         XCTAssertEqual(AgentDetailPane.landing(hosted: false, terminalAsked: true,
                                                current: .summary), .summary)

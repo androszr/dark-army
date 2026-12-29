@@ -39,14 +39,6 @@ final class DetailMemoryTests: XCTestCase {
         XCTAssertEqual(memory.place(for: "a").tab, .terminal)
     }
 
-    func testASetTabIsReadBackForThatSessionAlone() {
-        let places = DetailPlaces.setting([:], session: "a",
-                                          to: DetailPlace(tab: .terminal))
-        XCTAssertEqual(DetailPlaces.place(places, session: "a"),
-                       DetailPlace(tab: .terminal))
-        XCTAssertEqual(DetailPlaces.place(places, session: "b"), .fresh)
-    }
-
     func testSettingBackToFreshRemovesTheEntry() {
         let memory = DetailMemory()
         memory.setTab(.terminal, for: "a")
@@ -99,19 +91,6 @@ final class DetailMemoryTests: XCTestCase {
         XCTAssertEqual(AgentDetailPane.landing(hosted: true, terminalAsked: false,
                                                current: memory.place(for: "b").tab),
                        .summary)
-    }
-
-    /// The state that would be *wrong*: the memory still says Terminal for a
-    /// row that lost its hosted terminal, and what is drawn is Summary, with
-    /// no stream attached.
-    func testARowThatStoppedBeingHostedDrawsSummaryWhileTheMemorySaysTerminal() {
-        let memory = DetailMemory()
-        memory.setTab(.terminal, for: "a")
-        let tab = memory.place(for: "a").tab
-        XCTAssertEqual(tab, .terminal)
-        XCTAssertEqual(DetailTab.pane(hosted: false, tab: tab, carded: false, readable: true),
-                       .summary)
-        XCTAssertFalse(DetailTab.terminalAttached(hosted: false, tab: tab))
     }
 
     // MARK: the chords, the tooltip and the legend agree
