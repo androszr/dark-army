@@ -89,8 +89,10 @@ enum ScratchSpaceRules {
     static let couldNotMeasure = "Could not measure"
     static let partialSuffix = " (some folders could not be read)"
     static let freeTooltip =
-        "Only folders no running agent owns, no program is using, untouched for "
-        + "five minutes, and holding no card worktrees."
+        "Stays: a running Claude session's own folders, any a program has open, "
+        + "any changed in the last five minutes, any holding card worktrees. "
+        + "Goes: the rest, loose build folders too, even if a program left over "
+        + "from an ended session still needs one."
 
     /// Decimal units, as Finder shows them: "<1 MB", "840 MB", "13.1 GB".
     static func amount(_ bytes: Int64) -> String {
