@@ -29,6 +29,7 @@ final class BoardScrollRedrawTests: XCTestCase {
     /// news: nothing is published. A real claim and a real release still are.
     func testOnlyAChangedSwitcherHolderPublishes() {
         let state = BoardState()
+        XCTAssertNil(state.switcherFocused)
         var publishes = 0
         let sink = state.objectWillChange.sink { publishes += 1 }
         defer { sink.cancel() }
