@@ -687,7 +687,8 @@ struct BoardView: View {
         BoardStageRule.sections(
             stage, cards: drawnMembers(stage, cards: cards),
             waiting: Set(readings.filter { $0.value.waitsOnPerson }.map(\.key)),
-            epics: Set(board.epics.map(\.id)),
+            // None while the Mac has epics hidden: every card in one list.
+            epics: board.showEpics ? Set(board.epics.map(\.id)) : [],
             bands: stage == .done ? doneBands(cards) : [])
     }
 
@@ -1181,7 +1182,8 @@ struct BoardView: View {
     }
 
     private func finishedEpics(project: String) -> [BoardEpic] {
-        board.epics.filter { epic in
+        if !board.showEpics { return [] }
+        return board.epics.filter { epic in
             let members = board.cards.filter { $0.epicId == epic.id }
             return !members.isEmpty
                 && !members.contains { $0.column == "prep" || $0.column == "backlog" }
@@ -1753,12 +1755,6 @@ enum BoardEpics {
 
     static func decode(joined text: String) -> Set<String> {
         Set(text.split(separator: ",").map(String.init).filter { !$0.isEmpty }.prefix(foldCap))
-    }
-
-    /// The heading's count: `Login flow · 3`.
-    static func countLine(title: String, count: Int) -> String {
-        let name = title.trimmingCharacters(in: .whitespacesAndNewlines)
-        return "\(name.isEmpty ? "Epic" : name) · \(max(0, count))"
     }
 
     /// The four stages an epic's bar is cut into, in board order.

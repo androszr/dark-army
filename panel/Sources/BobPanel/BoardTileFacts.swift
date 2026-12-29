@@ -91,7 +91,7 @@ struct BoardTileFacts: Equatable {
             lookState = found.bucket == "waiting" ? .needsYou
                 : (found.bucket == "running" ? .working : .quiet)
         }
-        if (card.column == BoardColumn.inProgress.rawValue
+        if state.showsEpics, (card.column == BoardColumn.inProgress.rawValue
             || card.column == BoardColumn.done.rawValue), !card.epicId.isEmpty {
             epicName = board.epics.first { $0.id == card.epicId }?.title ?? ""
         }

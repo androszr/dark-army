@@ -1199,9 +1199,11 @@ class BobCompanionApp(rumps.App, DaemonObserver):
             # Hosted terminals draw as a chat. On by default; the
             # daemon never reads it.
             "comm_chat": bool(prefs.get("comm_chat", True)),
-            # One line per card on the panel's board. On by default; the
+            # One line per card on the panel's board. Off by default; the
             # daemon never reads it.
             "board_compact": bool(prefs.get("board_compact", False)),
+            # Prep and Backlog in epic boxes. On by default.
+            "board_show_epics": bool(prefs.get("board_show_epics", True)),
             # The phone's Magpie tile switch. The daemon reads it; the row's
             # words read what the daemon found (`magpie_installed`, added to the context push).
             "magpie_enabled": bool(prefs.get("magpie_enabled", True)),
@@ -1393,6 +1395,8 @@ class BobCompanionApp(rumps.App, DaemonObserver):
             self._settings.get("magpie_enabled", True))
         self._daemon.board_epics_enabled = bool(
             self._settings.get("board_epics", True))
+        self._daemon.board_show_epics = bool(
+            self._settings.get("board_show_epics", True))
         # Where a new project goes; a non-string is read as "not set".
         folder = self._settings.get("projects_folder", "")
         self._daemon.projects_folder_override = (
@@ -3368,6 +3372,20 @@ class BobCompanionApp(rumps.App, DaemonObserver):
                 asyncio.run_coroutine_threadsafe(
                     self._daemon._publish_board(), self._loop)
 
+    def _set_board_show_epics(self, enabled: bool) -> None:
+        """Show Prep and Backlog in epic boxes, or as one plain list.
+
+        `_set_board_epics`' shape: save, tell the daemon, republish so the
+        phone hears it. A view only: no card or epic is read or written, and
+        the grouping switch (`board_epics`) is left alone."""
+        self._settings["board_show_epics"] = enabled
+        save_preferences(updates={"board_show_epics": enabled})
+        if self._daemon:
+            self._daemon.board_show_epics = enabled
+            if self._loop:
+                asyncio.run_coroutine_threadsafe(
+                    self._daemon._publish_board(), self._loop)
+
     def _request_epic_regroup(self) -> None:
         """Settings' "Regroup now": hand the daemon the request and return.
         Never waits on the daemon (this runs on the AppKit thread), so the
@@ -5229,6 +5247,7 @@ class BobCompanionApp(rumps.App, DaemonObserver):
         "set_board_autostart":        lambda app, v: app._set_board_autostart(bool(v)),
         "set_magpie_enabled":         lambda app, v: app._set_magpie_enabled(bool(v)),
         "set_board_epics":            lambda app, v: app._set_board_epics(bool(v)),
+        "set_board_show_epics":       lambda app, v: app._set_board_show_epics(bool(v)),
         "regroup_epics":              lambda app, _v: app._request_epic_regroup(),
         "set_board_parallel":         lambda app, v: app._set_board_parallel(int(v)),
         "set_board_load_ceiling":     lambda app, v: app._set_board_load_ceiling(int(v)),

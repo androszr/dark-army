@@ -2806,6 +2806,8 @@ class BobDaemon(BoardVerbsMixin, CardSizeMixin, IssueVerbsMixin,
         # and the one detached task on the loop, the ledger beside
         # sessions.json (`EPIC_REGROUP_PATH` is where it lives in life).
         self.board_epics_enabled = True
+        # Whether the boards draw epic boxes: published, never acted on.
+        self.board_show_epics = True
         self._epic_arrivals: list = []
         self._epic_due: dict = {}
         self._epic_seen: set = set()

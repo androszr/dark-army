@@ -65,8 +65,10 @@ enum SettingsHomes {
             "submenu:deploy-ci-reruns", "pick:set_deploy_ci_reruns:",
         ], ordered: true),
         SettingsHome(section: .board, heading: "How the board looks", patterns: [
-            "toggle:set_board_compact", "toggle:set_board_epics", "send:regroup_epics",
-            "info:epic-regroup",
+            "toggle:set_board_compact", "toggle:set_board_show_epics",
+        ], ordered: true),
+        SettingsHome(section: .board, heading: "Epics", patterns: [
+            "toggle:set_board_epics", "send:regroup_epics", "info:epic-regroup",
         ], ordered: true),
         // `BoardSourceChooser` draws here: a view, not a row, so no id.
 

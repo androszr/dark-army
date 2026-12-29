@@ -160,6 +160,12 @@ enum SettingsVia: String {
     case palette = "palette"
 }
 
+/// Where a setting was changed from.
+enum SettingPlace: String {
+    case settings
+    case viewMenu = "view_menu"
+}
+
 enum SettingControl: String {
     case toggle = "toggle"
     case pick = "pick"

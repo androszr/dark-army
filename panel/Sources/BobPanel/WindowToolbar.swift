@@ -33,6 +33,8 @@ struct PlaceMenu {
     let symbol: String
     var rows: [(id: String, title: String, on: Bool)]
     var note = ""
+    /// Its icon alone in a narrow bar, named by its title for VoiceOver.
+    var shrinks = false
     let pick: (String) -> Void
 }
 
@@ -165,6 +167,17 @@ struct WindowToolbar: View {
     /// The page has taken the segments and the buttons to a row of its own.
     private var pageRow: Bool { bar.ownRowBelow > 0 && (folded || width < bar.ownRowBelow) }
     private var iconSearch: Bool { compact || bar.ownRowBelow > 0 }
+    /// A bar carrying a shrinking menu, with no room for it in full: the menu
+    /// is its icon and the bar's parts close up.
+    private var tight: Bool {
+        bar.menu?.shrinks == true
+            && (compact || (width > 0 && width < AgentPaneBar.toolbarFits))
+    }
+    /// Narrower still, that bar drops its segments too: Settings has the
+    /// same switch.
+    private var segmentsYield: Bool {
+        bar.menu?.shrinks == true && width > 0 && width < WindowLayout.menuBarSegmentsFrom
+    }
 
     var body: some View {
         HStack(spacing: 0) {
@@ -173,13 +186,14 @@ struct WindowToolbar: View {
                         after: bar.after ?? bar.freshness.map {
                             AnyView(PlaceFreshness(readAt: $0.readAt, loading: $0.loading,
                                                    failed: $0.failed))
-                        }) {
+                        },
+                        spacing: tight ? 4 : 8) {
                 label
                 rings
                 if let menu = bar.menu { placeMenu(menu) }
                 if !iconSearch { search }
                 if !pageRow {
-                    if !bar.segments.isEmpty, let segment = bar.segment {
+                    if !bar.segments.isEmpty, !segmentsYield, let segment = bar.segment {
                         LookSegments(items: bar.segments, choice: segment, hints: bar.hints)
                     }
                     if !bar.buttons.isEmpty { LookBarGroup(bar.buttons) }
@@ -213,11 +227,13 @@ struct WindowToolbar: View {
         .onChange(of: bar.ownRowBelow > 0 ? (pageRow ? 1 : 2) : 0, initial: true) { _, now in
             if now > 0 { bar.onHolds?(now == 2) }
         }
-        // Three steps, so a resize redraws the row only as it crosses one.
+        // Four steps, so a resize redraws the row only as it crosses one.
         .onGeometryChange(for: CGFloat.self) { proxy in
             proxy.size.width < WindowLayout.compactToolbarBelow ? 1
+                : proxy.size.width < WindowLayout.menuBarSegmentsFrom
+                ? WindowLayout.compactToolbarBelow
                 : proxy.size.width < AgentPaneBar.toolbarFits
-                ? WindowLayout.compactToolbarBelow : AgentPaneBar.toolbarFits
+                ? WindowLayout.menuBarSegmentsFrom : AgentPaneBar.toolbarFits
         } action: { width = $0 }
     }
 
@@ -287,7 +303,7 @@ struct WindowToolbar: View {
     private func ringRow(_ candidate: (shown: [UsageDialRules.WindowRing], more: Int))
         -> some View {
         LookRings(rings: candidate.shown, more: candidate.more,
-                  openLimits: openLimits, newTerminal: onNewTerminal)
+                  openLimits: openLimits, newTerminal: onNewTerminal, tight: tight)
     }
 
     private func openLimits() {
@@ -322,6 +338,7 @@ struct WindowToolbar: View {
 
     private func placeMenu(_ menu: PlaceMenu) -> some View {
         let shape = Capsule(style: .continuous)
+        let small = menu.shrinks && tight
         return Menu {
             ForEach(menu.rows, id: \.id) { row in
                 Toggle(row.title, isOn: Binding(get: { row.on },
@@ -330,9 +347,14 @@ struct WindowToolbar: View {
             if !menu.note.isEmpty { Text(menu.note) }
         } label: {
             HStack(spacing: 6) {
-                Image(systemName: menu.symbol).accessibilityHidden(true)
-                Text(menu.title).lineLimit(1)
-                Image(systemName: "chevron.down").accessibilityHidden(true)
+                // Alone, the icon carries the menu's name.
+                Image(systemName: menu.symbol)
+                    .accessibilityLabel(menu.title)
+                    .accessibilityHidden(!small)
+                if !small {
+                    Text(menu.title).lineLimit(1)
+                    Image(systemName: "chevron.down").accessibilityHidden(true)
+                }
             }
             .lookFont(.body, .semibold)
             .foregroundStyle(Look.text)
@@ -341,7 +363,7 @@ struct WindowToolbar: View {
         .buttonStyle(.plain)
         .menuIndicator(.hidden)
         .fixedSize()
-        .padding(.horizontal, 12)
+        .padding(.horizontal, small ? 9 : 12)
         .frame(height: Look.Size.group)
         .lookGlass(in: shape, interactive: true)
         .clickable()

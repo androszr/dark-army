@@ -396,6 +396,7 @@ enum SettingsMenuModel {
         "set_maintenance_crew",
         "set_board_close_terminal",
         "set_board_compact",
+        "set_board_show_epics",
         "set_board_epics",
         "set_classic_look",
         "set_cyber_cursor",
@@ -728,11 +729,23 @@ enum SettingsMenuModel {
                 + "project, state and one button. Click a line to open the "
                 + "card's window. Off, the board is columns of cards."))
 
+        // The view of epics, never their making: that is the next row.
+        out.append(toggle(
+            "Show cards in epics",
+            action: "set_board_show_epics", isOn: s.boardShowEpics,
+            tooltip: "On, Prep and Backlog show each epic as a box with its "
+                + "cards. Off, they are one plain list, highest score first. "
+                + "Only the view changes: epics and their cards stay."))
+
         // Epics (`docs/epics.md`): the switch stops the after-filing and
         // twice-a-day runs; "Regroup now" works whatever it says.
         out.append(toggle(
-            "Group cards into epics automatically",
-            action: "set_board_epics", isOn: s.boardEpics))
+            "Group new cards into epics automatically",
+            action: "set_board_epics", isOn: s.boardEpics,
+            tooltip: "Dark Army puts cards that belong together into an epic, "
+                + "a few minutes after new ones arrive and twice a day. It works "
+                + "whether epics are shown or not; Show cards in epics decides "
+                + "what you see."))
         out.append(send("Regroup now", action: "regroup_epics"))
         out.append(info(EpicRegroupStatus.line(epicRegroup),
                         id: "info:epic-regroup"))

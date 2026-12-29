@@ -94,10 +94,71 @@ final class BoardEpicsTests: XCTestCase {
         XCTAssertEqual(BoardEpics.foldCap, 200)
     }
 
-    func testCountLineNamesTheEpicAndItsCount() {
-        XCTAssertEqual(BoardEpics.countLine(title: "Login flow", count: 3), "Login flow · 3")
-        XCTAssertEqual(BoardEpics.countLine(title: "  ", count: 2), "Epic · 2")
-        XCTAssertEqual(BoardEpics.countLine(title: "X", count: -1), "X · 0")
+    @MainActor
+    func testHiddenEpicsAreOneFlatListAndNothingIsForgotten() {
+        func card(_ id: String, _ epic: String, _ priority: String,
+                  _ column: String = "prep") -> BoardCard {
+            var card = BoardCard()
+            card.id = id
+            card.column = column
+            card.project = "alpha"
+            card.title = "Card \(id)"
+            card.epicId = epic
+            card.priority = priority
+            return card
+        }
+        var board = Board()
+        board.epics = ["e1", "e2"].map { id in
+            var epic = BoardEpic()
+            epic.id = id
+            epic.title = "Epic \(id)"
+            epic.project = "alpha"
+            return epic
+        }
+        let done = card("d", "e1", "1", "done")
+        board.cards = [card("a", "e1", "10"), card("b", "e2", "30"),
+                       card("c", "", "20"), done]
+        let prep = board.cards.filter { $0.column == "prep" }
+            .sorted { BoardVisible.cardOrder($0, $1, column: .prep) }
+        let client = DaemonClient()
+        client.snapshot.board = board
+        let state = BoardState()
+        state.projectFilter = []
+        state.query = ""
+        state.epicFolds = ["e1"]
+        state.renamingEpic = "e2"
+        let actions = BoardCardActions(state: state, client: client)
+        func plan() -> BoardRowPlan {
+            let ids = state.epicIds(of: board)
+            return BoardRowPlan(prep, waiting: [], epicIds: ids, grouped: !ids.isEmpty)
+        }
+        func named() -> String {
+            BoardTileFacts(card: done, state: state, chrome: BoardChrome(board),
+                           board: board).epicName
+        }
+        func listed() -> Bool {
+            actions.menu(prep[0]).contains { $0.id == "epicMenu" }
+        }
+        let shown = plan().sections
+        XCTAssertEqual(shown.count, 3)
+        XCTAssertEqual(named(), "Epic e1")
+        XCTAssertTrue(listed())
+
+        state.setShowsEpics(false)
+        XCTAssertEqual(state.epicIds(of: board), [])
+        XCTAssertNil(state.renamingEpic)
+        XCTAssertEqual(plan().sections, [.loose(["b", "c", "a"])])
+        XCTAssertFalse(BoardView.foldedAway(
+            prep[2], row: .prep, cards: prep, epicIds: state.epicIds(of: board),
+            folds: state.epicFolds, searching: false))
+        XCTAssertEqual(named(), "")
+        XCTAssertFalse(listed())
+        XCTAssertEqual(state.epicFolds, ["e1"])
+        XCTAssertEqual(board.cards.map(\.epicId), ["e1", "e2", "", "e1"])
+
+        state.setShowsEpics(true)
+        XCTAssertEqual(plan().sections, shown)
+        XCTAssertTrue(listed())
     }
 
     func testTheStageBarCountsTheWholeBoardInBoardOrder() {
