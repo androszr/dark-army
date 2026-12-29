@@ -81,6 +81,7 @@ import subprocess
 import sys
 import threading
 import time
+import unicodedata
 from pathlib import Path
 from urllib.parse import unquote
 
@@ -871,7 +872,7 @@ MANUAL_TOOL = {
 #: for what it does to Dark Army, like its siblings.
 DECISION_TOOL_NAME = tool_name("needs_decision")
 
-#: One property, the question, and `MANUAL_TOOL`'s omissions in this verb's
+#: The question, its explanation and the choices, and `MANUAL_TOOL`'s omissions in this verb's
 #: terms. **There is no `card_id`**: the daemon resolves the card from the
 #: calling session and refuses anything else, so what a forger who reaches
 #: the port achieves is a marker and a paragraph on a card that session is
@@ -888,8 +889,10 @@ DECISION_TOOL = {
         "answer, or a routine one you cannot settle. The card shows DECISION "
         "NEEDED on the Mac and the phone and cannot be started or closed "
         "until it is answered; the answer is sent to this session if it is "
-        "still open and opens the card's next start. Ask one question, name "
-        "the options and the one you recommend, then stop without closing "
+        "still open and opens the card's next start. Ask one short question, "
+        "put the explanation in detail and give the choices as choices, "
+        "recommended first (not as a list in the text): the person answers "
+        "with one press. Then stop without closing "
         "the card, ending on one short line that asks nothing else. A "
         "question goes to the person unless you set mark to \"routine\", "
         "which lets a Lead Agent or the Chief Agent answer it instead. "
@@ -903,8 +906,25 @@ DECISION_TOOL = {
         "type": "object",
         "properties": {
             "question": {"type": "string", "maxLength": 1000,
-                         "description": ("One question, the options and the "
-                                         "one you recommend. Plain words.")},
+                         "description": ("One question, plain words. At most "
+                                         "140 characters when choices are "
+                                         "given.")},
+            "detail": {"type": "string",
+                       "description": ("A longer explanation, kept behind "
+                                       "the question.")},
+            "choices": {
+                "type": "array", "minItems": 2, "maxItems": 4,
+                "description": ("Recommended first; say in detail what "
+                                "cannot be undone."),
+                "items": {
+                    "type": "object",
+                    "properties": {
+                        "label": {"type": "string", "maxLength": 40},
+                        "detail": {"type": "string", "maxLength": 90},
+                    },
+                    "required": ["label"],
+                },
+            },
             "mark": {"type": "string", "enum": ["routine"],
                      "description": ("Only for a routine question, as "
                                      "defined above. Omit when in doubt.")},
@@ -912,6 +932,113 @@ DECISION_TOOL = {
         "required": ["question"],
     },
 }
+
+
+#: What the choices of a decision may hold (`_decision_text`), and the
+#: card's own cap on the whole text (`board.MAX_DECISION_CHARS`).
+DECISION_QUESTION_CHARS = 140
+DECISION_LABEL_CHARS = 40
+DECISION_DETAIL_CHARS = 90
+DECISION_TEXT_CHARS = 1000
+
+DECISION_SEND_CHOICES = (
+    "Nothing was stored. Your question lists its options in the text: send "
+    "them as choices (a label of up to 40 characters and a detail of up to 90, "
+    "recommended first), with a short question and the explanation in detail. "
+    "If there really are no choices to give, send the question again as it is.")
+
+_DECISION_NUMBER_RE = re.compile(r"\(([0-9]+)\)")
+_DECISION_RECOMMENDED_RE = re.compile(
+    r"\(recommended(?:\)|[;,][^()]*\))", re.IGNORECASE)
+#: A name the reader would otherwise part in two, or take a full stop off.
+_DECISION_NAME_SPLITS_RE = re.compile(r": | [-\u2013] |[.!?] |[^\s.]\.$")
+
+
+def _decision_part(words) -> str:
+    """One part as one line, with no hidden characters and no number that
+    reads as a list mark."""
+    text = " ".join(str(words or "").split())
+    text = "".join(c for c in text
+                   if unicodedata.category(c) not in ("Cc", "Cf"))
+    return _DECISION_NUMBER_RE.sub(r"\1", text)
+
+
+def _lists_options(text: str) -> bool:
+    """Whether the text spells out options that could have been choices."""
+    numbered = "(1)" in text and "(2)" in text
+    lines = (re.search(r"(?m)^\s*1\.\s", text)
+             and re.search(r"(?m)^\s*2\.\s", text))
+    lettered = (re.search(r"(?<![\w(])A\)", text)
+                and re.search(r"(?<![\w(])B\)", text))
+    return bool(numbered or lines or lettered
+                or re.search(r"(?i)\boptions\s*:", text))
+
+
+def _decision_text(question, detail, choices) -> tuple:
+    """`(text, problem)`: the question, its explanation and its choices in the
+    one form `decision_choices.read` reads back. A part over its length or a
+    whole that would not fit is refused, never cut: a cut could drop a
+    choice."""
+    def fail(words):
+        return "", words
+
+    def over(part, got, limit):
+        return fail(f"the {part} is {got} characters and may be at most "
+                    f"{limit}")
+
+    if not isinstance(choices, list) or not 2 <= len(choices) <= 4:
+        return fail("give 2 to 4 choices")
+    asked = _decision_part(
+        _DECISION_RECOMMENDED_RE.sub("recommended", str(question or "")))
+    if not asked:
+        return fail("a decision needs its question")
+    if len(asked) > DECISION_QUESTION_CHARS:
+        return over("question", len(asked), DECISION_QUESTION_CHARS)
+    more = _decision_part(
+        _DECISION_RECOMMENDED_RE.sub("recommended", str(detail or "")))
+    items, marked = [], []
+    for i, choice in enumerate(choices):
+        if not isinstance(choice, dict):
+            return fail("each choice is a label and a detail")
+        label = str(choice.get("label") or "")
+        if _DECISION_RECOMMENDED_RE.search(label):
+            marked.append(i)
+            label = _DECISION_RECOMMENDED_RE.sub(" ", label)
+        # The reader parts a name from its explanation at " \u2014 ".
+        label = _decision_part(label).replace(" \u2014 ", " \u2013 ")
+        why = _decision_part(_DECISION_RECOMMENDED_RE.sub(
+            "recommended", str(choice.get("detail") or "")))
+        if not label:
+            return fail(f"choice {i + 1} needs a label")
+        if len(label) > DECISION_LABEL_CHARS:
+            return over(f"label of choice {i + 1}", len(label),
+                        DECISION_LABEL_CHARS)
+        if len(why) > DECISION_DETAIL_CHARS:
+            return over(f"detail of choice {i + 1}", len(why),
+                        DECISION_DETAIL_CHARS)
+        items.append((label, why))
+    if len(marked) > 1:
+        return fail("mark only one choice as recommended")
+    if len({label.casefold() for label, _why in items}) != len(items):
+        return fail("two choices have the same label")
+    if marked:
+        items.insert(0, items.pop(marked[0]))
+    lines = []
+    for number, (label, why) in enumerate(items, 1):
+        line = f"({number}) {label}"
+        if number == 1:
+            line += " (recommended)"
+        if why:
+            line += f" \u2014 {why}"
+        elif _DECISION_NAME_SPLITS_RE.search(label):
+            # A trailing dash: the reader keeps the whole name.
+            line += " \u2014"
+        lines.append(line)
+    text = "\n\n".join(p for p in (asked, more, "\n".join(lines)) if p)
+    if len(text) >= DECISION_TEXT_CHARS:
+        return over("whole question with its choices", len(text),
+                    DECISION_TEXT_CHARS - 1)
+    return text, ""
 
 
 #: The fifth tool: write one answer onto the card Dark Army just asked about.
@@ -2784,6 +2911,8 @@ class ChannelServer:
         #: never talks to the daemon.
         self.name = _known_name(name)
         self.active = bool(active)
+        #: A decision that listed its options in the text has been sent back.
+        self._decision_sent_back = False
         #: The parent's command line, read once — by `main`, which needs it to
         #: decide `active`, or lazily by `parent_command()`. `ps` on every
         #: heartbeat for the life of a session is exactly the habit this
@@ -4147,10 +4276,31 @@ class ChannelServer:
         """`dark_army_needs_decision`. No card id crosses this boundary — see
         `DECISION_TOOL`. The empty-question refusal is local as well as at the
         store, `_call_needs_manual_check`'s reasoning."""
-        question = str(args.get("question") or "").strip()[:1000]
+        question = str(args.get("question") or "").strip()
         if not question:
             return self._tool_result("a decision needs its question",
                                      is_error=True)
+        detail = str(args.get("detail") or "").strip()
+        choices = args.get("choices")
+        if choices:
+            question, problem = _decision_text(question, detail, choices)
+            if problem:
+                return self._tool_result(
+                    f"Nothing was stored: {problem}.", is_error=True)
+        else:
+            if detail:
+                question = f"{question}\n\n{detail}"
+                if len(question) >= DECISION_TEXT_CHARS:
+                    return self._tool_result(
+                        f"Nothing was stored: the question and its detail are "
+                        f"{len(question)} characters and may be at most "
+                        f"{DECISION_TEXT_CHARS - 1}.", is_error=True)
+            # Once per process: a second call is always taken, so no run can
+            # loop or strand.
+            if _lists_options(question) and not self._decision_sent_back:
+                self._decision_sent_back = True
+                return self._tool_result(DECISION_SEND_CHOICES, is_error=True)
+            question = question[:DECISION_TEXT_CHARS]
         reply = self.call_daemon({
             "type": "board_decision_request",
             # The port is the whole of the addressing, as for the manual

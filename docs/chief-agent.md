@@ -1584,7 +1584,13 @@ a `queue_item_withdrawn` (`overflow`), never silently.
 Done), except while its route is with a Lead or the Chief Agent, or a linked
 item is open; a coordinated card with no route is left to its tab only for
 `LEAD_ANSWER_SECONDS`; derived from the board by `_queue_cards_sweep` every
-pass, whether or not he is open, and never written to the file.
+pass, whether or not he is open, and never written to the file. Where
+`decision_choices.read` finds choices and the text is not
+`decision_choices.risky` (nor the item marked risky), the
+item carries them as its options and the list shows the words before them;
+the stored question, its id and its risky marks are the whole text's. A risky
+one keeps no options and a typed answer. A card's question is never part of a
+bulk press.
 
 **An option keeps its words** (`chief.OPTION_CHARS` = 400, name and
 explanation together). `chief.clean_option` is the one cleaner, used by the
@@ -1980,7 +1986,8 @@ commas or "and"), `49AB` for several parts, `47 A` and `47-A` as 47A, `47-1`
 as 47A only for a one-part question whose options hold no digit, `47: A` as
 47A, `47: own words` to the end of its line, a bare letter when one ordinary
 question was listed, or `all recommended` (option 1 of every question shown
-that has options and is not risky; the rest are named). Anything else, a
+that has options, is not risky and is not a card's question; a card's and an
+optionless one are named as left, a risky one by its code). Anything else, a
 number twice, a number not on the list or a missing option answers nothing and
 names the codes that work, never repeating the person's words. A question
 counts only if what he wrote between the list and the reply holds its numbered

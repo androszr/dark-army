@@ -2598,10 +2598,10 @@ def queue_order(items) -> list:
 def group_bulk_ids(items) -> set:
     """The ids that may be answered together with option 1: every item of a
     group of two or more, each with at least one option, never in the
-    `risky` lane."""
+    `risky` lane and never a card's question, which is answered by itself."""
     groups: dict = {}
     for i in items:
-        if isinstance(i, dict):
+        if isinstance(i, dict) and i.get("source") != "card":
             groups.setdefault((i.get("lane"), _group_of(i)), []).append(i)
     out = set()
     for (lane, _g), members in groups.items():
