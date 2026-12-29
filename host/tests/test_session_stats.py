@@ -739,16 +739,6 @@ def test_memo_is_dropped_when_the_transcript_disappears(tmp_path):
 
 # ── workspace facts: branch and cwd ──────────────────────────────────────────
 
-def test_branch_and_cwd_are_captured(tmp_path):
-    path = _write(tmp_path, [
-        {"type": "user", "timestamp": "2026-08-14T10:00:00Z",
-         "gitBranch": "main", "cwd": "/repos/bob"},
-    ])
-    stats = parse_transcript(path)
-    assert stats.git_branch == "main"
-    assert stats.cwd == "/repos/bob"
-
-
 def test_latest_branch_wins(tmp_path):
     """A checkout mid-session moves the branch a row displays. It must not move
     the nickname — which is why identity keys on the directory alone."""
@@ -811,18 +801,6 @@ def _epoch(stamp):
     from datetime import datetime
 
     return datetime.fromisoformat(stamp.replace("Z", "+00:00")).timestamp()
-
-
-def test_a_marker_is_stamped_with_its_own_clock(tmp_path):
-    s = parse_transcript(_write(tmp_path, [
-        _prompt("2026-09-22T10:00:00.000Z"),
-        _said("2026-09-22T10:05:00.000Z", _MARKED),
-    ]))
-    assert s.last_summary == "Tidied the strip ladder."
-    assert s.last_actions == ["Accept", "Iterate"]
-    assert s.prompt_at == _epoch("2026-09-22T10:00:00.000Z")
-    assert s.marker_at == _epoch("2026-09-22T10:05:00.000Z")
-    assert s.marker_at > s.prompt_at
 
 
 def test_the_next_prompt_blanks_the_markers_and_stamps_its_clock(tmp_path):

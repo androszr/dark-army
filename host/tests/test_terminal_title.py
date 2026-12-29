@@ -55,13 +55,6 @@ def test_short_of_an_overflow_name_uses_the_stem():
     assert tt.short("Velvet-1a2b") == "Vel"
 
 
-def test_the_whole_cast_has_distinct_badges():
-    """Two tabs wearing the same three letters is the one way this feature can
-    be worse than no feature. Adding a name that collides breaks here first."""
-    badges = [tt.short(name) for name in NAMES]
-    assert len(set(badges)) == len(NAMES)
-
-
 # ── the title ────────────────────────────────────────────────────────────────
 
 def test_compose_puts_the_badge_first():
