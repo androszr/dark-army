@@ -29,6 +29,8 @@ def test_every_protected_file_named_whole_exists():
     gone = [r for r in ff._NEVER + ff._ASK_FIRST if not r.endswith("/")
             and r not in names and r != ".claude/settings.local.json"]
     assert gone == []
+    # It settles what a run's reviews cover, as gate.sh does.
+    assert ff.never(".claude/skills/buildidea/inherited.py")
 
 
 @pytest.mark.parametrize("path", [
@@ -38,7 +40,6 @@ def test_every_protected_file_named_whole_exists():
     "host/dark_army_daemon/api_server.py", "host/dark_army_daemon/ptyhost.py",
     "host/dark_army_daemon/relay_ws.py", ".dark-army/merge-check.sh",
     "docs/decisions/0006.md", "host/dark_army_menubar/kill_switch.py",
-    ".claude/skills/buildidea/inherited.py",
     "/etc/passwd", "../x.py", "a//b.py", "a\\b.py", "", "~/x"])
 def test_no_answer_opens_these(path):
     assert ff.never(path)

@@ -2480,13 +2480,7 @@ cmd_baseline() {
         if worktree_registered "$SCRATCH/clean-head" && remove_scratch_tree "$SCRATCH/clean-head"; then
             echo "clean-HEAD worktree removed"
         fi
-<<<<<<< HEAD
-        prune_stale_worktrees
-        if [ "$was" -eq 0 ] && ! worktree_registered "$SCRATCH/baseline"; then gone=0; fi
-        if [ "$gone" -eq 0 ]; then echo "baseline worktree removed"; else echo "no baseline worktree to remove"; fi
         inherited_record --remove
-=======
->>>>>>> main
         return 0
     fi
     [ $# -gt 0 ] || { echo "gate.sh baseline: no test ids" >&2; exit 2; }
