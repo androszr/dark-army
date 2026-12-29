@@ -3,9 +3,9 @@
 `ios/BobPhone/MissionPages.swift` holds the Foundation-only rules for the Comm
 tab's pager — which pages there are and in what order, where the showing one
 stands, what VoiceOver says, when a newly opened terminal becomes the showing
-page, and how each page keeps its own unsent message. They are compiled here
-and executed case by case; the phone job runs the same table
-(`MissionPagesTests.swift`). The source pins hold `CommView.swift` and
+page, and how each page keeps its own unsent message. The phone job runs that
+table (`MissionPagesTests.swift`); the unsent message's cases are compiled and
+run here. The source pins hold `CommView.swift` and
 `CommChatView.swift` to them.
 """
 from pathlib import Path
@@ -26,10 +26,7 @@ CONTRACT = ROOT / "docs" / "phone-contract.md"
 MAIN = r'''
 import Foundation
 
-typealias M = MissionPages
 typealias D = ChatDrafts
-
-let three = ["a", "b"]
 
 @MainActor func store() -> D {
     D(directory: FileManager.default.temporaryDirectory
@@ -37,55 +34,6 @@ let three = ["a", "b"]
 }
 
 switch CommandLine.arguments[1] {
-case "ids_main_only":
-    precondition(M.ids(extra: []) == [""])
-case "ids_main_first_then_mac_order":
-    precondition(M.ids(extra: ["a", "b"]) == ["", "a", "b"])
-    precondition(M.ids(extra: ["b", "a"]) == ["", "b", "a"])
-case "dots_none_with_one_page":
-    precondition(M.showsDots(extra: []) == false)
-case "dots_with_one_extra":
-    precondition(M.showsDots(extra: ["a"]) == true)
-case "position_main_of_three":
-    precondition(M.position(of: "", extra: three) == M.Position(index: 1, count: 3))
-case "position_last_of_three":
-    precondition(M.position(of: "b", extra: three) == M.Position(index: 3, count: 3))
-case "position_unknown_is_nil":
-    precondition(M.position(of: "zz", extra: three) == nil)
-case "spoken_with_position":
-    precondition(M.spoken(label: "main", position: M.position(of: "", extra: three))
-                 == "Lead Agents terminal main, 1 of 3")
-    precondition(M.spoken(label: "#2", position: M.position(of: "a", extra: three))
-                 == "Lead Agents terminal #2, 2 of 3")
-case "spoken_single_page_drops_position":
-    precondition(M.spoken(label: "main", position: M.position(of: "", extra: []))
-                 == "Lead Agents terminal main")
-    precondition(M.spoken(label: "main", position: nil) == "Lead Agents terminal main")
-case "neighbour_forward_from_main":
-    precondition(M.neighbour(of: "", extra: three, forward: true) == "a")
-    precondition(M.neighbour(of: "a", extra: three, forward: true) == "b")
-    precondition(M.neighbour(of: "b", extra: three, forward: false) == "a")
-case "neighbour_ends_stop":
-    precondition(M.neighbour(of: "", extra: three, forward: false) == nil)
-    precondition(M.neighbour(of: "b", extra: three, forward: true) == nil)
-    precondition(M.neighbour(of: "", extra: [], forward: true) == nil)
-case "neighbour_unknown_is_nil":
-    precondition(M.neighbour(of: "zz", extra: three, forward: true) == nil)
-    precondition(M.neighbour(of: "zz", extra: three, forward: false) == nil)
-case "arrive_listed_pending_is_promoted":
-    let r = D.arrive(kept: "", pending: "c", extra: ["a", "c"])
-    precondition(r.shown == "c" && r.pending == "")
-case "arrive_unlisted_pending_waits":
-    let r = D.arrive(kept: "a", pending: "c", extra: ["a"])
-    precondition(r.shown == "a" && r.pending == "c")
-case "arrive_empty_pending_keeps":
-    let r = D.arrive(kept: "a", pending: "", extra: ["a"])
-    precondition(r.shown == "a" && r.pending == "")
-case "arrive_vanished_kept_is_the_callers":
-    // The vanish rule is MissionTabRules.selection's, applied by the caller:
-    // whatever it passes as kept is what shows while nothing is pending.
-    let r = D.arrive(kept: "", pending: "", extra: [])
-    precondition(r.shown == "" && r.pending == "")
 case "hello_never_becomes_another_pages_message":
     MainActor.assumeIsolated {
         let d = store()
@@ -148,22 +96,6 @@ print("ok")
 '''
 
 CASES = [
-    "ids_main_only",
-    "ids_main_first_then_mac_order",
-    "dots_none_with_one_page",
-    "dots_with_one_extra",
-    "position_main_of_three",
-    "position_last_of_three",
-    "position_unknown_is_nil",
-    "spoken_with_position",
-    "spoken_single_page_drops_position",
-    "neighbour_forward_from_main",
-    "neighbour_ends_stop",
-    "neighbour_unknown_is_nil",
-    "arrive_listed_pending_is_promoted",
-    "arrive_unlisted_pending_waits",
-    "arrive_empty_pending_keeps",
-    "arrive_vanished_kept_is_the_callers",
     "hello_never_becomes_another_pages_message",
     "each_page_keeps_its_own_words_and_folder",
     "a_picture_lands_on_the_page_it_was_picked_for",
