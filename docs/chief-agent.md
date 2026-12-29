@@ -481,7 +481,7 @@ has been handed work. The ask grants nothing.
 | `remove` | Delete on a Prep or Backlog card: `delete_card` (its live-run refusal) |
 | `attach_plan` / `attach_report` | the attach verbs' path checks and store writes, on a named card (a plan on Prep only, a report on a running scout only) |
 | `review_only` | Review: `run_card_review` |
-| `order_merges` (`card_ids`) | no press of the person's: the cards of one project waiting to merge, first to last, an empty list clearing the hand order in every project (`set_merge_order`); a card that leaves the line while the list is checked refuses it; a card being reviewed or landing, a repeated id or two projects refuse the call. It starts nothing (`docs/card-worktrees.md`, *Review and merge*) |
+| `order_merges` (`card_ids`, `reasons`) | no press of the person's: one project's finished cards, first to merge first, pressed or not, with a few words each on why they wait (`reasons`, beside `card_ids`, shorter is fine, 80 characters); placed cards nobody pressed and not named keep their places behind the named ones; an empty list clearing the hand order in every project (`set_merge_order`); a card that leaves the line while the list is checked refuses it; a card being reviewed or landing, one that is not finished, merged or stopped, a repeated id or two projects refuse the call. It starts nothing (`docs/card-worktrees.md`, *Review and merge*) |
 | `message` / `answer` | Message and Answer: `message_card`, `answer_card_decision` with the card's own parked question as the echo. `message` takes `target`: `building` (the default, the card's live session) or `review` |
 | `pick` | a pick in the pop-up the session building or planning the card is stopped on: `answer_questions` with its own id (`picks`, 1-based, one list per question) |
 | `close` | Close: `close_session_terminal(by_person=True)` on the card's session (refused while a permission prompt is open) |
@@ -580,6 +580,7 @@ that tab through its delegate line (`_delegate_queue`, the text
 | `limits_stopped` | the limit on tests alone stopped it (`merges.limits_only`: a STOP reading `refused` or `changed`, or a red merge check on the limit), in place of `merge_stopped`. The first time the tab presses Review & merge once more, and that review starts by taking tests out; from the second it presses nothing and reports what could be its own card (`limits_sent` on the record, kept in `chief-lines.json`). No raise, no question (no `⇢` line) |
 | `cancelled` | the Chief Agent cancelled the card; told once, first in the line (no `⇢` line) |
 | `taken_back` | the Chief Agent took the card back from a tab other than the one he addressed; told once, first in the line (no `⇢` line). It gives that tab no right to the card, whoever holds it by then; a new hand-off of the card to that tab drops it, and a hand-off to another tab drops the milestones still waiting for the old one |
+| `merge_first` | the person pressed Do next on a card this tab holds and nobody has pressed: told once to press Review & merge as soon as what held it is over, with the reason given, and only while the card still waits for that press; it starts nothing by itself |
 
 A record's marks are written only once the tab's line took the milestone,
 so a full line loses nothing; it is handed over on a later pass. A stop that

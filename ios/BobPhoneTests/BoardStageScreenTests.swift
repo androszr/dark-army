@@ -329,6 +329,28 @@ final class BoardStageScreenTests: XCTestCase {
         RunLoop.current.run(until: Date().addingTimeInterval(0.6))
         XCTAssertNil(presses.current)
         XCTAssertEqual(client.pipelineNotices[card.id], "no longer paired")
+
+        // Done in its bands, each under its heading; a held card offers Do
+        // next, held and taken back.
+        var merging = Self.card(2, column: "done", title: "Going in")
+        merging.mergeSpot = MergeSpot(state: "merging")
+        var waiting = Self.card(3, column: "done", title: "Waiting its turn")
+        waiting.worktreeBranch = "card/held"
+        waiting.reviewMergeOffered = true
+        waiting.mergeSpot = MergeSpot(state: "held", place: 2, action: "next")
+        board.queueWritable = true
+        board.cards = [card, waiting, merging]
+        let banded = try mount(board, size: sizes[0], opening: .done, client: PhoneClient())
+        defer { banded.isHidden = true }
+        var found: [(String, CGRect)] = []
+        labels(banded, into: &found)
+        let drawn = Set(found.map(\.0))
+        XCTAssertTrue(drawn.isSuperset(of: [DoneBand.now.title, DoneBand.line.title,
+                                            DoneBand.ready.title]), "\(drawn)")
+        try activate(CardVerbWords.title(.mergeNext), in: banded)
+        XCTAssertEqual(presses.current?.id, CardPress.id(.mergeNext, card: waiting.id))
+        presses.undo()
+        XCTAssertNil(presses.current)
     }
 
     // MARK: - A press under Needs you, on a board and a chat of real size

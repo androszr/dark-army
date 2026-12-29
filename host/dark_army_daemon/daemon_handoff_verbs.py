@@ -293,7 +293,8 @@ class HandoffVerbsMixin:
             if ok:
                 self._lead_pressed(session_id)
         elif action in MERGE_ACTIONS:
-            ok, detail = await self.set_merge_order(args.get("card_ids"))
+            ok, detail = await self.set_merge_order(args.get("card_ids"),
+                                                    args.get("reasons"))
             title = ""
         elif action in PROJECT_ACTIONS:
             ok, detail, title = await self._handoff_project(action, args)

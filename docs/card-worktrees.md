@@ -1596,10 +1596,42 @@ other pair of that project for that long, and the pair it ran out on waits
 twice as long each time (up to `SLOW_WAIT_MAX_SECONDS`), so the other pairs
 get asked (the landing's own check still asks); the other answers are kept while the two tips and the main
 line stand. Every doubt still means related, held as *Who may start* says.
-*By hand*: a Lead on a hand-off names the waiting cards of one project first to
-last (`dark_army_handoff_action`, `order_merges`); an empty list clears every
-project's hand order. A card that starts, leaves Done or is taken out loses its
-place. The order is `hand_order` in `review-merge.json` and starts nothing.
+*By hand*: a Lead on a hand-off places one project's finished cards first to
+last (`dark_army_handoff_action`, `order_merges`), pressed or not: a card
+nobody pressed takes a place when it is in Done, has a branch and is neither
+merged, stopped nor under way, with an optional reason of up to 80 characters
+(`reasons`, through `merges.public_text`). Placed cards nobody pressed and not
+named keep their places behind the named ones; unnamed pressed cards go back
+to the rule; an empty list clears every project's order and reasons. A card
+that starts, leaves Done or is taken out loses its place, and a placed one
+that no longer qualifies is dropped by the next look
+(`_merge_order_tidy`). The order is `hand_order`, the reasons `hand_reasons`,
+both in `review-merge.json`; an order starts nothing.
+*The shown line* (`_merge_shown_line`): the pressed cards in their order, then
+the placed ones nobody pressed that can take a place (`_merge_eligible`: the
+same rule for the order, the line and the card's status: no hand check open,
+and Review & merge could be offered, another card's running merge aside). A held card holds nobody back:
+`_review_merge_line` alone decides who starts.
+*One status per finished card* (`merge_spot` on the board, `_merge_spot`;
+absent on a ready, stopped or merged card and off Done): `state` is `merging`
+(a merge runs, or an approved one waits to land; `step` names the running
+check, `merges.check_step`), `reviewing`, `line` (pressed, waiting; `why`) or
+`held` (not pressed, offered, placed by hand or followed by a Lead; `place` 0
+when it has none; `why` is the Lead's reason while it follows the card).
+`action` is `next` where Do next would really make the card the next one (for a
+held card only while the Chief Agent is open, so its Lead can be told),
+`review_merge` for a placed card no Lead follows any more, else `""`. Done
+cards under way, pressed, placed or followed ride every frame, so each step
+shows on a card already looked at.
+*Do next*: `board_queue_move` with `before_id` `"first"` on a Done card
+(`merge_card_next`) puts it first in the hand order, presses nothing and never
+touches a card under way. For a held card the Lead is told once (the
+`merge_first` milestone), so it is refused for the paired bot, with a hand
+check open, for a running goal's card (until its goal will not press it
+again), and where no Lead can be told. The
+milestone is sent only while the card still waits for its press; a STOP, a
+stopped merge, a press or leaving Done drops it. A card only being reviewed
+keeps its place.
 *Who lands next*: the first SHIP in that order, and with it every other one
 that fits (*The merge train* below); one whose
 terminal will not close holds

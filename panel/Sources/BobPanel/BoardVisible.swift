@@ -105,7 +105,12 @@ struct BoardVisible: Equatable {
                         ? queueOrder(a, b, projects: projects)
                         : cardOrder(a, b, column: column)
                 }
-            out.byColumn[column] = cards
+            // Done stands in the rule's bands (`CardStateRule.doneOrder`), an
+            // unacknowledged close still leading inside its band.
+            out.byColumn[column] = column != .done ? cards
+                : CardStateRule.doneOrder(cards) {
+                    CardStateRule.read($0, facts: CardStateFacts(), now: 0)
+                }.map(\.card)
             if !cards.isEmpty { out.anyVisible = true }
         }
         return out

@@ -1031,7 +1031,7 @@ struct PhoneCardDetailView: View {
             fields = PhoneCardAck.reviewFields(live)
         case .promote: action = PhoneActions.boardPromote
         case .approveStart, .answer, .reviewRun, .takeOut, .moveUp, .moveDown,
-             .startUnplanned, .startChanged, .remove, .pause:
+             .startUnplanned, .startChanged, .remove, .pause, .mergeNext:
             return
         }
         let typed = $manualNote, sent = manualNote
