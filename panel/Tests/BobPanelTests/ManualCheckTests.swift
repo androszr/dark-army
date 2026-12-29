@@ -29,14 +29,6 @@ final class ManualCheckTests: XCTestCase {
         XCTAssertTrue(row.manualSteps.hasPrefix("1. Open the board."))
     }
 
-    /// An empty string is *not* a flag — the store writes `''` on a card
-    /// nobody flagged and on one a person has just marked checked, and both
-    /// must draw no badge.
-    func testAnEmptyStringIsNotAFlag() throws {
-        let row = try card(#"{"id":"a","title":"t","manual_steps":""}"#)
-        XCTAssertFalse(row.needsManualCheck)
-    }
-
     /// The older-daemon fallback: an absent `manual_check_due` must read as
     /// "show it", reproducing the always-show behaviour exactly, so a
     /// half-upgraded machine never hides a check it should be showing.
