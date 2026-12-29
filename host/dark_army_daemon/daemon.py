@@ -5088,7 +5088,9 @@ class BobDaemon(BoardVerbsMixin, CardSizeMixin, IssueVerbsMixin,
             # `bob-tldr` is finished, waiting on nobody.
             or self._finished_quietly(session_id, msg)
             # Or one that ends by saying nothing is needed.
-            or self._nothing_needed(session_id, msg))
+            or self._nothing_needed(session_id, msg)
+            # Or a card run's, its card in Done, that asks nothing.
+            or self._done_and_unasked(session_id, msg))
         return "", bool(quiet)
 
     def _nothing_needed(self, session_id: str, msg: dict) -> bool:
@@ -5108,6 +5110,44 @@ class BobDaemon(BoardVerbsMixin, CardSizeMixin, IssueVerbsMixin,
             logger.info("No card for %s \u2014 it said nothing is needed",
                         session_id[:12])
         return clear
+
+    def _done_and_unasked(self, session_id: str, msg: dict) -> bool:
+        """A card run whose card is in Done and whose last message asks the
+        person nothing. Claude only, never a staff row, an error, an open
+        prompt or question, or a turn held on work that never reported. Words
+        that cannot be read call the person."""
+        state = self._session_states.get(session_id) or {}
+        stamp = origin.parse(str(state.get("origin") or msg.get("origin") or ""))
+        if (stamp.get("by") != "card-start"
+                or msg.get("provider") in ("grok", "codex")
+                or state.get("provider") in ("grok", "codex")
+                or self._is_staff(session_id, msg)
+                or self._run_unfinished(session_id, msg)):
+            return False
+        cards = (getattr(self, "_board_state", None) or {}).get("cards") or ()
+        if not any(str(c.get("id") or "") == stamp["card_id"]
+                   and c.get("column_name") == "done" for c in cards):
+            return False
+        if (state.get("state") == "error"
+                or session_id in self._prompts_by_session()
+                or self.__dict__.get("_questions", {}).get(session_id)
+                or (getattr(self, "_pending_questions", None)
+                    or {}).get(session_id)
+                or state.get("turn_asked") is True
+                or state.get("turn_closing") == "ask"
+                or msg.get("asks_person") is True):
+            return False
+        record = self.__dict__.get("_parked_turns", {}).get(session_id)
+        if record and self._held_cause(session_id, state,
+                                       record.get("held_on", "")):
+            return False
+        words = ss.standing_closing(str(state.get("transcript_path") or ""))
+        if (words is None or ss.asks_person(words)
+                or lead_route.closing_match(words).rule not in ("", "risky")):
+            return False
+        logger.info("No card for %s \u2014 its card is in Done and it asked "
+                    "nothing", session_id[:12])
+        return True
 
     def _run_unfinished(self, session_id: str, msg: dict) -> bool:
         """A run that stopped before its work was over: a card run whose card
@@ -13102,6 +13142,8 @@ class BobDaemon(BoardVerbsMixin, CardSizeMixin, IssueVerbsMixin,
             origin_title = ""
             if stamped:
                 origin_title = card_title_by_id.get(stamped["card_id"], "")
+                if stamped["by"] == "card-start" and origin_title:
+                    entry["origin_title"] = origin_title
                 entry["origin_by"] = stamped["by"]
                 entry["origin_card"] = stamped["card_id"]
                 entry["origin_line"] = origin.sentence(
@@ -13269,6 +13311,11 @@ class BobDaemon(BoardVerbsMixin, CardSizeMixin, IssueVerbsMixin,
             # a verdict for it — the panel drew "Accept" on every stopped row
             # before this existed, including rows that had asked nothing.
             entry["reply_options"] = list(stats.last_actions or [])
+            # Asked on a goal's pilot and answered on the step's card: the
+            # question and its buttons are spent. `last_text` stays.
+            if self._lead_ask_answered(self._session_states.get(sid) or {}):
+                entry["reply_options"] = []
+                entry["last_summary"] = ""
             # What another agent would have to type to reach this one, and
             # whether it could. Dark Army cannot send the message itself — see
             # session_registry — but an address you cannot see is one you cannot

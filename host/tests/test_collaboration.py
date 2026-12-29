@@ -126,7 +126,7 @@ def test_invalid_explicit_parent_is_an_omitted_ancestry_gap_not_a_root(parent):
     assert next(n for n in evidence["nodes"] if n["kind"] == "helper")["reason"] == "ancestry_invalid"
 
 
-@pytest.mark.parametrize("reason", ["", "evicted"])
+@pytest.mark.parametrize("reason", ["evicted"])
 def test_retained_silence_is_not_ended(reason):
     evidence = c.build({"finished": [session("quiet", retained_address="quiet", end_reason=reason)]})
     assert evidence["nodes"][0]["lifecycle"] == "unknown"

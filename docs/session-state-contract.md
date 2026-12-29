@@ -46,7 +46,13 @@ as `none`), are saved beside it, published on no snapshot and removed whenever
 `open_ask` goes. A mark
 without it is rechecked once at start-up against the whole transcript and
 cleared only when nothing was ever asked (`_lead_recheck_open_asks`). A stop only the grace re-check finds parked is read again as
-a parked one (`_lead_stop_was_parked`). A card's review session (`origin` `card-review` or
+a parked one (`_lead_stop_was_parked`). **A goal pilot's stop that only
+repeats one card's parked question** (`lead_route.step_asked`, a step's or the
+goal card's own) also notes `asked_on` (card, question stamp, matched words,
+turn), only where nothing older was open; answering that card ends the ask
+(`_lead_settle_answered`, at each board publish), the row publishes no
+`reply_options` or `last_summary` and a Lead's words are accepted. Absent
+reads as no note; a person's or launch turn drops it. A card's review session (`origin` `card-review` or
 `card-review-merge`) keeps it like a session a card links.
 
 ## Category breakdown
@@ -146,6 +152,13 @@ Pinned by `test_helper_still_out.py`.
 ## Waits that are not waits, and the count
 
 **"Nothing is needed from you."** A turn whose last sentence, or whose `bob-tldr`'s last sentence, is one of a closed list (`closing_kind` reads `clear`; no `bob-actions` line, nothing that asks outright) raises no card and the row goes idle; `turn_closing` on the state keeps the idle reminder quiet, and a prompt, an own tool call or a new Stop clears it. Never for a staff row, Codex or Grok, an open prompt or question, a card run whose card is not in Done or a session bound to an unfinished card (`_run_unfinished`), or a held turn that is released: what it waited for did not report.
+
+**A finished card's agent that asks nothing is quiet** (`_done_and_unasked`):
+a Claude `card-start` session whose card is in Done, with no unfinished bound
+card, error, open prompt or question, no `turn_asked` or `ask` closing, and a
+standing closing message that reads, and `asks_person` false with
+`closing_match` empty or `risky`. Unreadable words, or a released held turn
+whose helper or command never reported (`_held_cause`), call the person.
 
 **Quotes inside quotes** are dropped by their outermost pair when every `"` on the line pairs up (`_drop_nested`, both copies), so a quoted card title that quotes a question does not ask.
 

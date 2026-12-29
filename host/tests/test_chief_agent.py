@@ -411,8 +411,8 @@ def test_the_diff_names_what_changed_and_what_is_urgent():
     assert "New card in Prep" in text and "Removed" in text
     assert not urgent
     wait = chief.waiting_marks({"waiting": [
-        {"session_id": "s", "name": "fixer", "project": "p",
-         "question": {"text": "May I push?"}},
+        {"session_id": "s", "name": "autopilot", "project": "p",
+         "origin_title": "fixer", "question": {"text": "May I push?"}},
         {"session_id": "bob"}]}, skip={"bob"})
     lines, urgent = chief.diff(after, after, {}, wait)
     assert urgent and "NEEDS YOU: fixer (p)" in lines[0]

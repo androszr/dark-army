@@ -36,6 +36,59 @@ def test_nothing_moves_a_question_that_is_the_persons(why):
     assert lr.climb(lr.STAGE_PERSON, why) == ""
 
 
+_STEP = ("90ffcd55aaaa", "Install the tools and build one file",
+         "May Homebrew also upgrade lz4? The dry run says it would upgrade one "
+         "dependency for llvm: lz4 1.11.1 -> 1.12.0.")
+_OTHER = ("08e7b8e4bbbb", "A hidden trial of the look", "Accept the speed miss?")
+_REPEATS = (
+    'The whole route is paused on one decision from you, on the card '
+    '"Install the tools and build one file".\n\n'
+    "Homebrew says installing the approved llvm would also upgrade **lz4**. "
+    "Nothing from Homebrew has been touched.\n\n"
+    "```compare\nA | allow the upgrade\nC | neither\n```\n\n"
+    "I left the route as it is.\n\n"
+    "<!-- bob-tldr: May Homebrew also upgrade one extra program, lz4, so the "
+    "tools can be installed? Answer on the install card. -->\n"
+    "<!-- bob-actions: A | B | C -->")
+
+
+@pytest.mark.parametrize("words,found", [
+    (_REPEATS, True),
+    (_REPEATS.replace("as it is.", "as it is. Should I also delete the old "
+                                   "workflows?"), False),
+    (_REPEATS.replace('"Install the tools and build one file"', "for it"),
+     False),
+    (_REPEATS.replace("as it is.", 'as it is, like "A hidden trial of the '
+                                   'look".'), False),
+], ids=["real wording", "second question", "no card named",
+        "two cards named"])
+def test_which_step_a_pilot_repeats(words, found):
+    assert lr.step_asked(words, [_STEP, _OTHER]) == (_STEP if found else None)
+    # A second ask hidden in the summary or the options needs no mark.
+    def hides(old, new):
+        return lr.step_asked(words.replace(old, new), [_STEP, _OTHER])
+
+    at, more = "installed? Answer", "installed, and "
+    assert hides(at, more + "approve deleting the old saves? Answer") is None
+    assert hides(at, more + "confirm the font? Answer") is None
+    assert hides(at, more + "approve deleting saves. Answer") is None
+    assert hides("card. -->", "card. Approve deleting the saves -->") is None
+    assert hides("A | B | C", "A | B | delete the old saves") is None
+    # A second thing named with no verb is one too; an option's label is not.
+    assert hides(at, "installed and the save format? Answer") is None
+    assert hides(at, "installed, along with the save format? Answer") is None
+    assert hides("A | B | C", "A: allow it | Yes, allow it") == lr.step_asked(
+        words, [_STEP, _OTHER])
+    assert not lr.closing_match(
+        "If anything fails, the merge stops and needs your Merge press.").rule
+    # A bracketed or idiomatic "if" takes no later fact with it.
+    assert lr.closing_match(
+        "The work is committed (if anything was left), and the push to main "
+        "is still blocked.").rule
+    assert lr.closing_match(
+        "If anything, the release is blocked until you press Merge.").rule
+
+
 def test_a_late_lead_report_does_not_pull_it_back_down():
     for why in ("no_action", "undelivered", "unmoved", "no_lead", "rounds"):
         assert lr.climb(lr.STAGE_CHIEF, why) == ""

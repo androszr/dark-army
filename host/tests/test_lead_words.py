@@ -13,7 +13,7 @@ from pathlib import Path
 import pytest
 
 from dark_army_daemon import lead_route as lr, origin, session_io, steering
-from dark_army_daemon import board_queue
+from dark_army_daemon import board_queue, session_store
 from tests.test_lead_coordinates_cards import _card
 from tests.test_lead_route_daemon import World
 from tests.test_mission_control import (  # noqa: F401 — fixtures
@@ -1286,3 +1286,92 @@ def test_closing_rule_is_quick_on_the_later_patterns(piece):
     lr.closing_match(text)
     lr.person_match(text)
     assert time.perf_counter() - began < 1.0
+
+
+# --- a step's answered question, repeated by its goal's pilot ----------------
+
+_Q = ("May Homebrew also upgrade lz4? The dry run says it would upgrade one "
+      "dependency for llvm.")
+_WARNED = ("I filed the route.\n\n**Merges:** if a step's review or merge "
+           "stops, it needs your Merge press, and the steps that build on it "
+           "wait.")
+
+
+def _repeats(title):
+    return (f'The route is paused on one decision from you, on the card '
+            f'"{title}".\n\nNothing from Homebrew has been touched.\n\n'
+            "<!-- bob-tldr: May Homebrew also upgrade one extra program, lz4, "
+            "so the tools can be installed? -->\n<!-- bob-actions: A | B -->")
+
+
+def _pilot(w, where):
+    """`s-card` pilots goal `c1`, whose step `c2` (or `c1` itself) has `_Q`."""
+    goal = w.d._board_state["cards"][0]
+    goal.update(kind="goal", title="Goal: a fast game")
+    step = _card("c2", column="in_progress", session_id="s-step",
+                 goal_id="c1", title="Install the tools")
+    w.d._board_state["cards"].append(step)
+    return goal if where == "goal" else step
+
+
+def _turn(w, text, who="machine"):
+    w.d._lead_note_started("s-card", who)
+    # With a model, as the row's reader needs one to keep the markers.
+    Path(w.transcript).write_text(json.dumps({
+        "type": "assistant", "message": {
+            "model": "claude-opus-4-8",
+            "content": [{"type": "text", "text": text}]}}) + "\n")
+    w.state["state"] = "idle"
+    w.d._lead_note_stop("s-card")
+
+
+def _park_on(card, w, question=_Q):
+    card.update(decision_question=question, decision_answer="")
+    _turn(w, _repeats(card["title"]))
+
+
+def _reload(w, tmp_path):
+    path = tmp_path / "sessions.json"
+    session_store.save_sessions(w.d._session_states, path)
+    w.d._session_states = session_store.load_sessions(path)
+
+
+def _row(w):
+    for rows in w.d.detailed_snapshot().values():
+        for row in rows if isinstance(rows, list) else ():
+            if row.get("session_id") == "s-card":
+                return row
+    raise AssertionError("no row")
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("where", ["step", "goal"])
+async def test_an_answered_step_ends_the_pilots_question(words, tmp_path,
+                                                         where):
+    card = _pilot(words, where)
+    _turn(words, _WARNED, "launch")
+    _park_on(card, words)
+    assert _row(words)["reply_options"] == ["A", "B"]
+    card["decision_answer"] = "A yes"
+    words.d._lead_settle_answered()
+    _reload(words, tmp_path)
+    assert words.typed == []
+    row = _row(words)
+    assert row["reply_options"] == [] and row["last_summary"] == ""
+    assert ("answered_ask_settled", {"where": where}) in words.events
+    ok, detail = await words.send()
+    assert ok, detail
+    assert len(words.typed) == 1
+
+
+@pytest.mark.asyncio
+async def test_a_pilots_other_question_still_refuses(words):
+    step = _pilot(words, "step")
+    _turn(words, "Shall I delete the old table?", "launch")
+    _park_on(step, words)
+    step["decision_answer"] = "A yes"
+    words.d._lead_settle_answered()
+    _turn(words, REPORT)
+    ok, detail = await words.send()
+    assert not ok and detail.startswith(lr.refusal_words("asked_earlier"))
+    assert not words.typed

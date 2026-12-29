@@ -1184,7 +1184,9 @@ def waiting_marks(agents, skip=()) -> dict:
         if not sid or sid in skip:
             continue
         q = row.get("question") if isinstance(row.get("question"), dict) else {}
-        out[sid] = (_one_line(row.get("name") or row.get("nickname"), 50),
+        # A card run is told by its card's title, not its terminal's name.
+        out[sid] = (_one_line(row.get("origin_title") or row.get("name")
+                              or row.get("nickname"), 50),
                     str(row.get("project") or ""),
                     _one_line(q.get("text") or row.get("ask_note")
                               or row.get("last_summary"), 110))
