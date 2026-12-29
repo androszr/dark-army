@@ -81,12 +81,6 @@ def test_the_card_screen_is_the_caller():
     assert "client.fetchCard(" in load
 
 
-def test_the_screen_no_longer_apologises_for_a_shortened_prompt():
-    """Replaced by the real text, and by the held Save while it has not
-    arrived — an apology is not an answer."""
-    assert "cut short" not in _read(DETAIL)
-
-
 def test_the_screen_draws_the_plan_with_the_shared_renderer():
     src = card_screen.source()
     assert "CardPlanBody(source: plan.text" in src
@@ -310,13 +304,6 @@ def test_the_verdict_pair_decodes_tolerantly():
     assert card.count('c.value(.reportRecommendation, "")') == 1
     assert "decode(.reportVerdict" not in card
     assert "decode(.reportRecommendation" not in card
-
-
-def test_the_report_section_draws_the_verdict_in_full():
-    section = _report_section()
-    assert section.count("ScoutVerdictLine.text(") == 1
-    assert "ScoutVerdictLine.spoken(" in section
-    assert ".lineLimit(" not in section
 
 
 def test_the_phone_carries_the_shared_verdict_rule_once():

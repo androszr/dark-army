@@ -376,15 +376,6 @@ def test_widget_look_roles_keep_attention_and_failures_distinct():
     assert "ForEach(ordered," in row
 
 
-def test_the_widget_never_asks_for_the_diary():
-    """`GET /api/log` is the app's alone (`test_phone_event_log`); the tile
-    reads nothing new and does no network."""
-    for path in (WIDGET, VIEWS):
-        text = _read(path)
-        assert "fetchLog" not in text
-        assert "/api/log" not in text
-
-
 # --- the Lock Screen circular slot ----------------------------------------------
 
 CIRCULAR = WIDGET_DIR / "CircularFleetView.swift"

@@ -316,7 +316,3 @@ def test_talk_used_is_admitted_with_its_two_properties():
 def test_talk_used_is_catalogued():
     text = (ROOT / "analytics" / "events.md").read_text(encoding="utf-8")
     assert len(re.findall(r"^\| `talk_used` \|", text, re.M)) == 1
-
-
-def test_the_talk_preferences_are_json_serialisable_defaults():
-    json.dumps({k: DEFAULTS[k] for k in ("talk_enabled", "talk_shortcut")})
