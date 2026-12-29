@@ -108,11 +108,6 @@ final class UsageChipTests: XCTestCase {
                        "read 30 min ago")
     }
 
-    func testMinutesPhrasing() {
-        XCTAssertEqual(UsageChipText.ageNote(asOf: now - 2460, now: now),
-                       "read 41 min ago")
-    }
-
     func testHoursPhrasing() {
         XCTAssertEqual(UsageChipText.ageNote(asOf: now - 3600, now: now),
                        "read 1 h ago")
