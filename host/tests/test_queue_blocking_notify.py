@@ -21,6 +21,13 @@ NOW = time.time()
 WHO = chief.who_of("main", "Velvet")
 
 
+@pytest.fixture(autouse=True)
+def _fresh_now(monkeypatch):
+    """`NOW` as each test begins: a whole run reaches this file minutes after
+    reading it, and a hold on the reading's clock has run out by then."""
+    monkeypatch.setitem(globals(), "NOW", time.time())
+
+
 def _daemon(monkeypatch):
     """A daemon whose delivery and counting are recorded, not performed."""
     d = BobDaemon()

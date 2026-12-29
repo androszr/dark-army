@@ -251,19 +251,14 @@ struct ChiefHeldLine: View {
                                        settled: held.settled.count)
         if !line.isEmpty {
             VStack(alignment: .leading, spacing: 8) {
-                Button {
-                    open.toggle()
-                } label: {
+                ChatCardButton { open.toggle() } label: {
                     HStack(spacing: 6) {
                         Image(systemName: open ? "chevron.down" : "chevron.right")
                         Text(line)
                     }
                     .font(Theme.mono(10))
                     .foregroundStyle(Theme.dim)
-                    .contentShape(Rectangle())
                 }
-                .buttonStyle(.plain)
-                .clickable()
                 if open { rows }
                 Divider()
             }
@@ -279,12 +274,17 @@ struct ChiefHeldLine: View {
             VStack(alignment: .leading, spacing: 3) {
                 ColumnText(text: ask.who, size: 10, color: Theme.faint)
                 ColumnText(text: ask.question, size: 11, color: Theme.text)
-                Button(ChiefHeldRules.showNowLabel) {
+                ChatCardButton {
                     Task { @MainActor in refusals[ask.id] = await onShowNow(ask.id) }
+                } label: {
+                    Text(ChiefHeldRules.showNowLabel)
+                        .font(Theme.mono(10))
+                        .foregroundStyle(Theme.text)
+                        .padding(.horizontal, 8)
+                        .padding(.vertical, 4)
+                        .overlay(RoundedRectangle(cornerRadius: 5, style: .continuous)
+                            .stroke(Theme.line, lineWidth: 1))
                 }
-                .buttonStyle(.bordered)
-                .font(Theme.mono(10))
-                .clickable()
                 if let words = refusals[ask.id], !words.isEmpty {
                     ColumnText(text: words, size: 10, color: Theme.attention)
                 }

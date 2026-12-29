@@ -426,7 +426,7 @@ struct ChiefQueueView: View {
         let line = ChiefQueuePane.heldLine(waiting: held.waiting.count,
                                            settled: held.settled.count)
         if !line.isEmpty {
-            Button { heldOpen.toggle() } label: {
+            DecryptButton(action: { heldOpen.toggle() }) {
                 HStack(spacing: 6) {
                     Image(systemName: heldOpen ? "chevron.down" : "chevron.right")
                         .accessibilityHidden(true)

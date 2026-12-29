@@ -1002,7 +1002,7 @@ struct CommView: View {
 
     /// What he still has, one fine line; the press opens Questions.
     private var heldLine: some View {
-        Button { PhoneRouter.shared.openQuestions() } label: {
+        DecryptButton(action: { PhoneRouter.shared.openQuestions() }) {
             Text(ChiefQueuePane.heldLine(waiting: mission.chiefHeld.waiting.count,
                                          settled: 0))
                 .lookFont(.fine)
