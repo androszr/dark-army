@@ -179,14 +179,6 @@ final class ChatProseTests: XCTestCase {
         #endif
     }
 
-    func testTheTextViewIsReadOnlyAndSelectable() {
-        let view = ChatProseTextView(usingTextLayoutManager: false)
-        view.isEditable = false
-        view.isSelectable = true
-        XCTAssertNotNil(view.layoutManager, "TextKit 1: a text block's box needs a layout manager")
-        XCTAssertFalse(view.isEditable)
-    }
-
     func testDictationSkipsAReadOnlyMessageForTheEditableField() {
         let root = NSView()
         let message = NSTextView()

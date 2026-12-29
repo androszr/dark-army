@@ -19,11 +19,14 @@ def test_the_board_draws_no_second_search():
 
 def test_the_monitor_asks_the_one_guard_before_any_key_of_the_board():
     monitor = code(read(PANEL / "KeyMonitor.swift"))
+    decision = block(monitor, "func boardAction(")
     assert monitor.count("BoardKeys.action(") == 1
-    assert monitor.index("BoardKeys.takes(self.boardContext(event))") \
-        < monitor.index("self.boardState.keyPresses.send(action)")
+    assert "BoardKeys.action(" in decision
+    assert "BoardKeys.takes(self.boardContext(event))" in decision
     # The keys come before the agents' letters and after the window's table.
-    assert monitor.index("WindowCommands.command(") < monitor.index("BoardKeys.action(")
+    assert monitor.index("WindowCommands.command(") \
+        < monitor.index("self.boardAction(event)") \
+        < monitor.index("self.boardState.keyPresses.send(action)")
 
 
 def test_a_closed_card_menu_answers_no_key():

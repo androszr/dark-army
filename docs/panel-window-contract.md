@@ -273,7 +273,9 @@ over the pane keeps a caret a person put there. `keyDown` is `public` and not `o
 **And dictation may not take it.** `DictationFocus.promote` refuses (`mayPromote(currentIsTerminal:currentIsEditable:)`) while a terminal holds the caret, and
 its `.flagsChanged` monitor promotes only for the *recorded* push-to-talk modifier (`isShortcutModifier`), never for every modifier down. The old behaviour was
 the whole fault: `firstEditableTextView` skips only `isHiddenOrHasHiddenAncestor` and the board under the detail sits at **opacity 0**, so pressing Shift to
-type a capital letter moved the caret into the board's search field and every letter after it was read as a triage verb.
+type a capital letter moved the caret into the board's search field and every letter after it was read as a triage verb. Where the talk key's press took the
+keyboard from marked words and the next key is ⌘C (Option allowed), `DictationFocus.giveBack`, first in the key monitor, hands it back so the copy reaches them;
+the loan ends on release, on losing the app or window, and on a mouse press. A hold to talk is unchanged.
 
 **`.app` and `.nobody` both need a terminal that is really there.** The branch is entered on the poll *or* `holdsCaret`, so for up to 150 ms after the caret
 leaves the pane the flag is still true; all three arms hand the event back when `TerminalFocus.terminal(in:)` is nil, so ⌘X / ⌘Z are not taken away from the
@@ -406,7 +408,8 @@ No `Theme` colour stands in the page files; a person's typed words live in `Card
 toolbar's line counts what matches. A narrow window keeps the icon, which opens the same field. *Clear search* takes words, filters and goal, never the project.
 
 **One table names the board's keys** (`BoardKeys`): the monitor, a card's list, File ▸ Card and the shortcut sheet read it. `BoardKeys.takes` is the one guard:
-none act while a field, a terminal, a sheet, a question, a list or another window has the keyboard. Nothing in a closed menu holds a key. A key goes through the
+none act while a field, a terminal, a sheet, a question, a list or another window has the keyboard. ⌘C alone also stands aside for marked words in whatever has
+the keyboard (`MarkedWords.held`), and with no chosen card it is left to Edit ▸ Copy. Nothing in a closed menu holds a key. A key goes through the
 same code as the drag or the press it stands for, and repeats only to move. Escape goes field, quick look, search, choice, one per press.
 
 **The choice** (`BoardPick`) is one ringed card and the picked ones: ⌘-click takes or lets go, ⇧-click takes a run in one column, *Select…* shows a column's
