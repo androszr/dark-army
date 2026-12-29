@@ -19,6 +19,106 @@ final class CameraAsk {
     }
 }
 
+/// Whether a chat finds a keyboard's room kept with nobody typing.
+enum KeyboardRoomRule {
+    /// Points of bottom safe area that only a keyboard's room reaches: the
+    /// bar and the home strip stay under 100, a keyboard is near 300.
+    static let kept: CGFloat = 200
+
+    /// `responder`: a text view anywhere in the app has the caret. `covered`:
+    /// something is presented over the window's root (a picture picker's
+    /// search keyboard has no responder in this app).
+    static func stuck(inset: CGFloat, typing: Bool, responder: Bool, covered: Bool) -> Bool {
+        inset > kept && !typing && !responder && !covered
+    }
+}
+
+/// A chat keeps room for the keyboard only while its own field is typed in.
+/// Any other keyboard, or one iOS forgot to take back, leaves the page at
+/// full height.
+struct ChatKeyboardRoom: ViewModifier {
+    /// Something in this page has the caret. A page with a second field adds it with `||`.
+    let typing: Bool
+    /// The room was found kept with nobody typing: once per appearance, with
+    /// whether the field had the caret on this visit.
+    var stuck: ((_ typed: Bool) -> Void)?
+    @State private var holds = false
+    @State private var inset: CGFloat = 0
+    @State private var typed = false
+    @State private var told = false
+    #if DEBUG
+    /// The last room read, so a test notices an iOS that reads it otherwise.
+    @MainActor static var lastInset: CGFloat = 0
+    #endif
+
+    private var suspect: Bool { stuck != nil && !typing && inset > KeyboardRoomRule.kept }
+
+    func body(content: Content) -> some View {
+        content
+            .ignoresSafeArea(.keyboard, edges: typing || holds ? [] : .bottom)
+            // Outside the line above, so it still reads the room iOS keeps.
+            .background(GeometryReader { proxy in
+                Color.clear
+                    .onAppear { take(proxy.safeAreaInsets.bottom) }
+                    .onChange(of: proxy.safeAreaInsets.bottom) { _, bottom in take(bottom) }
+            })
+            .onAppear {
+                told = false
+                typed = typing
+            }
+            .task(id: typing) {
+                if typing {
+                    holds = true
+                    typed = true
+                    return
+                }
+                guard holds else { return }
+                // Let go at once, the page jumps instead of gliding down with the keyboard.
+                try? await Task.sleep(for: .milliseconds(500))
+                if !Task.isCancelled { holds = false }
+            }
+            .task(id: suspect) {
+                guard suspect, !told else { return }
+                try? await Task.sleep(for: .seconds(2))
+                guard !Task.isCancelled,
+                      KeyboardRoomRule.stuck(inset: inset, typing: typing,
+                                             responder: Self.responder, covered: Self.covered)
+                else { return }
+                told = true
+                stuck?(typed)
+            }
+    }
+
+    private func take(_ bottom: CGFloat) {
+        inset = bottom
+        #if DEBUG
+        Self.lastInset = bottom
+        #endif
+    }
+
+    private static var windows: [UIWindow] {
+        UIApplication.shared.connectedScenes
+            .compactMap { $0 as? UIWindowScene }.flatMap(\.windows)
+    }
+
+    private static var responder: Bool {
+        func holds(_ view: UIView) -> Bool {
+            (view.isFirstResponder && view is UITextInput) || view.subviews.contains(where: holds)
+        }
+        return windows.contains(where: holds)
+    }
+
+    private static var covered: Bool {
+        windows.contains { $0.rootViewController?.presentedViewController != nil }
+    }
+}
+
+extension View {
+    func chatKeyboardRoom(typing: Bool, stuck: ((_ typed: Bool) -> Void)? = nil) -> some View {
+        modifier(ChatKeyboardRoom(typing: typing, stuck: stuck))
+    }
+}
+
 /// The one message field of the Chief Agent's and the leads' chats: the words
 /// over the whole width once they need it, the plus and the round button
 /// (talk, send or stop) beside or under them, pictures above, and the voice

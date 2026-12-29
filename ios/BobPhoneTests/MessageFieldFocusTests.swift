@@ -136,12 +136,116 @@ final class MessageFieldFocusTests: XCTestCase {
         XCTAssertEqual(ChatChrome.shared.fieldOwner, "")
     }
 
-    func testTheStripIsFortyHigh() {
-        let strip = FocusStrip(face: LookTopFace(slug: "mira", state: .quiet),
-                               name: "Mira", state: "Ready", count: 2)
-        let host = UIHostingController(rootView: strip)
-        XCTAssertEqual(host.sizeThatFits(in: CGSize(width: 375, height: 200)).height,
-                       FocusStrip.height + 2 * LookTopBar.verticalPadding, accuracy: 0.5)
+    // MARK: - the keyboard's room
+
+    func testAChatKeepsRoomForItsOwnKeyboardAlone() throws {
+        // Without this the simulator may use the Mac's keyboard and nothing moves.
+        for mode in UITextInputMode.activeInputModes {
+            let set = NSSelectorFromString("setHardwareLayout:")
+            if mode.responds(to: set) { mode.perform(set, with: nil) }
+        }
+        let keyboard = KeyboardTop()
+        let seen = NotificationCenter.default.addObserver(
+            forName: UIResponder.keyboardDidShowNotification, object: nil, queue: .main) { note in
+                let end = note.userInfo?[UIResponder.keyboardFrameEndUserInfoKey] as? CGRect
+                keyboard.top = end?.minY
+            }
+        defer { NotificationCenter.default.removeObserver(seen) }
+
+        let (_, lead) = try leadPage(token: "keyboard-room")
+        try keepsRoomForItsOwn(lead, "the leads' page", keyboard)
+        lead.isHidden = true
+        try keepsRoomForItsOwn(try agentSheet(), "an agent's chat", keyboard)
+    }
+
+    /// At rest, with its own keyboard, closed again, and while somebody types
+    /// in an alert over the page.
+    private func keepsRoomForItsOwn(_ window: UIWindow, _ page: String,
+                                    _ keyboard: KeyboardTop) throws {
+        let text = try XCTUnwrap(find(CyberTextView.self, in: window), page)
+        func bottom() -> CGFloat { text.convert(text.bounds, to: nil).maxY }
+        let rest = bottom()
+
+        keyboard.top = nil
+        XCTAssertTrue(text.becomeFirstResponder(), page)
+        pause(0.3) { keyboard.top.map { bottom() < $0 } == true }
+        let top = try XCTUnwrap(keyboard.top, "no keyboard came up on \(page)")
+        XCTAssertLessThan(bottom(), top, "\(page): under the keyboard")
+        XCTAssertLessThanOrEqual(top - bottom(), 60, "\(page): far above the keyboard")
+
+        window.endEditing(true)
+        // Past the half second the page holds the room for.
+        pause(0.7) { abs(bottom() - rest) <= 1 }
+        XCTAssertEqual(bottom(), rest, accuracy: 1, "\(page): closed")
+
+        var front = try XCTUnwrap(window.rootViewController, page)
+        while let next = front.presentedViewController { front = next }
+        let alert = UIAlertController(title: "Rename", message: nil, preferredStyle: .alert)
+        alert.addTextField()
+        keyboard.top = nil
+        ChatKeyboardRoom.lastInset = 0
+        front.present(alert, animated: true)
+        let other = try XCTUnwrap(alert.textFields?.first, page)
+        pause(0.1) { other.window != nil }
+        _ = other.becomeFirstResponder()
+        pause(0.6) { keyboard.top != nil && other.isFirstResponder }
+        XCTAssertTrue(other.isFirstResponder, "\(page): nobody types over the page")
+        XCTAssertNotNil(keyboard.top, "no keyboard came up over \(page)")
+        XCTAssertFalse(text.isFirstResponder, page)
+        XCTAssertEqual(bottom(), rest, accuracy: 1, "\(page): room kept for an alert's keyboard")
+        // The room iOS keeps, as the count reads it: not counted while somebody
+        // types over the page, counted with nobody typing and nothing over it.
+        let room = ChatKeyboardRoom.lastInset
+        XCTAssertGreaterThan(room, KeyboardRoomRule.kept, "\(page): the reading changed")
+        XCTAssertFalse(KeyboardRoomRule.stuck(inset: room, typing: false,
+                                              responder: true, covered: true), page)
+        XCTAssertTrue(KeyboardRoomRule.stuck(inset: room, typing: false,
+                                             responder: false, covered: false), page)
+
+        window.endEditing(true)
+        alert.dismiss(animated: true)
+        pause(0.3) { front.presentedViewController !== alert && abs(bottom() - rest) <= 1 }
+        XCTAssertEqual(bottom(), rest, accuracy: 1, "\(page): alert gone")
+    }
+
+    /// A sleeping agent's chat, in its real sheet.
+    private func agentSheet() throws -> UIWindow {
+        let now = Date().timeIntervalSince1970
+        let raw: [String: Any] = [
+            "generated_at": now,
+            "agents": ["sleeping": [["session_id": "cipher-s", "nickname": "Cipher",
+                                     "channel": true, "can_type": true]]],
+            "board": ["available": true, "conversation_supported": true],
+        ]
+        let client = PhoneClient()
+        client.standForTests(record: PairingRecord(token: "keyboard-room", host: "10.255.0.8",
+                                                   port: 19875, deviceId: "d"))
+        client.snapshot = try JSONDecoder().decode(
+            Snapshot.self, from: JSONSerialization.data(withJSONObject: raw))
+        client.status = .live
+        client.clock.lastHeard = Date()
+        client.conversationCache.apply(
+            ConversationPage(available: true, provider: "claude", key: "1", reset: true,
+                             turns: [ConversationTurn(seq: 0, kind: "agent", ts: now,
+                                                      text: "Ready when you are.")],
+                             nextSeq: 1, total: 1),
+            session: "cipher-s")
+        let router = PhoneSheetRouter()
+        let scene = try XCTUnwrap(UIApplication.shared.connectedScenes
+            .compactMap { $0 as? UIWindowScene }.first)
+        let window = UIWindow(windowScene: scene)
+        window.rootViewController = UIHostingController(rootView: SheetHost(
+            router: router, client: client, outbox: OutboxStore(),
+            choice: PhoneProjectChoice()))
+        window.makeKeyAndVisible()
+        windows.append(window)
+        pause(0.3)
+        let agent = try XCTUnwrap(client.agent(session: "cipher-s"))
+        router.show(.agent(agent, .sleeping))
+        router.topState?.agentScreen = .conversation
+        router.topState?.opensFromMemory = false
+        pause(0.8) { find(CyberTextView.self, in: window) != nil }
+        return window
     }
 
     // MARK: - the field alone
@@ -190,22 +294,6 @@ final class MessageFieldFocusTests: XCTestCase {
         XCTAssertGreaterThan(text.contentOffset.y, CGFloat(lines[6].top))
     }
 
-    func testMarkedTextOutlivesAChangeOfShape() throws {
-        let field = try MessageFieldHarness(width: 393)
-        defer { field.close() }
-        let text = try XCTUnwrap(field.textView)
-        _ = text.becomeFirstResponder()
-        field.settle()
-        text.setMarkedText("\u{306B}\u{307B}", selectedRange: NSRange(location: 2, length: 0))
-        field.settle()
-        for full in [true, false] {
-            field.box.full = full
-            field.settle(0.6)
-            XCTAssertTrue(field.textView === text)
-            XCTAssertNotNil(text.markedTextRange, "full \(full)")
-        }
-    }
-
     func testOneTextViewKeepsItsCaretAndWordsThroughEveryShape() throws {
         let field = try MessageFieldHarness(width: 393)
         defer { field.close() }
@@ -235,6 +323,16 @@ final class MessageFieldFocusTests: XCTestCase {
         }
         XCTAssertEqual(field.drafts.text(ChatDrafts.chiefKey), words + "\nbrought back")
         XCTAssertEqual(field.drafts.draft(ChatDrafts.chiefKey).paths, ["s/a.jpg", "s/b.jpg"])
+
+        // Text still being composed outlives a change of shape too.
+        first.setMarkedText("\u{306B}\u{307B}", selectedRange: NSRange(location: 2, length: 0))
+        field.settle()
+        for full in [true, false] {
+            field.box.full = full
+            field.settle(0.6)
+            XCTAssertTrue(field.textView === first)
+            XCTAssertNotNil(first.markedTextRange, "full \(full)")
+        }
     }
 
     func testTheStripBelongsToTheFieldWithTheCaret() {
@@ -248,5 +346,33 @@ final class MessageFieldFocusTests: XCTestCase {
         XCTAssertEqual(chrome.fieldOwner, "")
         XCTAssertEqual(chrome.jumpLabel, "")
         XCTAssertEqual(FocusStrip.height, 40)
+        // And it is drawn that high.
+        let strip = FocusStrip(face: LookTopFace(slug: "mira", state: .quiet),
+                               name: "Mira", state: "Ready", count: 2)
+        let host = UIHostingController(rootView: strip)
+        XCTAssertEqual(host.sizeThatFits(in: CGSize(width: 375, height: 200)).height,
+                       FocusStrip.height + 2 * LookTopBar.verticalPadding, accuracy: 0.5)
+    }
+}
+
+/// Where the keyboard's top stood when it last came up.
+private final class KeyboardTop: @unchecked Sendable { var top: CGFloat? }
+
+/// The app's one sheet over a bare page.
+private struct SheetHost: View {
+    @ObservedObject var router: PhoneSheetRouter
+    let client: PhoneClient
+    let outbox: OutboxStore
+    let choice: PhoneProjectChoice
+
+    var body: some View {
+        Theme.bg.ignoresSafeArea()
+            .sheet(item: Binding(get: { router.presentation },
+                                 set: { if $0 == nil { router.close() } })) { _ in
+                PhoneSheetFrame(client: client, outbox: outbox)
+                    .phoneSheets(router)
+                    .environmentObject(choice)
+                    .environment(\.scenePhase, .active)
+            }
     }
 }

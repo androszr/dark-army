@@ -1585,6 +1585,14 @@ key or moved caret. It is the
 system face at 17 pt with the system's caret and no cyber effects. The count shows once the words need more lines than
 are shown, `n / 2,000` past 80 %.
 
+**A chat keeps room for the keyboard only while its own field is typed in**
+(`chatKeyboardRoom`, on `CommView` and `ConversationScreen`), and lets it go
+half a second later so the page glides down with the keyboard. Any other
+keyboard (an alert's, a sheet's, one iOS forgot to take back) leaves the page
+at full height. A page that gains a second typing field adds that field's focus
+to the condition, or the keyboard covers it. `phone_chat_room_kept` counts a
+page that found the room kept with nobody typing.
+
 The **round button** is Talk when the field is empty and he is ready, Stop while
 he works and it is empty, Send once something is in it, and Stop dictating while
 a tap's dictation runs. The **plus** holds the phrases (the Chief Agent's five,
