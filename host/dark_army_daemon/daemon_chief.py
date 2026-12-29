@@ -1165,8 +1165,14 @@ class ChiefMixin:
     def _chief_waiting_lost(self, target: str, label: str, reason: str,
                             partly: bool = False, note=None) -> None:
         """A line waiting for a tab was refused: the Chief Agent hands it
-        over again, after a look where part of it may have landed."""
+        over again, after a look where part of it may have landed. An answer
+        whose iPhone was removed is asked again, never handed over."""
         who = chief.who_of(target, label)
+        if reason == steering.STEER_REMOVED_REFUSAL:
+            (note or self._chief_note)(
+                f"\u26a0 {who} did not get a waiting answer ({reason}). Do "
+                "not hand that answer over; ask the person again.")
+            return
         (note or self._chief_note)(
             f"\u26a0 {who} may only partly have received a waiting hand-off "
             f"({reason}); check its terminal before handing it over again."

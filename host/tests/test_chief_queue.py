@@ -1147,7 +1147,9 @@ async def test_a_busy_leads_line_types_every_phone_answer_and_what_follows(
             "Third?" in typed[1], "the later hand-off" in typed[2]] == [True] * 3
     assert not any("First?" in t for t in typed)
     assert held == [{"main"}] * 3
-    assert steering.STEER_REMOVED_REFUSAL in "".join(state["lines"])
+    told = "".join(state["lines"])
+    assert steering.STEER_REMOVED_REFUSAL in told
+    assert "ask the person again" in told and "hand it over again" not in told
 
 
 @pytest.mark.asyncio
@@ -1156,7 +1158,15 @@ async def test_a_partly_refused_group_says_the_count_then_the_reason(
     """The phone reads this shape (`ReceiptLedger.queuePartialReason`)."""
     d, _store = daemon
     phone = phones[1]
-    monkeypatch.setattr(steering, "STEER_REPLY_WAIT_SECONDS", 0.2)
+    real_wait = d._steer_wait
+
+    def short_when_held(entry):
+        # Only the held lane runs out of time: a slow Mac fails no other.
+        monkeypatch.setattr(steering, "STEER_REPLY_WAIT_SECONDS",
+                            0.01 if entry.session_id == "l3" else 20)
+        return real_wait(entry)
+
+    monkeypatch.setattr(d, "_steer_wait", short_when_held)
     # A group needs two members, so two are refused and two asked again.
     _as_bob(d, monkeypatch, {"main": "l1", "t2": "l2", "t3": "l3", "t4": "l4"})
     state = d._chief_state()
