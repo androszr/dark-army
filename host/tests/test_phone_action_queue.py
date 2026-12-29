@@ -1204,9 +1204,14 @@ def test_a_drawn_refusal_is_read_and_ages_off_the_queue_list(queue_bin):
         < arrived.index("isPlanGateRefusal")
     for name, scope in (("AgentDetailView.swift", "agent.sessionId"),
                         ("AnswerBox.swift", "agent.sessionId"),
-                        ("NeedsYouView.swift", "scope(item)"),
                         ("BoardQueueGroup.swift", "key")):
         assert f"client.readQueueNote(for: {scope})" in _text(name), name
+    # Needs you reads through `AskPress`, which knows a parked answer's
+    # refusal is the card's and every other press's the session's.
+    assert _text("NeedsYouView.swift").count(
+        "press.readNote(item, client: client)") == 2, "drawn, and changed"
+    read = _block(_text("AskPress.swift"), "    func readNote(_ item:", 300)
+    assert "client.readQueueNote(for: onCard ? item.cardId : Self.scope(item))" in read
 
 
 def test_a_successful_poll_releases_the_transport_backoff(queue_bin):
