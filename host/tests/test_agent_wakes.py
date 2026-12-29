@@ -415,6 +415,14 @@ async def test_a_landing_during_another_hand_off_does_not_hold_its_report(
     d._agents_snapshot_cache = _rows(l1="The other card failed.", l2="quiet")
     lines = d._chief_answers(state, state["delegations"]["l1"]["at"] + 5)
     assert [chief.wake_class(x) for x in lines] == ["soon"]
+    # The same where that hand-off has sent only a note from a parked turn.
+    state["delegations"].clear()
+    state["follow_ups"] = {"l1": {"answered": False}}
+    await d._delegate_send("bob", "l1", "mission", _merged(), "tab main",
+                           kind="milestone", card="c1")
+    d._agents_snapshot_cache = _rows(l1="It failed again.", l2="quiet")
+    lines = d._chief_answers(state, state["delegations"]["l1"]["at"] + 5)
+    assert [chief.wake_class(x) for x in lines] == ["soon"]
 
 
 @pytest.mark.asyncio
