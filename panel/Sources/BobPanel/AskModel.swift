@@ -78,6 +78,10 @@ struct Ask: Identifiable, Equatable {
 enum AskModel {
     /// The cut sentence of a permission card here: the reader is at the Mac.
     static let cutLine = "Shortened. Read all of it in the terminal before you allow it."
+    /// The same for a question here: `AskRules.cannotType` sends its reader to
+    /// the Mac, where this one already sits.
+    static let cannotType =
+        "Dark Army cannot type into this terminal, so answer it in the terminal itself."
     /// The separator of a choices ask's `proof`; a label is one line.
     static let choiceSeparator = "\n"
 
@@ -109,30 +113,54 @@ enum AskModel {
         return nil
     }
 
-    static func ask(queue: ChiefAsk) -> Ask {
+    /// `inColumn`: a question without choices is answered there in words.
+    /// `asleepToo`: a chat's card answers one put off as well.
+    static func ask(queue: ChiefAsk, inColumn: Bool = false, asleepToo: Bool = false) -> Ask {
         let several = queue.questions.count > 1
+        let inWords = inColumn && queue.questions.isEmpty
         let options = queue.options.enumerated().map { index, option in
             LookOptionWords(label: CommChat.optionLabel(option.label),
                             detail: CommChat.optionLabel(option.detail),
                             recommended: index == 0)
         }
-        let awake = queue.snoozedUntil <= 0 && !queue.id.isEmpty
+        let asleep = queue.snoozedUntil > 0
+        let awake = (asleepToo || !asleep) && !queue.id.isEmpty
         return Ask(
             id: .queue(id: queue.id), proof: queue.id, session: "", who: queue.who,
             slug: Cast.character(forNickname: queue.who), place: queue.groupLabel,
             since: queue.at, question: queue.question, about: queue.about,
             options: options, permission: nil,
             shape: several ? .openAgent(parts: queue.questions.count)
-                : options.isEmpty ? .row : .pickOne,
+                : options.isEmpty && !inWords ? .row : .pickOne,
             isChoices: false, takesWords: !several,
-            canSnooze: ChiefQueueRules.canSnooze(queue),
+            canSnooze: !asleep && ChiefQueueRules.canSnooze(queue),
             risky: queue.lane == "risky", expiresAt: queue.expiresAt,
-            answerableHere: awake && !several && !options.isEmpty, note: "")
+            answerableHere: awake && !several && (inWords || !options.isEmpty), note: "")
     }
+
+    /// Several queued questions one press answers, nil for fewer than two. Its
+    /// id and proof name every one of them, so a group that grew or shrank is
+    /// another ask.
+    static func ask(group asks: [ChiefAsk]) -> Ask? {
+        guard asks.count > 1, let first = asks.first else { return nil }
+        let ids = asks.map(\.id).sorted().joined(separator: groupSeparator)
+        let ends = asks.map(\.expiresAt).filter { $0 > 0 }.min() ?? 0
+        return Ask(
+            id: .queue(id: groupPrefix + ids), proof: ids, session: "", who: first.who,
+            slug: Cast.character(forNickname: first.who), place: "\(asks.count) questions",
+            since: 0, question: asks.map(\.question).joined(separator: "\n"), about: "",
+            options: [], permission: nil, shape: .openAgent(parts: asks.count),
+            isChoices: false, takesWords: false, canSnooze: false, risky: false,
+            expiresAt: ends, answerableHere: true, note: "")
+    }
+
+    private static let groupPrefix = "group:"
+    private static let groupSeparator = ","
 
     /// The ask a key names as it stands now, nil where it is gone: the check
     /// when a held answer's wait ends.
-    static func current(_ key: Ask.Key, in snapshot: Snapshot) -> Ask? {
+    static func current(_ key: Ask.Key, in snapshot: Snapshot,
+                        asleepToo: Bool = false) -> Ask? {
         switch key {
         case .question(let session):
             guard let (agent, _) = snapshot.agents.row(session: session),
@@ -149,10 +177,18 @@ enum AskModel {
                   !snapshot.permissions.contains(where: { $0.sessionId == session })
             else { return nil }
             return choicesAsk(agent, bucket: bucket, in: snapshot)
+        case .queue(let id) where id.hasPrefix(groupPrefix):
+            let ids = Set(id.dropFirst(groupPrefix.count).components(separatedBy: groupSeparator))
+            let asks = snapshot.mission.chiefAsks
+            guard let first = asks.first(where: { ids.contains($0.id) }),
+                  let now = ask(group: ChiefQueueRules.bulkMembers(
+                      of: ChiefQueueRules.groupKey(first), in: asks)),
+                  now.id == key else { return nil }
+            return now
         case .queue(let id):
             guard let queued = snapshot.mission.chiefAsks.first(where: { $0.id == id }),
-                  queued.snoozedUntil <= 0 else { return nil }
-            return ask(queue: queued)
+                  asleepToo || queued.snoozedUntil <= 0 else { return nil }
+            return ask(queue: queued, asleepToo: asleepToo)
         case .item:
             return nil
         }
@@ -226,7 +262,7 @@ enum AskModel {
                                     in snapshot: Snapshot) -> Ask {
         let parts = agent.questionList.filter { !$0.text.isEmpty }.count
         let session = agent.sessionId
-        let note = !agent.interactionNote.isEmpty ? agent.interactionNote : AskRules.cannotType
+        let note = !agent.interactionNote.isEmpty ? agent.interactionNote : cannotType
         let shape = AskRules.shape(
             PhoneInboxItem(wire: .question, id: session), question: question,
             parts: parts, canType: agent.canType, note: note)

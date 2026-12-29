@@ -442,6 +442,11 @@ extension InboxTests {
         XCTAssertEqual(item.material, "/p/alpha:1700000000")
         XCTAssertEqual(item.cardId, "")
         XCTAssertEqual(item.sessionId, "")
+        // The banner's Resume says whose starts it lets on.
+        var facts = WindowBannerRules.Facts()
+        facts.paused = [try trip(tripJSON), try trip(#"{"root":"/p/beta"}"#)]
+        XCTAssertEqual(WindowBannerRules.all(facts).flatMap(\.buttons).map(\.spoken),
+                       ["Resume automatic starts in alpha", "Resume automatic starts"])
     }
 
     func testTheWireNameAndDismissAreThePinnedOnes() {

@@ -66,7 +66,7 @@ def test_phone_add_button_is_not_held_by_a_write_in_flight():
 def test_mac_pages_start_folded_and_open_on_a_click():
     text = MAC.read_text()
     body = text[text.index("private func sourceView"):
-                text.index("private func ideaRow")]
+                text.index("private func heading(")]
     assert "page.openSources.contains(source.id)" in body
     assert "if isOpen {" in body and "ForEach(source.ideas)" in body
     assert ".onAppear {\n            page.openSources = []\n" in text

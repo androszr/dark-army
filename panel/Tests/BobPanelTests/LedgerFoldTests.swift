@@ -52,10 +52,7 @@ final class LedgerFoldTests: XCTestCase {
         let empty = picture.days.first
         XCTAssertEqual(empty?.figure, "")
         XCTAssertNotEqual(empty?.figure, "$0.00")
-        for column in picture.days {
-            XCTAssertFalse(LedgerWeekLayout.figureLine(column)
-                .contains { $0.text == "$0.00" }, column.day)
-        }
+        XCTAssertFalse(picture.days.contains { $0.figure == "$0.00" })
     }
 
     func testACodexCardWithATokenCostIsPricedAndNotInsideClaude() {
@@ -84,8 +81,7 @@ final class LedgerFoldTests: XCTestCase {
         XCTAssertFalse(picture.aside.contains("cost unknown"))
         let today = picture.days.last
         XCTAssertEqual(today?.unknown, true)
-        XCTAssertEqual(LedgerWeekLayout.figureLine(today ?? LedgerDayColumn()).map(\.text),
-                       ["$2.00", LedgerFold.dash])
+        XCTAssertEqual(today?.figure, "$2.00")
     }
 
     func testAWhollyUnpricedCardIsCostUnknownAndAPartlyPricedOneIsNot() {
@@ -415,26 +411,6 @@ final class LedgerFoldTests: XCTestCase {
         XCTAssertEqual(month.dock, .rest(
             heading: "Thirty days", acceptance: month.acceptance,
             honesty: LedgerFold.honesty))
-    }
-
-    func testThinColumnsFillTheRowUntilOneWouldBeThinnerThanEightPoints() {
-        let filled = LedgerColumnLayout.columnWidth(count: 30, available: 1100)
-        XCTAssertEqual(filled, (1100 - 3 * 29) / 30, accuracy: 0.001)
-        XCTAssertGreaterThanOrEqual(filled, LedgerColumnLayout.minimum)
-        XCTAssertFalse(LedgerColumnLayout.scrolls(count: 30, available: 1100))
-        XCTAssertFalse(LedgerColumnLayout.scrolls(count: 90, available: 1100))
-        XCTAssertEqual(LedgerColumnLayout.columnWidth(count: 200, available: 1100),
-                       LedgerColumnLayout.minimum)
-        XCTAssertTrue(LedgerColumnLayout.scrolls(count: 200, available: 1100))
-        XCTAssertFalse(LedgerColumnLayout.scrolls(count: 30, available: 0))
-    }
-
-    func testThinAxisLabelsTheFifthDayTheLastDayAndTheOpenDay() {
-        XCTAssertTrue(LedgerColumnLayout.showsTick(index: 0, count: 30, selected: false))
-        XCTAssertFalse(LedgerColumnLayout.showsTick(index: 1, count: 30, selected: false))
-        XCTAssertTrue(LedgerColumnLayout.showsTick(index: 1, count: 30, selected: true))
-        XCTAssertTrue(LedgerColumnLayout.showsTick(index: 5, count: 30, selected: false))
-        XCTAssertTrue(LedgerColumnLayout.showsTick(index: 29, count: 30, selected: false))
     }
 
     // MARK: - Fixtures

@@ -651,6 +651,8 @@ struct PicturePick: Identifiable, Equatable {
 struct PicturePopup: View {
     @ObservedObject var client: PhoneClient
     let pick: PicturePick
+    /// The look of the page the picture was opened from.
+    var app: ColorScheme = .dark
     @Environment(\.dismiss) private var dismiss
 
     var body: some View {
@@ -659,6 +661,25 @@ struct PicturePopup: View {
             PhoneImageSheetView(client: client, sessionId: pick.sessionId, path: pick.path,
                                 sent: pick.sent)
                 .padding(.top, 52)
+            close
+                .padding(.trailing, 14)
+                .padding(.top, 6)
+        }
+        .onAppear {
+            PhoneAnalytics.shared.chatPictureOpened(from: pick.sent ? "person" : "agent")
+        }
+        // A full-size picture stays dark on a light phone.
+        .environment(\.colorScheme, .dark)
+        .lookDarkPage()
+    }
+
+    /// Solid and light on a light phone; white on the picture in dark.
+    @ViewBuilder
+    private var close: some View {
+        if app == .light {
+            LookRoundButton(symbol: "xmark", label: "Close picture") { dismiss() }
+                .lookBarsOverDark(app: app)
+        } else {
             DecryptButton(action: { dismiss() }) {
                 Image(systemName: "xmark")
                     .font(Theme.mono(17, weight: .semibold))
@@ -669,21 +690,26 @@ struct PicturePopup: View {
             }
             .buttonStyle(.plain)
             .accessibilityLabel("Close picture")
-            .padding(.trailing, 14)
-            .padding(.top, 6)
         }
-        .onAppear {
-            PhoneAnalytics.shared.chatPictureOpened(from: pick.sent ? "person" : "agent")
+    }
+}
+
+private struct PicturePopupPresenter: ViewModifier {
+    @Binding var pick: PicturePick?
+    @ObservedObject var client: PhoneClient
+    @Environment(\.colorScheme) private var scheme
+
+    func body(content: Content) -> some View {
+        content.fullScreenCover(item: $pick) {
+            PicturePopup(client: client, pick: $0, app: scheme)
         }
-        // A full-size picture stays dark on a light phone.
-        .environment(\.colorScheme, .dark)
     }
 }
 
 extension View {
     /// Presents a picture full screen over this view, leaving this view mounted.
     func picturePopup(_ pick: Binding<PicturePick?>, client: PhoneClient) -> some View {
-        fullScreenCover(item: pick) { PicturePopup(client: client, pick: $0) }
+        modifier(PicturePopupPresenter(pick: pick, client: client))
     }
 }
 

@@ -11,7 +11,7 @@ from pathlib import Path
 import pytest
 
 from dark_army_daemon import api_server as api_mod
-from dark_army_daemon import daemon_work_road, merge_trip, work_road
+from dark_army_daemon import daemon_work_road, deploys, merge_trip, work_road
 from dark_army_daemon.daemon_work_road import WorkRoadMixin
 
 ROOT = Path(__file__).resolve().parent.parent.parent
@@ -131,11 +131,71 @@ def test_the_daemon_composes_it_and_no_path_rides(monkeypatch, tmp_path):
         {"at": __import__("time").time(), "cwd": "/w/p", "wait_s": 0, "ended": "own"}) + "\nnot json\n")
     daemon = _Daemon(merge_trip.WAITING_MOST + 1)
     assert daemon.work_road_snapshot() == {"available": False, "projects": []}
+    daemon._deploy_cache = {"/w/p": reading(cards=CARDS)}
     daemon._work_road_refresh()
     out = daemon.work_road_snapshot()
     assert out["available"] and out["projects"][0]["slow"] == "merge"
     assert out["projects"][0]["tests"]["ahead"] == 0
-    assert "/w/" not in json.dumps(out)
+    assert out["projects"][0]["main"]["deploy"]["count"] == 1
+    assert "/w/" not in json.dumps(out) and "://" not in json.dumps(out)
+
+
+def reading(**over):
+    base = {"root": "/w/p", "project": "p", "branch": "main", "remote": "origin",
+            "remote_url": "https://host/r.git", "cards": [], "other": [], "more": 0,
+            "offered": True, "reason": "", "read_failed": False}
+    return (NOW, {**base, **over})
+
+
+CARDS = [{"id": "x", "title": "X", "at": NOW - 9}]
+
+
+@pytest.mark.parametrize("hit,note", [
+    (None, "Not read yet"),
+    ((NOW, None), "Not a git project"),
+    (reading(read_failed=True, cards=CARDS), "Could not be read"),
+    (reading(branch="", remote="", offered=False, reason="no"), "Not on a branch"),
+    (reading(remote="", offered=False, reason="no"), "No remote set"),
+    (reading(offered=False, reason="on another branch"), "Not on its main branch"),
+    (reading(offered=False, reason="on another branch", cards=CARDS, other=[1], more=3),
+     "Not on its main branch"),
+])
+def test_a_reading_that_cannot_tell_is_never_a_zero(hit, note):
+    out = work_road.outgoing(hit)
+    assert (out["known"], out["note"], out["cards"]) == (False, note, [])
+    assert (out["count"], out["other"], out["more"]) == (0, 0, 0)
+    assert road(deploy=out)["main"]["deploy"] == out
+    assert road()["main"]["deploy"]["note"] == "Not read yet"
+
+
+def test_ready_for_deploy_lists_the_readings_cards_oldest_first():
+    cards = [{"id": f"c{n}", "title": "t", "at": NOW - n} for n in range(119)]
+    hit = reading(cards=[{"id": "unknown", "title": "t", "at": 0}] + cards, other=[1, 2])
+    out = work_road.outgoing(hit, running=True)
+    assert (out["known"], out["count"], out["other"], out["running"]) == (True, 120, 2, True)
+    assert len(out["cards"]) == work_road.DEPLOY_ROW_CAP
+    assert out["cards"][0]["id"] == "c118" and out["cards"][-1]["id"] != "unknown"
+    plain, with_it = road(), road(deploy=out)
+    assert plain["slow"] == with_it["slow"] == ""
+    for key in ("landed", "finished", "cards"):
+        assert plain["main"][key] == with_it["main"][key]
+    nothing = work_road.outgoing(reading(offered=False, reason=deploys.NOTHING_REFUSAL))
+    assert (nothing["known"], nothing["count"], nothing["note"]) == (True, 0, "")
+
+
+def test_a_closed_project_with_outgoing_cards_is_on_the_road(monkeypatch, tmp_path):
+    from dark_army_daemon import enrollment, paths
+    monkeypatch.setattr(paths, "STATE_DIR", tmp_path)
+    monkeypatch.setattr(enrollment, "_run_git", lambda *a, **k: (0, "", ""))
+    daemon = _Daemon(0)
+    daemon._deploy_cache = {"/w/shut": reading(project="shut", cards=CARDS),
+                            "/w/idle": reading(project="idle"),
+                            "/w/plain": (NOW, None)}
+    daemon._work_road_refresh()
+    roads = {r["project"]: r for r in daemon.work_road_snapshot()["projects"]}
+    assert set(roads) == {"p", "shut"}
+    assert roads["shut"]["main"]["deploy"]["count"] == 1
+    assert roads["p"]["main"]["deploy"]["note"] == "Not read yet"
 
 
 def test_a_failure_keeps_the_last_answer():

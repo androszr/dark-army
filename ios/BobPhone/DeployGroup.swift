@@ -58,7 +58,7 @@ struct DeployProject: Decodable, Equatable, Identifiable {
     var mergeReason = ""
     /// The project's newest merge run; `id` empty when there is none.
     var mergeRun = DeployRun()
-    /// REVIEW & MERGE ALL's queue: the branches still to start, one after
+    /// Review & merge all's queue: the branches still to start, one after
     /// another as each run finishes, and why a chain stopped. Empty from an
     /// older Mac.
     var mergeQueue: [String] = []
@@ -529,7 +529,7 @@ enum DeployRules {
         armed ? "Review, fix and merge?" : "Review & merge"
     }
 
-    /// REVIEW & MERGE ALL is offered beside the heading when a merge may be
+    /// Review & merge all is offered beside the heading when a merge may be
     /// pressed, there are two branches or more and no chain is queued.
     static func mergeAllOffered(_ project: DeployProject) -> Bool {
         project.mergeOffered && project.mergeQueue.isEmpty
@@ -538,7 +538,7 @@ enum DeployRules {
 
     static func mergeAllLabel(_ project: DeployProject, armed: Bool) -> String {
         let n = project.branches.count + project.branchesMore
-        return armed ? "Review, fix and merge all \(n), one by one?" : "REVIEW & MERGE ALL"
+        return armed ? "Review, fix and merge all \(n), one by one?" : "Review & merge all"
     }
 
     /// The line under the heading while Merge all has branches left to

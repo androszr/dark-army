@@ -856,17 +856,13 @@ def test_both_clients_decode_kind_and_report_path_tolerantly():
 def test_starts_unplanned_excludes_a_scout():
     """Start on a scout is not asked 'this card has no plan yet'."""
     actions = (ROOT / "panel/Sources/BobPanel/BoardCardActions.swift").read_text()
-    panel_sheet = (ROOT / "panel/Sources/BobPanel/BoardCardSheet.swift").read_text()
     panel_board = (ROOT / "panel/Sources/BobPanel/BoardView.swift").read_text()
     phone = (ROOT / "ios/BobPhone/CardDetailView.swift").read_text()
     # The press and the drop into In progress, then the Queue join.
     assert actions.count("card.planPath.isEmpty && !card.isScout") == 2
     assert panel_board.count("card.planPath.isEmpty && !card.isScout") == 1
-    assert "live.planPath.isEmpty && !live.isScout" in panel_sheet
     assert "card.planPath.isEmpty && !card.isScout" in phone
     assert "live.planPath.isEmpty && !live.isScout" in phone
-    assert "private var startsUnplanned: Bool { live?.planPath.isEmpty ?? true }" \
-        not in panel_sheet
     assert "private var startsUnplanned: Bool { card.planPath.isEmpty }" \
         not in phone
 
@@ -897,15 +893,9 @@ def test_phone_can_refine_excludes_a_scout():
 
 def test_can_promote_requires_done():
     actions = (ROOT / "panel/Sources/BobPanel/BoardCardActions.swift").read_text()
-    panel_sheet = (ROOT / "panel/Sources/BobPanel/BoardCardSheet.swift").read_text()
     # Promote is not offered on an In-progress scout that already has a report.
     assert "let done = column == .done" in actions
     assert "promote = done && card.isScout && !card.reportPath.isEmpty" in actions
-    assert "live.column == BoardColumn.done.rawValue" in panel_sheet
-    sheet_start = panel_sheet.index(
-        "private func canPromote(_ live: BoardCard) -> Bool {")
-    sheet_body = panel_sheet[sheet_start:panel_sheet.index("\n    }", sheet_start)]
-    assert "BoardColumn.done.rawValue" in sheet_body
 
 
 def test_composer_hides_refine_for_a_scout_draft():
@@ -914,8 +904,8 @@ def test_composer_hides_refine_for_a_scout_draft():
     end = sheet.index("private var saveHeld: Bool {", start)
     footer = sheet[start:end]
     assert 'editor.draft.kind != "scout"' in footer
-    assert footer.index('editor.draft.kind != "scout"') < footer.index(
-        'Button("Add & Refine")')
+    plan = 'if phaseTwoVisible, board.dispatchEnabled, editor.draft.kind != "scout" {'
+    assert footer.index(plan) < footer.index('title: "Add and plan it"')
     assert footer.index('editor.draft.kind != "scout"') < footer.index(
         "isOn: $editor.draft.startWhenPlanned")
 
@@ -1301,13 +1291,13 @@ def _block_after(text: str, needle: str, span: int = 700) -> str:
 
 
 def test_both_card_screens_draw_the_verdict_through_the_shared_rule():
-    sheet = (ROOT / "panel/Sources/BobPanel/BoardCardSheet.swift").read_text()
+    sheet = (ROOT / "panel/Sources/BobPanel/CardSummaryTab.swift").read_text()
     phone = (ROOT / "ios/BobPhone/CardDetailView.swift").read_text()
     for text in (sheet, phone):
         assert text.count("ScoutVerdictLine.text(") == 1
         assert "ScoutVerdictLine.spoken(" in text
     # The card window draws it under the heading, before the branches.
-    section = sheet[sheet.find("private var reportSection"):]
+    section = sheet[sheet.find("var reportSection"):]
     assert section.find("ScoutVerdictLine.text(") < section.find(
         "if live.reportPath.isEmpty {")
     # The phone draws it in full.

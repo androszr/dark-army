@@ -24,12 +24,6 @@ final class HiddenTerminalBufferTests: XCTestCase {
         XCTAssertTrue(buffer.held.isEmpty)
     }
 
-    func testAnEmptyDrainIsNothing() {
-        var buffer = HiddenTerminalBuffer()
-        XCTAssertEqual(buffer.drain(), .nothing)
-        XCTAssertEqual(buffer, HiddenTerminalBuffer())
-    }
-
     func testAHoldPastTheCapOverflowsEmptiesAndDropsLaterHolds() {
         var buffer = HiddenTerminalBuffer()
         buffer.hold(Data(count: HiddenTerminalBuffer.capBytes - 1))

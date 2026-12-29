@@ -204,13 +204,3 @@ def test_the_pairing_is_readable_after_first_unlock_and_moved_in_place():
     assert "SecItemDelete" not in relax and "SecItemAdd" not in relax
     load = _body(pairing, "func load() {")
     assert "relaxAccessibility(service: service, account: account)" in load
-
-
-def test_the_background_check_in_never_fetches_the_diary():
-    """One bounded state check-in; the diary (`fetchLog`) is the foreground's
-    and is gated off for the whole of `backgroundRefresh`."""
-    text = _read(REFRESH)
-    assert "fetchLog" not in text
-    assert "/api/log" not in text
-    client = _read(CLIENT)
-    assert "backgroundRun = true" in _body(client, "func backgroundRefresh(")

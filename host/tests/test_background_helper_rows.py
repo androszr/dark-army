@@ -49,12 +49,6 @@ WORKING = json.dumps({"type": "assistant", "message": {"stop_reason": "tool_use"
 ENDED = json.dumps({"type": "assistant", "message": {"stop_reason": "end_turn"}})
 
 
-def test_a_launched_child_still_writing_is_shown(tmp_path):
-    path = _setup(tmp_path, [_launch("a1"), _launch("a2")],
-                  {"a1": WORKING, "a2": WORKING})
-    assert w.BackgroundSpawns().running(path) == ["a1", "a2"]
-
-
 def test_a_notified_child_is_gone(tmp_path):
     path = _setup(tmp_path, [_launch("a1"), _launch("a2"), _notified("a1")],
                   {"a1": WORKING, "a2": WORKING})

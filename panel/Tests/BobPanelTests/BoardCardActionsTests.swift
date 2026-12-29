@@ -251,8 +251,10 @@ final class BoardCardActionsTests: XCTestCase {
                        "a question nobody can see takes no keys")
     }
 
-    func testTryAgainSendsAStartAtOnceAndHoldsAnyOtherVerb() async {
-        let card = card()
+    func testTryAgainIsHeldLikeTheFirstPress() async throws {
+        var card = card()
+        card.worktreePrepare = try AskFixtures.decode(
+            ["state": "failed", "retry": true, "own_terminal": true], as: WorktreePrepare.self)
         let d = desk([card])
         d.wire.answer = ActionResult(ok: false, detail: "Busy")
         d.actions.press(.start, card, via: .tile)
@@ -262,16 +264,30 @@ final class BoardCardActionsTests: XCTestCase {
         d.wire.answer = ActionResult(ok: true, detail: "")
         d.actions.retry(card)
         await settle()
+        XCTAssertEqual(d.wire.sent.count, 1, "nothing goes out before the wait")
+        XCTAssertEqual(d.presses.current?.id, "card:c:start")
+        d.presses.flush()
+        await settle()
         XCTAssertEqual(d.wire.sent.count, 2)
         XCTAssertNil(d.presses.current)
         XCTAssertEqual(d.state.refusals["c"], "")
+
+        // The same where setting up the card's folder failed.
+        d.actions.perform(.retryPreparation, card, via: .cardWindow)
+        await settle()
+        XCTAssertEqual(d.wire.sent.count, 2, "nothing goes out before the wait")
+        XCTAssertEqual(d.presses.current?.id, "card:c:startHere")
+        d.presses.flush()
+        await settle()
+        XCTAssertEqual(d.wire.sent.last,
+                       .dispatch("c", skipPlanGate: false, ownTerminal: true))
 
         d.state.refuse("c", "Busy", press: .refine)
         d.state.retryOffers["c"] = .init(verb: "board_refine", code: "busy")
         d.actions.retry(card)
         await settle()
         XCTAssertEqual(d.presses.current?.id, "card:c:refine")
-        XCTAssertEqual(d.wire.sent.count, 2)
+        XCTAssertEqual(d.wire.sent.count, 3)
     }
 
     func testHidingOrQuittingSendsAHeldPress() async {
@@ -369,15 +385,13 @@ final class BoardCardActionsTests: XCTestCase {
 
     func testAQuestionInAFoldedSectionIsNotAtATile() {
         let epic = card("e") { $0.epicId = "ep" }
-        let goal = card("g") { $0.goalId = "goal" }
         let loose = card("l")
-        let all = [epic, goal, loose]
+        let all = [epic, loose]
         func folded(_ card: BoardCard, _ folds: Set<String>, searching: Bool = false) -> Bool {
             BoardView.foldedAway(card, row: .backlog, cards: all, epicIds: ["ep"],
                                  folds: folds, searching: searching)
         }
         XCTAssertTrue(folded(epic, ["ep"]))
-        XCTAssertTrue(folded(goal, [BoardAutopilot.foldKey(goal: "goal", row: "backlog")]))
         XCTAssertTrue(folded(loose, [BoardEpics.looseKey("backlog")]))
         XCTAssertFalse(folded(epic, []))
         XCTAssertFalse(folded(epic, ["ep"], searching: true))
@@ -455,9 +469,11 @@ final class BoardCardActionsTests: XCTestCase {
     func testMoveUpAndDownStayInTheCardsOwnSection() {
         let cards = [card("a") { $0.position = 1 },
                      card("g") { $0.position = 2; $0.goalId = "goal" },
-                     card("b") { $0.position = 3 }]
+                     card("b") { $0.position = 3 }, card("w") { $0.position = 4 }]
         let d = desk(cards)
-        XCTAssertEqual(d.actions.facts(cards[2]).column.map(\.id), ["a", "b"])
-        XCTAssertEqual(d.actions.facts(cards[1]).column.map(\.id), ["g"])
+        d.state.waitingCards = ["w"]
+        // A goal's cards stand among the others; those that wait, above them.
+        XCTAssertEqual(d.actions.facts(cards[2]).column.map(\.id), ["a", "g", "b"])
+        XCTAssertEqual(d.actions.facts(cards[3]).column.map(\.id), ["w"])
     }
 }

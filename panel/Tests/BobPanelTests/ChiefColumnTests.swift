@@ -5,29 +5,27 @@ import XCTest
 final class ChiefColumnTests: XCTestCase {
     // MARK: each fact once (24 Dec 2026)
 
-    func testWhileHeAsksTheColumnSaysNeedsYouExactlyOnce() {
-        // The person's screenshot: one question from him, nothing else in
-        // the inbox, one delegate question queued behind his.
-        let signals = ChiefColumnRules.needsSignals(mood: .needsYou, chiefAsking: true,
-                                                    tally: 1, delegateAsks: 1)
-        XCTAssertEqual(signals, ["tally"])
+    private func queued(_ id: String, lane: String = "blocking") -> ChiefAsk {
+        ChiefAsk(id: id, who: "Vex", question: "Q \(id)?", options: [.init(label: "Yes")],
+                 lane: lane)
     }
 
-    func testAnotherAgentWaitingGivesTheTallyAlone() {
-        let signals = ChiefColumnRules.needsSignals(mood: .needsYou, chiefAsking: true,
-                                                    tally: 2, delegateAsks: 0)
-        XCTAssertEqual(signals, ["tally"])
+    func testWhileHeAsksHisCardIsTheOneSignalAndTheQueueWaitsUnderIt() {
+        let two = [queued("a"), queued("b", lane: "risky")]
+        XCTAssertEqual(ChiefColumnRules.needsSignals(mood: .needsYou, chiefAsking: true,
+                                                     asks: two), ["card"])
+        XCTAssertTrue(ChiefQueueRules.folds(two, behindHis: true))
+        XCTAssertEqual(ChiefQueueRules.foldedWords(two, behindHis: true), "Also queued \u{00B7} 2")
+        XCTAssertEqual(ChiefColumnRules.needsSignals(mood: .working, chiefAsking: false,
+                                                     asks: two), ["queue"])
+        XCTAssertEqual(ChiefColumnRules.needsSignals(mood: .working, chiefAsking: false,
+                                                     asks: [queued("n", lane: "next")]), [])
     }
 
-    func testTheHeaderNeverRepeatsHisQuestion() {
-        XCTAssertNotEqual(ChiefColumnRules.headline(.needsYou), ChiefBannerRules.line(.needsYou))
-        XCTAssertFalse(ChiefColumnRules.headerAlerts(.needsYou))
-    }
-
-    func testTheQueueWaitsBehindHisQuestion() {
-        XCTAssertFalse(ChiefColumnRules.showsAsks(count: 0, chiefAsking: false))
-        XCTAssertTrue(ChiefColumnRules.showsAsks(count: 1, chiefAsking: false))
-        XCTAssertFalse(ChiefColumnRules.showsAsks(count: 1, chiefAsking: true))
+    func testHisQuestionStandsWhereTheMiddleDoesNotAskIt() {
+        XCTAssertTrue(ChiefColumnRules.showsOwnQuestion(asking: true, middleShowsChat: false))
+        XCTAssertFalse(ChiefColumnRules.showsOwnQuestion(asking: true, middleShowsChat: true))
+        XCTAssertFalse(ChiefColumnRules.showsOwnQuestion(asking: false, middleShowsChat: false))
     }
 
     func testHisChatWearsNoPillWhileHeAsks() {
@@ -45,13 +43,6 @@ final class ChiefColumnTests: XCTestCase {
                                                       preference: true, flipped: false))
         XCTAssertFalse(ChiefPlacement.middleShowsChat(missionShown: false, chiefSelected: true,
                                                       preference: true, flipped: false))
-        for middle in [true, false] {
-            XCTAssertNotEqual(ChiefPlacement.columnMountsChat(middleShowsChat: middle), middle)
-            // The slot agrees: his chat is in the column only when the middle has it not.
-            let slot = ChiefPlacement.slot(middleShowsChief: middle, middleShowsChat: middle,
-                                           chatPinnedHere: false)
-            XCTAssertEqual(slot == .chat, ChiefPlacement.columnMountsChat(middleShowsChat: middle))
-        }
     }
 
     func testTheMiddleChatCanBePickedAndTheTerminalForced() {
@@ -85,16 +76,16 @@ final class ChiefColumnTests: XCTestCase {
         XCTAssertFalse(CommAskStub.answersOnly(standing: false))
     }
 
-    func testTheHeaderSaysWhatTheBannerSaid() {
-        for mood in [ChiefBannerRules.Mood.browsing, .working, .coffee, .offDuty] {
-            XCTAssertEqual(ChiefColumnRules.headline(mood), ChiefBannerRules.line(mood))
+    func testTheHeadSaysWhatHeIsDoing() {
+        let table: [(ChiefBannerRules.Mood, String, LookFace.State)] = [
+            (.needsYou, "Asking you", .quiet), (.browsing, "Browsing", .working),
+            (.working, "Working", .working), (.coffee, "Having a coffee", .quiet),
+            (.offDuty, "Off duty", .quiet),
+        ]
+        for (mood, words, face) in table {
+            XCTAssertEqual(ChiefColumnRules.headline(mood), words)
+            XCTAssertEqual(ChiefColumnRules.face(mood), face, words)
         }
-    }
-
-    func testTheRailHasNoTabStripToCycle() {
-        // The four old tabs stay as values the code reads; the strip is gone.
-        XCTAssertEqual(PanelView.Tab.primary, [.inbox, .agents, .map, .chief])
-        XCTAssertTrue(PanelView.Tab.agents.showsFleet)
     }
 
     func testThePaletteOffersTheNewViewsNotTheOldTabs() {
@@ -155,18 +146,18 @@ final class ChiefColumnTests: XCTestCase {
                 let middle = ChiefPlacement.middleShowsChat(
                     missionShown: onScreen, chiefSelected: true,
                     preference: true, flipped: asTerminal)
-                let slot = ChiefPlacement.slot(
-                    middleShowsChief: ChiefPlacement.middleShowsChief(
-                        missionShown: onScreen, chiefSelected: true),
-                    middleShowsChat: middle, chatPinnedHere: false)
+                // The column draws the list on his page and his chat elsewhere.
+                let list = ChiefPlacement.middleShowsChief(
+                    missionShown: onScreen, chiefSelected: true)
+                XCTAssertFalse(middle && !list, "his chat twice at \(stop.name)")
                 let onHisTab = stop.name == home.name
-                XCTAssertEqual(slot, onHisTab ? .team : .chat, "\(stop.name) \(asTerminal)")
+                XCTAssertEqual(list, onHisTab, "\(stop.name) \(asTerminal)")
                 // The middle's pane is mounted while the view is open under
                 // a cover; `covered` is what takes his chat out of it.
                 let mounted = pane == .terminals && stop.missionShown
                 let middleMounts = mounted && !asTerminal && !stop.dashboard
                 if !asTerminal {
-                    XCTAssertNotEqual(middleMounts, slot == .chat, stop.name)
+                    XCTAssertEqual(middleMounts, list, stop.name)
                 }
             }
         }

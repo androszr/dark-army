@@ -50,10 +50,13 @@ final class SpeedUpTests: XCTestCase {
         XCTAssertNil(SpeedUpPillRules.shown([]))
         let sped = SpeedUp(project: "alpha", root: "/p", line: "Sped up")
         XCTAssertEqual(SpeedUpPillRules.shown([sped]), sped)
-    }
-
-    func testStopIsAbsentWithoutTheMarker() {
-        XCTAssertFalse(SpeedUpPillRules.showsStop(writable: false))
-        XCTAssertTrue(SpeedUpPillRules.showsStop(writable: true))
+        // Stop stands in the window's line only where the daemon takes it.
+        var facts = WindowBannerRules.Facts()
+        facts.speedUpLine = sped.line
+        facts.speedUpRoot = sped.root
+        XCTAssertEqual(WindowBannerRules.all(facts).map(\.buttons), [[]], "no Stop to press")
+        facts.speedUpStopWritable = true
+        XCTAssertEqual(WindowBannerRules.all(facts).first?.buttons.map(\.action),
+                       [.stopSpeedUp(root: "/p")])
     }
 }

@@ -170,3 +170,17 @@ struct TerminalPagesHeader: View {
         }
     }
 }
+
+extension View {
+    /// The bar's own ground on a light phone, where the page under it is
+    /// dark; in dark the bar lies on the page as it is.
+    @ViewBuilder
+    func terminalBar(app: ColorScheme) -> some View {
+        if app == .light {
+            padding(8).lookGlass(in: RoundedRectangle(cornerRadius: Look.Radius.option,
+                                                      style: .continuous))
+        } else {
+            self
+        }
+    }
+}

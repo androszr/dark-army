@@ -29,22 +29,56 @@ enum TerminalCloseRule {
         "\(name)'s session has already ended. Nothing was sent."
     }
 
+    /// What the daemon does to a card when a person closes its session
+    /// (`_finish_card_for_closed_session`).
+    enum CardFate: Equatable {
+        case none
+        /// In Done already, only being planned here, or waiting on a decision.
+        case stays
+        /// A closed tab neither finishes nor pauses a goal.
+        case goalStays
+        /// In progress: finished, or back to Backlog if nothing was built.
+        case finishedOrReturned
+        /// Put back by hand and still this session's: it goes to Done.
+        case finished
+
+        var words: String {
+            switch self {
+            case .none: return ""
+            case .stays: return " Its card stays where it is."
+            case .goalStays: return " The goal stays in In progress."
+            case .finishedOrReturned:
+                return " Its card is finished with it, or goes back to Backlog "
+                    + "if nothing was built."
+            case .finished: return " Its card moves to Done with it."
+            }
+        }
+    }
+
+    static func fate(of card: BoardCard?, session: String) -> CardFate {
+        guard let card else { return .none }
+        guard card.sessionId == session, card.column != "done" else { return .stays }
+        if card.column == "in_progress" {
+            return card.isGoal ? .goalStays : .finishedOrReturned
+        }
+        return card.decisionDue ? .stays : .finished
+    }
+
+    /// The card a close would settle: the session's own open one before a
+    /// finished one (a session may have worked several), else the one it plans.
+    static func card(for session: String, on board: Board) -> BoardCard? {
+        guard !session.isEmpty else { return nil }
+        return board.cards.first { $0.sessionId == session && $0.column != "done" }
+            ?? board.card(forSession: session)
+    }
+
     /// One rule for every way in. `permissionOpen` is the daemon's: an open
     /// tool-approval prompt on this session.
     static func ask(agent: Agent, card: BoardCard?, permissionOpen: Bool,
                     name: String) -> Ask {
         if agent.canClose {
-            let detail: String
-            if let card, card.column == "in_progress" {
-                detail = card.isGoal
-                    ? "The session ends. The goal stays in In progress. This cannot be undone."
-                    : "The session ends. Its card is finished with it, or goes back to Backlog "
-                        + "if nothing was built. This cannot be undone."
-            } else if card != nil {
-                detail = "The session ends. Its card stays where it is. This cannot be undone."
-            } else {
-                detail = "The session ends. This cannot be undone."
-            }
+            let fate = Self.fate(of: card, session: agent.sessionId)
+            let detail = "The session ends.\(fate.words) This cannot be undone."
             return .close(Words(title: "Close \(name)'s terminal?", detail: detail,
                                 verb: "Close terminal"))
         }
@@ -63,7 +97,9 @@ enum TerminalCloseRule {
 /// A tab's right-click menu: one list that the menu, VoiceOver and the tests
 /// read.
 enum TerminalTabMenu {
-    enum Action: Equatable { case openAgent, openCard, rename, resetName, chat, terminal, close }
+    enum Action: Equatable {
+        case openAgent, openCard, rename, resetName, newWindow, chat, terminal, close
+    }
 
     /// A nil action is a dividing line.
     struct Item: Equatable {
@@ -81,7 +117,8 @@ enum TerminalTabMenu {
         if hasCard { out.append(Item(action: .openCard, title: "Open card")) }
         out.append(rename)
         if renamed { out.append(reset) }
-        return out + [line, Item(action: .close, title: closeTitle)]
+        return out + [line, Item(action: .newWindow, title: "Move to a new window"),
+                      line, Item(action: .close, title: closeTitle)]
     }
 
     /// Lead Agents' tabs. `closable` is an extra tab: main and the Chief

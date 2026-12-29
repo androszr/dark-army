@@ -17,6 +17,8 @@ from __future__ import annotations
 import re
 from pathlib import Path
 
+from tests import mac_card_window
+
 ROOT = Path(__file__).resolve().parents[2]
 PANEL = ROOT / "panel" / "Sources" / "BobPanel"
 PANEL_VIEW = PANEL / "PanelView.swift"
@@ -58,38 +60,36 @@ def _code(text: str) -> str:
     return "\n".join(line.split("//")[0] for line in text.splitlines())
 
 
-def test_panes_left_the_rail_for_the_detail():
+def test_the_page_draws_the_one_question_view_and_the_one_verb_view():
+    """Summary, Chat and Terminal draw the same two parts, a terminal's
+    question over its foot (`TerminalAskBar`); the panel's root draws neither."""
     view = _read(PANEL_VIEW)
     detail = _read(DETAIL)
-    stdout = _read(PANEL / "ProcessTable.swift")
-    chat = _read(PANEL / "MissionChatPane.swift")
-    # One sanctioned use outside the detail (6 Dec 2026): the chat builds the
-    # same answer bars, message hidden, from the plain `CommAnswers` both
-    # callers hand it (`missionAnswers` and the agent's Terminal tab).
-    assert view.count("StdoutPane(") == 0
-    assert chat.count("StdoutPane(") == 1
-    assert "messageHidden: true, chrome: false," in chat
-    # The chat's answer bars may pass more after it (`answersOnly:`).
-    assert ("composerReplies: true)" in chat
-            or "composerReplies: true," in chat)
-    assert view.count("TerminalPane(") == 0
-    assert detail.count("StdoutPane(") == 1
+    summary = _read(PANEL / "AgentSummary.swift")
+    # The chat's stands above the message field (`ChatAskBar`).
+    chat = _read(PANEL / "MissionChatPane.swift") + _read(PANEL / "ChatAskBar.swift")
+    terminal = _read(PANEL / "TerminalFrame.swift")
+    for name, hosts in (("AgentAskView(", (summary, terminal, chat)),
+                        ("AgentVerbBars(", (summary, detail, chat))):
+        assert view.count(name) == 0
+        for host in hosts:
+            assert host.count(name) == 1, name
+    # The Terminals view draws the terminal itself, the page draws its own.
+    assert view.count("TerminalPane(") == 1
     assert detail.count("TerminalPane(") == 1
     assert "AgentDetailPane(" in view
-    assert "var messageHidden: Bool = false" in stdout
 
 
 def test_answer_bars_read_no_ticking_agent_field():
     """`CommAnswers` ignores the row's clocks and meters when it decides the
     chat need not redraw (`plans/2026-12-06-chat-answer-bars-plain-inputs.md`):
     every fleet frame re-sends them for every row. That is only sound while
-    nothing the answer bars draw reads them — `StdoutPane`, the multi-question
-    answer it builds, and every bar in `RowBars.swift`. A bar that starts
+    nothing the answer bars draw reads them: the question, the verbs' box and
+    every bar in `RowBars.swift`. A bar that starts
     reading one must take it out of `CommAnswers.steady` first."""
-    table = _read(PANEL / "ProcessTable.swift")
     drawn = {
-        "StdoutPane": _code(_block(table, "struct StdoutPane: View {")),
-        "MultiQuestionAnswer": _code(_block(table, "struct MultiQuestionAnswer: View {")),
+        "ChatAskBar.swift": _code(_read(PANEL / "ChatAskBar.swift")),
+        "AgentVerbBars.swift": _code(_read(PANEL / "AgentVerbBars.swift")),
         "RowBars.swift": _code(_read(PANEL / "RowBars.swift")),
     }
     for name, code in drawn.items():
@@ -105,23 +105,21 @@ def test_answer_bars_read_no_ticking_agent_field():
 def test_answer_bars_observe_no_client():
     """The bars hold the client for presses only
     (`plans/2026-12-07-answer-bars-own-agent-only.md`): dictation and rebuild
-    come from `client.answerBars`, `StdoutPane` is `Equatable` and each caller
+    come from `client.answerBars`, `AgentVerbBars` is `Equatable` and each caller
     applies `.equatable()`, so another agent's frame redraws no bar."""
-    table = _read(PANEL / "ProcessTable.swift")
     drawn = {
-        "StdoutPane": _code(_block(table, "struct StdoutPane: View {")),
-        "MultiQuestionAnswer": _code(_block(table, "struct MultiQuestionAnswer: View {")),
+        "AgentVerbBars.swift": _code(_read(PANEL / "AgentVerbBars.swift")),
         "RowBars.swift": _code(_read(PANEL / "RowBars.swift")),
     }
     for name, code in drawn.items():
         assert "@ObservedObject var client" not in code, f"{name} observes the client"
         assert "client.context" not in code, f"{name} reads the client's context"
         assert "let client: DaemonClient" in code, name
-    assert "extension StdoutPane: Equatable" in table
-    detail = _code(_block(_read(DETAIL), "private func stdout("))
-    assert ".equatable()" in detail
-    chat = _code(_block(_read(PANEL / "MissionChatPane.swift"), "private func answerBars("))
-    assert ".equatable()" in chat
+    assert "extension AgentVerbBars: Equatable" in _read(PANEL / "AgentVerbBars.swift")
+    for source in (_read(DETAIL), _read(PANEL / "AgentSummary.swift"),
+                   _read(PANEL / "MissionChatPane.swift")):
+        drawn_at = source.index("AgentVerbBars(")
+        assert ".equatable()" in source[drawn_at:drawn_at + 400]
 
 
 def test_left_pane_is_decided_by_rail_layout():
@@ -134,22 +132,25 @@ def test_left_pane_is_decided_by_rail_layout():
 def test_both_focus_callbacks_gate_the_letter_verbs():
     view = _read(PANEL_VIEW)
     assert view.count("onReplyFocus: setStripEditing") == 1
-    assert view.count("onInputFocus: setStripEditing") == 1
+    # The page's, and the Terminals view's own terminal.
+    assert view.count("onInputFocus: setStripEditing") == 2
 
 
 def test_escape_ladder_reads_rail_layout_in_order():
     main = _read(KEY_MONITOR)
     assert main.count("RailLayout.escapeRung(") == 1
+    assert main.count("self.backOut()") == 1
     ladder = _block(main, "switch RailLayout.escapeRung(")
     ending = ladder.index("case .endEditing")
     order = [ending] + [ladder.index("case .%s" % name) for name in
-                        ("closeList", "closeColumn",
+                        ("closeList", "closeColumn", "closeLook",
+                         "clearSearch", "clearChoice",
                          "deselect", "popDrill", "back")]
     assert order == sorted(order)
     # Escape never puts the window away: the last rung goes Back.
     assert "case .hide" not in ladder
-    assert "self.keys.send(.deselect)" in ladder
-    assert "self.keys.send(.leavePlace)" in ladder
+    assert "keys.send(.deselect)" in ladder
+    assert "keys.send(.leavePlace)" in ladder
 
 
 def test_deselect_intent_and_detail_flag_exist():
@@ -185,12 +186,8 @@ def test_one_geometry_reader_sizes_the_terminal_and_terminal_has_none():
     # No divider: the terminal takes the remaining height under the header
     # (and under the action strip, when that strip is present).
     assert "SplitHandle" not in detail
-    assert "RailLayout.splitHeights(" not in detail
-    assert "RailLayout.draggedFraction(" not in detail
     assert "PanelMetrics.terminalCols(forWidth: geo.size.width)" in detail
     assert "PanelMetrics.terminalRows(forHeight: geo.size.height)" in detail
-    assert "messageHidden: true" in detail
-    assert "private var showsActions" in detail
 
 
 def test_the_hosted_pane_is_a_native_terminal():
@@ -212,9 +209,8 @@ def test_no_spinner_in_the_new_files():
 
 
 def test_drawn_controls_take_the_pointer():
-    # back, card, jump take the hand. There is no divider to resize.
+    # There is no divider to resize; the page's buttons are the look's own.
     detail = _read(DETAIL)
-    assert detail.count(".clickable()") >= 3
     assert "struct SplitHandle" not in detail
     assert ".resizableVertically()" not in detail
     assert "func resizableVertically(" in _read(PANEL / "Cursor.swift")
@@ -246,21 +242,20 @@ def test_hosted_jump_opens_the_detail_and_does_not_yield_the_panel():
     receive = _block(view, "private func receiveNavigation(")
     # Card notes go to `showCard`; the session else-path is the jump.
     assert "showCard(card:" in receive
-    assert "show(row)" in receive
-    assert receive.index("showCard(card:") < receive.index("show(row)")
+    assert "show(row, chat:" in receive
+    assert receive.index("showCard(card:") < receive.index("show(row, chat:")
     names = _read(PANEL / "BoardState.swift")
     assert "static let panelShowSession" in names
     card = _read(PANEL / "BoardCardActions.swift")
-    card_jump = _block(card, "func jump(_ card: BoardCard)")
+    card_jump = _block(card, "func jump(_ card: BoardCard,")
     assert "row.ownTerminal" in card_jump
     assert ".panelShowSession" in card_jump
     assert card_jump.index("ownTerminal") < card_jump.index("reveal_session")
-    sheet = _read(PANEL / "BoardCardSheet.swift")
-    sheet_jump = _block(sheet, "private func jump(_ row: Agent)")
+    sheet = _read(mac_card_window.VIEW)
+    sheet_jump = _block(sheet, "func jump(_ row: Agent)")
     assert "row.ownTerminal" in sheet_jump
     assert ".panelShowSession" in sheet_jump
-    header = _read(DETAIL)
-    assert "agent.canJump && !agent.ownTerminal" in header
+    assert "agent.canJump, !agent.ownTerminal" in _read(PANEL / "AgentPaneBar.swift")
     models = _read(PANEL / "Models.swift")
     assert "var isJumpable: Bool { canJump || ownTerminal }" in models
 
@@ -287,7 +282,7 @@ def test_board_stays_mounted_under_the_detail():
     assert ".accessibilityHidden(boardCovered)" in body
     # The detail is drawn inside the ZStack, through the one builder the
     # Terminals view shares (`agentDetail`), which builds the pane.
-    assert "agentDetail(row, terminal: false)" in body
+    assert "agentDetail(row)" in body
     assert "AgentDetailPane(" in _block(view, "private func agentDetail(")
 
 
@@ -345,7 +340,7 @@ def test_show_card_asks_the_board_to_reveal_and_writes_no_query_itself():
     # (`keepInPlace`), with no proxy and no `ScrollViewReader`.
     assert code.count("scrollTo(") == 0
     assert code.count("ScrollViewReader") == 0
-    scroll = _block(board_view, "private func scrollRevealed(to frame: CGRect)")
+    scroll = _block(board_view, "private func scrollRevealed(to frame: CGRect, in scrollView: NSScrollView)")
     assert "clip.animator().setBoundsOrigin(target)" in scroll
     flat = " ".join(scroll.split())
     assert "max(0, doc.height - viewport.height)" in flat
@@ -417,12 +412,10 @@ def test_table_tests_name_every_rail_layout_function():
 
 
 def test_permitted_hide_is_visible_and_uses_selected_agent_action():
-    stdout = _read(PANEL / 'ProcessTable.swift')
-    assert 'if agent.canHide {' in stdout
-    # The label is the shared word list's since 25 Sep 2026 (`Verbs.swift`).
-    assert 'Button { actions.dismiss(agent, client: client) } label:' in stdout
-    assert 'Text(Verbs.hide.label)' in stdout
-    assert 'if agent.canHide { return true }' in _read(DETAIL)
+    bars = _read(PANEL / 'AgentVerbBars.swift')
+    assert 'if full, agent.canHide {' in bars
+    assert 'plain(Verbs.hide.label' in bars
+    assert 'actions.dismiss(agent, client: client)' in bars
     assert 'agent.canHide ? "hide_session" : "dismiss"' in _read(TRIAGE)
 
 
@@ -431,14 +424,14 @@ def test_jump_to_a_hosted_terminal_opens_the_terminal_tab():
     # screen; the panel holds that request for the row it named and the pane
     # switches to Terminal on it. A plain selection carries no request.
     for name, sig in (("Triage.swift", "func jump(_ agent: Agent"),
-                      ("BoardCardActions.swift", "func jump(_ card: BoardCard)"),
-                      ("BoardCardSheet.swift", "private func jump(_ row: Agent)")):
+                      ("BoardCardActions.swift", "func jump(_ card: BoardCard,"),
+                      ("CardWorkTab.swift", "func jump(_ row: Agent)")):
         hosted = _block(_read(PANEL / name), sig).split("act(\"reveal_session\"")[0]
-        assert 'userInfo: ["terminal": true]' in hosted, name
+        assert '["terminal": true' in hosted, name
     view = _read(PANEL_VIEW)
     receive = _block(view, "private func receiveNavigation(")
     assert 'note.userInfo?["terminal"] as? Bool == true' in receive
-    assert receive.index("show(row)") < receive.index("terminalRequest = TerminalRequest(")
+    assert receive.index("show(row, chat:") < receive.index("terminalRequest = TerminalRequest(")
     # A Jump steers the open Terminals view itself: a Jump to the row that
     # is already selected changes nothing, so `onChange(of: selected)` alone
     # left Lead Agents on screen.

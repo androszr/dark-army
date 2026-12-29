@@ -8,8 +8,8 @@ struct TalkMissionReading {
     var mission: MissionSection
     var rowState: String
     var rowSeen: Bool
-    /// The Chief Agent's own tab and row, when this is a reading of him
-    /// (`fetchChief()`); nil for Lead Agents.
+    /// One tab's own session and status: the Chief Agent's (`fetchChief()`)
+    /// or a lead's (`fetchMission(tab:)`); nil for the main Lead Agents.
     var chiefSession: String? = nil
     var chiefStatus: String? = nil
     /// The questions his row waits on (`questionList`), for a spoken pick.
@@ -33,6 +33,8 @@ struct TalkMissionReading {
 @MainActor
 protocol TalkTransport: AnyObject {
     func fetchMission() async -> TalkMissionReading?
+    /// The same for one of Lead Agents' tabs, "" for the main one.
+    func fetchMission(tab: String) async -> TalkMissionReading?
     func missionOpen() async -> ActionResult
     /// The Chief Agent's tab and row, decoded and never applied.
     func fetchChief() async -> TalkMissionReading?
@@ -51,6 +53,8 @@ extension TalkTransport {
     func answerQuestionInOwnWords(_ session: String, questionId: String, text: String) async -> ActionResult {
         ActionResult(ok: false, detail: "This transport cannot answer in your own words.")
     }
+
+    func fetchMission(tab: String) async -> TalkMissionReading? { await fetchMission() }
 }
 
 /// The pill and the bubble, as the controller sees them.
@@ -535,6 +539,8 @@ final class TalkController: ObservableObject {
     /// The panel's `hide()` and every exit path: stop the engine, the polls
     /// and both windows. Safe to call at any time and any number of times.
     func closeWindows() {
+        // The chat's own hold ends with the window too.
+        TalkMic.cancelHold?()
         dismiss()
     }
 
@@ -564,7 +570,9 @@ extension DaemonClient: TalkTransport {
     /// `GET /api/state` decoded through `prepareFrame` and **never applied**:
     /// the talk windows are not the panel, and applying would publish to
     /// views nobody sees and fight the stream's carry state.
-    func fetchMission() async -> TalkMissionReading? {
+    func fetchMission() async -> TalkMissionReading? { await fetchMission(tab: "") }
+
+    func fetchMission(tab id: String) async -> TalkMissionReading? {
         var req = request("/api/state")
         req.timeoutInterval = 8
         guard let (data, response) = try? await URLSession.shared.data(for: req),
@@ -573,9 +581,18 @@ extension DaemonClient: TalkTransport {
               let prepared = await Self.prepareFrame(text, lastApplied: "", via: "talk")
         else { return nil }
         let mission = prepared.snapshot.mission
-        let row = prepared.snapshot.agents.row(session: mission.sessionId)
-        return TalkMissionReading(mission: mission, rowState: row?.1 ?? "",
-                                  rowSeen: row != nil)
+        guard !id.isEmpty else {
+            let row = prepared.snapshot.agents.row(session: mission.sessionId)
+            return TalkMissionReading(mission: mission, rowState: row?.1 ?? "",
+                                      rowSeen: row != nil)
+        }
+        let tab = mission.tabs.first { $0.id == id }
+        let sid = tab?.sessionId ?? ""
+        let row = prepared.snapshot.agents.row(session: sid)
+        let status = CommRules.status(available: mission.available, alive: tab?.alive ?? false,
+                                      exited: false, sessionId: sid, rowState: row?.1 ?? "")
+        return TalkMissionReading(mission: mission, rowState: row?.1 ?? "", rowSeen: row != nil,
+                                  chiefSession: sid, chiefStatus: status)
     }
 
     /// The same read, for the Chief Agent's tab (`ProjectRailRules.chiefTab`)

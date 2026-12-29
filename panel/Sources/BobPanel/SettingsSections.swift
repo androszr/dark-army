@@ -92,7 +92,6 @@ enum SettingsSections {
         ("projects", ["submenu:projects"]),
         ("devices", ["submenu:devices"]),
         ("security", ["submenu:security"]),
-        ("pilotLessons", ["submenu:pilot-lessons"]),
         ("advanced", ["submenu:advanced", "submenu:temporary-folders", "submenu:design-system"]),
         ("footer", ["loose:Kill switch", "loose:This app"]),
     ]

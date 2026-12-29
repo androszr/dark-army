@@ -99,6 +99,26 @@ final class ComposerPhaseTests: XCTestCase {
                            offeredTools: ["claude"])
         XCTAssertEqual(state.saveHoldReason(preparing: false),
                        ComposerPhase.holdReason)
+        // An idea alone is a card: nothing else has to be filled in.
+        state.editor.draft.idea = "Label the seeds. Each packet gets its month."
+        XCTAssertNil(state.saveHoldReason(preparing: false))
+        XCTAssertNotNil(state.saveHoldReason(preparing: true))
+        let sent = state.editor.draft.sent
+        XCTAssertEqual(sent.title, "Label the seeds")
+        XCTAssertEqual(sent.prompt, state.editor.draft.idea, "the whole thought goes with it")
+        state.closeEditor()
+        XCTAssertEqual(state.drafts.first?.idea, "Label the seeds. Each packet gets its month.")
+        // Filled in by hand, the idea joins the instructions; once Prepare
+        // read it, only what was typed there since does.
+        var draft = BoardDraft()
+        draft.title = "Seeds"
+        draft.prompt = "Print one label each."
+        draft.idea = "Use blue ink."
+        XCTAssertEqual(draft.sent.prompt, "Print one label each.\n\nUse blue ink.")
+        draft.writtenFrom = "Use blue ink."
+        XCTAssertEqual(draft.sent.prompt, "Print one label each.")
+        draft.idea = "Use blue ink. And a border."
+        XCTAssertEqual(draft.sent.prompt, "Print one label each.\n\nUse blue ink. And a border.")
     }
 
     @MainActor
@@ -116,10 +136,9 @@ final class ComposerPhaseTests: XCTestCase {
         var card = BoardCard()
         card.id = "c1"
         state.openEditor(card, client: DaemonClient())
-        XCTAssertTrue(state.editor.draft.expanded)
-        XCTAssertNotEqual(state.saveHoldReason(preparing: false),
-                          ComposerPhase.holdReason)
-        XCTAssertEqual(state.saveHoldReason(preparing: false), "Name it first")
+        let model = state.cardModel("c1")
+        XCTAssertEqual(model?.editor.draft.expanded, true)
+        XCTAssertEqual(model?.saveHoldReason, "Name it first")
     }
 
     @MainActor

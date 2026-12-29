@@ -22,9 +22,9 @@ menu bar (`panel_process.py`), not respawned per click.
 **The right side is the Chief column** (`ChiefColumn.swift`; no Inbox / Agents /
 Map / Chief tab strip), open on the Dashboard and per place elsewhere
 (`ChiefColumnState`): his face and mood,
-his question queue (one scroll), then his chat; no Needs you list (the toolbar's
-coral label lists it, `docs/panel-window-contract.md`). His question shows once, in the
-dock (`CommAskStub`); his chat mounts once (`ChiefPlacement`), fleet tiles in its slot while he is in the middle (`FleetTiles.swift`). 340pt by default, dragged 300–560 (`panel-window-contract.md`, *The window's frame*). The
+his own question, the queue (one scroll), then his chat; no Needs you list (the toolbar's
+coral label lists it, `docs/panel-window-contract.md`). His question shows once, the
+dock (`CommAskStub`) on his page; his chat mounts once (`ChiefPlacement`); his page has the list of agents there (`AgentsColumn`). 340pt by default, dragged 300–560 (`panel-window-contract.md`, *The window's frame*). The
 agents' list is a page of its own (the sidebar's **Agents**, `AgentsPage`); agents open from it, the Map, the coral label's list or a banner tap;
 nothing selects itself on open, arrows walk agents only while one is open,
 ⌃Tab walks the seven views (`Tab` stays, always `.agents`).
@@ -100,10 +100,8 @@ the board (absent where the session is bound to no card), `↗` raises its
 terminal through `Triage.jump` (absent unless `isJumpable`); both slots are
 reserved on every row and in the header (`test_process_row_chips.py`).
 **Map view:** `docs/fleet-map-contract.md`. The message, the reply, the wrap-up and the
-permission bar live in the `StdoutPane`, drawn by `AgentDetailPane` **in the
-board's place** for the selected row only. The detail leads with `AgentDetailHeader` (`‹ Board`, face, name, `project ·
-branch`, state, the `card ⌗` / `jump ↗` chips), which stays put on both
-tabs. Under the header, on both tabs, `MessageQueueBand` draws the row's `message_queue` verbatim (`docs/steering-queue.md`). **A session Dark Army started says so on its own row.** `origin.py` stamps
+question are drawn by `AgentDetailPane` **in the
+board's place** for the selected row only. Its name, state, tabs and buttons stand in the toolbar or in a row on top of the page (`AgentPaneBar`). `MessageQueueBand` draws the row's `message_queue` verbatim on every tab (`docs/steering-queue.md`). **A session Dark Army started says so on its own row.** `origin.py` stamps
 `BOB_COMPANION_ORIGIN` into the terminal at the spawn, the hook carries it
 beside the enrolment key, and the row publishes `origin_by` / `origin_card` /
 The Accounts tiles under Settings ▸ Accounts and a row's
@@ -119,29 +117,23 @@ draws nothing (`docs/session-state-contract.md`, `docs/codex-contract.md`).
 leads with the newest live helper's role, so the stage shows unopened. A row carries the parent's
 origin card as a **second** field (`card_title`, read as
 `SubagentRow.qualified`), never folded into `label`, which keys
-`liveStageNames`: folding it in stops a card highlighting its stage. **The detail has up to three tabs — Summary, Card where the session is on
-a board card, Terminal where Dark Army hosts it — and a row with only
-Summary draws no tab bar**: `DetailTab` (`DetailTab.swift`) is five pure
-rules — `defaultTab`, `tabs`, `showsTabBar`, `pane`, `terminalAttached` — that
-the panel reads and never re-derives, tabled in `DetailTabTests.swift`. The
-phone draws no tabs (`docs/phone-contract.md`, *One sheet, two buttons*). **Summary**
-(the `details` case) is what a decision reads, most urgent first: header, the amber `NeedsYouBand` holding the asks (`StdoutPane` with its
-message hidden) when the session waits on a person, `AgentProgressBand` (the
-card's `run_estimate` ring and bar, the Now line, the journey rail), the last
-message (`StdoutPane`, `messageHidden: false`, `barsAbove` when the band took
-the asks), a vitals row (`AgentFacts.vitals`) and the card's footnote; it is
-where a session with nothing remembered lands. **Card** is the long read: `CardBriefBand`, the journey, every fact tile, the origin and area
-lines and the collaboration map; each reopens on the tab and Terminal view it
-was left on (`DetailMemory`, panel memory, pruned with the snapshot). **Terminal** is the live screen, `TerminalPane` filling what is
-left, with permission, question, reply, wrap-up and low-priority bars kept
-above it as a compact strip when they have something to show
-(`StdoutPane.messageHidden`) — a permission ask is answered on its own screen. **Leaving the Terminal tab is the
-disconnect**: not drawing the pane fires its `.onDisappear`, which cancels
-the socket and sends `panel_terminal` empty, so `_panel_focused_sessions()`
-empties and the pty's width goes to the phone; returning re-attaches, and
-`Screen.paint()` opens every connection, so leaving loses nothing. `alerts.py` re-arms this session's banners while Details shows,
-because the screen is not on screen. ⌥⌘1 / ⌥⌘2 / ⌥⌘3 switch tabs
-(`docs/panel-window-contract.md`).
+`liveStageNames`: folding it in stops a card highlighting its stage. **An agent's page has up to four tabs — Summary, Card, Chat and
+Terminal**, each only where it applies, with its question first
+(`docs/panel-window-contract.md`, *One agent, four tabs*). The Mac's
+`DetailTab` is pure rules tabled in `DetailTabTests.swift`; the
+phone draws no tabs (`docs/phone-contract.md`, *One sheet, two buttons*), and
+`TerminalWhereabouts` beside it is byte-equal on both.
+Every tab shows the open ask (`AgentAskView`), so a permission ask is
+answered on its own screen, and the session's verbs are one box
+(`AgentVerbBars`). Each session reopens on the tab it was left on
+(`DetailMemory`, panel memory, pruned with the snapshot). **Leaving the
+Terminal tab is the disconnect**: not drawing the pane fires its
+`.onDisappear`, which cancels the socket and ends its beat (`TerminalBeat`), so
+`_panel_focused_sessions()` empties and the pty's width goes to the phone;
+returning re-attaches, and `Screen.paint()` opens every connection, so
+leaving loses nothing. `alerts.py` re-arms this session's banners while
+another tab shows, because the screen is not on screen. ⌥⌘1 to ⌥⌘4 switch
+tabs.
 **The pane is one framed socket, not requests** (`TerminalStream.swift`):
 the opening paint is `Screen.paint()`, **never the raw ring**, and **the
 width has one owner at a time**, the Mac while its pane shows the session,
@@ -182,32 +174,21 @@ No Review or Worktrees page: a review run's Needs you entry opens its
 terminal row; a card's folder and branch are on its card.
 The view switch, on the bar's left between mask and prompt, decides the left side. Comm is no tab — its door is
 the sidebar's **Lead Agents** row (below).
-Empty states are one `Blankslate`; the bar's prompt is the bare path
+Empty states are one `LookEmptyPage`; the bar's prompt is the bare path
 `~/board/<scope>`; Increase Contrast swaps `line`/`muted` for
 `control`/`text` (`docs/panel-window-contract.md`, *One empty state*). The Library (`Tab.reports`, `RailLayout.LeftPane.reports`,
-`LibraryView`) is plans and scout reports in one page, the waiting plans on
+`LibraryView`) is plans, scout reports, notes, hard rules and Magpie links in one page, the waiting plans on
 top (`docs/panel-window-contract.md`, *The Library*;
 `docs/sealed-reads-contract.md` holds the report reads). History is the desk-only
-full-width page in the board's place (`RailLayout.LeftPane.history`), no page column. It opens on **insights the daemon composes**
-(`insights.py`; loopback `GET /api/history-insights`, `Insights.Report`): a
-headline naming where cards lose time, three figures with their change on the
-previous range, a trend of waiting-for-you against agent-working
-with release lines and shaded rule spans, cards finished per day, **What to do
-next** (each line's one button: Review & merge all arms the Done heading's bulk
-button for the person's confirm, Lead Agents opens the chat, the model router
-opens Settings → Models, *Show the cards* unfolds the line's cards), an average card's time and tokens
-per finished card (`HistoryInsightsViews.swift`; words verbatim, `Theme`
-colours only). Then the lower panels (By project, By model,
-Helpers, Skills, Rhythm, Limits: `DeskBreakdowns`, folded by `HistoryDesk.prepare`)
-and the acceptance and footnote lines. One filter bar: **7, 30 and 90 days**
-(a held `today` or `all` reads as 30 days), project and the two assistants;
-no person switch, per-day card list or per-card cost drill-in; Escape leaves
-History at once. Folds are cached on report and filters
-(`HistoryFoldCache`), the page observes `HistoryFeed` and `HistoryPageState`
-(the unfolded line, the once-per-visit count), never the client, and a held
+full-width page in the board's place (`RailLayout.LeftPane.history`), and it opens on **what to do next**: the
+daemon composes the insights (`insights.py`; loopback `GET /api/history-insights`, `Insights.Report`, drawn
+verbatim by `HistoryInsightsViews.swift`) and the page puts the headline and the findings above the figures and
+every chart (`docs/panel-window-contract.md`, *The History tab's layout*). The days and the two assistants are the
+window bar's, the project is the sidebar's; no person switch, per-day card list or per-card cost drill-in.
+Its two reads, `loadHistory` and `loadInsights`, are two `Fetched` and fail alone. Folds are cached on report and
+filters (`HistoryFoldCache`), the page observes `HistoryFeed` and `HistoryPageState`, never the client, and a held
 answer shows while re-read (`historyHeld` / `insightsHeld`, 10 min; daemon
-30 s); fetched on open and on a range or project change, never on SSE
-(`HistoryView` runs `loadHistory` and `loadInsights` together). `Insights` is byte-pinned to the phone's from `enum Insights {`
+30 s); fetched on open, on Refresh and on a change of days or project, never on SSE. `Insights` is byte-pinned to the phone's from `enum Insights {`
 down (`test_insights_pin.py`; models decode only through `c.value` / `c.maybe`); events `history_viewed`, `history_range_changed`,
 `history_finding_pressed`. `GET /api/lifecycle`
 stays, undrawn. The phone's History (week, limit pressure) folds by
@@ -223,10 +204,10 @@ question), `look` (a card whose assistant has gone, or a hand-check
 somebody asked for), `stopped` (an agent waiting on somebody).
 `InboxWireKind` (ten names, `permission` to `decision`; a proposed Settings switch routes to Settings, whose strip is in `docs/settings-window.md`, and `decision`, the last, is an Answer for a card parked on a one-way question that opens the card) is the name `inbox_ack` is keyed on and ranks inside a kind. **Nothing FYI is listed**: a ready plan
 is the Backlog tab's, a closed card awaiting review the Done column's, a
-burst of refused knocks the access-log window's. No tag, every edge red,
+burst of refused knocks Settings ▸ Security's. No tag, every edge red,
 and the count is the length of the list on every surface.
 
-**The Autopilot page** (13 Dec 2026, `plans/2026-12-13-autopilot-page.md`; Trouble's one **Fix with an agent** button posts `autopilot_fix` via `BoardClient.autopilotFix(goal:)`, draws the daemon's words, is disabled in flight and counts `autopilot_fix_pressed`) is a tucked page built like Reports: `RailLayout.LeftPane.autopilot`, `EscapeRung.leaveAutopilot` (`keys.autopilotOpen`), one full-width column (`pageWithStrip`): a sideways-scrolling strip of goals (`AutopilotRail`) over the chosen goal's page (`AutopilotPane`): header and progress bar, **Needs you** (each opens the card window, fetching an old Done card whole), **Cards** in filing order (headed **Route**, in route order with each step's next, after, held-by or replaced words, once a route is filed) with chip, review verdict, door, risk and recap, **Trouble** and the **Charter**; a standing loop's page adds a **Readings** section (number, limit, daily readings in line or over, open cards against the cap, week's end) and the **Keep going for a week** button (`BoardClient.renewLoop(goal:)`, `board_loop_renew`, loopback only; `docs/standing-loops.md`). Every word is the daemon's (`GET /api/autopilot`, `autopilot_view.py`); `AutopilotModels.swift` (copied to the phone) decodes tolerantly, and a chip's tone is the only client rule. It re-reads every 15 s while shown; only the rail and pane observe `AutopilotPageState`.
+**The Autopilot page** (`AutopilotPane`, `RailLayout.LeftPane.autopilot`) is a list of goals beside one goal: what needs you first and answered in place, its steps, trouble and charter, and *Lessons for every pilot* at the list's foot. Every word about a goal is the daemon's (`GET /api/autopilot`, `autopilot_view.py`; `AutopilotModels.swift`, byte-equal on the phone); who needs you is `NeedsYou` alone. In full: `docs/panel-window-contract.md`, *The Autopilot page*.
 
 **Which side decided each.** The daemon decides `endedWork` (`needs_you`) and
 `manualCheck` (`manual_check_due`) — both need hook-stream freshness that is
@@ -321,8 +302,8 @@ watchdog's route and releases `PanelLock` by hand, and sheet-detaching is legal
 **only** on a path ending in process death; the window is `.regular`, titled and
 `.normal`-level, closing mirrors `hide()` and `windowDidChangeOcclusionState`
 writes the same `visible`/`boardOpen` gate stdin does, both idempotent through
-`didSet`, the covered edge after a grace; `Placement.swift` keeps **a frame per screen** and clamps on every
-show; the Hard rules window (`HardRulesWindow.swift`, opened by Settings rows and `requestHardRules`) is one more auxiliary window, `docs/goal-readiness.md`; `SettingsMenuModel.rows` is the settings window's only inventory,
+`didSet`, the covered edge after a grace; the panel draws *The strip's menu* too; `Placement.swift` keeps **a frame per screen** and clamps on every
+show; one Library window (`LibraryWindow.swift`, *Open in New Window*) shows one plan, report, note, project's hard rules or link; `SettingsMenuModel.rows` is the settings window's only inventory,
 placed into nine sidebar sections by `SettingsHomes` (Restart, Quit and
 *Stop everything* under **This Mac**; `docs/settings-window.md`) and a
 preference **key is never renamed**; the keyboard is one `NSEvent` monitor
@@ -335,7 +316,7 @@ combination** and the monitor deriving nothing —
 `TerminalKeys.verdict(keyCode:flags:characters:)`: `.type` bytes at the pty
 (⌘⌫/⌘⌦/⌘←/⌘→/fn-⌫/⌘K, and ⇧⏎/⌥⏎ as **ESC CR**, since nothing on the pty
 answers `CSI ? u` and kitty is never negotiated), `.app` (⌘C/⌘V/⌘A),
-`.nobody` (⌘⌥O), `.triage` (⌥⌘1/⌥⌘2/⌥⌘3), `.swiftTerm` otherwise; **Option composes, it is
+`.nobody` (⌘⌥O), `.triage` (⌥⌘1 to ⌥⌘4), `.swiftTerm` otherwise; **Option composes, it is
 not Meta** (`optionAsMetaKey = false`, ⌥←/⌥→/⌥⌫/⌥⌦ restored by name, **no
 preference key**); **a click claims the caret** (`PaneTerminalView`,
 `TerminalKeys.claimsCaret`) and `DictationFocus.promote` refuses
@@ -398,7 +379,7 @@ press is remembered in `_low_priority_sent` for
 prompt ∧ rate-limit `StopFailure` card ∧ not within the cooldown — computed
 beside `can_close` in `_enrich_agent_stubs`, `can_type` first so the one
 shared `ps` is never asked twice. The panel draws `LowPriorityBar` above
-`WrapUpBar` in the `StdoutPane`; the phone draws `lowPriorityBox`; both decode
+`WrapUpBar` in `AgentVerbBars`; the phone draws `lowPriorityBox`; both decode
 the flag false by default and the card's `error_kind` as `""`. The action
 `low_priority` is on `LAN_ACTIONS` and `REMOTE_ACTIONS` and deliberately not
 in the phone's `settlingActions` — the row is not leaving. Its sibling
@@ -423,21 +404,19 @@ routinely beats the snapshot — and `focusedRow` exempts that row from
 `selectTopAttentionIfNeeded` until the selection moves on its own.
 
 **The board** (`BoardView.swift`, with `BoardState.swift`, `BoardLanes.swift`,
-`BoardDrop.swift`, `BoardCardView.swift` and `BoardCardSheet.swift`) is five
-stacked rows, **Prep → Backlog → Queue → In progress → Done**, each with
-a caption shown only while it is empty, whose cards wrap as tiles (`GridItem(.adaptive)`,
-`boardTileMin`..`boardColumn`) in **one vertical scroll**, drawn from
-`DaemonClient.boardFeed`, not the client; no CRT overlay. Done starts
-folded; flips from that default persist in `panel-position.json` as
-`board_row_flips`. The rule is `BoardRowFold`, copied byte-equal into the
+`BoardDrop.swift` and `BoardCardView.swift`) is five
+columns, **In progress, Queue, Done, Backlog, Prep**, each scrolling by
+itself; the last become strips as room runs out, a narrow window shows one
+stage, and *Lines* is one list of the same five:
+`docs/panel-window-contract.md`, *The board shows columns or one stage*. It
+draws from `DaemonClient.boardFeed`, not the client. Folds persist in
+`panel-position.json` as `board_column_flips`. The rule is `BoardRowFold`, byte-equal with the
 phone's `BoardView.swift` (`test_board_rows.py`); a search overrides a
-fold, and a folded heading takes a drop. **The board never moves under the reader**: eager rows (`TileFlow`), no rebuild on a fold, the pressed heading anchors (`keepInPlace`), headings pin as an overlay. Epics: `BoardEpics`
-(`docs/epics.md`). **Autopilot cards draw apart** (`BoardAutopilot`, Mac only): in every
-row a goal card and the cards its pilot filed (`goal_id`) come first, one
-tray per goal headed `Autopilot · <goal>` with the goal's stage bar, folding
-per goal and row (`auto:<goal>:<row>` in `board_epic_folds`), no START, menu
-or drop; the person's own cards follow under `Your cards`, or under their
-epics where the row has any. The column, verbs and drops are unchanged. Prep has **Refine** (dispatches a planning session); the plan that session attaches moves the card to Backlog, and every newly written card lands there. **A card outlines one verb, chosen by its column** (`CardActionWeight`): Answer while a decision waits outside Done, else Refine in Prep, Start in Backlog, Done in In progress once nobody is working it (`being_worked`; until then no verb), Review & merge in Done where offered, else Do next on a waiting card the Mac offers it on; every other verb is in the card's list, Start in a new tab included, and an absent primary promotes nothing — with one kind-aware exception: a scout in Prep outlines Start, because it has no plan to refine. Verbs, the confirmation rule, headings and the card window: `docs/panel-window-contract.md`, *Card verbs and one confirmation rule*.
+fold, and a folded one takes a drop. **The board never moves under the reader**: eager columns, the pressed heading anchors (`keepInPlace`), the order holds under a drag or an open list. Epics: `BoardEpics`
+(`docs/epics.md`). The chosen project, the running goal and what merging came
+to are lines above the columns, Done ends in its finished cards folded, and
+**Ship** opens from the toolbar: `docs/panel-window-contract.md`, *Above,
+beside and at the end of the columns*. Prep has **Refine** (dispatches a planning session); the plan that session attaches moves the card to Backlog, and every newly written card lands there. **A card outlines one verb, chosen by its column** (`CardActionWeight`): Answer while a decision waits outside Done, else Refine in Prep, Start in Backlog, Done in In progress once nobody is working it (`being_worked`; until then no verb), Review & merge in Done where offered, else Do next on a waiting card the Mac offers it on; every other verb is in the card's list, Start in a new tab included, and an absent primary promotes nothing — with one kind-aware exception: a scout in Prep outlines Start, because it has no plan to refine. Verbs, the confirmation rule, headings and the card window: `docs/panel-window-contract.md`, *Card verbs and one confirmation rule*.
 
 **A compact row draws one line per card** (`BoardRowDensity`): face or
 symbol, title, project, the state in words (`CardStateRule`, the phone's
@@ -445,7 +424,7 @@ rule), then its epic's name, its score, the one button, with the coral hand wher
 person. A tile adds the title whole and a bar where there is an estimate. A
 click opens the card's window. A compact row has no `rowTileCap` and no gap views —
 a release on a line lands before it. **One choice for the whole board**,
-Settings ▸ Board ▸ Compact cards: `board_compact` (on, never renamed,
+Cards or Lines in the toolbar and Settings ▸ Board: `board_compact` (off, never renamed,
 panel-only, off `PHONE_PREFERENCES`), carried to `BoardState.compactCards`
 by `PanelView`. The phone's is `BoardTile`, with no choice.
 
@@ -458,12 +437,11 @@ Backlog, Done; `board_refine_batch`, `board_start_batch`,
 **The phone's Board shows one stage at a time**, a card swiping
 both ways: `docs/phone-contract.md`.
 
-**The Mac board's ticks outlive looking away too**: a
-search, a project change or a fold keeps select mode and its ticks, the
-batch button counts every ticked card drawn or not, and a tick never
-moves a tile (`BoardTileFacts`, `BoardVisible.rowTileCap`). Done: `doneOrder`.
+**The Mac board's picked cards outlive looking away too**: a search, a
+project change or a fold keeps them; the bar counts and sends only those on
+screen (`docs/panel-window-contract.md`, *Searching and picking cards*). Done: `doneOrder`.
 
-**Each card shows who added it, and the board has a Filter beside its search** (13 Dec 2026): "Added by …" on the card window and `FILTER` with chips on the Mac; `docs/card-sources.md`.
+**Each card shows who added it, and the board's search holds its filters** (13 Dec 2026): "Added by …" on the card window and labels in the search field on the Mac; `docs/card-sources.md`.
 
 **Typing and dragging publish nothing on `BoardState`** (14 Nov 2026): `CardEditorState` and `BoardDragState` hold the draft and the hover (`BoardScrollRedrawTests`).
 
@@ -478,7 +456,7 @@ plainly. A fourth is a dispatch *pending a word*: an **unplanned** card
 dropped into In progress is **held** as the card's question
 (`BoardState.cardAsk`) — nothing is sent — and confirm replays with
 `skip_plan_gate`. A drop that starts is held five seconds with Undo, like the
-Start button, and every board write goes through `BoardCardActions`. The card window's header carries **Chat** and **Terminal** (`CardSessionButtons`) on every page while the snapshot lists the card's session; one in an editor reads **Open agent**, and Terminal goes where Jump does.
+Start button, and every board write goes through `BoardCardActions`.
 
 The detail sheet gains a first-class **Plan** section when `plan_path` is set:
 `PlanDiagram` (the plan's `- **Stages:**` header as tiles, its `## Files to
@@ -513,8 +491,8 @@ does not publish `clear_done_writable`. One project: `docs/card-worktrees.md`.
 `session_title.py`'s pattern with two departures: its **cwd is an empty folder
 under the state directory**, never the project, and it has **two modes on one field**. The
 composers open in two phases (`ComposerPhase`, banked as `expanded` on the
-draft): idea, Prepare, assistant and attachments first; the rest after
-Prepare answers or the person presses fill in myself. Without `idea` — the legacy press, byte-identical argv — it writes
+draft): the idea first, the rest after Prepare answers or the person fills
+it in. An idea alone saves (`IdeaCard`). Without `idea` — the legacy press, byte-identical argv — it writes
 `prompt` and `workflow` only and never rewrites the person's title and
 description. With `idea` — the composers' one box — it drafts seven answers: `title`,
 `summary`, `prompt` and `workflow` (`MODE_HEAD_IDEA`, `parse_idea`,
@@ -584,57 +562,56 @@ column, snapshot or banked draft. With fewer than two offerable roots the
 folder block is empty; the area section remains present.
 
 **`BoardCardSheet` is one surface for reading and editing, and a window, not
-a sheet** (`CardWindow.swift`; the old type name stays).
+a sheet**, for a new card; a saved card is `CardWindowView` (both in
+`CardWindow.swift`).
 `CardWindowController` owns **one** reused `NSWindow` (titled, closable,
 resizable, `.normal`, `.darkAqua` asserted) following the single
-`BoardState.editing` slot: another card swaps that window's content, never a
-second window or draft. `BoardState` is injected `@ObservedObject`,
+`BoardState.editing` slot, which holds the new-card form alone; each open card
+has a window and words of its own (`CardWindows`;
+`docs/panel-window-contract.md`, *A window for each card*). `BoardState` is injected `@ObservedObject`,
 constructed exactly once. `hide()` and the panel's `windowWillClose` close it
-through `closeEditor()` + `forceClose()`, in that order; `show()` re-presents
+through `closeEditor()` + `forceClose()`, then every card's; `show()` re-presents
 whatever `editing` still names; every close route lands in `closeEditor()`,
 and `windowShouldClose` is the `composerSaving` refusal. Two costs: the key
 monitor has a card-window guard beside the sheet guard (`owns()` narrow,
 `isKey` total, **below** the sheet test), and the SSE `visible`/`boardOpen`
-gate is the union of the two windows' occlusion. **`Notification` must be
+gate is the union of all their occlusion. **`Notification` must be
 written `System.Notification`** in that delegate — this module has its own
 `Notification` model, so a callback declared against it compiles, warns and
 is never called. **A saved card's sections follow `CardSections`** (Foundation
 only; `stage` over `column`, `link_state`, `manual_check_due`, `run_active`
-(bound, not running: `ended`), never the tool): **five tabs** —
-Summary, Work, Plan, Messages, Edit (`CardSections.tabs(for:)`,
-`tab(for:)`; the timeline is part of Work; the phone groups them in three, `PhoneCardLayout`) — in a bar **fixed under the
-header, never in the scroll**; Summary opens with the name, the assistant
-row and `summaryHead` (status, the message box, queued) in a raised panel,
-and a tab change starts at the top (`.id(shownTab)`); no chevrons. An empty tab is
-not drawn; the picked tab is `@State` cleared on card swap and stage change;
-the header is the column chip, the one verb and `⋯`, each `fixedSize`; the lead's assistant row writes at once, like the
-tile's; `closeEditor()` disarms. Phone copy byte-equal. **A scout's report is its own `REPORT` section**
+(bound, not running: `ended`), never the tool): **three tabs**, always
+Summary, Work, Plan (`CardSections.tabs(for:)`), the form instead of them and
+the messages beside them (the phone: `PhoneCardLayout`). The top row holds the title, the tabs and one place at its
+end that is the main verb, its Undo or what is awaited (`CardToolbarRule`),
+in full: `docs/panel-window-contract.md`, *Card verbs and one confirmation
+rule*. Every typed word and the page live in `CardWindowModel`, never in a
+page. **A scout's report is its own `REPORT` section**
 (`reportSection`; `docs/context-board.md`). A card flagged with a check file
 draws the file in its manual-check section with **Passed** / **Failed** and
-**Open in Checks** (the Checks window, `ManualChecksWindow.swift`, from
-Settings → Projects), where Mark checked is hidden.
+**Open in Checks** (the Checks window, ⇧⌘K,
+`docs/panel-window-contract.md`), where Mark checked is hidden.
 **Done-card review and merge**: `CardMerge.swift` (pinned with the phone's),
 `docs/card-worktrees.md`.
 
 `refiningLine`: the card window's refining line.
 
 The composer is the same view with `card == nil`, plus three things a card
-could never show. **The documents the card points at**: `BoardDocuments` pulls
+could never show (its own file since 27 Dec 2026). **The documents the card points at**: `BoardDocuments` pulls
 path-shaped tokens out of the prompt and resolves each **inside the card's
 own project root**, standardized, so neither an absolute path nor `../`
 escapes; the panel reads the file itself. **The session doing the card**, with
 a message box riding the panel's `reply` route (`kind="user"`), drawn only
-where `channel` is true. And **deletion**, armed then confirmed; `BoardState`
-keeps `armed` and `deleteArmed` as **separate** slots.
+where `channel` is true. And **Remove**, asked once in the window.
 
 **A half-typed composer survives its own close** (`Drafts.swift`,
-`DraftsSheet.swift`). `BoardState.bankComposerDraft()` writes a row to
+`DraftsMenu.swift`). `BoardState.bankComposerDraft()` writes a row to
 `card-drafts.json` and releases the staging folder *without* removing it;
 autosave every `CardDrafts.autosaveInterval` (10s) covers `PanelExit`'s `now`
 route. An empty composer discards (`worthKeeping`: any typed field, or a staged
 file). A successful create removes the row **before** `keepStagedAttachments()`
-clears `stagingId`. A `DRAFTS (n)` button sits beside + NEW CARD, absent at
-zero. **The store is panel-local and the daemon never reads, serves or
+clears `stagingId`. The arrow beside New card lists them, absent at
+zero; deleting one, or all, asks once at that arrow (the files are gone for good). **The store is panel-local and the daemon never reads, serves or
 snapshots it** — its entire involvement is `card-drafts.json` in
 `paths._PRIVATE_FILES`.
 
@@ -706,27 +683,25 @@ waiting on picks is one Needs you entry that opens the run's terminal row
 *The Terminals view*. Both draw one tab row (`TerminalTabRow`): waiting tabs
 first and held under the pointer (the agents' row only), a × and a right-click
 menu per tab, one close question, ⇧⌘W and ⌘W; Lead Agents' Chat | Terminal
-switch is the toolbar's segments.
+switch is the toolbar's segments. Under the row stands one slim line and the
+output; a question lies over its foot, and `TerminalBeat` alone sends
+`panel_terminal`.
 
 **Comm talks to Lead Agents** (`CommRail.swift`, `CommRules.swift`),
 inside the **Terminals view**, opened from the sidebar's **Lead Agents** row
 (or ⇧⌘L). It is no project
-tab: with `TerminalsPane.missionShown` the strip reads LEAD AGENTS, draws
-no project tabs and no git switch, and the pane draws `MissionTerminalColumn`
+tab: with `TerminalsPane.missionShown` the pane draws `MissionTerminalColumn`
 alone, full width. The + may ask Claude or Local, and a local tab wears LOCAL
-(`docs/local-model.md`, *Lead Agents on the local model*). The project tabs list only the rail's chosen projects
-(`ProjectRailRules.terminalsInScope`, `gitRootsInScope`). `CommRail` (drawn nowhere since 30 Nov) was the status line, the four quick-question chips, a
-`TextEditor` composer with the card composer's `DictateButton` gate, Send
-(`client.terminalInput(session:text:)`, the text route), Open where it is
-off or ended, and an armed-then-confirmed End (`missionOpen` /
-`missionEnd` on `BoardClient`, `X-Bob-Token` through `post`). The column is
+(`docs/local-model.md`, *Lead Agents on the local model*). The terminals listed are the sidebar's chosen projects'
+(`ProjectRailRules.terminalsInScope`, `gitRootsInScope`). Open and End are
+`missionOpen` / `missionEnd` on `BoardClient`, `X-Bob-Token` through `post`. The column is
 a second `TerminalPane` for the mission session drawn **only** there —
-`AgentDetailPane` only on Agents — so one pane states `panel_terminal` for
+`AgentDetailPane` only on Agents — so one pane holds
 that session at a time and the pty's width keeps one owner. **Or a chat**
 (5 Dec 2026, `MissionChatPane.swift`; `CommChat.swift` byte-equal with the
 phone's, `test_comm_chat.py`): Settings ▸ General ▸ *Terminals
 as a chat*, `comm_chat`, on by default, panel-only (the `cyber_cursor`
-shape), for Lead Agents and every agent's Terminal tab. The window's
+shape), for Lead Agents and every agent's Chat tab. The window's
 chrome is Liquid Glass (`Glass.swift`), switched back to the opaque look by
 `classic_look` (off by default, panel-only, the same shape; Settings ▸
 General ▸ *Classic look*; `panel-window-contract.md`, *Classic look*). The terminal
@@ -734,9 +709,12 @@ runs underneath; the chat reads the journal (`GET /api/conversation`) about
 every second while `running`, a send waits or **within 30 s of a send or the
 tab's focus** (`CommChat.followPause`'s `sinceActive`, held in `CommPace`),
 else every four, only while shown, and sends on `terminal_input`. A dialog is answered in the chat by
-`StdoutPane`'s bars (`messageHidden`); a *raw terminal* / *chat* button
-flips the view (an agent's, per session), never the setting. The field is the
-cyber composer (`CyberField.swift` byte-equal, `test_cyber_field.py`). Source of truth is
+`AgentAskView` above the field; in an agent's page the raw screen is its
+Terminal tab. The field is
+`MessageField`, one in every chat (`docs/comm-composer.md`, *One message
+field*); its line rule `FieldLines.swift` is byte-equal with the phone's
+(`test_mac_message_field.py`), and so are the jump's numbers, `ChatJump.swift`
+(*Jump to the newest* there). Source of truth is
 `snapshot.mission` (`MissionSection`, `TerminalModels.swift`; absent carries,
 present-but-undecodable throws, `Snapshot.Section.mission`)
 and `snapshot.agents.row(session:)`; `Agent.stub(sessionId:)` is what the
@@ -791,17 +769,16 @@ stay out of the chat (`CommChat.chatBubbles`).
 
 ## Card window: Plan, Messages and Work tabs
 
-The Plan tab draws the plan's markdown straight into the tab's own scroll:
-no inner `ScrollView`, no fixed height, no box. Messages draw each message as
-a quiet card (header: who, asked or replied, time; body: `CardText.parts`
-label/value rows plus the shared `MarkdownText`; a question stays plain
-text). A goal's thread post (`via == "goal_thread"`, `kind != "note"`) draws
-its author face (`AvatarView`, `Cast.character(forNickname:)`), the name, the
+Summary, Work and Plan: *A card's three pages* in
+`docs/panel-window-contract.md`. The messages stand in a
+column beside the page (`CardConversation.swift`; *A window for each card* in
+`docs/panel-window-contract.md`): who, when, `CardText.parts` label/value
+rows plus the shared `MarkdownText`; a question stays plain text. A goal's thread post (`via == "goal_thread"`, `kind != "note"`) draws
+its author face (`LookFace`, `Cast.character(forNickname:)`), the name, the
 word "posted", the time, the text and the daemon's `delivery` words verbatim
 (`goalPostRow`, which asks `GoalThreadRule` what is a post and what name to show); `CardMessage.delivery` decodes with `c.value`, `""` on an
-older daemon. The Work tab runs the daemon's report through `CardText.separated`
-so each `**Label:**` line is its own block, and lists changed files with the
-whole path wrapped and the counts in one right-aligned column.
+older daemon. The Work page runs the daemon's report through `CardText.separated`
+so each `**Label:**` line is its own block.
 `CardText` (`CardText.swift`, `CardTextTests.swift`) is a pure helper before
 `Markdown`, not a change to it; the phone copy is `PhoneCardText` in
 `ios/BobPhone/WorkRecordView.swift` (the phone draws a goal card's thread through the pinned `GoalThreadRule`,
@@ -813,11 +790,9 @@ Both copies move together.
 
 **No veil.** The pane remounts per session (`.id(activeSession)`); a
 conversation already in `CommChatFeed`'s per-session memory is drawn at once
-at its newest message. A cold read is one centred row 20 px from the top, a
-breathing green caret and "loading the conversation…" (mono 11, muted), and
-the bubbles appear in place, unfaded. The matrix-rain veil (`CommChatVeil`,
-its 0.35 s settle and 0.22 s fade) is gone; the rain remains behind the empty
-welcome only.
+at its newest message. A cold read is one quiet loading line; a chat that
+never loaded says so with *Try again* (`docs/comm-composer.md`, *One message
+field*).
 
 **A reply arrives whole.** No typed reveal: the finished markdown fades in
 over `CommChat.fadeIn` (150 ms, `CommArrival`), selectable from the first
@@ -830,11 +805,10 @@ phone's (`test_comm_chat.py`).
 **The chat holds still under a reader:** `docs/panel-window-contract.md`.
 
 **The connection strip.** Two reads of `/api/conversation` in a row that fail
-(`CommChat.missesBeforeLost`) set `CommChatLog.linkDown` and lift the loading
-row; `CommLinkStrip` draws between the tab strip and the conversation a 26 px
-strip, amber at 8% with a 1 px amber 50% bottom border: "● Dark Army is not
-answering · last update HH:mm" (mono 10) and an outlined **Retry** (re-pulls).
-The next good read turns it mint for 1 s reading "back", then collapses. While
+(`CommChat.missesBeforeLost`) set `CommChatLog.linkDown`; above a conversation
+already loaded `CommLinkStrip` draws an amber strip, "Dark Army is not
+answering · last update HH:mm" and **Try again** (re-pulls). The next good read
+says "Back · up to date" for 1 s, then it goes. While
 it shows the composer's placeholder reads "Dark Army is not answering" —
 a sentence only (nothing queues): a send still goes out at once and is
 refused in words if the Mac does not take it. Event `comm_link_lost_shown {surface}`
@@ -845,28 +819,27 @@ refused in words if the Mac does not take it. Event `comm_link_lost_shown {surfa
 One phase, the same words on the Mac and the phone (`CommChat.phase`, in the
 byte-equal `CommChat.swift`): **WORKING**, **NEEDS YOU** (a permission or a
 question waits, outranking work), **YOUR TURN**, **ENDED**, and **STARTING**
-before a new session has its id. Colours: working `CommChatLook.cyber`, needs
-you `Theme.needsYou`, your turn `CommChatLook.turn` (#7cb4ff, apart from the
-green in hue and lightness), ended `Theme.faint` with a hollow dot.
+before a new session has its id. Colours on the phone: working `cyber`, needs
+you coral, your turn blue, ended faint with a hollow dot.
 
-- **The pill.** On the Mac, `CommPhaseBar` tops every chat pane (Comm and an
-  agent's Terminal tab): dot, word and a detail — the step count while
-  working, "permission" or "question" while waiting, "finished HH:mm" on
-  your turn. Under it 2 px: a painted sweep while working (static under
-  Reduce Motion or a hidden panel), solid alarm colour while waiting, the
-  hairline otherwise. On the phone the header's dot and word became
-  `CommPhonePhasePill`, the line under it `CommPhoneSweep`, and the pager's
-  tab dots take the phase colour.
+- **The top line, Mac.** `ChatStatusLine` says it in words
+  (`MessageFieldDesk.status`: "Working · step 12 · 1 min 42 s", "Waiting for
+  you · a question", "Your turn · finished 14:32"), muted, coral only while it
+  waits for the person. An agent's page says its state in its own bar, so there
+  only the `···` is drawn, and the Chief Agent's chat leaves it out while he
+  asks. On the phone the header's dot and word are `CommPhonePhasePill`, the
+  line under it `CommPhoneSweep`, and the pager's tab dots take the phase
+  colour.
 - **The working line names the step** (`CommChat.liveStep`): the newest tool
   call since the person's last words ("Read · CommChat.swift", cut at 64),
-  then "step N · 1m 42s" counted from the person's message. On the Mac
+  then "step N · 1m 42s" (the Mac: "1 min 42 s") counted from the person's message. On the Mac
   `CommWorkingRow` keeps its verb only before the first call and paints the
   clock alone; the phone draws `ChatWorkingLine` while the row runs. While
   the row carries `compacting_since`, `CompactingRow` / `CompactingLine`
   stand under it, alone for an idle agent; words, clock, limit and fold are
   `CompactingRule`, byte-equal (`test_chat_cards_swift.py`).
 - **A receipt ends each exchange** (`CommChat.receipts`): "✓ Finished 14:32 ·
-  3m 05s · 12 steps" under the exchange's last reply, in the turn blue; the
+  3m 05s · 12 steps" under the exchange's last reply, quiet; the
   newest exchange has none while the agent runs. The Mac caches receipts and
   the live step in `CommChatFeed` beside the bubbles.
 - **The composer says what typing does** (`CommChat.phaseHint`): "Working —
@@ -878,7 +851,7 @@ green in hue and lightness), ended `Theme.faint` with a hollow dot.
 Focus on mount, Escape reaching the composer before `RailLayout.escapeRung`,
 ↑ recall, the "…" menu once a chat has words, `/` and `@` completion and the
 picture tiles: `docs/comm-composer.md`. Event `comm_completion_used {kind}`.
-Question dock, Chief Agent chat mic: `docs/comm-composer.md`.
+The question above the field, the one microphone, messages not sent: `docs/comm-composer.md`.
 A sent picture draws above its words and opens large over the
 panel: `SentPictures`, byte-pinned with the phone's from `enum SentPictures {`
 down (`test_sent_pictures.py`); `docs/comm-composer.md`, *A sent picture*.

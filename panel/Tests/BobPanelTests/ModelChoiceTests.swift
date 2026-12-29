@@ -133,43 +133,6 @@ final class ModelChoiceTests: XCTestCase {
 
     // MARK: - The chip's label
 
-    func testTheChipReadsToolAloneOnADefaultCard() {
-        XCTAssertEqual(BoardCardView.toolChipLabel(tool: "grok", model: ""),
-                       "grok")
-    }
-
-    func testTheChipReadsToolAndModelOnceOneIsChosen() {
-        XCTAssertEqual(
-            BoardCardView.toolChipLabel(tool: "grok", model: "grok-4.5"),
-            "grok · grok-4.5")
-    }
-
-    func testTheChipDropsTheModelsRedundantToolPrefix() {
-        // `claude · claude-opus-5[1m]` is the same word twice on a 260pt card.
-        XCTAssertEqual(
-            BoardCardView.toolChipLabel(tool: "claude",
-                                        model: "claude-opus-5[1m]"),
-            "claude · opus-5[1m]")
-    }
-
-    func testTheChipKeepsAPrefixWhoseRemainderIsOnlyAVersion() {
-        // `grok · 4.5` names nothing. Repeating the word beats losing it.
-        XCTAssertEqual(BoardCardView.toolChipLabel(tool: "grok",
-                                                   model: "grok-4.5"),
-                       "grok · grok-4.5")
-    }
-
-    func testTheChipLeavesAnAliasAlone() {
-        XCTAssertEqual(BoardCardView.toolChipLabel(tool: "claude",
-                                                   model: "opus"),
-                       "claude · opus")
-    }
-
-    func testAnUnassignedCardSaysSoRatherThanNamingAModel() {
-        XCTAssertEqual(BoardCardView.toolChipLabel(tool: "", model: "opus"),
-                       "assign…")
-    }
-
     // MARK: - The draft
 
     func testADraftOpenedOnACardCopiesItsModel() throws {

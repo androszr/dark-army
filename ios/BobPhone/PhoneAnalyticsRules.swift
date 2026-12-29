@@ -35,6 +35,7 @@ enum PhoneScreen: String, CaseIterable {
     case sheetDecision = "sheet_decision"
     case sheetWorkFile = "sheet_work_file"
     case sheetNotification = "sheet_notification"
+    case sheetAgentSide = "sheet_agent_side"
     case agentChat = "agent_chat"
     case agentDetails = "agent_details"
     case agentTerminal = "agent_terminal"

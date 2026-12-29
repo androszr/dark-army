@@ -626,7 +626,7 @@ struct ChiefQueueView: View {
                     }
                 }
                 // Only this card is dimmed while its answer is held.
-                .opacity(isHeld ? 0.55 : 1)
+                .lookQuiet(isHeld, dark: 0.55)
                 if item.questions.isEmpty { undoBar(held) }
                 openButton(item)
                 statusLine(state, scope: ReceiptLedger.queueScope(item.id))
@@ -748,14 +748,15 @@ struct ChiefQueueView: View {
                     }
                     .disabled(busy)
                 }
-                TextField(ChiefQueuePane.otherLabel, text: Binding(
+                TextField("", text: Binding(
                     get: { current[index].text },
                     set: { words in
                         var next = current
                         next[index] = ChiefQueuePane.PartPick(option: 0, text: words)
                         picks[item.id] = next
                         lastPicked = item.id
-                    }))
+                    }), prompt: Text(ChiefQueuePane.otherLabel).foregroundStyle(Look.muted))
+                    .accessibilityLabel(ChiefQueuePane.otherLabel)
                     .textFieldStyle(.plain)
                     .lookFont(.body)
                     .foregroundStyle(Look.text)
@@ -902,9 +903,11 @@ struct ChiefQueueView: View {
                 }
                 if open {
                     HStack(spacing: 8) {
-                        TextField("Your answer", text: Binding(
+                        TextField("", text: Binding(
                             get: { typed },
-                            set: { otherText[item.id] = $0 }))
+                            set: { otherText[item.id] = $0 }),
+                                  prompt: Text("Your answer").foregroundStyle(Look.muted))
+                            .accessibilityLabel("Your answer")
                             .textFieldStyle(.roundedBorder)
                             .lookFont(.body)
                             .submitLabel(.send)

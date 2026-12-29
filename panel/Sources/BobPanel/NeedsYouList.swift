@@ -13,6 +13,7 @@ struct NeedsYouList: View {
     /// The picture the cards are read from; `agents` is its fleet.
     var snapshot = Snapshot()
     @ObservedObject var presses: AskPresses = .shared
+    @ObservedObject private var proposals = SettingProposalNeeds.shared
 
     static let width: CGFloat = 380
     static let maxHeight: CGFloat = 420
@@ -78,13 +79,14 @@ struct NeedsYouList: View {
     /// keyboard: the keys are the Dashboard's.
     private func entry(_ ask: Ask, live: Bool) -> some View {
         let item = needs.items.first { $0.id == ask.itemID }
+        let apply = proposals.apply(item)
         var corner: AnyView?
         if let dismiss, let item, item.wire.dismissable {
-            corner = AnyView(NeedsDismissButton(title: item.title) { dismiss.dismiss(item) })
+            corner = SettingProposalNeeds.dismiss(item, beside: apply) { dismiss.dismiss(item) }
         }
         return VStack(alignment: .leading, spacing: 1) {
             AskCard(ask: ask, from: .list, keyboard: false, wire: item?.wire,
-                    live: live, dismiss: corner,
+                    live: live, dismiss: corner, apply: apply,
                     open: item.map { item in
                         { _ in
                             close()
@@ -93,7 +95,7 @@ struct NeedsYouList: View {
                     },
                     presses: presses)
             .id(ask.proof)
-            if let item, let refusal = dismiss?.refusal(for: item) {
+            if let item, let refusal = dismiss?.refusal(for: item) ?? proposals.refusals[item.id] {
                 Text(refusal)
                     .lookFont(.fine)
                     .foregroundStyle(Look.danger)

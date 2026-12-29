@@ -190,3 +190,10 @@ The affected module and build path probe passed together: 87 tests.
 
 Why not automated: repository tests cannot reload another native host's frozen
 role roster or prove that host accepted the canonical custom-role spawn.
+
+## Which terminal the close-out may close
+
+`close-out.sh --close` and the closes that `--plan` and `--done` make check
+who is asking: Grok by `GROK_SESSION_ID`, Codex by exact `CODEX_THREAD_ID` /
+`CODEX_SESSION_ID` and Dark Army's receipt, Claude by ancestry. One close
+request, never `/clear`; a refusal is repeated to the person, never retried.

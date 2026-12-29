@@ -48,7 +48,7 @@ class Proposable:
 
 
 PROPOSABLE = (
-    Proposable("board_compact", "set_board_compact", "Compact cards"),
+    Proposable("board_compact", "set_board_compact", "showing the board as lines"),
     Proposable("notification_sound", "set_notification_sound",
                "the notification sound"),
     Proposable("notification_banners", "set_notification_banners",
@@ -87,7 +87,7 @@ OUTSIDE_LIST_REFUSAL = (
     "'{asked}' is not a setting Lead Agents may propose. The kill "
     "switch, phone access and pairing, the desk key, autopilot and starting "
     "sessions, accounts, analytics and maintenance are never proposed. Lead "
-    "Agents may propose only: Compact cards, the "
+    "Agents may propose only: showing the board as lines, the "
     "notification sound, notification banners, the cyber cursor, Terminals "
     "as a chat, and marking sessions stuck on the same failure. On a Chief "
     "Agent hand-off that quotes the person asking for this change, press its "
@@ -122,7 +122,7 @@ def proposable(setting) -> Optional[Proposable]:
 
 
 def sentence(setting: Proposable, on: bool) -> str:
-    """`Turn Compact cards on?`: the one line the person reads."""
+    """`Turn showing the board as lines on?`: the one line the person reads."""
     return f"Turn {setting.phrase} {'on' if on else 'off'}?"
 
 

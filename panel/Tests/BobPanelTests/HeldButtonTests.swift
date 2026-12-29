@@ -12,13 +12,6 @@ final class HeldButtonTests: XCTestCase {
     }
 
     @MainActor
-    func testTitleOnlyDraftIsNotHeld() {
-        let state = BoardState()
-        state.editor.draft.title = "A card"
-        XCTAssertNil(state.saveHoldReason(preparing: false))
-    }
-
-    @MainActor
     func testTruncatedPromptSaysWaitingForTheFullInstructions() {
         let state = BoardState()
         state.editor.draft.title = "A card"
@@ -42,36 +35,36 @@ final class HeldButtonTests: XCTestCase {
     /// would drop keystrokes in the live sibling.
     @MainActor
     func testFetchedCardDoesNotClobberAnUntruncatedSibling() {
-        let state = BoardState()
-        state.editor.draft.prompt = "typed while waiting"
-        state.editor.draft.promptTruncated = false
-        state.editor.draft.summary = "preview"
-        state.editor.draft.summaryTruncated = true
+        let model = CardWindowModel(id: "a")
+        model.editor.draft.prompt = "typed while waiting"
+        model.editor.draft.promptTruncated = false
+        model.editor.draft.summary = "preview"
+        model.editor.draft.summaryTruncated = true
         var full = BoardCard()
         full.prompt = "server prompt"
         full.summary = "full description"
-        state.applyFetchedCard(full)
-        XCTAssertEqual(state.editor.draft.prompt, "typed while waiting")
-        XCTAssertFalse(state.editor.draft.promptTruncated)
-        XCTAssertEqual(state.editor.draft.summary, "full description")
-        XCTAssertFalse(state.editor.draft.summaryTruncated)
+        model.applyFetchedCard(full)
+        XCTAssertEqual(model.editor.draft.prompt, "typed while waiting")
+        XCTAssertFalse(model.editor.draft.promptTruncated)
+        XCTAssertEqual(model.editor.draft.summary, "full description")
+        XCTAssertFalse(model.editor.draft.summaryTruncated)
     }
 
     @MainActor
     func testFetchedCardDoesNotClobberATypedSummary() {
-        let state = BoardState()
-        state.editor.draft.prompt = "preview"
-        state.editor.draft.promptTruncated = true
-        state.editor.draft.summary = "typed while waiting"
-        state.editor.draft.summaryTruncated = false
+        let model = CardWindowModel(id: "a")
+        model.editor.draft.prompt = "preview"
+        model.editor.draft.promptTruncated = true
+        model.editor.draft.summary = "typed while waiting"
+        model.editor.draft.summaryTruncated = false
         var full = BoardCard()
         full.prompt = "full instructions"
         full.summary = "server summary"
-        state.applyFetchedCard(full)
-        XCTAssertEqual(state.editor.draft.prompt, "full instructions")
-        XCTAssertFalse(state.editor.draft.promptTruncated)
-        XCTAssertEqual(state.editor.draft.summary, "typed while waiting")
-        XCTAssertFalse(state.editor.draft.summaryTruncated)
+        model.applyFetchedCard(full)
+        XCTAssertEqual(model.editor.draft.prompt, "full instructions")
+        XCTAssertFalse(model.editor.draft.promptTruncated)
+        XCTAssertEqual(model.editor.draft.summary, "typed while waiting")
+        XCTAssertFalse(model.editor.draft.summaryTruncated)
     }
 
     /// A card whose snapshot copy is truncated is not "edited" once the full
@@ -79,34 +72,34 @@ final class HeldButtonTests: XCTestCase {
     /// link stays live and Discard never writes the cut copy back.
     @MainActor
     func testOpenedDraftReadsTheFetchedFullText() {
-        let state = BoardState()
+        let model = CardWindowModel(id: "a")
         var live = BoardCard()
         live.prompt = "cut copy"
         live.promptTruncated = true
         live.summary = "cut summary"
         live.summaryTruncated = true
-        state.editor.draft = BoardDraft(live)
-        XCTAssertEqual(state.openedDraft(for: live).prompt, "cut copy")
+        model.editor.draft = BoardDraft(live)
+        XCTAssertEqual(model.openedDraft(for: live).prompt, "cut copy")
         var full = live
         full.prompt = "the whole instructions"
         full.promptTruncated = false
         full.summary = "the whole summary"
         full.summaryTruncated = false
-        state.applyFetchedCard(full)
-        let opened = state.openedDraft(for: live)
-        XCTAssertEqual(opened.prompt, state.editor.draft.prompt)
-        XCTAssertEqual(opened.summary, state.editor.draft.summary)
+        model.applyFetchedCard(full)
+        let opened = model.openedDraft(for: live)
+        XCTAssertEqual(opened.prompt, model.editor.draft.prompt)
+        XCTAssertEqual(opened.summary, model.editor.draft.summary)
         XCTAssertFalse(opened.promptTruncated)
     }
 
     /// A card sent whole ignores a stale fetched copy.
     @MainActor
     func testOpenedDraftIgnoresFetchedTextForAWholeCard() {
-        let state = BoardState()
-        state.editor.fetchedPrompt = "stale"
+        let model = CardWindowModel(id: "a")
+        model.editor.fetchedPrompt = "stale"
         var live = BoardCard()
         live.prompt = "whole"
-        XCTAssertEqual(state.openedDraft(for: live).prompt, "whole")
+        XCTAssertEqual(model.openedDraft(for: live).prompt, "whole")
     }
 
     @MainActor

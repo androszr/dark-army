@@ -52,6 +52,6 @@ final class AwayLinkBannerTests: XCTestCase {
             RelayHealth.self, from: Data(#"{"state": "bad-address"}"#.utf8))
         XCTAssertEqual(
             SettingsMenuModel.awayHealthLine(device, health: health),
-            "away link off: the saved relay address cannot work — fix it under Relay address…")
+            "Away link: the saved relay address cannot work. Fix it under Relay address…")
     }
 }

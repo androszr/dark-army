@@ -846,7 +846,7 @@ struct BoardView: View {
                     if let face = tile.face {
                         LookFace(slug: face.slug, state: face.state, size: BoardTile.faceSize)
                             .padding(Look.Size.edge)
-                            .opacity(leaving ? 0.45 : 1)
+                            .lookQuiet(leaving, dark: 0.45)
                             .allowsHitTesting(false)
                             .accessibilityHidden(true)
                     }

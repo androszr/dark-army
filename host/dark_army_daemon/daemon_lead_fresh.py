@@ -85,8 +85,10 @@ class LeadFreshMixin:
         """The person's own keys or message reached a Lead tab: the tab is
         theirs until the Lead is handed another job. Never raises."""
         try:
+            self._delivery_keys(session_id, data, handle)
             if not lead_fresh.is_person_typing(data):
                 return
+            self._note_typed(session_id, handle)
             self._lead_person_entered(session_id, data, handle)
             tab, sid = self._lead_tab_by(session_id, handle)
             if not tab:

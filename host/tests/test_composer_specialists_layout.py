@@ -1,6 +1,6 @@
 """The composer shows the specialists as faces only, not as a typed list.
 
-Both composers — the panel's `BoardCardSheet` in composer mode and the phone's
+Both composers — the panel's `BoardCardSheet`  and the phone's
 `ComposerView` — used to draw an "expected specialists" text box with the
 `SpecialistGrid` of faces directly under it, listing the same names twice.
 The box is gone from both composers; the faces sit under a short caption in
@@ -25,27 +25,15 @@ PANEL = ROOT / "panel" / "Sources" / "BobPanel" / "BoardCardSheet.swift"
 DRAFTS = ROOT / "panel" / "Sources" / "BobPanel" / "Drafts.swift"
 
 PHONE_GRID = "AreaGrid(selected: $area)"
-PANEL_GRID = "areaPicker"
-PANEL_EDITOR = "TextEditor(text: $editor.draft.workflow)"
+PANEL_GRID = "composerSpecialists"
+EDIT_PAGE = ROOT / "panel" / "Sources" / "BobPanel" / "CardEditMode.swift"
+PANEL_EDITOR = 'LookField("Expected specialists", text: $editor.draft.workflow'
 
 
 def _read(path: Path) -> str:
     if not path.exists():
         pytest.fail(f"{path} is missing")
     return path.read_text(encoding="utf-8")
-
-
-def test_phone_composer_has_no_specialists_box():
-    phone = _read(PHONE)
-    assert 'field("expected specialists"' not in phone
-    assert '"composer.specialists"' not in phone
-
-
-def test_phone_grid_sits_after_the_instructions():
-    phone = composer_text()
-    i_notes = phone.index('mic: "composer.notes")')
-    i_grid = phone.index(PHONE_GRID)
-    assert i_notes < i_grid
 
 
 def test_phone_grid_has_a_caption():
@@ -67,14 +55,8 @@ def test_phone_grid_is_guarded_on_the_same_empty_test_as_the_grid():
 
 
 def test_panel_typed_specialists_only_outside_composer():
-    panel = _read(PANEL)
-    assert panel.count(PANEL_EDITOR) == 1
-    i_editor = panel.index(PANEL_EDITOR)
-    i_if = panel.rindex("if isComposer {", 0, i_editor)
-    branch = panel[i_if:i_editor]
-    assert "} else {" in branch, "the typed editor is in the else branch"
-    assert 'field("Expected specialists"' in panel
-    assert panel.count('field("Expected specialists"') == 1
+    assert "$editor.draft.workflow" not in _read(PANEL)
+    assert _read(EDIT_PAGE).count(PANEL_EDITOR) == 1
 
 
 def test_panel_grid_between_prompt_and_observation():
@@ -84,7 +66,7 @@ def test_panel_grid_between_prompt_and_observation():
     i_grid = phase_two.index(PANEL_GRID)
     i_prompt = phase_two.index("instructionsField")
     i_obs = phase_two.index("specialistObservation", i_grid)
-    assert i_grid < i_prompt < i_obs
+    assert i_prompt < i_grid < i_obs
 
 
 def test_workflow_still_rides_the_card():
@@ -92,8 +74,7 @@ def test_workflow_still_rides_the_card():
     phone = composer_text()
     assert 'fields["workflow"] = workflow' in phone
     assert "workflow: workflow" in phone
-    panel = _read(PANEL)
-    assert '"workflow": draft.workflow' in panel
+    assert '"workflow": d.workflow' in _read(PANEL.parent / "CardWindowModel.swift")
     drafts = _read(DRAFTS)
     i_keep = drafts.index("worthKeeping")
     i_end = drafts.index("\n    }", i_keep)

@@ -119,5 +119,17 @@ final class DecisionMarkTests: XCTestCase {
         try? await Task.sleep(nanoseconds: 30_000_000)
         XCTAssertEqual(sent, [.answer("c", words: "Drop \u{2014} gone",
                                       question: "Which? (1) a (2) b")])
+
+        // A choice the Mac refused goes once typed words landed; another
+        // step's refusal stays.
+        let refused = BoardState()
+        let page = BoardCardActions(state: refused, client: client, presses: presses)
+        page.noteAnswer("c", ActionResult(ok: false, detail: "It changed"))
+        XCTAssertEqual(refused.refusals["c"], "It changed")
+        page.noteAnswer("c", ActionResult(ok: true, detail: ""))
+        XCTAssertEqual(refused.refusals["c"], "")
+        refused.refuse("c", "No room", press: .start)
+        page.noteAnswer("c", ActionResult(ok: true, detail: ""))
+        XCTAssertEqual(refused.refusals["c"], "No room")
     }
 }

@@ -21,6 +21,7 @@ final class TerminalTabRulesTests: XCTestCase {
 
     private func card(_ column: String, kind: String = "") -> BoardCard {
         var card = BoardCard()
+        card.sessionId = "s"
         card.column = column
         card.kind = kind
         return card
@@ -79,11 +80,62 @@ final class TerminalTabRulesTests: XCTestCase {
                        "The session ends. The goal stays in In progress. This cannot be undone.")
     }
 
+    /// A card put back by hand is still its session's: the close finishes it.
     func testAnotherCardAndNone() {
-        XCTAssertEqual(words(ask(agent(canClose: true), card("prep")))?.detail,
-                       "The session ends. Its card stays where it is. This cannot be undone.")
-        XCTAssertEqual(words(ask(agent(canClose: true), nil))?.detail,
-                       "The session ends. This cannot be undone.")
+        func said(_ card: BoardCard?) -> String? {
+            words(ask(agent(canClose: true), card))?.detail
+        }
+        XCTAssertEqual(said(card("backlog")),
+                       "The session ends. Its card moves to Done with it. This cannot be undone.")
+        var planned = card("prep")
+        planned.sessionId = ""
+        var asking = card("backlog")
+        asking.decisionDue = true
+        for card in [card("done"), planned, asking] {
+            XCTAssertEqual(said(card),
+                           "The session ends. Its card stays where it is. This cannot be undone.")
+        }
+        XCTAssertEqual(said(nil), "The session ends. This cannot be undone.")
+    }
+
+    /// A session that worked several cards: the open one is what a close moves.
+    func testTheOpenCardIsReadBeforeAFinishedOne() {
+        var board = Board()
+        board.cards = [card("done"), card("in_progress")]
+        XCTAssertEqual(TerminalCloseRule.card(for: "s", on: board)?.column, "in_progress")
+        board.cards = [card("done")]
+        XCTAssertEqual(TerminalCloseRule.card(for: "s", on: board)?.column, "done")
+        XCTAssertNil(TerminalCloseRule.card(for: "", on: board))
+    }
+
+    /// The agent's page and a window of its own, where an ended session has its
+    /// Close terminal row: the press only asks, whatever becomes of the card.
+    @MainActor
+    func testClosingATerminalAsksFirstWhateverItsCardDoes() {
+        let client = DaemonClient(), desk = TerminalTabDesk(), actions = RowActions()
+        var snap = Snapshot()
+        snap.agents.finished = [agent(canClose: true)]
+        let closer = TerminalCloser(session: "s", client: client, desk: desk, actions: actions)
+        func asked(_ card: BoardCard?, _ stamp: Double) -> String? {
+            snap.generatedAt = stamp
+            snap.board.cards = card.map { [$0] } ?? []
+            client.apply(snap, normalized: "\(stamp)", via: "test")
+            desk.question = nil
+            closer.press(byKey: false)
+            XCTAssertFalse(actions.isWrappingUp(snap.agents.finished[0]),
+                           "Close terminal closed it without asking")
+            return closer.question.wrappedValue?.detail
+        }
+        XCTAssertEqual(asked(nil, 1), "The session ends. This cannot be undone.",
+                       "Close terminal, no card")
+        XCTAssertEqual(asked(card("done"), 2),
+                       "The session ends. Its card stays where it is. This cannot be undone.",
+                       "Close terminal, a card that stays")
+        XCTAssertTrue(asked(card("in_progress"), 3)?.contains("Its card is finished with it") == true,
+                      "Close terminal, a card that moves")
+        // Another agent's page never shows it.
+        XCTAssertNil(TerminalCloser(session: "t", client: client, desk: desk, actions: actions)
+            .question.wrappedValue)
     }
 
     func testAWorkingAgentIsOfferedStop() {
@@ -118,9 +170,10 @@ final class TerminalTabRulesTests: XCTestCase {
     func testTheMenuWithAndWithoutACardRenamedOrNot() {
         XCTAssertEqual(TerminalTabMenu.items(hasCard: true, renamed: true).map(\.title),
                        ["Open agent", "Open card", "Rename\u{2026}", "Reset name", "",
-                        "Close terminal\u{2026}"])
+                        "Move to a new window", "", "Close terminal\u{2026}"])
         XCTAssertEqual(TerminalTabMenu.items(hasCard: false, renamed: false).map(\.title),
-                       ["Open agent", "Rename\u{2026}", "", "Close terminal\u{2026}"])
+                       ["Open agent", "Rename\u{2026}", "", "Move to a new window", "",
+                        "Close terminal\u{2026}"])
     }
 
     func testTheLeadMenu() {

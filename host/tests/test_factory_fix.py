@@ -1,4 +1,4 @@
-"""The Delivery Lead's repair rules (`factory_fix.py`)."""
+"""The Delivery Agent's repair rules (`factory_fix.py`)."""
 
 from __future__ import annotations
 

@@ -116,7 +116,8 @@ final class TerminalTabDesk: ObservableObject {
         closedHere.removeValue(forKey: id)
     }
 
-    /// × (or the menu, or a key) on a session's tab.
+    /// × (or the menu, or a key) on a session's tab: it only ever asks. An
+    /// ended session is gone for good too once its terminal closes.
     func press(_ id: String, byKey: Bool, facts: TerminalCloseFacts?) {
         forgetRefusal(id)
         guard let facts, !facts.busy else { return }

@@ -271,16 +271,21 @@ says nothing is `quiet_launch.py`.
 
 ## An agent's first press
 
-The first **start** of the Chief Agent, the Delivery Lead, Support Agents or
-Scout, wherever it is pressed, says what it runs on and may do, with an
-**Open** button (`FirstVisitGate`, `panel-position.json` key `agents_visited`);
-a spoken hold that would start the Chief Agent is refused instead. Opening one
-that already runs never asks. Nor does one this Mac has opened before:
-`mission.opened` on the state frame, from `mission.json`'s `opened` list and,
-for what came before it, Scout's switch, the Delivery Lead's record and the
-Chief Agent's own questions. A Mac whose setup was complete without the list
-being shown counts as having opened all four; one shown the list counts none,
-even after completing it.
+The first **start** of the Chief Agent, the Delivery Agent, Support Agents or
+the Scout Agent, wherever it is pressed, says what it runs on and may do, with
+an **Open** button (`FirstVisitGate`, `panel-position.json` key
+`agents_visited`); a spoken hold, or a message written to the closed Chief
+Agent, that would start him is refused instead. His own sentence says that the
+Scout Agent and the Delivery Agent open with him, and nothing opens before his
+**Open**. Opening one that already runs never asks, except the Scout Agent: the
+person's first visit to his page turns his daily reading on, so it asks first
+although he is there, and **Not now** leaves the reading off. Nor does one this
+Mac has opened before: `mission.opened` on the state frame, from
+`mission.json`'s `opened` list (never one that opened beside the Chief Agent)
+and, for what came before it, the Scout Agent's switch, the Delivery Agent's
+record and the Chief Agent's own questions. A Mac whose setup was complete
+without the list being shown counts as having opened all four; one shown the
+list counts none, even after completing it.
 
 ## Denied notifications
 

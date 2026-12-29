@@ -36,10 +36,13 @@ from __future__ import annotations
 import logging
 import os
 import shutil
+import subprocess
 import tempfile
 import time
 from pathlib import Path
 from typing import Callable, Optional
+
+from dark_army_daemon.subprocess_env import clean_env
 
 logger = logging.getLogger("dark-army.notifier")
 
@@ -235,6 +238,20 @@ def bundle_identity() -> str:
         return NSBundle.mainBundle().bundleIdentifier() or ""
     except Exception:
         return ""
+
+
+def bundle_draws_buttons() -> bool:
+    """Whether macOS puts buttons on our notifications. It leaves them out for
+    an ad-hoc signature; a signature nobody could read counts as a real one, so
+    only a known "no" is ever said. Blocking: a worker's call."""
+    try:
+        from Foundation import NSBundle
+        out = subprocess.run(
+            ["/usr/bin/codesign", "-dv", str(NSBundle.mainBundle().bundlePath())],
+            capture_output=True, text=True, timeout=10, env=clean_env())
+        return out.returncode != 0 or "Signature=adhoc" not in out.stderr
+    except Exception:
+        return True
 
 
 def _portrait_dir() -> Optional[Path]:

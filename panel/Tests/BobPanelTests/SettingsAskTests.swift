@@ -113,7 +113,7 @@ final class SettingsAskTests: XCTestCase {
 
     func testNoOtherActionAsks() {
         for action: SettingsRow.CustomAction in [
-            .enrolFolder, .pairDevice, .relayAddress, .addAccount, .measureScratch,
+            .enrolFolder, .pairDevice, .relayAddress(openLive: false), .addAccount, .measureScratch,
             .accessLog, .newLook, .designSystem, .awayDays(deviceId: "abc", days: 7),
         ] {
             XCTAssertFalse(SettingsAsks.asks(action), "\(action)")

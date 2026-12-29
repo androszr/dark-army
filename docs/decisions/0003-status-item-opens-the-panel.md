@@ -1,6 +1,6 @@
 # 0003. The status item opens the panel
 
-- **Status:** standing
+- **Status:** superseded by 0009
 - **Decided:** 2026-08-15
 - **Source:** `docs/menubar-strip-contract.md`; `docs/context-host.md` *dark_army_menubar*; `_install_emergency_menu_if_needed()`
 

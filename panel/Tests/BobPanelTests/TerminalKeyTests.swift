@@ -112,13 +112,14 @@ final class TerminalKeyTests: XCTestCase {
         XCTAssertEqual(verdict(right, [.command, .option]), .nobody)
     }
 
-    /// ⌥⌘1 / ⌥⌘2 / ⌥⌘3 show the agent detail's Summary, Card and Terminal
-    /// tabs, matched by key code (18, 19, 20) so a layout with Shifted digits
+    /// ⌥⌘1 to ⌥⌘4 show the agent detail's Summary, Card, Chat and Terminal
+    /// tabs, matched by key code (18 to 21) so a layout with Shifted digits
     /// still works.
     func testTheDetailTabChordsAreTriage() {
         XCTAssertEqual(verdict(18, [.command, .option], "1"), .triage(.showSummary))
         XCTAssertEqual(verdict(19, [.command, .option], "2"), .triage(.showCard))
-        XCTAssertEqual(verdict(20, [.command, .option], "3"), .triage(.showTerminal))
+        XCTAssertEqual(verdict(20, [.command, .option], "3"), .triage(.showChat))
+        XCTAssertEqual(verdict(21, [.command, .option], "4"), .triage(.showTerminal))
         // Whatever the layout types on the key, the key code decides.
         XCTAssertEqual(verdict(18, [.command, .option], "&"), .triage(.showSummary))
     }
@@ -129,7 +130,6 @@ final class TerminalKeyTests: XCTestCase {
             (18, [.option], "1"),                        // ⌥1 composes
             (18, [.control, .option, .command], "1"),    // ⌃⌥⌘1
             (18, [.shift, .option, .command], "1"),      // ⇧⌥⌘1
-            (21, [.option, .command], "4"),              // ⌥⌘4
         ]
         for (code, flags, chars) in misses {
             if case .triage = verdict(code, flags, chars) {

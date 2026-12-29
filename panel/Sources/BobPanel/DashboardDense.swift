@@ -180,21 +180,12 @@ enum DashboardDense {
     static let listCap = 8
 }
 
-/// What a card verb pressed away from the board does: it opens the card
-/// window, and arms the board's own slot where the board would.
+/// Whether a card's Done reaches a session, which asks before it is sent.
 enum CardVerbRoute {
     /// Done reaches a live session and types `/clear`, so it confirms. Codex
     /// cards keep the plain press.
     static func doneClears(_ card: BoardCard) -> Bool {
         card.tool != "codex" && (card.isDispatching
             || (card.linkState == "live" && !card.sessionId.isEmpty))
-    }
-
-    static func arms(_ verb: CardActionWeight.Verb, card: BoardCard) -> Bool {
-        switch verb {
-        case .reviewMerge: return true
-        case .done: return doneClears(card)
-        default: return false
-        }
     }
 }

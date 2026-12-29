@@ -77,14 +77,6 @@ final class PanelScaleTests: XCTestCase {
         XCTAssertEqual(missing.height, 1085)
     }
 
-    func testClampedWithoutScaleKeepsTodaysFloor() {
-        let visible = NSRect(x: 0, y: 0, width: 1600, height: 1000)
-        let sliver = NSRect(x: 100, y: 100, width: 40, height: 30)
-        let frame = PanelPlacement.clamped(sliver, to: visible)
-        XCTAssertEqual(frame.width, PanelPlacement.minWidth)
-        XCTAssertEqual(frame.height, PanelPlacement.minHeight)
-    }
-
     func testGrownFrameOnTheWayUpMultipliesTheCurrentSize() {
         let current = NSRect(x: 100, y: 80, width: 1400, height: 800)
         let visible = NSRect(x: 0, y: 0, width: 3000, height: 2000)

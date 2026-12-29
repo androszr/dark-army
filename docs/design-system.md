@@ -143,7 +143,18 @@ palette) answers in light with a colour of the look (`Color.inLight`,
 The dark values are untouched, and the app still draws dark. A new colour
 takes a `Look` name, never a typed value
 (`host/tests/test_phone_light.py`). The terminal and a full-size picture stay
-dark in both looks, and so do the widgets and the Lock Screen card.
+dark in both looks, and so do the widgets, the Lock Screen card and the small
+square faces (`PixelMark`): the state rule lies on a portrait lit for the dark.
+
+**No faint word.** `subtle` is never drawn under full strength; `muted` and an
+accent word never under 0.9; an accent word lies on an accent wash of at most
+14%. A word that should step back takes the next ink (`text`, `muted`,
+`subtle`); a row that steps back takes `lookQuiet`, which fades it in dark and
+turns it grey, unfaded, in light; a pressable row or card that is off for a
+moment takes `lookPress` for the same reason. Only a picture may fade. A
+switched-off control may be fainter. `tools/phone_text_contrast.swift` measures
+the light pictures against 4.5:1, with
+`tools/phone_text_contrast_exceptions.tsv` as its only exceptions.
 
 ## The Mac's new look
 

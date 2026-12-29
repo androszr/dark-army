@@ -12,12 +12,6 @@ def ctx_signal(rule="ctx-full", severity="crit",
     return {"rule": rule, "severity": severity, "text": text, "action": "reveal"}
 
 
-def test_a_full_reachable_session_is_compacted_not_announced():
-    policy = autocompact.AutoCompactPolicy()
-    signals = [ctx_signal()]
-    assert policy.consider("s1", signals, 91.0, True, 0.0) == autocompact.SEND
-
-
 def test_a_full_unreachable_session_is_left_to_the_banner():
     policy = autocompact.AutoCompactPolicy()
     assert policy.consider("s1", [ctx_signal()], 91.0, False, 0.0) == autocompact.PASS

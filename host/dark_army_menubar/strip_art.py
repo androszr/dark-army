@@ -19,6 +19,8 @@ it, and only on the main thread.
 
 from __future__ import annotations
 
+import math
+
 # --- The Cipher figure -------------------------------------------------------
 #
 # Drawn on a 14 x 18 unit grid, y down (the drawing handler is flipped), and
@@ -235,15 +237,18 @@ def cipher_image(pose: str, frame: int, dark: bool, height_pt: float, inks: dict
 
 # --- The usage ring ----------------------------------------------------------
 #
-# Up to three concentric arcs in one 16pt circle, one per provider, each in a
-# fixed lane so the lane is the legend: Claude outside, Grok in the middle,
-# Codex inside. 16pt where the stack it replaces was 36.5pt.
+# One arc for one limit, with a dot where the clock stands in that limit's
+# window: the window's own small ring (`UsageBarRing`), at the strip's size.
 RING_PT = 16.0
-RING_STROKE = 1.75
-RING_RADII = {"claude": 7.0, "grok": 4.75, "codex": 2.5}
+RING_STROKE = 2.0
+RING_RADIUS = 6.5
+RING_DOT = 3.5                 # the elapsed dot's diameter
 # The shortest arc drawn for any non-zero reading, in degrees: at 1% the arc
 # is a dot, but "some" and "none" must not render alike.
 RING_MIN_DEGREES = 8.0
+# `MacLook`'s accent on a dark and a light bar: a limit with room left.
+CALM = {True: (0x9B / 255, 0xE8 / 255, 0xA8 / 255),
+        False: (0x15 / 255, 0x6B / 255, 0x37 / 255)}
 
 
 def ring_sweep(percent) -> float:
@@ -256,49 +261,60 @@ def ring_sweep(percent) -> float:
     return max(RING_MIN_DEGREES, 360.0 * float(percent) / 100.0)
 
 
-def ring_image(rows, dark: bool, inks: dict, tier_of):
+def dot_centre(share: float) -> tuple[float, float]:
+    """Where the elapsed dot sits, y up, `share` (0 to 1) of the way round
+    clockwise from twelve o'clock."""
+    a = 2.0 * math.pi * share
+    return (RING_PT / 2.0 + RING_RADIUS * math.sin(a),
+            RING_PT / 2.0 + RING_RADIUS * math.cos(a))
+
+
+def ring_image(percent, elapsed, tier: str, dark: bool, inks: dict):
     """The usage ring as a resolution-independent `NSImage`.
 
-    `rows` is `((brand, percent_or_None), ...)`, only providers with a
-    reading; None is stale and draws a dashed lane with no arc. `tier_of`
-    is `menu_format.usage_tier`: neutral ink below 75%, amber to 90%, red
-    above — colour as an exception signal, abrupt on purpose. Each arc
-    starts at twelve o'clock and runs clockwise. Main thread only."""
-    from AppKit import NSImage, NSBezierPath
-    from Foundation import NSMakeSize, NSMakePoint
+    `percent` None is no live figure: a dashed ring with no arc. `elapsed` is
+    the share of the window's time that has gone, or None for no dot. `tier`
+    is `menu_format.usage_tier`'s: green, amber from 75%, red from 90%. The
+    arc starts at twelve o'clock and runs clockwise. Main thread only."""
+    from AppKit import NSBezierPath, NSColor, NSImage
+    from Foundation import NSMakePoint, NSMakeRect, NSMakeSize
 
-    neutral = inks["base"].colorWithAlphaComponent_(0.7 if dark else 0.6)
-    lanes = [(RING_RADII[brand], pct) for brand, pct in rows if brand in RING_RADII]
-    centre = RING_PT / 2.0
+    ink = {"crit": inks["crit"], "warn": inks["warn"]}.get(tier) \
+        or NSColor.colorWithSRGBRed_green_blue_alpha_(*CALM[bool(dark)], 1.0)
+    centre = NSMakePoint(RING_PT / 2.0, RING_PT / 2.0)
+
+    def circle():
+        path = NSBezierPath.bezierPath()
+        path.appendBezierPathWithArcWithCenter_radius_startAngle_endAngle_(
+            centre, RING_RADIUS, 0.0, 360.0)
+        path.setLineWidth_(RING_STROKE)
+        return path
 
     def draw(_rect):
-        for radius, pct in lanes:
-            track = NSBezierPath.bezierPath()
-            track.appendBezierPathWithArcWithCenter_radius_startAngle_endAngle_(
-                NSMakePoint(centre, centre), radius, 0.0, 360.0)
-            track.setLineWidth_(RING_STROKE)
-            if pct is None:
-                track.setLineDash_count_phase_([1.2, 1.4], 2, 0.0)
-                inks["ink3"].setStroke()
-            else:
-                inks["track"].setStroke()
-            track.stroke()
-            sweep = ring_sweep(pct)
-            if not sweep:
-                continue
-            tier = tier_of(pct)
-            (inks["crit"] if tier == "crit"
-             else inks["warn"] if tier == "warn" else neutral).setStroke()
-            arc = NSBezierPath.bezierPath()
+        track = circle()
+        if percent is None:
+            track.setLineDash_count_phase_([1.5, 2.0], 2, 0.0)
+            inks["ink3"].setStroke()
+        else:
+            ink.colorWithAlphaComponent_(0.25).setStroke()
+        track.stroke()
+        sweep = ring_sweep(percent)
+        if sweep:
+            ink.setStroke()
             if sweep >= 360.0:
-                arc.appendBezierPathWithArcWithCenter_radius_startAngle_endAngle_(
-                    NSMakePoint(centre, centre), radius, 0.0, 360.0)
+                circle().stroke()
             else:
+                arc = NSBezierPath.bezierPath()
                 arc.appendBezierPathWithArcWithCenter_radius_startAngle_endAngle_clockwise_(
-                    NSMakePoint(centre, centre), radius, 90.0, 90.0 - sweep, True)
-            arc.setLineWidth_(RING_STROKE)
-            arc.setLineCapStyle_(1)                # round
-            arc.stroke()
+                    centre, RING_RADIUS, 90.0, 90.0 - sweep, True)
+                arc.setLineWidth_(RING_STROKE)
+                arc.setLineCapStyle_(1)                # round
+                arc.stroke()
+        if elapsed is not None:
+            x, y = dot_centre(elapsed)
+            inks["base"].setFill()
+            NSBezierPath.bezierPathWithOvalInRect_(NSMakeRect(
+                x - RING_DOT / 2.0, y - RING_DOT / 2.0, RING_DOT, RING_DOT)).fill()
         return True
 
     return NSImage.imageWithSize_flipped_drawingHandler_(

@@ -320,9 +320,8 @@ def test_the_tile_names_who_usually_takes_the_job():
 def test_both_composers_draw_the_grid():
     """The call sites, one per surface, in the same place on each."""
     panel = _read(PANEL_CARD_SHEET)
-    assert "AreaGrid(selected: $editor.draft.area)" in panel
-    # Composer only: a face on a real card would read as a stage that ran.
-    assert "if isComposer {" in panel
+    # The Mac's new-card window says the grid's own words in one list.
+    assert "AreaGrid.label($0)" in panel and "value: $editor.draft.area" in panel
     phone = composer_text()
     assert "AreaGrid(selected: $area)" in phone
 

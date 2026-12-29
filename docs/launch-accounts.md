@@ -322,6 +322,10 @@ script must never leave that folder's sessions reporting nothing. The channel is
 with the CLI run under `CLAUDE_CONFIG_DIR=<folder>`, remove-first, keyed on a
 per-folder signature in `channel-install-accounts.json`.
 
+Adding one is a sheet in Settings ▸ Accounts: a name, a new folder or one the
+person has, and what will be written, above **Set up**. It waits for the answer
+and keeps the name on a refusal (`docs/settings-window.md`).
+
 Remove takes Dark Army's groups, status line and channel back out (after a
 copy) and forgets the account; the folder and its sign-in stay. Removing the
 pinned account sets the choice to Main. A set-up that worked with
@@ -392,7 +396,7 @@ precedence over `limit_resume`, is `docs/session-state-contract.md`,
   than one account on starts these moves with no press) and the master switch,
   the Chief Agent's tab and Lead Agents' main terminal and tabs are moved
   before their limit. The roles are `EARLY_ROLES` (`chief`, `lead`,
-  `lead_tab`): the Delivery Lead and Scout are tabs of the same kind and are
+  `lead_tab`): the Delivery Agent and the Scout Agent are tabs of the same kind and are
   left out, as are card runs and ad-hoc terminals. The marks are
   `EARLY_FIVE_HOUR_PERCENT` (80) and `EARLY_SEVEN_DAY_PERCENT` (93), never
   later than the person's own two limits, on the account's current reading

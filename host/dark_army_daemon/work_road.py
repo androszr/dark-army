@@ -11,11 +11,13 @@ import math
 import re
 import statistics
 
-from . import merges
+from . import deploys, merges
 
 #: Cards listed per stage. The count beside them is always the whole number.
 ROW_CAP = 20
 LINE_CAP = 160
+#: Rows of the last stage: the next deploy carries more than a pile shows.
+DEPLOY_ROW_CAP = 100
 #: Finished cards that make a pile worth naming.
 MERGE_PILE = 3
 #: Hours to clear the pile, at the last day's pace, that make it slow.
@@ -138,6 +140,35 @@ def tests(runs, ahead: int, holder, root: str, now: float):
             "typical_min": typical, "slow": slow, "line": line}
 
 
+def outgoing(hit, running: bool = False) -> dict:
+    """What the next deploy carries, off the Deploy group's own reading
+    (`_deploy_cache`: `(read at, entry)`). Without a reading that can be
+    trusted it is not known, and `note` says why: never a 0."""
+    out = {"known": False, "count": 0, "other": 0, "more": 0,
+           "running": bool(running), "note": "", "cards": []}
+    entry = hit[1] if hit else None
+    if not hit:
+        out["note"] = "Not read yet"
+    elif not isinstance(entry, dict):
+        out["note"] = "Not a git project"
+    elif entry.get("read_failed"):
+        out["note"] = "Could not be read"
+    elif not entry.get("branch"):
+        out["note"] = "Not on a branch"
+    elif not entry.get("remote"):
+        out["note"] = "No remote set"
+    elif not entry.get("offered") and entry.get("reason") != deploys.NOTHING_REFUSAL:
+        # Another branch's cards are not what a deploy of main carries.
+        out["note"] = "Not on its main branch"
+    else:
+        cards = sorted(entry.get("cards") or (),
+                       key=lambda c: _stamp(c.get("at")) or math.inf)
+        out.update(known=True, count=len(cards), other=len(entry.get("other") or ()),
+                   more=int(entry.get("more") or 0),
+                   cards=[row(c, c.get("at")) for c in cards[:DEPLOY_ROW_CAP]])
+    return out
+
+
 def _plural(count: int, one: str, many: str) -> str:
     return f"{count} {one if count == 1 else many}"
 
@@ -170,10 +201,11 @@ def headline(road: dict, *, holds_queue: bool, paused: str, oldest: float,
 
 def compose(project: str, cards, done_cards, *, places: dict, held: str = "",
             holds_queue: bool = False, paused: str = "", log_lines=(),
-            test_line=None, slowed=frozenset(), now: float) -> dict:
+            test_line=None, slowed=frozenset(), deploy=None, now: float) -> dict:
     """One project's road. `cards` are the board's own published cards,
     `done_cards` the store's finished ones, `places` its `queue_lines` entry,
-    `slowed` the short ids of the cards slowed for a merge."""
+    `slowed` the short ids of the cards slowed for a merge, `deploy` what
+    `outgoing` answered."""
     cards = [c for c in cards if str(c.get("project") or "") == project]
     done_cards = [c for c in done_cards if str(c.get("project") or "") == project]
     said = {c.get("id"): c for c in cards}
@@ -220,7 +252,8 @@ def compose(project: str, cards, done_cards, *, places: dict, held: str = "",
                       for c in waiting[:ROW_CAP]]},
         "main": {
             "landed": len(reached), "finished": finished,
-            "cards": [row(c, when) for when, c in reached[:ROW_CAP]]},
+            "cards": [row(c, when) for when, c in reached[:ROW_CAP]],
+            "deploy": deploy or outgoing(None)},
     }
     if test_line:
         road["tests"] = test_line

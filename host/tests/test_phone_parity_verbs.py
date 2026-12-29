@@ -361,9 +361,12 @@ def test_the_bot_never_list_is_exactly_these_four():
         # Opening the Chief Agent: the person's delegate, who starts cards
         # and presses Review & merge for them (`docs/chief-agent.md`).
         "chief_open",
-        # Opening the Delivery Lead starts a standing session
+        # Opening the Delivery Agent starts a standing session
         # (`docs/delivery-lead.md`).
         "delivery_open",
+        # The Scout Agent, who reads on the person's usage
+        # (`docs/scout-agent.md`).
+        "scout_open",
         # An answer to a queued question is a person's decision
         # (`test_chief_queue.py`).
         "chief_queue_answer", "chief_queue_snooze"}

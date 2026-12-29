@@ -238,7 +238,7 @@ struct BoardTile: View {
                 }
             }
         }
-        .opacity(facts.leaving ? 0.45 : 1)
+        .lookQuiet(facts.leaving, dark: 0.45)
     }
 
     @ViewBuilder

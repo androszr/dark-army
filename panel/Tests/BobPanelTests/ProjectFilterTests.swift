@@ -64,15 +64,6 @@ final class ProjectFilterTests: XCTestCase {
                                              allNames: []))
     }
 
-    func testSwitchRowsDropOnlyTheAllRow() {
-        let items = projectSwitchRows(selected: ["gone"],
-                                      allNames: ["a", ""])
-        XCTAssertEqual(items.compactMap(\.name), ["a", "", "gone"])
-        XCTAssertEqual(items.map(\.title), ["a", "Other", "gone"])
-        XCTAssertEqual(items.map(\.ticked), [false, false, true])
-        XCTAssertTrue(items.allSatisfy { $0.name != nil })
-    }
-
     // MARK: - The item list
 
     func testItemsLeadWithAllProjectsNeverTicked() {

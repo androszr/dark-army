@@ -49,16 +49,20 @@ decision that is really yours, it takes one tap:
 
 You can run every agent yourself. When there is more work than you want to
 steer, open a standing helper from the sidebar's **Team** list. None of them
-runs before you, or the Chief Agent, first open it. After that, Scout comes back
-by himself once a day.
+runs before you first open it or start the Chief Agent. When you start him, the
+Scout Agent and the Delivery Agent open beside him: each writes one line of
+greeting, does no other work and waits. Close one and it stays closed until you
+open it, or next start the Chief Agent. Opening Dark Army starts none of them;
+only the Scout Agent comes back by himself once a day, if his daily reading is
+on.
 
 | Who | What they do |
 |---|---|
 | **Chief Agent** | The one you talk to. He knows the whole board, hands work to the others, starts cards, decides on Review & merge and tells you what happened. He never writes code. |
 | **Lead Agents** | Up to four conversations that do what he, or you, ask: file cards, start them, press Review & merge. |
 | **Support Agents** | Read your code and answer questions on a free model on your own Mac, through [Ollama](https://ollama.com). They spend no Claude usage, are slower and weaker, and cannot file or start cards. |
-| **Delivery Lead** | Watches where cards get stuck and tells the Chief Agent. It can also repair Dark Army's own tools, behind a switch that is off by default. |
-| **Scout** | Reads your chosen sources once a day and writes a short brief, on your Claude usage. Opening him the first time turns this on; *Read every day* on his page turns it off. Only you can start building a card he suggests. |
+| **Delivery Agent** | Watches where cards get stuck and tells the Chief Agent. It can also repair Dark Army's own tools, behind a switch that is off by default. |
+| **Scout Agent** | Reads your chosen sources once a day and writes a short brief, on your Claude usage. Your first visit to his page on the Mac turns this on; *Read every day* there turns it off. Only you can start building a card he suggests. |
 
 None of them answers a permission prompt for you, and none pushes your code
 unless you say so.
@@ -112,7 +116,7 @@ You need:
    clone's own Python and enrols the clone itself as a project (its
    `.dark-army/key`), until the installed app repoints the login item at
    itself on its first launch. [Uninstall](#uninstall) removes it. Click the
-   face in the menu bar (either button) to open the window. **You'll see:** a
+   face in the menu bar to open the window. **You'll see:** a
    resting face in the menu bar, and the window with a five-step checklist at
    the top of its Dashboard.
 
@@ -251,8 +255,8 @@ folder and cannot run your projects' tests.
 ## Safety in brief
 
 - By default every listener is on loopback. What Dark Army itself sends out is in
-  SECURITY.md: usage reads, short helper calls to your assistant, Scout's sources
-  once you have opened him, Dark Army's own code to testing machines you add, and
+  SECURITY.md: usage reads, short helper calls to your assistant, the Scout Agent's sources
+  once you have visited his page, Dark Army's own code to testing machines you add, and
   anonymous usage counts once you add an analytics key. The agents and anything you deploy use the network as they need to.
 - The phone and away doors are off until you switch them on, and every frame
   through them is sealed with a key only your two devices hold.
@@ -262,7 +266,10 @@ folder and cannot run your projects' tests.
   cards too, once you open them. Settings → **Board** → *Dark Army may start
   sessions* removes starting entirely.
 - Some things run by themselves:
-  - **Scout**, once you have opened him. Each day Dark Army reads his sources
+  - The **Scout Agent** and the **Delivery Agent** open when you start the Chief
+    Agent, say hello in one line and wait.
+  - The **Scout Agent's daily reading**, once you have visited his page on the Mac
+    (*Read every day* there turns it off). Each day Dark Army reads his sources
     and, when something is new, opens him if he is closed. He writes a brief and
     can start up to ten deeper readings a day, each a card with its own session.
     He files a plan when you ask, or by himself behind a switch that is off.
@@ -290,7 +297,7 @@ What each part opens, sends and stores is in [SECURITY.md](SECURITY.md).
   agents building them, so you see where work waits.
 - **The Chief Agent beside every page.** Open his column and talk while you look
   at the board.
-- **Scout, the Delivery Lead and Testing Machines** joined the sidebar.
+- **The Scout Agent, the Delivery Agent and Testing Machines** joined the sidebar.
 - **Terminals as a chat.** Every terminal Dark Army hosts reads as a
   conversation; the raw screen is one press away.
 
@@ -299,8 +306,8 @@ What each part opens, sends and stores is in [SECURITY.md](SECURITY.md).
 **Nothing in the menu bar.** Check the log,
 `~/Library/Logs/DarkArmy/dark-army.log` (rotated nightly, kept 7 days).
 
-**The window does not open.** If the panel cannot run, an emergency menu
-appears on the menu-bar item with Open Log, Restart and Quit. From source,
+**The window does not open.** Click the menu-bar strip: it says why, with the
+log, Restart, Quit and the kill switch under it. From source,
 rebuild it with `cd panel && swift build -c release`.
 
 **No sessions appear.** Most often the project is not enrolled: enrol it from

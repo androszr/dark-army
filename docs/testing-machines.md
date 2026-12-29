@@ -126,6 +126,8 @@ login's own SwiftPM and Xcode caches, and in the simulator the app's data, setti
 and keychain. A host run keeps nothing compiled: its cache is in its own folder.
 So a green Swift run there stands for a card's run only; every merge check still
 runs here.
+Before it is used, only the kept folder itself is looked at, not the links inside
+it; a check of those follows.
 
 ## Battery and sleep
 

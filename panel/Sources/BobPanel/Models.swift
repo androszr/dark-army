@@ -102,6 +102,10 @@ struct Snapshot: Decodable {
     /// (docs/maintenance-runs.md). Absent from an older daemon, which decodes
     /// `available == false` and leaves the Maintenance group's switches alone.
     var maintenance = MaintenanceSection()
+    /// The links the iPhone sent to Magpie and how far each one got
+    /// (`MagpieLinks.swift`). Absent from an older daemon, which decodes
+    /// `supported == false`.
+    var magpie = MagpieSection()
     /// Lead Agents' Settings proposals and open request
     /// (`setting_asks`, loopback-only on the daemon; the phone gets nothing).
     /// Absent from an older daemon, which decodes `available == false` and
@@ -116,7 +120,7 @@ struct Snapshot: Decodable {
     /// loopback-only; `docs/local-model.md`, *Split traffic*). Absent from an
     /// older daemon: `mode == ""`, and Settings draws Off.
     var localSplit = LocalSplitSection()
-    /// How work flows and the Delivery Lead's fixes (`factory`,
+    /// How work flows and the Delivery Agent's fixes (`factory`,
     /// `DeliveryLead.swift`). Absent from an older daemon:
     /// `available == false`, and its strip draws nothing.
     var factory = FactorySection()
@@ -186,6 +190,7 @@ struct Snapshot: Decodable {
         case modelRouter
         case localSplit
         case factory
+        case magpie
         case testMachines
     }
 
@@ -196,7 +201,7 @@ struct Snapshot: Decodable {
         case power, vitals
         case needsYou = "needs_you"
         case fleetActivity = "fleet_activity"
-        case spend, flags, accounts, maintenance, factory
+        case spend, flags, accounts, maintenance, factory, magpie
         case localModel = "local_model"
         case workRoad = "work_road"
         case settingAsks = "setting_asks"
@@ -316,6 +321,9 @@ struct Snapshot: Decodable {
         if c.contains(.factory) {
             factory = try c.decode(FactorySection.self, forKey: .factory)
         } else { carried.insert(.factory) }
+        if c.contains(.magpie) {
+            magpie = try c.decode(MagpieSection.self, forKey: .magpie)
+        } else { carried.insert(.magpie) }
         if c.contains(.testMachines) {
             testMachines = try c.decode(TestMachinesSection.self, forKey: .testMachines)
         } else { carried.insert(.testMachines) }

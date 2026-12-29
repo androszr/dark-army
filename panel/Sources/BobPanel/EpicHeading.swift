@@ -1,40 +1,37 @@
 import SwiftUI
 
-/// An epic's heading in Prep and Backlog (`docs/epics.md`): the top of the
-/// epic's tray. A fold chevron, the name (an inline field while renaming) with
-/// its fact line under it (`BoardEpics.tallyLine`), in Backlog an
-/// armed-then-confirmed START that says how many it starts
-/// (`BoardEpics.startWord`), a ⋯ menu to rename or delete, and the epic's
-/// stage bar (`EpicStageBar`) — full width when open, short beside the name
-/// when folded. It is a drop target: a card dropped on it joins the epic.
+/// An epic's heading in Prep and Backlog (`docs/epics.md`), the top of its
+/// bordered group: a fold chevron, the name (a field while renaming), how many
+/// of its cards are done, a ⋯ with Rename and Delete epic, then its project
+/// and its stage bar, and in Backlog a Start that says how many it starts.
+/// Start and Delete ask first. It is a drop target: a card dropped on it joins
+/// the epic.
 ///
-/// The "No epic" heading (`showsMenu` false) is drawn as a quiet left-aligned
-/// divider instead — `BoardEpics.looseTitle`, the count and a hairline — so
-/// loose cards never look like a broken epic.
+/// A heading with no menu (`showsMenu` false: the loose cards, a goal's band)
+/// is a quiet divider with its name and number instead.
 ///
-/// No tooltip modifier — the panel's tooltip allowlist counts them
-/// (`test_panel_tooltips.py`) — so every control carries an accessibility
+/// No tooltip modifier: the panel's tooltip allowlist counts them
+/// (`test_panel_tooltips.py`), so every control carries an accessibility
 /// label instead.
 struct EpicHeading: View {
     let epicId: String
     let title: String
     let count: Int
     let folded: Bool
-    /// START is drawn only in Backlog, with dispatch on and a planned member
+    /// Start is drawn only in Backlog, with dispatch on and a planned member
     /// to start.
     let showsStart: Bool
-    let startArmed: Bool
-    /// Cards of this epic still in Prep, named in the fact line.
+    /// Cards of this epic still in Prep.
     let inPrep: Int
     let renaming: Bool
-    /// False on the "No epic" heading: it can be folded and takes a drop (out
-    /// of every epic) but is never renamed or deleted.
     var showsMenu = true
+    /// The epic's project, where the board shows several.
+    var project = ""
     /// The epic's cards per stage across the board (`BoardEpics.stageCounts`).
     var stages: [Int] = []
-    /// The planned members START would send.
+    /// The planned members Start would send.
     var planned = 0
-    /// The daemon's report or refusal from the last START, drawn under the line.
+    /// The daemon's report or refusal from the last Start, drawn under the bar.
     let report: String
     let onToggle: () -> Void
     let onStart: () -> Void
@@ -45,162 +42,244 @@ struct EpicHeading: View {
 
     @State private var draft = ""
     @State private var targeted = false
+    @State private var asking: LookAsk?
+    @FocusState private var naming: Bool
+
+    private var name: String { title.isEmpty ? "Epic" : title }
 
     var body: some View {
         Group {
             if showsMenu {
                 epicHeading
             } else {
-                looseDivider
+                divider
             }
         }
-        .background(targeted ? Theme.phosphor.opacity(0.14) : Color.clear)
+        .background {
+            if targeted {
+                RoundedRectangle(cornerRadius: Look.Radius.field, style: .continuous)
+                    .fill(Look.accentSoft)
+            }
+        }
         .dropDestination(for: String.self) { ids, _ in
             onDropCards(ids)
             return true
         } isTargeted: { targeted = $0 }
+        .lookAsk($asking)
     }
 
-    private var factLine: String {
-        let tally = BoardEpics.tallyLine(stages: stages, here: count)
-        return inPrep > 0 ? "\(tally) · +\(inPrep) in Prep" : tally
+    /// "1 of 4 done".
+    static func doneWords(_ stages: [Int]) -> String {
+        let total = stages.reduce(0) { $0 + max(0, $1) }
+        let done = stages.count == BoardEpics.stageRows.count ? max(0, stages[3]) : 0
+        return "\(done) of \(total) done"
+    }
+
+    /// What the group does not show by itself: how many a fold hides, and
+    /// the members that still need a plan.
+    private var elsewhere: String {
+        var parts: [String] = []
+        if folded { parts.append("\(max(0, count)) here") }
+        if inPrep > 0 { parts.append("\(inPrep) in Prep") }
+        return parts.joined(separator: " \u{00B7} ")
+    }
+
+    private var chevron: some View {
+        Image(systemName: folded ? "chevron.right" : "chevron.down")
+            .lookFont(.fine, .bold)
+            .foregroundStyle(Look.muted)
+            .frame(width: 12)
+            .accessibilityHidden(true)
     }
 
     private var epicHeading: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            HStack(spacing: 8) {
+        VStack(alignment: .leading, spacing: 6) {
+            HStack(spacing: 6) {
                 Button(action: onToggle) {
-                    HStack(spacing: 8) {
-                        Image(systemName: folded ? "chevron.right" : "chevron.down")
-                            .font(.system(size: 9, weight: .bold))
-                            .foregroundStyle(Theme.dim)
-                            .frame(width: 10)
+                    HStack(spacing: 6) {
+                        chevron
                         if !renaming {
-                            VStack(alignment: .leading, spacing: 2) {
-                                Text(title.isEmpty ? "Epic" : title)
-                                    .font(Theme.prose(13, weight: .semibold))
-                                    .foregroundStyle(Theme.text)
-                                    .lineLimit(1)
-                                Text(factLine)
-                                    .font(Theme.mono(10))
-                                    .foregroundStyle(Theme.dim)
-                                    .lineLimit(1)
-                            }
-                            if folded && !stages.isEmpty {
-                                EpicStageBar(stages: stages, height: 4)
-                                    .frame(width: 120)
-                            }
+                            Text(name)
+                                .lookFont(.body, .semibold)
+                                .foregroundStyle(Look.text)
+                                .lineLimit(2)
+                                .multilineTextAlignment(.leading)
+                            Spacer(minLength: 6)
+                            Text(Self.doneWords(stages))
+                                .lookFont(.detail)
+                                .foregroundStyle(Look.muted)
+                                .fixedSize()
                         }
                     }
                     .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
                 .clickable()
-                .accessibilityLabel(folded ? "Open epic \(title)" : "Fold epic \(title)")
+                .accessibilityLabel(folded ? "Open epic \(name)" : "Fold epic \(name)")
+                .accessibilityValue(Self.doneWords(stages))
                 if renaming {
-                    TextField("Epic name", text: $draft)
-                        .textFieldStyle(.plain)
-                        .font(Theme.prose(13, weight: .semibold))
-                        .foregroundStyle(Theme.text)
-                        .onSubmit { onRename(draft) }
-                        .onAppear { draft = title }
-                        .accessibilityLabel("Epic name")
+                    nameField
+                } else {
+                    menu
                 }
-                Spacer(minLength: 8)
-                if showsStart {
-                    Button(action: onStart) {
-                        Text(BoardEpics.startWord(planned: planned, armed: startArmed))
-                            .font(Theme.mono(10, weight: .semibold))
-                            .tracking(0.6)
-                            .foregroundStyle(startArmed ? Theme.amber : Theme.phosphor)
-                            .padding(.horizontal, 10)
-                            .frame(height: 24)
-                            .overlay(RoundedRectangle(cornerRadius: 6)
-                                .stroke(startArmed ? Theme.amber : Theme.phosphor, lineWidth: 1))
-                            .contentShape(Rectangle())
-                    }
-                    .buttonStyle(.plain)
-                    .clickable()
-                    .accessibilityLabel(startArmed
-                        ? "Confirm: start \(planned) planned cards in epic \(title)"
-                        : "Start \(planned) planned cards in epic \(title)")
-                }
-                Menu {
-                    Button("Rename") { onBeginRename() }
-                    Button("Delete epic") { onDelete() }
-                } label: {
-                    Image(systemName: "ellipsis")
-                        .font(.system(size: 12, weight: .semibold))
-                        .frame(width: 24, height: 24)
-                }
-                .menuStyle(.borderlessButton)
-                .menuIndicator(.hidden)
-                .fixedSize()
-                .clickable()
-                .accessibilityLabel("Epic menu for \(title)")
             }
-            if !folded && !stages.isEmpty {
-                EpicStageBar(stages: stages, height: 5)
+            HStack(spacing: 8) {
+                if !project.isEmpty {
+                    Text(ProjectRailRules.monogram(project))
+                        .lookFont(.fine, .bold)
+                        .foregroundStyle(Look.text)
+                        .frame(width: 22, height: 18)
+                        .background(RoundedRectangle(cornerRadius: 5, style: .continuous)
+                            .fill(Look.raised))
+                        .accessibilityLabel(project)
+                }
+                if !stages.isEmpty { EpicStageBar(stages: stages, height: 5) }
+                if !elsewhere.isEmpty {
+                    Text(elsewhere)
+                        .lookFont(.fine)
+                        .foregroundStyle(Look.muted)
+                        .fixedSize()
+                }
+            }
+            if showsStart {
+                Button("Start \(planned) planned") { askStart() }
+                    .buttonStyle(.look(.outlined, .small))
+                    .clickable()
+                    .accessibilityLabel("Start \(planned) planned cards in epic \(name)")
             }
             if !report.isEmpty {
                 Text(report)
-                    .font(Theme.mono(10))
-                    .foregroundStyle(Theme.dim)
+                    .lookFont(.detail)
+                    .foregroundStyle(Look.muted)
                     .fixedSize(horizontal: false, vertical: true)
             }
         }
     }
 
-    private var looseDivider: some View {
-        Button(action: onToggle) {
-            HStack(spacing: 8) {
-                Image(systemName: folded ? "chevron.right" : "chevron.down")
-                    .font(.system(size: 9, weight: .bold))
-                    .foregroundStyle(Theme.dim)
-                    .frame(width: 10)
-                Text(BoardEpics.looseTitle)
-                    .font(Theme.prose(12, weight: .semibold))
-                    .foregroundStyle(Theme.dim)
-                Text(String(max(0, count)))
-                    .font(Theme.mono(10))
-                    .foregroundStyle(Theme.subtle)
-                Rectangle().fill(Theme.hair).frame(height: 1)
-            }
-            .padding(.vertical, 6)
-            .contentShape(Rectangle())
+    private var nameField: some View {
+        HStack(spacing: 6) {
+            TextField("Epic name", text: $draft)
+                .textFieldStyle(.plain)
+                .lookFont(.body, .semibold)
+                .foregroundStyle(Look.text)
+                .padding(.horizontal, 8)
+                .frame(minHeight: Look.Size.control)
+                .background(RoundedRectangle(cornerRadius: Look.Radius.field,
+                                             style: .continuous).fill(Look.well))
+                .lookFocusRing(RoundedRectangle(cornerRadius: Look.Radius.field,
+                                                style: .continuous), on: naming)
+                .focused($naming)
+                .onSubmit { onRename(draft) }
+                .onAppear {
+                    draft = title
+                    naming = true
+                }
+                .accessibilityLabel("Epic name")
+            Button("Done") { onRename(draft) }
+                .buttonStyle(.look(.quiet, .small))
+                .clickable()
         }
-        .buttonStyle(.plain)
+    }
+
+    private var menu: some View {
+        Menu {
+            Button("Rename") { onBeginRename() }
+            Button("Delete epic\u{2026}", role: .destructive) { askDelete() }
+        } label: {
+            Image(systemName: "ellipsis")
+                .lookFont(.detail, .semibold)
+                .frame(width: 24, height: 24)
+        }
+        .menuStyle(.borderlessButton)
+        .menuIndicator(.hidden)
+        .fixedSize()
         .clickable()
-        .accessibilityLabel(folded ? "Open cards not in an epic" : "Fold cards not in an epic")
+        .accessibilityLabel("Epic menu for \(name)")
+    }
+
+    private func askStart() {
+        let cards = planned == 1 ? "1 planned card" : "\(planned) planned cards"
+        asking = LookAsk(
+            id: "epic:\(epicId):start", title: "Start \(cards) of \(name)?",
+            detail: "One session builds them, in the order of the epic.",
+            act: "Start \(planned)", keep: "Cancel", perform: onStart)
+    }
+
+    private func askDelete() {
+        asking = LookAsk(
+            id: "epic:\(epicId):delete", title: "Delete the epic \(name)?",
+            detail: "Its cards stay on the board, in no epic.",
+            act: "Delete epic", keep: "Cancel", perform: onDelete)
+    }
+
+    private var divider: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Button(action: onToggle) {
+                HStack(spacing: 6) {
+                    chevron
+                    Text(title)
+                        .lookFont(.detail, .semibold)
+                        .foregroundStyle(Look.muted)
+                        .lineLimit(2)
+                        .multilineTextAlignment(.leading)
+                    Text("\(max(0, count))")
+                        .lookFont(.fine)
+                        .monospacedDigit()
+                        .foregroundStyle(Look.subtle)
+                    Rectangle().fill(Look.line).frame(height: 1)
+                }
+                .padding(.vertical, 6)
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .clickable()
+            .accessibilityLabel(folded ? "Open \(title)" : "Fold \(title)")
+            if !stages.isEmpty { EpicStageBar(stages: stages, height: 5) }
+        }
     }
 }
 
-/// An epic's progress across the board: four segments — Prep, Backlog, In
-/// progress, Done — sized by how many of its cards sit in each, stepping in
-/// lightness as well as hue so the bar reads without colour. A stage with no
-/// cards draws nothing.
+/// An epic's progress across the board: green is done, pale green under way,
+/// grey still waiting. One piece for each card while they are few, one for
+/// each stage after that.
 struct EpicStageBar: View {
     let stages: [Int]
     let height: CGFloat
+    @Environment(\.self) private var environment
 
-    private static let fills: [Color] = [Theme.line, Theme.control, Theme.accent, Theme.text]
+    /// More cards than this are drawn as stages.
+    static let pieces = 12
+
+    /// The bar's pieces, left to right: a weight and how far along it is
+    /// (2 done, 1 under way, 0 waiting).
+    static func parts(_ stages: [Int]) -> [(weight: Int, step: Int)] {
+        guard stages.count == BoardEpics.stageRows.count else { return [] }
+        let counts = stages.map { max(0, $0) }
+        let runs = [(counts[3], 2), (counts[2], 1), (counts[0] + counts[1], 0)]
+        if counts.reduce(0, +) <= pieces {
+            return runs.flatMap { run in (0..<run.0).map { _ in (1, run.1) } }
+        }
+        return runs.filter { $0.0 > 0 }.map { ($0.0, $0.1) }
+    }
 
     var body: some View {
+        let parts = Self.parts(stages)
+        let green = Look.accent.color(in: environment)
+        let grey = Look.track.color(in: environment)
         Canvas { context, size in
-            let total = CGFloat(max(1, stages.reduce(0) { $0 + max(0, $1) }))
-            let shown = stages.indices.filter { stages[$0] > 0 && $0 < Self.fills.count }
-            let room = max(0, size.width - CGFloat(max(0, shown.count - 1)) * 2)
+            let total = CGFloat(max(1, parts.reduce(0) { $0 + $1.weight }))
+            let room = max(0, size.width - CGFloat(max(0, parts.count - 1)) * 2)
             var x: CGFloat = 0
-            for i in shown {
-                let w = room * CGFloat(stages[i]) / total
-                context.fill(Path(CGRect(x: x, y: 0, width: w, height: size.height)),
-                             with: .color(Self.fills[i]))
+            for part in parts {
+                let w = room * CGFloat(part.weight) / total
+                let fill = part.step == 2 ? green : (part.step == 1 ? green.opacity(0.5) : grey)
+                context.fill(Path(roundedRect: CGRect(x: x, y: 0, width: w, height: size.height),
+                                  cornerRadius: 2), with: .color(fill))
                 x += w + 2
             }
         }
         .accessibilityHidden(true)
         .frame(height: height)
-        .clipShape(RoundedRectangle(cornerRadius: height / 2))
         .accessibilityElement()
         .accessibilityLabel(Self.spoken(stages))
     }

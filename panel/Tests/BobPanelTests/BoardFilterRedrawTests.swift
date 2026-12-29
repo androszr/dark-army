@@ -39,10 +39,11 @@ final class BoardFilterRedrawTests: XCTestCase {
         }
         client.snapshot.board = board
         client.snapshot.generatedAt = 1   // a picture has arrived
+        client.context.settings.boardCompact = true   // lines: every heading on one page
         let state = BoardState()
         state.projectFilter = []
         state.query = ""
-        state.rowFlips = ["prep", "backlog", "queue", "in_progress"]   // every row folded
+        state.columnFlips = ["prep", "backlog", "queue", "in_progress"]   // every row folded
         let host = NSHostingView(rootView: PanelView(client: client, keys: KeyRouter(),
                                                      focus: FocusRouter(), board: state,
                                                      nav: boardNav()))
@@ -135,10 +136,11 @@ final class BoardFilterRedrawTests: XCTestCase {
         }
         client.snapshot.board = board
         client.snapshot.generatedAt = 1   // a picture has arrived
+        client.context.settings.boardCompact = true   // lines: every heading on one page
         let state = BoardState()
         state.projectFilter = []
         state.query = ""
-        state.rowFlips = ["prep", "backlog", "in_progress", "done"]   // Done open
+        state.columnFlips = ["prep", "backlog", "in_progress", "done"]   // Done open
         let host = NSHostingView(rootView: PanelView(client: client, keys: KeyRouter(),
                                                      focus: FocusRouter(), board: state,
                                                      nav: boardNav()))
@@ -171,15 +173,14 @@ final class BoardFilterRedrawTests: XCTestCase {
             return text
         }
         settle()
-        // UI audit B6: at rest the row draws no Clear control — the first
-        // press is the heading's `⋯` ▸ Clear done…, which arms the gate.
+        // The question is a pop-up of its own; what is drawn in the column is
+        // why nothing was cleared.
         let atRest = screen()
         try PanelTestTier.skipIfOCRReadsNothing(atRest)
-        XCTAssertFalse(atRest.contains("Confirm clear all"))
-        state.armClearDone(scope: BulkClearDoneScope(board: board))
+        XCTAssertFalse(atRest.contains("Nothing was cleared"))
+        state.clearDoneRefusal = "Done changed. Nothing was cleared"
         settle()
-        let armed = screen(showing: "Confirm clear all")
-        XCTAssertTrue(armed.contains("Confirm clear all"), armed)
-        XCTAssertTrue(armed.contains("Keep done items"), armed)
+        let armed = screen(showing: "Nothing was cleared")
+        XCTAssertTrue(armed.contains("Nothing was cleared"), armed)
     }
 }

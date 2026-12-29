@@ -20,7 +20,19 @@ enum SettingsProjectsPage {
         var folder: String {
             rows.first { $0.id.hasPrefix("info:project-root:") }?.title ?? root
         }
+
+        /// "8 of 8 ready", or that nobody measured it, off its Readiness row.
+        var ready: String? {
+            guard let title = rows.first(where: { $0.id.hasPrefix("submenu:readiness:") })?.title
+            else { return nil }
+            let words = title.replacingOccurrences(of: SettingsProjectsPage.readinessWords,
+                                                   with: "")
+            return words.contains(" of ") ? words + " ready" : words
+        }
     }
+
+    /// Its readiness as the list says it.
+    private static let readinessWords = "Readiness · "
 
     struct Layout: Equatable {
         var projects: [ProjectItem]

@@ -196,7 +196,7 @@ final class SettingsSectionsTests: XCTestCase {
     func testQuitIsFoundOnThisMac() {
         let found = hits("quit", in: rows()).filter { $0.entry.id == "send:quit_app" }
         XCTAssertEqual(found.map(\.section), [.thisMac])
-        XCTAssertEqual(found.first?.crumb, "This Mac ▸ Dark Army on this Mac")
+        XCTAssertEqual(found.first?.crumb, "This Mac ▸ Stop")
     }
 
     func testAnEmptyOrWhitespaceQueryFindsNothing() {
@@ -239,7 +239,7 @@ final class SettingsSectionsTests: XCTestCase {
         }
         XCTAssertEqual(away.count, 1)
         XCTAssertEqual(away.first?.map(\.row.title),
-                       SettingsMenuModel.awayDayChoices.map { "Grant \(SettingsMenuModel.grantWords($0))" })
+                       SettingsMenuModel.awayDayChoices.map(SettingsMenuModel.grantWords))
         XCTAssertEqual(away.first?.filter(\.row.checked).map(\.id), ["custom:away-days:abc:7"])
     }
 

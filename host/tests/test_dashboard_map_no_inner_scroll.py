@@ -31,11 +31,6 @@ def test_the_dashboard_map_box_has_no_fixed_height():
     assert "DashMapWidth" in region
 
 
-def test_the_phone_dashboard_holds_no_map():
-    """The redesign's step 3: the Menu's Map row is the way in."""
-    assert "FleetMapScreen" not in _code(PHONE / "DashboardView.swift")
-
-
 def test_the_phone_menu_map_keeps_its_scroll():
     assert "FleetMapScreen(client: client, selected: selected)" in _code(PHONE / "MenuView.swift")
     code = _code(PHONE / "FleetMapScreen.swift")

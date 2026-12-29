@@ -968,7 +968,7 @@ def test_log_permission_names_none_of_the_counters():
 
 
 @pytest.mark.parametrize("rel", [
-    "panel/Sources/BobPanel/BoardCardSheet.swift",
+    "panel/Sources/BobPanel/CardSummaryTab.swift",
     "ios/BobPhone/CardDetailsPage.swift",
 ])
 def test_every_surface_draws_the_shared_line_and_re_derives_no_class(rel):
@@ -1195,11 +1195,6 @@ def test_failed_calls_zero_has_a_count_and_no_kind():
 @pytest.mark.parametrize("provider", ["codex", "grok"])
 def test_failed_calls_are_withheld_for_providers_that_keep_no_trail(provider):
     out = _cmp(_failing(5, provider=provider))
-    assert "failed_calls" not in out and "failed_kind" not in out
-
-
-def test_failed_calls_absent_from_stats_are_absent_not_zero():
-    out = _cmp(_row())
     assert "failed_calls" not in out and "failed_kind" not in out
 
 

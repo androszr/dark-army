@@ -41,7 +41,7 @@ PHONE_SCREENS = (
     "usage", "profile", "needs_you",
     "chief_questions", "composer",
     "sheet_agent", "sheet_card", "sheet_catch_up", "sheet_decision",
-    "sheet_work_file", "sheet_notification", "agent_chat", "agent_details",
+    "sheet_work_file", "sheet_notification", "sheet_agent_side", "agent_chat", "agent_details",
     "agent_terminal", "new_terminal", "new_look", "search", "ship",
     "epic", "board_select", "project", "library_reports", "library_notes",
     "quick_decisions", "manual_check", "report_agents", "report_timing",
@@ -63,7 +63,8 @@ REQUEST_KINDS = (
 
 #: The board filter's facets and values: the panel's set, byte for byte
 #: (`panel_analytics.FILTER_FACETS`, `FILTER_VALUES`).
-FILTER_FACETS = ("source", "kind", "area", "tool", "needs_you", "clear")
+FILTER_FACETS = ("source", "kind", "area", "tool", "needs_you", "clear",
+                 "project", "goal")
 FILTER_VALUES = (
     "owner", "workflow", "analytics", "papercut", "build", "scout", "goal",
     "backbone", "desk", "pocket", "ledger", "play", "conductor", "gate",

@@ -908,7 +908,7 @@ struct ChatPhoneQuestionBox: View {
             }
         }
         // An answered card greys out and keeps the pick.
-        .opacity(answered && unlanded(key, entry) == nil ? 0.6 : 1)
+        .lookQuiet(answered && unlanded(key, entry) == nil, dark: 0.6)
     }
 
     /// Why a sent answer has to be given again: the Mac still lists the
@@ -1004,7 +1004,6 @@ struct ChatPhoneQuestionBox: View {
                         .font(Theme.Text.meta.prose())
                         .multilineTextAlignment(.leading)
                         .fixedSize(horizontal: false, vertical: true)
-                        .opacity(0.8)
                 }
                 if first {
                     Text(CommChat.recommendedMark).font(Theme.Text.micro.mono(.semibold))

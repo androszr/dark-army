@@ -180,7 +180,9 @@ class RulesMixin:
             return "refused"
         if (self.__dict__.get("_prompt_submits", {}).get(sid)
                 or sid in self.__dict__.get("_typed_unconfirmed", {})
-                or sid in self.__dict__.get("_answering", ())):
+                or sid in self.__dict__.get("_answering", ())
+                # Half-typed words would go with the chat that is closed.
+                or self._input_draft(handle=handle)):
             return "typed"
         if (sid in self._prompts_by_session()
                 or self.__dict__.get("_questions", {}).get(sid)

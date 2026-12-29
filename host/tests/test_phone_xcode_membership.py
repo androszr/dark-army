@@ -136,7 +136,6 @@ PINNED_MEMBERS: dict[str, frozenset[str]] = {
     "BobPhone/Collaboration.swift": APP,
     "BobPhone/CollaborationView.swift": APP,
     "BobPhone/CyberComposer.swift": APP,
-    "BobPhone/CyberField.swift": APP,
     "BobPhone/DecryptFeedback.swift": APP,
     "BobPhone/DecryptMotion.swift": APP,
     "BobPhone/Dictation.swift": APP,

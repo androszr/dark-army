@@ -1,16 +1,11 @@
 import Foundation
 
-// The phone's three tabs and the home of every card section. The Mac keeps
-// `CardSections.Tab` and its five tabs; the phone draws this instead, the
-// recorded exception in `docs/phone-contract.md`, *A card shows its state
-// first*. Foundation only.
+// The home of every card section on the phone. The three tabs are
+// `CardSections.Tab`, as on the Mac (`docs/phone-contract.md`, *A card shows
+// its state first*). Foundation only.
 
 enum PhoneCardLayout {
-    enum Tab: String, CaseIterable {
-        case summary = "Summary"
-        case work = "Work"
-        case plan = "Plan"
-    }
+    typealias Tab = CardSections.Tab
 
     enum Page: Equatable { case card, details, edit, report }
 

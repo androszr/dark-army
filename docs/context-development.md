@@ -229,7 +229,7 @@ reviewers are exempt by role and by the buildidea workflow's exemption window.
 This checkout's dial is its `.claude/settings.json` (1200 lines).
 What the helper did is counted, never estimated: `tools/ship_efficiency.py
 shunt --ledgers <dir>` reads the per-session ledgers, and `## Delegation` in
-`docs/ship-efficiency.md` says what was and was not measured. Scout and
+`docs/ship-efficiency.md` says what was and was not measured. The Scout Agent and
 scouting also hand research to the helper (`research.py`; `## Delegation`).
 On Claude the helper may run on another registered account (`docs/launch-accounts.md`,
 *Helpers on another account*).

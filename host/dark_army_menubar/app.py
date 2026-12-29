@@ -2,6 +2,7 @@
 the daemon runs on inside this same process."""
 
 import asyncio
+import collections
 import json
 import logging
 import math
@@ -491,25 +492,28 @@ GAP_GROUP = 12.0          # a count → the next category's face
 GAP_USAGE = 14.0         # the last count → the usage ring. The largest gap on
                          # the strip: the ring is not a session number, and
                          # says so by standing apart.
-GAP_ACCOUNT_RING = 4.0   # Main's ring → the second Claude account's ring. Two
-                         # rings of one family, so they sit close; laid by the
-                         # spacer character, since kerning after an
-                         # attachment is discarded.
+GAP_RING_FIGURE = 4.0    # a ring → its own figure, laid by the spacer
+                         # character, since kerning after an attachment is
+                         # discarded.
+GAP_ACCOUNT_RING = 10.0  # Main's figure → the second Claude account's ring:
+                         # closer than a group, far enough that the figure
+                         # belongs to the ring before it.
 
-# The usage ring at the right-hand end (`strip_art.ring_image`): one concentric
-# arc per provider, Claude outside, Grok, then Codex. No digits — the
-# percentages are spoken on the tooltip and the accessibility label instead.
+# The usage ring at the right-hand end (`strip_art.ring_image`): the tightest
+# limit (`menu_format.strip_reading`) and its figure. Every other reading is on
+# the tooltip and the accessibility label.
 USAGE_RING_CACHE_MAX = 16   # drawn rings kept; the cache is cleared past this
 STRIP_TITLE_CACHE_MAX = 64  # assembled strip titles kept, one per `sig`; cleared past this
 
 # macOS gives a status item no signal that its neighbours are crowding it, so the
 # strip measures itself against a fixed budget and steps down this ladder until
 # it fits. Each rung drops the least actionable thing still on screen: the
-# subagent footnote, then the usage ring. The floor is faces and counts.
+# subagent footnote, the second account's ring, the ring, then the working
+# number. The floor is the faces and the red number.
 #
 # The board's to-do count is no longer on the strip at all: the panel's board
 # shows it, and on the bar it was a number nobody could read without the
-# tooltip. The full reading (two faces, two counts, the ring) is ~85pt, so the
+# tooltip. The full reading (two faces, two counts, the ring) is ~105pt, so the
 # budget is a safety net that fires only on a genuinely crowded bar.
 STRIP_BUDGET_PT = 310.0
 
@@ -526,22 +530,36 @@ class StripRung(NamedTuple):
     a named-field pin, not another bool."""
 
     suffix: bool          # the subagent footnote
-    usage: bool           # the usage ring, all of its lanes at once
-    account_ring: bool    # the second Claude account's own ring
+    usage: bool           # the usage ring and its figure
+    account_ring: bool    # the second Claude account's own ring and figure
+    work_count: bool      # the number beside the working face
 
 
 STRIP_LADDER = (
     # Every column is monotonically non-increasing: no rung re-enables anything,
-    # or the width search would oscillate rather than settle. The usage ring
-    # goes whole: its lanes share one circle, so dropping a lane buys no width.
+    # or the width search would oscillate rather than settle. A ring and its
+    # figure go together: a ring alone would not say how much.
     # The second account's ring goes before Main's: Main is the account Dark
     # Army launches on by default (`docs/menubar-strip-contract.md`).
-    StripRung(True,  True,  True),     # everything
-    StripRung(False, True,  True),     # - subagent suffix
-    StripRung(False, True,  False),    # - the second account's ring
-    StripRung(False, False, False),    # - the usage ring (the floor)
+    StripRung(True,  True,  True,  True),     # everything
+    StripRung(False, True,  True,  True),     # - subagent suffix
+    StripRung(False, True,  False, True),     # - the second account's ring
+    StripRung(False, False, False, True),     # - the usage ring
+    StripRung(False, False, False, False),    # - the working number (the floor)
 )
 
+#: Why the window cannot open and what to do, for the native rows
+#: (`_menu_reason`). The two sentences are the first two rows.
+MENU_REASONS = {
+    "not_built": ("The window is not built yet",
+                  "Run ./build.sh in host, then Restart."),
+    "would_not_start": ("The window could not start",
+                        "Open the log to see why."),
+    "gave_up": ("Dark Army could not stay running",
+                f"It restarted itself {self_restart.MAX_AUTO_RESTARTS} times this hour."),
+    "no_daemon": ("Dark Army is not answering",
+                  "It restarts itself within a minute."),
+}
 # What the emergency menu's Restart row says once it has been clicked. The
 # teardown takes as long as the daemon does (up to 8s) and the app disappears at
 # the end of it, so the row's job in between is to say that this is expected — a
@@ -563,6 +581,9 @@ KILL_SWITCH_ARM_SECONDS = 10.0
 #: prompt is treated as "post and let macOS queue it" rather than "never say it".
 ANNOUNCE_WAIT_PASSES = 10
 
+
+#: How long **Pause for an hour** holds this Mac's agent notifications.
+PAUSE_SECONDS = 3600.0
 
 SETTINGS_SHRINK_IDENT = "dark-army.settings-shrink"
 SETTINGS_SHRINK_TITLE = "Dark Army's settings look much smaller than before"
@@ -624,15 +645,16 @@ _APPEARANCE_CACHE: dict = {}
 
 
 class _StatusClickHandler(NSObject):
-    """Intercepts clicks on the status item so both buttons open the panel.
+    """Intercepts clicks on the status item: the left button shows or hides
+    the panel, the right one opens the strip's menu.
 
     rumps hands the status item its `NSMenu`, and a status item with a menu never
     sends an action — the menu simply drops down. Taking the menu off the item is
     the only way to make a click *do* something, which is what "open the panel,
-    not a menu" requires. The right button used to get the dropdown; the dropdown
-    is gone, so it gets the panel too. It still routes through `_popup_menu`,
-    which pops the emergency menu when there is one and otherwise opens the panel
-    — the one case where a second button still has somewhere else to go.
+    not a menu" requires. The right button routes through `_popup_menu`, which
+    asks the panel for the strip's menu
+    (`docs/decisions/0009-right-click-on-the-strip-answers.md`). While the
+    window cannot open, either button pops the native rows (`_menu_reason`).
 
     It also fixes the panel's behaviour rather than working around it. The panel
     misbehaved in three ways — it opened *behind* the menu, a second click
@@ -664,6 +686,18 @@ class _StatusClickHandler(NSObject):
         else:
             self._app._on_open_panel(None)
 
+    @objc.typedSelector(b"Z@:@")
+    def showWhatNeedsYou_(self, _action):
+        """VoiceOver's press is a left click, so the right button's menu is a
+        custom action beside it."""
+        self._app._popup_menu()
+        return True
+
+
+#: VoiceOver's name for the right click on the strip.
+STRIP_MENU_ACTION = "Show what needs you"
+#: The Undo notification of an answer the panel holds, before its own id.
+PANEL_HELD_PREFIX = f"{notifier.CATEGORY_UNDO}:panel:"
 
 #: The distributed notification a panel posts when a pinned Dock icon was
 #: clicked with no panel running (`DockLaunch.showRequest` in Lifecycle.swift).
@@ -937,6 +971,10 @@ class BobCompanionApp(rumps.App, DaemonObserver):
         # change rather than four times a second.
         self._strip_key = None
         self._strip_level = 0
+        # Notifications held off until this wall-clock time, 0 for not at all
+        # (`_on_pause_notifications`). In memory on purpose: a restart forgets
+        # it, which is the safe direction.
+        self._banners_paused_until = 0.0
         # What the button currently shows, and its measured width (None when the
         # strip was rendered without measuring). See _render_strip.
         self._strip_sig = None
@@ -1013,7 +1051,7 @@ class BobCompanionApp(rumps.App, DaemonObserver):
             "chief_rebuilds": bool(prefs.get("chief_rebuilds", True)),
             # A Lead's fast track (daemon_fast_track.py). Off until pressed.
             "fast_track": bool(prefs.get("fast_track", False)),
-            # The Delivery Lead's own repairs (daemon_factory_fix.py). Off
+            # The Delivery Agent's own repairs (daemon_factory_fix.py). Off
             # until pressed.
             "factory_fixes": bool(prefs.get("factory_fixes", False)),
             # The repo-economy switches: learned command facts, the stuck-turn
@@ -1163,7 +1201,7 @@ class BobCompanionApp(rumps.App, DaemonObserver):
             "comm_chat": bool(prefs.get("comm_chat", True)),
             # One line per card on the panel's board. On by default; the
             # daemon never reads it.
-            "board_compact": bool(prefs.get("board_compact", True)),
+            "board_compact": bool(prefs.get("board_compact", False)),
             # The phone's Magpie tile switch. The daemon reads it; the row's
             # words read what the daemon found (`magpie_installed`, added to the context push).
             "magpie_enabled": bool(prefs.get("magpie_enabled", True)),
@@ -1273,12 +1311,12 @@ class BobCompanionApp(rumps.App, DaemonObserver):
         #: Settings on an explicit denial and nothing else.
         self._notification_status = notifier.STATUS_UNKNOWN
 
-        # No menu at all, in the normal case — both mouse buttons open the panel.
-        # `_emergency_menu()` puts one back only if the panel cannot run, so
-        # Restart and Quit can never become unreachable (which is exactly why the
-        # dropdown was kept around the last time this was reduced).
+        # No menu at all, in the normal case — the panel draws both clicks' windows.
+        # The native rows come back only while the window cannot open, so
+        # Restart and Quit can never become unreachable.
         self.menu = []
         self._install_emergency_menu_if_needed()
+        self._check_notification_buttons()
 
         # No seed icon: _animate_icon paints the strip on its first tick, offline
         # glyph included. Seeding self.icon here would put an image on the button
@@ -1646,9 +1684,12 @@ class BobCompanionApp(rumps.App, DaemonObserver):
 
     def _post_alerts(self, alerts: list[dict]) -> None:
         """Main thread. Checked here rather than in `on_alerts` so the preference
-        is read at the moment of posting, the same discipline as the chime."""
+        is read at the moment of posting, the same discipline as the chime. A
+        pause reads the clock here too, so an open menu that stops a timer
+        cannot stretch it; what it drops still waits in Needs you."""
         if not self._settings["notification_banners"]:
             return
+        paused = self._banners_paused()
         for alert in alerts:
             if alert.get("kind") in ("security", "notice"):
                 # A security alert, or a notice from Dark Army about
@@ -1660,6 +1701,8 @@ class BobCompanionApp(rumps.App, DaemonObserver):
                     str(alert.get("id") or "access"),
                     str(alert.get("title") or ""),
                     str(alert.get("body") or ""))
+                continue
+            if paused:
                 continue
             self._notifier.post({**alert, **self._compose_alert(alert)})
 
@@ -1679,7 +1722,11 @@ class BobCompanionApp(rumps.App, DaemonObserver):
             # thread has gone (the row it draws is the last state we held).
             self._open_panel_on(session_id)
         elif action == notifier.ACTION_UNDO:
-            self._undo_answer(str(info.get("held") or ""))
+            held = str(info.get("held") or "")
+            if held.startswith(PANEL_HELD_PREFIX):
+                self._undo_panel_held(held, session_id)
+            else:
+                self._undo_answer(held)
         elif action == notifier.ACTION_MUTE:
             # Plain call, no loop hop: muting only writes to the policy's own
             # set, and it should take effect before the next snapshot rather
@@ -1752,6 +1799,89 @@ class BobCompanionApp(rumps.App, DaemonObserver):
         self._notifier.remove(ident)
         self._answer_ended(answer, "undone", "")
         self._held_timer_sync()
+
+    # An answer given in the strip's menu is held by the panel, which sends it
+    # and compares it first. Here is only its notification: which ids have one,
+    # and whose they are. Main thread only.
+
+    def _on_held_press(self, value) -> None:
+        """The menu closed on an answer still held: offer its Undo."""
+        press = banner_answers.panel_held(value)
+        if press is None:
+            return
+        held = getattr(self, "_panel_held", None)
+        if held is None:
+            held = self._panel_held = {}
+        while len(held) >= banner_answers.PANEL_HELD_MAX:
+            self._notifier.remove(PANEL_HELD_PREFIX + next(iter(held)))
+            held.pop(next(iter(held)))
+        held[press.ident] = {"session_id": press.session_id, "undo": False,
+                             "sending": press.sending}
+        # Already on its way: nothing to take back, but its refusal is said.
+        # A notification macOS would not show leaves the press held, and the
+        # window's Needs you has its Undo.
+        if not press.sending:
+            self._notifier.post_undo(PANEL_HELD_PREFIX + press.ident,
+                                     press.words, press.session_id)
+
+    def _on_held_press_ended(self, value) -> None:
+        """How that answer ended. An id nobody announced does nothing."""
+        ended = banner_answers.panel_held_ended(value)
+        held = getattr(self, "_panel_held", None) or {}
+        entry = held.pop(ended.ident, None) if ended else None
+        if entry is None:
+            return
+        self._notifier.remove(PANEL_HELD_PREFIX + ended.ident)
+        session_id = entry["session_id"]
+        if ended.outcome == "sent":
+            known = getattr(self, "_panel_sent", None)
+            if known is None:
+                known = self._panel_sent = collections.deque(
+                    maxlen=banner_answers.PANEL_HELD_MAX)
+            known.append(ended.ident)
+        if ended.outcome == "refused":
+            if ended.sentence == banner_answers.ALREADY_ANSWERED:
+                self._notifier.post_failed(session_id, "", title=ended.sentence)
+            else:
+                self._notifier.post_failed(
+                    session_id, ended.sentence or banner_answers.SEND_BROKE)
+        elif ended.outcome == "sent":
+            self._notifier.remove(notifier.failed_ident(session_id))
+            if entry["undo"]:
+                self._notifier.post_failed(session_id, "",
+                                           title=banner_answers.ALREADY_SENT)
+
+    def _undo_panel_held(self, ident: str, session_id: str) -> None:
+        self._notifier.remove(ident)
+        key = ident[len(PANEL_HELD_PREFIX):]
+        entry = (getattr(self, "_panel_held", None) or {}).get(key)
+        if entry is not None and self._panel.undo_press(key):
+            entry["undo"] = True
+            return
+        # "Already sent" only where the panel said so; with no panel to ask,
+        # nobody here knows.
+        sent = key in (getattr(self, "_panel_sent", None) or ())
+        self._notifier.post_failed(
+            session_id, "", title=(banner_answers.ALREADY_SENT if sent
+                                   else banner_answers.MAYBE_SENT))
+
+    def _panel_held_lost(self) -> None:
+        """The panel went before it said how these ended. One that quits in
+        order sends what it holds, so nothing here knows whether they went."""
+        held = getattr(self, "_panel_held", None) or {}
+        self._panel_held = {}
+        for ident, entry in held.items():
+            self._notifier.remove(PANEL_HELD_PREFIX + ident)
+            self._notifier.post_failed(
+                entry["session_id"],
+                banner_answers.PANEL_WENT_SENDING if entry["sending"]
+                else banner_answers.PANEL_WENT,
+                title=banner_answers.MAYBE_SENT)
+
+    def _drop_panel_held(self) -> None:
+        for ident in getattr(self, "_panel_held", None) or {}:
+            self._notifier.remove(PANEL_HELD_PREFIX + ident)
+        self._panel_held = {}
 
     def _held_tick(self) -> None:
         for ident, answer in self._answers().due():
@@ -1871,6 +2001,7 @@ class BobCompanionApp(rumps.App, DaemonObserver):
         """Stop everything: that press means stop, so nothing is sent."""
         for ident in self._answers().drop_all():
             self._notifier.remove(ident)
+        self._drop_panel_held()
         for flight in self._flights():
             flight.ended = True
         self._flights().clear()
@@ -1913,6 +2044,7 @@ class BobCompanionApp(rumps.App, DaemonObserver):
         touches — the ledger, `self.menu`, the notifier — belongs there. The
         teardown does not: that is `_on_restart`'s worker thread, unchanged.
         """
+        self._end_pause_if_over()
         if self._daemon_alive:
             return
         logger.warning("Daemon thread is not alive")
@@ -1969,8 +2101,8 @@ class BobCompanionApp(rumps.App, DaemonObserver):
         keeps working, however many self-restarts came before it.
         """
         self._restart_gave_up = True
-        # The offline mark is not actionable on its own with no dropdown, so
-        # put the sanctioned three-row fallback back within reach.
+        # The offline mark is not actionable on its own, so the native rows are
+        # put within reach of either button.
         self._install_emergency_menu_if_needed()
         self._notifier.post_notice(self_restart.GAVE_UP_IDENT,
                                    self_restart.GAVE_UP_TITLE,
@@ -2177,10 +2309,10 @@ class BobCompanionApp(rumps.App, DaemonObserver):
         (no separate footnote), so the face matches on `working` alone.
 
         `level` indexes STRIP_LADDER, whose rungs are `StripRung`s with named
-        fields — `suffix`, `usage`. Nothing here reads `suffix` any more:
-        the subagent count is in the working number, so there is no footnote
-        to drop, and the first rung is a no-op step kept for the ladder's
-        shape."""
+        fields. Only `work_count` is read here. Nothing reads `suffix` any
+        more: the subagent count is in the working number, so there is no
+        footnote to drop, and the first rung is a no-op step kept for the
+        ladder's shape."""
         faces = faces or {}
         groups = []
 
@@ -2201,7 +2333,8 @@ class BobCompanionApp(rumps.App, DaemonObserver):
         if busy > 0:
             character = named("work", working) if working > 0 else None
             key = f"cast:{character}:work" if character else "work"
-            groups.append((key, str(busy), ""))
+            number = str(busy) if STRIP_LADDER[level].work_count else ""
+            groups.append((key, number, ""))
         if attention > 0:
             character = named("attn", attention)
             key = f"cast:{character}:attn" if character else "attn"
@@ -2281,7 +2414,9 @@ class BobCompanionApp(rumps.App, DaemonObserver):
                    tuple(faces.get("work", ())), tuple(faces.get("attn", ())),
                    # The second account's ring: a new reading, or a ring
                    # appearing, must re-run the width search.
-                   self._account_ring_key())
+                   self._account_ring_key(),
+                   # The ring's own limit, figure, colour and dot.
+                   self._strip_reading())
             searching = key != self._strip_key
             if searching:
                 self._strip_key = key
@@ -2436,16 +2571,27 @@ class BobCompanionApp(rumps.App, DaemonObserver):
             self._frame_cache[name] = img
         return img
 
+    def _strip_reading(self):
+        """The one limit Main's ring draws (`menu_format.strip_reading`), or
+        None. Its clock moves in twelfths, so two ticks compare equal."""
+        return menu_format.strip_reading(
+            getattr(self, "_limits", None), getattr(self, "_codex_limits", None),
+            getattr(self, "_grok_limits", None), time.time())
+
     def _account_ring_key(self):
-        """What the second account's ring draws from — its name, its label
-        and its percent — or None with no ring. Part of `_strip_key` and of
+        """What the second account's ring draws from — its name, its label,
+        its percent and its clock — or None with no ring. Part of `_strip_key` and of
         `sig`, or a new reading would never draw (`_render_strip` skips an
         unchanged `sig`) and a ring that appeared would never re-measure."""
         ring = getattr(self, "_account_ring", None)
         if not isinstance(ring, dict) or not ring.get("usage"):
             return None
         return (ring.get("label") or "", ring.get("usage") or "",
-                ring.get("percent"))
+                ring.get("percent"),
+                menu_format.reading_of("claude", {
+                    "kind": "session", "percent": ring.get("percent"),
+                    "resets_at": ring.get("resets_at"),
+                    "stale": ring.get("percent") is None}, time.time()))
 
     def _render_strip(self, groups, show_usage: bool = True,
                       measure: bool = True, show_account_ring: bool = True):
@@ -2457,8 +2603,8 @@ class BobCompanionApp(rumps.App, DaemonObserver):
 
         The same readings are also spelled out in words
         (`menu_format.strip_words`) on the button's tooltip and accessibility
-        label, set only when the sentence changes. The ring carries no digits,
-        so the words are where the percentages are read; and an accessibility
+        label, set only when the sentence changes. The ring shows one limit,
+        so the words are where the others are read; and an accessibility
         label *replaces* the title for VoiceOver, so the words carry the counts
         too, not only the percentages.
 
@@ -2479,18 +2625,16 @@ class BobCompanionApp(rumps.App, DaemonObserver):
         count_font, attn_font, suffix_font = self._strip_fonts()
         dark = _appearance_is_dark(button)
 
-        # A provider's row is its *label* being non-empty, and nothing else: a
-        # machine with no Grok account has an empty Grok label and so no Grok
-        # row. The ladder's usage rung empties all three at once — on the
-        # strip only: the words (`_speak_strip`) are not width-bound, so they
-        # keep every reading even when the stack is dropped.
+        # What the words say of each provider: its *label* being non-empty and
+        # nothing else, so a machine with no Grok account never hears of Grok.
+        # The ladder drops the ring on the strip only: the words
+        # (`_speak_strip`) are not width-bound and keep every reading.
         grok_limits = getattr(self, "_grok_limits", {}) or {}
         codex_limits = getattr(self, "_codex_limits", {}) or {}
         spoken = (("claude", menu_format.usage_text(self._limits)),
                   ("grok", menu_format.grok_usage_text(grok_limits)),
                   ("codex", menu_format.codex_usage_text(codex_limits)))
-        usage, grok_usage, codex_usage = (
-            label if show_usage else "" for _brand, label in spoken)
+        reading = self._strip_reading()
 
         # Resolve this tick's frames up front so the signature below names the
         # actual pixels rather than the animation counter — the offline glyph has
@@ -2500,28 +2644,25 @@ class BobCompanionApp(rumps.App, DaemonObserver):
             frames = self._frames_for(key, dark)
             frame_names.append(frames[self._anim_i % len(frames)])
 
-        percent = menu_format.limit_percent(self._limits) if usage else None
-        grok_percent = grok_limits.get("percent") if grok_usage else None
-        if grok_limits.get("stale"):
-            grok_percent = None
-        codex_percent = (menu_format.codex_limit_percent(codex_limits)
-                         if codex_usage else None)
-        # The second Claude account's ring, after Main's: drawn only while
-        # the rung keeps both the usage ring and it.
-        ring_key = self._account_ring_key()
-        account_usage, account_percent = "", None
-        if ring_key is not None and show_usage and show_account_ring:
-            account_usage = ring_key[1]
-            if account_usage != menu_format.USAGE_UNKNOWN:
-                account_percent = ring_key[2]
-        sig = (tuple(groups), tuple(frame_names), dark, usage, percent,
-               grok_usage, grok_percent, codex_usage, codex_percent,
-               account_usage, account_percent,
+        # The rings, Main's first. The second Claude account's is drawn only
+        # while the rung keeps both and Main's Claude has a reading too:
+        # without one it would read as Main's.
+        rings = []
+        if show_usage and reading is not None:
+            rings.append(reading)
+            ring_key = self._account_ring_key()
+            if ring_key is not None and show_account_ring and spoken[0][1]:
+                rings.append(ring_key[3])
+        counts = self._spoken_counts()
+        sig = (tuple(groups), tuple(frame_names), dark, tuple(rings), reading,
+               spoken, counts,
                # The words name every account even on a rung that hides the
                # ring, so what they are built from is part of the signature.
                tuple(getattr(self, "_account_spoken", ()) or ()),
                # Main's email is spoken too: a new sign-in must reach the words.
-               (getattr(self, "_account_emails", None) or {}).get("main", ""))
+               (getattr(self, "_account_emails", None) or {}).get("main", ""),
+               # So is a pause, and its end.
+               self._pause_shown())
         if sig == self._strip_sig and (self._strip_width is not None or not measure):
             # Byte-identical to what the button already shows. Rebuilding the
             # attributed string would allocate a dozen ObjC objects and dirty the
@@ -2536,10 +2677,8 @@ class BobCompanionApp(rumps.App, DaemonObserver):
         strip = title_cache.get(sig)
         if strip is None:
             runs = self._strip_runs(
-                groups, frame_names, dark, usage, percent, grok_usage,
-                grok_percent, codex_usage, codex_percent,
-                count_font, attn_font, suffix_font,
-                account_usage=account_usage, account_percent=account_percent)
+                groups, frame_names, dark, rings,
+                count_font, attn_font, suffix_font)
             strip = self._assemble_strip(runs, count_font)
             if len(title_cache) >= STRIP_TITLE_CACHE_MAX:
                 title_cache.clear()
@@ -2552,15 +2691,27 @@ class BobCompanionApp(rumps.App, DaemonObserver):
             button.setImage_(None)
         button.setAttributedTitle_(strip)
         self._strip_sig = sig
-        self._speak_strip(button, groups, spoken)
+        self._speak_strip(button, groups, spoken, reading, counts)
         # Only the ladder consults the width, and only while it is searching.
         self._strip_width = strip.size().width if measure else None
         return self._strip_width
 
-    def _strip_runs(self, groups, frame_names, dark, usage, percent, grok_usage,
-                    grok_percent, codex_usage, codex_percent,
-                    count_font, attn_font, suffix_font,
-                    account_usage: str = "", account_percent=None) -> list:
+    def _pause_shown(self) -> float:
+        return self._banners_paused_until if self._banners_paused() else 0.0
+
+    def _spoken_counts(self) -> tuple:
+        """`(working, waiting)` for the words: the counts themselves, since a
+        crowded strip draws no working number. `(None, None)` before the first
+        count, when the words read what is drawn."""
+        working = getattr(self, "_working_count", None)
+        attention = getattr(self, "_attention_count", None)
+        if working is None or attention is None:
+            return None, None
+        return (max(0, working) + max(0, getattr(self, "_subagent_count", 0)),
+                attention)
+
+    def _strip_runs(self, groups, frame_names, dark, rings,
+                    count_font, attn_font, suffix_font) -> list:
         """The strip's runs (payload, attributes, trailing gap) for one `sig`.
         Moved out of `_render_strip` whole so a title already built for the same
         `sig` skips it; main thread only, called by `_render_strip` alone."""
@@ -2630,41 +2781,24 @@ class BobCompanionApp(rumps.App, DaemonObserver):
                         and key.rsplit(":", 1)[-1] == nxt.rsplit(":", 1)[-1])
                 gap(GAP_FACE if same else GAP_GROUP)
 
-        # The usage ring. Pushed through `push`/`gap` like everything else, so
-        # the attachment-spacer fix in the assembly loop below applies without
-        # being restated here. An image rather than a text run: arcs are not
-        # expressible as text attributes.
+        # The rings. Pushed through `push`/`gap` like everything else, so the
+        # attachment-spacer fix in the assembly loop below applies without
+        # being restated here. The figure is real text, in the counts' own ink:
+        # the ring's colour never says the number alone.
         online = bool(groups) and groups[0][0] != "off"
-
-        # One lane per provider with a label — Claude outside, Grok, then
-        # Codex inside. Built from the labels, which `sig` and `_strip_key`
-        # both carry — lanes from anything else would freeze a stale ring.
-        # A stale label is a lane whose percent is None: a dashed track.
-        rows = tuple(
-            (brand, None if label == menu_format.USAGE_UNKNOWN else pct)
-            for brand, label, pct in (("claude", usage, percent),
-                                      ("grok", grok_usage, grok_percent),
-                                      ("codex", codex_usage, codex_percent))
-            if label)
-        def ring(lanes, before: float):
-            img, baseline = self._usage_ring_image(lanes, dark)
+        for i, reading in enumerate(rings if online else ()):
+            img, baseline = self._usage_ring_image(reading, dark)
             sz = img.size()
             att = NSTextAttachment.alloc().init()
             att.setImage_(img)
             att.setBounds_(NSMakeRect(0, -baseline, sz.width, sz.height))
-            gap(before)
+            gap(GAP_ACCOUNT_RING if i else GAP_USAGE)
             push(att, {})
-
-        if online and rows:
-            ring(rows, GAP_USAGE)
-        # The second Claude account's ring: one lane, Claude's, right after
-        # Main's — and only beside Main's Claude lane. Without that lane it
-        # would sit where Main's Claude figure goes (Grok's or Codex's ring
-        # can still be drawn) and read as Main's. The gap goes through
-        # `gap()` like every other, so the assembly lays a real spacer after
-        # Main's ring (an attachment).
-        if online and usage and account_usage:
-            ring((("claude", account_percent),), GAP_ACCOUNT_RING)
+            gap(GAP_RING_FIGURE)
+            push(reading.text, {
+                NSFontAttributeName: count_font,
+                NSForegroundColorAttributeName: NSColor.labelColor(),
+            })
 
         return runs
 
@@ -2722,7 +2856,8 @@ class BobCompanionApp(rumps.App, DaemonObserver):
 
         return strip
 
-    def _speak_strip(self, button, groups, readings) -> None:
+    def _speak_strip(self, button, groups, readings, ring=None,
+                     counts=(None, None)) -> None:
         """Put the strip's readings in words on the button's tooltip and its
         accessibility label. Main thread, called by `_render_strip` only.
 
@@ -2739,7 +2874,8 @@ class BobCompanionApp(rumps.App, DaemonObserver):
             accounts = [("Main", emails.get("main", ""), main_usage), *spoken]
         words = menu_format.strip_words(
             groups, [(brand, label) for brand, label in readings if label],
-            accounts)
+            accounts, ring=ring, working=counts[0], attention=counts[1],
+            paused_until=self._pause_shown())
         if words == getattr(self, "_strip_words", None):
             return
         set_tip = getattr(button, "setToolTip_", None)
@@ -2780,44 +2916,33 @@ class BobCompanionApp(rumps.App, DaemonObserver):
             "crit": crit,
         }
 
-    def _usage_ring_image(self, rows, dark: bool):
-        """The usage ring (`strip_art.ring_image`): one arc per provider in a
-        fixed lane, Claude outside, then Grok, then Codex. `rows` is a tuple of
-        `(brand, percent_or_None)`; None is a stale reading, a dashed lane.
-        Returns `(NSImage, baseline)`.
+    def _usage_ring_image(self, reading, dark: bool):
+        """One limit's ring (`strip_art.ring_image`) for a
+        `menu_format.StripReading`. Returns `(NSImage, baseline)`.
 
-        No digits. The percentages are spoken instead, on the tooltip and the
-        accessibility label (`_speak_strip`), so no reading is colour- or
-        length-alone. Colour is an *exception* signal: neutral ink up to
-        `USAGE_WARN_PERCENT`, amber to `USAGE_CRIT_PERCENT`, red above.
+        Green to `USAGE_WARN_PERCENT`, amber to `USAGE_CRIT_PERCENT`, red
+        above; the figure beside it says the number. Every ink is resolved by
+        hand from `dark` (`_strip_inks`).
 
-        Every ink is resolved by hand from `dark` (`_strip_inks`).
-
-        Cached per (lanes at whole percent, appearance): the strip repaints
+        Cached per (percent, tier, twelfth, appearance): the strip repaints
         four times a second and the readings change at most twice a minute."""
-        norm = []
-        for brand, percent in rows:
-            stale = not isinstance(percent, (int, float))
-            pct = None if stale else max(0.0, min(100.0, float(percent)))
-            norm.append((brand, pct))
-        # The tier sits beside the rounded percent: 74.6% rounds to 75 but is
-        # still plain, and 75.2% rounds to 75 too but is amber, so a key on
-        # the rounded figure alone would hand back the wrong colour.
-        key = (tuple((brand, -1 if pct is None else round(pct),
-                      menu_format.usage_tier(pct))
-                     for brand, pct in norm), bool(dark))
+        percent = reading.percent
+        key = (None if percent is None else round(percent), reading.tier,
+               reading.elapsed, bool(dark))
         hit = self._usage_cache.get(key)
         if hit is not None:
             return hit
 
-        img = strip_art.ring_image(tuple(norm), dark, self._strip_inks(dark),
-                                   menu_format.usage_tier)
+        elapsed = (None if reading.elapsed is None
+                   else reading.elapsed / menu_format.ELAPSED_STEPS)
+        img = strip_art.ring_image(percent, elapsed, reading.tier, dark,
+                                   self._strip_inks(dark))
         # Centred on the counts' cap height, as the faces are.
         count_font = self._strip_fonts()[0]
         h = strip_art.RING_PT
         result = (img, (h - count_font.capHeight()) / 2.0)
-        # Keyed by three readings together, so over a long life the distinct
-        # keys never stop coming; only the current one is ever drawn again.
+        # Over a long life the distinct keys never stop coming; only the
+        # current one is ever drawn again.
         if len(self._usage_cache) >= USAGE_RING_CACHE_MAX:
             self._usage_cache.clear()
         self._usage_cache[key] = result
@@ -2835,11 +2960,52 @@ class BobCompanionApp(rumps.App, DaemonObserver):
         self._settings["notification_sound"] = enabled
         save_preferences(updates={"notification_sound": enabled})
 
-        # Plain attribute write — the daemon reads it when its debounce timer
-        # fires, so this needs no loop hop and takes effect immediately, even on
-        # a chime that is already armed.
+        self._apply_sound()
+
+    def _apply_sound(self) -> None:
+        """The chime follows its switch, and is silent through a pause. Plain
+        attribute write — the daemon reads it when its debounce timer fires, so
+        this needs no loop hop and takes effect immediately, even on a chime
+        that is already armed."""
         if self._daemon:
-            self._daemon.notification_sound_enabled = enabled
+            self._daemon.notification_sound_enabled = (
+                bool(self._settings.get("notification_sound", True))
+                and not self._banners_paused())
+
+    def _banners_paused(self) -> bool:
+        """Never longer than one pause: a clock set back must not stretch it."""
+        left = getattr(self, "_banners_paused_until", 0.0) - time.time()
+        return 0 < left <= PAUSE_SECONDS
+
+    def _on_pause_notifications(self, on: bool) -> None:
+        """Hold this Mac's agent notifications and their sound off for an hour,
+        or let them back. Security, Dark Army's own notices, Undo and a lost
+        answer still show. The switch reads "until" off the context push that
+        follows, never off its own press."""
+        until = time.time() + PAUSE_SECONDS if on else 0.0
+        self._banners_paused_until = until
+        self._apply_sound()
+        if on:
+            timer = threading.Timer(
+                PAUSE_SECONDS, lambda: callAfter(self._end_pause_if_over))
+            timer.daemon = True
+            timer.start()
+        if self._daemon:
+            self._daemon.analytics().track("notifications_paused", {"on": bool(on)})
+
+    def _end_pause_if_over(self) -> None:
+        """The hour's end, from its timer and from the 30s tick: a Mac asleep
+        stops the timer's clock, not the wall's."""
+        if not getattr(self, "_banners_paused_until", 0.0) or self._banners_paused():
+            return
+        self._banners_paused_until = 0.0
+        self._apply_sound()
+        self._push_panel_context(respawn=False)
+        # What it held back is said once, as a count.
+        waiting = max(0, getattr(self, "_attention_count", 0) or 0)
+        if waiting and self._settings["notification_banners"]:
+            self._notifier.post_notice("pause-over", menu_format.need_you(waiting),
+                                       "Notifications are on again.")
 
     def _set_auto_compact(self, enabled: bool) -> None:
         """Let Dark Army run `/compact` for a full session, or go back to asking.
@@ -2883,7 +3049,7 @@ class BobCompanionApp(rumps.App, DaemonObserver):
             self._daemon.fast_track_enabled = enabled
 
     def _set_factory_fixes(self, enabled: bool) -> None:
-        """Whether the Delivery Lead may put its own repairs on main. The
+        """Whether the Delivery Agent may put its own repairs on main. The
         daemon reads the flag at every step, so turning it off stops a
         landing that has not moved main."""
         self._settings["factory_fixes"] = enabled
@@ -3544,6 +3710,9 @@ class BobCompanionApp(rumps.App, DaemonObserver):
             if str(value.get("remote") or "").strip() and not remote:
                 logger.info("ignoring a deploy remote git could not use")
                 return
+            if deploys.holds_secret(remote):
+                logger.info("ignoring a deploy remote with a password in it")
+                return
             if remote:
                 entry["remote"] = remote
             else:
@@ -4168,6 +4337,21 @@ class BobCompanionApp(rumps.App, DaemonObserver):
         except Exception:
             logger.debug("Could not apply the notification status", exc_info=True)
 
+    def _check_notification_buttons(self) -> None:
+        """Whether macOS will draw buttons on this build's notifications: it
+        leaves them out for an ad-hoc signature. Read once, on a worker, since
+        `codesign` is a process and the strip must not wait for it."""
+        def work():
+            can = notifier.bundle_draws_buttons()
+            callAfter(self._apply_notification_buttons, can)
+
+        threading.Thread(target=work, name="signature-check", daemon=True).start()
+
+    def _apply_notification_buttons(self, can: bool) -> None:
+        self._notification_buttons = bool(can)
+        if not can:
+            self._push_panel_context(respawn=False)
+
     def _refresh_notification_status(self) -> None:
         """Ask for the current authorization status again. A deliberate
         return to the panel — a status-item press, a banner tap, the panel
@@ -4406,14 +4590,26 @@ class BobCompanionApp(rumps.App, DaemonObserver):
             button.setTarget_(self._click_handler)
             button.setAction_("statusItemClicked:")
             button.sendActionOn_(NSEventMaskLeftMouseDown | NSEventMaskRightMouseDown)
-            logger.info("Status-item click handler installed: both buttons open "
-                        "the panel")
+            self._add_strip_menu_action(button)
+            logger.info("Status-item click handler installed")
             return True
         except Exception:
             logger.warning("Could not install the status-item click handler; "
                            "clicking the strip will do nothing unless the "
                            "emergency menu is up", exc_info=True)
             return True    # do not retry forever on a broken AppKit
+
+    def _add_strip_menu_action(self, button) -> None:
+        """The right click by name, for VoiceOver. Cosmetic: a failure costs
+        the action, never the clicks."""
+        try:
+            from AppKit import NSAccessibilityCustomAction
+            action = NSAccessibilityCustomAction.alloc() \
+                .initWithName_target_selector_(
+                    STRIP_MENU_ACTION, self._click_handler, "showWhatNeedsYou:")
+            button.setAccessibilityCustomActions_([action])
+        except Exception:
+            logger.debug("No accessibility action on the strip", exc_info=True)
 
     # The verbs the panel may ask for. A value-taking handler gets the payload;
     # the rest ignore it. Kept as one table so the set of things the panel can do
@@ -4458,8 +4654,8 @@ class BobCompanionApp(rumps.App, DaemonObserver):
         blocking, limits worker only (`docs/menubar-strip-contract.md`, *Two
         Claude accounts, two rings*).
 
-        `{"ring": {id, label, email, usage, percent} | None, "spoken":
-        ((label, email, usage), …), "emails": {id: email}}`. The ring is the
+        `{"ring": {id, label, email, usage, percent, resets_at} | None,
+        "spoken": ((label, email, usage), …), "emails": {id: email}}`. The ring is the
         **first** registered account with a five-hour reading; a third is
         spoken only. Off, or with no account registered, everything is
         empty and no `.claude.json` is opened. Emails are read off each
@@ -4507,7 +4703,10 @@ class BobCompanionApp(rumps.App, DaemonObserver):
                 if ring is None:
                     ring = {"id": acc_id, "label": label,
                             "email": emails.get(acc_id, ""), "usage": usage,
-                            "percent": menu_format.limit_percent({"bars": own})}
+                            "percent": menu_format.limit_percent({"bars": own}),
+                            "resets_at": next(
+                                (b.get("resets_at") for b in own
+                                 if b.get("kind") == "session"), None)}
             return {"ring": ring, "spoken": tuple(spoken), "emails": emails}
         except Exception:
             # No `exc_info`: a traceback's locals could carry an email.
@@ -5004,8 +5203,13 @@ class BobCompanionApp(rumps.App, DaemonObserver):
         "restart":                    lambda app, _v: app._on_restart(None),
         "quit_app":                   lambda app, _v: app._on_quit(None),
         "kill_all":                   lambda app, _v: app._on_kill_switch(None),
+        # An answer the strip's menu still held when it closed, and how it
+        # ended: an id, words already on the screen, a session id.
+        "held_press":                 lambda app, v: app._on_held_press(v),
+        "held_press_ended":           lambda app, v: app._on_held_press_ended(v),
         "set_notification_sound":     lambda app, v: app._set_notification_sound(bool(v)),
         "set_notification_banners":   lambda app, v: app._set_banners(bool(v)),
+        "pause_notifications":        lambda app, v: app._on_pause_notifications(v is True),
         "set_channel":                lambda app, v: app._set_channel(bool(v)),
         "set_auto_compact":           lambda app, v: app._set_auto_compact(bool(v)),
         "set_limit_resume":           lambda app, v: app._set_limit_resume(bool(v)),
@@ -5124,6 +5328,10 @@ class BobCompanionApp(rumps.App, DaemonObserver):
         if name == "panel_visibility":
             if self._daemon:
                 self._daemon.note_panel_visible(bool(value))
+            # False is the pipe's last word: the panel is gone, and with it
+            # any answer it still held.
+            if not value and getattr(self, "_panel_held", None):
+                callAfter(self._panel_held_lost)
             return
         if name == "panel_terminal":
             # Which session's Dark Army-owned terminal the panel is drawing right
@@ -5157,12 +5365,14 @@ class BobCompanionApp(rumps.App, DaemonObserver):
             # the push rather than assuming its own click succeeded. Hold
             # down/up change no settings, and EOF fires `dictate_up` after
             # the panel is already dead — a push would `_send` → `_spawn`.
+            # The held-press pair changes none too, and arrives as a panel quits.
             # `refresh_notification_status` changes nothing either: the
             # answer arrives through `_apply_notification_status`, which
             # pushes with `respawn=False` — a second push here would race a
             # panel that quit between sending the line and its delivery.
             if name not in ("dictate_down", "dictate_up", "quit_app", "restart",
                             "kill_all", "refresh_notification_status",
+                            "held_press", "held_press_ended",
                             "restore_preferences"):
                 self._push_panel_context()
 
@@ -5381,6 +5591,13 @@ class BobCompanionApp(rumps.App, DaemonObserver):
                                setup_checks.port_row(blocked)],
                 "notification_status": getattr(
                     self, "_notification_status", notifier.STATUS_UNKNOWN),
+                # When a pause ends, 0 for no pause, and whether this build's
+                # notifications can carry buttons (`_check_notification_buttons`).
+                "notifications_paused_until": (
+                    float(self._banners_paused_until)
+                    if self._banners_paused() else 0.0),
+                "notification_buttons": bool(
+                    getattr(self, "_notification_buttons", True)),
                 # The other Claude accounts, for Settings ▸ Board ▸ Accounts:
                 # each with its folder (this pipe only — never a snapshot),
                 # status, readiness and reading; Main's reading; which
@@ -5403,51 +5620,88 @@ class BobCompanionApp(rumps.App, DaemonObserver):
             account_emails=dict(getattr(self, "_account_emails", None) or {}),
         )
 
+    # --- When the window cannot open ---------------------------------------
+    #
+    # The panel is the whole interface, so every verb this app has, Quit
+    # included, would be behind a window that never appears. Either button then
+    # opens these native rows instead: why, in two lines, and the way on. No
+    # verb here is new and none needs the daemon. Main thread only.
+
+    def _menu_reason(self) -> "str | None":
+        """Why the window is no use right now, or None. `would_not_start` is
+        never answered here: only a try can say so, and each click tries."""
+        if getattr(self, "_restart_gave_up", False):
+            return "gave_up"
+        if not self._panel.available:
+            return "not_built"
+        # A daemon that never ran is a launch, not a death.
+        if hasattr(self, "_daemon_thread") and not self._daemon_alive:
+            return "no_daemon"
+        return None
+
     def _install_emergency_menu_if_needed(self) -> None:
-        """Put a dropdown back on the status item — but only when the panel
-        cannot run, or when the self-restart cap is spent.
+        """The rows for the reason there is, or none."""
+        self._set_reason_rows(self._reason_now())
 
-        The panel is the whole interface now. That is fine right up until it will
-        not start (no Swift toolchain on a checkout, a crash, a half-finished
-        build), at which point every verb this app has — including Quit — would
-        be behind a window that never appears. The second trigger is the same
-        argument one rung on: once `_health_check` has given up restarting
-        itself, the app sits there with the offline mark and a panel talking to
-        a daemon that is not there, so the kill switch / Open Log / Restart /
-        Quit have to be reachable. It is the *same rows* either way — this
-        widens an existing sanctioned fallback's predicate and adds no verb and
-        no second surface.
+    def _reason_now(self) -> "str | None":
+        """`_menu_reason`, except that a window that would not start keeps its
+        rows, and an armed kill switch, until a try succeeds."""
+        reason = self._menu_reason()
+        if reason is None and self._would_not_start():
+            return "would_not_start"
+        return reason
 
-        The kill switch leads, because this menu exists for exactly the state
-        it is for: nothing else of Dark Army's is answering. It is the only row
-        here that arms before it fires — see `_on_kill_switch`.
+    def _would_not_start(self) -> bool:
+        return getattr(self, "_menu_row_reason", None) == "would_not_start"
 
-        Idempotent: a second call with rows already up returns rather than
-        rebuilding them underneath an open menu. Main thread only.
-        """
-        if self._panel.available and not getattr(self, "_restart_gave_up", False):
+    def _window_started(self) -> None:
+        if self._would_not_start():
+            self._set_reason_rows(self._menu_reason())
+
+    def _set_reason_rows(self, reason: "str | None") -> None:
+        """Idempotent, and never under an open menu: an armed kill switch or a
+        greyed Restart keeps its words while the reason holds."""
+        if (reason == getattr(self, "_menu_row_reason", None)
+                or getattr(self, "_menu_open", False)):
             return
-        if self.menu.keys():
+        if getattr(self, "_menu_row_reason", None) is not None:
+            self.menu.clear()
+        self._menu_row_reason = reason
+        self._kill_armed = False
+        if reason is None:
             return
-        logger.warning("Falling back to a minimal menu")
+        logger.warning("The status item shows its native rows: %s", reason)
+        what, then = MENU_REASONS[reason]
+        # No callback: macOS draws the two sentences as disabled rows, which
+        # VoiceOver still reads. The kill switch is last, after a line, and is
+        # the only row that arms before it fires (`_on_kill_switch`).
         self.menu = [
+            rumps.MenuItem(what),
+            rumps.MenuItem(then),
+            None,
+            rumps.MenuItem("Open the Log", callback=self._on_open_log, key="l"),
+            rumps.MenuItem("Restart Dark Army", callback=self._on_restart, key="r"),
+            rumps.MenuItem("Quit Dark Army", callback=self._on_quit, key="q"),
+            None,
             rumps.MenuItem(KILL_SWITCH_TITLE, callback=self._on_kill_switch),
-            None,
-            rumps.MenuItem("Open Log", callback=self._on_open_log),
-            None,
-            rumps.MenuItem("Restart Dark Army", callback=self._on_restart),
-            rumps.MenuItem("Quit Dark Army", callback=self._on_quit),
         ]
 
-    def _popup_menu(self) -> None:
-        """Show the emergency menu by hand, since the item does not own it.
+    def _rows_instead(self) -> bool:
+        """Answer a click with the native rows, where there is a reason to."""
+        # On the way down the rows stay as they are, "please hold" included.
+        if not (getattr(self, "_restarting", False)
+                and getattr(self, "_menu_row_reason", None)):
+            self._set_reason_rows(self._reason_now())
+        # A window that would not start is tried again at every click.
+        if getattr(self, "_menu_row_reason", None) is None or (
+                self._would_not_start() and not getattr(self, "_restarting", False)):
+            return False
+        self._show_reason_rows()
+        return True
 
-        No-op in the normal case: with the panel running there is no menu, and a
-        right-click gets the panel like a left-click does.
-        """
-        if not self.menu.keys():
-            self._on_open_panel(None)
-            return
+    def _show_reason_rows(self) -> None:
+        """Pop the rows by hand, since the item does not own them."""
+        self._menu_open = True
         try:
             item = self._nsapp.nsstatusitem
             # rumps keeps the NSMenu on its own Menu wrapper, not on the status
@@ -5457,21 +5711,33 @@ class BobCompanionApp(rumps.App, DaemonObserver):
             item.setMenu_(None)
         except Exception:
             logger.warning("Could not show the menu", exc_info=True)
+        finally:
+            self._menu_open = False
+
+    def _popup_menu(self) -> None:
+        """The right click: the strip's menu, drawn by the panel, or the native
+        rows where the window cannot open."""
+        if self._rows_instead():
+            return
+        self._refresh_notification_status()
+        self._push_panel_context()
+        if self._panel.strip_menu(self._status_anchor()):
+            self._window_started()
+        else:
+            self._on_open_panel(None)
 
     def _on_open_panel(self, _sender):
-        """Show or hide the native panel, hung under the status item."""
-        if not self._panel.available:
-            rumps.alert(
-                title="The panel is not built",
-                message="Build it with:\n\n"
-                        "    cd panel && swift build -c release",
-            )
+        """The left click: show or hide the window, hung under the status
+        item, or the native rows where it cannot open."""
+        if self._rows_instead():
             return
         self._refresh_notification_status()
         self._push_panel_context()
         if not self._panel.toggle(self._status_anchor()):
-            rumps.alert(title="The panel would not start",
-                        message=f"See {_tilde(log_file_path())}.")
+            self._set_reason_rows("would_not_start")
+            self._show_reason_rows()
+        else:
+            self._window_started()
 
     def _open_panel_on(self, session_id: str, card: bool = False) -> None:
         """Open the panel with one agent selected, opened and unfolded.
@@ -5485,9 +5751,8 @@ class BobCompanionApp(rumps.App, DaemonObserver):
         place that terminal): the panel still opens, plainly, because the press
         must never look like nothing happened.
 
-        No alert on failure, unlike `_on_open_panel`: this path is entered from
-        a banner that is already sliding away, and a modal about a missing Swift
-        toolchain is not what a tap on "Gil needs you" asked for. It logs.
+        No rows on failure, unlike `_on_open_panel`: this path is entered from
+        a banner that is already sliding away. It logs.
         """
         if not self._panel.available:
             logger.info("Panel request for %s: the panel is not built",

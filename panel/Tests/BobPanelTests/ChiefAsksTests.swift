@@ -13,6 +13,7 @@ final class ChiefAsksTests: XCTestCase {
         XCTAssertEqual(ChiefHeldRules.line(waiting: 0, settled: 0), "")
     }
 
+    @MainActor
     func testTheQueueDecodesAndAMalformedEntryIsSkipped() throws {
         let s = try section(#"""
             {"available": true, "chief_asks": [
@@ -36,6 +37,25 @@ final class ChiefAsksTests: XCTestCase {
                        "2 questions are with the Chief Agent")
         XCTAssertEqual(ChiefHeldRules.line(waiting: 0, settled: 3),
                        "The Chief Agent settled 3 today")
+
+        // The line opens in place to both, and Show it to me now asks for
+        // that question and says why where it was refused.
+        var asked: [String] = []
+        let window = DemoWindow(size: NSSize(width: 360, height: 500)) {
+            ChiefHeldLine(held: s.chiefHeld,
+                          onShowNow: { asked.append($0); return "No longer open" })
+        }
+        XCTAssertTrue(window.comes { window.says("1 question is with the Chief Agent") })
+        XCTAssertFalse(window.says("Which folder?"))
+        XCTAssertTrue(window.press { $0.contains("1 question is with the Chief Agent") })
+        XCTAssertTrue(window.comes { window.says("Which folder?") })
+        XCTAssertTrue(window.says("Settled today"))
+        XCTAssertTrue(window.says("He answered: Docs"))
+        XCTAssertTrue(window.press { $0.hasPrefix("Show it to me now") })
+        XCTAssertTrue(window.comes { window.says("No longer open") })
+        XCTAssertEqual(asked, ["h1"])
+        window.close()
+        DemoWindow.stopAccessibility()
         XCTAssertEqual(s.chiefAsks.map(\.id), ["a1", "b2"])
         XCTAssertEqual(s.chiefAsks[0].options, [ChiefAsk.Option(label: "Yes", detail: "now")])
         XCTAssertEqual(s.chiefAsks[1].options, [])

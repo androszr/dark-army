@@ -257,6 +257,7 @@ struct AskBand: View {
     var dismiss: NeedsDismissControls?
     @ObservedObject var state: AskBandState
     @ObservedObject var presses: AskPresses
+    @ObservedObject private var proposals = SettingProposalNeeds.shared
     var onOpen: (InboxItem) -> Void
     var onBoard: () -> Void
     var onNext: () -> Void
@@ -444,6 +445,7 @@ struct AskBand: View {
     @ViewBuilder
     private func card(_ ask: Ask, live: Bool) -> some View {
         let item = item(ask)
+        let apply = proposals.apply(item)
         VStack(alignment: .leading, spacing: 4) {
             AskCard(ask: ask, from: .band,
                     wantsKeys: state.wanted == AskBandState.Target(ask),
@@ -452,13 +454,13 @@ struct AskBand: View {
                     onField: { open in
                         if open { fields.insert(ask.id) } else { fields.remove(ask.id) }
                     },
-                    dismiss: dismissButton(item),
+                    dismiss: dismissButton(item, beside: apply), apply: apply,
                     open: item.map { item in { _ in onOpen(item) } },
                     presses: presses)
                 // A question replaced in place starts clean: no focus, mark
                 // or elapsed guard of the one before it.
                 .id(ask.proof)
-            if let item, let refusal = dismiss?.refusal(for: item) {
+            if let item, let refusal = dismiss?.refusal(for: item) ?? proposals.refusals[item.id] {
                 Text(refusal)
                     .lookFont(.fine)
                     .foregroundStyle(Look.warning)
@@ -467,8 +469,8 @@ struct AskBand: View {
         }
     }
 
-    private func dismissButton(_ item: InboxItem?) -> AnyView? {
+    private func dismissButton(_ item: InboxItem?, beside apply: LookVerb?) -> AnyView? {
         guard let dismiss, let item, item.wire.dismissable else { return nil }
-        return AnyView(NeedsDismissButton(title: item.title) { dismiss.dismiss(item) })
+        return SettingProposalNeeds.dismiss(item, beside: apply) { dismiss.dismiss(item) }
     }
 }

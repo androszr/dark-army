@@ -687,12 +687,12 @@ its submodules, and the session state model. `board.py`, `dispatch.py` and
   `_held`/`STILL_FRAMES`); counts stay **real text**, only the faces and the
   usage ring are `NSImage`s, and the board's to-do count is not on the strip;
   the collapse ladder (`STRIP_LADDER`, `STRIP_BUDGET_PT` = 310pt) is
-  **measured**, its floor the live figures and their counts; colour is an
-  exception signal alone, the percentages spoken on the tooltip and
-  accessibility label; **there is no dropdown** (both mouse buttons open the
-  panel, preferences are `self._settings` in `~/.dark-army/preferences.json`),
-  and `_install_emergency_menu_if_needed()` restores kill / log / restart /
-  quit **when the panel cannot run or the self-restart cap is spent** — a dead
+  **measured**, its floor the live faces and the red number; the ring is the tightest
+  limit with its figure (`menu_format.strip_reading`, the window's own rule),
+  every other reading spoken on the tooltip and accessibility label; **there is no dropdown** (a click opens the
+  panel, a right-click its strip menu, whose held answers cross as `held_press` / `held_press_ended` / `undo_press`; preferences are `self._settings` in `~/.dark-army/preferences.json`),
+  and **either button opens the native rows, with the reason, while the window
+  cannot open** (`_menu_reason`: not built, would not start, no daemon, or the self-restart cap spent) — a dead
   daemon thread makes `_health_check` restart the app, 3 an hour in
   `restart-watch.json`; an unstampable ledger counts as spent, and a person's
   press never does. Pinned by `test_menubar.py`, `test_cast.py`,
@@ -732,6 +732,8 @@ its submodules, and the session state model. `board.py`, `dispatch.py` and
     such account gets a second ring (*Two Claude accounts, two rings*).
     Agents' shunt helpers may run on another account (`docs/launch-accounts.md`,
     *Helpers on another account*).
+  - **The pause** (`pause_notifications`) holds agents' banners and the chime
+    for an hour in memory; `_post_alerts` reads the clock itself.
   - **`notifier.py`** — the last mile of the alert path:
     `UNUserNotificationCenter`. **It lives here, not in the panel**:
     banners stay here; the panel's own bundle identity (nested
@@ -861,9 +863,10 @@ A row kept after its tab vanished publishes `tab_gone` (*A Grok turn outlives it
   fresh start before a new job and the close of a Lead with nothing left are
   part of it (`daemon_lead_fresh.py`, rules in `lead_fresh.py`;
   `docs/chief-agent.md`, *A new job starts afresh*), and so are the lines into
-  the Delivery Lead's tab (`daemon_factory.py`, `docs/delivery-lead.md`). The
-  eighth is Scout's lines (`daemon_scout.py`: his day's reading and a finished
-  one, into his own tab and no other; `docs/scout-agent.md`).
+  the Delivery Agent's tab (`daemon_factory.py`, `docs/delivery-lead.md`). The
+  eighth is the Scout Agent's lines (`daemon_scout.py`: his day's reading and a finished
+  one, into his own tab and no other; `docs/scout-agent.md`). Opening those two
+  tabs beside a newly started Chief Agent (`daemon_standing_open.py`) or closing a finished scouting's (`scouting_tidy.py`) types nothing.
   Withholding a card (`_parked_reason`, `_finished_quietly`, `_mission_reply`,
   `_handoff_reply`) is not a ninth: none of them types, delivers or evicts.
   `limit_resume.py` shares auto-compact's place and its rules — the same

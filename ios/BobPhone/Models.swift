@@ -47,7 +47,7 @@ struct Snapshot: Decodable {
     /// which decodes `available == false` and draws the Comm tab's one
     /// sentence.
     var mission = MissionSection()
-    /// How work flows and the Delivery Lead's fixes. Older Macs send none,
+    /// How work flows and the Delivery Agent's fixes. Older Macs send none,
     /// which decodes `available == false`.
     var factory = FactorySection()
     /// The Review section: runs with their findings, picks and step ledger,
@@ -522,10 +522,10 @@ struct MissionTab: Decodable, Equatable, Identifiable {
     /// The Chief Agent's tab (`chief.py`), the phone's Chief Agent tab; false
     /// from an older Mac.
     var chief = false
-    /// The Delivery Lead's tab, a read-only page of its own; false from an
+    /// The Delivery Agent's tab, a page of its own; false from an
     /// older Mac.
     var delivery = false
-    /// Scout's tab (`scout_agent.py`); false from an older Mac.
+    /// The Scout Agent's tab (`scout_agent.py`); false from an older Mac.
     var scout = false
 
     enum CodingKeys: String, CodingKey {
@@ -561,7 +561,7 @@ struct MissionTab: Decodable, Equatable, Identifiable {
 }
 
 /// The `factory` section of `/api/state` (`factory_flow.section`): how work
-/// flows and the Delivery Lead's fixes, every line made by the daemon and
+/// flows and the Delivery Agent's fixes, every line made by the daemon and
 /// drawn as it is. Every key tolerant; an absent section reads as unavailable.
 struct FactorySection: Decodable, Equatable {
     struct Station: Decodable, Equatable, Identifiable {
@@ -977,9 +977,16 @@ struct MissionSection: Decodable, Equatable {
     /// What a Snooze may be, as the Mac sent it; `[]` from an older Mac, and
     /// then no Snooze control is drawn.
     var chiefQueueSnoozeChoices: [ChiefQueueSnoozeChoice] = []
+    /// The Mac takes the person's words for the Scout Agent and the Delivery
+    /// Agent, and opens both from here; false from an older Mac.
+    var agentsWritable = false
+    /// The Scout Agent's line for today, `""` before he has read.
+    var scoutLine = ""
 
     enum CodingKeys: String, CodingKey {
         case available, alive, exited, root, name, tabs
+        case agentsWritable = "agents_writable"
+        case scoutLine = "scout_line"
         case chiefAsks = "chief_asks"
         case chiefHeld = "chief_held"
         case chiefQueueSnoozeChoices = "chief_queue_snooze_choices"
@@ -1018,6 +1025,8 @@ struct MissionSection: Decodable, Equatable {
             ?? ChiefHeld()
         let choices: [ChiefQueueSnoozeChoiceLossy] = c.value(.chiefQueueSnoozeChoices, [])
         chiefQueueSnoozeChoices = choices.compactMap(\.choice)
+        agentsWritable = c.value(.agentsWritable, false)
+        scoutLine = c.value(.scoutLine, "")
         localOffer = (try? c.decodeIfPresent(MissionLocalOffer.self,
                                              forKey: .localOffer)) ?? MissionLocalOffer()
     }

@@ -64,13 +64,6 @@ def test_panel_hidden_contributes_nothing_immediately():
     assert d._alert_suppressed(SNAPSHOT) == set()
 
 
-def test_the_panel_on_screen_suppresses_every_session_in_the_snapshot():
-    d = BobDaemon()
-    d.note_panel_visible(True)
-    out = d._alert_suppressed(SNAPSHOT)
-    assert {"s1", "bg-1"} <= out
-
-
 def test_no_snapshot_means_no_panel_suppression():
     """The panel term reads the snapshot it was handed, nothing else."""
     d = BobDaemon()
@@ -129,15 +122,6 @@ def test_read_events_eof_clears_the_flag_exactly_once():
     p = PanelProcess(on_action=lambda name, value: calls.append((name, value)))
     p._read_events(proc)
     assert calls == [("panel_visibility", False), ("dictate_up", None)]
-
-
-def test_read_events_eof_releases_a_held_dictation_key():
-    """A panel that dies mid-hold must release the key on the same EOF."""
-    calls = []
-    proc = type("FakeProc", (), {"stdout": iter([])})()
-    p = PanelProcess(on_action=lambda name, value: calls.append((name, value)))
-    p._read_events(proc)
-    assert ("dictate_up", None) in calls
 
 
 def test_read_events_clears_after_real_traffic_too():

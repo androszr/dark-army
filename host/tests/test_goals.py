@@ -853,7 +853,7 @@ ROOT = __import__("pathlib").Path(__file__).resolve().parents[2]
 
 @pytest.mark.parametrize("models, view", [
     ("panel/Sources/BobPanel/BoardModels.swift",
-     "panel/Sources/BobPanel/BoardCardSheet.swift"),
+     "panel/Sources/BobPanel/CardSummaryTab.swift"),
     ("ios/BobPhone/Models.swift", "ios/BobPhone/BoardView.swift"),
 ])
 def test_both_clients_decode_and_draw_the_goal_words(models, view):
@@ -873,9 +873,9 @@ def test_both_clients_decode_and_draw_the_goal_words(models, view):
         assert "words(facts.goalLine" in tile and "words(facts.goalMark" in tile
         assert "facts.goalWarns ? Look.warning" in tile
         return
-    assert "Text(live.goalLine)" in drawn
-    assert "Text(live.goalMark)" in drawn
-    assert 'live.goalMarkTone == "warn" ? Theme.amber' in drawn
+    assert "CardLine(live.goalLine" in drawn
+    assert "CardLine(live.goalMark" in drawn
+    assert 'live.goalMarkTone == "warn" ? Look.warning' in drawn
 
 
 # --- the account the next goal card would start on (docs/launch-accounts.md) --

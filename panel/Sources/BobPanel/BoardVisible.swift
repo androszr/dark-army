@@ -28,6 +28,9 @@ struct BoardVisible: Equatable {
     /// the number the Done heading should say.
     var narrowed = false
 
+    /// How many cards the whole board shows.
+    var total: Int { byColumn.values.reduce(0) { $0 + $1.count } }
+
     /// One row's cards; empty for a row with none.
     func cards(_ column: BoardColumn) -> [BoardCard] {
         byColumn[column] ?? []
@@ -73,10 +76,11 @@ struct BoardVisible: Equatable {
     /// The order in the column is the priority. Project still *filters*; it
     /// does not regroup.
     @MainActor
-    static func compute(board: Board, state: BoardState) -> BoardVisible {
+    static func compute(board: Board, state: BoardState,
+                        waiting: Set<String> = []) -> BoardVisible {
         var out = BoardVisible()
         out.narrowed = !state.projectFilter.isEmpty
-            || !state.facets.isEmpty
+            || !state.facets.isEmpty || !state.goalFilter.isEmpty
             || !state.query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
         // A card that reached the remote has moved on to Live
         // (`board.live.off_done`): Done's rows leave it out.
@@ -105,15 +109,29 @@ struct BoardVisible: Equatable {
                         ? queueOrder(a, b, projects: projects)
                         : cardOrder(a, b, column: column)
                 }
-            // Done stands in the rule's bands (`CardStateRule.doneOrder`), an
-            // unacknowledged close still leading inside its band.
-            out.byColumn[column] = column != .done ? cards
-                : CardStateRule.doneOrder(cards) {
+            // What waits for the person stands first; never in Queue, whose
+            // order is the daemon's places alone, nor in Done, which stands in
+            // the rule's bands (`CardStateRule.doneOrder`), an unacknowledged
+            // close still leading inside its band.
+            switch column {
+            case .queue: out.byColumn[column] = cards
+            case .done:
+                out.byColumn[column] = CardStateRule.doneOrder(cards) {
                     CardStateRule.read($0, facts: CardStateFacts(), now: 0)
                 }.map(\.card)
+            default:
+                out.byColumn[column] = waiting.isEmpty ? cards
+                    : arranged(cards, BoardStageRule.order(cards.map(\.id), waiting: waiting))
+            }
             if !cards.isEmpty { out.anyVisible = true }
         }
         return out
+    }
+
+    /// `cards` in the order of `ids`.
+    static func arranged(_ cards: [BoardCard], _ ids: [String]) -> [BoardCard] {
+        let byId = Dictionary(cards.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
+        return ids.compactMap { byId[$0] }
     }
 
     /// Queue's order, top to bottom: by project in the board's order, highest
@@ -178,22 +196,109 @@ struct BoardVisible: Equatable {
         var value = BoardVisible()
         private var inputs: Inputs?
 
+        /// Whether the drawn order is not the live one (`BoardStageRule.steady`).
+        private(set) var heldBack = false
+        private var readFrom: (board: Board, rows: [String: FleetRow])?
+
+        /// The cards whose own state waits for the person, and Done's that are
+        /// finished with, worked out again only when the board or the fleet
+        /// rows changed.
+        private func read(_ board: Board, rows: [String: FleetRow], into state: BoardState) {
+            if let from = readFrom, from.board == board, from.rows == rows { return }
+            readFrom = (board, rows)
+            var waiting = Set<String>()
+            var finished = Set<String>()
+            let chrome = BoardChrome(board)
+            for card in board.cards {
+                let now = CardStateRule.read(
+                    card, facts: BoardTileFacts.stateFacts(
+                        card: card, board: board, row: { rows[$0] }, rowsAt: 0),
+                    now: 0)
+                if now.waitsOnPerson { waiting.insert(card.id) }
+                // A card that still offers a button is not finished with.
+                if card.column == BoardColumn.done.rawValue,
+                   CardMainVerb.of(card, board: chrome) == nil,
+                   BoardDoneTail.finishedWith(now.kind, waits: now.waitsOnPerson,
+                                              unread: card.awaitsReview) {
+                    finished.insert(card.id)
+                }
+            }
+            state.waitingCards = waiting
+            state.finishedCards = finished
+        }
+
         /// What `compute` reads, and nothing else.
         struct Inputs: Equatable {
             let board: Board
+            let waiting: Set<String>
             let projectFilter: Set<String>
             let facets: BoardFacets.Selection
+            let goal: String
             let query: String
         }
 
         /// `compute`'s answer for this board and state, reusing the last one
-        /// when its inputs are unchanged.
-        func refresh(board: Board, state: BoardState) {
-            let now = Inputs(board: board, projectFilter: state.projectFilter,
-                             facets: state.facets, query: state.query)
-            guard now != inputs else { return }
+        /// when its inputs are unchanged. `hold` keeps the order on screen.
+        func refresh(board: Board, state: BoardState, rows: [String: FleetRow] = [:],
+                     hold: Bool = false) {
+            read(board, rows: rows, into: state)
+            let waits = state.waitingCards
+            let now = Inputs(board: board, waiting: waits, projectFilter: state.projectFilter,
+                             facets: state.facets, goal: state.goalFilter,
+                             query: state.query)
+            guard now != inputs || (heldBack && !hold) else { return }
+            var next = BoardVisible.compute(board: board, state: state, waiting: waits)
+            heldBack = false
+            if hold, let was = inputs, was.projectFilter == now.projectFilter,
+               was.facets == now.facets, was.goal == now.goal, was.query == now.query {
+                for (column, cards) in next.byColumn where column != .queue {
+                    let live = cards.map(\.id)
+                    let kept = BoardStageRule.steady(live, held: value.cards(column).map(\.id))
+                    if kept != live {
+                        next.byColumn[column] = BoardVisible.arranged(cards, kept)
+                        heldBack = true
+                    }
+                }
+            }
             inputs = now
-            value = BoardVisible.compute(board: board, state: state)
+            value = next
         }
+    }
+}
+
+/// How one row stands: what waits for the person, then its epics and the
+/// loose cards. The tiles and the arrow keys read the same one.
+struct BoardRowPlan {
+    var first: [String] = []
+    var sections: [BoardEpics.Section] = []
+
+    init(_ cards: [BoardCard], waiting: Set<String>, epicIds: Set<String>, grouped: Bool) {
+        first = cards.map(\.id).filter(waiting.contains)
+        let rest = cards.filter { !waiting.contains($0.id) }
+        sections = grouped
+            ? BoardEpics.sections(rest.map {
+                BoardEpics.Member(id: $0.id, epic: $0.epicId, rank: BoardEpics.rank($0.epicRank))
+            }, known: epicIds)
+            : [.loose(rest.map(\.id))]
+    }
+
+    /// Whether the loose cards stand under a heading of their own.
+    var looseHeaded: Bool { BoardEpics.hasEpics(sections) }
+
+    /// The cards with a tile, top first: a folded group's have none.
+    func drawn(column: BoardColumn, folds: Set<String>, searching: Bool) -> [String] {
+        func folded(_ key: String) -> Bool {
+            BoardEpics.drawnFolded(key, folds: folds, searching: searching)
+        }
+        var out = first
+        for section in sections {
+            switch section {
+            case .loose(let ids):
+                if !looseHeaded || !folded(BoardEpics.looseKey(column.rawValue)) { out += ids }
+            case .epic(let id, let ids):
+                if !folded(id) { out += ids }
+            }
+        }
+        return out
     }
 }

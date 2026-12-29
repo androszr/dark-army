@@ -229,10 +229,11 @@ final class DemoShotsTests: XCTestCase {
             $0.title == "Widget for tomorrow's forecast" })
         let state = BoardState()
         state.openEditor(card, client: DaemonClient())
-        XCTAssertEqual(state.editing, card.id)
-        XCTAssertEqual(state.editor.draft.title, card.title)
-        XCTAssertTrue(state.editor.draft.expanded)
-        XCTAssertNil(state.saveHoldReason(preparing: false),
+        XCTAssertTrue(state.isOpen(card.id))
+        let model = try XCTUnwrap(state.cardModel(card.id))
+        XCTAssertEqual(model.editor.draft.title, card.title)
+        XCTAssertTrue(model.editor.draft.expanded)
+        XCTAssertNil(model.saveHoldReason,
                      "a saved, titled card holds nothing back from Save")
     }
 
@@ -395,7 +396,7 @@ final class DemoShotsTests: XCTestCase {
         calm.context = context
 
         let board = BoardState()
-        board.rowFlips = ["done"]
+        board.columnFlips = ["done"]
         let keys = KeyRouter()
         let focus = FocusRouter()
 
@@ -442,7 +443,7 @@ final class DemoShotsTests: XCTestCase {
         let boardWindow = DemoWindow(size: boardSize) {
             DemoWindowChrome(title: "") {
                 PanelView(client: client, keys: KeyRouter(), focus: FocusRouter(),
-                          board: { let s = BoardState(); s.rowFlips = ["done"]; return s }(),
+                          board: { let s = BoardState(); s.columnFlips = ["done"]; return s }(),
                           nav: boardNav)
             }
         }
@@ -465,14 +466,15 @@ final class DemoShotsTests: XCTestCase {
         // Opened the person's way, so the editor holds the card's own text.
         let cardState = BoardState()
         cardState.openEditor(widget, client: client)
-        XCTAssertEqual(cardState.editing, widget.id)
-        XCTAssertEqual(cardState.editor.draft.title, widget.title)
-        XCTAssertNil(cardState.saveHoldReason(preparing: false),
+        let cardModel = try XCTUnwrap(cardState.cardModel(widget.id))
+        XCTAssertEqual(cardModel.editor.draft.title, widget.title)
+        XCTAssertNil(cardModel.saveHoldReason,
                      "a saved, titled card holds nothing back from Save")
         let cardWindow = DemoWindow(size: NSSize(width: CardWindowMetrics.minWidth,
                                                  height: 700)) {
             DemoWindowChrome(title: widget.title) {
-                CardWindowRoot(client: client, state: cardState)
+                CardPage(client: client, state: cardState, model: cardModel,
+                         feed: CardSheetFeed(client: client, cardId: widget.id))
             }
         }
         defer { cardWindow.close() }
@@ -485,7 +487,7 @@ final class DemoShotsTests: XCTestCase {
         XCTAssertTrue(cardWindow.press(isPlanTab), "the Plan tab must be pressable by its label")
         cardWindow.settle(0.8)
         let shown = cardWindow.labels()
-        XCTAssertTrue(shown.contains("Approve this plan"), shown)
+        XCTAssertTrue(shown.contains("Approve the plan"), shown)
         try cardWindow.write(to: out.appendingPathComponent("card-window.png"))
         DemoWindow.stopAccessibility()
 

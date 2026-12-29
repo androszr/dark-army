@@ -465,7 +465,3 @@ def test_the_project_lists_the_new_files():
     project = (ROOT / "ios" / "BobPhone.xcodeproj" / "project.pbxproj").read_text()
     assert "PipelineView" not in project
     assert "PhoneDeployGroupView" not in project
-
-
-def test_the_contract_says_so():
-    assert "## The Board shows one stage at a time" in CONTRACT.read_text()

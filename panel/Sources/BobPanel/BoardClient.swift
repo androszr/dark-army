@@ -324,7 +324,7 @@ extension DaemonClient {
         await postReporting(["action": "chief_open"])
     }
 
-    /// The **Delivery Lead** row: open its one conversation, or find it alive.
+    /// The **Delivery Agent** row: open its one conversation, or find it alive.
     func deliveryOpen() async -> ActionResult {
         await postReporting(["action": "delivery_open"])
     }
@@ -335,7 +335,7 @@ extension DaemonClient {
         await postReporting(["action": "scout_open"])
     }
 
-    /// One of Scout's three settings: `on`, `orders` or `hour`.
+    /// One of the Scout Agent's three settings: `on`, `orders` or `hour`.
     func scoutSet(_ field: String, _ value: Any) async -> ActionResult {
         await postReporting(["action": "scout_set", "field": field, "value": value])
     }
@@ -375,9 +375,10 @@ extension DaemonClient {
     }
 
     /// Answer every item of a group that may be answered together with its
-    /// recommended (first) option.
+    /// recommended (first) option. The detail of a success says how many went
+    /// ("answered 2", or "answered 1; " and why the rest did not).
     func chiefQueueAnswerGroup(_ group: String) async -> ActionResult {
-        await post(["action": "chief_queue_answer", "group": group])
+        await postReporting(["action": "chief_queue_answer", "group": group])
     }
 
     /// Close one extra Lead Agents terminal by its tab id.
@@ -910,16 +911,20 @@ extension DaemonClient {
         var req = request("/api/knowledge?root=\(encoded)")
         req.timeoutInterval = 15
         guard let (data, response) = try? await URLSession.shared.data(for: req) else {
+            if !Task.isCancelled { PanelUsage.shared.readFailed(.knowledge, code: 0) }
             return nil
         }
         let code = (response as? HTTPURLResponse)?.statusCode ?? 0
         noteAuthRefused(code)
-        guard code == 200 else { return nil }
+        guard code == 200 else {
+            PanelUsage.shared.readFailed(.knowledge, code: code)
+            return nil
+        }
         return try? JSONDecoder().decode(KnowledgeReport.self, from: data)
     }
 
     /// One project's hard rules (`GET /api/hard-rules?root=`, desk token via
-    /// `request(_:)`), the Hard rules window's list. `knowledgeReport`'s
+    /// `request(_:)`), the Library's *Hard rules*. `knowledgeReport`'s
     /// shape: a 403 is noted and anything but 200 is `nil`.
     func hardRulesReport(root: String) async -> HardRulesReport? {
         guard !root.isEmpty,
@@ -929,11 +934,15 @@ extension DaemonClient {
         var req = request("/api/hard-rules?root=\(encoded)")
         req.timeoutInterval = 15
         guard let (data, response) = try? await URLSession.shared.data(for: req) else {
+            if !Task.isCancelled { PanelUsage.shared.readFailed(.hardRules, code: 0) }
             return nil
         }
         let code = (response as? HTTPURLResponse)?.statusCode ?? 0
         noteAuthRefused(code)
-        guard code == 200 else { return nil }
+        guard code == 200 else {
+            PanelUsage.shared.readFailed(.hardRules, code: code)
+            return nil
+        }
         return try? JSONDecoder().decode(HardRulesReport.self, from: data)
     }
 
@@ -1103,7 +1112,7 @@ extension DaemonClient {
         req.httpBody = try? JSONSerialization.data(
             withJSONObject: PairingSession.beginPayload(allowTyped: allowTyped))
         guard let (data, response) = try? await URLSession.shared.data(for: req) else {
-            return PairingResult(ok: false, detail: "The daemon did not answer.")
+            return PairingResult(ok: false, detail: "Dark Army did not answer.")
         }
         let code = (response as? HTTPURLResponse)?.statusCode ?? 0
         let obj = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any]
@@ -1151,14 +1160,14 @@ extension DaemonClient {
     /// daemon's own sentence, shown verbatim in the relay sheet.
     func setRelay(_ url: String, pushSecret: String = "") async -> ActionResult {
         await post(["action": "set_relay", "url": url,
-                    "push_secret": pushSecret])
+                    "push_secret": pushSecret]).plainly
     }
 
     /// The socket relay's address (`wss://…`), the mailbox address's twin:
     /// loopback only, behind the same gate; the refusal is the daemon's own
     /// sentence. A phone copies it at pairing time.
     func setRelayWS(_ url: String) async -> ActionResult {
-        await post(["action": "set_relay_ws", "url": url])
+        await post(["action": "set_relay_ws", "url": url]).plainly
     }
 
     /// Grant one phone an away window of `days`, or end it at `0`. Loopback

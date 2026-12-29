@@ -121,7 +121,7 @@ enum TerminalKeys {
         // SwiftTerm's.
         if command, !control {
             if option {
-                // ⌥⌘1 / ⌥⌘2 switch the agent detail's tabs: the one table
+                // ⌥⌘1 to ⌥⌘4 switch the agent page's tabs: the one table
                 // the monitor's triage rung reads too.
                 if let intent = TriageKeys.detailChord(keyCode: keyCode, command: command,
                                                        option: option, control: control,
@@ -174,12 +174,14 @@ enum TerminalKeys {
     /// does not already hold it, and nothing editable does — that last clause
     /// is what stops this becoming the mirror image of the dictation theft it
     /// repairs: a reply field or the board's search box keeps the caret a
-    /// person put there.
+    /// person put there. So does the question over the pane (`askHolds`): a
+    /// window coming back to the front must not turn an answer into typing.
     static func claimsCaret(paneAttached: Bool,
                             windowIsKey: Bool,
                             currentIsTerminal: Bool,
-                            currentIsEditable: Bool) -> Bool {
-        paneAttached && windowIsKey && !currentIsTerminal && !currentIsEditable
+                            currentIsEditable: Bool,
+                            askHolds: Bool = false) -> Bool {
+        paneAttached && windowIsKey && !currentIsTerminal && !currentIsEditable && !askHolds
     }
 
     /// The largest slice one `I` frame carries.

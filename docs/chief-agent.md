@@ -16,7 +16,9 @@ that happens below him. He never writes code.
   which is also on `LAN_ACTIONS` and `REMOTE_ACTIONS` because the phone's
   Chief Agent tab opens him. The action reads no payload field, and the
   bot is refused it (`BOT_NEVER_ACTIONS`). There is **at most one** Chief
-  Agent: a press while he lives returns his tab's id. He runs on Claude and
+  Agent: a press while he lives returns his tab's id. A new start of his
+  opens the Scout Agent and the Delivery Agent too (`docs/delivery-lead.md`,
+  *Opened with the Chief Agent*). He runs on Claude and
   is not counted against Lead Agents' `MAX_MISSION_TABS` or Support Agents'
   `MAX_SUPPORT_TABS`.
 - **The same terminal identity.** He runs under Lead Agents' `PTY_NAME`, so
@@ -1321,7 +1323,7 @@ that keeps your terminals alive stay the person's.
 ## Only Bob asks the person
 
 A card agent's question reaches him only through *A card's question goes to
-its Lead first*, above. The Delivery Lead's questions are his to settle, never
+its Lead first*, above. The Delivery Agent's questions are his to settle, never
 filed for the person by themselves (`docs/delivery-lead.md`, *Who talks to
 whom*).
 
@@ -1433,49 +1435,35 @@ prompt keeps its name.
   - His waiting and working show on his row, not on Lead Agents'.
   - Comm's strip shows only his tab while it is chosen, with no **+**
     (`ProjectRailRules.isChief`, `stripIds`).
-- **Mac team panel (21 Dec 2026).** While Lead Agents › Chief is in the middle
-  (chat or terminal) the Chief column's lower slot shows the **fleet's tiles**
-  (`FleetTiles.swift` the rules, `FleetTileView.swift` the tile, `ChiefTeam.swift`
-  the panel) instead of his chat, so the chat is never in both columns
-  (`ChiefPlacement.slot`); his header, the counts and the delegates' queue
-  above it are unchanged, and every other view keeps his chat there. The queue
-  and the tiles move in the column's one scroll; the panel has none of its own.
-  - **A tile's name, job and detail are selectable** (`FleetWords` draws
-    `ColumnText` in the tile's own letters), and web addresses in them open.
-    The tile's one button lies behind the words: a plain press on them or
-    beside them opens the agent, while a drag, a double click or a link does
-    not. A press on words waits out the double-click interval, and any newer
-    press in the fleet (`FleetWords.pressSubject`) drops it.
-  - **One tile per live or recently finished agent**, never his own and never
-    a cleared Lead tab's predecessor: face, name, the state mark and word
-    (`run` / `wait` / `slp`), age, context, the job, and a third line (a
-    waiting hand-off in amber; else `for <Lead>` or `for` him from the chain,
-    the kind of a review or Support tab, its own words while it needs the
-    person, else the working helper and a run health worth a look). A green
-    edge works, a red one needs you (the panel's `inAttention`, never derived
-    in the tiles).
-  - **Bands**, each with its count and `N need you`: **Leads** (every Lead tab,
-    in tab order, a row or not; with no row it says `starting` for four
-    minutes after the tab opened, `ChiefTeamRules.restingWords`, the daemon's
-    `chief.DELIVERY_WAIT_SECONDS`, aged against the panel's own clock, then
-    `waiting for a message`), **Working on cards**, **Reviews and others**,
-    **Idle** and **Recently finished** (the last two folded until pressed).
-    A live agent is idle once asleep past the daemon's two quiet minutes and
-    not needing the person (a row whose number is its age, `idle_is_age`,
-    never). Order is by start, so a state change never moves a
-    tile. An In progress card whose agent has gone is an amber tile with
-    **Restart** (armed, a second press within four seconds confirms; it is
-    `BoardState.startCard`, guards and all).
-  - **One press opens the agent**: a Lead, Support, Scout or Delivery Lead tab
-    as its mission tab, any other in the middle. `⌗` opens its card; `↗` (every tile whose row is
-    `isJumpable`) is the process table's own jump, and on a Lead or Support
-    tab it lands on that tab's terminal view. A refused jump says why on the
-    tile (`FleetTile.refusal`, the table row's own words).
-  - **Show his chat here** pins his chat to the right and puts his terminal in
-    the middle until the person leaves his tab or presses **Show the fleet
-    here**. His own state words say `starting` then `idle, not reporting
-    yet`, never `working`. Counted as `chief_team_shown` and
-    `chief_team_pressed`. The phone has no right column and shows none of this.
+- **The list of agents (Mac).** On his own page, chat or terminal, the Chief
+  column is the queue and under it every other agent (`AgentOrder.swift` the
+  rules, `AgentsColumn.swift` the list), the ones that wait for the person
+  first; everywhere else it is his chat, so the chat is never in both columns.
+  The toolbar says what he does, since his head is not drawn there. The
+  groups, what holds the order still and the filter:
+  `docs/panel-window-contract.md`, *The list beside the Chief Agent*.
+  - **One per live or recently finished agent**, never his own and never a
+    cleared Lead tab's predecessor: face, name, the state mark and word, age,
+    context, the job, the project, and a small line (a waiting hand-off in
+    amber; else `for <Lead>` or `for` him from the chain, the kind of a review
+    or Support tab, the working helper, a run health worth a look). A Lead
+    has its name and the projects it follows (`LeadFacts`). With no row it
+    says `starting` for four minutes after its tab opened
+    (`LeadTabs.restingWords`, the daemon's `chief.DELIVERY_WAIT_SECONDS`, aged
+    against the panel's own clock), then `waiting for a message`.
+  - **One press opens the agent**: a Lead, Support, Scout Agent or Delivery Agent tab
+    as its mission tab, any other in the middle, a gone one its card. **Jump
+    to terminal** (where the row is `isJumpable`) is the process table's own
+    jump, and on a Lead or Support tab it lands on that tab's terminal view.
+    A refused jump says why on the agent until it is put away.
+  - **An In progress card whose agent has gone** wears the failed mark and
+    offers **Restart**: five seconds with Undo (`LookPresses`,
+    `card:<id>:start`), then the card is read again and started only if nobody
+    has it (`BoardState.startCard`, guards and all).
+  - The words are selectable and web addresses in them open (`AgentWords`); the
+    one button lies behind them, a plain press on them opens the agent, and a
+    newer press drops one still waiting out the double click. Counted as
+    `chief_team_shown` and `chief_team_pressed`. The phone has no right column.
   - The chain is `mission.chief_chain` (`chief_chain.py`, read off the diary
     on every snapshot): `{cards: [{card_id, by: "chief"|"lead", tab, at}],
     landed: [{card_id, title, nickname, at}]}` (the Mac reads `cards` only). A
@@ -1499,9 +1487,11 @@ prompt keeps its name.
   option, or answers it in the person's own words when it matches none (a
   typed line does the same; `docs/transport-contract.md`, *An answer may be the
   person's own words*); his questions sit in one fixed dock
-  (`docs/comm-composer.md`, *The question dock*, *Talk in the Chief Agent's
+  (`docs/comm-composer.md`, *The question dock*, *One microphone in every
   chat*; `docs/phone-contract.md`, *Talk to the Chief Agent*). His answers
-  are words only: nothing is read aloud on either device.
+  are words only: nothing is read aloud on either device. Off duty, his column
+  keeps the message field: writing starts him and the words go in when he is
+  ready (*Messages not sent*).
 - **Persona name.** The capitalised name stands only in
   `CHIEF_PERSONA_FILES` (`test_product_name.py`); the lowercase word stays
   banned everywhere.
@@ -1646,7 +1636,7 @@ person's (`question_owner`) waits with him before it reaches them when
 anywhere in its block spends, deletes or publishes (the whole block is read,
 never only the options the queue keeps), it is not about a stopped merge
 (read in the question alone), it is not from a hand-off made for a card's own question, he
-is alive, and it is not Scout's. It is added to `open_asks` and saved, with
+is alive, and it is not the Scout Agent's. It is added to `open_asks` and saved, with
 `held_until` (filing plus `chief.HOLD_SECONDS`, 180) and `held_by` (his
 session, never on the wire), and calls nobody: `chief.held(item, now)`, a test
 of time, keeps it out of the queue's wire form, Bearings, the Lock Screen
@@ -1778,7 +1768,7 @@ analytics, the diary or a log line.
 **Snooze** (21 Dec 2026, `plans/2026-12-21-question-queue-snooze-multi.md`).
 A Blocking or Risky item can be put off: `chief_queue_snooze(id, choice)`,
 `choice` one of `hour` (an hour), `morning` (the next 09:00 local, today's
-when it is before 05:00; `chief.snooze_until`) or `wake` (Bring back now). A
+when it is before 05:00; `chief.snooze_until`) or `wake` (Bring back now, on the Mac Wake). A
 legacy Next is refused: the sweep retires it. The daemon owns the choices and their
 words (`chief.SNOOZE_CHOICES`, on the wire as
 `mission.chief_queue_snooze_choices`) and the return time; the clients only
@@ -1829,15 +1819,20 @@ desk token), on `LAN_ACTIONS` and `REMOTE_ACTIONS` (answer-only) and on
 `BOT_NEVER_ACTIONS`, and so is `chief_queue_snooze`; `chief_ask_dismiss` stays
 loopback only.
 
-**The Mac.** The Chief column's questions area (`ChiefQueueList`,
-`ChiefQueueRules`) draws the lanes and groups: options are buttons (recommended
-first, filled), each drawing its name in strong type over its explanation,
-both whole, and saying "recommended" once (the tag; the words drop it),
-**Other…** a field, **Answer in
-chat** and **Dismiss** stay, groups get **Answer all with the
-recommended choice**. One scroll; words select, links open, neither answers. The briefcase tile's badge adds the queue to the sessions
-waiting (`tileBadge`), the top bar shows a `queued` tally beside
-`need you` (never added into it); the column draws no Needs you list, so a
+**The Mac.** The Chief column (`ChiefColumn`): his face, name and what he is
+doing in words, an arrow to his terminal and `⋯`; his own question, asked once
+(`ChiefOwnQuestion`; the dock where the middle draws his chat); then the queue
+(`ChiefQueueList`, `ChiefQueueRules`). It draws the lanes in the daemon's order
+as question cards, *Blocking*, *Risky*, *Next · his suggestions* and *Snoozed*,
+and is one line with **Show** while he asks (*Also queued · 2*) or while
+nothing blocks and nothing is risky. Words select and links open. Options are
+whole, *Recommended* once; **Something else…** a field; **Snooze** the daemon's
+choices, **Wake** for a put-off one; the link or card as a button; `⋯` holds
+**Answer in his chat**, **Copy the question** and **Dismiss**. A group that may
+be answered together has one press, **Do both** or **Do all 3**, which sends
+only while it holds exactly those items. An answer waits five seconds with
+Undo, a risky one asks once and goes (`docs/answering-in-place.md`, *The
+queue*). The column draws no Needs you list, so a
 queued card decision shows once, in the queue. Only chat and dismiss are
 `chief_ask_answered`; every other answer is `queue_item_answered`.
 
@@ -1922,7 +1917,7 @@ live item as the answer is applied (`chief.CHAT_RISKY_REFUSAL`), unless
 `all recommended`, a lone letter, several codes in one line and a `group`
 never answer it; the ordinary answers in the same reply still go through. The
 Mac and the phone still answer risky ones one by one; a marked item sits in
-the risky lane, outside the bulk press. A Delivery Lead's fix question is a
+the risky lane, outside the bulk press. A Delivery Agent's fix question is a
 risky one like any other, so a counted code on it is the person's press.
 
 **The proof of a risky code.** Only a line Dark Army carried into his chat

@@ -114,3 +114,31 @@ def test_the_theme_names_every_role_the_scan_points_at():
         theme = (ROOT / side / "Theme.swift").read_text()
         for role in ("needsYou", "onNeedsYou", "danger", "attention", "muted", "subtle"):
             assert f"static let {role} = SignalTokens.{role}" in theme, (side, role)
+
+
+#: The Mac files that still draw with the old look. It only gets shorter: a new
+#: file, and a page that was redone, draws with `Look` alone.
+OLD_LOOK = set("""
+AgentChatter AgentDetailPane AgentsColumn AgentsPage Areas Blankslate BoardBeside
+BoardCardSheet BoardCardView BoardSource CardJourney CardWindow CardWindowView
+CardWindows Cast ChatCardView ChatOpening ChatPictureViewer ChatProse ChiefBanner
+ChiefColumn ChiefQueue CodexReview CollaborationView ColumnText CommCompletion CommRail
+CommSelection CommandPaletteView DashboardProcesses DashboardStack DashboardView
+Dictation FirstRunChecklist FlagsView FleetMapView FleetRailLayout FleetRing Glass
+HeatHour Look Markdown MessageQueueBand MissionChatPane NewLookView OutcomeEditor
+OutcomeViews PageCopies PanelView ProcessTable ProjectPicker ProjectRail ProjectSwitches
+ProjectTabs ProviderSwitch RailWidgets RowBars ScoutPlace SettingsAccountsPage
+SettingsPages SettingsRows SettingsThisMacPage Specialists StateMarkView TalkWindows
+TerminalWindow TestMachineAddSheet TestMachineCard Theme UsageChip UsageDialRow
+WindowScaffold WorkInHandCard WorkReportBlock WrappingField main
+""".split())
+
+
+def test_only_the_old_files_still_wear_the_old_look():
+    code = {p.stem: "\n".join(line for line in p.read_text(encoding="utf-8").splitlines()
+                              if not line.lstrip().startswith("//"))
+            for p in TREES[0].glob("*.swift")}
+    assert {name for name, text in code.items() if "Theme." in text} <= OLD_LOOK
+    assert {name for name, text in code.items() if "LoadingLine(" in text} \
+        == {"ChatPictureViewer", "TalkWindows"}
+    assert not [name for name, text in code.items() if "PageColumnHeader(" in text]

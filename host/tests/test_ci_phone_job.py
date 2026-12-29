@@ -89,13 +89,6 @@ def test_the_gate_and_the_phone_job_both_exist():
     assert "\n  phone:\n" in text
 
 
-def test_the_phone_job_runs_on_the_sdk_the_archive_ships_from():
-    # App Store Connect takes only iOS 27 SDK builds from April 2027, and a
-    # gate green against a different SDK than the shipped binary can pass
-    # while TestFlight fails; `macos-26` stops at Xcode 26.6.
-    assert "runs-on: xcode-27" in _body()
-
-
 def test_the_upload_falls_back_to_macos_26_until_april_2027():
     # GitHub's hosted Macs run short one label at a time (December 2026), so
     # the upload asks for xcode-27 and falls back to macos-26 (Xcode 26.6),
@@ -113,6 +106,9 @@ def test_the_upload_falls_back_to_macos_26_until_april_2027():
 def test_both_phone_workflows_guard_the_xcode_version():
     testflight = TESTFLIGHT.read_text()
     phone = _body()
+    # App Store Connect takes only iOS 27 SDK builds from April 2027, and a
+    # gate green against a different SDK than the shipped binary can pass
+    # while TestFlight fails; `macos-26` stops at Xcode 26.6.
     assert "runs-on: xcode-27" in phone
     assert "macos-26" not in phone
     for name, text in (("phone-tests.yml phone", phone),

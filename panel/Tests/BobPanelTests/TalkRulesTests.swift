@@ -62,10 +62,6 @@ final class TalkRulesTests: XCTestCase {
         XCTAssertEqual(TalkRules.next(.starting, .startTimedOut), .refused)
     }
 
-    func testSentWaits() {
-        XCTAssertEqual(TalkRules.next(.sending, .sent), .waiting)
-    }
-
     func testWaitingBucketWithNoReplyIsAsking() {
         XCTAssertEqual(TalkRules.next(.waiting, .answer(bucket: "waiting", hasReply: false, userSeen: true)), .asking)
         // Before our own line reached the journal a stale bucket asks nothing.

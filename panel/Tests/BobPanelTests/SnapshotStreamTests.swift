@@ -80,14 +80,15 @@ final class SnapshotStreamTests: XCTestCase {
         (.localSplit, "local_split", #"{"mode": "background", "model": "qwen3.8:27b", "proxy": "up", "headline": "Words"}"#),
         (.factory, "factory", #"{"available": true, "stations": [], "fixes": []}"#),
         (.workRoad, "work_road", #"{"available": true, "projects": []}"#),
+        (.magpie, "magpie", #"{"supported": true, "sends": []}"#),
         (.testMachines, "test_machines", #"{"available": true, "machines": []}"#),
     ]
 
     func testEverySectionIsCoveredByTheCarryRule() {
         // The set the decoder marks and the set the client copies are the
-        // same twenty-eight — the daemon's `_OMITTABLE_SECTIONS` minus `mesh` and
+        // same twenty-nine — the daemon's `_OMITTABLE_SECTIONS` minus `mesh` and
         // `rebuild`, which the panel does not decode as sections.
-        XCTAssertEqual(Snapshot.Section.allCases.count, 28)
+        XCTAssertEqual(Snapshot.Section.allCases.count, 29)
         XCTAssertEqual(Set(Self.sectionSamples.map(\.0)),
                        Set(Snapshot.Section.allCases))
     }
@@ -99,8 +100,8 @@ final class SnapshotStreamTests: XCTestCase {
             """.utf8))
             XCTAssertFalse(snap.carried.contains(section),
                            "\(key) was present and must not be carried")
-            // The other twenty-seven were absent, so they are.
-            XCTAssertEqual(snap.carried.count, 27, key)
+            // The other twenty-eight were absent, so they are.
+            XCTAssertEqual(snap.carried.count, 28, key)
         }
     }
 
@@ -228,7 +229,8 @@ final class SnapshotStreamTests: XCTestCase {
          "needs_you": {}, "security": {}, "mission": {}, "power": {}, "vitals": {},
          "review": {}, "fleet_activity": {}, "spend": {}, "flags": {}, "accounts": {},
          "maintenance": {}, "setting_asks": {}, "local_model": {}, "model_router": {}, "local_split": {},
-         "factory": {}, "work_road": {}, "test_machines": {}}
+         "factory": {}, "work_road": {}, "magpie": {},
+         "test_machines": {}}
         """.utf8))
         let applied = fill(frame, store: &store, stamps: &stamps)
         XCTAssertTrue(applied.carried.isEmpty)

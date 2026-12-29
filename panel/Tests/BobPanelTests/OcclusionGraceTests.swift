@@ -105,9 +105,14 @@ final class OcclusionGraceTests: XCTestCase {
     /// The pane names its session only while seen and uncovered: a cover
     /// empties the daemon's focused set at once, as before the grace.
     func testThePaneStatesItsSessionOnlyWhileSeenAndUncovered() {
-        XCTAssertEqual(GraceCover.stated(session: "s1", visible: true, inGrace: false), "s1")
-        XCTAssertEqual(GraceCover.stated(session: "s1", visible: true, inGrace: true), "")
-        XCTAssertEqual(GraceCover.stated(session: "s1", visible: false, inGrace: false), "")
-        XCTAssertEqual(GraceCover.stated(session: "s1", visible: false, inGrace: true), "")
+        func stated(visible: Bool, inGrace: Bool) -> String {
+            TerminalBeat.stated(
+                panes: [TerminalBeat.Pane(id: UUID(), session: "s1", kind: .terminal, window: "")],
+                key: [""], visible: visible, inGrace: inGrace)
+        }
+        XCTAssertEqual(stated(visible: true, inGrace: false), "s1")
+        XCTAssertEqual(stated(visible: true, inGrace: true), "")
+        XCTAssertEqual(stated(visible: false, inGrace: false), "")
+        XCTAssertEqual(stated(visible: false, inGrace: true), "")
     }
 }

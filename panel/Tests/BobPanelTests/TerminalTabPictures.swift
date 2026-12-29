@@ -55,10 +55,10 @@ final class TerminalTabPictures: XCTestCase {
                       refusal: TerminalTabRefusal?) -> some View {
         let list = entries(count)
         return TerminalsPane(
-            entries: list, project: .constant(nil), session: .constant("s1"),
-            showGit: .constant(false), missionShown: .constant(false),
+            entries: list, session: .constant("s1"),
+            showGit: .constant(false), missionShown: false,
             tabDesk: desk, tabItem: { self.item($0) }, daemonRefusal: refusal,
-            onNewTerminal: {}, gitRoots: [:], client: DaemonClient(), onClose: {},
+            onNewTerminal: {}, arrival: .constant(nil), gitRoots: [:], client: DaemonClient(),
             mission: { EmptyView() }) { _ in self.stillText }
     }
 
@@ -76,7 +76,7 @@ final class TerminalTabPictures: XCTestCase {
                                      act: words.verb, keep: TerminalCloseRule.keep,
                                      perform: {}), close: {})
                 .background(RoundedRectangle(cornerRadius: 12).fill(Look.bar))
-                .offset(x: 12 + CGFloat(tab) * 199, y: 72)
+                .offset(x: 12 + CGFloat(tab) * 199, y: 38)
         }
     }
 

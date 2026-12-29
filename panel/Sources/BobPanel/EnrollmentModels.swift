@@ -10,18 +10,22 @@ import Foundation
 struct SecuritySection: Decodable, Hashable {
     var available = false
     var alerts: [AccessAlert] = []
+    /// How many more are open than `alerts` carries; 0 from an older daemon.
+    var hidden = 0
 
-    enum CodingKeys: String, CodingKey { case available, alerts }
+    enum CodingKeys: String, CodingKey { case available, alerts, hidden }
 
-    init(available: Bool = false, alerts: [AccessAlert] = []) {
+    init(available: Bool = false, alerts: [AccessAlert] = [], hidden: Int = 0) {
         self.available = available
         self.alerts = alerts
+        self.hidden = hidden
     }
 
     init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         available = c.value(.available, false)
         alerts = c.value(.alerts, [])
+        hidden = max(0, c.value(.hidden, 0))
     }
 }
 
@@ -75,7 +79,7 @@ struct AccessAlert: Decodable, Hashable, Identifiable {
 }
 
 /// One line of the access log (`access_log.PUBLISHED_KEYS`), for the
-/// Security window. Tolerant: every field defaults.
+/// Security page. Tolerant: every field defaults.
 struct AccessLogEntry: Decodable, Hashable, Identifiable {
     var id = ""
     var ts: Double = 0

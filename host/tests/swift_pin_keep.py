@@ -57,6 +57,10 @@ INVARIANT_PINS: dict[str, tuple[str, ...]] = {
     "WorkRoad": (_T + "test_work_road.py",),
     "WorkInHand": (_T + "test_work_in_hand_swift.py",),
     "BoardQueueLine": (_T + "test_board_queue_column.py",),
+    "BoardQueueRules": (_T + "test_mac_board_columns.py",),
+    "MergeRunRule": (_T + "test_mac_board_lines.py",),
+    "ShipWords": (_T + "test_mac_board_lines.py",),
+    "IdeaCard": (_T + "test_mac_board_lines.py",),
     # The other invariants a Swift-reading test guards.
     "DetailTab": (_T + "test_detail_tabs.py",),
     "CardActionWeight": (_T + "test_card_action_weight.py",
@@ -76,12 +80,14 @@ INVARIANT_PINS: dict[str, tuple[str, ...]] = {
     ),
     "CommRules": (_T + "test_comm_rules.py",),
     "CommChat": (_T + "test_comm_chat.py",),
-    "CyberField": (_T + "test_cyber_field.py",),
     "RunFigures": (_T + "test_run_figures.py",),
     "CardMerge": (_T + "test_card_merge_rule.py",),
     "CardStateRule": (_T + "test_mac_board_cards.py",),
     "CardCheckRule": (_T + "test_mac_board_cards.py",),
     "CardVerbWords": (_T + "test_mac_board_cards.py",),
+    "HowSoonRule": (_T + "test_mac_card_window.py",),
+    "FieldLines": (_T + "test_mac_message_field.py",),
+    "ChatJump": (_T + "test_mac_message_field.py",),
 }
 
 #: What a pin's text must contain to be said to name the rule, where the

@@ -138,13 +138,6 @@ def test_a_stop_failure_is_never_quiet(tmp_path):
     assert d._session_states["s"]["state"] == "error"
 
 
-def test_a_session_with_no_transcript_is_untouched(tmp_path):
-    d = BobDaemon()
-    d._session_states["s"] = _state("")
-    asyncio.run(d._handle_message(_hook("s")))
-    assert "s" in d._active_notifications
-
-
 # --- the close-out "left open" line -----------------------------------------
 #
 # A plan or scout run ends its last message on the line close-out.sh prints

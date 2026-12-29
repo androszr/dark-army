@@ -217,7 +217,7 @@ RUN_HEALTH_PATH = STATE_DIR / 'run-health.json'
 # Card ids and idea ids, so 0600 with titles.json. Not in the nightly backup:
 # losing it only shows deleted ideas again.
 SCOUTING_STATE_PATH = STATE_DIR / "scouting.json"
-# Scout's own record (scout_agent.py): his sources, what he has seen, his days
+# The Scout Agent's own record (scout_agent.py): his sources, what he has seen, his days
 # and the cards he ordered. Card ids, so 0600. Losing it repeats some reading
 # and holds his unstarted cards for the person's press; it starts nothing.
 SCOUT_AGENT_PATH = STATE_DIR / "scout-agent.json"
@@ -232,7 +232,7 @@ TOOL_USAGE_PATH = STATE_DIR / 'tool-usage.json'
 # ids, project roots and commit hashes, so it is in _PRIVATE_FILES. A missing
 # or damaged file reads as none.
 FAST_TRACKS_PATH = STATE_DIR / 'fast-tracks.json'
-# The Delivery Lead's fixes and the hourly flow readings (daemon_factory.py,
+# The Delivery Agent's fixes and the hourly flow readings (daemon_factory.py,
 # docs/delivery-lead.md): the checkout's root, commits and the fix's words, so
 # it is in _PRIVATE_FILES. A missing or damaged file reads as none, which asks
 # the person again and lands nothing more.
@@ -513,7 +513,7 @@ _PRIVATE_FILES = (MAINTENANCE_PATH.name, FAST_TRACKS_PATH.name,
                   # The Scouting page's deleted and planned ideas
                   # (scouting.py): idea keys and card ids, the same ring.
                   "scouting.json",
-                  # Scout's sources, days and ordered cards (scout_agent.py):
+                  # The Scout Agent's sources, days and ordered cards (scout_agent.py):
                   # card ids, the same ring.
                   "scout-agent.json",
                   # Learned command facts and the hint file the hook script

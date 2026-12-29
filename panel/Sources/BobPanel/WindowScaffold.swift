@@ -62,7 +62,8 @@ struct WindowScaffold<Sidebar: View, Toolbar: View, Banners: View,
             .frame(maxWidth: .infinity, maxHeight: .infinity)
             if columnShown, !bands.overlayColumn {
                 FleetRailDivider(width: $columnWidth,
-                                 commit: { PanelPlacement.saveFleetRailWidth($0) })
+                                 commit: { PanelPlacement.saveFleetRailWidth($0) },
+                                 holds: AgentSide.title(at: nav.spot.place))
                 column()
                     .frame(maxHeight: .infinity, alignment: .top)
                     .frame(width: dockedWidth)
@@ -105,7 +106,8 @@ struct WindowScaffold<Sidebar: View, Toolbar: View, Banners: View,
                 }
                 .buttonStyle(.plain)
                 .clickable()
-                .accessibilityLabel("Close the Chief Agent column")
+                .accessibilityLabel("Close " + (AgentSide(nav.spot.place)?.title
+                                                ?? "the Chief Agent column"))
             }
             column()
                 .frame(maxHeight: .infinity, alignment: .top)
@@ -160,18 +162,24 @@ enum FullScreenToolbar {
 /// screen (`AskPresses`), whichever is newer. ⌘Z takes back the newest of
 /// both, drawn or not.
 struct WindowToast: View {
+    /// The card whose window draws it; nil on the main window, which steps
+    /// aside while a card's window has the keys.
+    var card: String? = nil
+    @ObservedObject var front: CardWindowFront = .shared
     @ObservedObject var presses: LookPresses = .shared
     @ObservedObject var asks: AskPresses = .shared
 
     var body: some View {
         Group {
-            if let away = asks.awayHeld,
+            if front.id != card {
+                EmptyView()
+            } else if let away = asks.awayHeld,
                presses.current.map({ $0.since <= away.since }) ?? true {
                 LookUndoToast(press: LookPresses.Press(id: "ask", words: away.words,
                                                        since: away.since),
                               seconds: asks.seconds, bindsKey: false) { asks.undo(away.key) }
                     .padding(.bottom, 16)
-            } else if let press = presses.current {
+            } else if presses.toastHost.isEmpty, let press = presses.current {
                 LookUndoToast(press: press, seconds: presses.seconds, bindsKey: false) {
                     presses.undo()
                 }

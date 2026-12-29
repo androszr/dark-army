@@ -1,6 +1,7 @@
 import AppKit
 import SwiftUI
 import XCTest
+@testable import BobPanel
 
 /// Answers as the front window does, so AppKit draws its controls in colour.
 private final class DemoFrontWindow: NSWindow {
@@ -51,6 +52,80 @@ final class DemoWindow {
         RunLoop.main.run(until: Date().addingTimeInterval(seconds))
         host.layoutSubtreeIfNeeded()
         RunLoop.main.run(until: Date().addingTimeInterval(0.2))
+    }
+
+    /// A test's process has no window on a screen, so macOS may slow it down as
+    /// an app nobody looks at. It is held awake from here to its end.
+    static func stayAwake() { awake.begin() }
+
+    private static let awake = Awake()
+
+    /// Ends with the test that took it: the next one runs as it always did.
+    private final class Awake: NSObject, XCTestObservation {
+        private var activity: NSObjectProtocol?
+
+        override init() {
+            super.init()
+            XCTestObservationCenter.shared.addTestObserver(self)
+        }
+
+        func begin() {
+            guard activity == nil else { return }
+            activity = ProcessInfo.processInfo.beginActivity(
+                options: [.userInitiatedAllowingIdleSystemSleep, .latencyCritical],
+                reason: "a test waits for its window")
+        }
+
+        func testCaseDidFinish(_ testCase: XCTestCase) {
+            if let activity { ProcessInfo.processInfo.endActivity(activity) }
+            activity = nil
+        }
+    }
+
+    /// Says that an assistive client reads before a window is drawn, so its
+    /// first reading waits for no switch (`elements()`).
+    static func startAccessibility() {
+        stayAwake()
+        guard NSApplication.shared.accessibilityAttributeValue(enhanced) as? Bool != true
+        else { return }
+        NSApp.accessibilitySetValue(true, forAttribute: enhanced)
+    }
+
+    /// Waits for the thing, not for the clock: until `ready()` holds. For a
+    /// check that something is there; the caller still asserts it.
+    @discardableResult
+    func comes(timeout: TimeInterval = 5, _ ready: () -> Bool) -> Bool {
+        Self.startAccessibility()
+        PumpWait.turn(0.001)
+        return PumpWait.until(timeout: timeout) {
+            host.layoutSubtreeIfNeeded()
+            return ready()
+        }
+    }
+
+    /// `comes`, then until every element VoiceOver reads has stood still in
+    /// its place for `hold` (`PumpWait`'s first rule). For a check that
+    /// something is not there, and for one that measures.
+    @discardableResult
+    func rest(hold: TimeInterval = 0.03, timeout: TimeInterval = 5,
+              until ready: () -> Bool = { true }) -> Bool {
+        let came = comes(timeout: timeout, ready)
+        // A reading walks the whole tree, so one is taken on each side of
+        // `hold` and none between.
+        func reading() -> [NSRect] {
+            elements().map { $0.accessibilityFrame?() ?? .zero }
+        }
+        var last = reading()
+        let still = PumpWait.until(timeout: timeout, step: 0) {
+            let was = last
+            for _ in 0..<3 {
+                PumpWait.turn(hold / 3)
+                host.layoutSubtreeIfNeeded()
+            }
+            last = reading()
+            return last.count > 1 && last == was
+        }
+        return came && still
     }
 
     func write(to url: URL, rect: NSRect? = nil) throws {
@@ -208,7 +283,7 @@ final class DemoWindow {
     /// Some SwiftUI nodes answer `accessibilityLabel` with an attributed
     /// string; bridging that through the `String?` the dynamic lookup
     /// promises throws, so the answer is read as a plain object first.
-    private static func label(_ element: AnyObject) -> String {
+    static func label(_ element: AnyObject) -> String {
         ["accessibilityLabel", "accessibilityTitle"].compactMap { name -> String? in
             let selector = NSSelectorFromString(name)
             guard element.responds(to: selector),
@@ -216,6 +291,24 @@ final class DemoWindow {
             if let text = answer as? NSAttributedString { return text.string }
             return answer as? String
         }.filter { !$0.isEmpty }.joined(separator: " ")
+    }
+
+    /// The first element that matches, breadth first, without reading on.
+    func first(where matches: (AnyObject) -> Bool) -> AnyObject? {
+        var queue: [AnyObject] = [host]
+        var at = 0
+        while at < queue.count, at < 20_000 {
+            let element = queue[at]
+            at += 1
+            if matches(element) { return element }
+            queue += (element.accessibilityChildren?() ?? nil ?? []).map { $0 as AnyObject }
+        }
+        return nil
+    }
+
+    /// Whether some element's label or value holds these words.
+    func says(_ words: String) -> Bool {
+        first { Self.label($0).contains(words) || Self.value($0).contains(words) } != nil
     }
 
     func labels() -> String {
@@ -226,14 +319,16 @@ final class DemoWindow {
     /// as its value, not its label.
     func words() -> String {
         elements().map { element -> String in
-            let selector = NSSelectorFromString("accessibilityValue")
-            var value = ""
-            if element.responds(to: selector),
-               let answer = element.perform(selector)?.takeUnretainedValue() {
-                value = (answer as? NSAttributedString)?.string ?? (answer as? String) ?? ""
-            }
-            return [Self.label(element), value].filter { !$0.isEmpty }.joined(separator: " ")
+            [Self.label(element), Self.value(element)].filter { !$0.isEmpty }
+                .joined(separator: " ")
         }.filter { !$0.isEmpty }.joined(separator: " | ")
+    }
+
+    private static func value(_ element: AnyObject) -> String {
+        let selector = NSSelectorFromString("accessibilityValue")
+        guard element.responds(to: selector),
+              let answer = element.perform(selector)?.takeUnretainedValue() else { return "" }
+        return (answer as? NSAttributedString)?.string ?? (answer as? String) ?? ""
     }
 
     /// Press the first element whose label matches, as VoiceOver would.
@@ -242,6 +337,40 @@ final class DemoWindow {
             if element.accessibilityPerformPress?() == true { return true }
         }
         return false
+    }
+
+    /// Every answer button is as tall as the same button on its own at the
+    /// same width, inside the window's sides, and none lies on another.
+    func answersAreWhole(_ options: [LookOption], select: Bool, _ note: String,
+                         file: StaticString = #filePath, line: UInt = #line) {
+        let elements = self.elements()
+        var frames: [NSRect] = []
+        for option in options {
+            guard let button = elements.first(where: {
+                $0.accessibilityRole?() == .button && Self.label($0).contains(option.label)
+            }), let frame: NSRect = button.accessibilityFrame?() else {
+                XCTFail("\(note): no button for \(option.label)", file: file, line: line)
+                continue
+            }
+            let filled = Self.label(button).contains(LookWords.recommended)
+            let alone = NSHostingView(rootView: LookOptionButton(
+                option: option, look: filled ? .filled : .plain, number: 1, keyed: false,
+                action: {})
+                .environment(\.lookWordsSelect, select)
+                .frame(width: frame.width).fixedSize(horizontal: false, vertical: true))
+            alone.layoutSubtreeIfNeeded()
+            XCTAssertGreaterThanOrEqual(frame.height, alone.fittingSize.height - 1,
+                                        "\(note): \(option.label) is squeezed",
+                                        file: file, line: line)
+            XCTAssertGreaterThanOrEqual(frame.minX, window.frame.minX, note, file: file, line: line)
+            XCTAssertLessThanOrEqual(frame.maxX, window.frame.maxX, note, file: file, line: line)
+            for other in frames {
+                XCTAssertLessThan(frame.intersection(other).height, 1,
+                                  "\(note): \(option.label) lies on another answer",
+                                  file: file, line: line)
+            }
+            frames.append(frame)
+        }
     }
 
     /// The accessibility value of the first element whose label matches —

@@ -26,7 +26,7 @@ is ever started that nobody pressed Start on.
   and a card can only wait on a card in its own project — both roots through
   `dispatch.normalise_root`. An id that names no card is **not** refused: it can
   hold nothing, and a restore should still mean something.
-- **Writers.** A person on the Mac card window and the phone card screen
+- **Writers.** A person in the edit mode of the Mac card window and on the phone card screen
   (`board_update` with `expected_revision`, the stale-copy guard); a plan's
   `Depends on:` header at attach; `dark_army_add_card`'s `depends_on` for a card
   filed without a plan; the linker below; and the Chief Agent's
@@ -211,7 +211,7 @@ A met flip is a column write or a `manual_check_due` flip, both already news
   beside QUEUED in every stage's order) lists each dependency with its word and
   a ✕, the Unblocks line and an **Add…** menu of the same project's other cards
   not in Done — writing the whole list through `board_update` at the draft's
-  revision (`BoardCardSheet.swift`, `setDependencies`). What Add… offers is
+  revision (`CardSummaryTab.swift`, `setDependencies`). What Add… offers is
   `BoardCard.dependencyChoices(for:in:)`, and every write sends `linkedIds` —
   the resolved dependencies — so a deleted card's leftover id neither counts
   against the eight nor survives the next edit.

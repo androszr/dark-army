@@ -26,6 +26,8 @@ import UIKit
 struct PhoneTerminalPane: View {
     let agent: Agent
     @ObservedObject var client: PhoneClient
+    /// The look of the page the terminal was opened from: its notices wear it.
+    var app: ColorScheme = .dark
     @Environment(\.scenePhase) private var scenePhase
     /// The one place a point size is named outside `Theme.mono`: the
     /// terminal's own, remembered across launches.
@@ -272,8 +274,7 @@ struct PhoneTerminalPane: View {
         .fixedSize(horizontal: false, vertical: true)
         .padding(Look.Size.edge)
         .lookGlass(in: RoundedRectangle(cornerRadius: Look.Radius.card, style: .continuous))
-        // The terminal is dark on a light phone too.
-        .environment(\.colorScheme, .dark)
+        .lookBarsOverDark(app: app)
     }
 
     /// The bar above carries who this is and the text size; the pane keeps

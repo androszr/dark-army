@@ -18,17 +18,22 @@ A fast track is one more, bounded: behind a switch only the person turns on, a
 Lead Agents tab may make a small change the person asked for and Dark Army puts
 it on main and closes the card (`docs/fast-track.md`).
 
-Scout is another, bounded: once his daily reading is switched on Dark Army
+The Scout Agent is another, bounded: once his daily reading is switched on Dark Army
 types the day's reading to him, he may have links read in depth (ten a day at
 most, a pasted one even with the reading off), and behind a
 second switch, off by default, he may order a planning run (one a day, three in
 seven days, none while three wait). A card he ordered is started by the person
 alone (`docs/scout-agent.md`).
 
-The Delivery Lead's repairs are another (agreed by the person, 26 Dec 2026):
+The Delivery Agent's repairs are another (agreed by the person, 26 Dec 2026):
 behind a switch only they turn on, one agent may start a small repair of how
 work flows with no card and no press, one at a time, three hand-ins a day,
 never touching what guards the work (`docs/delivery-lead.md`).
+
+The Scout Agent and the Delivery Agent open when the Chief Agent is started, and
+never because Dark Army is (the person's word, 28 Dec 2026): two conversations, a greeting each and no work, only
+while Dark Army may start sessions and an account has room. It starts no card and
+turns nothing on (`docs/delivery-lead.md`, *Opened with the Chief Agent*).
 
 ## Why
 

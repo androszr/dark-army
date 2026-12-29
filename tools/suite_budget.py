@@ -89,6 +89,121 @@ RETIRE_ROWS = 500
 #: Protected tests that went because their feature did: id -> the reason.
 #: An id is `tests/test_x.py::name` or `<swift path>::Class.test`.
 PROTECTED_RETIRED: dict = {
+    "panel/Tests/BobPanelTests/AnswerLayoutTests.swift::"
+    "AnswerLayoutTests.testCannotTypeNoteWording":
+        "the pane that said it is gone: AskModelTests.testWhatCannotBeAnsweredHere holds the "
+        "sentence and that it never says at the Mac",
+    "panel/Tests/BobPanelTests/BoardAutopilotTests.swift::"
+    "BoardAutopilotTests.testABlankGoalIdIsAPersonsOwnCard":
+        "the goal bands are gone: RowSelectionTests.testPicksOutliveASearchAndLeaveWithTheirCard "
+        "has the blank goal id",
+    "panel/Tests/BobPanelTests/BoardFoldTests.swift::"
+    "BoardFoldTests.testRowFlipsAreReadDroppedAndWrittenInRowOrderBesideTheOtherKeys":
+        "the board has columns now: testColumnFoldsAreReadAndWrittenBesideTheOtherKeys, same "
+        "file",
+    "panel/Tests/BobPanelTests/BoardMergeVerbTests.swift::"
+    "BoardMergeVerbTests.testArmingReviewMergeDropsEveryOtherArm":
+        "a card's presses are not armed any more; "
+        "test_mac_card_window.py::test_no_arming_slot_survives_in_the_panel",
+    "panel/Tests/BobPanelTests/BoardMergeVerbTests.swift::"
+    "BoardMergeVerbTests.testMergeAndFixArmInTheirOwnSlotsAndDisarmTogether":
+        "a card's presses are not armed any more; "
+        "test_mac_card_window.py::test_no_arming_slot_survives_in_the_panel",
+    "panel/Tests/BobPanelTests/BulkClearDoneTests.swift::"
+    "BulkClearDoneTests.testBothConfirmationStagesCanBeCancelled":
+        "one question instead of two stages: testTheQuestionCanBeCancelled, same file",
+    "panel/Tests/BobPanelTests/BulkClearDoneTests.swift::"
+    "BulkClearDoneTests.testIntentAndFirstConfirmationCannotSend":
+        "one question instead of two stages: testOnlyTheQuestionsYesSends, same file",
+    "panel/Tests/BobPanelTests/ChatCardTests.swift::"
+    "ChatCardTests.testAPressSendsNothingBeforeTheHoldEnds":
+        "the chat's own hold is gone: AskPressesTests.testOnePressSendsOnceAfterTheWait",
+    "panel/Tests/BobPanelTests/ChatCardTests.swift::ChatCardTests.testARefusalIsShown":
+        "the chat's own hold is gone: AskPressesTests.testARefusalIsKeptRetriedAndPutAway",
+    "panel/Tests/BobPanelTests/ChatCardTests.swift::"
+    "ChatCardTests.testAnItemThatIsGoneSendsNothing":
+        "the chat's own hold is gone: "
+        "AskPressesTests.testAChangedOrMissingQuestionSendsNothingAndSaysSo",
+    "panel/Tests/BobPanelTests/ChatCardTests.swift::ChatCardTests.testUndoSendsNothing":
+        "the chat's own hold is gone: AskPressesTests.testUndoTakesItBack",
+    "panel/Tests/BobPanelTests/CodexCapabilityTests.swift::"
+    "CodexCapabilityTests.testExplanationPrecedenceAndOlderSnapshotFallback":
+        "the pane that said it is gone: AskModelTests.testWhatCannotBeAnsweredHere has the "
+        "older snapshot's words, testCodexOwnershipAndQuestionCapabilitiesAreIndependent "
+        "Codex's own",
+    "panel/Tests/BobPanelTests/FleetTilesTests.swift::"
+    "FleetTilesTests.testAPermissionPromptOnARunningRowSaysRunWithTheNeedsYouEdge":
+        "its word is needs you now: AgentOrderTests.testAnAgentThatWaitsStandsAboveEveryOther "
+        "has a running one that waits, its place and its mark",
+    "panel/Tests/BobPanelTests/LedgerLayoutTests.swift::"
+    "LedgerLayoutTests.testFigureLineJoinsTokenCostReportedAndDashOnOneLine":
+        "the joined line is gone: "
+        "LedgerFoldTests.testTheHeadlineIsTheTokenCostOfAllThreeAndTheReportIsNotAdded",
+    "panel/Tests/BobPanelTests/RelayDevicesMenuTests.swift::"
+    "RelayDevicesMenuTests.testARefusedBotAccessChangeIsNeverSilent":
+        "one rule for every device press now: testARefusedPressIsNeverSilent, same file",
+    "panel/Tests/BobPanelTests/RowSelectionTests.swift::"
+    "RowSelectionTests.testAdmitsRefusesASecondProjectFolder":
+        "any card may be ticked, the step is refused: testTheStepCardsShare, same file",
+    "panel/Tests/BobPanelTests/RowSelectionTests.swift::"
+    "RowSelectionTests.testBacklogRefusesASecondProjectFolder":
+        "any card may be ticked, the step is refused: testTheStepCardsShare, same file",
+    "tests/test_board_rows.py::test_claude_md_says_rows_and_names_the_key":
+        "the key's name changed: test_claude_md_names_the_rule_and_the_key, same file",
+    "tests/test_board_rows.py::"
+    "test_the_habit_file_gained_a_new_key_and_never_reads_the_retired_one":
+        "now two retired keys: "
+        "test_the_habit_file_gained_a_new_key_and_never_reads_the_retired_ones, same file",
+    "tests/test_card_merge_rule.py::"
+    "test_the_board_sends_the_three_verbs_and_the_window_keeps_its_slots":
+        "the window's slots are gone: "
+        "test_one_file_sends_the_three_verbs_for_the_board_and_the_window, same file",
+    "tests/test_card_sections.py::"
+    "test_both_views_reset_the_open_set_on_card_swap_and_stage_change":
+        "the Mac opens a window for each card: "
+        "test_the_phone_resets_its_tab_on_card_swap_and_stage_change, same file",
+    "tests/test_card_sections.py::test_closing_the_card_window_disarms_the_tiles_slots":
+        "a card's presses are not armed any more: "
+        "test_closing_a_card_puts_its_question_away, same file",
+    "tests/test_cyber_field.py::test_a_send_stamps_the_episode_and_clears_it_after":
+        "neither field plays an episode: test_neither_app_keeps_the_effects, same file",
+    "tests/test_cyber_field.py::test_both_comm_composers_are_the_cyber_field":
+        "the Mac has its own field: test_the_phones_message_field_is_the_cyber_field_plain, "
+        "same file, and test_mac_message_field.py::test_one_field_in_every_chat",
+    "tests/test_cyber_field.py::test_the_mac_and_the_phone_share_one_file":
+        "both copies are deleted: test_neither_app_keeps_the_effects, same file",
+    "tests/test_cyber_field.py::test_the_overlays_take_no_touch_and_respect_reduce_motion":
+        "the effects are gone from the phone: "
+        "test_neither_app_keeps_the_effects, same file",
+    "tests/test_cyber_field.py::test_the_layer_ticks_only_while_there_is_something_to_draw":
+        "the effects are gone from the phone: "
+        "test_neither_app_keeps_the_effects, same file",
+    "tests/test_cyber_field.py::test_the_rules_run":
+        "the effects are gone from the phone: "
+        "test_neither_app_keeps_the_effects, same file",
+    "tests/test_delivery_lead.py::test_a_reply_at_either_door_is_turned_away":
+        "the person may write to the Delivery Agent now (plans/2026-12-27-scout-agent- "
+        "delivery-agent-2-mac-window-and-writing.md)",
+    "tests/test_detail_tabs.py::test_a_row_in_an_editor_kept_its_band_on_the_panel":
+        "the band is gone: Jump is in the page's one verb bar, and what each kind of terminal "
+        "says is DetailTabTests.testTheWordsNeverSendSomebodyToAnEditorForAGoneTerminal",
+    "tests/test_detail_tabs.py::"
+    "test_summary_leads_with_needs_you_then_progress_and_the_card_tab_holds_the_rest":
+        "the page's new order: "
+        "test_summary_puts_the_question_first_and_the_card_tab_holds_the_rest, same file",
+    "tests/test_detail_tabs.py::test_the_rules_are_pure_and_live_in_their_own_file":
+        "read the names of rules that changed; DetailTabTests runs them",
+    "tests/test_detail_tabs.py::test_the_rules_are_tabled_in_swift":
+        "read the text of a Swift test; DetailTabTests is that test",
+    "tests/test_kill_switch.py::test_the_emergency_menu_leads_with_the_kill_switch":
+        "it stands last now, past Quit: test_the_native_rows_end_with_the_kill_switch, same "
+        "file",
+    "tests/test_own_terminal_spawn.py::test_here_has_its_own_arm_slot":
+        "a card's start is not armed on the Mac any more: "
+        "test_start_in_a_new_tab_is_a_verb_of_its_own, same file, keeps the phone's half",
+    "tests/test_review_merge_all_rule.py::test_refusal_lines_fade_on_their_own":
+        "a refusal stays until it is closed: BoardMergeRunTests."
+        "testOneRefusedNeedsYouAndTheRestAreMergedAndStayUntilClosed",
     "tests/test_phone_terminal.py::test_the_stream_is_asked_of_the_home_channel_and_a_403_forgets_the_pairing":
         "a plain 403 no longer forgets a pairing; the same test, renamed to "
         "..._and_only_a_goodbye_forgets_the_pairing, pins the stricter rule",

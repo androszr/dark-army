@@ -76,6 +76,12 @@ class WorkRoadMixin:
             self._work_road_failed = True
             logger.log(level, "could not work out the road", exc_info=True)
 
+    def _work_road_redo(self) -> None:
+        """Work it out now: the Deploy group just read something new.
+        **Executor only.**"""
+        self._work_road_at = 0
+        self._work_road_refresh()
+
     def _work_road_now(self, now: float) -> dict:
         state = self.__dict__.get("_board_state") or {}
         store = self.__dict__.get("_board")
@@ -95,6 +101,17 @@ class WorkRoadMixin:
             if name and name not in named and card.get("root") and work_road.unmerged(card):
                 named.add(name)
                 lines.append({"project": name, "root": card["root"]})
+        # The Deploy group's own readings: the Map and the board say one number.
+        readings = self.__dict__.get("_deploy_cache") or {}
+        runs_of = getattr(self, "_deploy_runs_by_root", None)
+        deploying = {root for root, run in (runs_of() if runs_of else {}).items()
+                     if self._deploy_run_age(run, now)[0]}
+        for root, hit in readings.items():
+            name = str(hit[1].get("project") or "") \
+                if work_road.outgoing(hit)["count"] else ""
+            if name and name not in named:
+                named.add(name)
+                lines.append({"project": name, "root": root})
         for places in lines:
             name, root = str(places.get("project") or ""), str(places.get("root") or "")
             if not name or not root:
@@ -109,6 +126,7 @@ class WorkRoadMixin:
                 holds_queue=self._waiting_to_merge(key) > merge_trip.WAITING_MOST,
                 paused=paused, log_lines=self._main_log(key, now, until),
                 test_line=work_road.tests(runs, ahead, holder, key, now), slowed=slowed,
+                deploy=work_road.outgoing(readings.get(key), key in deploying),
                 now=now))
         return {"available": True, "projects": roads}
 

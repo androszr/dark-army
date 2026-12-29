@@ -77,10 +77,11 @@ final class WindowNav: ObservableObject {
     }
 
     /// Closing is not a visit: the spot closed leaves the trail, so neither
-    /// Escape nor Back opens it again.
-    func closeAgent() {
+    /// Escape nor Back opens it again. `byPerson` is false for a
+    /// conversation that ended by itself: that is no move of a person's.
+    func closeAgent(byPerson: Bool = true) {
         guard spot.agent != nil else { return }
-        moves += 1
+        if byPerson { moves += 1 }
         let closed = spot
         trail.close(closed, showing: WindowSpot(closed.place))
         column.overlayOpen = false
@@ -166,6 +167,12 @@ final class WindowNav: ObservableObject {
     func toggleColumn(overlay: Bool) {
         column.toggle(spot.place, overlay: overlay)
         if !overlay { PanelPlacement.saveChiefColumnState(column) }
+    }
+
+    /// A press that names what the slot holds: opened, never closed. A
+    /// floating one leaves the remembered choice alone.
+    func openColumn(overlay: Bool) {
+        if !column.shown(spot.place, overlay: overlay) { toggleColumn(overlay: overlay) }
     }
 
     func toggleSidebar() {

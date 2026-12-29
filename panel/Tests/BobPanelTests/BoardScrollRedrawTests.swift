@@ -29,6 +29,7 @@ final class BoardScrollRedrawTests: XCTestCase {
     /// news: nothing is published. A real claim and a real release still are.
     func testOnlyAChangedSwitcherHolderPublishes() {
         let state = BoardState()
+        XCTAssertNil(state.switcherFocused)
         var publishes = 0
         let sink = state.objectWillChange.sink { publishes += 1 }
         defer { sink.cancel() }
@@ -84,13 +85,12 @@ final class BoardScrollRedrawTests: XCTestCase {
         let state = BoardState()
         state.projectFilter = []
         state.query = ""
-        state.rowFlips = []
-        // Tiles, the lazy grid these tests are about: the board draws lines
-        // by default (`BoardRowDensity`). Set where
-        // Settings sets it, on the context the panel carries to the board.
-        client.context.settings.boardCompact = false
+        // Tiles in the Backlog column, open beside the others whatever the
+        // width.
+        state.columnFlips = ["done"]
+        state.show(stage: .backlog)
         // Opened past the tile cap, so the row's 120 tiles are past
-        // `RowCardStack.eagerTileLimit` and draw in the lazy grid: an eager
+        // `RowCardStack.eagerTileLimit` and draw in a lazy stack: an eager
         // row builds every tile once and a scroll brings none in.
         state.expandedRows = [.backlog]
         let host = NSHostingView(rootView: PanelView(client: client, keys: KeyRouter(),

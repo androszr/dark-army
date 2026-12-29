@@ -44,7 +44,14 @@ final class UsageDialLayoutTests: XCTestCase {
                        size(try main(withFable: false)).height)
     }
 
-    func testTheCentreHasRoomForAFullFigure() {
+    func testTheCentreHasRoomForAFullFigure() throws {
+        // The toolbar's ring: a dash for a figure that is old or not there.
+        func said(_ rest: String) throws -> String {
+            LookRings.figure(UsageDialRules.live(try bars(#"[{"kind":"session"\#(rest)}]"#)[0]))
+        }
+        XCTAssertEqual(try said(#","percent":9"#), "9")
+        XCTAssertEqual(try said(#","percent":9,"stale":true"#), "–")
+        XCTAssertEqual(try said(""), "–")
         XCTAssertGreaterThanOrEqual(UsageDialRings.interior(UsageDialView.ring), 24)
     }
 
@@ -57,63 +64,6 @@ final class UsageDialLayoutTests: XCTestCase {
         host.frame = NSRect(x: 0, y: 0, width: 600, height: 40)
         host.layoutSubtreeIfNeeded()
         return host.fittingSize
-    }
-
-    private func twoAccounts() throws -> [UsageDialRules.WindowRing] {
-        UsageDialRules.windowRings(UsageDialRules.dials(try bars("""
-        [{"kind":"session","provider":"claude","account":"main","account_label":"Main","title":"Current session","percent":9},
-         {"kind":"weekly_all","provider":"claude","account":"main","account_label":"Main","title":"Current week (all models)","percent":14},
-         {"kind":"session","provider":"claude","account":"bob","account_label":"bob","title":"Current session","percent":30},
-         {"kind":"weekly_all","provider":"claude","account":"bob","account_label":"bob","title":"Current week (all models)","percent":52}]
-        """)))
-    }
-
-    func testTheTopBarRingIs14PointsWithItsFigureBeside() throws {
-        let one = try twoAccounts()[0]
-        XCTAssertEqual(UsageBarRing.side, 14)
-        XCTAssertEqual(UsageBarRing.stroke, 2)
-        XCTAssertEqual(UsageBarRing.dot, 3)
-        XCTAssertEqual(UsageBarRing.figureFont, Theme.mono(10, weight: .medium).monospacedDigit())
-        let size = fitting(UsageBarRing(ring: one, email: ""))
-        XCTAssertEqual(size.height, 14)
-        XCTAssertGreaterThanOrEqual(size.width, 14 + 2 + 6)
-        XCTAssertLessThanOrEqual(size.width, 14 + 2 + 7)
-    }
-
-    func testFourTopBarRingsFitIn136Points() throws {
-        let rings = try twoAccounts()
-        XCTAssertEqual(rings.count, 4)
-        let size = fitting(UsageTopBarRings.row(shown: rings, more: 0, emails: [:]))
-        XCTAssertLessThanOrEqual(size.width, 136)
-        XCTAssertEqual(size.height, UsageBarRing.height)
-    }
-
-    func testFourFullTopBarRingsFitIn164Points() throws {
-        let full = UsageDialRules.windowRings(UsageDialRules.dials(try bars("""
-        [{"kind":"session","provider":"claude","account":"main","account_label":"Main","title":"Current session","percent":100},
-         {"kind":"weekly_all","provider":"claude","account":"main","account_label":"Main","title":"Current week (all models)","percent":100},
-         {"kind":"session","provider":"claude","account":"bob","account_label":"bob","title":"Current session","percent":100},
-         {"kind":"weekly_all","provider":"claude","account":"bob","account_label":"bob","title":"Current week (all models)","percent":100}]
-        """)))
-        XCTAssertEqual(full.count, 4)
-        let size = fitting(UsageTopBarRings.row(shown: full, more: 0, emails: [:]))
-        XCTAssertLessThanOrEqual(size.width, 164)
-    }
-
-    func testTheRingRowIsNoTallerThanTheStatusTally() throws {
-        let row = fitting(UsageTopBarRings.row(shown: try twoAccounts(), more: 1, emails: [:]))
-        let tally = fitting(Text("1 working").font(Theme.mono(11))).height + 8
-        XCTAssertLessThanOrEqual(row.height, tally)
-    }
-
-    func testAWindowWithoutAFigureShowsADash() throws {
-        let stale = UsageDialRules.windowRings(UsageDialRules.dials(try bars("""
-        [{"kind":"session","provider":"claude","account":"main","account_label":"Main","title":"Current session","percent":9,"stale":true}]
-        """)))
-        XCTAssertEqual(stale.count, 1)
-        let size = fitting(UsageBarRing(ring: stale[0], email: ""))
-        XCTAssertEqual(size.height, 14)
-        XCTAssertLessThanOrEqual(size.width, 14 + 2 + 7)
     }
 
     func testADatedResetLineFitsTheTile() {

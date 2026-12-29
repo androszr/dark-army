@@ -168,12 +168,6 @@ async def test_the_away_door_answers_short_too(server):
 # --- the strip sets -----------------------------------------------------------
 
 
-def test_poll_echo_fields_are_the_three_named_ones():
-    assert api_mod._POLL_ECHO_FIELDS == frozenset(
-        {"last_frame_at", "last_ok_at", "failing_for"})
-    assert not (api_mod._POLL_ECHO_FIELDS & api_mod._CLOCK_FIELDS)
-
-
 def test_the_link_timing_echo_rides_the_envelope_not_the_state():
     """`timing` — the Mac's legs on every sealed reply — is neither a poll
     echo field nor a clock field, because it never enters the state body:

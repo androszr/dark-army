@@ -79,8 +79,9 @@ final class PanelUsage {
     // state.
     private var dashboardOpen = false
     private var pane: RailLayout.LeftPane = .board
-    private var detailTabShown: DetailTab = .details
-    private var libraryPlans = false
+    private var detailTabShown: DetailTab = .summary
+    private var library: PanelScreen = .reports
+    private var lessons = false
     private var terminalsMission = false
     private var terminalsGit = false
     private var scout = false
@@ -108,18 +109,25 @@ final class PanelUsage {
         recompute()
     }
 
-    /// Which Library source is on show: the plans are their own screen.
-    func librarySource(plans: Bool) {
-        guard plans != libraryPlans else { return }
-        libraryPlans = plans
+    /// Which Library source is on show: each is its own screen.
+    func librarySource(_ screen: PanelScreen) {
+        guard screen != library else { return }
+        library = screen
         if pane == .reports { recompute() }
+    }
+
+    /// The Autopilot page shows the pilots' lessons, a screen of its own.
+    func autopilotLessons(_ shown: Bool) {
+        guard shown != lessons else { return }
+        lessons = shown
+        if pane == .autopilot { recompute() }
     }
 
     private func recompute() {
         show(screen: PanelUsageRules.screen(
                 dashboardOpen: dashboardOpen, pane: pane,
                 detailTab: detailTabShown, terminalsMission: terminalsMission,
-                terminalsGit: terminalsGit, libraryPlans: libraryPlans),
+                terminalsGit: terminalsGit, library: library, lessons: lessons),
              rail: PanelUsageRules.rail(tab: railTab, hidden: railHidden))
     }
 
@@ -229,25 +237,30 @@ final class PanelUsage {
 
     // MARK: the card window
 
-    private var cardStart: Date?
-    private var cardColumn = "other"
-    private var cardVerbs = 0
+    /// The open cards' windows: since when, on which column, how many verbs.
+    private var cardsOpen: [String: (start: Date, column: String, verbs: Int)] = [:]
 
-    func cardWindowOpened(column: String?) {
-        cardWindowClosed()
-        cardStart = now
-        cardColumn = PanelUsageRules.column(column)
-        cardVerbs = 0
+    func cardWindowOpened(_ id: String, column: String?) {
+        cardsOpen[id] = (now, PanelUsageRules.column(column), 0)
     }
 
-    func cardWindowClosed() {
-        guard let start = cardStart else { return }
-        cardStart = nil
+    /// One of the card window's own keys did something.
+    func shortcutUsed(_ name: String) {
+        track("panel_shortcut_used", ["shortcut": name])
+    }
+
+    /// `tabsSeen` is how many of the three tabs were shown.
+    func cardWindowClosed(_ id: String, tabsSeen: Int = 1, messagesShown: Bool = false,
+                          unsentKept: Bool = false) {
+        guard let open = cardsOpen.removeValue(forKey: id) else { return }
         track("card_window_closed", [
-            "column": cardColumn,
+            "column": open.column,
             "duration_seconds": PanelUsageRules.clampSeconds(
-                now.timeIntervalSince(start), max: 3600),
-            "verbs": min(cardVerbs, 100),
+                now.timeIntervalSince(open.start), max: 3600),
+            "verbs": min(open.verbs, 100),
+            "tabs_seen": min(max(tabsSeen, 1), 3),
+            "messages_shown": messagesShown,
+            "unsent_kept": unsentKept,
         ])
     }
 
@@ -257,7 +270,11 @@ final class PanelUsage {
     /// `working` is the card's `being_worked`, sent with Done alone.
     func cardVerb(_ verb: CardVerbEvent, via: CardVia, column: String?,
                   source: String = "", working: Bool? = nil) {
-        if via == .cardWindow, cardStart != nil { cardVerbs += 1 }
+        // The window in front is the one pressed in.
+        if via == .cardWindow, let id = CardWindowFront.shared.id ?? cardsOpen.keys.first,
+           cardsOpen[id] != nil {
+            cardsOpen[id]?.verbs += 1
+        }
         var properties: [String: Any] = [
             "verb": verb.rawValue,
             "via": via.rawValue,
@@ -293,6 +310,16 @@ final class PanelUsage {
             return
         }
         track("panel_shortcut_used", ["shortcut": name])
+    }
+
+    /// A key of the board (`BoardKeys`).
+    func boardKey(_ action: BoardKeys.Action) {
+        stamp(.key)
+        if let name = BoardKeys.analytics(action) {
+            track("panel_shortcut_used", ["shortcut": name])
+        } else if case .move = action {
+            arrowMoves += 1
+        }
     }
 
     // MARK: the composer

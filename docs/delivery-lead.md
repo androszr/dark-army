@@ -1,4 +1,4 @@
-# The Delivery Lead
+# The Delivery Agent
 
 One standing agent that watches how work flows through Dark Army, finds the
 step that holds it up, and repairs small causes itself, outside the board and
@@ -11,6 +11,7 @@ areas (`docs/area-leads.md`).
 | Reading them, the `factory` section, the wake, read-only | `daemon_factory.py` |
 | What it is: name, grant, brief, the lines it gets (pure) | `delivery.py` |
 | The repair rules, limits, record and result (pure) | `factory_fix.py` |
+| Opening it and the Scout Agent with the Chief Agent | `daemon_standing_open.py` |
 | Start, yes, land, measure, take back | `daemon_factory_fix.py` |
 | Its brief | `docs/delivery-lead-brief.md` |
 
@@ -36,7 +37,9 @@ it is pushed only when a drawn line changes. Both clients draw it verbatim.
 
 ## Who talks to whom
 
-The person talks to the Chief Agent only.
+The Chief Agent hands it work and settles its questions. The person may write to
+it too: going through him is the better way, and both windows say so without
+stopping anybody.
 
 - **Down:** `dark_army_delegate`, `target: "delivery"`. There is one tab, never
   cleared for a new job; a message while it is busy waits in its line. When it
@@ -48,20 +51,55 @@ The person talks to the Chief Agent only.
   comes to him as `asks you to settle, not the person` and is never filed for
   the person by itself. He answers with `dark_army_delegate` or asks the person
   in his own name.
-- **Read-only for the person.** The reply action, the typed line and raw keys
-  are refused with a sentence that sends them to the Chief Agent. Three things
-  still pass: an open permission prompt, a terminal still on its folder-trust
-  question, and Ctrl-C, Escape and the arrow keys. Neither client draws a
-  message box.
-- With no Delivery Lead open, a stuck step is told to the Chief Agent. Dark
-  Army never opens the tab itself: a press on its row or his hand-off does.
+- **The person may write to it** (27 Dec 2026), from the Mac or their paired
+  phone, in the chat or the terminal. It answers there; a turn they started sends
+  the Chief Agent no `↩` line, one that answers his hand-off does. A second
+  prompt sent before that answer was collected takes the hand-off's place: the
+  answer stays in the chat, and he hands it over again if he still needs it.
+  Their word
+  gives it no right it did not have: the switch, the limits, the protected files
+  and every card press stay as they are, and `allow`, `refuse` and `resume`
+  still come through the Chief Agent.
+- **Whose words they are is decided by the door, never by the text**, here and
+  in the Scout Agent's tab:
+
+  | Where the words come in | Counted as |
+  |---|---|
+  | The panel with the desk token, a banner, the terminal at the desk | the person |
+  | Their paired phone, through a sealed door | the person |
+  | The paired bot, through the same door | refused at both tabs (`chief_owns`) |
+  | A line or a hand-off Dark Army types (`_fast_wrote`) | never the person |
+  | A page or a feed | a tool's result, never a prompt |
+
+  `_person_wrote_last` is that record: the latest prompt came through a person's
+  door. After a restart nothing is known, which is no.
+- With no Delivery Agent open, a stuck step is told to the Chief Agent. It
+  opens on a press on its row, on his hand-off, and when he is started (below).
+
+## Opened with the Chief Agent
+
+The Delivery Agent and the Scout Agent **open when the Chief Agent is started**
+(the person's word, 28 Dec 2026, `daemon_standing_open.py`), each only if it is
+not open yet. A start, restart or rebuild of Dark Army opens neither, and
+neither does finding him again, or his tab being renewed on new rules, cleared
+or moved to another account. There is one of each, with a greeting (`QUIET_PROMPT`) and no
+work, no banner and no line to the Chief Agent. Until the person or the Chief
+Agent has written in it, a Delivery Agent that opened itself also gets neither
+the daily report nor a stuck step (`_delivery_untouched`; the mark `quiet` is on
+the tab's record, so a restart of the app keeps it): a stuck step is told to the
+Chief Agent as when none is open, and the report comes once somebody has
+written. One that is open is left alone.
+They wait while Dark Army may not start sessions, while the terminals are not
+back and while no account has room, and then open; if he is closed first, they
+do not. One that is closed, or stops, stays closed until he is next started or
+somebody opens it. Closing him closes neither. Every setting stays as it was.
 
 `AskUserQuestion` and every channel verb but its own, `add_card`,
 `report_papercut` and `knowledge_read` are denied to it.
 
 ## The repair lane
 
-**The switch** *Delivery Lead: puts its own fixes on main* (Settings,
+**The switch** *Delivery Agent: puts its own fixes on main* (Settings,
 preference `factory_fixes`) is off until the person turns it on. It is theirs
 alone: no hand-off presses it and no agent may propose it. Off, `start` is
 refused, a check under way stops before main moves, and a take back does not
@@ -117,13 +155,12 @@ The record is `~/.dark-army/factory-fixes.json` (0600, private). A damaged one
 reads as empty: the two weeks start again and nothing more lands from it.
 
 **An older version** reads its tab as one more Lead Agents tab, and an iPhone
-app that was not updated draws it as an extra Lead page whose messages are
-refused. Close the tab before going back to an older version.
+app that was not updated only reads it. Close the tab before going back to an older version.
 
 ## Where it shows
 
-Its row stands under the Chief Agent on the Mac and at the top of Agents on
-the phone; both open `delivery_open`, which reads no field and is refused to
+Its row stands under the Chief Agent on the Mac and last among the
+Leads in Agents on the phone; both open `delivery_open`, which reads no field and is refused to
 the paired bot. Above its conversation: every step with the worst one marked,
 and its last fixes with before and after. After 17:00, once on a day with any
 work in it, it is asked for a six-line report.

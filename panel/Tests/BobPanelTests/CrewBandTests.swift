@@ -145,14 +145,6 @@ final class CrewBandTests: XCTestCase {
         XCTAssertEqual(caption, "0 of 1 done")
     }
 
-    /// Nothing at all where there is nothing to say — the band's whole rule,
-    /// and the caption follows it so a row never speaks an empty sentence.
-    func testTheEmptyCaseSaysNothing() {
-        XCTAssertTrue(band().stages.isEmpty)
-        XCTAssertEqual(CrewBand.caption(workflow: [], trail: [], live: [],
-                                        crew: [:]), "")
-    }
-
     /// `overwatch` is not what a sentence says out loud, and a cast name keeps
     /// its own spelling rather than the slug's.
     func testTheSpokenSpelling() {
@@ -166,11 +158,6 @@ final class CrewBandTests: XCTestCase {
     /// The one honest gap the band had: the arithmetic existed, but only as
     /// `caption`'s spoken text, so on screen four-done-of-six and
     /// one-done-of-six looked the same.
-
-    func testNoStagesCountsNothing() {
-        XCTAssertEqual(CrewBand.counter(workflow: [], trail: [], live: [],
-                                        crew: [:]), "")
-    }
 
     func testAllPendingReadsZeroOfN() {
         XCTAssertEqual(

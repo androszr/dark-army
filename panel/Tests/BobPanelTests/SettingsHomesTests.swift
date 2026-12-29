@@ -46,7 +46,7 @@ final class SettingsHomesTests: XCTestCase {
             "Devices/Paired", "Devices/On this Wi-Fi", "Devices/Away from home",
             "Security/Refused tries",
             "This Mac/Dark Army on this Mac", "This Mac/Night maintenance", "This Mac/Stop",
-            "Advanced/Repairs", "Advanced/Temporary folders", "Advanced/Pilot lessons",
+            "Advanced/Repairs", "Advanced/Temporary folders",
             "Advanced/Developer tools",
         ])
     }
@@ -60,10 +60,10 @@ final class SettingsHomesTests: XCTestCase {
 
     func testAnOldSectionWordStillLandsSomewhere() {
         XCTAssertEqual(SettingsHomes.landing("sessions"), .board)
-        XCTAssertEqual(SettingsHomes.landing("pilotLessons"), .advanced)
-        XCTAssertEqual(SettingsHomes.landingPage("pilotLessons"),
-                       SettingsHomes.pilotLessonsRowId)
-        XCTAssertNil(SettingsHomes.landingPage("sessions"))
+        for old in ["pilotLessons", "submenu:pilot-lessons", "info:pilot-lessons"] {
+            XCTAssertTrue(SettingsHomes.isPilotLessons(old), "\(old) opens the Autopilot page")
+        }
+        XCTAssertFalse(SettingsHomes.isPilotLessons("sessions"))
         XCTAssertEqual(SettingsHomes.landing("thisMac"), .thisMac)
         XCTAssertNil(SettingsHomes.landing("footer"))
     }

@@ -82,8 +82,7 @@ def test_implement_points_at_the_rule_in_one_short_line():
 #: The panel files that may name the emails: the push's decode and storage,
 #: the usage chips' hovers, and the clipboard button.
 EMAIL_FILES = {"SettingsSection.swift", "UsageDialRow.swift", "Settings.swift",
-               "UsageTopBarRings.swift", "StdinCommands.swift",
-               "PageCopies.swift"}
+               "StdinCommands.swift", "PageCopies.swift"}
 
 
 def test_no_other_panel_file_reads_the_emails():

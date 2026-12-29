@@ -1,11 +1,11 @@
 # host/tests/test_board_rows.py
-"""The board as four stacked rows — source pins over the Swift.
+"""The board's columns and their folds — source pins over the Swift.
 
-`plans/2026-09-12-board-rows-instead-of-columns.md`. The fold rule itself is
+`docs/panel-window-contract.md`, *The board shows columns or one stage*. The fold rule itself is
 tabled in `panel/Tests/BobPanelTests/BoardRowFoldTests.swift`; what this
 file pins is what the Swift tests cannot see: that the phone's copy of
-`BoardRowFold` is written exactly as the panel's, that the panel board is one
-vertical scroll with no width bookkeeping and is never `.disabled`, that the
+`BoardRowFold` is written exactly as the panel's, that no card's width moves
+the board, that the
 phone board has no pager and reads its folds from `@AppStorage`, that the
 habit file gained a **new** key and still never reads the retired one, that
 both views ask `BoardRowFold.drawnFolded` rather than re-deriving a fold,
@@ -89,9 +89,7 @@ def test_the_tiles_wrap_between_the_two_metrics_and_measure_no_window():
     assert "static let boardColumn: CGFloat" in metrics
     # The board's one `GeometryReader` is the revealed card's frame
     # reporter, which measures a card and never the window.
-    # The tile body moved into `tileCell` when Prep and Backlog learned to
-    # draw epic sections (`docs/epics.md`): one cell, whichever stack draws it.
-    tiles = _block(code, "private func tileCell(_ item: BoardTileItem,")
+    tiles = _block(code, "private func tile(_ item: BoardTileItem,")
     # Since the Queue row it sits in `revealProbe`, which the tile and the
     # queued line both draw.
     probe = _block(code, "private func revealProbe(")
@@ -112,32 +110,32 @@ def test_a_folded_heading_still_takes_a_drop_and_the_rules_are_untouched():
     code = _code(_read(BOARD_VIEW))
     assert code.count("fallback: .column(column)") == 1
     assert code.count("fallback: .heading(column)") == 1
-    heading = _block(code, "private func rowHeadingStrip(_ column: BoardColumn)")
-    assert ".dropDestination(for: String.self)" in heading
+    heading = _block(code, "private func headingDrop<V: View>(")
     assert "fallback: .heading(column)" in heading
     assert "state.noteHover(.heading(column), hovering: hovering)" in heading
-    assert "state.toggleRowFold(column)" in heading
-    tiles = _block(code, "private func rowTiles(_ column: BoardColumn)")
-    assert "fallback: .column(column)" in tiles
+    # The lines' heading, a column's, a strip and a stage's choice share it.
+    assert code.count("headingDrop(column,") >= 4
+    cards = _block(code, "private func cardDrop<V: View>(")
+    assert "fallback: .column(column)" in cards
+    assert code.count("cardDrop(column,") >= 3
     assert "case .column(let column), .heading(let column):" in code
     gap = _block(code, "private func gapView(_ column: BoardColumn, beforeId: String,")
     assert "fallback: .gap(column, beforeId: beforeId)" in gap
     for fn in ("private func handleDrop(_ ids: [String], fallback: BoardDropTarget)",
                "private func place(_ card: BoardCard, into column: BoardColumn,",
-               "private func drop(_ card: BoardCard, into column: BoardColumn)"):
+               "private func drop(_ card: BoardCard, into column: BoardColumn, via: CardVia)"):
         assert fn in code, fn
 
 
-def test_the_habit_file_gained_a_new_key_and_never_reads_the_retired_one():
+def test_the_habit_file_gained_a_new_key_and_never_reads_the_retired_ones():
     code = _code(_read(PLACEMENT))
-    assert code.count('"board_row_flips"') == 3, "read, remove, write"
-    assert "static func boardRowFlips() -> [String]?" in code
-    assert "static func saveBoardRowFlips(_ ids: [String])" in code
+    assert code.count('"board_column_flips"') == 2, "read, write"
+    # An older build's keys are neither read nor written.
+    assert '"board_row_flips"' not in code
     assert "board_folded_lanes" not in _read(PLACEMENT)
     # Merge-written, like the ticks: the writer starts from the whole file.
-    save = _block(code, "static func saveBoardRowFlips(_ ids: [String])")
+    save = _block(code, "static func saveBoardColumnFlips(_ ids: [String])")
     assert "var body = readBody()" in save
-    assert 'body.removeValue(forKey: "board_row_flips")' in save
     assert "writeBody(body)" in save
 
 
@@ -166,10 +164,10 @@ def test_the_phone_board_is_one_stage_at_a_time_in_one_scroll():
 # --- the guidance -------------------------------------------------------------
 
 
-def test_claude_md_says_rows_and_names_the_key():
+def test_claude_md_names_the_rule_and_the_key():
     text = _read(CLAUDE_MD)
     assert "overflow the pane sideways" not in text
-    assert "board_row_flips" in text
+    assert "board_column_flips" in text
     assert "BoardRowFold" in text
 
 
@@ -181,15 +179,14 @@ def test_the_mac_heading_is_a_spoken_fold_button():
     the label already says the state in words."""
     code = _code(_read(BOARD_VIEW))
     heading = _block(code, "private func rowHeadingStrip(_ column: BoardColumn)")
-    flat = " ".join(heading.split())
-    assert ('.accessibilityLabel( "\\(column.title), \\(displayedCount) cards, " '
-            '+ (folded ? "folded" : "open"))') in flat
+    assert "BoardColumnWords.spoken(column.title, count," in heading
     assert '.accessibilityHint(folded ? "Shows the cards" : "Hides the cards")' in heading
     assert ".accessibilityAddTraits([.isHeader, .isButton])" in heading
     # The spoken fold is the tap's own, anchored so the board stays put
     # (`BoardView.keepInPlace`).
-    assert (".accessibilityAction { keepInPlace(BoardScrollAnchor.rowKey(column)) "
-            "{ state.toggleRowFold(column) } }") in heading
+    assert "keepInPlace(BoardScrollAnchor.rowKey(column), column)" in heading
+    assert ".onTapGesture(perform: fold)" in heading
+    assert ".accessibilityAction(.default, fold)" in heading
     chevron = heading[heading.index('Image(systemName: "chevron.down")'):]
     chevron = chevron[:chevron.index("Text(")]
     assert ".accessibilityHidden(true)" in chevron

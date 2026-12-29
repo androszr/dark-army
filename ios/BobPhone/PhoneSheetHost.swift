@@ -423,9 +423,17 @@ final class PhoneSheetRouter: ObservableObject {
     private let presentationIdentity = Presentation()
     var presentation: Presentation? { top == nil ? nil : presentationIdentity }
 
+    /// Set on the router of a sheet with a page of its own (`AgentSideSheet`):
+    /// what is opened there goes to the app's trail, not onto this one.
+    var handOff: ((PhoneSheet) -> Void)?
+
     /// Show `entry` on the trail. The agent sheet's swipe does not come through
     /// here: it replaces the top rung with `replaceTop(_:)`.
     func show(_ entry: PhoneSheet) {
+        if let handOff {
+            handOff(entry)
+            return
+        }
         if top == entry {
             // Refresh the seed while preserving the text already being edited.
             stack[stack.count - 1] = entry

@@ -72,20 +72,6 @@ final class LibraryRepairTests: XCTestCase {
                                              filterActive: keys.filterActive), .back)
     }
 
-    func testEscapeEndsTypingThenClearsTheBoardSearch() throws {
-        let board = BoardState()
-        let keys = try mount(.board, board: board, library: state())
-        board.query = "zebra"
-        keys.editing = true
-
-        escape(keys)
-        XCTAssertFalse(keys.editing)
-        XCTAssertEqual(board.query, "zebra")
-
-        escape(keys)
-        XCTAssertEqual(board.query, "")
-    }
-
     // MARK: reading again
 
     func testARewrittenPlanIsReadAgainAndAGoneOneKeepsItsText() async throws {

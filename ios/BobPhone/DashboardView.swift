@@ -589,6 +589,8 @@ struct RoadStageSheet: View {
     let project: String
     let onCard: (BoardCard) -> Void
     let onBoard: () -> Void
+    /// A pressed card is being read from the Mac.
+    @State private var reading = false
 
     static func road(_ snapshot: Snapshot, project: String) -> WorkRoad.Road? {
         WorkRoad.joined(snapshot.workRoad, selected: project.isEmpty ? [] : [project])
@@ -616,12 +618,17 @@ struct RoadStageSheet: View {
                         face: { Self.face($0, in: client.snapshot) },
                         rowVerb: { _ in nil },
                         open: { row in
-                            // Read again at the press: a card gone since then
-                            // is on the Board or nowhere.
+                            // Read again at the press. An older finished card
+                            // is not in the phone's picture: the Mac has it.
                             if let card = client.snapshot.board.cards.first(where: { $0.id == row.id }) {
                                 onCard(card)
-                            } else {
-                                onBoard()
+                            } else if !reading {
+                                reading = true
+                                Task {
+                                    let card = await client.fetchCard(row.id)?.card
+                                    reading = false
+                                    if let card, card.id == row.id { onCard(card) } else { onBoard() }
+                                }
                             }
                         })
                 }

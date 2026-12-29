@@ -126,6 +126,23 @@ final class BoardCardMenuTests: XCTestCase {
         }
     }
 
+    /// A card a Lead holds in the merge line offers no Review & merge on the
+    /// board, and keeps it in the list of its own window.
+    func testTheWindowKeepsReviewAndMergeForACardInLine() {
+        let held = card("done") {
+            $0.worktreeBranch = "card/x"
+            $0.reviewMergeOffered = true
+            $0.mergeSpot = MergeSpot(state: "held", place: 2, action: "next")
+        }
+        var facts = BoardCardMenu.Facts()
+        facts.chrome = chrome()
+        XCTAssertFalse(ids(BoardCardMenu.entries(card: held, facts: facts))
+            .contains(verb(.reviewMerge)))
+        facts.inWindow = true
+        XCTAssertTrue(ids(BoardCardMenu.entries(card: held, facts: facts))
+            .contains(verb(.reviewMerge)))
+    }
+
     func testAHeldVerbIsNotOfferedAgain() {
         let chrome = chrome()
         let card = card("backlog") { $0.planPath = "/p/plan.md" }

@@ -48,10 +48,3 @@ func projectFilterItems(selected: Set<String>,
     return items
 }
 
-/// The scrolling chips: `projectFilterItems` minus the nameless ALL head,
-/// which is drawn pinned outside the strip.
-func projectSwitchRows(selected: Set<String>,
-                       allNames: [String]) -> [ProjectFilterItem] {
-    projectFilterItems(selected: selected, allNames: allNames)
-        .filter { $0.name != nil }
-}

@@ -3,7 +3,7 @@ import Foundation
 
 /// The Library's sources, in the order their column draws them.
 enum LibrarySource: String, CaseIterable {
-    case approve, plans, reports
+    case approve, plans, reports, knowledge, rules, magpie
 
     /// A missing or unknown saved value reads as Plans.
     static func named(_ raw: String?) -> LibrarySource {
@@ -15,6 +15,9 @@ enum LibrarySource: String, CaseIterable {
         case .approve: return "Plans to approve"
         case .plans: return "Plans"
         case .reports: return "Scout reports"
+        case .knowledge: return "Knowledge"
+        case .rules: return "Hard rules"
+        case .magpie: return "Magpie links"
         }
     }
 
@@ -23,16 +26,32 @@ enum LibrarySource: String, CaseIterable {
         case .approve: return "checkmark.seal"
         case .plans: return "doc.text"
         case .reports: return "binoculars"
+        case .knowledge: return "lightbulb"
+        case .rules: return "shield"
+        case .magpie: return "link"
         }
     }
 
-    var showsPlans: Bool { self != .reports }
+    var showsPlans: Bool { self == .approve || self == .plans }
+
+    /// What the panel's usage notes call it.
+    var screen: PanelScreen {
+        switch self {
+        case .approve, .plans: return .libraryPlans
+        case .reports: return .reports
+        case .knowledge: return .libraryKnowledge
+        case .rules: return .libraryRules
+        case .magpie: return .libraryMagpie
+        }
+    }
 }
 
 /// The toolbar's search field for a page that has its own.
 final class PageSearch: ObservableObject {
     let prompt: String
     @Published var text = ""
+    /// What narrows the page beside the words; each has its own ×.
+    @Published var tokens: [LookSearchToken] = []
 
     init(prompt: String) {
         self.prompt = prompt
@@ -76,7 +95,7 @@ struct PlanDocument: Equatable {
             title = String(lines[at].dropFirst(2)).trimmingCharacters(in: .whitespaces)
             lines.remove(at: at)
         }
-        return PlanDocument(path: path, digest: BoardCardSheet.digest(text),
+        return PlanDocument(path: path, digest: CardWindowView.digest(text),
                             title: title, body: lines.joined(separator: "\n"))
     }
 }
@@ -146,6 +165,21 @@ final class LibraryState: ObservableObject {
     @Published private(set) var chosenPlan: PlanRow?
     @Published var chosenReport = ""
     @Published var planDocument = Fetched<PlanDocument>()
+    /// Notes and rules, each by its project's root (`LibraryNotes.swift`).
+    @Published var notes: [String: Fetched<KnowledgeReport>] = [:]
+    @Published var rules: [String: Fetched<HardRulesReport>] = [:]
+    @Published var chosenNote: NoteID?
+    /// The project whose rules are open, by root.
+    @Published var chosenRules = ""
+    @Published var chosenLink = ""
+    @Published var editing: NoteID?
+    @Published var drafts: [NoteID: NoteDraft] = [:]
+    /// The last press on a note the daemon took.
+    @Published var kept: [NoteID: NotePress] = [:]
+    /// The checks filed, by the card's token.
+    @Published var asked: Set<String> = []
+    /// The projects the last read of a source was about.
+    var listed: [LibrarySource: [String]] = [:]
     @Published var report = Fetched<ScoutReportBody>()
     @Published var hitsDetail = ""
     @Published var expanded: Set<String> = []
@@ -158,39 +192,89 @@ final class LibraryState: ObservableObject {
     /// Follow-ups the daemon said it filed: `<report path>\u{1}<line>`.
     @Published private(set) var filed: Set<String> = []
     /// Presses on the wire, by press id.
-    @Published private(set) var sending: Set<String> = []
+    @Published var sending: Set<String> = []
     /// Steps on Refresh and after the page's own presses.
     @Published var reload = 0
     /// Steps when Space asks the reader to scroll.
     @Published var scrollRequest = 0
 
-    private var tokens: [String: String] = [:]
+    /// One create token for each follow-up, the same in the page and in the
+    /// Library's own window: a line is filed once.
+    private static var tokens: [String: String] = [:]
     let presses: LookPresses
-    private var watching: AnyCancellable?
+    private var watching: [AnyCancellable] = []
+    /// Shows one item in the Library's own window; nil inside that window.
+    var openWindow: ((LibraryItem) -> Void)?
+    /// Opens the checks by hand of one project.
+    var openChecks: ((String) -> Void)?
+    /// How many of a project's rules are only asked for, for the count of
+    /// openings (`hard_rules_opened`).
+    var ruleGaps: ((String) -> Int)?
+    /// False for the window that shows one item: it remembers no source and
+    /// is no screen of the main window.
+    let isPage: Bool
+    /// A press one Library landed is read again by the other.
+    private static let landed = PassthroughSubject<LibraryState, Never>()
 
-    init(source: LibrarySource? = nil, presses: LookPresses? = nil) {
+    init(source: LibrarySource? = nil, presses: LookPresses? = nil, isPage: Bool = true) {
+        self.isPage = isPage
         self.source = source ?? LibrarySource.named(PanelPlacement.librarySource())
         self.presses = presses ?? LookPresses.shared
         // The toolbar draws the field: a change redraws whoever watches this
         // state, the list's filter and the empty page included.
-        watching = search.$text.removeDuplicates().dropFirst().sink { [weak self] text in
+        search.$text.removeDuplicates().dropFirst().sink { [weak self] text in
             guard let self else { return }
             self.objectWillChange.send()
             self.reports.search = text
-        }
-        PanelUsage.shared.librarySource(plans: self.source.showsPlans)
+        }.store(in: &watching)
+        search.$tokens.removeDuplicates().dropFirst().sink { [weak self] _ in
+            self?.objectWillChange.send()
+        }.store(in: &watching)
+        Self.landed.sink { [weak self] who in
+            guard let self, who !== self else { return }
+            self.take(landedOn: who)
+            self.reload += 1
+        }.store(in: &watching)
+        if isPage { PanelUsage.shared.librarySource(self.source.screen) }
     }
 
     var query: String { search.text }
 
-    func show(_ next: LibrarySource) {
+    /// Escape has something here to undo: an edit, words or a project.
+    var narrowed: Bool { !query.isEmpty || !search.tokens.isEmpty || editing != nil }
+
+    func clearSearch() {
+        search.text = ""
+        search.tokens = []
+    }
+
+    func show(_ next: LibrarySource, via: String = "library") {
+        if next == .rules, next != source || via != "library", let ruleGaps {
+            PanelAnalytics.track("hard_rules_opened", [
+                "via": via, "prose_only": min(max(ruleGaps(chosenRules), 0), 1000)])
+        }
         guard next != source else { return }
         source = next
+        guard isPage else { return }
         PanelPlacement.saveLibrarySource(next.rawValue)
-        PanelUsage.shared.librarySource(plans: next.showsPlans)
+        PanelUsage.shared.librarySource(next.screen)
     }
 
     func refresh() { reload += 1 }
+
+    /// The daemon took a press: read again, here and in the other Library.
+    func pressLanded() {
+        refresh()
+        Self.landed.send(self)
+    }
+
+    /// What another Library's presses did counts here too.
+    func take(landedOn other: LibraryState) {
+        approved.formUnion(other.approved)
+        filed.formUnion(other.filed)
+        asked.formUnion(other.asked)
+        kept.merge(other.kept) { _, new in new }
+    }
 
     /// The sidebar's choice moved: a chosen item of another project is let go.
     func narrow(to scope: Set<String>) {
@@ -236,6 +320,13 @@ final class LibraryState: ObservableObject {
         if chosenReport.isEmpty, let path { choose(report: path) }
     }
 
+    /// Another note leaves an edit as Escape does: changed words are kept.
+    func choose(note: NoteID) {
+        guard chosenNote != note else { return }
+        leaveEdit()
+        chosenNote = note
+    }
+
     func choose(report path: String) {
         guard chosenReport != path else { return }
         chosenReport = path
@@ -244,8 +335,20 @@ final class LibraryState: ObservableObject {
 
     /// ↑ / ↓ in the list on show. The first press from nothing lands on the
     /// first row going down and the last going up.
-    func walk(step: Int, plans order: [PlanRow], reports paths: [String]) {
-        if source.showsPlans {
+    func walk(step: Int, plans order: [PlanRow], reports paths: [String],
+              notes: [NoteID] = [], others: [String] = []) {
+        func next<T: Equatable>(_ rows: [T], _ chosen: T?) -> T? {
+            let at = rows.firstIndex { $0 == chosen }
+            return ScoutReportListNav.next(index: at, count: rows.count, step: step)
+                .map { rows[$0] }
+        }
+        if source == .knowledge {
+            if let note = next(notes, chosenNote) { choose(note: note) }
+        } else if source == .rules {
+            if let root = next(others, chosenRules) { chosenRules = root }
+        } else if source == .magpie {
+            if let link = next(others, chosenLink) { chosenLink = link }
+        } else if source.showsPlans {
             let at = order.firstIndex { $0.path == chosenPlan?.path }
             if let next = ScoutReportListNav.next(index: at, count: order.count, step: step) {
                 choose(plan: order[next])
@@ -268,8 +371,28 @@ final class LibraryState: ObservableObject {
             if case .shown(_, let old) = fetched.state, old != nil { failed = true }
             return (fetched.readAt == .distantPast ? nil : fetched.readAt, failed)
         }
-        let (readAt, failed) = source.showsPlans ? parts(plans) : parts(reportList)
-        return (readAt, reading.contains(source.showsPlans ? .plans : .reports), failed)
+        /// The oldest answer on show, and whether any read failed.
+        func parts<V: Equatable>(_ held: [String: Fetched<V>]) -> (Date?, Bool) {
+            let each = (listed[source] ?? []).compactMap { held[$0] }.map { parts($0) }
+            return (each.compactMap(\.0).min(), each.contains { $0.1 })
+        }
+        switch source {
+        case .approve, .plans:
+            let (at, failed) = parts(plans)
+            return (at, reading.contains(.plans), failed)
+        case .reports:
+            let (at, failed) = parts(reportList)
+            return (at, reading.contains(.reports), failed)
+        case .knowledge:
+            let (at, failed) = parts(notes)
+            return (at, reading.contains(.knowledge), failed)
+        case .rules:
+            let (at, failed) = parts(rules)
+            return (at, reading.contains(.rules), failed)
+        case .magpie:
+            // Rides the picture the daemon pushes: nothing is read.
+            return (nil, false, false)
+        }
     }
 
     // MARK: reads
@@ -397,7 +520,7 @@ final class LibraryState: ObservableObject {
                 self.sending.remove(id)
                 if result.ok {
                     self.approved.insert("\(cardId)\u{1}\(digest)")
-                    self.refresh()
+                    self.pressLanded()
                 } else {
                     self.refusals[id] = result.detail
                     // The plan may have been rewritten: read it again.
@@ -412,9 +535,9 @@ final class LibraryState: ObservableObject {
     static func followKey(_ path: String, _ line: String) -> String { "\(path)\u{1}\(line)" }
 
     private func token(_ key: String) -> String {
-        if let held = tokens[key] { return held }
+        if let held = Self.tokens[key] { return held }
         let made = UUID().uuidString.replacingOccurrences(of: "-", with: "").lowercased()
-        tokens[key] = made
+        Self.tokens[key] = made
         return made
     }
 
@@ -467,7 +590,7 @@ final class LibraryState: ObservableObject {
                     }
                 }
                 self?.sending.remove(id)
-                if made { self?.refresh() }
+                if made { self?.pressLanded() }
             }
         }
     }

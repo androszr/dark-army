@@ -65,11 +65,6 @@ def test_the_phone_holds_no_audio_background_mode():
     assert "audio" not in modes
 
 
-def test_the_shared_rule_is_one_file_on_both_sides():
-    assert (PANEL / "Sources" / "BobPanel" / "CommChat.swift").read_bytes() == (
-        IOS / "BobPhone" / "CommChat.swift").read_bytes()
-
-
 def test_the_event_is_refused_and_retired_in_the_catalogue():
     props = {"surface": "bubble", "ended": "finished", "cut": True, "code": False,
              "question": False, "duration_seconds": 12}

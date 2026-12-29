@@ -60,11 +60,12 @@ def test_the_oldest_ask_is_never_force_unwrapped():
     assert not re.search(r"\blead!", code)
 
 
-def test_a_card_verb_opens_the_card_window_then_arms():
+def test_a_card_verb_opens_the_card_window_and_sends_nothing():
     view = _code("PanelView.swift")
-    body = view[view.index("func dashboardCardVerb("):][:1200]
-    assert body.index("board.openEditor(") < body.index("armReviewMerge(")
-    assert "CardVerbRoute.arms(" in body
+    body = view[view.index("func dashboardCardVerb("):].split("\n    }\n", 1)[0]
+    # Every call it makes, so that no sending one can join them unseen.
+    assert set(re.findall(r"(\w+)\(", body)) == {
+        "dashboardCardVerb", "first", "log", "prefix", "openEditor", "cardModel", "stamp"}
     assert "onCardVerb:" in view
 
 
@@ -77,5 +78,4 @@ def test_the_compact_map_is_wired():
 
 
 def test_done_clears_has_one_copy():
-    for name in ("BoardCardActions.swift", "BoardCardSheet.swift"):
-        assert "CardVerbRoute.doneClears" in _code(name), name
+    assert "CardVerbRoute.doneClears" in _code("BoardCardActions.swift")

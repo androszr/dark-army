@@ -6,9 +6,17 @@ struct PlaceBar {
     var title: String
     var detail: String = ""
     var search: Search = .find
-    var tokens: [LookSearchToken] = []
     var segments: [(id: String, title: String)] = []
     var segment: Binding<String>? = nil
+    /// The segments' hover texts, by id.
+    var hints: [String: String] = [:]
+    /// Moving words after the detail (an agent's state).
+    var after: AnyView? = nil
+    /// Under this width the page draws the segments and buttons itself, and
+    /// from it search is an icon, so they fit; 0 always draws them here.
+    var ownRowBelow: CGFloat = 0
+    /// Told whether they are drawn here.
+    var onHolds: ((Bool) -> Void)? = nil
     var buttons: [LookBarButton] = []
     /// How old the page's read is, after the detail.
     var freshness: (readAt: Date?, loading: Bool, failed: Bool)? = nil
@@ -54,14 +62,14 @@ struct PlaceFreshness: View {
 }
 
 /// The page's search field; observes its text.
-private struct PageSearchField: View {
+struct PageSearchField: View {
     @ObservedObject var page: PageSearch
     let focusRequest: Int
     let onFocus: (Bool) -> Void
 
     var body: some View {
         LookSearchField(prompt: page.prompt, text: $page.text,
-                        tokens: .constant([]),
+                        tokens: $page.tokens,
                         key: WindowCommands.glyph(.searchView),
                         focusRequest: focusRequest, onFocus: onFocus)
     }
@@ -95,6 +103,7 @@ struct WindowToolbar: View {
     let onFind: () -> Void
     let onShortcuts: () -> Void
     let onFlags: () -> Void
+    var onManualChecks: () -> Void = {}
     let onSettings: () -> Void
     let onSearchFocus: (Bool) -> Void
     /// Nil draws no "+": nothing can be started.
@@ -104,6 +113,8 @@ struct WindowToolbar: View {
     let list: () -> AnyView
 
     @State private var limitsShown = false
+    /// The board's search as a pop-up, where the bar has no room for a field.
+    @State private var boardSearchShown = false
     @State private var moreShown = false
     @State private var width: CGFloat = 0
 
@@ -151,25 +162,38 @@ struct WindowToolbar: View {
     static let searchFloor: CGFloat = 170
 
     private var compact: Bool { Self.compact(folded: folded, width: width) }
+    /// The page has taken the segments and the buttons to a row of its own.
+    private var pageRow: Bool { bar.ownRowBelow > 0 && (folded || width < bar.ownRowBelow) }
+    private var iconSearch: Bool { compact || bar.ownRowBelow > 0 }
 
     var body: some View {
         HStack(spacing: 0) {
             navButtons
-            LookToolbar(title: bar.title, detail: bar.detail.isEmpty ? nil : bar.detail,
-                        after: bar.freshness.map {
+            LookToolbar(title: bar.title, detail: detail.isEmpty ? nil : detail,
+                        after: bar.after ?? bar.freshness.map {
                             AnyView(PlaceFreshness(readAt: $0.readAt, loading: $0.loading,
                                                    failed: $0.failed))
                         }) {
                 label
                 rings
                 if let menu = bar.menu { placeMenu(menu) }
-                if !compact { search }
-                if !bar.segments.isEmpty, let segment = bar.segment {
-                    LookSegments(items: bar.segments, choice: segment)
+                if !iconSearch { search }
+                if !pageRow {
+                    if !bar.segments.isEmpty, let segment = bar.segment {
+                        LookSegments(items: bar.segments, choice: segment, hints: bar.hints)
+                    }
+                    if !bar.buttons.isEmpty { LookBarGroup(bar.buttons) }
                 }
-                if !bar.buttons.isEmpty { LookBarGroup(bar.buttons) }
                 LookBarGroup(tools)
                     .popover(isPresented: $moreShown, arrowEdge: .bottom) { moreList }
+                    .background {
+                        Color.clear.popover(isPresented: $boardSearchShown, arrowEdge: .bottom) {
+                            BoardSearchField(client: client, board: board, needs: needs,
+                                             startsTyping: true, onFocus: onSearchFocus)
+                                .frame(width: 340)
+                                .padding(12)
+                        }
+                    }
             }
         }
         // Measured on what is offered, not on what the row asks for, so a
@@ -178,11 +202,35 @@ struct WindowToolbar: View {
         .frame(height: Look.Size.toolbar)
         .background(WindowDragArea())
         .onChange(of: compact, initial: true) { _, now in onCompact(now) }
-        .onGeometryChange(for: Bool.self) { proxy in
-            proxy.size.width < WindowLayout.compactToolbarBelow
-        } action: { narrow in
-            width = narrow ? 1 : WindowLayout.compactToolbarBelow
+        .onChange(of: searchRequest) { _, _ in
+            if compact, searchesBoard { boardSearchShown = true }
         }
+        // The strip's menu, its rings pressed: a turn later, so the window it
+        // opens over is on screen.
+        .onReceive(NotificationCenter.default.publisher(for: .panelOpenLimits)) { _ in
+            DispatchQueue.main.async { openLimits() }
+        }
+        .onChange(of: bar.ownRowBelow > 0 ? (pageRow ? 1 : 2) : 0, initial: true) { _, now in
+            if now > 0 { bar.onHolds?(now == 2) }
+        }
+        // Three steps, so a resize redraws the row only as it crosses one.
+        .onGeometryChange(for: CGFloat.self) { proxy in
+            proxy.size.width < WindowLayout.compactToolbarBelow ? 1
+                : proxy.size.width < AgentPaneBar.toolbarFits
+                ? WindowLayout.compactToolbarBelow : AgentPaneBar.toolbarFits
+        } action: { width = $0 }
+    }
+
+    private var searchesBoard: Bool {
+        if case .board = bar.search { return true }
+        return false
+    }
+
+    /// The page's line; how many cards match while the board is searched.
+    private var detail: String {
+        guard searchesBoard else { return bar.detail }
+        return BoardSearchTokens.matchLine(board.matchCount, narrowed: board.searching)
+            ?? bar.detail
     }
 
     private var navButtons: some View {
@@ -199,10 +247,13 @@ struct WindowToolbar: View {
 
     private var label: some View {
         let blocked = !client.context.apiBlocked.isEmpty
-        return LookPillView(pill: LookPill(kind: Self.pill(link: client.link, needs: needs,
-                                                          blocked: blocked),
-                                    chevron: !blocked && !client.link.isSilent && needs > 0,
-                                    action: onLabel))
+        let pill = LookPill(kind: Self.pill(link: client.link, needs: needs, blocked: blocked),
+                            chevron: !blocked && !client.link.isSilent && needs > 0,
+                            action: onLabel)
+        return ViewThatFits(in: .horizontal) {
+            LookPillView(pill: pill)
+            if compact { LookPillView(pill: pill, short: true) }
+        }
             .popover(isPresented: $listShown, arrowEdge: .bottom) { list() }
     }
 
@@ -257,11 +308,10 @@ struct WindowToolbar: View {
     private var search: some View {
         switch bar.search {
         case .board:
-            LookSearchField(prompt: "Search cards", text: $board.query,
-                            tokens: .constant(bar.tokens),
-                            key: WindowCommands.glyph(.searchView),
-                            focusRequest: searchRequest, onFocus: onSearchFocus)
-                .frame(minWidth: Self.searchFloor, maxWidth: 240)
+            BoardSearchField(client: client, board: board, needs: needs,
+                             focusRequest: searchRequest, onFocus: onSearchFocus)
+                .frame(minWidth: Self.searchFloor,
+                       maxWidth: board.searching || !board.projectFilter.isEmpty ? 420 : 240)
         case .page(let page):
             PageSearchField(page: page, focusRequest: searchRequest, onFocus: onSearchFocus)
                 .frame(minWidth: Self.searchFloor, maxWidth: 240)
@@ -322,7 +372,12 @@ struct WindowToolbar: View {
 
     private var tools: [LookBarButton] {
         var out: [LookBarButton] = []
-        if compact {
+        if compact, searchesBoard {
+            out.append(LookBarButton(id: "search", symbol: "magnifyingglass",
+                                     label: "Search cards — \(WindowCommands.glyph(.searchView))",
+                                     isOn: board.searching,
+                                     action: { boardSearchShown = true }))
+        } else if iconSearch {
             out.append(LookBarButton(id: "search", symbol: "magnifyingglass",
                                      label: "Find Anything — \(WindowCommands.glyph(.find))",
                                      action: onFind))
@@ -330,8 +385,14 @@ struct WindowToolbar: View {
         if showsNewCard {
             out.append(LookBarButton(id: "new_card", symbol: "square.and.pencil",
                                      label: "New Card — \(WindowCommands.glyph(.newCard))",
+                                     menu: board.drafts.isEmpty && board.draftNotice.isEmpty ? nil
+                                         : { AnyView(BoardDraftsMenu(state: board,
+                                                                     newCard: onNewCard)) },
+                                     menuWords: BoardDraftWords.heading(board.drafts.count),
+                                     menuAsk: $board.draftAsk,
                                      action: onNewCard))
         }
+        if searchesBoard, let ship { out.append(ship) }
         out.append(LookBarButton(id: "column", symbol: "sidebar.right",
                                  label: columnHint, isOn: columnOpen,
                                  waiting: columnWaiting && !columnOpen, action: onColumn))
@@ -342,10 +403,24 @@ struct WindowToolbar: View {
         return out
     }
 
+    /// The box: what is merged and not sent out, absent where there is
+    /// nothing to send and nothing live.
+    private var ship: LookBarButton? {
+        let shown = client.snapshot.board
+        guard BoardShip.offered(deploy: shown.deploy, live: shown.live,
+                                shows: board.showsProject) else { return nil }
+        let count = BoardShip.count(shown.deploy, shows: board.showsProject)
+        return LookBarButton(id: "ship", symbol: "shippingbox",
+                             label: "Ship — \(BoardShip.words(shown.deploy, live: shown.live, shows: board.showsProject))",
+                             isOn: board.shipOpen, count: count,
+                             action: { board.shipOpen.toggle() })
+    }
+
     private var moreList: some View {
         VStack(alignment: .leading, spacing: 2) {
             moreRow("Keyboard Shortcuts", WindowCommands.glyph(.shortcuts), onShortcuts)
-            moreRow("Flags", "", onFlags)
+            moreRow("Manual Checks", WindowCommands.glyph(.manualChecks), onManualChecks)
+            moreRow("Flags", WindowCommands.glyph(.flags), onFlags)
             moreRow("Settings…", WindowCommands.glyph(.settings), onSettings)
             moreRow("Show Setup Again", "") {
                 NotificationCenter.default.post(name: .panelShowSetup, object: nil)

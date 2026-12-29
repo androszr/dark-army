@@ -1,10 +1,11 @@
 import SwiftUI
 
-/// The **Delivery Lead** on the phone (`docs/delivery-lead.md`): one row at
-/// the top of Agents, and its conversation, which the person only reads.
-/// Anything for it goes through the Chief Agent.
+/// The **Delivery Agent**'s words on the phone (`docs/delivery-lead.md`), the
+/// steps of the work (`DeliveryStrip`), and the page a Mac that is not updated
+/// yet gets, where the person only reads. Otherwise its page is `CommView`'s
+/// (`StandingAgent`).
 enum DeliveryLead {
-    static let title = "Delivery Lead"
+    static let title = "Delivery Agent"
     /// What its row in Agents is known by, open or not: never a tab id.
     static let rowTab = "delivery-lead"
     static let symbol = "gauge.with.needle"
@@ -14,9 +15,9 @@ enum DeliveryLead {
     static let watching = "Watches and proposes. Its own fixes on main are switched off on the Mac."
     static let noFixes = "No fixes yet."
     static let unread = "The Mac has not measured the work yet."
-    static let older = "This Mac's Dark Army has no Delivery Lead yet."
+    static let older = "This Mac's Dark Army has no Delivery Agent yet."
     static let starting = "Opening it on the Mac…"
-    static let start = "Open the Delivery Lead"
+    static let start = "Open the Delivery Agent"
     static let shownFixes = 3
 
     /// The Agents row's second line: the slowest step while there is one.
@@ -26,7 +27,7 @@ enum DeliveryLead {
     }
 }
 
-/// Its page: the steps of the work, then the conversation, then the way to
+/// The older Mac's page: the steps of the work, then the conversation, then the way to
 /// the Chief Agent where a message field would stand.
 struct DeliveryLeadView: View {
     @ObservedObject var client: PhoneClient
@@ -56,8 +57,7 @@ struct DeliveryLeadView: View {
             if let tab, !tab.sessionId.isEmpty {
                 DeliveryStrip(factory: factory)
                 CommChatView(client: client, session: tab.sessionId, selected: selected,
-                             status: status, echoes: [], name: DeliveryLead.title,
-                             followsLook: true)
+                             status: status, echoes: [], name: DeliveryLead.title)
                     .id(tab.sessionId)
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
             } else {
@@ -164,20 +164,5 @@ struct DeliveryStrip: View {
             .lookFont(.detail)
             .foregroundStyle(Look.muted)
             .fixedSize(horizontal: false, vertical: true)
-    }
-}
-
-/// Its page pushed over Agents.
-struct DeliveryPush: ViewModifier {
-    @Binding var open: Bool
-    @ObservedObject var client: PhoneClient
-    let front: Bool
-    let askChief: () -> Void
-
-    func body(content: Content) -> some View {
-        content.navigationDestination(isPresented: $open) {
-            DeliveryLeadView(client: client, selected: front && open, askChief: askChief)
-                .toolbar(.hidden, for: .navigationBar)
-        }
     }
 }

@@ -20,6 +20,8 @@ from dark_army_daemon.daemon import PHONE_PREFERENCES
 from dark_army_menubar.preferences import DEFAULTS
 from tests import swift_build
 
+from tests import mac_card_window
+
 REPO = Path(__file__).resolve().parents[2]
 PANEL = REPO / "panel" / "Sources" / "BobPanel"
 PHONE = REPO / "ios" / "BobPhone"
@@ -77,7 +79,7 @@ def test_the_mac_column_draws_the_chat_or_the_terminal():
     pane = (PANEL / "MissionChatPane.swift").read_text()
     # Read the journal, write through the text route — nothing new on a door.
     assert "/api/conversation?session=" in pane
-    assert "client.terminalInput(session: sid, text: line)" in pane
+    assert "client.terminalInput(session: sid, text: record.text)" in pane
     assert "ProgressView" not in pane
 
 
@@ -519,12 +521,11 @@ def test_both_chats_draw_the_state_the_step_and_the_receipts():
     for name, text in (("mac", mac), ("phone", phone)):
         assert "CommChat.liveStep(" in text, name
         assert "CommChat.receipts(" in text or "receipts(" in text, name
-    assert "CommPhaseBar(" in mac
+    assert "ChatStatusLine(" in mac
     assert "CommChat.phase(" in mac and "CommChat.phase(" in header
     # The phone's bar says the state in words (`ChatPageRules.stateWords`).
     assert "ChatPageRules.stateWords(" in (PHONE / "ChatHeader.swift").read_text()
     assert "ChatPageRules.stateWords(" in header
-    assert "CommChat.phaseHint(" in mac
     # The phone's field names whom it speaks to (`MessageFieldRules`).
     assert "MessageFieldRules.placeholder(" in (PHONE / "MessageField.swift").read_text()
 
@@ -611,7 +612,7 @@ def test_both_chats_window_and_open_on_the_newest():
     # conversation is drawn at once, no veil (13 Dec 2026).
     assert "if log.loaded {" in mac
     assert "CommChatVeil" not in mac and "decrypting the conversation" not in mac
-    assert "loading the conversation…" in mac
+    assert "MessageFieldDesk.showing(loaded: log.loaded" in mac
     assert ".onChange(of: log.loaded)" in mac
     # The phone jumps, unanimated, while it is still catching up.
     assert "if old == nil || (baseline < 0 && atBottom) {" in phone
@@ -668,7 +669,9 @@ def test_the_chat_stack_is_eager_so_a_typed_reply_never_blanks_it():
     assert "CommChatStack {" in body
     stack = src.split("private struct CommChatStack", 1)[1].split("// MARK:", 1)[0]
     eager, _, older = stack.partition("} else {")
-    assert "if #available(macOS 15, *) {" in eager
+    assert "if !ChatStackKind.lazy {" in eager
+    kind = src.split("enum ChatStackKind", 1)[1].split("private struct CommChatStack", 1)[0]
+    assert "if #available(macOS 15, *) { return false }" in kind
     assert "VStack(alignment: .leading, spacing: 10) { content }" in eager
     assert "LazyVStack" not in eager
     assert "LazyVStack" in older
@@ -752,30 +755,35 @@ def test_the_mac_strip_names_the_mac_not_answering():
     pane = (PANEL / "MissionChatPane.swift").read_text()
     assert "CommLinkStrip(down: log.linkDown" in pane
     assert "comm_link_lost_shown" in pane
-    assert "CommChat.sendWaitsPlaceholder" in pane
-    shared = (PANEL / "CommChat.swift").read_text()
-    assert 'static let sendWaitsPlaceholder = "Dark Army is not answering"' in shared
+    assert "linkDown: log.linkDown" in pane, "the field says it too"
 
 
 def test_the_mac_composer_keeps_up_with_the_terminal():
-    """13 Dec 2026: the caret is in the composer on mount, Escape reaches it
-    before the panel's key monitor backs out, chips fold into "…" once the
-    chat has words, and `/` `@` completion reads the loopback route."""
+    """13 Dec 2026: Escape reaches the field before the panel's key monitor
+    backs out, and `/` `@` completion reads the loopback route. The caret is
+    asked for, never assumed; clearing the chat asks first."""
+    field = (PANEL / "MessageField.swift").read_text()
     pane = (PANEL / "MissionChatPane.swift").read_text()
-    # The caret is asked for, never assumed (B1/F1): no bare auto-focus.
-    assert "DispatchQueue.main.async { focused = true }" not in pane
-    assert "CommFocusGesture.mayAutoFocus()" in pane
-    assert "CommFocusRules.escape(stopShown: stopShown, engaged: engagement.engaged)" in pane
-    assert ".keyboardShortcut(.escape" not in pane, "the monitor consumes Escape first"
-    assert "CommRules.showsChips(messageCount: hasMessages ? 1 : 0), chips" in pane
-    assert "if hasMessages { moreMenu }" in pane
-    # 18 Dec 2026: picking Clear chat from the menu clears; no second strip.
-    assert 'Button("Clear chat", role: .destructive) { press(CommRules.clearLine) }' in pane
-    assert "ArmedVerbStrip(prompt: CommRules.clearQuestion" not in pane
-    assert "CommRecall.step(key, draft: draft, session: session)" in pane
-    assert 'PanelAnalytics.track("comm_completion_used"' in pane
+    assert "DispatchQueue.main.async { focused = true }" not in field
+    assert "CommFocusGesture.mayAutoFocus()" in field
+    assert "CommFocusRules.escape(" in field and "engagement.engaged" in field
+    assert ".keyboardShortcut(.escape" not in field, "the monitor consumes Escape first"
+    assert "CommRecall.step(" in field
+    assert 'PanelAnalytics.track("comm_completion_used"' in field
+    ask = pane[pane.index("private func askToClear()"):]
+    ask = ask[:ask.index("\n    }\n")]
+    assert "title: CommRules.clearQuestion" in ask
+    # VoiceOver reads each message's day and time: the screen's is the pointer's.
+    assert "? ChatSpokenTime.words(bubble.ts) : \"\"" in pane
+    assert "echoView($0).spokenHere(ChatSpokenTime.words($0.sentAt))" in pane
+    when = (PANEL / "CommReading.swift").read_text().split("enum ChatSpokenTime {", 1)[1]
+    assert "f.dateStyle = .medium\n        f.timeStyle = .short" in when
+    # A reply never goes under an open permission (`MessageRoute.replyReaches`).
+    assert "permission: !permissions.isEmpty,\n                    ownWords:" in pane
+    assert "perform: { press(CommRules.clearLine) }" in ask
+    assert pane.count("CommRules.clearLine") == 1, "nothing clears without asking"
     monitor = (PANEL / "KeyMonitor.swift").read_text()
-    assert monitor.index("as? CyberNSTextView") < monitor.index("switch RailLayout.escapeRung(")
+    assert monitor.index("as? CyberNSTextView") < monitor.index("self.backOut()")
     complete = (PANEL / "CommCompletion.swift").read_text()
     assert "/api/comm/complete?session=" in complete
     assert "cwd=" not in complete and "path=" not in complete, "the daemon names the folder"
@@ -802,9 +810,8 @@ def test_the_caret_is_asked_for_and_escape_stops_only_for_a_person_in_the_field(
     assert "otherFieldHasCaret" in focus
     main = (PANEL / "main.swift").read_text()
     assert 'NSUserInterfaceItemIdentifier("bob-panel")' in main
-    pane = (PANEL / "MissionChatPane.swift").read_text()
-    assert "engagement.engaged = true" in pane
-    assert "onEngage: { [engagement] in engagement.engaged = true }" in pane
+    field = (PANEL / "MessageField.swift").read_text()
+    assert "onEngage: { [engagement] in engagement.engaged = true }" in field
     cyber = (PANEL / "CyberComposer.swift").read_text()
     assert "override func mouseDown(with event: NSEvent)" in cyber
     # The gestures that ask for a chat's caret.
@@ -878,10 +885,13 @@ def test_mac_documents_select_as_one_run():
     """The long-document readers draw through `DocumentProseView`, the chat's
     one selectable run (`plans/2026-12-21-doc-readers-select-across.md`); a
     card's short messages stay on `MarkdownText`."""
-    sheet = (PANEL / "BoardCardSheet.swift").read_text()
-    assert sheet.count("DocumentProseView(") == 6
+    sheet = mac_card_window.VIEW.read_text()
+    assert sheet.count("DocumentProseView(") == 1  # inside `LookProse`
+    assert sheet.count("LookProse(") == 6
     assert sheet.count("MarkdownText(") == 1
-    for name in ("ScoutReportsPane.swift", "ManualChecksView.swift"):
+    checks = (PANEL / "ManualChecksView.swift").read_text()
+    assert checks.count("LookProse(") == 1 and "MarkdownText(" not in checks
+    for name in ("ScoutReportsPane.swift",):
         source = (PANEL / name).read_text()
         assert source.count("DocumentProseView(") == 1, name
         assert "MarkdownText(" not in source, name

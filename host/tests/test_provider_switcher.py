@@ -130,12 +130,12 @@ def test_the_byte_pin_would_notice_a_doctored_copy():
 
 def test_the_card_window_assistant_field_holds_no_picker():
     text = _read(CARD_SHEET)
-    field = _block(text, 'field("Assistant", "Who takes it when it starts.") {')
-    assert "Picker(" not in field
+    field = _block(text, "private var assistantField: some View {")
+    assert "Picker(" not in field and "LookChoiceRow(" not in field
     assert "ProviderChoice.wordChipOnly(" in field
     assert "showsNobody: true" in field
     # The model chooser beside it is untouched.
-    assert 'Picker("", selection: $editor.draft.model)' in text
+    assert 'LookChoiceRow("Model", value: modelChoice' in text
 
 
 def test_the_adhoc_sheet_keeps_only_the_project_picker():
@@ -272,8 +272,7 @@ def test_a_hide_releases_the_focus_and_not_only_the_flag():
     caret and a dictation-promoted field are never the responder resigned."""
     text = _read(MAIN)
     helper = _block(text, "private func releaseSwitcherFocus(reason: String) {")
-    assert ("guard boardState.switcherFocused != nil || AskBandState.keyboardHeld "
-            "else { return }") in helper
+    assert ("guard boardState.switcherFocused != nil || AskBandState.keyboardHeld || keys.askHeld") in helper
     assert "panel?.makeFirstResponder(nil)" in helper
     assert 'releaseSwitcherFocus(reason: "hide")' in text
     assert 'releaseSwitcherFocus(reason: "close")' in text

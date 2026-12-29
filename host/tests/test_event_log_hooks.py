@@ -521,6 +521,8 @@ def test_the_diarys_kind_tuple_is_unchanged_by_the_auto_start():
         # Autopilot's own trouble and acts (`autopilot_view.py`).
         "autopilot_pilot_swapped", "autopilot_merge_refused",
         "autopilot_merge_started", "autopilot_card_superseded",
+        # A finished scouting left Done by itself (`scouting_tidy.py`).
+        "card_scouting_cleared",
         # A pilot's wake delivered and a route call answered: enums only.
         "autopilot_pilot_woken", "autopilot_route_filed",
         # A goal's thread: a post stored and a held wake settled.

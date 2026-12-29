@@ -283,15 +283,28 @@ def test_a_pattern_without_a_group_names_the_whole_line(gate, helper):
     assert gate.rows()[0]["failing_ids"] == ["BROKEN jar-lid", "lid stays shut"]
 
 
-@pytest.mark.parametrize("mark", ["\u00d7", "\u2715", "\u2718"])
+#: Each mark with a word of its own, so that a red row says which one broke.
+MARKS = {"times": "\u00d7", "cross": "\u2715", "heavy": "\u2718"}
+
+
 @pytest.mark.parametrize("helper", [LOCAL_GATE, KIT_GATE], ids=["local", "kit"])
-def test_a_time_that_is_part_of_the_name_stays(gate, helper, mark):
-    assert gate(helper, "web", f"  {mark} retries after 1s (3 ms)\n").returncode == 1
-    second = gate(helper, "web", f"  {mark} retries after 5s (4 ms)\n")
+def test_a_time_that_is_part_of_the_name_stays(gate, helper):
+    def red(rest: str):
+        return gate(helper, "web", "".join(
+            f"  {mark} {word} {rest}\n" for word, mark in MARKS.items()))
+
+    assert red("retries after 1s (3 ms)").returncode == 1
+    second = red("retries after 5s (4 ms)")
     assert second.returncode == 1, second.stdout
-    assert gate(helper, "web", f"  {mark} waits 5s\n").returncode == 1
-    assert [row["failing_ids"] for row in gate.rows()] == [
-        ["retries after 1s"], ["retries after 5s"], ["waits 5s"]]
+    assert red("waits 5s").returncode == 1
+    first, again, bare = (row["failing_ids"] for row in gate.rows())
+    for word, mark in MARKS.items():
+        # Exact names for each mark: a time cut from one makes its first two
+        # equal, whatever the other marks' names do.
+        assert f"{word} retries after 1s" in first, mark
+        assert f"{word} retries after 5s" in again, mark
+        assert f"{word} waits 5s" in bare, mark
+    assert len(first) == len(again) == len(bare) == len(MARKS)
 
 
 @pytest.mark.parametrize("helper", [LOCAL_GATE, KIT_GATE], ids=["local", "kit"])

@@ -35,6 +35,7 @@ final class DashboardPicturesTests: XCTestCase {
         Shot(name: "dashboard-road", waiting: 0, road: true),
         Shot(name: "dashboard-road-asks", waiting: 2, road: true, project: "pocket-weather"),
         Shot(name: "road-stage", waiting: 0, road: true, stage: .merge),
+        Shot(name: "road-deploy", waiting: 0, road: true, stage: .main),
         Shot(name: "dashboard-speed-up", waiting: 1, speedUp: true),
         Shot(name: "dashboard-nothing", waiting: 0),
         Shot(name: "dashboard-held", held: true),
@@ -127,7 +128,9 @@ final class DashboardPicturesTests: XCTestCase {
           "tests": {"ahead": 7, "running": true, "slow": true, "line": "A run usually waits 17 min"},
           "merge": {"count": 13, "hours": 16,
                     "cards": [\(rows([14, 11, 8, 6, 5, 5, 4, 4, 3, 2, 2, 1, 0.1], "Waits for another card: both change the same part of the code.", "d"))]},
-          "main": {"landed": 19, "finished": 29, "cards": [\(rows([1, 2], "", "m"))]}}]},
+          "main": {"landed": 19, "finished": 29, "cards": [\(rows([1, 2], "", "m"))],
+                   "deploy": {"known": true, "count": 26, "other": 9,
+                              "cards": [\(rows((0..<26).map { 15 - Double($0) * 0.55 }, "", "o"))]}}}]},
         """
         let raw = """
         {"generated_at": \(now), \(road)

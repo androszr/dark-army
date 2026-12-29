@@ -73,16 +73,14 @@ final class CommChatTests: XCTestCase {
     }
 
     @MainActor
-    func testARefusedEchoStaysUntilTheNextSend() {
+    func testARefusedEchoLeavesTheChatAndATakenOneStays() {
         let feed = CommChatFeed()
-        let first = CommChat.Echo(id: "a", text: "one", sentAt: Date().timeIntervalSince1970)
-        feed.addEcho(first, session: "s")
-        feed.settleEcho("a", session: "s", refusal: "Lead Agents is off")
-        XCTAssertEqual(feed.pending("s").map(\.id), ["a"])
-        feed.addEcho(CommChat.Echo(id: "b", text: "two", sentAt: Date().timeIntervalSince1970),
-                     session: "s")
+        let now = Date().timeIntervalSince1970
+        feed.addEcho(CommChat.Echo(id: "a", text: "one", sentAt: now), session: "s")
+        feed.addEcho(CommChat.Echo(id: "b", text: "two", sentAt: now), session: "s")
+        feed.settleEcho("a", session: "s", accepted: false)
         XCTAssertEqual(feed.pending("s").map(\.id), ["b"])
-        feed.settleEcho("b", session: "s", refusal: "")
+        feed.settleEcho("b", session: "s", accepted: true)
         XCTAssertEqual(feed.pending("s").first?.taken, true)
         // A message that arrived changed is kept past a later send, a refused
         // resend leaves its mark, and "It is fine" takes it away.
@@ -91,7 +89,7 @@ final class CommChatTests: XCTestCase {
         feed.addEcho(changed, session: "s")
         feed.addEcho(CommChat.Echo(id: "d", text: "again", sentAt: Date().timeIntervalSince1970),
                      session: "s")
-        feed.settleEcho("d", session: "s", refusal: "no")
+        feed.settleEcho("d", session: "s", accepted: false)
         XCTAssertEqual(feed.changed("s").map(\.id), ["c"])
         XCTAssertFalse(feed.pending("s").contains { $0.id == "c" })
         feed.keepChanged("c", session: "s")

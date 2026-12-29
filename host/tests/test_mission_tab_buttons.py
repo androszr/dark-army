@@ -50,15 +50,14 @@ def test_the_plus_stands_at_the_end_and_is_gone_where_it_cannot_open():
 def test_no_strip_level_close_under_the_panes_way_back():
     """13 Dec 2026: the strip's own "Close" sat under the pane's "close"
     (back to the board) and read as the same verb twice. Each extra tab
-    closes from its own × or right-click; the pane's way back reads
-    "‹ board"; the tab being closed says so itself."""
+    closes from its own × or right-click; the way back is the toolbar's; the
+    tab being closed says so itself."""
     strip = _strip()
     assert '"Close"' not in strip and '"closing…" : "Close"' not in strip
     code = RAIL.read_text()
     assert 'if !id.isEmpty, closing == id { return "closing…" }' in code
     pane = (RAIL.parent / "TerminalsPane.swift").read_text()
-    assert 'Button("close", action: onClose)' not in pane
-    assert 'Button("\\u{2039} board", action: onClose)' in pane
+    assert "onClose" not in pane
 
 
 def test_chat_and_terminal_is_a_switch_in_the_toolbar():
@@ -89,10 +88,11 @@ def test_both_verbs_stay_disabled_until_the_snapshot_agrees():
     assert close.index("await settle") < close.index("closing = nil")
 
 
-def test_close_asks_one_question_and_end_keeps_its_inline_pair():
+def test_close_asks_one_question_and_so_does_end():
     """UI audit B2: neither can be undone. An extra tab's × and its menu put
     the one question at the tab (`armClose`), and `closeTab` runs only from
-    its answer. End keeps the rail's inline pair."""
+    its answer. Main's End is in the `···` on its chat's top line, beside Clear
+    chat, and asks there."""
     code = RAIL.read_text()
     assert "Really end?" not in code and "close? yes" not in code
     assert '"close"' not in code
@@ -113,21 +113,21 @@ def test_close_asks_one_question_and_end_keeps_its_inline_pair():
     # A refused + or rename on main is said under the row too.
     assert "if activeAlive, !note.isEmpty {" in _column()
     assert "if extra != nil, !note.isEmpty" not in _column()
-    # End: the trailing button arms, the pair below confirms.
-    rail = code[code.index("struct CommRail: View"):code.index("struct MissionTerminalColumn")]
-    controls = rail[rail.index("private var controls: some View"):rail.index("private var endConfirm")]
-    assert "Button(CommRules.endVerb) { endArmed = true }" in controls
-    assert ".disabled(working || endArmed)" in controls
-    assert "end()" not in controls
-    confirm = rail[rail.index("private var endConfirm: some View {"):]
-    confirm = confirm[:confirm.index("\n    }\n")]
-    assert "ArmedVerbStrip(prompt: CommRules.endQuestion, armed: true" in confirm
-    assert "cancel: { endArmed = false }" in confirm
-    assert "Button(CommRules.endVerb) { end() }" in confirm
-    assert "AlarmOutline(variant: .danger, size: 10)" in confirm
-    assert rail.index("controls\n") < rail.index("endConfirm\n")
-    end = rail[rail.index("private func end() {"):]
-    assert "guard !working, endArmed else { return }" in end[:end.index("\n    }\n")]
+    # End: offered to main alone, asked at the line, sent from the answer.
+    column = " ".join(_column().split())
+    assert ("end: LeadEnding.offers(extra: extra, status: status) ? endQuestion : nil"
+            in column)
+    assert "if activeAlive, extra == nil, !ending.refusal.isEmpty { said(ending.refusal) }" in column
+    assert code.count("client.missionEnd()") == 1
+    assert "ending.question { let result = await client.missionEnd()" in column
+    ending = code[code.index("final class LeadEnding"):code.index("struct MissionTerminalColumn")]
+    assert "title: CommRules.endQuestion" in ending and "act: CommRules.endVerb" in ending
+    pane = (RAIL.parent / "MissionChatPane.swift").read_text()
+    assert "end: end.map { ask in { clearAsk = ask() } }" in pane
+    assert ".lookAsk($clearAsk)" in pane
+    line = (RAIL.parent / "CommComposerSupport.swift").read_text()
+    assert 'if let end { Button("End Lead Agents…", role: .destructive, action: end) }' in line
+    assert "if clear != nil || end != nil { more }" in line
     bars = (RAIL.parent / "RowBars.swift").read_text()
     assert "\nstruct ArmedVerbStrip<Control: View>: View {" in bars
 

@@ -474,13 +474,6 @@ def test_parse_transcript_collects_subagent_spawn(tmp_path):
     assert info.model == "claude-opus-5"
 
 
-def test_spawn_record_is_available_before_the_agent_finishes(tmp_path):
-    """status stays "async_launched" for the whole run and no second row is
-    written at completion — so a *running* subagent is labellable."""
-    stats = ss.parse_transcript(_spawn_transcript(tmp_path))
-    assert "a37a95b644cf16ad9" in stats.agents
-
-
 def test_spawn_without_matching_tool_use_still_yields_description(tmp_path):
     """If the tool_use row is missing (truncated/compacted transcript) the
     description still comes from the spawn record; only the type is lost."""

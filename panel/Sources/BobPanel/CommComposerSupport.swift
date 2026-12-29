@@ -87,16 +87,23 @@ enum CommDrafts {
         }
     }
 
-    /// A refused message's words, put back: alone when the draft is empty,
-    /// above what was typed since otherwise. The composer on screen hears
-    /// `restored` and reloads.
-    static let restored = Foundation.Notification.Name("CommDrafts.restored")
-
+    /// Words another page asks him with, above what is typed (`openChiefConversation`).
     static func restore(_ session: String, _ words: String) {
         let now = text(session)
         set(session, now.isEmpty ? words : words + "\n" + now)
         flush()
         NotificationCenter.default.post(name: restored, object: session)
+    }
+
+    /// A draft another part of the panel changed: the field on screen hears it
+    /// and reloads.
+    static let restored = Foundation.Notification.Name("CommDrafts.restored")
+
+    /// The unsent messages of every other conversation, newest first.
+    static func others(than session: String) -> [(session: String, text: String)] {
+        load().filter { $0.key != session }
+            .sorted { $0.value.at > $1.value.at }
+            .map { ($0.key, $0.value.text) }
     }
 
     /// Tests: forget what was read so the next read comes from `defaults`.
@@ -332,7 +339,8 @@ final class CommPlaceKeeper {
     }
 
     private let marks = NSHashTable<CommPlaceMarkView>.weakObjects()
-    private weak var scroll: NSScrollView?
+    /// The conversation's scroll view, which the jump moves (`ChatJumper`).
+    private(set) weak var scroll: NSScrollView?
     private var held: [Held] = []
     private var shape = Shape()
     private var correcting = false
@@ -343,6 +351,8 @@ final class CommPlaceKeeper {
     /// What the last capture saw: at the bottom an idle turn with nothing
     /// moved does no work.
     private var seen: [CGFloat] = []
+    /// The chat follows its end: `settle` puts it there.
+    private var wantsEnd = false
     /// Whether the reader's own moves have reached the end
     /// (`CommChat.reachedEnd`), and where the chat was last seen.
     private var reachedEnd = false
@@ -382,6 +392,29 @@ final class CommPlaceKeeper {
         held = []
         arrival = nil
         reachedEnd = false
+        wantsEnd = false
+    }
+
+    /// Follow the end once the new layout has settled. A scroll asked for in
+    /// the middle of it is worked out with the old height and lands short by
+    /// as much as the field grew. False with no scroll view to move.
+    func followEnd() -> Bool {
+        guard scroll?.window != nil else { return false }
+        wantsEnd = true
+        // A turn of the run loop, in case this one has already settled.
+        DispatchQueue.main.async {}
+        return true
+    }
+
+    private func standAtEnd(_ scroll: NSScrollView) {
+        wantsEnd = false
+        guard !reading() else { return }
+        scroll.window?.contentView?.layoutSubtreeIfNeeded()
+        let clip = scroll.contentView
+        let end = max(0, (scroll.documentView?.frame.height ?? 0) - clip.bounds.height)
+        guard abs(clip.bounds.origin.y - end) > 0.25 else { return }
+        clip.scroll(to: NSPoint(x: clip.bounds.origin.x, y: end))
+        scroll.reflectScrolledClipView(clip)
     }
 
     /// Forget the place: the pane is about to scroll on purpose.
@@ -389,6 +422,7 @@ final class CommPlaceKeeper {
         held = []
         arrival = nil
         reachedEnd = false
+        wantsEnd = false
     }
 
     /// The geometry says a reader who was not following has reached the
@@ -459,6 +493,7 @@ final class CommPlaceKeeper {
 
     private func settle() {
         guard let scroll, let window = scroll.window else { return }
+        if wantsEnd { standAtEnd(scroll) }
         defer {
             confirmArrival()
             confirmRest()
@@ -593,6 +628,9 @@ struct CommFollowsBottom: ViewModifier {
     @Binding var atBottom: Bool
     @Binding var unseen: Int
     let keeper: CommPlaceKeeper
+    /// The jump to the newest is moving the chat: nothing it does on the way
+    /// is the reader's own.
+    var jumping: () -> Bool = { false }
     let follow: () -> Void
 
     /// The rule and its geometry are the chat's shared one, on both apps.
@@ -606,6 +644,7 @@ struct CommFollowsBottom: ViewModifier {
                      gap: Double(g.contentSize.height - (g.contentOffset.y + g.containerSize.height)),
                      frame: Double(g.containerSize.height))
             } action: { old, new in
+                guard !jumping() else { return }
                 switch Self.step(old: old, new: new, following: atBottom) {
                 case .follow:
                     follow()
@@ -647,21 +686,20 @@ struct CommFollowsBottom: ViewModifier {
 
 // MARK: working
 
-/// The chat's sign of life while the session works (5 Dec 2026): a verb
-/// that changes every few seconds and the seconds since the work began.
-/// The glyph-rain box that once sat to its left was dropped (7 Dec 2026).
-///
-/// Since 19 Dec 2026 it names the step under way when there is one
-/// (`CommChat.liveStep`): "Read · CommChat.swift", then "step 7 · 1m 42s"
-/// counted from the person's message. The verb stays for the moment before
-/// the first tool call.
+/// The chat's sign of life while the session works: its face, the step under
+/// way when there is one (`CommChat.liveStep`), "step 7 · 1 min 42 s" counted
+/// from the person's message, and a caret. The verb stands in for the moment
+/// before the first tool call.
 struct CommWorkingRow: View {
     let name: String
+    /// Whose face stands before it.
+    var face = ""
     var step: CommChat.LiveStep = CommChat.LiveStep(line: "", count: 0, since: 0)
     /// Gate the redraw on panel visibility: `TimelineView` does not stop
     /// because the window is ordered out (`client.visible`).
     var ticking: Bool = true
     @State private var since = Date()
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     /// When the turn began: the person's message, else when the row appeared.
     private var start: Date {
@@ -677,31 +715,32 @@ struct CommWorkingRow: View {
     /// thread busy two thirds of the time while the chat watched an agent
     /// work. The words are drawn into a fixed-size `Canvas`, whose layout is
     /// its frame and nothing it draws.
-    /// The dots change twice a second and the clock once, so that is how
-    /// often it ticks: even a painted tick has SwiftUI look the window over
-    /// (twelve a second were half a core, 26 Dec 2026).
+    /// The dots and the caret change twice a second and the clock once, so
+    /// that is how often it ticks: even a painted tick has SwiftUI look the
+    /// window over (twelve a second were half a core, 26 Dec 2026).
     static let tick: TimeInterval = 0.5
-    static let wordsWidth: CGFloat = 220
-    static let wordsHeight: CGFloat = 16
+    static let wordsWidth: CGFloat = 256
+    static let wordsHeight: CGFloat = 18
 
     var body: some View {
-        Group {
-            if step.line.isEmpty {
-                TimelineView(AnimationTimelineSchedule(minimumInterval: Self.tick, paused: !ticking)) { context in
-                    Self.words(context.date.timeIntervalSince(start))
-                }
-            } else {
+        HStack(spacing: 8) {
+            if !face.isEmpty {
+                LookFace(slug: face, state: .working, size: 18)
+            }
+            if !step.line.isEmpty {
                 // The line is laid out once per step; only the clock paints.
-                HStack(spacing: 10) {
-                    CommCaret(size: 11)
-                    Text(step.line)
-                        .font(Theme.mono(11))
-                        .foregroundStyle(CommChatLook.cyber.opacity(0.9))
-                        .lineLimit(1)
-                        .truncationMode(.middle)
-                    TimelineView(AnimationTimelineSchedule(minimumInterval: Self.tick, paused: !ticking)) { context in
-                        Self.stepStrip(count: step.count, t: context.date.timeIntervalSince(start))
-                    }
+                Text(step.line)
+                    .lookFont(.detail)
+                    .foregroundStyle(Look.muted)
+                    .lineLimit(1)
+                    .truncationMode(.middle)
+            }
+            TimelineView(AnimationTimelineSchedule(minimumInterval: Self.tick, paused: !ticking)) { context in
+                let t = context.date.timeIntervalSince(start)
+                if step.line.isEmpty {
+                    Self.words(t, still: reduceMotion)
+                } else {
+                    Self.stepStrip(count: step.count, t: t, still: reduceMotion)
                 }
             }
         }
@@ -712,37 +751,46 @@ struct CommWorkingRow: View {
         .onAppear { since = Date() }
     }
 
-    /// "step 7 · 1m 42s", painted, in a fixed frame wide enough for
-    /// "step 999 · 59m 59s".
-    static let stepStripWidth: CGFloat = 130
+    /// "step 7 · 1 min 42 s" and the caret, painted, in a fixed frame wide
+    /// enough for "step 999 · 599 min 59 s".
+    static let stepStripWidth: CGFloat = 170
 
-    static func stepStrip(count: Int, t: Double) -> some View {
+    static func stepStrip(count: Int, t: Double, still: Bool = false) -> some View {
         Canvas { ctx, size in
-            ctx.draw(Text("step \(count) · \(clock(t))")
-                        .font(Theme.mono(10).monospacedDigit())
-                        .foregroundColor(Theme.faint),
-                     at: CGPoint(x: 0, y: size.height / 2), anchor: .leading)
+            let words = ctx.resolve(Text("step \(count) · \(clock(t))")
+                .font(LookType.detail.font().monospacedDigit())
+                .foregroundStyle(Look.muted))
+            let y = size.height / 2
+            ctx.draw(words, at: CGPoint(x: 0, y: y), anchor: .leading)
+            caret(&ctx, x: words.measure(in: size).width + 6, y: y, t: t, still: still)
         }
-        .frame(width: stepStripWidth, height: 14)
+        .frame(width: stepStripWidth, height: wordsHeight)
         .accessibilityHidden(true)
     }
 
-    /// The verb, its counting dots and the clock, painted. The verb's room is
-    /// the widest verb + "...", so the clock never moves as the dots count or
-    /// the verb changes.
-    static func words(_ t: Double) -> some View {
+    /// Lit every other tick; always lit with reduced motion.
+    private static func caret(_ ctx: inout GraphicsContext, x: CGFloat, y: CGFloat,
+                              t: Double, still: Bool) {
+        guard still || Int(t / tick) % 2 == 0 else { return }
+        ctx.fill(Path(CGRect(x: x, y: y - 6.5, width: 6, height: 13)),
+                 with: .color(CommChatLook.cyber))
+    }
+
+    /// The verb, its counting dots, the clock and the caret, painted. The
+    /// verb's room is the widest verb + "...", so the clock never moves as the
+    /// dots count or the verb changes.
+    static func words(_ t: Double, still: Bool = false) -> some View {
         Canvas { ctx, size in
             let y = size.height / 2
-            let room = ctx.resolve(Text("\(widestVerb)...").font(Theme.mono(11)))
-                .measure(in: size).width
-            ctx.draw(Text("\(verb(at: t))\(dots(at: t))")
-                        .font(Theme.mono(11))
-                        .foregroundColor(CommChatLook.cyber.opacity(0.9)),
-                     at: CGPoint(x: 0, y: y), anchor: .leading)
-            ctx.draw(Text(clock(t))
-                        .font(Theme.mono(10).monospacedDigit())
-                        .foregroundColor(Theme.faint),
-                     at: CGPoint(x: room + 10, y: y), anchor: .leading)
+            func said(_ words: String) -> GraphicsContext.ResolvedText {
+                ctx.resolve(Text(words).font(LookType.detail.font().monospacedDigit())
+                    .foregroundStyle(Look.muted))
+            }
+            let room = said("\(widestVerb)...").measure(in: size).width
+            let time = said(clock(t))
+            ctx.draw(said("\(verb(at: t))\(dots(at: t))"), at: CGPoint(x: 0, y: y), anchor: .leading)
+            ctx.draw(time, at: CGPoint(x: room + 10, y: y), anchor: .leading)
+            caret(&ctx, x: room + 16 + time.measure(in: size).width, y: y, t: t, still: still)
         }
         .frame(width: wordsWidth, height: wordsHeight)
         .accessibilityHidden(true)
@@ -754,11 +802,11 @@ struct CommWorkingRow: View {
     static func clockStrip(_ t: Double) -> some View {
         Canvas { ctx, size in
             ctx.draw(Text(clock(t))
-                        .font(Theme.mono(10).monospacedDigit())
-                        .foregroundColor(Theme.faint),
+                        .font(LookType.fine.font().monospacedDigit())
+                        .foregroundStyle(Look.muted),
                      at: CGPoint(x: 0, y: size.height / 2), anchor: .leading)
         }
-        .frame(width: 52, height: 14)
+        .frame(width: 74, height: 14)
         .accessibilityHidden(true)
     }
 
@@ -766,83 +814,106 @@ struct CommWorkingRow: View {
 
     static func dots(at t: Double) -> String { String(repeating: ".", count: Int(t * 2) % 4) }
 
-    static func clock(_ t: Double) -> String {
-        let s = Int(t)
-        return s < 60 ? "\(s)s" : "\(s / 60)m \(String(format: "%02d", s % 60))s"
-    }
+    static func clock(_ t: Double) -> String { MessageFieldDesk.spell(t) }
 }
 
 // MARK: where the chat stands
 
-/// The chat's state at a glance (19 Dec 2026), on top of every chat pane:
-/// a pill with a dot and the phase's word (`CommChat.phaseWord`), its
-/// detail beside it, and under it a thin line that sweeps while the agent
-/// works and holds the alarm colour while it waits on a person.
-struct CommPhaseBar: View {
+/// One quiet line on top of a chat: a dot, what the agent is doing
+/// (`MessageFieldDesk.status`) and, at the end, `···`. Coral only while it
+/// waits for the person. Where the page's own bar says the state (`says`
+/// false) only the `···` is drawn, and nothing where there is none.
+struct ChatStatusLine: View {
     let phase: CommChat.Phase
-    let detail: String
+    var says = true
+    var steps = 0
+    /// When the running turn began; 0 leaves the time out.
+    var since: Double = 0
+    var permission = false
+    /// The last answer's time.
+    var at: Double = 0
     var ticking: Bool = true
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    /// *Clear chat…* and *End Lead Agents…*, in the `···` at the end; with
+    /// neither there is no `···`.
+    var clear: (() -> Void)? = nil
+    var end: (() -> Void)? = nil
+    var name = ""
 
-    static func tint(_ phase: CommChat.Phase) -> Color {
+    static func tint(_ phase: CommChat.Phase) -> LookColor {
         switch phase {
-        case .working, .starting: return CommChatLook.cyber
-        case .needsYou: return Theme.needsYou
-        case .yourTurn: return CommChatLook.turn
-        case .ended: return Theme.faint
+        case .working, .starting: return Look.accent
+        case .needsYou: return Look.needsYou
+        case .yourTurn, .ended: return Look.muted
         }
+    }
+
+    private func words(_ now: Date) -> String {
+        MessageFieldDesk.status(phase, steps: steps,
+                                elapsed: since > 0 ? now.timeIntervalSince1970 - since : nil,
+                                permission: permission, at: at)
     }
 
     var body: some View {
-        let tint = Self.tint(phase)
-        VStack(spacing: 0) {
+        if says || clear != nil || end != nil {
             HStack(spacing: 8) {
-                HStack(spacing: 7) {
-                    Circle()
-                        .fill(phase == .ended ? Color.clear : tint)
-                        .overlay(Circle().stroke(tint, lineWidth: 1.5))
-                        .frame(width: 7, height: 7)
-                    Text(CommChat.phaseWord(phase))
-                        .font(Theme.mono(10, weight: .bold))
-                        .foregroundStyle(tint)
-                    if !detail.isEmpty {
-                        Text(detail)
-                            .font(Theme.mono(10))
-                            .foregroundStyle(Theme.dim)
-                            .lineLimit(1)
-                            .truncationMode(.tail)
-                    }
-                }
-                .padding(.horizontal, 10)
-                .padding(.vertical, 4)
-                .modifier(PhasePillLook(tint: tint, needsYou: phase == .needsYou))
+                if says { state }
                 Spacer(minLength: 0)
+                if clear != nil || end != nil { more }
             }
-            .padding(.horizontal, 18)
-            .padding(.vertical, 6)
-            .accessibilityElement(children: .ignore)
-            .accessibilityLabel(detail.isEmpty ? CommChat.phaseWord(phase).capitalized
-                                : "\(CommChat.phaseWord(phase).capitalized), \(detail)")
-            sweep(tint)
+            .frame(minHeight: Look.Size.small)
+            .padding(.horizontal, ChatColumn.side)
+            .padding(.vertical, 4)
+            .frame(maxWidth: ChatColumn.width + 2 * ChatColumn.side)
+            .frame(maxWidth: .infinity)
         }
     }
 
-    /// Two points: a moving glow while working (still under Reduce Motion
-    /// or a hidden panel), solid while waiting, nothing otherwise. Played by
-    /// Core Animation (`LayerLoop`), never by the window's own layout.
-    @ViewBuilder
-    private func sweep(_ tint: Color) -> some View {
-        switch phase {
-        case .working where !reduceMotion:
-            LayerLoop(kind: .sweep, tint: tint, moving: ticking)
-                .frame(height: 2)
-        case .working:
-            Rectangle().fill(tint.opacity(0.6)).frame(height: 2)
-        case .needsYou:
-            Rectangle().fill(tint).frame(height: 2)
-        default:
-            Rectangle().fill(Theme.hair).frame(height: 1)
+    private var state: some View {
+        let tint = Self.tint(phase)
+        return HStack(spacing: 7) {
+            Circle()
+                .fill(phase == .ended ? AnyShapeStyle(.clear) : AnyShapeStyle(tint))
+                .overlay(Circle().stroke(tint, lineWidth: 1.5))
+                .frame(width: 7, height: 7)
+            if phase == .working {
+                // Painted, so the clock never lays the chat out again
+                // (`CommWorkingRow.tick`).
+                TimelineView(AnimationTimelineSchedule(minimumInterval: CommWorkingRow.tick, paused: !ticking)) { context in
+                    let words = words(context.date)
+                    Canvas { ctx, size in
+                        ctx.draw(Text(words).font(LookType.detail.font().monospacedDigit())
+                                    .foregroundStyle(Look.muted),
+                                 at: CGPoint(x: 0, y: size.height / 2), anchor: .leading)
+                    }
+                }
+                .frame(maxWidth: 260)
+                .frame(height: 18)
+            } else {
+                Text(words(Date()))
+                    .lookFont(.detail)
+                    .foregroundStyle(phase == .needsYou ? Look.needsYou : Look.muted)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
         }
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(MessageFieldDesk.status(phase, steps: steps, permission: permission, at: at))
+    }
+
+    private var more: some View {
+        Menu {
+            if let clear { Button("Clear chat…", role: .destructive, action: clear) }
+            if let end { Button("End Lead Agents…", role: .destructive, action: end) }
+        } label: {
+            Image(systemName: "ellipsis")
+                .foregroundStyle(Look.muted)
+                .frame(width: Look.Size.small, height: Look.Size.small)
+                .contentShape(Rectangle())
+        }
+        .menuStyle(.borderlessButton)
+        .menuIndicator(.hidden)
+        .fixedSize()
+        .clickable()
+        .accessibilityLabel("More for \(name)")
     }
 }
 
@@ -854,8 +925,8 @@ struct CommReceiptRow: View {
 
     var body: some View {
         Text(text)
-            .font(Theme.mono(10))
-            .foregroundStyle(CommChatLook.turn.opacity(0.85))
+            .lookFont(.detail)
+            .foregroundStyle(Look.muted)
             .padding(.top, 2)
             .frame(maxWidth: .infinity, alignment: .leading)
             .accessibilityLabel(text.replacingOccurrences(of: "✓ ", with: ""))
@@ -885,16 +956,16 @@ struct CommHelperRow: View {
                 // helper's line is laid out once, never per frame.
                 HStack(spacing: 8) {
                     Text(CommChat.helperLine(helper))
-                        .font(Theme.mono(11))
-                        .foregroundStyle(CommChatLook.cyber.opacity(0.85))
+                        .lookFont(.detail)
+                        .foregroundStyle(Look.muted)
                         .lineLimit(1)
                         .truncationMode(.tail)
                     TimelineView(schedule) { context in
                         CommWorkingRow.clockStrip(context.date.timeIntervalSince(since))
                     }
-                    Text(open ? "▾" : "▸")
-                        .font(Theme.mono(9))
-                        .foregroundStyle(Theme.faint)
+                    Image(systemName: open ? "chevron.down" : "chevron.right")
+                        .lookFont(.fine)
+                        .foregroundStyle(Look.muted)
                 }
                 .contentShape(Rectangle())
             }
@@ -908,12 +979,12 @@ struct CommHelperRow: View {
                     ForEach(Array(CommChat.helperFacts(helper).enumerated()), id: \.offset) { _, fact in
                         HStack(alignment: .firstTextBaseline, spacing: 8) {
                             Text(fact.first ?? "")
-                                .font(Theme.mono(10))
-                                .foregroundStyle(Theme.faint)
+                                .lookFont(.fine)
+                                .foregroundStyle(Look.muted)
                                 .frame(width: 78, alignment: .leading)
                             Text(fact.last ?? "")
-                                .font(Theme.mono(10))
-                                .foregroundStyle(Theme.dim)
+                                .lookFont(.fine)
+                                .foregroundStyle(Look.text)
                                 .textSelection(.enabled)
                                 .fixedSize(horizontal: false, vertical: true)
                         }
@@ -921,32 +992,11 @@ struct CommHelperRow: View {
                 }
                 .padding(.horizontal, 12)
                 .padding(.vertical, 8)
-                .background(RoundedRectangle(cornerRadius: 8).fill(Theme.raised))
-                .overlay(RoundedRectangle(cornerRadius: 8).stroke(Theme.hair, lineWidth: 1))
+                .background(RoundedRectangle(cornerRadius: Look.Radius.field).fill(Look.raised))
                 .padding(.leading, 18)
             }
         }
         .padding(.leading, CGFloat(min(helper.depth, 3)) * 16)
         .onAppear { since = Date() }
-    }
-}
-
-/// The phase pill: a glass capsule where glass is on (tinted only while the
-/// agent needs the person), the tinted outline it always was where it is off.
-private struct PhasePillLook: ViewModifier {
-    let tint: Color
-    let needsYou: Bool
-
-    func body(content: Content) -> some View {
-        GlassReader { on in
-            if on {
-                content.glassOnly(in: Capsule(style: .continuous),
-                                  tint: needsYou ? .needsYou : .none)
-            } else {
-                content
-                    .background(Capsule().fill(tint.opacity(0.10)))
-                    .overlay(Capsule().stroke(tint.opacity(0.7), lineWidth: 1))
-            }
-        }
     }
 }

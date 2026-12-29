@@ -38,10 +38,10 @@ enum WindowPlace: String, CaseIterable, Equatable, Hashable {
         case .sessions: return "Agents"
         case .testMachines: return "Testing Machines"
         case .chief: return "Chief Agent"
-        case .delivery: return "Delivery Lead"
+        case .delivery: return "Delivery Agent"
         case .leads: return "Lead Agents"
         case .support: return "Support Agents"
-        case .scout: return "Scout"
+        case .scout: return "Scout Agent"
         }
     }
 

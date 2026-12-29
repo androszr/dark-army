@@ -286,7 +286,7 @@ def test_an_empty_list_sleeps_for_nothing():
 
 
 class _MenuItem:
-    def __init__(self, title, callback=None):
+    def __init__(self, title, callback=None, key=""):
         self.title = title
         self.callback = callback
 
@@ -406,13 +406,13 @@ def test_a_teardown_already_under_way_is_never_joined(monkeypatch):
     assert started == []
 
 
-def test_the_emergency_menu_leads_with_the_kill_switch(monkeypatch):
+def test_the_native_rows_end_with_the_kill_switch(monkeypatch):
     from dark_army_menubar import app as app_module
 
     app = _app(monkeypatch, _restart_gave_up=True)
     app._panel = type("P", (), {"available": False})()
     app_module.BobCompanionApp._install_emergency_menu_if_needed(app)
-    assert app._menu.keys()[0] == app_module.KILL_SWITCH_TITLE
+    assert app._menu.keys()[-1] == app_module.KILL_SWITCH_TITLE
 
 
 def _stand_in_host(monkeypatch, app_module) -> list:

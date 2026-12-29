@@ -44,7 +44,7 @@ EARLY_SEVEN_DAY_PERCENT = 93
 #: How many points less used a target must be than the account left.
 EARLY_MARGIN_POINTS = 20
 FIVE_HOUR_SECONDS = 5 * 3600.0
-#: The only roles moved early. The Delivery Lead and Scout are tabs of the
+#: The only roles moved early. The Delivery Agent and the Scout Agent are tabs of the
 #: same kind and are not.
 EARLY_ROLES = ("chief", "lead", "lead_tab")
 #: The mode of a move made before the limit.

@@ -23,9 +23,9 @@ ROOT = Path(__file__).resolve().parents[2]
 MAC = ROOT / "panel" / "Sources" / "BobPanel"
 PHONE = ROOT / "ios" / "BobPhone"
 
-MAC_SURFACES = ("ProcessTable", "ProjectTabs", "TerminalsPane", "TerminalTabView",
-                "FleetMapView", "AgentDetailPane", "BoardCardSheet",
-                "FleetTileView")
+MAC_SURFACES = ("ProcessTable", "ProjectTabs", "TerminalTabView",
+                "FleetMapView", "AgentPaneBar", "CardWorkTab",
+                "AgentsColumn")
 # Needs you draws faces whose ring says the state since the redesign's step 3.
 # Agents draws faces too, under a heading that says the state in words.
 # So does an agent's sheet since step 4b: a face with its ring, and the

@@ -557,16 +557,16 @@ def test_typing_narrows_the_phrases_by_the_start_of_a_word(probe, query, labels)
 
 def test_no_row_of_phrases_stands_above_either_box():
     """The row is gone from both apps; both offer the phrases on "/"."""
-    mac = (REPO / "panel" / "Sources" / "BobPanel" / "MissionChatPane.swift").read_text()
+    mac = (REPO / "panel" / "Sources" / "BobPanel" / "MessageFieldDesk.swift").read_text()
     phone = (COMM_VIEW.parent / "MessageField.swift").read_text()
-    for text in (mac, phone):
-        assert "chiefRow" not in text
-        assert "CommRules.chiefPhrases(matching:" in text
     assert "CommRules.phraseQuery(in: draft)" in mac
     assert "CommRules.phraseQuery(in: draft.text)" in phone
-    # The generic row stays for the Mac's Lead Agents alone.
-    assert "messageCount: hasMessages ? 1 : 0), chips, !chief {" in mac
+    assert "CommRules.chiefPhrases(matching:" in phone
     assert "showsChips(" not in COMM_VIEW.read_text()
+    # An empty chat on the Mac has its starters; no row stands over the box.
+    pane = (REPO / "panel" / "Sources" / "BobPanel" / "MissionChatPane.swift").read_text()
+    assert not re.findall(r"chiefRow|CommRules\.\w*[cC]hips|menuLines|hrases\(",
+                          re.sub(r"//.*", "", pane))
 
 
 def test_chip_label_relabels_only_exact_lines(probe):
@@ -588,22 +588,18 @@ def test_chip_label_relabels_only_exact_lines(probe):
 
 
 def test_the_phrases_are_offered_only_in_the_chief_agents_chat():
-    mac_path = REPO / "panel" / "Sources" / "BobPanel" / "MissionChatPane.swift"
-    mac = mac_path.read_text()
-    offer = mac[mac.index("private var chiefPhraseRows"):]
-    offer = offer[:offer.index("\n    }\n")]
-    assert "guard chief, canAsk" in offer
-    assert "a.chief == b.chief" in mac and "l.chief == r.chief" in mac
-    send = mac[mac.index("private func sendPhrase("):]
+    panel = REPO / "panel" / "Sources" / "BobPanel"
+    pane = (panel / "MissionChatPane.swift").read_text()
+    field = (panel / "MessageField.swift").read_text()
+    assert "chief ? .chief : chips ? .lead : .agent" in pane
+    pressed = field[field.index("private func pressPhrase("):]
+    assert "guard route.sends" in pressed[:pressed.index("\n    }\n")]
+    send = field[field.index("private func sendPhrase("):]
     send = send[:send.index("\n    }\n")]
-    assert "canAsk" in send and "CommRules.phraseQuery(in: draft) != nil" in send
-    assert "press(chip.question)" in send and "CommDrafts.set(session, \"\")" in send
-    assert "comm_completion_used" not in send
     assert 'PanelAnalytics.track("chief_status_pressed", ["surface": "mac"])' in send
-    assert 'PanelAnalytics.track("chief_chip_pressed", ["surface": "mac", "chip": chip.key])' in send
-    assert "CommRules.chipLabel(for:" in mac
-    rail = (REPO / "panel" / "Sources" / "BobPanel" / "CommRail.swift").read_text()
-    assert "chief: extra?.chief == true," in rail
+    assert 'PanelAnalytics.track("chief_chip_pressed"' in send
+    assert "comm_completion_used" not in send
+    assert "CommRules.chipLabel(for:" in pane
     phone = (COMM_VIEW.parent / "MessageField.swift").read_text()
     listed = phone[phone.index("private var slashList"):]
     listed = listed[:listed.index("\n    }\n")]

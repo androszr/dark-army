@@ -121,16 +121,11 @@ final class WindowFrameTests: XCTestCase {
                 XCTAssertLessThanOrEqual(button.frame.maxX, size.width + 1,
                                          "\(place) \(button.label) \(button.frame)")
             }
-            // The Board's lanes scroll sideways, so a card in a lane further
-            // along is past the right edge; its left edge and its scroll
-            // area are held like any other page's.
             for button in all {
                 XCTAssertGreaterThanOrEqual(button.frame.minX, -1,
                                             "\(place) \(button.label) \(button.frame)")
-                if place != .board {
-                    XCTAssertLessThanOrEqual(button.frame.maxX, size.width + 1,
-                                             "\(place) \(button.label) \(button.frame)")
-                }
+                XCTAssertLessThanOrEqual(button.frame.maxX, size.width + 1,
+                                         "\(place) \(button.label) \(button.frame)")
             }
             for area in scrollAreas(in: window) {
                 XCTAssertGreaterThanOrEqual(area.minX, -1, "\(place) scroll area \(area)")

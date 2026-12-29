@@ -121,9 +121,9 @@ def _built_once(folder):
     _git(folder, "clone", "-q", "--template=", str(remote), str(root))
     for repo in (remote, root):
         # A copy keeps mtimes, not inodes or ctimes; no detached maintenance.
-        _git(repo, "config", "core.trustctime", "false")
-        _git(repo, "config", "core.checkStat", "minimal")
-        _git(repo, "config", "maintenance.auto", "false")
+        with open(repo / "config" if repo is remote else repo / ".git" / "config", "a") as config:
+            config.write("[core]\n\ttrustctime = false\n\tcheckStat = minimal\n"
+                         "[maintenance]\n\tauto = false\n")
     (root / "a.txt").write_text("one\n")
     _git(root, "add", "-A")
     _git(root, "commit", "-q", "-m", "first")

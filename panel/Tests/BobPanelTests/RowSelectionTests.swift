@@ -1,9 +1,7 @@
 import XCTest
 @testable import BobPanel
 
-/// `RowSelection`, the rule behind a board row's select mode, as tables, plus
-/// the `BoardState` half that keeps a selection honest against snapshots.
-/// `plans/2026-09-25-batch-refine-prep-cards.md`.
+/// `RowSelection`: which cards can take a step together, and why others not.
 final class RowSelectionTests: XCTestCase {
     private func chrome(dispatch: Bool = true) -> BoardChrome {
         var board = Board()
@@ -43,124 +41,9 @@ final class RowSelectionTests: XCTestCase {
         var ended = ok; ended.refineState = "ended"
         XCTAssertTrue(RowSelection.tickable(.prep, card: ended, chrome: chrome()))
     }
-
-    func testNoOtherRowTicksAnythingYet() {
-        let card = prep("a")
-        for column in [BoardColumn.inProgress, .done] {
-            XCTAssertFalse(RowSelection.tickable(column, card: card,
-                                                 chrome: chrome()))
-            XCTAssertEqual(RowSelection.verb(column, count: 3), "")
-        }
-    }
-
-    func testAdmitsRefusesASecondProjectFolder() {
-        let first = prep("a", root: "/p/one")
-        let same = prep("b", root: "/p/one")
-        let other = prep("c", root: "/p/two")
-        XCTAssertTrue(RowSelection.admits(.prep, card: first, given: [],
-                                          chrome: chrome()))
-        XCTAssertTrue(RowSelection.admits(.prep, card: same, given: [first],
-                                          chrome: chrome()))
-        XCTAssertFalse(RowSelection.admits(.prep, card: other, given: [first],
-                                           chrome: chrome()))
-        var busy = same; busy.refineState = "live"
-        XCTAssertFalse(RowSelection.admits(.prep, card: busy, given: [first],
-                                           chrome: chrome()))
-    }
-
-    func testVerbAndMinimum() {
-        XCTAssertEqual(RowSelection.minimum, 2)
-        XCTAssertEqual(RowSelection.verb(.prep, count: 3), "Refine 3 together")
-        XCTAssertFalse(RowSelection.offersSelect(.prep, cards: [prep("a")],
-                                                 chrome: chrome()))
-        XCTAssertTrue(RowSelection.offersSelect(.prep,
-                                                cards: [prep("a"), prep("b")],
-                                                chrome: chrome()))
-        XCTAssertFalse(RowSelection.offersSelect(.prep,
-                                                 cards: [prep("a"), prep("b")],
-                                                 chrome: chrome(dispatch: false)))
-    }
-
-    @MainActor
-    func testStateTicksOnlyWhatAdmitsAndLeavesCleanly() {
-        let state = BoardState()
-        let one = prep("a", root: "/p/one")
-        let two = prep("b", root: "/p/one")
-        let far = prep("c", root: "/p/two")
-        // Nothing ticks outside select mode.
-        state.toggleRowSelection(one, chrome: chrome())
-        XCTAssertTrue(state.rowSelection.isEmpty)
-
-        state.enterRowSelection(.prep)
-        state.toggleRowSelection(one, chrome: chrome())
-        state.toggleRowSelection(two, chrome: chrome())
-        state.toggleRowSelection(far, chrome: chrome())
-        XCTAssertEqual(state.rowSelection, ["a", "b"])
-        state.toggleRowSelection(one, chrome: chrome())
-        XCTAssertEqual(state.rowSelection, ["b"])
-
-        state.rowBatchRefusal = "refused"
-        state.exitRowSelection()
-        XCTAssertNil(state.selectingRow)
-        XCTAssertTrue(state.rowSelection.isEmpty)
-        XCTAssertEqual(state.rowBatchRefusal, "")
-    }
-
-    @MainActor
-    func testReconcilePrunesACardThatStoppedBeingTickable() {
-        let state = BoardState()
-        state.enterRowSelection(.prep)
-        let one = prep("a"), two = prep("b"), three = prep("c")
-        for card in [one, two, three] {
-            state.toggleRowSelection(card, chrome: chrome())
-        }
-        var board = Board()
-        board.dispatchEnabled = true
-        var refining = two; refining.refineState = "live"
-        board.cards = [one, refining]          // `c` is gone altogether
-        state.reconcile(with: board)
-        XCTAssertEqual(state.rowSelection, ["a"])
-        XCTAssertEqual(state.rowSelectionCards.map(\.id), ["a"])
-    }
 }
 
-extension RowSelectionTests {
-    /// Ticks survive looking elsewhere: a search, another project or a
-    /// folded row keeps select mode and the ticked cards; each disarms a
-    /// waiting batch Start, because the confirmed board is out of sight.
-    @MainActor
-    func testNarrowingOrFoldingTheBoardKeepsTheSelection() {
-        let state = BoardState()
-        var board = Board()
-        board.dispatchEnabled = true
-        let chrome = BoardChrome(board)
-        var one = BoardCard(); one.id = "a"; one.column = "prep"; one.root = "/p"
-        var two = one; two.id = "b"
-
-        state.enterRowSelection(.prep)
-        state.toggleRowSelection(one, chrome: chrome)
-        state.toggleRowSelection(two, chrome: chrome)
-        state.rowBatchArmed = true
-        state.query = "b"
-        XCTAssertEqual(state.selectingRow, .prep)
-        XCTAssertEqual(state.rowSelection, ["a", "b"])
-        XCTAssertFalse(state.rowBatchArmed)
-
-        state.rowBatchArmed = true
-        state.projectFilter = state.projectFilter.union(["elsewhere"])
-        XCTAssertEqual(state.selectingRow, .prep)
-        XCTAssertEqual(state.rowSelection, ["a", "b"])
-        XCTAssertFalse(state.rowBatchArmed)
-
-        state.toggleRowFold(.prep)
-        state.toggleRowFold(.prep)
-        XCTAssertEqual(state.selectingRow, .prep)
-        XCTAssertEqual(state.rowSelection, ["a", "b"])
-    }
-}
-
-/// The Backlog row's select mode — START n TOGETHER, one session worked one
-/// card at a time. `plans/2026-09-25-batch-implement-backlog-cards.md`.
+/// Backlog: one session for several planned cards, worked one at a time.
 extension RowSelectionTests {
     private func planned(_ id: String, root: String = "/p/one") -> BoardCard {
         var card = BoardCard()
@@ -203,77 +86,139 @@ extension RowSelectionTests {
         XCTAssertFalse(RowSelection.tickable(.prep, card: ok, chrome: dispatchOn()))
     }
 
-    func testBacklogRefusesASecondProjectFolder() {
-        let first = planned("a", root: "/p/one")
-        let same = planned("b", root: "/p/one")
-        let other = planned("c", root: "/p/two")
-        XCTAssertTrue(RowSelection.admits(.backlog, card: same, given: [first],
-                                          chrome: dispatchOn()))
-        XCTAssertFalse(RowSelection.admits(.backlog, card: other, given: [first],
-                                           chrome: dispatchOn()))
+    func testTheStepCardsShare() {
+        func shared(_ cards: [BoardCard]) -> (RowSelection.Step?, [String], String) {
+            let got = RowSelection.shared(cards, chrome: dispatchOn(), supported: true)
+            return (got.step, got.ids, got.why)
+        }
+        let none = "These cards have no next step in common"
+        XCTAssertEqual(shared([planned("a")]).2, "Choose at least two cards")
+        let start = shared([planned("a"), planned("b")])
+        XCTAssertEqual(start.0, .start)
+        XCTAssertEqual(start.1, ["a", "b"])
+        XCTAssertEqual(shared([prep("a"), prep("b")]).0, .plan)
+        XCTAssertEqual(shared([planned("a"), prep("b")]).2, none)
+        XCTAssertEqual(shared([planned("a"), planned("b", root: "/p/two")]).2,
+                       "Choose cards of one project")
+        // One that cannot take it is left out; one alone is not several.
+        var bare = planned("c"); bare.planPath = ""
+        XCTAssertEqual(shared([planned("a"), planned("b"), bare]).1, ["a", "b"])
+        XCTAssertEqual(shared([planned("a"), bare]).2, none)
+        var going = planned("d"); going.column = BoardColumn.inProgress.rawValue
+        var also = going; also.id = "e"
+        XCTAssertEqual(shared([going, also]).2, none)
+        XCTAssertEqual(RowSelection.Step.start.words(3), "Start 3 together")
+        XCTAssertEqual(RowSelection.Step.plan.words(3), "Plan 3 together")
+        XCTAssertEqual(RowSelection.Step.merge.words(3), "Merge 3")
     }
 
-    func testBacklogVerbAndConfirmLabels() {
-        XCTAssertEqual(RowSelection.verb(.backlog, count: 3), "Start 3 together")
-        XCTAssertEqual(RowSelection.confirm(.backlog, count: 3), "Start 3 cards?")
-        XCTAssertEqual(RowSelection.confirm(.prep, count: 3), "")
+    func testAColumnOffersSelectFromTwoCards() {
         XCTAssertTrue(RowSelection.offersSelect(
             .backlog, cards: [planned("a"), planned("b")], chrome: dispatchOn()))
         XCTAssertFalse(RowSelection.offersSelect(
             .backlog, cards: [planned("a")], chrome: dispatchOn()))
+        XCTAssertFalse(RowSelection.offersSelect(
+            .prep, cards: [prep("a"), prep("b")], chrome: chrome(dispatch: false)))
+        XCTAssertNil(RowSelection.step(.queue))
+        XCTAssertNil(RowSelection.step(.inProgress))
+    }
+
+    /// Several cards wait behind Undo like one, and what goes is what was
+    /// pressed, read again at the end of the wait.
+    @MainActor
+    func testSeveralCardsWaitForUndoAndAreReadAgain() async {
+        func desk(_ cards: [BoardCard], pick: [String]) -> (BoardPickActions, () -> [BoardPickSend]) {
+            final class Wire { var sent: [BoardPickSend] = [] }
+            let wire = Wire(), state = BoardState(), client = DaemonClient()
+            client.snapshot.board.dispatchEnabled = true
+            client.snapshot.board.cards = cards
+            pick.forEach { state.pick.toggle($0) }
+            let actions = BoardPickActions(
+                state: state, client: client, presses: LookPresses(seconds: 60) { _ in },
+                transport: { wire.sent.append($0); return ActionResult(ok: true, detail: "") })
+            return (actions, { wire.sent })
+        }
+        func settle() async { for _ in 0..<60 { await Task.yield() } }
+        let four = ["a", "b", "c", "d"].map { planned($0) }
+
+        let (undone, none) = desk([prep("a"), prep("b")], pick: ["a", "b"])
+        undone.press()
+        await settle()
+        XCTAssertEqual(none(), [], "a press alone sends nothing")
+        XCTAssertNotNil(undone.presses.current)
+        undone.presses.undo()
+        await settle()
+        XCTAssertEqual(none(), [], "Undo takes it back")
+        XCTAssertEqual(undone.state.pick.ticked, ["a", "b"])
+        undone.press()
+        undone.presses.flush()
+        await settle()
+        XCTAssertEqual(none(), [.plan(["a", "b"])])
+
+        let (start, sent) = desk(four, pick: ["a", "b", "c"])
+        start.press()
+        start.state.pick.toggle("d")
+        start.client.snapshot.board.cards[2].sessionId = "taken"
+        start.presses.flush()
+        await settle()
+        XCTAssertEqual(sent(), [.start(["a", "b"])],
+                       "the cards that were pressed, less the one that began meanwhile")
+        XCTAssertEqual(start.state.pickRefusal, "Left out: \(four[2].title)")
+        XCTAssertEqual(start.state.pick.ticked, ["c", "d"], "both stay picked")
+
+        let (late, nothing) = desk(four, pick: ["a", "b"])
+        late.press()
+        late.client.snapshot.board.cards[0].column = BoardColumn.done.rawValue
+        late.presses.flush()
+        await settle()
+        XCTAssertEqual(nothing(), [], "no step in common any more")
+        XCTAssertTrue(late.state.pickRefusal.hasPrefix("Those cards have changed"))
     }
 
     @MainActor
-    func testBacklogBatchArmsFirstAndLeavingSelectModeDisarms() {
+    func testPicksOutliveASearchAndLeaveWithTheirCard() {
         let state = BoardState()
-        state.enterRowSelection(.backlog)
-        state.toggleRowSelection(planned("a"), chrome: dispatchOn())
-        state.toggleRowSelection(planned("b"), chrome: dispatchOn())
-        XCTAssertEqual(state.rowSelection, ["a", "b"])
+        state.columnsOnScreen = { [.init(id: "backlog", cards: ["a", "b"])] }
+        state.select(in: "backlog", holding: ["a", "b"])
+        XCTAssertTrue(state.picks("a", []))
+        XCTAssertTrue(state.picks("b", .command))
+        _ = state.picks("b", .command)
+        XCTAssertEqual(state.pick.ticked, ["a"], "a second press takes it out")
+        _ = state.picks("b", .command)
+        state.projectFilter = ["elsewhere"]
+        XCTAssertEqual(state.pick.ticked, ["a", "b"], "another project on show")
+        state.projectFilter = []
+        state.query = "b"
+        state.toggleRowFold(.backlog)
+        XCTAssertEqual(state.pick.ticked, ["a", "b"])
+        state.toggleRowFold(.backlog)
         var board = Board()
-        board.dispatchEnabled = true
-        board.cards = [planned("a"), planned("b")]
-        let client = DaemonClient()
-        state.pressStartSelected(board: board, client: client)
-        XCTAssertTrue(state.rowBatchArmed, "the first press only arms")
-        XCTAssertEqual(state.rowSelection, ["a", "b"])
-        state.exitRowSelection()
-        XCTAssertFalse(state.rowBatchArmed)
-        state.enterRowSelection(.backlog)
-        state.rowBatchArmed = true
-        state.toggleRowFold(.backlog)
-        XCTAssertFalse(state.rowBatchArmed, "a fold disarms")
-        state.toggleRowFold(.backlog)
-    }
+        board.cards = [planned("b")]
+        state.reconcile(with: board)
+        XCTAssertEqual(state.pick.ticked, ["b"])
+        // A goal is matched by its card's own words for it, blanks aside.
+        var filed = planned("b")
+        filed.goalId = "  "
+        XCTAssertEqual(BoardState.goal(of: filed), "", "no goal")
+        filed.goalId = " g "
+        XCTAssertEqual(BoardState.goal(of: filed), "g")
+        filed.kind = "goal"
+        XCTAssertEqual(BoardState.goal(of: filed), "b", "a goal's own card")
 
-    @MainActor
-    func testFoldingTheSelectingRowKeepsSelectMode() {
-        let state = BoardState()
-        state.enterRowSelection(.backlog)
-        state.toggleRowSelection(planned("a"), chrome: dispatchOn())
-        state.toggleRowFold(.prep)
-        XCTAssertEqual(state.selectingRow, .backlog, "another row's fold leaves it alone")
-        state.toggleRowFold(.prep)
-        state.toggleRowFold(.backlog)
-        XCTAssertEqual(state.selectingRow, .backlog,
-                       "the folded heading still draws the count and CANCEL")
-        XCTAssertEqual(state.rowSelection, ["a"])
-        state.toggleRowFold(.backlog)
-    }
-
-    @MainActor
-    func testChangingTheSelectionOrArmingACardDisarmsTheBatch() {
-        let state = BoardState()
-        state.enterRowSelection(.backlog)
-        state.toggleRowSelection(planned("a"), chrome: dispatchOn())
-        state.rowBatchArmed = true
-        state.toggleRowSelection(planned("b"), chrome: dispatchOn())
-        XCTAssertFalse(state.rowBatchArmed, "a changed selection is not the confirmed one")
-        state.rowBatchArmed = true
-        state.arm("a")
-        XCTAssertFalse(state.rowBatchArmed, "one arm at a time")
-        state.rowBatchArmed = true
-        state.armHere("a")
-        XCTAssertFalse(state.rowBatchArmed)
+        // Escape on the board: typing first, then the search, then the picks.
+        let app = AppDelegate(), desk = app.boardState
+        app.windowNav.go(.board)
+        desk.query = "zebra"
+        desk.pick = state.pick
+        app.keys.editing = true
+        app.backOut()
+        XCTAssertEqual(app.keys.event?.intent, .endEditing)
+        XCTAssertEqual(desk.query, "zebra", "the words stay")
+        app.keys.editing = false
+        app.backOut()
+        XCTAssertEqual(desk.query, "")
+        XCTAssertEqual(desk.pick.ticked, ["b"])
+        app.backOut()
+        XCTAssertTrue(desk.pick.isEmpty)
     }
 }

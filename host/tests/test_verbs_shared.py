@@ -41,7 +41,6 @@ LABELS = (
 #: The view files that draw these verbs, and must read the table.
 READERS = (
     PANEL / "RowBars.swift",
-    PANEL / "ProcessTable.swift",
     PHONE / "AgentDetailView.swift",
     PHONE / "NeedsYouView.swift",
 )
@@ -120,6 +119,9 @@ def test_the_views_read_the_list_and_carry_no_retired_word(path):
 
 
 def test_each_surface_draws_the_shared_words():
+    # The page's own box of verbs draws the list's words too.
+    box = _read(PANEL / "AgentVerbBars.swift")
+    assert "Verbs." in _code(box) and not [w for w in RETIRED if w in box], "AgentVerbBars.swift"
     bars = _code(_read(PANEL / "RowBars.swift"))
     for needle in ("static let button = Verbs.closeTerminal.label",
                    "static let armedButton = Verbs.closeTerminal.armedLabel",

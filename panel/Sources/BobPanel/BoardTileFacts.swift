@@ -9,7 +9,7 @@ import Foundation
 /// out per card and hands it in; the tile holds the state for its presses
 /// only, never observed, and redraws when *its* facts differ.
 ///
-/// Every field is about this card alone, except `selectingRow` and
+/// Every field is about this card alone, except `ticking` and
 /// `showsProjectChip`, which are row- and board-wide but change only on a
 /// deliberate press.
 struct BoardTileFacts: Equatable {
@@ -42,12 +42,11 @@ struct BoardTileFacts: Equatable {
     var offersRetry = false
     /// Whether a session's terminal can be jumped to.
     var canJump = false
-    /// The row in select mode, when it is this card's row; nil otherwise.
-    var selectingRow: BoardColumn?
+    /// The keyboard is on this card (`BoardPick.chosen`).
+    var chosen = false
     var ticked = false
-    /// Whether a click on the tick box or the title may change the tick
-    /// (`RowSelection.admits`, or already ticked). False outside select mode.
-    var tickAdmitted = false
+    /// Its column draws tick boxes.
+    var ticking = false
     /// Whether the face names its project — `singleProject == nil`.
     var showsProjectChip = false
 
@@ -114,17 +113,11 @@ struct BoardTileFacts: Equatable {
         offersRetry = state.retryOffers[id] != nil
         // `BoardCardActions.jumpRow`'s own candidates: a mark that jumps nowhere
         // is worse than none.
-        let helpers = card.column == BoardColumn.done.rawValue
-            ? [card.reviewSessionId, card.mergeFixSessionId] : []
-        let jumpers = helpers
-            + [card.isRefining ? card.refineSessionId : card.sessionId]
-        canJump = jumpers.contains { !$0.isEmpty && row($0)?.agent.isJumpable == true }
-        if let selecting = state.selectingRow, selecting.rawValue == card.column {
-            selectingRow = selecting
-            ticked = state.rowSelection.contains(id)
-            tickAdmitted = ticked || RowSelection.admits(
-                selecting, card: card, given: state.rowSelectionCards, chrome: chrome)
-        }
+        canJump = CardSessionDoors.candidates(card)
+            .contains { row($0)?.agent.isJumpable == true }
+        chosen = state.pick.chosen == id
+        ticked = state.pick.ticked.contains(id)
+        ticking = state.pick.column == card.column || ticked
         showsProjectChip = state.singleProject == nil
     }
 

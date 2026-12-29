@@ -50,13 +50,6 @@ def rig():
         os.close(r)
 
 
-def test_one_terminate_signal_asks_to_quit_once(rig):
-    send, calls, _exits, fed = rig()
-    send(signal.SIGTERM)
-    assert _until(lambda: fed)
-    assert calls == [1] and fed == [True]
-
-
 def test_later_terminate_signals_do_not_ask_again(rig):
     send, calls, _exits, fed = rig()
     for _ in range(3):

@@ -351,7 +351,7 @@ off means Dark Army never contacts it and no router model is listed).
   name is among the choices (`ROUTER_MODEL_UNAVAILABLE_REFUSAL`), and the new
   terminal and the hand-off re-check under `_dispatch_lock`.
 - **The key.** If the router asks for a client key, *Client key…* takes it in
-  a secure field over the panel's stdout pipe; the menu bar validates it
+  a hidden field on a sheet, never filled in again, over the panel's stdout pipe; the menu bar validates it
   (`ROUTER_KEY_RE`) and writes `{"env": {"ANTHROPIC_AUTH_TOKEN": "<key>"}}` to
   `~/.dark-army/router-settings.json` (0600, in `paths._PRIVATE_FILES`),
   with `"skillOverrides": {"auto-mode-setup": "off"}` beside it

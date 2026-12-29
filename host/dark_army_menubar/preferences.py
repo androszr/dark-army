@@ -104,7 +104,7 @@ DEFAULTS = {
     # A Lead may plan, make and commit a small change on main in one run
     # (daemon_fast_track.py). Off by default: only the person turns it on.
     "fast_track": False,
-    # The Delivery Lead may put its own checked repairs on main
+    # The Delivery Agent may put its own checked repairs on main
     # (daemon_factory_fix.py). Off by default: only the person turns it on.
     "factory_fixes": False,
     # Learned command facts (repo_facts.py): a spelling that failed "not found"
@@ -372,10 +372,10 @@ DEFAULTS = {
     # chat. The key is never renamed.
     "comm_chat": True,
     # Whether the panel's board draws one line per card (Settings ▸ Board ▸
-    # Compact cards) or every card in full. **On** by default. A panel-only
+    # Show the board as lines) or columns of cards. **Off** by default. A panel-only
     # look: the board reads it off the context push and the daemon never
     # reads it. The key is never renamed.
-    "board_compact": True,
+    "board_compact": False,
     # Whether the phone's Magpie tile works (Magpie must also be installed).
     "magpie_enabled": True,
     # Whether a card arriving in Done disposes the session's terminal tab.

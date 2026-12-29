@@ -9,6 +9,7 @@ enrolment ledger stood in for, `dispatch.spawn_local` stubbed, a fake pty.
 
 import inspect
 import json
+import time
 from pathlib import Path
 
 import pytest
@@ -373,6 +374,55 @@ def test_everything_pushed_and_clean_leaves_the_group(daemon, project):
     assert daemon.deploy_snapshot()["projects"] == []
 
 
+def test_the_unpushed_log_carries_when_each_card_landed(daemon, project):
+    card = _card(daemon, project, "Add the haptics")
+    _merge_commit(project, card["id"][:8], "Add the haptics")
+    entry = daemon._deploy_reading_sync(dispatch.normalise_root(str(project)))
+    assert abs(entry["cards"][0]["at"] - time.time()) < 300
+    old = deploys.parse_log(f"{'a' * 40}\x1fNo time here\x1e")
+    assert (old[0]["subject"], old[0]["at"]) == ("No time here", 0)
+
+
+def test_a_log_that_failed_is_not_an_empty_one(daemon, project, monkeypatch):
+    root = dispatch.normalise_root(str(project))
+    real = daemon._git_blocking
+
+    def broken(argv, cwd, *args, **kwargs):
+        if "--first-parent" in argv:
+            return False, b"", "timed out"
+        return real(argv, cwd, *args, **kwargs)
+
+    monkeypatch.setattr(daemon, "_git_blocking", broken)
+    daemon._reconcile_deploy()
+    entry = daemon._deploy_cache[root][1]
+    assert entry["read_failed"] is True and entry["cards"] == []
+    assert root not in daemon._deploy_prints
+    monkeypatch.setattr(daemon._board, "merged_done_since",
+                        lambda since: pytest.fail("Live judged a failed reading"))
+    assert daemon._live_note([(time.time(), dict(entry, tracked=True))]) is False
+
+
+def test_the_map_follows_the_deploy_reading(daemon, project):
+    card = _card(daemon, project, "Add the haptics")
+    _merge_commit(project, card["id"][:8], "Add the haptics")
+
+    def box():
+        daemon._deploy_forget()
+        daemon._reconcile_deploy()
+        return {r["project"]: r for r in daemon.work_road_snapshot()["projects"]
+                }[project.name]["main"]["deploy"]
+
+    daemon._board_state = dict(daemon._build_board_state(), queue_lines=[
+        {"project": project.name, "root": str(project), "taken": 0, "places": 3}])
+    out = box()
+    assert out["known"] and [c["id"] for c in out["cards"]] == [card["id"]]
+    assert [c["id"] for c in daemon.deploy_snapshot()["projects"][0]["cards"]] == [card["id"]]
+    # What a push leaves behind here: the reading asks no other machine.
+    _git(project, "update-ref", "refs/remotes/origin/main", "HEAD")
+    out = box()
+    assert (out["known"], out["count"]) == (True, 0)
+
+
 def test_the_reconcile_publishes_the_group_on_the_board(daemon, project):
     assert daemon._reconcile_deploy() is True
     group = daemon.deploy_snapshot()
@@ -730,6 +780,8 @@ def test_a_remote_git_would_read_as_an_option_is_never_stored(monkeypatch):
     saved = []
     app = _app(monkeypatch, saved)
     app._set_deploy_remote_root({"root": "/x", "remote": "--upload-pack=x"})
+    app._set_deploy_remote_root(
+        {"root": "/x", "remote": "https://me:made-up@example.com/a.git"})
     app._set_deploy_remote_root("/x")
     app._set_deploy_remote_root({"remote": "origin"})
     assert saved == [] and app._daemon.set == []
@@ -924,6 +976,32 @@ def test_a_batch_commit_names_every_card_it_carries():
     assert entry["other"] == []
 
 
+def _entry(commits, cards):
+    return deploys.build_entry(
+        root="/p", project="p", branch="main", remote="origin", remote_url="",
+        vis="private", commits=commits, total=len(commits), changed=0,
+        cards_by_short={c["id"][:8]: c for c in cards})
+
+
+def test_a_joint_landing_names_every_card_it_carries():
+    a, b = ({"id": x * 32, "title": x} for x in "12")
+    commit = {"sha": "a" * 40,
+              "subject": "Land three finished cards together: 11111111, 22222222, 33333333"}
+    assert deploys.commit_short_ids(commit) == ["1" * 8, "2" * 8, "3" * 8]
+    entry = _entry([commit], [a, b])     # the third is no card the board knows
+    assert [c["id"] for c in entry["cards"]] == [a["id"], b["id"]]
+    assert entry["other"] == []
+    assert deploys.commit_short_ids({"subject": "Land the plane: 11111111"}) == []
+
+
+def test_a_card_named_by_two_commits_is_listed_once():
+    card = {"id": "1" * 32, "title": "One", "done_at": 5}
+    entry = _entry([{"sha": "b" * 40, "subject": "Merge card/11111111: again", "at": 9},
+                    {"sha": "a" * 40, "subject": "Merge card/11111111: One", "at": 7}], [card])
+    assert [(c["sha"], c["at"]) for c in entry["cards"]] == [("b" * 12, 9)]
+    assert entry["other"] == [] and entry["ahead"] == 2
+
+
 def test_a_batch_commit_names_cards_only_under_the_batch_subject():
     commits = deploys.parse_log(
         f"{'a' * 40}\x1fTidy the docs\x1e".encode())
@@ -946,3 +1024,15 @@ def test_bodies_are_read_apart_from_the_subjects():
     how = deploys.steps_for(remote="origin", branch="main",
                             vis="private")[1]["how"]
     assert "Merge batch/" in how
+
+
+def test_a_web_address_with_a_password_is_refused_and_an_old_one_still_works():
+    for bad in ("https://me:made-up@example.com/a.git", "HTTP://token@example.com/a",
+                "https://me@example.com", "ssh://me:made-up@example.com/a.git",
+                "SSH://git:p@ss@example.com:22/a"):
+        assert deploys.holds_secret(bad), bad
+        assert deploys.clean_entry({"remote": bad}) == {"remote": bad}
+    for fine in ("https://example.com/@scope/a.git", "git@example.com:me/a.git",
+                 "ssh://git@example.com/a.git", "ssh://git@example.com:22/a",
+                 "origin", "", None):
+        assert not deploys.holds_secret(fine), fine

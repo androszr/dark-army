@@ -134,6 +134,9 @@ KINDS = (
     # An older card a goal's merged card replaced, closed by autopilot
     # (`daemon_board._close_superseded`).
     "autopilot_card_superseded",
+    # A finished scouting whose report is home left Done by itself
+    # (`daemon_scouting._clear_scouting`). Its title only.
+    "card_scouting_cleared",
     # A goal pilot's wake delivered, and a route call answered
     # (`daemon_board._flush_goal_starts`, `_handle_board_route_request`).
     # A fixed kind, mode and status; never a title or the wake's words.
@@ -402,8 +405,8 @@ def _chief_sentence(kind: str, merged: dict, title: str) -> str:
                        if merged.get("manual_check") else "")
     if kind == "chief_delegated":
         who = ("Support Agents" if merged.get("kind") == "support"
-               else "the Delivery Lead" if merged.get("kind") == "delivery"
-               else "Scout" if merged.get("kind") == "scout"
+               else "the Delivery Agent" if merged.get("kind") == "delivery"
+               else "the Scout Agent" if merged.get("kind") == "scout"
                else "Lead Agents")
         return f"The Chief Agent handed work to {who}"
     if kind == "handoff_action":
@@ -417,7 +420,7 @@ def _chief_sentence(kind: str, merged: dict, title: str) -> str:
         return f"Lead Agents pressed {action}{on} on the Chief Agent's hand-off"
     tab = {"chief": "The Chief Agent's tab", "support": "A Support Agents tab",
            "local": "A local Lead Agents tab",
-           "delivery": "The Delivery Lead's tab", "scout": "Scout's tab"}.get(
+           "delivery": "The Delivery Agent's tab", "scout": "The Scout Agent's tab"}.get(
         str(merged.get("kind") or ""), "A Lead Agents tab")
     return f"{tab} was opened"
 
@@ -668,6 +671,9 @@ def sentence(kind: str, **fields) -> str:
                 "autopilot_merge_started", "autopilot_card_superseded",
                 "autopilot_pilot_woken", "autopilot_route_filed"):
         return _autopilot_sentence(kind, merged, title)
+    if kind == "card_scouting_cleared":
+        return (f"Cleared the finished scouting {title or 'of a page'}; its "
+                "ideas are on the Scouting page")
     if kind == "goal_thread_post":
         def _n(key: str) -> int:
             try:

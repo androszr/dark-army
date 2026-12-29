@@ -83,7 +83,7 @@ extension DaemonClient {
         /// Whether a Lead may plan, make and commit a small change on main
         /// in one run. Off unless the daemon says otherwise.
         var fastTrack = false
-        /// Whether the Delivery Lead may put its own checked repairs on main.
+        /// Whether the Delivery Agent may put its own checked repairs on main.
         /// Off unless the daemon says otherwise.
         var factoryFixes = false
         /// The repo-economy switches: learned command facts, the stuck-turn
@@ -188,7 +188,7 @@ extension DaemonClient {
         /// Whether the board draws one line per card (`BoardRowDensity`).
         /// On by default and when the key is absent (an older menu bar
         /// never sends it); the key is never renamed.
-        var boardCompact = true
+        var boardCompact = false
         /// Whether the phone's Magpie tile works (`magpie_enabled`). On by
         /// default and when the key is absent; the key is never renamed.
         var magpieEnabled = true
@@ -281,6 +281,12 @@ extension DaemonClient {
         /// `notifier.STATUSES`' words. `unknown` until the menu bar has read
         /// it; only an explicit `denied` draws the warning.
         var notificationStatus = "unknown"
+        /// When the hour's pause ends, epoch seconds; 0 for no pause, and
+        /// against an older menu bar. Its own answer, never the press.
+        var notificationsPausedUntil: Double = 0
+        /// Whether macOS draws buttons on this build's notifications; true
+        /// until the menu bar knows better.
+        var notificationButtons = true
         /// The other Claude accounts (`docs/launch-accounts.md`). Off, on
         /// Automatic and empty against an older menu bar, which draws the
         /// switch off and no list — never an account that is not there.
@@ -411,6 +417,10 @@ extension DaemonClient {
             if let v = raw["notification_status"] as? String {
                 notificationStatus = v
             }
+            if let v = raw["notifications_paused_until"] as? Double {
+                notificationsPausedUntil = max(0, v)
+            }
+            if let v = raw["notification_buttons"] as? Bool { notificationButtons = v }
             if let v = raw["launch_accounts_enabled"] as? Bool { launchAccountsEnabled = v }
             if let v = raw["launch_account_choice"] as? String, !v.isEmpty {
                 launchAccountChoice = v

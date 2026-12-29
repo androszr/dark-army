@@ -62,29 +62,23 @@ def test_no_background_path_reads_a_card():
 
 
 def test_the_card_screen_is_the_caller():
-    """Five callers, and all are screens somebody opened: the card screen,
+    """Six callers, and all are screens somebody opened: the card screen,
     the plan reader (once, for the digest an approval echoes),
     the agent sheet's Main tab, whose journey rail times the card the
     agent is on from the same read (`loadJourney`), a Quick decisions page,
-    read once when the page appears, and a press in the chat on a card the
-    board no longer holds, never on the poll."""
+    read once when the page appears, and a press in the chat, or on the
+    Dashboard's map, on a card the board no longer holds, never on the poll."""
     assert "client.fetchCard(" in _read(DETAIL)
     callers = [q.name for q in PHONE.rglob("*.swift")
                if _CALL.search(_read(q))]
     assert sorted(callers) == ["AgentDetailView.swift", "CardDetailView.swift",
                                "Client.swift", "CommChatView.swift",
-                               "PlanReaderView.swift", "QuickDecisionsView.swift"]
+                               "DashboardView.swift", "PlanReaderView.swift", "QuickDecisionsView.swift"]
     agent = _read(PHONE / "AgentDetailView.swift")
     assert len(_CALL.findall(agent)) == 1
     load = agent[agent.index("private func loadJourney("):]
     load = load[:load.index("\n    }\n")]
     assert "client.fetchCard(" in load
-
-
-def test_the_screen_no_longer_apologises_for_a_shortened_prompt():
-    """Replaced by the real text, and by the held Save while it has not
-    arrived — an apology is not an answer."""
-    assert "cut short" not in _read(DETAIL)
 
 
 def test_the_screen_draws_the_plan_with_the_shared_renderer():

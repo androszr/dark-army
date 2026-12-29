@@ -266,7 +266,7 @@ final class DocumentProseTests: XCTestCase {
         let source = """
             | # | Reader | Site | Base |
             |---|--------|------|------|
-            | 1 | Card window Plan tab | BoardCardSheet.planSection, the plain half, which \
+            | 1 | Card window Plan tab | CardWindowView.planSection, the plain half, which \
             flows in the scroll of the tab with no box around it at all | 13 |
             | 2 | Checks window | ManualChecksView, the document beside its list | 11 |
             """
@@ -290,7 +290,7 @@ final class DocumentProseTests: XCTestCase {
             }
             let layout = try XCTUnwrap(view.layoutManager)
             let text = view.string as NSString
-            for word in ["BoardCardSheet.planSection,", "ManualChecksView,", "Reader", "Base"] {
+            for word in ["CardWindowView.planSection,", "ManualChecksView,", "Reader", "Base"] {
                 let glyphs = layout.glyphRange(forCharacterRange: text.range(of: word),
                                                actualCharacterRange: nil)
                 var lines = 0

@@ -88,12 +88,6 @@ def test_the_map_and_the_feed_are_wired_in_the_rail():
     assert "client.snapshot.fleetActivity" in view
 
 
-def test_the_hook_handler_knows_nothing_of_the_map():
-    hooks = ROOT / "host" / "dark_army_menubar" / "hooks.py"
-    # `kind="fleet"` is the channel's word for Dark Army's own line, not the map.
-    assert "fleet" not in hooks.read_text().replace('kind="fleet"', "")
-
-
 def test_the_map_neither_rebuilds_its_views_nor_traps_on_a_duplicate_key():
     code = _code("FleetMapView.swift")
     assert ".id(settle)" not in code
@@ -107,6 +101,16 @@ def test_mission_control_is_drawn_on_every_map():
     assert "missionLiveRows" in rows
     mission = view[view.index("private var missionLiveRows"):][:700]
     assert "CommRules.isMissionRow(" in mission
+
+
+def test_the_map_reads_the_rails_choice():
+    view = _read("PanelView.swift")
+    for start, end in (("private var mapRows", "/// The Map, embedded"),
+                       ("private func dashboardMap", "private func isMission")):
+        body = view[view.index(start):]
+        body = body[:body.index(end)]
+        assert "boardMirror.projectFilter" in body, start
+        assert "tabSlices" not in body and "resolvedTab" not in body, start
 
 
 def test_the_org_chart_is_handed_the_mission_and_the_ring_is_gone():
@@ -149,7 +153,11 @@ def test_a_press_is_aimed_by_its_target_not_by_the_live_mission_rows():
     body = body[:body.index("private func trackMapPress")]
     assert "FleetMapPress.target(" in body
     assert "missionLiveRows" not in body
-    assert "Set((liveRows + missionLiveRows).filter(inAttention)" in view
+    # Who waits in the list beside the Chief Agent is the Needs you list's,
+    # which reads live rows alone.
+    assert "client: client, board: board, needs: needs," in view
+    needs = _code("NeedsYou.swift")
+    assert "Category.live.flatMap" in needs[needs.index("static func rows("):][:900]
     assert "missions: missionLiveRows," in view
     live = view[view.index("private var missionLiveRows"):][:700]
     assert "Category.live" in live

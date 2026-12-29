@@ -384,8 +384,7 @@ struct WorkRoadDetail: View {
                         if let one = face(row) {
                             LookFace(slug: one.slug, state: one.state, size: 28)
                         } else {
-                            RoadBlock(age: stage == .main ? .fresh
-                                      : WorkRoad.Age.of(since: row.since, now: now))
+                            RoadBlock(age: WorkRoad.Age.of(since: row.since, now: now))
                         }
                     }
                     .frame(width: 28)

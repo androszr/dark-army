@@ -1,4 +1,4 @@
-"""The Delivery Lead's repair lane: start, a yes, land, measure, take back.
+"""The Delivery Agent's repair lane: start, a yes, land, measure, take back.
 
 The rules are `factory_fix.py`; this module runs git, the checks and the
 reader. It has no card and no place in the start queue: every fix has its own
@@ -87,7 +87,7 @@ class FactoryFixMixin:
                 "project": "dark-army", "tool": "claude"}
 
     def _fix_tell(self, text: str) -> None:
-        """The outcome, to the Delivery Lead."""
+        """The outcome, to the Delivery Agent."""
         self._delivery_say(f"{delivery.WAKE_HEAD}: {text}")
 
     def _fix_chief(self, line: str) -> None:
@@ -110,7 +110,7 @@ class FactoryFixMixin:
 
     async def factory_fix(self, session_id: str, action: str,
                           args: dict) -> tuple:
-        """`dark_army_factory_fix`: the Delivery Lead's verbs, and the Chief
+        """`dark_army_factory_fix`: the Delivery Agent's verbs, and the Chief
         Agent's `allow`, `refuse` and `resume`. `(ok, detail)`."""
         if not self._factory_settled:
             return False, ff.STARTING_REFUSAL
@@ -254,7 +254,7 @@ class FactoryFixMixin:
                else "decide it with dark_army_factory_fix, allow or refuse, "
                f"fix {fid}")
         self._fix_chief(
-            f"\u26a0 The Delivery Lead needs a yes to change "
+            f"\u26a0 The Delivery Agent needs a yes to change "
             f"{', '.join(rec['files'])} ({rec['title']}). Why: "
             f"{rec['cause']} Now {how}.")
 
@@ -290,13 +290,13 @@ class FactoryFixMixin:
         # Every file that needs the yes is named, first.
         asks = [f for f in rec["files"] if ff.ask_first(f)]
         rest = len(rec["files"]) - len(asks)
-        question = (f"The Delivery Lead asks to change {', '.join(asks)}"
+        question = (f"The Delivery Agent asks to change {', '.join(asks)}"
                     + (f" and {rest} more that need no yes" if rest else "")
                     + f": {rec['title']}. {extra}").strip()
         item = {"id": secrets.token_hex(4),
                 "session_id": self._chief_session_id(),
                 "target": "", "who": "the Chief Agent", "question": question,
-                "about": f"For the Delivery Lead: {rec['cause']}"[:200],
+                "about": f"For the Delivery Agent: {rec['cause']}"[:200],
                 "options": [
                     {"label": ff.YES, "detail": "It is tested and read by a "
                      "second agent before it goes on main."},
@@ -349,13 +349,13 @@ class FactoryFixMixin:
     async def _fix_resume(self, word: str) -> tuple:
         if not word:
             return False, "quote the person's words in persons_word"
-        logger.warning("the Delivery Lead was set going again on: %s",
+        logger.warning("the Delivery Agent was set going again on: %s",
                        word[:200])
         self._fix_tell("You may put fixes on main again. The person said: "
                        + word[:200])
         self._factory_state()["resumed_at"] = self._fix_now()
         await self._factory_save()
-        return True, "the Delivery Lead may put fixes on main again"
+        return True, "the Delivery Agent may put fixes on main again"
 
     # -- the copy of the code ---------------------------------------------------------------
 
@@ -748,7 +748,7 @@ class FactoryFixMixin:
                        f"Nothing was pushed.{live} Dark Army measures whether "
                        "it helped and tells you.")
         self._fix_chief(
-            f"\u2713 The Delivery Lead put a fix on {trunk}: {rec['title']} "
+            f"\u2713 The Delivery Agent put a fix on {trunk}: {rec['title']} "
             f"(aims at: {flow.LABELS[rec['station']]}).")
         await self._publish_board()
 
@@ -901,7 +901,7 @@ class FactoryFixMixin:
                 f"be {int(rec['expect_pct'])}% shorter.")
         self._delivery_say(delivery.measured_text(
             f"{rec['id']} was measured: {line}"))
-        self._fix_chief(f"\u2713 The Delivery Lead's fix was measured: {line}")
+        self._fix_chief(f"\u2713 The Delivery Agent's fix was measured: {line}")
         try:
             self.track_event("factory_fix_measured",
                              {"result": said, "change_pct": pct})
@@ -995,7 +995,7 @@ class FactoryFixMixin:
         self._fix_ended(rec, "taken_back")
         self._fix_tell(f"{fid} was taken back on {trunk} as "
                        f"{merges.sha8(back)}.")
-        self._fix_chief(f"\u2713 The Delivery Lead took its fix back: "
+        self._fix_chief(f"\u2713 The Delivery Agent took its fix back: "
                         f"{rec['title']}.")
         await self._publish_board()
 

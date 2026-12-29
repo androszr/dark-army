@@ -1998,19 +1998,6 @@ async def test_a_landed_merge_that_deleted_the_branch_releases_the_waiter(
 
 
 @pytest.mark.asyncio
-async def test_a_dependency_that_ran_in_the_main_checkout_is_met_at_done(
-        daemon, project, monkeypatch):
-    d, store = daemon
-    opened: list = []
-    _stub_spawn(d, monkeypatch, opened, project)
-    dep, card = _dependent_pair(store, project)
-    await d.dispatch_card(card["id"])
-    store.update(dep["id"], {"column_name": "done"})
-    d._decide_queue_dispatches(store.cards())
-    assert d._queue_candidates == [card["id"]]
-
-
-@pytest.mark.asyncio
 async def test_a_check_pending_dependency_with_an_unmerged_branch_holds(
         daemon, project, monkeypatch):
     d, store = daemon

@@ -27,16 +27,18 @@ from .refusals import CODES as _REFUSAL_CODES
 MAX_AGE_MS = 3_600_000
 
 PANEL_SCREENS = (
-    "dashboard", "board", "detail_summary", "detail_card", "detail_terminal",
+    "dashboard", "board", "detail_summary", "detail_card", "detail_chat", "detail_terminal",
     "terminals", "terminals_git", "comm", "history", "reports", "library_plans",
-    "autopilot", "scouting", "agents", "test_machines", "other",
+    "library_knowledge", "library_rules", "library_magpie",
+    "autopilot", "autopilot_lessons", "scouting", "agents", "test_machines",
+    "other",
 )
 RAILS = ("inbox", "agents", "map", "hidden")
 SCREEN_VIA = ("click", "key", "palette", "dashboard", "inbox", "banner",
               "chip", "back", "return", "launch", "menu")
 SCREEN_ENDED = ("screen", "rail", "away")
 WINDOW_SHOWN_HOW = ("toggle", "banner", "dock", "board_request", "launch",
-                    "other")
+                    "strip_menu", "dock_menu", "other")
 WINDOW_HIDDEN_HOW = ("escape", "close", "toggle", "jump", "quit", "other")
 CARD_VERBS = (
     "start", "start_here", "start_unplanned", "approve", "refine", "done", "reviewed",
@@ -46,11 +48,11 @@ CARD_VERBS = (
     "message", "manual_passed", "manual_failed", "manual_clear",
     "start_when_planned", "start_batch", "refine_batch", "start_epic",
     "review_merge_all", "clear_done", "leave_batch", "move_prep", "move_up",
-    "move_down", "copy_title",
+    "move_down", "copy_title", "merge_batch",
 )
 CARD_VIA = ("tile", "card_window", "menu", "drop", "batch", "row",
             "library",
-            "context_menu")
+            "context_menu", "key", "chat")
 SESSION_VERBS = (
     "jump", "dismiss", "stop", "delete", "close_terminal", "low_priority",
     "switch_local",
@@ -61,7 +63,7 @@ SHORTCUTS = (
     "open", "jump", "dismiss", "stop", "retire", "wrap_up", "focus_filter",
     "clear_filter", "end_editing", "deselect", "back", "next_tab", "prev_tab",
     "toggle_keys", "open_palette", "toggle_fleet_rail", "show_summary",
-    "show_card", "show_terminal", "close_history_run", "close_history_day",
+    "show_card", "show_chat", "show_terminal", "close_history_run", "close_history_day",
     "leave_history", "close_report", "leave_reports", "leave_autopilot",
     "leave_scouting", "close_terminals", "close_list", "other",
     # The window's key table (`WindowCommands`, the panel). The names above
@@ -72,20 +74,25 @@ SHORTCUTS = (
     "go_scout", "forward",
     "next_waiting", "needs_list", "search_view", "chief_column", "sidebar",
     "text_bigger", "text_smaller", "text_actual", "full_screen", "flags",
+    "manual_checks",
+    "board_stage", "board_order", "board_delete", "board_look",
     "settings", "new_card", "new_terminal", "close_window", "minimise",
     "hide", "quit", "refresh", "main_press",
+    # The card window's own keys.
+    "card_main_verb", "card_edit", "card_save",
+    "expand_field", "attach_file", "newest_message",
 )
 #: A banner of the window's frame and what was pressed on it
 #: (`WindowBanners`).
 BANNERS = ("not_answering", "cannot_start", "speed_up", "build", "phone_link",
-           "not_enrolled")
+           "not_enrolled", "notifications_off")
 BANNER_VERBS = ("fix", "open_log")
 SETTINGS_SECTIONS = (
     "general", "board", "accounts", "models", "projects", "devices",
     "security", "thisMac", "advanced", "search",
 )
 #: The Settings questions (`SettingsAsk.question`); `delete_flag` is the Flags
-#: window's, sent from a later stage.
+#: window's.
 SETTINGS_QUESTIONS = (
     "unpair", "end_away", "unenrol", "install_pack", "stop_pack",
     "remove_account", "hand_off", "free_folders", "restore_settings",
@@ -96,7 +103,7 @@ SETTINGS_VIA = ("open", "sidebar", "key", "search", "palette")
 CONTROLS = ("toggle", "pick", "action")
 READ_KINDS = ("state", "events", "card", "reports", "plans", "autopilot",
               "history",
-              "project_git", "scouting")
+              "project_git", "scouting", "knowledge", "hard_rules")
 #: The phone's set, byte for byte (``phone_analytics._REASONS``).
 REASONS = ("refused", "conflict", "too_large", "rate", "server", "no_answer",
            "other")
@@ -115,7 +122,8 @@ COMM_FOLD_KINDS = ("briefing", "handoff", "milestone", "review", "wake", "nudge"
 COMM_CARD_KINDS = ("briefing", "question", "answer", "handoff", "milestone", "report",
                    "work", "message")
 COMM_CARD_ACTIONS = ("option", "undo", "open_card", "open_name", "copy_hash",
-                     "show_all", "raw", "answer", "open_board", "open_agent")
+                     "show_all", "raw", "answer", "open_board", "open_agent",
+                     "merge")
 COMM_TARGETS = ("mission", "agent", "unknown")
 COMM_COMPLETIONS = ("slash", "file")
 #: Which Mac document reader a copy came from, in the order of the panel's
@@ -127,17 +135,18 @@ TALK_OUTCOMES = ("sent", "picked", "other", "empty", "refused")
 COMM_COPIES = ("reply", "markdown", "code")
 CHARS_BUCKETS = ("lt_50", "lt_200", "lt_800", "gte_800")
 #: What a held press taken back was for (`UndoAction`).
-UNDO_ACTIONS = ("answer", "start", "done", "merge", "clear", "follow_up",
-                "plan", "move", "other")
+UNDO_ACTIONS = ("answer", "start", "done", "merge", "follow_up",
+                "plan", "plan_ideas", "move", "pause", "other")
 COLUMNS = ("prep", "backlog", "queue", "in_progress", "done", "other")
 #: Who added a card (`card_source.SOURCES`, plus `unknown` for an older Mac).
 CARD_SOURCES = ("owner", "workflow", "analytics", "papercut", "unknown")
 #: Where the Hard rules window was opened from.
 HARD_RULES_VIA = ("settings", "goal_card", "card_window", "maintenance",
-                  "start_when_planned", "composer")
+                  "start_when_planned", "composer", "library")
 #: The board filter's facets and the values a choice may name
 #: (`BoardFacets.eventFacet` / `eventValue`); the phone's set, byte for byte.
-FILTER_FACETS = ("source", "kind", "area", "tool", "needs_you", "clear")
+FILTER_FACETS = ("source", "kind", "area", "tool", "needs_you", "clear",
+                 "project", "goal")
 FILTER_VALUES = (
     "owner", "workflow", "analytics", "papercut", "build", "scout", "goal",
     "backbone", "desk", "pocket", "ledger", "play", "conductor", "gate",
@@ -163,10 +172,13 @@ PANEL_EVENTS: dict = {
     # `ui_look`: glass on this launch, or the opaque Classic look (an older
     # macOS, Reduce Transparency or the Classic look switch).
     "panel_opened": {"ui_look": _set(("glass", "classic"))},
-    "board_viewed": {},
+    "board_viewed": {"layout": _set(("columns", "stages", "lines"))},
     "composer_opened": {},
     "settings_opened": {},
-    "card_window_opened": {"column": _COLUMN},
+    "card_window_opened": {"column": _COLUMN, "open_windows": (1, 10)},
+    "card_agent_opened": {"door": _set(("chat", "terminal")),
+                          "from": _set(("top_bar", "summary", "key")),
+                          "column": _COLUMN},
     "terminals_toggled": {"open": bool},
     "panel_banner_pressed": {"banner": _set(BANNERS),
                              "verb": _set(BANNER_VERBS)},
@@ -175,7 +187,8 @@ PANEL_EVENTS: dict = {
     # A held answer from a Needs you card ended (`docs/panel-window-contract.md`,
     # *Answering in place*).
     "ask_answered_in_place": {
-        "where": _set(("band", "list", "map", "queue", "agent", "chat", "menu")),
+        "where": _set(("band", "list", "map", "queue", "agent", "chat", "menu",
+                       "goal")),
         "kind": _set(("question", "permission", "choices", "queue")),
         "via": _set(("key", "click")),
         "outcome": _set(("sent", "refused", "gone"))},
@@ -208,10 +221,13 @@ PANEL_EVENTS: dict = {
         "via": _set(SCREEN_VIA), "ended": _set(SCREEN_ENDED),
         "duration_seconds": (0, 3600), "arrow_moves": (0, 10000)},
     "panel_window_shown": {"how": _set(WINDOW_SHOWN_HOW), "cold": bool},
+    # The strip's right-click menu opened (`docs/menubar-strip-contract.md`).
+    "strip_menu_opened": {"count": (0, 20), "answerable": (0, 20)},
     "panel_window_hidden": {"how": _set(WINDOW_HIDDEN_HOW),
                             "duration_seconds": (0, 86400)},
     "card_window_closed": {"column": _COLUMN, "duration_seconds": (0, 3600),
-                           "verbs": (0, 100)},
+                           "verbs": (0, 100), "tabs_seen": (1, 3),
+                           "messages_shown": bool, "unsent_kept": bool},
     "card_verb_pressed": {"verb": _set(CARD_VERBS), "via": _set(CARD_VIA),
                           "column": _COLUMN,
                           "card_source": _set(CARD_SOURCES),
@@ -230,6 +246,9 @@ PANEL_EVENTS: dict = {
     "settings_section_viewed": {"section": _set(SETTINGS_SECTIONS),
                                 "via": _set(SETTINGS_VIA),
                                 "duration_seconds": (0, 3600)},
+    "pairing_window_closed": {
+        "outcome": _set(("paired", "ran_out", "stopped", "closed")),
+        "typed": bool, "codes": (0, 20)},
     "setting_changed": {"setting": IDENTIFIER, "control": _set(CONTROLS),
                         "on": bool},
     "settings_question_answered": {"question": _set(SETTINGS_QUESTIONS),
@@ -261,11 +280,16 @@ PANEL_EVENTS: dict = {
         "agent": _set(("chief", "delivery", "support", "scout"))},
     # The button over a chat scrolled up (`plans/2026-12-22-chat-holds-still.md`).
     "comm_newest_pressed": {"surface": _set(("mac",)),
-                            "kind": _set(("plain", "new", "needs_ok"))},
+                            "kind": _set(("plain", "new", "needs_ok")),
+                            "distance": _set(("near", "far")),
+                            "via": _set(("button", "key"))},
     # The Chief Agent's door pressed open (`plans/2026-12-20-chief-agent.md`).
     "chief_opened": {"surface": _set(("rail", "banner", "column", "palette", "talk"))},
-    # The Delivery Lead's row pressed open (`docs/delivery-lead.md`).
+    # The Delivery Agent's row pressed open (`docs/delivery-lead.md`).
     "delivery_opened": {"surface": _set(("rail", "palette"))},
+    "agent_side_panel_toggled": {
+        "agent": _set(("delivery", "scout")), "open": bool,
+        "surface": _set(("mac",))},
     # A portrait on the org chart pressed
     # (`plans/2026-12-20-map-factory-org-chart.md`); `where` tells the
     # dashboard's Map from its expanded one
@@ -310,6 +334,9 @@ PANEL_EVENTS: dict = {
     "chief_ask_answered": {"via": _set(("option", "chat", "dismiss"))},
     "comm_link_lost_shown": {"surface": _set(COMM_SURFACES)},
     "comm_completion_used": {"kind": _set(COMM_COMPLETIONS)},
+    # The one message field (`docs/comm-composer.md`).
+    "comm_field_expanded": {"surface": _set(("chief", "lead", "agent"))},
+    "comm_attach_used": {"how": _set(("file", "picture", "paste", "drop", "draft"))},
     # A picture in a chat opened large, or in Preview. No name, path or count.
     "comm_picture_opened": {"surface": _set(("mac",)),
                             "from": _set(("person", "agent")),
@@ -347,8 +374,13 @@ PANEL_EVENTS: dict = {
     "comm_ask_dock_shown": {"surface": _set(("mac",)),
                             "kind": _set(("question", "permission")), "chief": bool,
                             "lead": _set(("text", "thinking", "none"))},
-    # One hold of the Chief Agent's chat mic on the Mac.
-    "comm_mic_used": {"outcome": _set(("sent", "picked", "other", "kept", "empty", "refused"))},
+    # One hold of a chat's microphone on the Mac.
+    "comm_mic_used": {"outcome": _set(("sent", "picked", "other", "kept", "empty", "refused",
+                                       "cancelled")),
+                      "target": _set(("chief", "lead", "agent"))},
+    # A message that was not sent, acted on above the field.
+    "comm_message_rescued": {"action": _set(("retry", "edit", "remove", "sent_when_ready")),
+                             "reason": _set(("refused", "unreachable", "starting"))},
     # The dashboard's usage dials and the top bar's rings: which account's
     # details were opened, where, by hover or a pinning click, and how full
     # its rings were.
