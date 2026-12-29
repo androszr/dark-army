@@ -391,7 +391,10 @@ they did not have:
   `merge` also needs `persons_word` (at most 300): the person's words for
   asking to see that card first; whether to merge is otherwise the Chief
   Agent's, and a question asking it is refused.
-  `delegate` also takes `answers_question` (a queued question's first words):
+  `queue_ask` also takes `pass_on` alone (a held question's first words,
+  refused beside `question` or `questions`, needing the channel's secret),
+  which passes it to the person (`docs/chief-agent.md`, *Held with him first*).
+  `delegate` also takes `answers_question` (a queued or held question's first words):
   the message carries the person's answer and that one item leaves; no match
   sends nothing. `cards` (required: ids, `[]` for none) names what the Lead
   may press until each is finished or taken back, and `takes_back` (ids, or

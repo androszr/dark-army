@@ -4,6 +4,8 @@ once (`plans/2026-12-22-questions-stay-until-answered.md`)."""
 
 from __future__ import annotations
 
+import asyncio
+import time
 from unittest.mock import AsyncMock
 
 import pytest
@@ -839,3 +841,118 @@ async def test_an_old_card_joining_for_open_is_not_told_as_new(
     d.chief_ask_dismiss(ident)          # before the next look, frame unbuilt
     await d._chief_pass(9000.0)
     assert "New card" not in _pushed(d)
+
+
+# --- held with him first (`docs/chief-agent.md`) ----------------------------
+
+
+async def _held(d, monkeypatch, now, words=ASK):
+    """A Lead's ordinary question, filed while the Chief Agent is open."""
+    _as_bob(d, monkeypatch)
+    monkeypatch.setattr(d, "_deliver_batch", lambda batch: d.rows.extend(batch))
+    d.rows = []
+    d._agents_snapshot_cache = _rows(l1="quiet", l2="quiet")
+    await d._chief_pass(now - 10)
+    d._agents_snapshot_cache = _rows(l1=words, l2="quiet")
+    await d._chief_pass(now)
+    (item,) = _by(d, session_id="l1")
+    assert d.chief_asks_snapshot() == []
+    return item
+
+
+@pytest.mark.parametrize("how", ["pass_on", "filed"])
+@pytest.mark.asyncio
+async def test_he_passes_a_question_on(daemon, monkeypatch, how):
+    d, _store = daemon
+    # He cannot be briefed, so the held line stays gathered.
+    monkeypatch.setattr(d, "_chief_deliver", AsyncMock(return_value=False))
+    item = await _held(d, monkeypatch, time.time())
+    ident, options = item["id"], item["options"]
+    lines = d._chief_state()["lines"]
+    assert any(chief.HELD_HEAD in line for line in lines)
+    monkeypatch.setattr(d, "_board_request_session_fresh",
+                        AsyncMock(return_value="bob"))
+    monkeypatch.setattr(d, "_is_chief_session", lambda sid: sid == "bob")
+    d._channels[1] = {"secret": "s"}
+    if how == "pass_on":
+        msg = {"port": 1, "pass_on": "Which folder?"}
+        assert (await d._handle_chief_queue_request(msg))["ok"] is False
+        assert d.chief_asks_snapshot() == []
+        reply = await d._handle_chief_queue_request({**msg, "secret": "s"})
+        assert reply["ok"], reply
+    else:
+        ok, detail = d.chief_queue_file("bob", "Which folder?", [])
+        assert ok, detail
+    (only,) = d.chief_asks_snapshot()
+    assert only["id"] == ident and only["options"] == options
+    assert _by(d, session_id="l1")[0]["id"] == ident
+    assert len(d._chief_state()["open_asks"]) == 1
+    assert len(d.rows) == 1
+    # The line that said it was his is no longer waiting to be sent.
+    assert not any(chief.HELD_HEAD in line for line in d._chief_state()["lines"])
+
+
+@pytest.mark.asyncio
+async def test_his_answer_wins_over_the_clock(daemon, monkeypatch):
+    d, _store = daemon
+    now = time.time()
+    item = await _held(d, monkeypatch, now)
+    entered, go, ok = asyncio.Event(), asyncio.Event(), [True]
+
+    async def hand(*args, **kwargs):
+        entered.set()
+        await go.wait()
+        return ok[0], "" if ok[0] else "it is busy"
+
+    monkeypatch.setattr(d, "_delegate_hand", hand)
+
+    async def answer(quote="Which folder?"):
+        return await d.chief_delegate(
+            "bob", "mission", "Use Docs.\nMore.", tab="main",
+            answers_question=quote)
+
+    monkeypatch.setattr(d, "_is_chief_session", lambda sid: sid == "bob")
+    task = asyncio.create_task(answer())
+    await entered.wait()
+    d._queue_holds_check(now + chief.HOLD_SECONDS + 5)
+    refused, words = d.chief_queue_snooze(item["id"], "wake")
+    assert not refused and words == "The Chief Agent is answering this one now."
+    # The deadline passes while he is still typing: not the person's yet.
+    _by(d, session_id="l1")[0]["held_until"] = time.time() - 1
+    assert d.chief_asks_snapshot() == [] and d.chief_queue_awake() == []
+    answered = await d.chief_queue_answer(item["id"], option=1)
+    assert answered == (False, words)
+    assert d.chief_ask_dismiss(item["id"]) == (False, words)
+    assert d.chief_queue_snooze(item["id"], "hour") == (False, words)
+    go.set()
+    assert (await task)[0]
+    assert d.rows == [] and _by(d, session_id="l1") == []
+    (done,) = d.chief_held_snapshot()["settled"]
+    assert done["question"] == "Which folder?" and done["answer"] == "Use Docs."
+
+    # A delivery that fails after the deadline shows the question, once.
+    item = await _held(d, monkeypatch, time.time(), OTHER)
+    entered.clear()
+    go.clear()
+    ok[0] = False
+    task = asyncio.create_task(answer("Which colour?"))
+    await entered.wait()
+    _by(d, session_id="l1")[0]["held_until"] = time.time() - 1
+    go.set()
+    assert not (await task)[0]
+    d._queue_holds_check(time.time() + 1)
+    assert len(d.rows) == 1
+    assert [a["id"] for a in d.chief_asks_snapshot()] == [item["id"]]
+
+
+@pytest.mark.asyncio
+async def test_the_full_queue_never_drops_a_held_question(daemon, monkeypatch):
+    d, _store = daemon
+    now = time.time()
+    item = await _held(d, monkeypatch, now)
+    monkeypatch.setattr(chief, "MAX_OPEN_ASKS", 1)
+    for n in range(2):
+        d.chief_queue_file("bob", f"Decide {n}?", [{"label": "a"}])
+    assert item["id"] in [a["id"] for a in d._chief_state()["open_asks"]]
+    d._queue_holds_check(now + chief.HOLD_SECONDS + 1)
+    assert item["id"] in [a["id"] for a in d.chief_asks_snapshot()]

@@ -1226,7 +1226,10 @@ struct MissionChatPane: View {
                 },
                 openBoard: {
                     NotificationCenter.default.post(name: .panelOpenBoard, object: nil)
-                }),
+                },
+                held: ChatCardEnv.entries(for: shape,
+                                          all: ChatCardEnv.heldEntries(facts.facts.held),
+                                          after: bubble.id, in: bubbles)),
             open: unfolded.contains(bubble.id),
             toggleOpen: {
                 if unfolded.contains(bubble.id) {

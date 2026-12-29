@@ -940,6 +940,7 @@ extension DecodeToleranceTests {
     func testAnAbsentChiefQueueIsEmpty() throws {
         let section = try decode(MissionSection.self, #"{"available": true}"#)
         XCTAssertEqual(section.chiefAsks, [])
+        XCTAssertEqual(section.chiefHeld, ChiefHeld())
     }
 
     func testTheChiefQueueDecodesAndAMalformedEntryIsSkipped() throws {
@@ -951,8 +952,14 @@ extension DecodeToleranceTests {
                "group_label": "Chief Agent", "expires_at": 99.5},
               {"id": "", "question": "no id"},
               "garbage",
-              {"id": "b2", "who": "Lead Agents", "question": "Which?"}]}
+              {"id": "b2", "who": "Lead Agents", "question": "Which?"}],
+             "chief_held": {
+              "waiting": [{"id": "h1", "who": "Lead Agents", "question": "Which folder?"},
+                          {"id": ""}, 7],
+              "settled": [{"question": "Which?", "answer": "Docs"}, "garbage"]}}
             """#)
+        XCTAssertEqual(section.chiefHeld.waiting.map(\.id), ["h1"])
+        XCTAssertEqual(section.chiefHeld.settled.map(\.answer), ["Docs"])
         XCTAssertEqual(section.chiefAsks.map(\.id), ["a1", "b2"])
         XCTAssertEqual(section.chiefAsks[0].options,
                        [ChiefQueueItem.Option(label: "Merge it", detail: "reviewed")])
@@ -967,6 +974,11 @@ extension DecodeToleranceTests {
         XCTAssertFalse(PillRule.chief(.clear, questions: 0).questions)
         XCTAssertEqual(PillRule.chief(.clear, questions: 2).state, .needsYou(2))
         XCTAssertEqual(ChiefQueuePane.queueLabel(count: 3), "Queue \u{00B7} 3")
+        XCTAssertEqual(ChiefQueuePane.heldLine(waiting: 0, settled: 0), "")
+        XCTAssertEqual(ChiefQueuePane.heldLine(waiting: 1, settled: 2),
+                       "1 question is with the Chief Agent")
+        XCTAssertEqual(ChiefQueuePane.heldLine(waiting: 2, settled: 0),
+                       "2 questions are with the Chief Agent")
     }
 
     func testTheQueueSectionsFollowTheMacsOrder() {

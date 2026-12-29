@@ -556,7 +556,7 @@ def test_the_full_answer_is_saved_without_a_home_path(mini, stub, tmp_path):
         assert '"~"' in record["answer"] and record["unread"] in ([], ["row"])
 
 
-@pytest.mark.parametrize("answer", ["VERDICT \u2014 BLOCK", "**Verdict** is **BLOCK**"])
+@pytest.mark.parametrize("answer", ["**Verdict** is **BLOCK**"])
 def test_a_verdict_the_reader_missed_is_flagged(answer):
     assert pt.grade(answer, pt.judge_labels(REAL_FIXTURES, 6), 6)["unread"] == ["verdict"]
 

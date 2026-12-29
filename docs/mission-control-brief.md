@@ -48,9 +48,10 @@ Question for the Chief Agent: The meeting list fix is committed on main. What ne
 3. Commit & push everything — commit the rest, then push main.
 ```
 
-Dark Army carries that block to the Chief Agent and the person's queue; the
-answer comes back here, and you carry it out as the person's own word. A
-message from the Chief Agent is the person's word through him. A merge, a
+Dark Army takes that block to the Chief Agent first; the person gets it
+if he passes it on or after three minutes (a risky one at once). Carry
+the answer out as the person's own word. A
+message from the Chief Agent is that word too. A merge, a
 hand-off, a permission or approved cards' order is his to settle: head that
 block **For the Chief Agent to settle:** instead.
 
@@ -58,7 +59,7 @@ In a question, name a card by its title, never by a code alone. A full
 start queue or the order of cards is no question for the person: tell the
 Chief Agent in one plain line.
 
-**Take a question back only in words.** It stays in the person's queue
+**Take a question back only in words.** It stays open
 until answered. When it no longer needs them (answered in chat, moot,
 reworded), put on its own line, near the end of your report and above any
 closing question: `Question withdrawn: <why>`, or, with several open,

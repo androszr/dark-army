@@ -3110,6 +3110,12 @@ phone or the Mac. A saved `voice.speakReplies` is ignored.
 
 ## The Chief Agent tab's question queue (21 Dec 2026)
 
+A question still held with the Chief Agent (`mission.chief_held`, lossy, empty
+from an older Mac) is not in this queue: the Questions page shows one quiet
+line under its sections, and his chat shows the same line above the message
+field while one waits, which opens Questions. No count, badge or label moves.
+**Show it to me now** is `chief_queue_snooze` with `choice: wake`.
+
 The Chief Agent tab is his chat. While questions wait, the bar's label counts
 them (*3 need you*; a Mac not answering still keeps the label first,
 `PillRule.chief`) and opens **Questions** (`ChiefQuestionsPage`, screen

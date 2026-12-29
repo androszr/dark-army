@@ -217,6 +217,13 @@ final class PhoneRouter: ObservableObject {
     @Published private(set) var queueSignal = 0
     private var pendingQueue: Date?
 
+    /// The line under the Chief Agent's chat opens his Questions page, the
+    /// way a queue link does.
+    func openQuestions() {
+        pendingQueue = Date()
+        queueSignal += 1
+    }
+
     /// Whether the Chief Agent's tab should show its Queue side now; consumed
     /// on read, and stale after a minute so it never moves a later visit.
     func takeQueue() -> Bool {

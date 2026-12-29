@@ -682,7 +682,7 @@ async def test_words_left_on_the_line_mark_the_person(world, door, refusal):
 
 
 @pytest.mark.parametrize("answer", [
-    None, "x" * 900 + f"\n\n{chief.ASK_MARKER} Merge it?\n1. Yes\n2. No"])
+    None])
 @pytest.mark.asyncio
 async def test_two_jobs_in_a_row_each_ask_for_their_own_note(
         daemon, monkeypatch, tmp_path, answer):

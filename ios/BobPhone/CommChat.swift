@@ -1417,12 +1417,27 @@ extension CommChat {
         return hits.count == 1 ? hits[0] : nil
     }
 
-    /// What a card with no buttons says: the question waits in the queue but
-    /// is not answerable from here, or it is not waiting at all.
+    /// What a card with no buttons says: the Chief Agent still has the
+    /// question (`held`), it waits in the queue but is not answerable from
+    /// here, or it is not waiting at all.
     static func unmatchedLine(question: String, who: String, prefix: Bool,
-                              among entries: [QueueEntry]) -> String {
-        queueHits(question: question, who: who, prefix: prefix, among: entries).isEmpty
+                              among entries: [QueueEntry],
+                              held: [QueueEntry] = []) -> String {
+        if !queueHits(question: question, who: who, prefix: prefix, among: held).isEmpty {
+            return withChiefLine
+        }
+        return queueHits(question: question, who: who, prefix: prefix, among: entries).isEmpty
             ? answeredLine : answerInQueueLine
+    }
+
+    /// A briefing's question row that calls nobody and still gets the
+    /// question box: the Chief Agent has it, or it waits in the queue.
+    static func quietAsk(_ row: ShapeRow, among entries: [QueueEntry],
+                         held: [QueueEntry]) -> Bool {
+        guard !row.needs, row.mark == "\u{2753}", !row.who.isEmpty else { return false }
+        return [held, entries].contains {
+            !queueHits(question: row.ask, who: row.who, prefix: true, among: $0).isEmpty
+        }
     }
 
     /// An option's words without the "(recommended)" or leading
@@ -1446,6 +1461,7 @@ extension CommChat {
     static let answerHold: Double = 3.0
     static let answeredLine = "Not waiting in your question queue."
     static let answerInQueueLine = "Answer this in the question queue"
+    static let withChiefLine = "With the Chief Agent"
     static let otherAnswersLine = "Other answers: in the question queue"
     static let recommendedMark = "RECOMMENDED"
 

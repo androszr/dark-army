@@ -72,6 +72,19 @@ final class ChatCardTests: XCTestCase {
                                         among: entries)
         XCTAssertEqual(found?.options,
                        [CommChat.ShapeOption(label: "Push", detail: "push main")])
+
+        // A briefing's question that calls nobody still gets the box while
+        // the Chief Agent has it, and once it is in the queue.
+        var row = CommChat.ShapeRow()
+        row.mark = "\u{2753}"
+        row.who = "Lead Agents (Alpha)"
+        row.ask = "What next?"
+        XCTAssertTrue(CommChat.quietAsk(row, among: [], held: entries))
+        XCTAssertTrue(CommChat.quietAsk(row, among: entries, held: []))
+        XCTAssertFalse(CommChat.quietAsk(row, among: [], held: []))
+        XCTAssertEqual(CommChat.cardHeader([row]).needs, "")
+        row.needs = true
+        XCTAssertFalse(CommChat.quietAsk(row, among: entries, held: []))
     }
 
     func testAPageTurnCarriesItsShape() throws {

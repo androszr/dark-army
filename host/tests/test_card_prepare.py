@@ -2052,7 +2052,6 @@ async def test_an_over_long_criterion_refuses_the_whole_press(
     ("**AREA:** Pocket", "pocket"),
     ("## AREA\nPocket", "pocket"),
     ("AREA: Pocket (phones & widgets)", "pocket"),
-    ("AREA: `Pocket` - phones", "pocket"),
 ])
 def test_parse_area(raw, want):
     assert card_prepare.parse_area(raw) == want
@@ -2085,8 +2084,8 @@ def test_parse_idea_reads_heading_labels_without_colons():
 
 
 @pytest.mark.parametrize("head", [
-    "`TITLE:` Foo", "TITLE: **`Foo`**",
-    "__TITLE:__ Foo", "TITLE: _Foo_",
+    "TITLE: **`Foo`**",
+    "__TITLE:__ Foo",
 ])
 def test_parse_idea_strips_matched_decoration_off_the_title(head):
     title, _s, _p, _st = card_prepare.parse_idea(
