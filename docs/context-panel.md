@@ -38,7 +38,7 @@ strip, the **Map** (`FleetMapPane`, **expand**; `fleet_map_portrait_pressed`
 the fold *what is using this Mac* (`GET /api/processes` every 5 s) and the local model. **It follows the project
 rail**: the rail's choice is what the band, the strip, the Map and the lists keep
 (`DashboardRules.inScope`; the band's "+N elsewhere" goes back to All); the
-prompt reads `~/dashboard/<scope>`; machine, limits, spend stay fleet-wide. Ages ride `DashboardAgeClock` leaf `TimelineView`s gated on
+toolbar's line names it; machine, limits, spend stay fleet-wide. Ages ride `DashboardAgeClock` leaf `TimelineView`s gated on
 `client.visible`; stages and the session → card map are cached
 (`DashboardCardCache`). It decides nothing itself (`DashboardRules`): every press goes through `PanelView`'s
 navigation (`WindowNav`), so the toolbar's Back returns to it. The wide pane stays mounted beneath
@@ -437,7 +437,7 @@ row a goal card and the cards its pilot filed (`goal_id`) come first, one
 tray per goal headed `Autopilot · <goal>` with the goal's stage bar, folding
 per goal and row (`auto:<goal>:<row>` in `board_epic_folds`), no START, menu
 or drop; the person's own cards follow under `Your cards`, or under their
-epics where the row has any. The column, verbs and drops are unchanged. Prep has **Refine** (dispatches a planning session); the plan that session attaches moves the card to Backlog, and every newly written card lands there. **A card outlines one verb, chosen by its column** (`CardActionWeight`): Answer while a decision waits outside Done, else Refine in Prep, Start in Backlog, Done in In progress once nobody is working it (`being_worked`; until then no verb), Review & merge in Done where offered; every other verb is in the card's list, Start in a new tab included, and an absent primary promotes nothing — with one kind-aware exception: a scout in Prep outlines Start, because it has no plan to refine. Verbs, the confirmation rule, headings and the card window: `docs/panel-window-contract.md`, *Card verbs and one confirmation rule*.
+epics where the row has any. The column, verbs and drops are unchanged. Prep has **Refine** (dispatches a planning session); the plan that session attaches moves the card to Backlog, and every newly written card lands there. **A card outlines one verb, chosen by its column** (`CardActionWeight`): Answer while a decision waits outside Done, else Refine in Prep, Start in Backlog, Done in In progress once nobody is working it (`being_worked`; until then no verb), Review & merge in Done where offered, else Do next on a waiting card the Mac offers it on; every other verb is in the card's list, Start in a new tab included, and an absent primary promotes nothing — with one kind-aware exception: a scout in Prep outlines Start, because it has no plan to refine. Verbs, the confirmation rule, headings and the card window: `docs/panel-window-contract.md`, *Card verbs and one confirmation rule*.
 
 **A compact row draws one line per card** (`BoardRowDensity`): face or
 symbol, title, project, the state in words (`CardStateRule`, the phone's
@@ -461,7 +461,7 @@ both ways: `docs/phone-contract.md`.
 **The Mac board's ticks outlive looking away too**: a
 search, a project change or a fold keeps select mode and its ticks, the
 batch button counts every ticked card drawn or not, and a tick never
-moves a tile (`BoardTileFacts`, `BoardVisible.rowTileCap`).
+moves a tile (`BoardTileFacts`, `BoardVisible.rowTileCap`). Done: `doneOrder`.
 
 **Each card shows who added it, and the board has a Filter beside its search** (13 Dec 2026): "Added by …" on the card window and `FILTER` with chips on the Mac; `docs/card-sources.md`.
 
@@ -746,9 +746,9 @@ byte-pinned to `ios/BobPhone/CommRules.swift` from `enum CommRules {` down
 (`test_comm_rules.py`, which also runs it under `swiftc`). Escape on Comm
 is `RailLayout.escapeRung` after the composer's own claim on it (*The composer keeps up with the terminal*); the arrows walk no rows there.
 Hold to talk from any app: `docs/comm-composer.md`.
-A sent bubble leaves once a person's turn records it (`CommChat.heard`, the
-phone's two bubble paths too): equal or held words, or, from 40 non-blank
-characters, the same ones in another order. One turn takes one bubble.
+A sent bubble leaves once a turn records it (`CommChat.heard`): equal or held
+words, or the same 40 or more in another order, marked *arrived changed*
+(`docs/comm-composer.md`).
 
 Three rules in the API layer (`Models.swift` — envelope and fleet — with
 `BoardModels`, `EnrollmentModels`, `TerminalModels`, `ActionModels`;

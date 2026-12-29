@@ -620,6 +620,15 @@ final class AskBandTests: XCTestCase {
         XCTAssertEqual(AskBandRules.quietLine(working: 4, nextFinish: 0),
                        "Nothing needs you · 4 agents working")
         XCTAssertEqual(AskBandRules.nextFinish(try AskFixtures.snapshot().board.cards), 720)
+        XCTAssertEqual(AskBandRules.headline(count: 0, silent: false, elsewhere: 2),
+                       "Nothing needs you here")
+        XCTAssertEqual(AskBandRules.headline(count: 0, silent: true, elsewhere: 2),
+                       "Dark Army is not answering")
+        XCTAssertEqual(AskBandRules.elsewhereTitle(count: 0, elsewhere: 1),
+                       "1 waiting in another project")
+        XCTAssertEqual(AskBandRules.elsewhereTitle(count: 0, elsewhere: 2),
+                       "2 waiting in other projects")
+        XCTAssertEqual(AskBandRules.elsewhereTitle(count: 1, elsewhere: 2), "+2 elsewhere")
     }
 
     func testACardWithoutTheKeyboardIgnoresKeys() throws {
@@ -652,6 +661,7 @@ final class AskBandTests: XCTestCase {
             }
             let band = AskBand(
                 items: [AskFixtures.question, AskFixtures.permission, AskFixtures.check],
+                elsewhere: 2,
                 snapshot: picture, state: AskBandState(), presses: presses(),
                 onOpen: { _ in }, onBoard: {}, onNext: {}, onAll: {}, onEverywhere: {})
             let host = NSHostingController(rootView: band)

@@ -10,6 +10,7 @@ from __future__ import annotations
 import asyncio
 import inspect
 import json
+import time
 
 import pytest
 
@@ -78,11 +79,21 @@ async def test_pending_merge_and_waiting_press_come_back(daemon, repo):
     d._review_merge_pending = {cid: {"tip": "abc", "session_id": "rm-1",
                                      "since": 1.0}}
     d._card_press_waiting = {"other": {"verb": "review_merge", "tip": "",
-                                       "since": 2.0, "why": "queued"}}
+                                       "since": 2.0, "why": "queued"},
+                             "closing": {"verb": "review_merge", "tip": "",
+                                         "since": 3.0}}
     await d._save_review_merge_state()
     _forget(d)
+    before = time.time()
     d._restore_review_merge_state()
     assert d._review_merge_pending[cid]["tip"] == "abc"
+    # A wait starts afresh: the time Dark Army was down is nobody's.
+    assert d._review_merge_pending[cid]["since"] >= before
+    assert d._card_press_waiting["closing"]["held_since"] >= before
+    assert d._card_press_waiting["closing"]["since"] == 3.0
+    # A press in the line keeps its place and is not timed.
+    assert d._card_press_waiting["other"]["since"] == 2.0
+    assert "held_since" not in d._card_press_waiting["other"]
     assert d._card_press_waiting["other"]["why"] == "queued"
     assert _running(d, store, cid)
 
@@ -413,12 +424,15 @@ async def test_the_hand_order_comes_back_after_a_restart(daemon):
     entry = {"verb": "review_merge", "why": "queued", "root": "/r"}
     d._card_press_waiting = {"a": {**entry, "since": 1.0e10},
                              "b": {**entry, "since": 1.0e10 + 1}}
-    d._merge_hand_order = {"/r": ("b", "a")}
+    d._merge_hand_order = {"/r": ("b", "a", "c")}
+    d._merge_hold_reasons = {"c": "waits for the restart"}
     await d._save_review_merge_state()
     _forget(d)
     d._merge_hand_order = {}
+    d._merge_hold_reasons = {}
     d._restore_review_merge_state()
     assert d._review_merge_line("/r") == ["b", "a"]
+    assert d._merge_hold_reasons == {"c": "waits for the restart"}
 
 
 def test_a_file_without_a_hand_order_or_with_a_bad_one_loads(daemon):
@@ -430,3 +444,7 @@ def test_a_file_without_a_hand_order_or_with_a_bad_one_loads(daemon):
     assert d._merge_hand_order == {"/t": ("x",)}
     d._restore_review_merge_state({"hand_order": ["x"]})
     assert d._merge_hand_order == {"/t": ("x",)}
+    d._restore_review_merge_state({"hand_reasons": ["x"]})
+    # Read back as public words, clipped.
+    d._restore_review_merge_state({"hand_reasons": {"a": 1, "b": "why\u202e"}})
+    assert d._merge_hold_reasons == {"b": "why"}

@@ -9,7 +9,7 @@ import XCTest
 /// being unpacked off it.
 @MainActor
 final class PretendMac {
-    enum Home { case silent, reachable, foreign, down }
+    enum Home { case silent, reachable, foreign, down, refusing }
     enum Line { case up, neverOpens, noMac, silent }
 
     /// The connector's slowest pace, `relay_client.IDLE_GAP_MAX`.
@@ -56,6 +56,13 @@ final class PretendMac {
     /// One read kind answered at the home address by a plain, unsealed
     /// HTTP answer: anybody's, not the Mac's.
     var homePlain: [String: (status: Int, body: String)] = [:]
+    /// What `.refusing` answers every home knock with: a plain 403, as
+    /// anybody on a network may, and this body.
+    var refusalBody = #"{"error": "forbidden", "detail": "call this number"}"#
+    /// The status inside a sealed home answer: a verb's own refusal.
+    var homeStatus = 200
+    /// Addresses that refuse whatever `home` says.
+    var refusingHosts: Set<String> = []
     /// The board's markers on the `state` picture, as a JSON object's words.
     var board = ""
 
@@ -386,7 +393,7 @@ final class PretendMac {
         activity += 1
         homeAsked += 1
         let url = request.url!
-        switch home {
+        switch refusingHosts.contains(url.host ?? "") ? .refusing : home {
         case .silent:
             try await sleep(request.timeoutInterval)
             throw URLError(.timedOut)
@@ -394,6 +401,9 @@ final class PretendMac {
             throw URLError(.cannotConnectToHost)
         case .foreign:
             return (Data("<html>Welcome to the hotel</html>".utf8), response(url, 200))
+        case .refusing:
+            try await sleep(0.05)
+            return (Data(refusalBody.utf8), response(url, 403))
         case .reachable:
             try await sleep(0.05)
             let wire = String(data: request.httpBody ?? Data(), encoding: .utf8) ?? ""
@@ -407,7 +417,8 @@ final class PretendMac {
             if let plain = homePlain[kind] {
                 return (Data(plain.body.utf8), response(url, plain.status))
             }
-            var envelope: [String: Any] = ["re": frame["id"] as? String ?? "", "status": 200,
+            var envelope: [String: Any] = ["re": frame["id"] as? String ?? "",
+                                           "status": homeStatus,
                                            "content_type": "application/json",
                                            "body": answerBody(kind)]
             if kind == "state", offersSocket { envelope["relay_ws_url"] = Self.socketAddress }

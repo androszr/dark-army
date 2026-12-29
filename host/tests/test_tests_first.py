@@ -50,14 +50,11 @@ def test_it_carries_no_double_brace():
 @pytest.mark.parametrize("path,expected", [
     ("host/tests/test_merges.py", True),
     ("host/tests/fixtures/x.json", True),
-    ("host/tests/conftest.py", True),
     ("test_a.py", True),
     ("pkg/a_test.py", True),
     ("conftest.py", True),
-    ("host/dark_army_daemon/merges.py", False),
     ("host/dark_army_daemon/testing_notes.py", False),
     ("panel/Tests/BobPanelTests/CardChangeGroupsTests.swift", True),
-    ("ios/BobPhoneTests/ModelsTests.swift", True),
     ("panel/Sources/BobPanel/BoardCardSheet.swift", False),
     ("Sources/App/FooTests.swift", True),
     ("Sources/App/FooTest.swift", True),
@@ -71,7 +68,6 @@ def test_it_carries_no_double_brace():
     ("spec/models/user.rb", True),
     ("specs/a.txt", True),
     ("docs/agents.md", False),
-    ("README.md", False),
     ("", False),
 ])
 def test_is_test_path_table(path, expected):

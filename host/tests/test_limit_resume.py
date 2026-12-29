@@ -1,5 +1,6 @@
 """Dark Army carrying a session on once its usage limit has reset."""
 import asyncio
+import time
 from datetime import datetime
 
 import pytest
@@ -419,3 +420,110 @@ def test_a_session_the_account_handoff_owns_gets_no_resume_and_no_episode(monkey
     snap = _snapshot()
     daemon._decide_limit_resumes(snap)
     assert snap["needs_you"][0]["limit_resume_at"] > 0
+
+
+# -- a stop Dark Army will end by itself is no wait ----------------------------
+
+def _limited(monkeypatch, reachable=True):
+    daemon = _daemon(monkeypatch, reachable)
+    daemon._session_states["s1"].update(
+        state="error", last_event_monotonic=0.0)
+    daemon._decide_limit_resumes(_snapshot())
+    return daemon
+
+
+def _calls(daemon):
+    """Whether the row is in front of the person."""
+    category = daemon._reconciled_categories()["s1"]
+    shown = [c["session_id"] for c in daemon._notification_snapshot()]
+    assert (category == "waiting") is (shown == ["s1"])
+    return category == "waiting"
+
+
+def test_limit_stop_with_a_resume_coming_is_not_a_wait_and_still_fires(
+        monkeypatch):
+    daemon = _limited(monkeypatch)
+    assert not _calls(daemon)
+    assert daemon._reconciled_categories()["s1"] == "sleeping"
+    # Quiet far longer than the finished promotion waits: still not finished,
+    # so the resume is still there to fire.
+    daemon._session_states["s1"]["last_event"] = 0.0
+    buckets = daemon.detailed_snapshot()
+    assert [r["session_id"] for r in buckets["sleeping"]] == ["s1"]
+    assert "s1" in daemon._active_notifications
+    assert daemon.__dict__["_limit_resume"].due_at("s1") is not None
+    # A permission prompt calls at once.
+    monkeypatch.setattr(daemon, "_prompts_by_session", lambda: {"s1": {}})
+    assert _calls(daemon)
+
+
+@pytest.mark.parametrize("how", ["gave up", "switched off", "no card left"])
+def test_limit_stop_that_nothing_will_resume_calls(monkeypatch, how):
+    daemon = _limited(monkeypatch)
+    if how == "gave up":
+        daemon.__dict__["_limit_resume"]._episodes["s1"].gave_up = True
+    elif how == "switched off":
+        daemon.limit_resume_enabled = False
+    else:
+        daemon._active_notifications.clear()
+    category = daemon._reconciled_categories()["s1"]
+    assert category == "waiting"
+
+
+def test_limit_stop_that_keeps_failing_or_is_given_up_on_is_a_wait_once(
+        monkeypatch, caplog):
+    daemon = _daemon(monkeypatch)
+    daemon._active_notifications.clear()
+    daemon._session_states["s1"]["state"] = "working"
+    chimes = []
+    daemon._schedule_notification_sound = lambda: chimes.append(1)
+    stop = {"event": "add", "hook": "StopFailure", "session_id": "s1",
+            "error_kind": "rate_limit", "message": "limit reached|1000000000"}
+
+    async def fail():
+        await daemon._handle_message(stop)
+        # Past the buckets' hysteresis for a fresh failure.
+        daemon._session_states["s1"]["last_event_monotonic"] = 0.0
+
+    async def resumed():
+        daemon._decide_limit_resumes(_snapshot())
+        daemon._limit_resume.note_sent("s1", time.time())
+        await daemon._handle_message({
+            "event": "dismiss", "hook": "UserPromptSubmit",
+            "session_id": "s1"})
+        daemon._decide_limit_resumes(_snapshot())  # the episode is dropped
+        # Nobody typed these, so the count of stops goes on.
+        for mark in ("machine_prompt", "own_prompt"):
+            await daemon._handle_message({
+                "event": "dismiss", "hook": "UserPromptSubmit",
+                "session_id": "s1", mark: True})
+
+    async def recheck():
+        await daemon._recheck_parked_turns()
+        await daemon._recheck_parked_turns()
+
+    with caplog.at_level("INFO"):
+        # Every `continue` hits the limit again, a new episode each time.
+        for _ in range(lr.MAX_ATTEMPTS):
+            asyncio.run(fail())
+            assert not _calls(daemon)
+            asyncio.run(resumed())
+        asyncio.run(fail())
+        assert _calls(daemon) and chimes == [1]
+        # The person's own prompt starts the count again; a hidden stop given
+        # up on later is logged and chimed once, its trailing Stop or not.
+        asyncio.run(daemon._handle_message(
+            {"event": "dismiss", "hook": "UserPromptSubmit",
+             "session_id": "s1"}))
+        caplog.clear()
+        del chimes[:]
+        asyncio.run(fail())
+        asyncio.run(daemon._handle_message(
+            {"event": "add", "hook": "Stop", "session_id": "s1",
+             "message": "done"}))
+        asyncio.run(recheck())
+        assert chimes == []
+        daemon.limit_resume_enabled = False
+        asyncio.run(recheck())
+    assert chimes == [1] and "s1" in daemon._pending_sound_sessions
+    assert caplog.text.count("Needs-you raised for s1: cause=limit") == 1

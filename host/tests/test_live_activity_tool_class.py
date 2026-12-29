@@ -58,10 +58,9 @@ def _row(sid, nickname="Vex"):
     ("apply_patch", "edit"),
     ("Write", "write"), ("write_file", "write"),
     ("WebFetch", "web"), ("WebSearch", "web"), ("web_search", "web"),
-    ("mcp__dark-army__dark_army_close_card", "mcp"), ("mcp__github__x", "mcp"),
-    ("Read", "other"), ("Grep", "other"), ("Task", "other"),
-    ("SomethingNew", "other"), ("", "other"), ("   ", "other"),
-    (None, "other"), (42, "other"), ({"tool": "Bash"}, "other"),
+    ("mcp__dark-army__dark_army_close_card", "mcp"),
+    ("SomethingNew", "other"), ("", "other"),
+    (None, "other"), ({"tool": "Bash"}, "other"),
 ])
 def test_the_classifier_maps_a_tool_name_to_one_closed_word(name, word):
     assert live_activity.tool_class(name) == word

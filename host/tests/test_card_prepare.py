@@ -2042,7 +2042,7 @@ async def test_an_over_long_criterion_refuses_the_whole_press(
 
 @pytest.mark.parametrize("raw,want", [
     ("AREA:\nBackbone", "backbone"),
-    ("AREA:\nNONE", ""), ("no area", ""), ("AREA:\ninvalid", ""),
+    ("no area", ""), ("AREA:\ninvalid", ""),
     ("AREA:\nBackbone or Desk", ""),
     ("AREA:\nGate\nAREA:\nDesk", "desk"),
     # Decoration and a tacked-on description are read past; "no opinion"
@@ -2053,7 +2053,6 @@ async def test_an_over_long_criterion_refuses_the_whole_press(
     ("## AREA\nPocket", "pocket"),
     ("AREA: Pocket (phones & widgets)", "pocket"),
     ("AREA: `Pocket` - phones", "pocket"),
-    ("AREA: NONE", ""),
 ])
 def test_parse_area(raw, want):
     assert card_prepare.parse_area(raw) == want

@@ -103,7 +103,9 @@ def _free_port():
 def test_a_plan_close_during_a_restart_waits_for_the_door(script, home):
     """19 Dec 2026: two planning runs closed out while Dark Army was being
     rebuilt and restarted, found the API door shut for a few seconds and left
-    their tabs open. The read is retried until the daemon is back."""
+    their tabs open. The read is retried until the daemon is back, and until
+    it knows the session again: its first answer after a restart (28 Dec 2026)
+    can have the board and no agent rows."""
     import os
     import subprocess
     import time
@@ -116,8 +118,9 @@ def test_a_plan_close_during_a_restart_waits_for_the_door(script, home):
         run_env.pop(name, None)
     proc = subprocess.Popen(["bash", str(script), *PLAN], env=run_env,
                             stdout=subprocess.PIPE, text=True)
-    time.sleep(3)  # the door is shut: a restart is under way
-    stub = _Stub(dict(_EVERY_REPLY), raw_state=raw, port=port)
+    time.sleep(1)  # the door is shut: a restart is under way
+    early = json.dumps({**json.loads(raw), "agents": {}}).encode()
+    stub = _Stub(dict(_EVERY_REPLY), raw_state=[early, raw], port=port)
     try:
         out, _ = proc.communicate(timeout=30)
     finally:
@@ -131,7 +134,7 @@ def test_a_plan_close_during_a_restart_waits_for_the_door(script, home):
 def test_a_daemon_that_never_answers_still_leaves_the_tab(script, home):
     """The wait is bounded: no daemon at all is still one line and exit 0."""
     result = _run(script, home, _free_port(),
-                  {"DARK_ARMY_CLOSE_OUT_WAIT": "2"}, args=PLAN)
+                  {"DARK_ARMY_CLOSE_OUT_WAIT": "1"}, args=PLAN)
     assert result.returncode == 0
     assert result.stdout.strip() == (
         "close-out: Dark Army's daemon is not answering; nothing closed.")

@@ -361,7 +361,7 @@ struct BobPhoneApp: App {
                         // Provably unpaired, behind the gate: whatever the
                         // delegate or a tray read banked since the un-pair
                         // (an old Mac keeps pushing until its own un-pair;
-                        // the 403 paths unregister nothing) is dropped
+                        // the goodbye path unregisters nothing) is dropped
                         // here, or the next pairing's first drain would
                         // file it under the new token. Not a guard inside
                         // `bank`: the cold launch's `.active` runs before
@@ -1141,7 +1141,7 @@ struct ContentView: View {
         LiveActivityController.shared.endAll(unregistering: true)
         // Everything pairing-scoped goes with the pairing: the snapshot, the
         // bars, the card cache and the command receipts. Without this the
-        // deliberate un-pair dropped less than an involuntary 403 did, and a
+        // deliberate un-pair dropped less than an involuntary one did, and a
         // re-pair against another Mac read the old Mac's cards.
         client.forgetPairedState()
         client.stop()
@@ -1207,7 +1207,9 @@ struct PhoneTabRoot<Content: View>: View {
                         sentence: client.lastError.isEmpty
                             ? "Could not reach the Mac." : client.lastError,
                         phase: client.phase,
-                        onRetry: retryNow)
+                        onRetry: retryNow,
+                        doorRefuses: client.doorRefuses,
+                        onForget: onForget)
                 }
             } else {
                 content()

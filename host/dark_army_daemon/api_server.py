@@ -147,7 +147,8 @@ PAKE_BUSY_REFUSAL = ("too many pairing attempts on this code — start a new one
 # The words the access log and the docs use — the door itself **sends
 # nothing**: it closes the connection unwritten. Any HTTP answer is one the
 # shipped phone stops its walk on and promotes the host for (a 403 even
-# un-pairs it), and a phone paired before tunnels left the candidate list
+# un-pairs a phone from before the sealed goodbye; a newer one walks past an
+# unproven 403), and a phone paired before tunnels left the candidate list
 # still carries one; a transport error is "nothing there, walk on" to every
 # phone generation.
 LAN_TUNNEL_REFUSAL = ("Dark Army's phone door does not answer over a VPN — join "
@@ -4362,8 +4363,9 @@ class ApiServer:
         `X-Bob-Channel`, and every `relay.open_frame` refusal, each in words.
         **Which way it says so depends on whether the frame authenticated.**
         `seal` and `shape` failures — and an unknown channel — could have
-        come from anyone, and are a plain HTTP 403; the phone treats a plain
-        403 as "not paired here". `ctr`, `ts` and an `expect_kind` mismatch
+        come from anyone, and are a plain HTTP 403; a phone forgets on one
+        only when it carries the Mac's sealed goodbye (`_unpaired_answer`;
+        phones from before that forget on any). `ctr`, `ts` and an `expect_kind` mismatch
         are refusals of a frame whose seal *verified*, so they are answered
         as a **sealed** `err` (HTTP 200) with the status inside — `ctr`
         carrying `ctr_expected`, the relay's exact shape, so the phone's
@@ -4397,8 +4399,7 @@ class ApiServer:
             # No device id: the raw header value is derived from the home
             # key and is never logged.
             self._record_access(door, peer, "unpaired")
-            return None, None, (403, "application/json", json.dumps(
-                {"error": "that phone is not paired"}).encode())
+            return None, None, self._unpaired_answer(chan)
         last = devices.last_home_recv_ctr(device_id)
         frame, err = relay.open_frame(key, relay.DIR_PHONE_TO_MAC, wire, last,
                                       ns=relay.HOME)
@@ -4432,6 +4433,19 @@ class ApiServer:
         self._home_admit(device_id, int(frame["ctr"]),
                          durable=(kind in ("action", "upload", "terminal_stream")))
         return device_id, key, frame
+
+    def _unpaired_answer(self, chan: str) -> tuple:
+        """The plain 403 for a phone this Mac does not know. A channel whose
+        pairing a person removed also gets the sealed goodbye kept for it,
+        which only that phone can open; without one the bytes are unchanged.
+        It sits on an existing refusal's return: it arms no lease, notes no
+        counter and stamps nothing."""
+        body = {"error": "that phone is not paired"}
+        wire = devices.goodbye_for(chan)
+        if wire:
+            body["goodbye"] = wire
+            self._daemon.note_goodbye_sent(chan)
+        return 403, "application/json", json.dumps(body).encode()
 
     def _home_admit(self, device_id: str, ctr: int, *, durable: bool) -> None:
         """What accepting one verified home frame does — the counter note,
@@ -4625,8 +4639,8 @@ class ApiServer:
         fresh = devices.home_key(device_id)
         if fresh is None or fresh != key:
             self._record_access(door, peer, "unpaired")
-            return None, None, (403, "application/json", json.dumps(
-                {"error": "that phone is not paired"}).encode())
+            return None, None, self._unpaired_answer(
+                request.headers.get("x-bob-channel", ""))
         self._home_admit(device_id, int(frame["ctr"]), durable=True)
         return device_id, key, frame
 
@@ -5118,10 +5132,10 @@ class ApiServer:
         # leading slash is typed, the same
         # way the desk types one. An open permission prompt is
         # `TERMINAL_PROMPT_REFUSAL`. A **control character** — any C0 byte
-        # or DEL; two Ctrl-Cs quit the CLI, Escape cancels a turn, an arrow
-        # sequence recalls history — is `TERMINAL_CONTROL_REFUSAL`,
-        # `message_card`'s own test. From the phone the verb types printable
-        # text and one Enter, and nothing else. No parenthesis in this block:
+        # but a tab or a line break, or DEL; two Ctrl-Cs quit the CLI, Escape
+        # cancels a turn, an arrow sequence recalls history — is
+        # `TERMINAL_CONTROL_REFUSAL`. From the phone the verb types printable
+        # text, tabs, line breaks and one Enter. No parenthesis in this block:
         # `test_phone_needs_you` slices the tuple at the first one.
         "terminal_input",
         "reply", "permission_verdict", "dismiss", "close_terminal", "low_priority", "switch_local",
@@ -5463,7 +5477,8 @@ class ApiServer:
         # card, an ad-hoc terminal or Lead Agents. A leading
         # slash is typed, the same way the desk types one. An open
         # permission prompt is `TERMINAL_PROMPT_REFUSAL`; a control
-        # character is `TERMINAL_CONTROL_REFUSAL`. Away it rides the lease
+        # character other than a tab or a line break is
+        # `TERMINAL_CONTROL_REFUSAL`. Away it rides the lease
         # like every other write. A keystroke is not idempotent, so the
         # phone always carries a receipt token on this verb — see
         # `command_receipts`.
@@ -8651,7 +8666,7 @@ class ApiServer:
             # `_board_fields`.
             before_id = str(payload.get("before_id") or "")
             ok, detail = await self._daemon.move_queued_card(
-                card_id, before_id)
+                card_id, before_id, by=by)
             body = json.dumps({"ok": ok, "detail": detail}).encode()
             return (200 if ok else 409), "application/json", body
         if action == "board_manual_clear":

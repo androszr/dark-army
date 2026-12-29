@@ -59,6 +59,23 @@ final class CardStateRuleTests: XCTestCase {
         let wire = #"{"id":"c1","column_name":"done","review_verdict":"stop","limits_stop":"approved"}"#
         let approved = try? JSONDecoder().decode(BoardCard.self, from: Data(wire.utf8))
         XCTAssertEqual(approved.map { read($0).kind }, .ready)
+
+        // The Mac's one status, from the wire: merging, in line, held.
+        let spotted = #"{"id":"c1","column_name":"done","lead_label":"Delta","merge_spot":{"state":"held","place":2,"why":"waits for the restart","action":"next"}}"#
+        var held = try? JSONDecoder().decode(BoardCard.self, from: Data(spotted.utf8))
+        XCTAssertEqual(held.map { read($0).short }, "2nd in line")
+        XCTAssertEqual(held.map { read($0).detail },
+                       "waits for the restart \u{00B7} Delta")
+        XCTAssertEqual(held.map { CardStateRule.offersReviewMerge($0) }, false)
+        XCTAssertEqual(held.map { CardStateRule.offersMergeNext($0) }, true)
+        held?.mergeSpot = MergeSpot(state: "held")
+        XCTAssertEqual(held.map { read($0).short }, "Delta has it")
+        held?.mergeSpot = MergeSpot(state: "merging", step: "the tests")
+        XCTAssertEqual(held.map { read($0).short }, "Merging")
+        XCTAssertEqual(held.map { CardStateRule.band($0, read($0)) }, .now)
+        // A card on its way in says so, over an open check.
+        held?.manualCheckDue = true
+        XCTAssertEqual(held.map { read($0).kind }, .merging)
     }
 
     func testEveryKindHasWords() {

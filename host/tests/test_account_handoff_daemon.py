@@ -73,6 +73,12 @@ class FakePty:
     def terminals(self):
         return list(self.terms.values())
 
+    def __len__(self):
+        return len(self.terms)
+
+    def __bool__(self):
+        return True
+
     def unbind(self, sid):
         for term in self.terms.values():
             if term.session_id == sid:
@@ -1453,3 +1459,353 @@ async def test_the_lead_keeps_its_face_across_the_move(world, monkeypatch):
     new_sid = w.d._mission["extras"][0]["session_id"]
     assert new_sid != "old"
     assert w.d._identities.assigned()[new_sid] == alpha
+
+
+# ── before the limit: the Chief Agent and Lead Agents ────────────────────
+# (plans/2026-12-28-early-account-move-chief-lead-2-early-move.md)
+
+
+def _near(w, five=82.0, work=10.0, **over):
+    """Main nearing its five-hour limit, Work with room; the tab's category
+    is what `w.category` says."""
+    w.category = "sleeping"
+    w.d._account_ledger["main"]["reading"] = dict(
+        MAIN_READING, five_hour_pct=five, **over)
+    w.d._account_ledger["ab12"]["reading"] = dict(
+        WORK_READING, five_hour_pct=work)
+    w.d._reconciled_categories = lambda: SimpleNamespace(
+        get=lambda *_: w.category)
+
+
+def _early_tab(w, five=82.0, **entry):
+    _moving_tab(w, **entry)
+    _near(w, five=five)
+
+
+async def _tick(w, category="sleeping", sid="old"):
+    snap = {category: [w.row(sid)]}
+    w.d._decide_account_handoffs(snap)
+    await w.flush()
+    return snap[category][0].get("handoff_line", "")
+
+
+async def _quiet_ask(w):
+    """The quiet wait is over at once: one tick to start it, one to ask."""
+    w.mp.setattr(ah, "QUIET_SECONDS", 0.0)
+    await _tick(w)
+    await _tick(w)
+    w.d._prompt_submits["old"] = 1            # the ask, taken as a prompt
+    w.reply_with(BRIEF)
+
+
+@pytest.mark.asyncio
+async def test_early_a_lead_tab_at_82_moves_to_the_roomiest_account(world):
+    w = world
+    _early_tab(w)
+    await _tick(w, "running")
+    assert w.typed == []
+    assert await _tick(w) == (
+        "Moving to Work before the limit: waiting for a quiet moment")
+    await _tick(w)
+    assert w.typed == []                      # not quiet for long enough
+    await _quiet_ask(w)
+    assert len(w.typed) == 1 and ah.MARKER in w.typed[0]
+    await _tick(w, "running")
+    assert w.spawned == []                    # still writing its notes
+    new_sid = await _move(w)
+    assert len(w.spawned) == 1
+    argv = w.spawned[0]["argv"]
+    assert argv[:2] == ["/usr/bin/env",
+                        f"CLAUDE_CONFIG_DIR={os.path.realpath(w.work)}"]
+    assert "was nearing its limit" in argv[-1]
+    entry = w.d._mission["extras"][0]
+    assert new_sid != "old" and (entry["id"], entry["name"]) == ("t1", "Side")
+    detail = dict(w.events)
+    assert detail["session_handed_off"]["detail"]["mode"] == "approaching"
+    assert detail["session_moved_early"]["detail"] == {
+        "kind": "lead_tab", "outcome": "moved", "window": "five_hour",
+        "margin": 72, "tries": 1}
+    assert await _tick(w, sid=new_sid) == (
+        "Took over from Main at 82% of five hours, before its limit")
+
+
+@pytest.mark.asyncio
+async def test_early_the_chief_moves_as_himself_and_his_held_lines_follow(world):
+    w = world
+    _early_tab(w, chief=True)
+    delivered = []
+
+    async def deliver(bob, text):
+        delivered.append((bob, text))
+        return True
+
+    w.d._chief_deliver = deliver
+    await _quiet_ask(w)
+    state = w.d._chief_state()
+    state.update(sid="old", cards={}, wait={})
+    w.d._chief_gather(state, ["an update for him"], 0.0)
+    await w.d._chief_pass(time.time())
+    assert delivered == []
+    new_sid = await _move(w)
+    assert chief.AGENT_NAME in w.spawned[0]["argv"]
+    assert state["sid"] == new_sid and "an update for him" in state["lines"]
+    assert dict(w.events)["session_moved_early"]["detail"]["kind"] == "chief"
+
+
+@pytest.mark.asyncio
+async def test_early_no_move_without_margin_or_with_an_unknown_reading(world):
+    w = world
+    _early_tab(w)
+    for work in ({"five_hour_pct": 63.0}, {}):
+        w.d._account_ledger["ab12"]["reading"] = work
+        assert await _tick(w) == ""
+        assert w.d._handoff_policy().episode("old") is None
+    # A resting move is let go when the reason for it goes.
+    _near(w)
+    await _tick(w)
+    assert w.d._handoff_policy().episode("old") is not None
+    _near(w, work=70.0)
+    assert await _tick(w) == ""
+    assert w.d._handoff_policy().episode("old") is None
+    assert w.typed == [] and w.events == []
+
+
+@pytest.mark.asyncio
+async def test_early_never_while_a_question_prompt_or_unread_reply_is_open(world):
+    w = world
+    _early_tab(w)
+    w.mp.setattr(ah, "QUIET_SECONDS", 0.0)
+
+    async def ticks(category="sleeping"):
+        for _ in range(3):
+            await _tick(w, category)
+        assert w.typed == [] and w.spawned == []
+
+    await ticks("running")
+    await ticks("waiting")
+    w.d._pending_questions["old"] = {"question": "which?"}
+    await ticks()
+    w.d._pending_questions.clear()
+    w.d._active_notifications["old"] = {"hook": "Stop", "message": "done"}
+    await ticks()
+    w.d._active_notifications.clear()
+    w.mp.setattr(w.d, "_prompts_by_session", lambda: {"old": [{}]})
+    await ticks()
+    w.mp.setattr(w.d, "_prompts_by_session", lambda: {})
+    w.d._chief_state()["delegations"]["old"] = {"target": "mission"}
+    assert w.d._handoff_policy().episode("old") is not None
+    await ticks()                             # a hand-off of the Chief's open
+    assert w.d._handoff_policy().episode("old") is None
+    w.d._chief_state()["delegations"].clear()
+    w.d._input_draft = lambda sid="", handle="": True     # words unsent
+    await ticks()
+    assert w.d._handoff_policy().episode("old").state == ah.ARMED
+
+
+@pytest.mark.asyncio
+async def test_early_turn_running_at_spawn_pauses_and_closes_nothing_old(world):
+    w = world
+    _early_tab(w)
+    await _quiet_ask(w)
+    spawn = dispatch.spawn_local
+
+    async def spawn_as_a_watch_begins(root, argv, name, **kw):
+        w.category = "running"
+        return await spawn(root, argv, name, **kw)
+
+    w.mp.setattr(dispatch, "spawn_local", spawn_as_a_watch_begins)
+    await _move(w)
+    ep = w.d._handoff_policy().episode("old")
+    assert ep.state == ah.PAUSED
+    assert await _tick(w, "running") == (
+        "Moving to Work before the limit: waiting until the agent has "
+        "finished its step")
+    assert w.pty.closed == ["h2"] and not w.pty.terms["h1"].exited
+    assert w.d._mission["extras"][0]["session_id"] == "old"
+    assert "session_moved_early" not in w.kinds()
+
+
+@pytest.mark.asyncio
+async def test_early_not_needed_when_the_source_reset_before_the_launch(world):
+    w = world
+    _early_tab(w)
+    await _quiet_ask(w)
+    write = w.d._handoff_write_brief
+
+    def reset_then_write(ep, card):
+        _near(w, five=5.0)
+        return write(ep, card)
+
+    w.mp.setattr(w.d, "_handoff_write_brief", reset_then_write)
+    await _move(w)
+    assert w.spawned == []
+    assert dict(w.events)["session_moved_early"]["detail"] == {
+        "kind": "lead_tab", "outcome": "failed", "window": "five_hour",
+        "margin": 72, "tries": 1, "reason": "not_needed"}
+    # A move that gave up never holds back the limit's own.
+    w.mp.setattr(w.d, "_handoff_write_brief", write)
+    _near(w, five=100.0)
+    w.d._session_states["old"]["transcript_path"] = ""     # Main's own again
+    w.d._active_notifications["old"] = {
+        "hook": "StopFailure", "error_kind": "rate_limit", "message": "x"}
+    await _tick(w, "waiting")
+    ep = w.d._handoff_policy().episode("old")
+    assert len(w.spawned) == 1
+
+
+@pytest.mark.asyncio
+async def test_early_does_not_move_back_before_the_left_account_resets(world):
+    w = world
+    _early_tab(w)
+    await _quiet_ask(w)
+    new_sid = await _move(w)
+    policy = w.d._handoff_policy()
+    policy._lineage["tab:t1"] -= ah.LINEAGE_COOLDOWN_SECONDS + 1
+    _near(w, five=0.0, work=85.0)
+    w.d._session_account = lambda sid: "ab12"
+    await _tick(w, sid=new_sid)
+    assert policy.episode(new_sid) is None
+    policy._left["tab:t1"]["main"] = time.time() - 1
+    await _tick(w, sid=new_sid)
+    assert policy.episode(new_sid).to_id == "main"
+
+
+@pytest.mark.asyncio
+async def test_early_switch_off_or_master_off_opens_nothing(world):
+    w = world
+    _early_tab(w)
+    for name in ("account_early_move_enabled", "launch_accounts_enabled"):
+        setattr(w.d, name, False)
+        assert await _tick(w) == ""
+        assert w.d._handoff_policy().episode("old") is None
+        setattr(w.d, name, True)
+    # Switched off over a resting move, it goes.
+    await _tick(w)
+    w.d.account_early_move_enabled = False
+    await _tick(w)
+    assert w.d._handoff_policy().episode("old") is None
+    # "Hand off running sessions now" outranks a resting move.
+    w.d.account_early_move_enabled = True
+    await _tick(w)
+    ok, _words = await w.d.account_handoff_now()
+    assert ok
+    await _tick(w)
+    policy = w.d._handoff_policy()
+    assert policy.episode("old").mode == "manual"
+    # So does the hand-off switch's own move, once a working tab passes the
+    # person's limit: a busy one may never be quiet for two minutes.
+    policy._episodes.clear()
+    for on, mode in ((False, "approaching"), (True, "five_hour")):
+        w.d.account_handoff_enabled = on
+        _near(w)
+        await _tick(w)
+        _near(w, five=91.0)
+        await _tick(w, "running")
+        assert policy.episode("old").mode == mode
+
+
+@pytest.mark.asyncio
+async def test_early_the_delivery_lead_scout_and_cards_are_untouched(world):
+    w = world
+    w.d.account_handoff_enabled = False
+    for mark in ("delivery", "scout"):
+        _early_tab(w, **{mark: True})
+        await _tick(w)
+        assert w.d._handoff_policy().episode("old") is None
+    w.d._mission = {}
+    w.run_card("card-sid")
+    await _tick(w, sid="card-sid")
+    assert w.d._handoff_policy().episode("card-sid") is None
+
+
+@pytest.mark.asyncio
+async def test_early_on_a_lead_stopped_on_its_limit_moves_without_handoff(world):
+    w = world
+    w.d.account_handoff_enabled = False
+    _early_tab(w, five=100.0)
+    w.d._active_notifications["old"] = {
+        "hook": "StopFailure", "error_kind": "rate_limit", "message": "x"}
+    await _tick(w, "waiting")
+    assert len(w.spawned) == 1
+    assert w.kinds() == ["session_handed_off"]
+    assert w.events[0][1]["detail"]["mode"] == "rate_limit"
+
+
+@pytest.mark.asyncio
+async def test_early_moves_on_the_rows_as_the_daemon_buckets_them(world):
+    """A tab resting two minutes is filed under finished, and a brief that
+    asks something files it under waiting. Both are a turn that has ended."""
+    w = world
+    _early_tab(w)
+    # Only a move before the limit reads a resting row: an ordinary move that
+    # gave up is forgotten there, and a card run's resting row is left alone,
+    # "hand off now" or not.
+    policy = w.d._handoff_policy()
+    w.run_card("card-sid")
+    w.pty.add(FakeTerm("h3", "do the thing", 4242, "card-sid"))
+    policy.open(ah.Episode(sid="old", kind="mission_tab", mode="five_hour",
+                           lineage="tab:a", to_id="b", to_label="B",
+                           from_id="a", from_label="A", pct=90.0,
+                           opened_at=time.time(), state=ah.GAVE_UP))
+
+    def resting(sid):
+        w.d._decide_account_handoffs(
+            {"finished": [dict(w.row(sid), alive=True)]})
+        return policy.episode(sid)
+
+    assert resting("old") is None and not w.d._handoff_queue_list()
+    w.d._handoff_manual_set().add("card-sid")
+    assert resting("card-sid") is None and not w.d._handoff_queue_list()
+    w.d._handoff_manual_set().clear()
+    del w.d._session_states["card-sid"], w.pty.terms["h3"]
+    w.pty.terms["h1"].session_id = "old"
+    del w.d._reconciled_categories
+    w.d._event_log = None
+    w.mp.setattr(ah, "QUIET_SECONDS", 0.0)
+    w.mp.setattr(session_io, "can_send_text", lambda pid: False)
+
+    def rest(state, seconds=200.0):
+        w.d._session_states[state].update(
+            state="idle", last_event=time.time() - seconds,
+            last_event_monotonic=time.monotonic() - seconds)
+
+    async def tick():
+        snap = w.d._enrich_agent_stubs(w.d._collect_agent_stubs())
+        await w.flush()
+        return [b for b, rows in snap.items()
+                for r in rows if r.get("session_id") == "old"]
+
+    rest("old")
+    assert await tick() == ["finished"]
+    # Past the staleness timeout a tab in Dark Army's own terminal is kept,
+    # so no roster-only row replaces it and its move waits on.
+    rest("old", 400.0)
+    w.d._evict_stale_sessions()
+    assert "old" in w.d._session_states
+    assert await tick() == ["finished"]
+    assert len(w.typed) == 1
+    w.d._prompt_submits["old"] = 1
+    w.reply_with(BRIEF + "\nShall we? Yes?")
+    rest("old", 10.0)
+    w.d._session_states["old"]["turn_asked"] = True
+    assert await tick() == ["waiting"]
+    assert len(w.spawned) == 1
+    assert w.d._mission["extras"][0]["session_id"] != "old"
+
+
+@pytest.mark.asyncio
+async def test_a_card_limit_opens_beside_a_resting_early_episode(world):
+    w = world
+    _early_tab(w)
+    await _tick(w)
+    w.run_card("card-sid")
+    w.pty.terms["h1"].session_id = "old"
+    w.pty.add(FakeTerm("h3", "do the thing", 4242, "card-sid"))
+    w.d._active_notifications["card-sid"] = {
+        "hook": "StopFailure", "error_kind": "rate_limit", "message": "x"}
+    w.d._decide_account_handoffs({"sleeping": [w.row()],
+                                  "waiting": [w.row("card-sid")]})
+    policy = w.d._handoff_policy()
+    assert policy.episode("card-sid").mode == "rate_limit"
+    assert [v for v, *_ in w.d._handoff_queue_list()] == [ah.COMPOSE]
+    assert policy.episode("old").state == ah.ARMED
