@@ -433,6 +433,9 @@ struct CommView: View {
             composerFocused = false
             fullHeight = false
             arm.disarm()
+            // A talk link still waiting for him to start is over: he must not
+            // pull the person back and open the microphone.
+            _ = router.takeTalk()
             if DictationEngine.shared.isListening("comm.ask") {
                 DictationEngine.shared.stop(.system)
             }
@@ -1552,7 +1555,8 @@ struct CommView: View {
             await DictationEngine.shared.start(
                 field: "comm.ask",
                 text: Binding(get: { drafts.text(key) }, set: { drafts.setText($0, for: key) }))
-            if ask != .none { DictationEngine.shared.stop(.system) }
+            // The start waits for consent: what changed meanwhile ends it.
+            if ask != .none || pane == .queue { DictationEngine.shared.stop(.system) }
             // Armed only once listening really began (a refusal leaves it off).
             armedTalk = DictationEngine.shared.isListening("comm.ask")
         }

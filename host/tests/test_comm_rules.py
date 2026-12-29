@@ -626,6 +626,8 @@ def test_a_question_taken_to_his_chat_lands_where_the_chat_is():
     phone = _code((REPO / "ios/BobPhone/CommView.swift").read_text())
     arm = phone.split("private func armTalkIfAsked()", 1)[1].split("private func ", 1)[0]
     assert arm.index("takeTalk()") < arm.index(".start(")
+    # A start that outlasted a switch to the queue is stopped.
+    assert "pane == .queue" in arm.split(".start(", 1)[1]
     # The queue is a side of the tab; a talk link shows the chat first.
     heard = phone.split(".onChange(of: router.talkSignal)", 1)[1].split(".onChange(", 1)[0]
     assert heard.index("pane = .chat") < heard.index("armTalkIfAsked()")

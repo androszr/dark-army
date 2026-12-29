@@ -233,6 +233,18 @@ final class MessageFieldFocusTests: XCTestCase {
         client.snapshot = try chiefSnapshot(asks: [ask("q0"), ask("q1")])
         pause(0.2)
         XCTAssertFalse(fields(window).contains("my own words"))
+
+        // A talk link while he is off waits for him; going to the queue
+        // meanwhile ends it, so the microphone never opens under the queue.
+        client.snapshot = try JSONDecoder().decode(Snapshot.self, from: Data(
+            #"{"generated_at": 1, "mission": {"available": true}}"#.utf8))
+        PhoneRouter.shared.open(try XCTUnwrap(URL(string: "bobphone://chief?talk=1")))
+        pause(0.3) { !has("queue", in: window) }
+        XCTAssertFalse(has("queue", in: window), "a talk link shows the chat")
+        PhoneRouter.shared.openQuestions()
+        pause(0.3) { has("queue", in: window) }
+        XCTAssertFalse(PhoneRouter.shared.takeTalk())
+        _ = PhoneRouter.shared.take()
     }
 
     func testARefusedMessageBroughtBackByEditSurvivesEveryShapeAndSend() throws {
