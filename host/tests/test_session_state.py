@@ -170,8 +170,8 @@ async def test_a_short_sequence_ends_where_the_last_event_says(messages, after):
 
 
 @pytest.mark.parametrize("entry", [
-    _now("error"), _now("working", subagents={"kid-1", "kid-2"}),
-], ids=["error", "with-children"])
+    _now("working", subagents={"kid-1", "kid-2"}),
+], ids=["with-children"])
 @pytest.mark.asyncio
 async def test_session_end_forgets_the_session_whatever_it_was_doing(entry):
     d = _daemon(one=entry)
@@ -723,6 +723,8 @@ async def test_a_fresh_wait_card_is_withheld_not_dismissed():
     # The 60 s reminder, and a helper's call beside an open question.
     ("idle", _stop("Notification", "s1"), True),
     ("waiting", _tool("tool_done", "Bash", "s1", agent_id="a1"), True),
+    # A helper starting or stopping beside it.
+    ("error", _tool("subagent_start", "", "s1", agent_id="a1"), True),
     # A new wait, and work, start the clock again.
     ("waiting", _tool("tool_use", "AskUserQuestion", "s1"), False),
     ("idle", _tool("tool_use", "Bash", "s1"), False),

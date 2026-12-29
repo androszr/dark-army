@@ -706,10 +706,14 @@ async def test_never_in_the_queue_a_settle_block(world):
 
 @pytest.mark.asyncio
 async def test_never_in_the_queue_a_settle_block_the_person_typed_for(world):
-    world.rows(words=_block(chief.SETTLE_MARKER, "Which goes first?"))
+    bold = f"**{chief.SETTLE_MARKER}**"
+    world.rows(words=_block(bold, "Should Release 2 go first?"))
     lines = world.d._chief_asks(world.d._chief_state())
     assert len(lines) == 1 and chief.SETTLE_WORDS in lines[0]
     assert not world.d._chief_state()["open_asks"]
+    world.rows(words=_block(bold, "May I delete the branch?"))
+    world.d._chief_asks(world.d._chief_state())
+    assert len(world.d._chief_state()["open_asks"]) == 1
 
 
 @pytest.mark.parametrize("words,refuse", [

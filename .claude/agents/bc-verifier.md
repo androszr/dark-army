@@ -175,7 +175,8 @@ Notes on the standing checks, learned the hard way:
   not touch it — including a phone grep whose dirty source is a sibling
   under `ios/BobPhone/` outside this delta, or a test whose dirty source is a
   sibling under `docs/` or the agent trees `.claude/agents/`,
-  `.codex/agents/`, `.grok/agents/`) or `YOURS`. Quote the line as the
+  `.codex/agents/`, `.grok/agents/`; or a test green at baseline and
+  red at clean HEAD, broken by a commit landed since) or `YOURS`. Quote the line as the
   row's evidence; the log it names is on disk. Never wave a bare red through.
 - **Never grep `host/` wholesale.** `host/dist/` holds the frozen py2app bundle —
   numpy and friends — and `host/build/` its intermediates. A repo-wide

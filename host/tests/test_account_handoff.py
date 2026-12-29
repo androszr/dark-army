@@ -785,3 +785,198 @@ def test_the_busy_line_has_words():
     assert "Yahoo" in text and "waiting for another start to finish" in text
     assert ah.reason_words("no_room") == "no account has room"
     assert ah.reason_words("odd") == "odd"
+
+
+# ── moving the Chief Agent and Lead Agents before their limit ────────────
+
+
+def early_pick(readings, accounts=(WORK, SIDE), *, choice="auto", avoid=None):
+    return ah.roomiest("main", list(accounts), readings, choice=choice,
+                       five_mark=80, seven_mark=93, avoid=avoid or {}, now=NOW)
+
+
+def test_early_marks_and_early_trigger():
+    """80 and 93, never later than the person's own launch thresholds, and
+    never on a window that is unknown."""
+    assert ah.early_marks(90, 97) == (80, 93)
+    assert ah.early_marks(70, 85) == (70, 85)
+    assert ah.early_trigger(reading(79.9, 92), 80, 93, NOW) == ""
+    assert ah.early_trigger(reading(80, 93), 80, 93, NOW) == "five_hour"
+    assert ah.early_trigger(reading(10, 93), 80, 93, NOW) == "seven_day"
+    assert ah.early_trigger(None, 80, 93, NOW) == ""
+    assert ah.early_trigger(reading(99, five_reset=NOW - 1), 80, 93, NOW) == ""
+
+
+def test_roomiest_picks_the_most_room_and_needs_a_20_point_margin():
+    account, margin = early_pick({"main": reading(85), "ab12": reading(40, 10),
+                                  "cd34": reading(10, 20)})
+    assert account["id"] == "cd34" and margin == 65
+    assert early_pick({"main": reading(85), "ab12": reading(66)})[0] is None
+    assert early_pick({"main": reading(85), "ab12": reading(65)})[1] == 20
+    # A tie goes to the person's order: the pinned account before the rest.
+    tie = {"main": reading(85), "ab12": reading(10), "cd34": reading(10)}
+    assert early_pick(tie)[0]["id"] == "ab12"
+    assert early_pick(tie, choice="cd34")[0]["id"] == "cd34"
+
+
+def test_roomiest_skips_marked_or_unread_accounts_and_avoids_the_account_left():
+    source = reading(95, 50)
+    assert early_pick({"main": source, "ab12": reading(10, 93)})[0] is None
+    assert early_pick({"main": source})[0] is None
+    assert early_pick({"ab12": reading(10)})[0] is None      # source unread
+    both = {"main": source, "ab12": reading(10), "cd34": reading(30)}
+    assert early_pick(both, avoid={"ab12": NOW + 1})[0]["id"] == "cd34"
+    assert early_pick(both, avoid={"ab12": NOW})[0]["id"] == "ab12"
+
+
+def test_switch_on_rules():
+    def on(role, mode, handoff, early):
+        return ah.switch_on(role, mode, handoff=handoff, early=early)
+
+    # Before the limit: the early switch, and only the Chief or a Lead.
+    assert on(True, ah.APPROACHING, False, True)
+    assert not on(True, ah.APPROACHING, True, False)
+    assert not on(False, ah.APPROACHING, True, True)
+    # On the limit: either switch for them, the hand-off switch for the rest.
+    assert on(True, "rate_limit", False, True)
+    assert on(True, "rate_limit", True, False)
+    assert not on(False, "rate_limit", False, True)
+    assert on(False, "rate_limit", True, False)
+    assert not on(True, "five_hour", False, True)
+
+
+def early(sid="s1", lineage="tab:t1", **over):
+    fields = dict(sid=sid, kind="mission_tab", mode=ah.APPROACHING,
+                  lineage=lineage, to_id="ab12", to_label="Work",
+                  from_id="main", from_label="Main", pct=82.0, opened_at=NOW,
+                  early_ok=True, window="five_hour", margin=60)
+    fields.update(over)
+    return ah.Episode(**fields)
+
+
+def early_policy(*episodes):
+    policy = ah.HandoffPolicy()
+    policy.early_enabled = True
+    for ep in episodes or (early(),):
+        policy.open(ep, 0)
+    return policy
+
+
+def asked_early(policy, sid="s1", at=NOW):
+    assert policy.consider(sid, IDLE, at) == ah.WAIT
+    assert policy.consider(sid, IDLE, at + ah.QUIET_SECONDS) == ah.ASK
+    return at + ah.QUIET_SECONDS
+
+
+def test_an_early_episode_asks_only_after_quiet_seconds_idle():
+    policy = early_policy()
+    # Resting for hours is not being aged out; working restarts the wait.
+    later = NOW + 5 * ah.GIVE_UP_SECONDS
+    assert policy.consider("s1", IDLE, later) == ah.WAIT
+    assert policy.consider("s1", IDLE, later + ah.QUIET_SECONDS - 1) == ah.WAIT
+    assert policy.consider("s1", WORKING, later + 200) == ah.WAIT
+    assert policy.consider("s1", IDLE, later + 300) == ah.WAIT
+    typed = ah.Facts(idle=True, submits=1)
+    assert policy.consider("s1", typed, later + 300 + ah.QUIET_SECONDS) == ah.WAIT
+    asked = later + 300 + 2 * ah.QUIET_SECONDS
+    assert policy.consider("s1", typed, asked) == ah.ASK
+    assert policy.episode("s1").opened_at == asked      # aged from the ask
+
+
+def test_an_early_ask_launches_only_once_the_reply_turn_has_ended():
+    policy = early_policy()
+    at = asked_early(policy)
+    writing = ah.Facts(closing_words=BRIEF, submits=1)
+    assert policy.consider("s1", writing, at + 5) == ah.WAIT
+    assert policy.consider("s1", ah.Facts(submits=1),
+                           at + ah.BRIEF_TIMEOUT_SECONDS + 1) == ah.WAIT
+    done = ah.Facts(idle=True, closing_words=BRIEF, submits=1)
+    assert policy.consider("s1", done, at + 400) == ah.LAUNCH
+    # A person typing after the ask pauses it, and the quiet that re-arms it
+    # is not asked for twice.
+    policy = early_policy()
+    at = asked_early(policy)
+    typed = ah.Facts(idle=True, submits=2)
+    assert policy.consider("s1", typed, at + 1) == ah.WAIT
+    assert policy.episode("s1").state == ah.PAUSED
+    assert policy.consider("s1", typed, at + 2) == ah.WAIT
+    assert policy.consider("s1", typed, at + 2 + ah.QUIET_SECONDS) == ah.ASK
+
+
+def test_a_resting_early_episode_is_not_in_flight_and_waits_for_the_slot():
+    policy = early_policy()
+    assert policy.in_flight() == 0 and not policy.owns("s1")
+    assert [e.sid for e in policy.handing_off()] == ["s1"]
+    policy.enabled = True
+    policy.open(episode("card", "rate_limit"), 0)
+    assert policy.consider("card", ah.Facts(limit_card=True), NOW) == ah.COMPOSE
+    assert policy.consider("s1", IDLE, NOW) == ah.WAIT
+    assert policy.consider("s1", IDLE, NOW + ah.QUIET_SECONDS) == ah.WAIT
+    # Nor does its own limit push past the slot.
+    hit = ah.Facts(limit_card=True)
+    assert policy.consider("s1", hit, NOW + ah.QUIET_SECONDS) == ah.WAIT
+    policy.note_done("card")
+    assert policy.consider("s1", IDLE, NOW + ah.QUIET_SECONDS + 1) == ah.ASK
+    assert policy.in_flight() == 1 and policy.owns("s1")
+
+
+def test_an_early_episode_meeting_a_limit_card_becomes_rate_limit_and_composes():
+    policy = early_policy()
+    late = NOW + 3 * ah.GIVE_UP_SECONDS
+    assert policy.consider("s1", ah.Facts(limit_card=True), late) == ah.COMPOSE
+    assert policy.episode("s1").mode == "rate_limit"
+    # The same once it has been asked: the turn has ended on the limit.
+    policy = early_policy()
+    at = asked_early(policy)
+    hit = ah.Facts(limit_card=True, submits=1)
+    assert policy.consider("s1", hit, at + 1) == ah.COMPOSE
+    assert policy.episode("s1").mode == "rate_limit"
+
+
+def test_note_bound_records_the_account_left():
+    policy = early_policy(early(from_reset_at=NOW + 900),
+                          early("s2", from_id="ab12"))
+    policy.note_bound("s1", NOW)
+    assert policy.left_avoid("tab:t1", NOW) == {"main": NOW + 900}
+    # A second move adds to it; with no reset known it is five hours.
+    policy.note_bound("s2", NOW + 1)
+    assert policy.left_avoid("tab:t1", NOW + 1) == {
+        "main": NOW + 900, "ab12": NOW + 1 + ah.FIVE_HOUR_SECONDS}
+    assert policy.left_avoid("tab:t1", NOW + 901) == {
+        "ab12": NOW + 1 + ah.FIVE_HOUR_SECONDS}
+    assert policy.left_avoid("mission", NOW) == {}
+
+
+def test_drop_and_the_release_of_a_given_up_early_episode():
+    policy = early_policy()
+    policy.drop("s1")
+    assert not policy.seen("s1")
+    policy = early_policy()
+    asked_early(policy)
+    policy.drop("s1")                                   # asked: it stays
+    assert policy.seen("s1")
+    policy.fail("s1", "timed_out", NOW)
+    policy.drop("s1")
+    live = {"s1"}
+    policy.forget(live, NOW + ah.LINEAGE_COOLDOWN_SECONDS - 1)
+    assert policy.seen("s1")
+    policy.forget(live, NOW + ah.LINEAGE_COOLDOWN_SECONDS)
+    assert not policy.seen("s1")
+
+
+def test_the_early_words():
+    assert ah.line("quiet", to_label="Work") == (
+        "Moving to Work before the limit: waiting for a quiet moment")
+    assert ah.line("took_over", from_label="Main", trigger=ah.APPROACHING,
+                   pct=82.4, window="five_hour") == (
+        "Took over from Main at 82% of five hours, before its limit")
+    brief = ah.compose_brief(card=None, plan_path="", closing_words="",
+                             recent_texts=[], branch="", from_label="Main",
+                             trigger=ah.APPROACHING)
+    assert "was nearing its limit" in brief
+    kw = dict(from_label="Main", to_label="Work", brief_path="/tmp/b.md")
+    assert "because Main was nearing its limit." in ah.handoff_prompt(
+        "x", early=True, **kw)
+    assert "because Main reached its limit." in ah.handoff_prompt("x", **kw)
+    assert ah.reason_words("turn_running") == "the agent started working again"
+    assert ah.reason_words("not_needed") == "its account no longer needs it"

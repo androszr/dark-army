@@ -100,7 +100,7 @@ _SIDECARS = ("-wal", "-shm")
 #: `DEFAULTS`; `test_backups.py` pins that every name is there.
 CONSENT_PREFERENCE_KEYS = ("lan_access", "remote_access", "relay_ws",
                            "phone_push", "channel_enabled", "typed_reply",
-                           "board_dispatch")
+                           "board_dispatch", "account_early_move_enabled")
 
 RESTORE_WHILE_RUNNING_REFUSAL = (
     "Dark Army is running. Quit it first (the panel's Quit, or the kill "

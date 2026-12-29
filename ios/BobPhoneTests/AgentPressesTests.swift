@@ -250,7 +250,7 @@ final class AgentPressesTests: XCTestCase {
         XCTAssertNotNil(UserDefaults.standard.data(forKey: AgentPresses.keptKey))
         UserDefaults.standard.set(["x"], forKey: AgentPresses.awayKey)
 
-        client.noteTerminalStreamRefused()
+        client.forgetPairedState()
 
         XCTAssertNil(UserDefaults.standard.object(forKey: AgentPresses.keptKey))
         XCTAssertNil(UserDefaults.standard.object(forKey: AgentPresses.awayKey))

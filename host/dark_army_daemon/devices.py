@@ -49,6 +49,7 @@ import json
 import logging
 import os
 import secrets
+import sys
 import time
 
 from . import paths, relay, srp
@@ -60,6 +61,15 @@ PAIRING_CODE_SECONDS = 120
 PAIRING_FAIL_LIMIT = 5
 MAX_DEVICES = 8
 MAX_DEVICE_NAME_CHARS = 40
+
+#: The goodbye: what a removed phone can open to learn that the Mac, and not
+#: somebody on the network, ended its pairing. A sealed blob under the
+#: pairing's own home key, bound to this name, kept after the key is gone.
+#: It carries no counter and no time: it says "this key is over", the key is
+#: destroyed in the same save, and hearing it twice changes nothing.
+GOODBYE_NAME = "pairing-ended|v1"
+MAX_GOODBYES = 16
+GOODBYE_DAYS = 90
 
 #: The typed-address pair's two bounds, per pairing code. `SRP_MAX_INFLIGHT`
 #: is how many started exchanges (`A` → `(b, B)`) the pairing holds at once
@@ -721,11 +731,79 @@ def next_home_send_ctr(device_id: str) -> int:
     return nxt
 
 
-def unpair(device_id: str) -> tuple:
+def _goodbye_rows(data: dict) -> list:
+    """The ledger's kept goodbyes that are well formed and young enough,
+    oldest first. Anything else reads as no goodbye at all."""
+    rows = data.get("goodbyes")
+    if not isinstance(rows, list):
+        return []
+    floor = time.time() - GOODBYE_DAYS * 86400
+    kept = []
+    for row in rows:
+        if not isinstance(row, dict):
+            continue
+        chan, wire, at = row.get("chan"), row.get("wire"), row.get("at")
+        if not (isinstance(chan, str) and chan and isinstance(wire, str)
+                and wire and wire.isascii()):
+            continue
+        # Finite only: ``Infinity`` or a huge int would break the day count.
+        if not isinstance(at, (int, float)) or not floor <= at <= sys.float_info.max:
+            continue
+        kept.append(row)
+    return kept
+
+
+def _seal_goodbye(key: bytes):
+    """The row to keep for a pairing about to end, or ``None``. A seal that
+    fails never holds up the removal."""
+    try:
+        blob = relay.seal_blob(
+            key, relay.DIR_MAC_TO_PHONE, GOODBYE_NAME,
+            json.dumps({"v": 1, "kind": "goodbye"}).encode("utf-8"),
+            ns=relay.HOME)
+        return {"chan": relay.channel_id(key, ns=relay.HOME),
+                "wire": base64.b64encode(blob).decode("ascii"),
+                "at": time.time()}
+    except Exception:  # noqa: BLE001 - revocation must go on without it
+        logger.warning("could not seal a goodbye; removing without one")
+        return None
+
+
+def _goodbye_row(chan: str):
+    text = str(chan or "").strip()
+    if not text or device_for_home_channel(text):
+        # A live pairing on this channel (a restored ledger) wins.
+        return None
+    for row in reversed(_goodbye_rows(load())):
+        if row["chan"] == text:
+            return row
+    return None
+
+
+def goodbye_for(chan: str) -> str:
+    """The sealed goodbye for this home channel, or ``""``. Writes nothing."""
+    row = _goodbye_row(chan)
+    return row["wire"] if row else ""
+
+
+def goodbye_days(chan: str) -> int:
+    """Whole days since that goodbye was sealed, 0 to ``GOODBYE_DAYS``."""
+    row = _goodbye_row(chan)
+    if row is None:
+        return 0
+    days = int((time.time() - row["at"]) // 86400)
+    return max(0, min(GOODBYE_DAYS, days))
+
+
+def unpair(device_id: str, *, goodbye: bool = False) -> tuple:
     """Forget ``device_id``. ``(ok, message)``.
 
     The ledger is the authority: a device whose entry is gone has no home
     key on this Mac, so its next frame fails closed however the phone feels.
+
+    With ``goodbye``, a sealed goodbye is made from the home key before the
+    entry is dropped, and the one ``save`` takes the entry out and puts the
+    goodbye in. The key itself is not kept.
     """
     did = str(device_id or "").strip()
     if not did:
@@ -735,7 +813,12 @@ def unpair(device_id: str) -> tuple:
     kept = [e for e in entries if str(e.get("id") or "") != did]
     if len(kept) == len(entries):
         return False, "that device is not paired"
+    key = home_key(did) if goodbye else None
+    farewell = _seal_goodbye(key) if key is not None else None
     data["devices"] = kept
+    if farewell is not None:
+        rows = _goodbye_rows(data) + [farewell]
+        data["goodbyes"] = rows[-MAX_GOODBYES:]
     if not save(data):
         # `data` is the memoised ledger and it has just been edited: drop it,
         # or the device reads as gone while the file still pairs it.

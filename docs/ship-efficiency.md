@@ -1129,8 +1129,11 @@ What changed, and what it measured:
   `IN-FLIGHT` (a candidate dirty now, clean at this run's baseline, and
   absent from the delta — including `ios/BobPhone/`, `docs/`, or the agent trees
   `.claude/agents/`, `.codex/agents/`, `.grok/agents/` for tests that read
-  them). Two cards building in one
-  tree stop sorting each other's red tests. An unbuildable baseline still
+  them; or a test green at baseline and red at clean HEAD, broken by a commit
+  landed since). Two cards building in one
+  tree stop sorting each other's red tests. **28 Dec 2026** added the
+  clean-HEAD case: on 13 Dec `683edf0` landed on main mid-run and its red pins
+  were called `YOURS (green at baseline)`. An unbuildable baseline still
   classifies those dirty sources as `IN-FLIGHT`, not `YOURS`.
 - **The full suite runs once per clean run when the tree is unchanged** — the
   implementer's, which the verifier's own `gate.sh reuse` re-proves — and

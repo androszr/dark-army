@@ -229,8 +229,9 @@ MERGING_NOTE = "Merging this card's branch into main…"
 TRAIN_SUFFIX = " Landing together with {0} other card{1}."
 #: While the project's merge checks run: `.format(n, total, label)` when the
 #: script said how many it runs (Dark Army's default does), else the second.
-MERGE_CHECKING_NOTE = "Merging: running check {0} of {1}, {2}…"
-MERGE_CHECKING_OPEN_NOTE = "Merging: running check {0}, {1}…"
+_CHECKING_HEAD = "Merging: running "
+MERGE_CHECKING_NOTE = _CHECKING_HEAD + "check {0} of {1}, {2}…"
+MERGE_CHECKING_OPEN_NOTE = _CHECKING_HEAD + "check {0}, {1}…"
 #: How often the merge log is read while the checks run. The script sends no
 #: event, so this is the one way to see a new check start.
 CHECK_WATCH_SECONDS = 3.0
@@ -989,6 +990,15 @@ class CheckProgress:
         if self.total >= self.place:
             return MERGE_CHECKING_NOTE.format(self.place, self.total, label)
         return MERGE_CHECKING_OPEN_NOTE.format(self.place, label)
+
+
+def check_step(note) -> str:
+    """The running check's short words out of its note ("check 2 of 3, Mac
+    tests"), or `""` for any other line. Pure."""
+    text = str(note or "")
+    if not (text.startswith(_CHECKING_HEAD) and text.endswith("…")):
+        return ""
+    return text[len(_CHECKING_HEAD):-1]
 
 
 def merge_subject(card) -> str:

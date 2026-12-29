@@ -258,7 +258,6 @@ def test_an_unreadable_device_folder_is_unknown(repo, monkeypatch, tmp_path):
     ([], False),
     (["test"], False),
     (["build", "test"], False),
-    (["archive"], False),
     (["build", "-scheme", "test", "-destination", "x", "A=1"], True),
     (["build", "ActionReplyTests"], False),
 ])

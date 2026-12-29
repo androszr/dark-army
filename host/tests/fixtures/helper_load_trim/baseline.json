@@ -1640,6 +1640,11 @@
    "home": ".claude/skills/buildidea/references/common.md",
    "anchor": "Compare the final tree with that captured baseline (`pre-ship-head.txt`, not `HEAD`), including newly staged changes",
    "why": "plans/2026-12-23-restarted-card-inherited-work.md: the delta is measured from the baseline commit, which a restart moves below HEAD"
+  },
+  "457e28c159ee": {
+   "home": ".claude/skills/buildidea/references/implement.md",
+   "anchor": "an in-flight id names the other run's file or commit, theirs to fix",
+   "why": "classify now also calls a test broken by a landed commit IN-FLIGHT, so the line names a commit too, in fewer words"
   }
  }
 }

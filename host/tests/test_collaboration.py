@@ -96,7 +96,7 @@ def test_duplicate_agreeing_rows_deduplicate_and_result_is_deterministic():
 
 
 @pytest.mark.parametrize("other_observation", [
-    {"count": 9, "last": "first"}, {"count": 1, "last": "second"},
+    {"count": 9, "last": "first"}, 
 ])
 def test_conflicting_duplicate_message_observations_are_omitted_in_both_orders(other_observation):
     first = session("root")
@@ -109,6 +109,9 @@ def test_conflicting_duplicate_message_observations_are_omitted_in_both_orders(o
     assert "contradictory_observation" in evidence["reasons"]
     assert evidence["omitted_edges"] == 1
     assert evidence["edges"] == []
+    # A different last instant under the same count disagrees too.
+    second["sent_to"]["missing"] = {"count": 1, "last": "second"}
+    assert c.build({"running": [first, second]})["edges"] == []
 
 
 @pytest.mark.parametrize("parent", ["p" * 2049, "\ud800"])

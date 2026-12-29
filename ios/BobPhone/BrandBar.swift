@@ -412,7 +412,12 @@ struct ConnectingView: View {
     var phase: String = ""
     /// **Try again**: one check-in now.
     var onRetry: (() -> Void)? = nil
+    /// Something at the home address refuses this phone without proof
+    /// (`PhoneClient.doorRefuses`): the words and **Connect again**.
+    var doorRefuses = false
+    var onForget: (() -> Void)? = nil
 
+    @State private var confirmingReconnect = false
     @Environment(\.self) private var environment
 
     var body: some View {
@@ -428,8 +433,33 @@ struct ConnectingView: View {
                         onRetry()
                     }))
                 }
+                if doorRefuses, onForget != nil { refusal }
             }
             .padding(.vertical, Look.Size.edge)
+        }
+        .doorRefusalConfirmation(isPresented: $confirmingReconnect,
+                                 connectAgain: { onForget?() })
+        // The Mac answered while the question was up: it goes away.
+        .onChange(of: doorRefuses) {
+            if !doorRefuses { confirmingReconnect = false }
+        }
+    }
+
+    private var refusal: some View {
+        VStack(spacing: Look.Size.gap) {
+            // Not twice where it already is the reason above.
+            if !(link.failures > 0 && sentence == DoorRefusal.words) {
+                Text(DoorRefusal.words)
+                    .lookFont(.detail)
+                    .foregroundStyle(Look.muted)
+                    .multilineTextAlignment(.center)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .padding(.horizontal, 24)
+            }
+            LookVerbButton(verb: LookVerb(id: "connect-again",
+                                          title: UnpairedWords.connectAgain,
+                                          symbol: "qrcode.viewfinder", role: .plain,
+                                          action: { confirmingReconnect = true }))
         }
     }
 
@@ -489,6 +519,20 @@ struct ConnectingView: View {
             }
         }
         .padding(.horizontal, Look.Size.edge)
+    }
+}
+
+extension View {
+    /// Asked before an unproven refusal's **Connect again**: the pairing may
+    /// be perfectly good, and away from the Mac it cannot be made again.
+    func doorRefusalConfirmation(isPresented: Binding<Bool>,
+                                 connectAgain: @escaping () -> Void) -> some View {
+        alert(DoorRefusal.confirmTitle, isPresented: isPresented) {
+            DecryptButton(UnpairedWords.connectAgain, role: .destructive, action: connectAgain)
+            DecryptButton(DoorRefusal.keepTrying, role: .cancel) {}
+        } message: {
+            Text(DoorRefusal.confirmMessage)
+        }
     }
 }
 

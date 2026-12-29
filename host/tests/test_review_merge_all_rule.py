@@ -37,6 +37,14 @@ def test_both_surfaces_draw_through_the_rule():
     # The phone takes the reach from the rule; what came of the press is
     # `MergeRunRule`'s card, which stays until it is closed.
     assert "ReviewMergeAll.ids(" in PHONE_VIEW.read_text(encoding="utf-8")
+    # A card the Mac holds in line is offered Review & merge by neither
+    # Merge all, the row, the swipe nor Quick decisions.
+    assert "CardStateRule.offersReviewMerge(" in _from_enum(PHONE_RULE)
+    phone = PHONE_VIEW.read_text(encoding="utf-8")
+    shows = phone.split("func showsReviewMerge(", 1)[1].split("\n    }\n", 1)[0]
+    assert "CardStateRule.offersReviewMerge(card)" in shows
+    assert "CardStateRule.offersReviewMerge(card)" in (
+        ROOT / "ios" / "BobPhone" / "QuickDecisions.swift").read_text(encoding="utf-8")
 
 
 def test_the_phone_holds_the_press_with_undo_and_keeps_the_result():

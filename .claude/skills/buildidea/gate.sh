@@ -24,7 +24,7 @@
 #   gate.sh run phone-targeted <dispatch> [--on <iPhone>] -- <Class | Class/testName | Target/Class>…   just those phone tests
 #   gate.sh run swift-targeted <dispatch> -- <Class>…   just those panel test classes
 #   gate.sh baseline <id…> | --remove      replay failing ids at the pre-ship tree
-#   gate.sh classify <id…>                 YOURS / PRE-EXISTING / IN-FLIGHT per id
+#   gate.sh classify <id…>                 YOURS / PRE-EXISTING / IN-FLIGHT per id (+ clean HEAD when a commit landed)
 #   gate.sh lane                           fast (door: small | looks) or full, from the delta alone
 #   gate.sh digest                         the delta digest the ledger rows carry
 #   gate.sh fingerprint <gate>             the tree + toolchain fingerprint (pytest-full | swift | phone); `ios` is ios/ alone; writes nothing
@@ -2448,6 +2448,22 @@ baseline_prepare() {
     return 0
 }
 
+# remove_scratch_tree <path>: take down a second tree this helper cut. Only a
+# registered path is named to `remove --force` (own tree, patched dirty by
+# design); a registration whose folder is gone is forgotten by the prune,
+# which also tidies what other runs left. 0 when it was registered and no
+# longer is.
+remove_scratch_tree() {
+    local was=1 gone=1
+    worktree_registered "$1" && was=0
+    if [ "$was" -eq 0 ] && [ -d "$1" ]; then
+        git -C "$REPO" worktree remove --force "$1" >/dev/null 2>&1 && gone=0
+    fi
+    prune_stale_worktrees
+    if [ "$was" -eq 0 ] && ! worktree_registered "$1"; then gone=0; fi
+    return "$gone"
+}
+
 # cmd_baseline <id…>: one line per id — PRE-EXISTING (red at baseline too),
 # YOURS (green there), UNAVAILABLE (never collected there). Only a test the
 # baseline collected and ran can be called PRE-EXISTING; the rule fails
@@ -2456,18 +2472,21 @@ cmd_baseline() {
     if [ "${1:-}" = "--remove" ]; then
         # The phones a cut-off `simulator-own` of this checkout left.
         simulator_sweep
-        # Only a registered path is named to `remove --force` (own tree,
-        # patched dirty by design); a registration whose folder is gone is
-        # forgotten by the prune, which also tidies what other runs left.
-        local was=1 gone=1
-        worktree_registered "$SCRATCH/baseline" && was=0
-        if [ "$was" -eq 0 ] && [ -d "$SCRATCH/baseline" ]; then
-            git -C "$REPO" worktree remove --force "$SCRATCH/baseline" >/dev/null 2>&1 && gone=0
+        if remove_scratch_tree "$SCRATCH/baseline"; then
+            echo "baseline worktree removed"
+        else
+            echo "no baseline worktree to remove"
         fi
+        if worktree_registered "$SCRATCH/clean-head" && remove_scratch_tree "$SCRATCH/clean-head"; then
+            echo "clean-HEAD worktree removed"
+        fi
+<<<<<<< HEAD
         prune_stale_worktrees
         if [ "$was" -eq 0 ] && ! worktree_registered "$SCRATCH/baseline"; then gone=0; fi
         if [ "$gone" -eq 0 ]; then echo "baseline worktree removed"; else echo "no baseline worktree to remove"; fi
         inherited_record --remove
+=======
+>>>>>>> main
         return 0
     fi
     [ $# -gt 0 ] || { echo "gate.sh baseline: no test ids" >&2; exit 2; }
@@ -2495,6 +2514,87 @@ cmd_baseline() {
         fi
     done
     echo "baseline log $log"
+}
+
+# clean_head_prepare <commit>: that commit as committed, in a second tree with
+# no patch and no untracked file, so no uncommitted work is in it. One folder
+# serves HEAD and the clean baseline in turn, and HEAD can move between two
+# calls, so a tree is reused only at that very commit. Returns 1 when there is
+# none to use; a plain folder at the path is left be.
+clean_head_prepare() {
+    local tree="$SCRATCH/clean-head" head
+    head="$(git -C "$REPO" rev-parse --verify --quiet "$1^{commit}" 2>/dev/null)" || return 1
+    if [ -e "$tree/.git" ] && worktree_registered "$tree"; then
+        [ "$(git -C "$tree" rev-parse HEAD 2>/dev/null)" != "$head" ] || return 0
+        remove_scratch_tree "$tree" || return 1
+    fi
+    [ ! -e "$tree" ] || return 1
+    prune_stale_worktrees
+    git -C "$REPO" worktree add --detach "$tree" "$head" >/dev/null 2>&1
+}
+
+# clean_head_once <id> <log>: one run in that tree, judged on its own output
+# (a second run must not find the first one's line in the log).
+clean_head_once() {
+    local out
+    out="$(cd "$SCRATCH/clean-head/host" && "$LOW_PRIORITY" "$PYTEST" -v -p no:cacheprovider "$1" 2>&1)"
+    printf '=== %s\n%s\n' "$1" "$out" >> "$2"
+    if grep -qF -- "$1 PASSED" <<< "$out"; then echo GREEN
+    elif grep -qF -- "$1 FAILED" <<< "$out" || grep -qF -- "$1 ERROR" <<< "$out"; then echo RED
+    else echo UNAVAILABLE
+    fi
+}
+
+# clean_head_replay <commit> <failures> <id…>: RED (failed that many times
+# running), GREEN or UNAVAILABLE per id. It records nothing: cmd_classify owns
+# the two lists.
+clean_head_replay() {
+    local commit="$1" failures="$2" id n log verdict
+    shift 2
+    if ! clean_head_prepare "$commit"; then
+        for id in "$@"; do echo "UNAVAILABLE $id"; done
+        return 0
+    fi
+    n="$(ls "$SCRATCH"/clean-head-*.log 2>/dev/null | wc -l | tr -d ' ')"
+    log="$SCRATCH/clean-head-$n.log"
+    echo "# at $commit" > "$log"
+    for id in "$@"; do
+        verdict="$(clean_head_once "$id" "$log")"
+        if [ "$verdict" = "RED" ] && [ "$failures" -eq 2 ]; then
+            [ "$(clean_head_once "$id" "$log")" = "RED" ] || verdict=GREEN
+        fi
+        echo "$verdict $id"
+    done
+}
+
+# landed_commits: `<base7> <head7> <list>` and 0 when commits landed since the
+# baseline and clean HEAD can speak for them; else one reason word and 1. In a
+# card's own folder only the card commits, so such a commit is its own work.
+landed_commits() {
+    local base head branch changed path count list
+    base="$(cat "$SCRATCH/pre-ship-head.txt" 2>/dev/null || true)"
+    head="$(git -C "$REPO" rev-parse HEAD 2>/dev/null || true)"
+    branch="$(git -C "$REPO" symbolic-ref --quiet --short HEAD 2>/dev/null || true)"
+    if [ -z "$base" ] || [ "$base" = "$head" ] || [[ "$branch" == card/* ]]; then
+        echo same
+        return 1
+    fi
+    git -C "$REPO" merge-base --is-ancestor "$base" "$head" 2>/dev/null || { echo diverged; return 1; }
+    [ -s "$SCRATCH/ship-delta-paths.txt" ] || { echo no-delta; return 1; }
+    changed="$(git -C "$REPO" -c core.quotePath=false diff --name-only --no-renames "$base" "$head" 2>/dev/null)" \
+        || { echo diverged; return 1; }
+    # A delta line ending in / is a whole new folder: anything under it counts.
+    path="$(printf '%s\n' "$changed" | awk '
+        NR == FNR { if (/\/$/) dirs[$0]; else files[$0]; next }
+        $0 in files { print; exit }
+        { for (d in dirs) if (index($0, d) == 1) { print; exit } }
+    ' "$SCRATCH/ship-delta-paths.txt" -)"
+    [ -z "$path" ] || { echo "overlap:$path"; return 1; }
+    count="$(git -C "$REPO" rev-list --count "$base..$head")"
+    list="$(git -C "$REPO" rev-list --abbrev-commit --abbrev=7 --reverse "$base..$head" \
+        | head -5 | paste -sd, - | sed 's/,/, /g')"
+    [ "$count" -le 5 ] || list="$list +$((count - 5)) more"
+    echo "${base:0:7} ${head:0:7} $list"
 }
 
 # candidate_paths <id>: the test file, the module it is named after, and —
@@ -2625,6 +2725,19 @@ sys.exit(1)
 # at baseline and absent from the delta is IN-FLIGHT (another run's work),
 # and an id with no owner at all is replayed and then checked the same way.
 # A file dirty at baseline and changed again stays YOURS.
+#
+# A commit landing mid-run leaves the tree clean, so that rule cannot see it:
+# on 13 Dec 2026 `683edf0` landed on main during a run and its red pins came
+# back `YOURS (green at baseline)`. So an id green at baseline is held back,
+# and when HEAD has moved it is replayed at clean HEAD: red there is IN-FLIGHT
+# with the commits named. Never on a `card/` branch, without a delta list, off
+# the baseline's history, or when those commits touch a delta path (clean HEAD
+# might hold the run's own work): each of those, and a replay that cannot run,
+# leaves the id YOURS. Two failures are wanted, so a test that fails by chance
+# stays the run's. "Green at baseline" includes the patches and untracked
+# files, which clean HEAD lacks, so an id red there must also pass, first
+# time, at the baseline commit with neither: else it needed uncommitted work,
+# and red at clean HEAD says nothing about the landed commit.
 cmd_classify() {
     [ $# -gt 0 ] || { echo "gate.sh classify: no test ids" >&2; exit 2; }
     local paths_file="$SCRATCH/ship-delta-paths.txt"
@@ -2635,7 +2748,7 @@ cmd_classify() {
     [ "$(run_scope)" != card ] || status_now=""
     delta_blob=""
     [ -f "$paths_file" ] && delta_blob="$(cat "$paths_file")"
-    local -a pending=() replay=() replay_owned=()
+    local -a pending=() replay=() replay_owned=() held_ids=() held_lines=()
     local id cand owned broad flight
     for id in "$@"; do
         owned=""
@@ -2686,23 +2799,73 @@ cmd_classify() {
             line="$(printf '%s\n' "$verdicts" | grep -F -- " $id " | head -1)"
             case "$line" in
                 "PRE-EXISTING "*) echo "$line" ;;
-                "YOURS "*) echo "YOURS $id (the delta touches ${replay_owned[$i]}) — green at baseline" ;;
+                "YOURS "*)
+                    held_ids+=("$id")
+                    held_lines+=("YOURS $id (the delta touches ${replay_owned[$i]}) — green at baseline")
+                    ;;
                 *) echo "YOURS $id (the delta touches ${replay_owned[$i]}) — not replayed at baseline: treat as yours" ;;
             esac
         done
     fi
-    [ ${#pending[@]} -gt 0 ] || return 0
-    for id in "${pending[@]}"; do
-        line="$(printf '%s\n' "$verdicts" | grep -F -- " $id " | head -1)"
-        case "$line" in
-            "PRE-EXISTING "*) echo "$line"; continue ;;
+    if [ ${#pending[@]} -gt 0 ]; then
+        for id in "${pending[@]}"; do
+            line="$(printf '%s\n' "$verdicts" | grep -F -- " $id " | head -1)"
+            case "$line" in
+                "PRE-EXISTING "*) echo "$line"; continue ;;
+            esac
+            flight="$(candidate_paths "$id" | first_flight "$status_now" "$status_then" "$delta_blob" || true)"
+            if [ -n "$flight" ]; then
+                echo "IN-FLIGHT $id ($flight changed by another run since this one's baseline — report it, never fix or count it)"
+                grep -qxF -- "$id" "$IN_FLIGHT" 2>/dev/null || printf '%s\n' "$id" >> "$IN_FLIGHT"
+                continue
+            fi
+            line="YOURS $id ${line#*"$id" }"
+            case "$line" in
+                *"(green at baseline)") held_ids+=("$id"); held_lines+=("$line") ;;
+                *) echo "$line" ;;
+            esac
+        done
+    fi
+    # Settle the green-at-baseline ids, held back until here.
+    [ ${#held_ids[@]} -gt 0 ] || return 0
+    local landed base7 head7 list why=""
+    if ! landed="$(landed_commits)"; then
+        case "$landed" in
+            diverged) why="HEAD moved off this run's baseline" ;;
+            no-delta) why="no delta list yet" ;;
+            overlap:*) why="a commit since this run's baseline touches ${landed#overlap:} in its delta" ;;
         esac
-        flight="$(candidate_paths "$id" | first_flight "$status_now" "$status_then" "$delta_blob" || true)"
-        if [ -n "$flight" ]; then
-            echo "IN-FLIGHT $id ($flight changed by another run since this one's baseline — report it, never fix or count it)"
+        [ -z "$why" ] || why=" — $why: not replayed at clean HEAD, treat as yours"
+        for line in "${held_lines[@]}"; do echo "$line$why"; done
+        return 0
+    fi
+    read -r base7 head7 list <<< "$landed"
+    # The very commit landed_commits checked: HEAD may have moved on since.
+    verdicts="$(clean_head_replay "$head7" 2 "${held_ids[@]}")"
+    local -a red=()
+    for id in "${held_ids[@]}"; do
+        grep -qxF -- "RED $id" <<< "$verdicts" && red+=("$id")
+    done
+    local clean=""
+    [ ${#red[@]} -eq 0 ] \
+        || clean="$(clean_head_replay "$(cat "$SCRATCH/pre-ship-head.txt")" 1 "${red[@]}")"
+    for i in "${!held_ids[@]}"; do
+        id="${held_ids[$i]}"
+        line="${held_lines[$i]}"
+        if grep -qxF -- "RED $id" <<< "$verdicts"; then
+            if grep -qxF -- "RED $id" <<< "$clean"; then
+                echo "$line — red at clean HEAD $head7, but red at a clean baseline $base7 too: treat as yours"
+                continue
+            elif ! grep -qxF -- "GREEN $id" <<< "$clean"; then
+                echo "$line — red at clean HEAD $head7, but the clean baseline $base7 could not be replayed: treat as yours"
+                continue
+            fi
+            echo "IN-FLIGHT $id (red at clean HEAD $head7: landed after this run's baseline $base7 in $list — report it, never fix or count it)"
             grep -qxF -- "$id" "$IN_FLIGHT" 2>/dev/null || printf '%s\n' "$id" >> "$IN_FLIGHT"
+        elif grep -qxF -- "GREEN $id" <<< "$verdicts"; then
+            echo "$line — green at clean HEAD $head7 too"
         else
-            echo "YOURS $id ${line#*"$id" }"
+            echo "$line — clean HEAD $head7 could not be replayed: treat as yours"
         fi
     done
 }

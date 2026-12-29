@@ -2844,7 +2844,8 @@ async def test_a_failed_removal_cuts_nothing_and_can_be_pressed_again(
 
         assert daemon.unpair_device(device)[0] is True
         assert events == [("phone_unpaired",
-                           {"terminals": 1, "uploads": 0, "bot": False})]
+                           {"terminals": 1, "uploads": 0, "bot": False,
+                            "goodbye": True})]
         assert await ts._wait_for(lambda: term.subscribers == [])
         writer.close()
     finally:
@@ -2866,4 +2867,5 @@ async def test_a_removed_phone_is_counted_with_nothing_open(server,
     assert events == []
     assert daemon.unpair_device(paired["device_id"])[0] is True
     assert events == [("phone_unpaired",
-                       {"terminals": 0, "uploads": 0, "bot": False})]
+                       {"terminals": 0, "uploads": 0, "bot": False,
+                        "goodbye": True})]

@@ -34,7 +34,10 @@ that happens below him. He never writes code.
   plain extra tab.
 - **Identity.** `ChiefMixin._is_chief_session` reads only the record and the
   pty table, so the agents snapshot may call it off the loop. An account
-  hand-off continues him as himself (`_handoff_spawn_mission`, `chief=True`);
+  hand-off continues him as himself (`_handoff_spawn_mission`, `chief=True`).
+  He is also moved before his account's limit, at a quiet moment and never
+  while a question of his is open (`docs/launch-accounts.md`, *Before the
+  limit*);
   his briefings are held during the move and the lines gathered for him go to
   the successor.
 - **His face.** It is `identity.CHIEF_FACE` (`Chief`), which
@@ -481,7 +484,7 @@ has been handed work. The ask grants nothing.
 | `remove` | Delete on a Prep or Backlog card: `delete_card` (its live-run refusal) |
 | `attach_plan` / `attach_report` | the attach verbs' path checks and store writes, on a named card (a plan on Prep only, a report on a running scout only) |
 | `review_only` | Review: `run_card_review` |
-| `order_merges` (`card_ids`) | no press of the person's: the cards of one project waiting to merge, first to last, an empty list clearing the hand order in every project (`set_merge_order`); a card that leaves the line while the list is checked refuses it; a card being reviewed or landing, a repeated id or two projects refuse the call. It starts nothing (`docs/card-worktrees.md`, *Review and merge*) |
+| `order_merges` (`card_ids`, `reasons`) | no press of the person's: one project's finished cards, first to merge first, pressed or not, with a few words each on why they wait (`reasons`, beside `card_ids`, shorter is fine, 80 characters); placed cards nobody pressed and not named keep their places behind the named ones; an empty list clearing the hand order in every project (`set_merge_order`); a card that leaves the line while the list is checked refuses it; a card being reviewed or landing, one that is not finished, merged or stopped, a repeated id or two projects refuse the call. It starts nothing (`docs/card-worktrees.md`, *Review and merge*) |
 | `message` / `answer` | Message and Answer: `message_card`, `answer_card_decision` with the card's own parked question as the echo. `message` takes `target`: `building` (the default, the card's live session) or `review` |
 | `pick` | a pick in the pop-up the session building or planning the card is stopped on: `answer_questions` with its own id (`picks`, 1-based, one list per question) |
 | `close` | Close: `close_session_terminal(by_person=True)` on the card's session (refused while a permission prompt is open) |
@@ -580,6 +583,7 @@ that tab through its delegate line (`_delegate_queue`, the text
 | `limits_stopped` | the limit on tests alone stopped it (`merges.limits_only`: a STOP reading `refused` or `changed`, or a red merge check on the limit), in place of `merge_stopped`. The first time the tab presses Review & merge once more, and that review starts by taking tests out; from the second it presses nothing and reports what could be its own card (`limits_sent` on the record, kept in `chief-lines.json`). No raise, no question (no `⇢` line) |
 | `cancelled` | the Chief Agent cancelled the card; told once, first in the line (no `⇢` line) |
 | `taken_back` | the Chief Agent took the card back from a tab other than the one he addressed; told once, first in the line (no `⇢` line). It gives that tab no right to the card, whoever holds it by then; a new hand-off of the card to that tab drops it, and a hand-off to another tab drops the milestones still waiting for the old one |
+| `merge_first` | the person pressed Do next on a card this tab holds and nobody has pressed: told once to press Review & merge as soon as what held it is over, with the reason given, and only while the card still waits for that press; it starts nothing by itself |
 
 A record's marks are written only once the tab's line took the milestone,
 so a full line loses nothing; it is handed over on a later pass. A stop that
@@ -1200,10 +1204,10 @@ counted as `why: merge`): an urgent settle line, no queue item. Two readings:
   count.
 
 A STOP, conflict or failed check recorded on the card the words name (else
-the cards that Lead follows) keeps it with the person too, and a block about
-merging with such news is theirs whatever its marker. A denial that goes on
-to "except" or "but" is not a denial. A Lead's `finished` milestone never goes
-out for a card whose review said STOP.
+the cards that Lead follows) keeps it with the person too, and a block that
+asks to merge with such news is theirs whatever its marker. A denial that goes
+on to "except" or "but" is not a denial. A Lead's `finished` milestone never
+goes out for a card whose review said STOP.
 
 **His own filing.** A question, a part or an option that asks for a higher
 test limit is refused first (`chief.raise_question`,
@@ -1331,12 +1335,25 @@ queue (below); he never asks it again, and the person's answer goes straight
 to the asking Lead (`_queue_route`).
 
 **A question that is his to settle never reaches the person.**
-`chief.question_owner` reads the closing block: a block naming spending,
-deleting or publishing is the person's whatever it is headed; one headed
-`chief.SETTLE_MARKER` (**For the Chief Agent to settle:**) is Bob's; so is
-one about a hand-off, a permission, a renewal or a lapse from a tab Dark Army
-itself refused since its last hand-off; everything else is the person's, as
-before. Bob's enters no queue: it is one `⚠ … asks you to settle, not the
+`chief.question_owner` reads the closing block. One headed
+`chief.SETTLE_MARKER` (**For the Chief Agent to settle:**) is judged by the act
+it asks for (`chief._settle_owner`): it is Bob's unless it asks to spend,
+delete or publish, or to merge a card with a STOP, a conflict or a failed
+check. A merge is read in the question and the options' names (in an
+explanation, only a merge it proposes: the asker's own act, "merge it" as an
+order, or one said to happen now); beside a request to merge, a merge clash
+counts as the conflict. Spending, deleting and publishing are read in the
+explanations too, because "Yes: I delete it" asks for it there. A
+card's title in quotes is not read. A release name ("Release 2"), a time
+("before the 8 am deploy") and "release both" over cards said to be held are
+not publishing, unless the block mentions anything that goes out (an app, a
+build, a version, a push, TestFlight, production, a store, PyPI and the like,
+or cutting, making, starting or sending a release). In doubt it is the
+person's. A block without that heading is the person's when it names spending,
+deleting or publishing; else one about a hand-off, a permission, a renewal or a
+lapse from a tab Dark Army itself refused since its last hand-off is Bob's, and
+everything else is the person's, as before. Bob's enters no queue: it is one
+`⚠ … asks you to settle, not the
 person` line, marked told and carried again after a restart like any
 question. The limit is deliberate: the order of approved cards reaches him
 only when the Lead says so, because words cannot prove an approval. He can

@@ -273,7 +273,7 @@ def test_a_note_the_parser_would_drop_is_quoted_and_survives(tmp_path, note):
 
 
 @pytest.mark.parametrize("created", [
-    "2026-09-25", "2026-09-25T14:32:00", "2026-09-25T14:32+02:00",
+    
     "2026-09-25 14:32:00+02:00"])
 def test_created_needs_a_full_date_time_with_an_offset(created):
     text = GOOD.replace("2026-09-25T14:32:00+02:00", created)

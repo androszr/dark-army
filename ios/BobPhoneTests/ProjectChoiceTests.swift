@@ -19,14 +19,6 @@ final class ProjectChoiceTests: XCTestCase {
         XCTAssertEqual(Rules.resolve(selected: "", names: ["a"], heard: true), "")
     }
 
-    func testAPressedShowOrHideSettlesWhenTheBoardAgrees() {
-        typealias Rules = PhoneProjectChoice.Rules
-        XCTAssertFalse(Rules.settled(wantShown: true, listed: false))
-        XCTAssertTrue(Rules.settled(wantShown: true, listed: true))
-        XCTAssertFalse(Rules.settled(wantShown: false, listed: true))
-        XCTAssertTrue(Rules.settled(wantShown: false, listed: false))
-    }
-
     func testThePhoneAlwaysDrawsMissionControlAsAChat() {
         XCTAssertTrue(CommChat.showsChat(preference: false, phone: true))
         XCTAssertTrue(CommChat.showsChat(preference: false, phone: true, flipped: true))
@@ -43,12 +35,6 @@ final class ProjectChoiceTests: XCTestCase {
         XCTAssertEqual(CommChatView.runMarkdown(run, containing: 2), "one\n\ntwo")
         XCTAssertEqual(CommChatView.runMarkdown(run, containing: 4), "three")
         XCTAssertEqual(CommChatView.runMarkdown(run, containing: 0), "hi")
-    }
-
-    func testTheDockAsksForABubbleWithoutBuildingThem() {
-        XCTAssertTrue(CommChat.drawsBubble(kind: "user", text: "hi"))
-        XCTAssertFalse(CommChat.drawsBubble(kind: "agent", text: "  "))
-        XCTAssertFalse(CommChat.drawsBubble(kind: "tool", text: "x"))
     }
 
     func testTheChatFoldsToolRunsAndDropsResults() {

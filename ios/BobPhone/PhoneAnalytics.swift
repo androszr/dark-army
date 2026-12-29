@@ -627,6 +627,14 @@ final class PhoneAnalytics {
     func boardProjectChosen(scope: String, scrolled: Bool) {
         track("phone_board_project_chosen", [
             "scope": .word(scope), "scrolled": .flag(scrolled),
+            "where": .word("board"),
+        ])
+    }
+
+    /// The same choice made on the Dashboard's strip.
+    func dashboardProjectChosen(scope: String) {
+        track("phone_board_project_chosen", [
+            "scope": .word(scope), "where": .word("dashboard"),
         ])
     }
 

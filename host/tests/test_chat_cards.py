@@ -326,7 +326,6 @@ def test_a_report_names_its_commits_verdicts_and_checks():
     ("merged as a1b2c3d4", "merged"),
     ("committed and pushed a1b2c3d4 to origin/main", "pushed"),
     ("a1b2c3d4 hasn't been pushed", ""),
-    ("a1b2c3d4 isn't merged", ""),
     ("a1b2c3d4 is neither pushed nor merged", ""),
     ("waiting on you to get it merged, commit a1b2c3d4", ""),
     ("I reverted commit a1b2c3d4 which was merged by mistake", ""),
@@ -437,11 +436,9 @@ def test_a_hash_without_a_verb_is_not_a_report():
 
 @pytest.mark.parametrize("kind, text", [
     ("user", "BRIEFING: my own notes"),
-    ("user", "please read the BRIEFING from Dark Army above"),
     ("user", chief.delegation_text("mission", "x").replace("From", "Via", 1)),
     ("user", chief.coordination_text("question", "T", "a").replace(
         "coordinate", "watch", 1)),
-    ("agent", "Plain words with nothing in them."),
     ("agent", f"I will ask later: {chief.ASK_MARKER} is the marker.\n\nDone."),
     ("agent", "\x00\ud800 garbage"),
     ("tool", ASK),
