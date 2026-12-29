@@ -1421,7 +1421,9 @@
    "home": ".claude/skills/buildidea/references/implement-batch.md"
   },
   "64ee2d118e79": {
-   "home": ".claude/skills/buildidea/references/implement-batch.md"
+   "home": ".claude/skills/buildidea/references/implement-batch.md",
+   "anchor": "its own `gate.sh snapshot --plan <plan path> --shared` baseline",
+   "why": "plans/2026-12-23-restarted-card-inherited-work.md: a batch says its folder holds other cards' work"
   },
   "a56f8a39c972": {
    "home": ".claude/skills/buildidea/references/implement-batch.md",
@@ -1456,7 +1458,7 @@
   },
   "1b97c51848e6": {
    "home": ".claude/skills/buildidea/references/common.md",
-   "anchor": "**Point every reviewer at the delta identity, never a branch range.** On `main` there is no `main...HEAD`; on a card branch nothing is committed until Phase 7.",
+   "anchor": "**Point every reviewer at the delta identity, never a branch range.** On `main` there is no `main...HEAD`; on a card branch this run commits nothing until Phase 7.",
    "why": "reviewers read the delta identity on main and on a card branch alike, so the main-only working-tree rule became one rule for both"
   },
   "14cc54baa9b3": {
@@ -1628,6 +1630,21 @@
    "home": ".claude/skills/buildidea/references/implement.md",
    "anchor": "files changed (`git diff --stat`), without the Phase 0 out-of-scope paths",
    "why": "the same rule in fewer words, to stay inside the reading budget"
+  },
+  "67881d2d8a17": {
+   "home": ".claude/skills/buildidea/references/common.md",
+   "anchor": "would put the implementer in contradiction with its own dispatch. The baseline patch can: downstream agents diff the tree against it",
+   "why": "plans/2026-12-23-restarted-card-inherited-work.md: the closing sentence about capturing file bytes said what Review delta says"
+  },
+  "72108a2f4d7f": {
+   "home": ".claude/skills/buildidea/references/common.md",
+   "anchor": "Compare the final tree with that captured baseline (`pre-ship-head.txt`, not `HEAD`), including newly staged changes",
+   "why": "plans/2026-12-23-restarted-card-inherited-work.md: the delta is measured from the baseline commit, which a restart moves below HEAD"
+  },
+  "457e28c159ee": {
+   "home": ".claude/skills/buildidea/references/implement.md",
+   "anchor": "an in-flight id names the other run's file or commit, theirs to fix",
+   "why": "classify now also calls a test broken by a landed commit IN-FLIGHT, so the line names a commit too, in fewer words"
   }
  }
 }

@@ -391,3 +391,17 @@ def test_a_terminal_keeper_stop_sends_its_cause_and_nothing_private(reason, sent
 
 def test_a_merge_check_says_how_much_it_did_not_repeat():
     assert {"rerun_tests", "carried_suites"} <= analytics.DIARY_DETAIL_KEYS
+
+
+def test_session_moved_early_is_mapped():
+    detail = {"kind": "chief", "outcome": "failed", "window": "five_hour",
+              "margin": 41, "tries": 2, "reason": "turn_running"}
+    event, props = analytics.event_from_diary("session_moved_early",
+                                              {"detail": detail})
+    assert event == "session_moved_early" and props == detail
+    _event, props = analytics.event_from_diary(
+        "session_moved_early", {"detail": {**detail, "reason": "surprise"}})
+    assert props["reason"] == "other"
+    _event, props = analytics.event_from_diary(
+        "session_moved_early", {"detail": {"outcome": "moved"}})
+    assert props == {"outcome": "moved"}

@@ -5132,10 +5132,10 @@ class ApiServer:
         # leading slash is typed, the same
         # way the desk types one. An open permission prompt is
         # `TERMINAL_PROMPT_REFUSAL`. A **control character** — any C0 byte
-        # or DEL; two Ctrl-Cs quit the CLI, Escape cancels a turn, an arrow
-        # sequence recalls history — is `TERMINAL_CONTROL_REFUSAL`,
-        # `message_card`'s own test. From the phone the verb types printable
-        # text and one Enter, and nothing else. No parenthesis in this block:
+        # but a tab or a line break, or DEL; two Ctrl-Cs quit the CLI, Escape
+        # cancels a turn, an arrow sequence recalls history — is
+        # `TERMINAL_CONTROL_REFUSAL`. From the phone the verb types printable
+        # text, tabs, line breaks and one Enter. No parenthesis in this block:
         # `test_phone_needs_you` slices the tuple at the first one.
         "terminal_input",
         "reply", "permission_verdict", "dismiss", "close_terminal", "low_priority", "switch_local",
@@ -5477,7 +5477,8 @@ class ApiServer:
         # card, an ad-hoc terminal or Lead Agents. A leading
         # slash is typed, the same way the desk types one. An open
         # permission prompt is `TERMINAL_PROMPT_REFUSAL`; a control
-        # character is `TERMINAL_CONTROL_REFUSAL`. Away it rides the lease
+        # character other than a tab or a line break is
+        # `TERMINAL_CONTROL_REFUSAL`. Away it rides the lease
         # like every other write. A keystroke is not idempotent, so the
         # phone always carries a receipt token on this verb — see
         # `command_receipts`.
@@ -8665,7 +8666,7 @@ class ApiServer:
             # `_board_fields`.
             before_id = str(payload.get("before_id") or "")
             ok, detail = await self._daemon.move_queued_card(
-                card_id, before_id)
+                card_id, before_id, by=by)
             body = json.dumps({"ok": ok, "detail": detail}).encode()
             return (200 if ok else 409), "application/json", body
         if action == "board_manual_clear":

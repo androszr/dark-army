@@ -43,6 +43,9 @@ enum PhoneCardSwipe {
         /// with no Fix helper at work: Fix (`board_merge_fix`) is the next
         /// step, ahead of Review & merge.
         case fix
+        /// A waiting Done card the Mac offers Do next on (`board_queue_move`,
+        /// `before_id` `"first"`).
+        case mergeNext
         /// A Done card whose branch is already merged, with neither verb
         /// above left: the left side offers Clear.
         case finish
@@ -65,14 +68,16 @@ enum PhoneCardSwipe {
 
     /// Prep: Refine when the card may be refined, else Start when it may be
     /// started; Backlog: Start when it may be started; Done: Fix, else Review &
-    /// merge where the Mac offers it, else Clear on a merged card; nil elsewhere.
+    /// merge where the Mac offers it, else Do next, else Clear on a merged
+    /// card; nil elsewhere.
     static func primary(column: String, canRefine: Bool, canStart: Bool,
                         reviewMerge: Bool = false, fix: Bool = false,
-                        finish: Bool = false) -> Primary? {
+                        finish: Bool = false, mergeNext: Bool = false) -> Primary? {
         switch column {
         case "done":
             if fix { return .fix }
             if reviewMerge { return .reviewMerge }
+            if mergeNext { return .mergeNext }
             return finish ? .finish : nil
         case "prep":
             if canRefine { return .refine }

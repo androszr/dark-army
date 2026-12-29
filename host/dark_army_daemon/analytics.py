@@ -103,6 +103,7 @@ DIARY_EVENTS = {
     "goal_thread_wake": "goal_thread_wake_landed",
     "session_handed_off": "session_handed_off",
     "session_handoff_failed": "session_handoff_failed",
+    "session_moved_early": "session_moved_early",
     "session_switched_local": "session_switched_local",
     "session_switch_local_failed": "session_switch_local_failed",
     # The local model (`docs/local-model.md`): counts, a status and speeds,
@@ -173,7 +174,7 @@ DIARY_DETAIL_KEYS = frozenset({
     "backend", "models", "source", "mirror", "assumed", "restart",
     "beside", "rounds", "ready_seconds", "review_seconds", "own_project",
     "with_words", "another_pass", "rerun_tests", "carried_suites",
-    "train", "kept",
+    "train", "kept", "window", "margin",
 })
 
 #: A refusal's sentence (`dispatch.*_REFUSAL`) → a stable reason. The
@@ -246,7 +247,8 @@ def event_from_diary(kind: str, fields: dict) -> Optional[tuple]:
     props = {k: v for k, v in detail.items() if k in DIARY_DETAIL_KEYS}
     if kind == "card_dispatch_failed":
         props["reason"] = refusal_reason(detail.get("error") or fields.get("error"))
-    if kind in ("session_handoff_failed", "session_switch_local_failed"):
+    if (kind in ("session_handoff_failed", "session_switch_local_failed")
+            or (kind == "session_moved_early" and "reason" in props)):
         from . import account_handoff
         props["reason"] = (props.get("reason")
                            if props.get("reason") in account_handoff.FAIL_REASONS

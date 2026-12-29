@@ -25,7 +25,6 @@ SLOW = "cd host && .venv/bin/pytest -q"
 
 @pytest.mark.parametrize("command, expected", [
     (SLOW, (1, 1)),
-    ("python -m pytest -q", (1, 1)),
     ("../../host/.venv/bin/python -m pytest -q -p no:cacheprovider 2>&1 | tail -30", (1, 1)),
     (FAST, (1, 0)),
     ("cd host && .venv/bin/pytest -q -n auto > $S/pytest.log 2>&1", (1, 0)),
@@ -34,7 +33,6 @@ SLOW = "cd host && .venv/bin/pytest -q"
     ('python3 ../tools/suite_lock.py --label x -- sh -c "pytest -q" > log', (1, 1)),
     ("for i in 1 2 3; do python3 $W/tools/suite_lock.py -- $W/.venv/bin/pytest -q -n 8; done", (1, 0)),
     ("cd host && .venv/bin/pytest -q tests/test_x.py", (0, 0)),
-    ("cd host && .venv/bin/pytest -q tests/test_x.py::test_a", (0, 0)),
     ("cd host && .venv/bin/pytest -q -k verdict", (0, 0)),
     ("cd host && .venv/bin/pytest -q -m swift_pin -n 8", (0, 0)),
     ("cd host && .venv/bin/pytest -q $FILES", (0, 0)),

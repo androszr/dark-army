@@ -86,6 +86,7 @@ enum CardVerbEvent: String {
     case queueSooner = "queue_sooner"
     case queueLater = "queue_later"
     case queueNext = "queue_next"
+    case mergeNext = "merge_next"
     case reset = "reset"
     case delete = "delete"
     case moveBacklog = "move_backlog"

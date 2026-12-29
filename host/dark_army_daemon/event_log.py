@@ -149,6 +149,8 @@ KINDS = (
     # on another Claude account, and one that gave up. Words only.
     "session_handed_off",
     "session_handoff_failed",
+    # How a move before the limit ended (the Chief Agent and Lead Agents).
+    "session_moved_early",
     # A person's switch of a limited session to the local model: moved, and
     # gave up. Words only.
     "session_switched_local",
@@ -859,9 +861,19 @@ def sentence(kind: str, **fields) -> str:
                "seven_day": "its seven-day limit",
                "rate_limit": "its usage limit"}.get(mode, "a hand-off by hand")
         if kind == "session_handed_off":
+            if mode == "approaching":
+                return (f"{_who(merged)} was moved to another account before "
+                        "its limit")
             return f"{_who(merged)} was handed to another account at {why}"
         reason = str(merged.get("reason") or "").replace("_", " ")
         text = f"The hand-off of {_who(merged)} to another account stopped"
+        return f"{text} ({reason})" if reason else text
+    if kind == "session_moved_early":
+        if str(merged.get("outcome") or "") == "moved":
+            return (f"{_who(merged)} was moved to another account before its "
+                    "limit")
+        reason = str(merged.get("reason") or "").replace("_", " ")
+        text = f"The early move of {_who(merged)} to another account stopped"
         return f"{text} ({reason})" if reason else text
     if kind == "access_burst":
         # `door` is the label (`access_log.door_label`, "Wi-Fi") and the

@@ -184,6 +184,7 @@ private extension CardActionWeight.Verb {
         case .refine: return "Refine"
         case .fix: return "Fix"
         case .delete: return "Delete"
+        case .mergeNext: return "Do next"
         }
     }
 }

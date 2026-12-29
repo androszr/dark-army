@@ -185,6 +185,7 @@ from .daemon_pilot_lessons import PilotLessonsMixin
 from .daemon_fast_track import FastTrackMixin
 from .daemon_factory import FactoryMixin
 from .daemon_factory_fix import FactoryFixMixin
+from .daemon_finished_hold import FinishedHoldMixin
 from .daemon_test_limits import TestLimitsMixin
 from .daemon_goal_thread import GoalThreadMixin
 from .daemon_setting_asks import SettingAsksMixin
@@ -566,10 +567,10 @@ TERMINAL_TOO_LONG_REFUSAL = "That is too long for one line of terminal input."
 #: two Comm messages to Lead Agents each picked "Finish off").
 TERMINAL_QUESTION_REFUSAL = ("That session is asking you a question — answer it "
                              "first; nothing was typed.")
-#: The phone may not type a control character: two Ctrl-Cs quit the CLI,
-#: Escape cancels a turn and an arrow-key sequence recalls history —
-#: `message_card`'s own test (`ord(c) < 32 or ord(c) == 127`), for its
-#: reason, and the third thing a terminal can do that a channel cannot.
+#: The phone may not type a control character other than a tab or a line
+#: break: two Ctrl-Cs quit the CLI, Escape cancels a turn and an arrow-key
+#: sequence recalls history, the third thing a terminal can do that a channel
+#: cannot.
 TERMINAL_CONTROL_REFUSAL = ("Control characters are not typed from the phone — "
                             "Ctrl-C, Escape and the arrow keys belong in front "
                             "of the machine.")
@@ -2219,7 +2220,7 @@ class BobDaemon(BoardVerbsMixin, CardSizeMixin, IssueVerbsMixin,
                 FactoryMixin, FactoryFixMixin, TestLimitsMixin,
                 ChiefWaitsMixin, BrokerStopMixin, ReviewLimitsMixin,
                 ReviewBatchMixin, WorkRoadMixin, MachineDeskMixin,
-                MergeTrainMixin):
+                MergeTrainMixin, FinishedHoldMixin):
     def __init__(
         self,
         observer: Optional["DaemonObserver"] = None,
@@ -2684,6 +2685,9 @@ class BobDaemon(BoardVerbsMixin, CardSizeMixin, IssueVerbsMixin,
         for entry in self._session_states.values():
             entry["last_event_monotonic"] = restarted
             entry.setdefault("ask_note", "")
+        #: A restored session still stamped with this has not been heard from
+        #: since the start (`_lost_stop`).
+        self._restored_at = restarted
         # After the prune, so a question whose session did not survive it
         # goes with the session.
         self._restore_pending_questions(load_pending_questions(self._sessions_path))
@@ -3064,6 +3068,7 @@ class BobDaemon(BoardVerbsMixin, CardSizeMixin, IssueVerbsMixin,
         self.launch_account_five_hour_percent: int = 90
         self.launch_account_seven_day_percent: int = 97
         self.account_handoff_enabled: bool = False
+        self.account_early_move_enabled: bool = True
         # `UserPromptSubmit`s seen per session, stepped on the loop; memory
         # only. A helper's hand-back or a task notification is not counted
         # (`machine_prompt`, the hook handler's word). The hand-off reads it to tell a person typing from its own ask.
@@ -14847,7 +14852,8 @@ class BobDaemon(BoardVerbsMixin, CardSizeMixin, IssueVerbsMixin,
         for sid, entry in held.items():
             if sid in self._session_states or not self._hosted_and_running(sid):
                 continue
-            entry["last_event_monotonic"] = now_mono
+            entry["last_event_monotonic"] = (
+                getattr(self, "_restored_at", None) or now_mono)
             entry.setdefault("ask_note", "")
             self._session_states[sid] = entry
             back.append(sid)
@@ -15376,8 +15382,8 @@ class BobDaemon(BoardVerbsMixin, CardSizeMixin, IssueVerbsMixin,
         is `TERMINAL_PROMPT_REFUSAL` on both doors (the same set `can_close`
         reads — the dialog reads Enter as "confirm the highlighted
         choice"); from the phone, an empty line is `TERMINAL_EMPTY_REFUSAL`
-        and a control character is `TERMINAL_CONTROL_REFUSAL`. The desk
-        still types a bare Enter.
+        and a control character other than a tab or a line break is
+        `TERMINAL_CONTROL_REFUSAL`. The desk still types a bare Enter.
         """
         handle = self._pty_handle_for(session_id)
         if handle is None:
@@ -16220,10 +16226,12 @@ class BobDaemon(BoardVerbsMixin, CardSizeMixin, IssueVerbsMixin,
         if from_phone:
             if not text.strip():
                 return False, TERMINAL_EMPTY_REFUSAL
-            # Every C0 byte and DEL but the paste's own line breaks: `\x03`
-            # twice quits the CLI, `\x1b` cancels a turn, `\x1b[A` recalls
-            # history. `message_card`'s test, for its reason.
-            if any((ord(c) < 32 and c != "\n") or ord(c) == 127 for c in text):
+            # Every C0 byte and DEL but the paste's own line breaks and the
+            # tab: `\x03` twice quits the CLI, `\x1b` cancels a turn, `\x1b[A`
+            # recalls history. A tab is never typed as a tab key outside a
+            # paste (`typed_line.spell_tabs`), so it is only a space.
+            if any((ord(c) < 32 and c not in "\n\t") or ord(c) == 127
+                   for c in text):
                 return False, TERMINAL_CONTROL_REFUSAL
         # The words as they were asked for, unfenced: what a retype after a
         # reload sends again (`_typed_line_fate`).
@@ -17156,7 +17164,11 @@ class BobDaemon(BoardVerbsMixin, CardSizeMixin, IssueVerbsMixin,
                     None, self._reconcile_board, snapshot)
                 # A Lead added, closed or renamed writes no card, so the
                 # names are compared with the ones last sent.
-                if changed or self._compose_card_leads() != self._card_leads:
+                # So is the Chief Agent closing while cards are placed:
+                # Do next needs him.
+                if changed or self._compose_card_leads() != self._card_leads \
+                        or (self._merge_hand_order and bool(
+                            self._chief_session_id()) != self._merge_chief_open):
                     await self._publish_board()
             except Exception:
                 # **Warning, not debug.** Everything that keeps the board honest
