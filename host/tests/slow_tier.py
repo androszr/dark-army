@@ -231,6 +231,7 @@ SLOW_FIXTURES: frozenset[tuple[str, str]] = frozenset({
     ("test_phone_prepare_parity.py", "probe"),
     ("test_phone_rebuild_away.py", "table"),
     ("test_phone_sheet_lead.py", "rules_binary"),
+    ("test_phone_sheet_position.py", "rules_binary"),
     ("test_phone_sheet_swipe.py", "rules_binary"),
     ("test_phone_terminal_pages.py", "rules_binary"),
     ("test_phone_sheets.py", "rules_binary"),
