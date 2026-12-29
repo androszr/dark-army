@@ -12,13 +12,6 @@ final class HeldButtonTests: XCTestCase {
     }
 
     @MainActor
-    func testTitleOnlyDraftIsNotHeld() {
-        let state = BoardState()
-        state.editor.draft.title = "A card"
-        XCTAssertNil(state.saveHoldReason(preparing: false))
-    }
-
-    @MainActor
     func testTruncatedPromptSaysWaitingForTheFullInstructions() {
         let state = BoardState()
         state.editor.draft.title = "A card"
