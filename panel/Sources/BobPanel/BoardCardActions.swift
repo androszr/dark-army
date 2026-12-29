@@ -491,7 +491,9 @@ struct BoardCardActions {
                      ownTerminal: Bool = false) {
         state.askCard(BoardCardAsk(cardId: cardId, verb: verb, via: via,
                                    planChanged: planChanged, move: move,
-                                   ownTerminal: ownTerminal), inWindow: inWindow)
+                                   ownTerminal: ownTerminal),
+                      // A window closed meanwhile draws nothing: the board asks.
+                      inWindow: inWindow && state.isOpen(cardId))
     }
 
     /// The question's own answer. Once per question, whatever called it.
