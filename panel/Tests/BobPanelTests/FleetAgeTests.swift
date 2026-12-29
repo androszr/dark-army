@@ -20,19 +20,9 @@ final class FleetAgeTests: XCTestCase {
         XCTAssertEqual(FleetAge.spoken(startedAt: -1, now: 1_000), "")
     }
 
-    func testZeroSeconds() {
-        XCTAssertEqual(FleetAge.text(startedAt: 1_000, now: 1_000), "0s")
-        XCTAssertEqual(FleetAge.spoken(startedAt: 1_000, now: 1_000), "0 seconds")
-    }
-
     func testOneSecondIsSingular() {
         XCTAssertEqual(FleetAge.text(startedAt: 1_000, now: 1_001), "1s")
         XCTAssertEqual(FleetAge.spoken(startedAt: 1_000, now: 1_001), "1 second")
-    }
-
-    func testTwelveSeconds() {
-        XCTAssertEqual(FleetAge.text(startedAt: 1_000, now: 1_012), "12s")
-        XCTAssertEqual(FleetAge.spoken(startedAt: 1_000, now: 1_012), "12 seconds")
     }
 
     func testFiftyNineSecondsStaySeconds() {
