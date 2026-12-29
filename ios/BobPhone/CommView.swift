@@ -435,6 +435,8 @@ struct CommView: View {
                 .onAppear { area = proxy.size.height }
                 .onChange(of: proxy.size.height) { _, height in area = height }
         })
+        // After the backgrounds, so they and `area` get the full height too.
+        .chatKeyboardRoom(typing: composerFocused, stuck: roomKept)
         .onAppear {
             client.openChatDrafts()
             moveScoutWords()
@@ -451,6 +453,16 @@ struct CommView: View {
             }
             openIfNeeded(force: false)
             armTalkIfAsked()
+        }
+    }
+
+    /// Counted only for the page in front.
+    private var roomKept: ((Bool) -> Void)? {
+        guard selected else { return nil }
+        let surface = chromeOwner
+        return { typed in
+            PhoneAnalytics.shared.chatRoomKept(surface: surface,
+                                               after: typed ? "typed" : "opened")
         }
     }
 
