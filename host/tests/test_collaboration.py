@@ -127,9 +127,10 @@ def test_invalid_explicit_parent_is_an_omitted_ancestry_gap_not_a_root(parent):
 
 
 def test_retained_silence_is_not_ended():
-    for reason in ("", "evicted"):
-        evidence = c.build({"finished": [session("quiet", retained_address="quiet", end_reason=reason)]})
-        assert evidence["nodes"][0]["lifecycle"] == "unknown", reason
+    evidence = c.build({"finished": [
+        session("quiet", retained_address="quiet", end_reason=""),
+        session("gone", retained_address="gone", end_reason="evicted")]})
+    assert [n["lifecycle"] for n in evidence["nodes"]] == ["unknown", "unknown"]
 
 
 def test_live_idle_finished_bucket_stays_present():
