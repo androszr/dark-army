@@ -26,7 +26,7 @@ import subprocess
 import time
 
 from . import (card_source, dispatch, enrollment, git_fingerprint,
-               merge_order, merge_overlap, merges, papercut, project_scripts,
+               goals, merge_order, merge_overlap, merges, papercut, project_scripts,
                subprocess_env, work_record)
 
 logger = logging.getLogger("dark-army.merge-lanes")
@@ -46,6 +46,8 @@ _UNSURE = (merge_overlap.TOO_BIG, merge_overlap.TOO_MANY,
            merge_overlap.MAP_FAILED, merge_overlap.UNREAD)
 #: The most card ids a hand order may name.
 _HAND_MAX = 50
+#: The longest reason a Lead may give a card's place (`merges.public_text`).
+_REASON_MAX = 80
 #: Where `node` lives when the app's own PATH is launchd's short one.
 _TOOL_DIRS = ("/opt/homebrew/bin", "/usr/local/bin")
 #: How long a waiting card may be passed by cards it could not be compared with.
@@ -100,6 +102,11 @@ class MergeLanesMixin:
         #: snapshot reads them on the executor.
         self._line_facts: dict = {}
         self._merge_hand_order: dict = {}
+        #: card -> the Lead's words for why its place waits. Replaced whole.
+        self._merge_hold_reasons: dict = {}
+        #: Whether the Chief Agent is open, so a Lead can be told. Composed on
+        #: the loop (`_publish_board`), read by the snapshot.
+        self._merge_chief_open = False
         #: SHIPs whose merge is under way, for a restart.
         self._review_merge_landing: dict = {}
         #: card -> pressed_at, rounds, review_seconds, beside, the next
@@ -668,7 +675,8 @@ class MergeLanesMixin:
         return found
 
     def _line_row(self, cid: str, entry, root: str = "",
-                  since: "float | None" = None) -> "merge_order.Row":
+                  since: "float | None" = None,
+                  hand: "dict | None" = None) -> "merge_order.Row":
         """One card as `merge_order` reads it, from its entry in the line or
         among the SHIPs. A card with no facts counts as (0, 0)."""
         entry = entry if isinstance(entry, dict) else {}
@@ -678,7 +686,9 @@ class MergeLanesMixin:
         except (TypeError, ValueError):
             again = since == 0.0
         where = str(entry.get("root") or root)
-        hand = (getattr(self, "_merge_hand_order", None) or {}).get(where) or ()
+        if hand is None:
+            hand = getattr(self, "_merge_hand_order", None) or {}
+        hand = hand.get(where) or ()
         facts = getattr(self, "_line_facts", None) or {}
         waiting, priority, behind = facts.get(cid) or (0, 0, ())
         batch = getattr(self, "_batch_of", lambda _cid: None)(cid)
@@ -731,39 +741,249 @@ class MergeLanesMixin:
 
     # -- the order a Lead set --
 
-    async def set_merge_order(self, ids) -> tuple:
-        """`order_merges`: the cards waiting to merge, first to last, by
-        hand; an empty list goes back to the rule. Starts nothing. `(ok,
-        detail)`; a refusal changes nothing."""
+    def _merge_under_way(self, cid: str) -> bool:
+        """This card's review, landing or merge is running, or it waits in a
+        batch merge. A press waiting its turn is not under way."""
+        head = getattr(self, "_batch_head_id", lambda c: c)(cid)
+        for attr in ("_merging", "_review_merge_pending",
+                     "_review_merge_landing"):
+            if head in (getattr(self, attr, None) or {}):
+                return True
+        entry = (getattr(self, "_consults", None) or {}).get(head) or {}
+        if entry.get("purpose") in ("review", "review_merge"):
+            return True
+        return cid in ((getattr(self, "_merge_batch", None) or {})
+                       .get("queue") or [])
+
+    def _merge_pressed(self, cid: str) -> bool:
+        head = getattr(self, "_batch_head_id", lambda c: c)(cid)
+        return head in (getattr(self, "_card_press_waiting", None) or {})
+
+    def _merge_holdable(self, card) -> bool:
+        """A finished card nobody pressed that can take a place in line: in
+        Done, on a branch, not merged, not stopped and not under way."""
+        card = card or {}
+        cid = str(card.get("id") or "")
+        if not cid or str(card.get("column_name") or "") != "done" \
+                or not str(card.get("worktree_branch") or "") \
+                or str(card.get("merge_state") or ""):
+            return False
+        if self._merge_under_way(cid) or self._merge_pressed(cid):
+            return False
+        if str(card.get("review_verdict") or "") != "stop":
+            return True
+        word = card.get("limits_stop") or self._limits_stop(card)
+        return not merges.stopped({**card, "limits_stop": word})
+
+    def _merge_eligible(self, card, frame: "dict | None" = None) -> bool:
+        """The one rule for a held card's place, shown line and order:
+        holdable, no hand check open, and Review & merge can be offered (the
+        project's running merge aside). **Executor** (the gate); the gate's
+        answer is remembered in `frame`."""
+        if not self._merge_holdable(card) \
+                or str(card.get("manual_steps") or "").strip():
+            return False
+        memo = frame.setdefault("eligible", {}) if frame is not None else {}
+        cid = str(card.get("id") or "")
+        if cid not in memo:
+            memo[cid] = self._merge_offer(card)
+        return memo[cid]
+
+    def _merge_goal_runs(self, card) -> bool:
+        """A running goal's finished card: Dark Army's own to merge, so no
+        Lead is asked for it, until its goal will not press it again.
+        **Executor** (reads the goal card)."""
+        gid = str((card or {}).get("goal_id") or "")
+        if (card or {}).get("goal_merging"):
+            return True
+        if not gid or self._board is None:
+            return False
+        goal = self._board.get(gid)
+        return (goals.goal_merges_on(goal) and goals.auto_merge_ready(card)
+                and not self._goal_merge_left_to_person(card))
+
+    def _merge_root(self, cid: str, card) -> str:
+        """The project a card's place in line is in."""
+        held = (getattr(self, "_card_press_waiting", None) or {}).get(cid)
+        where = str((held or {}).get("root") or "")
+        return where or dispatch.normalise_root(
+            str((card or {}).get("root") or ""))
+
+    def _merge_shown_line(self, root: str, cards: dict,
+                          hand: "dict | None" = None,
+                          frame: "dict | None" = None) -> list:
+        """The line as a person reads it: the pressed cards in their own
+        order, then the cards a Lead placed that nobody pressed. `cards` is
+        `{id: card}` for the placed ids. A held card holds nobody back:
+        `_review_merge_line` alone decides who starts."""
+        if hand is None:
+            hand = getattr(self, "_merge_hand_order", None) or {}
+        line = self._review_merge_line(root, hand=hand)
+        return line + [cid for cid in hand.get(root) or ()
+                       if cid not in line and self._merge_eligible(
+                           (cards or {}).get(cid), frame)]
+
+    def _merge_placed_cards(self, frame: "dict | None" = None) -> dict:
+        """`{id: card}` for every id in the hand order, read once a frame."""
+        if frame is not None and "placed" in frame:
+            return frame["placed"]
+        ids = [i for row in (getattr(self, "_merge_hand_order", None)
+                             or {}).values() for i in row]
+        cards = self._board.cards_by_id(ids) if ids and self._board else {}
+        if frame is not None:
+            frame["placed"] = cards
+        return cards
+
+    def _merge_first_in_line(self, cid: str, root: str, cards: dict,
+                             frame: "dict | None" = None) -> bool:
+        """Whether moving this waiting card to the front of the hand order
+        would make it the next one: Dark Army's own next round, a dependency
+        or, for a held card, any pressed card rules it out."""
+        hand = getattr(self, "_merge_hand_order", None) or {}
+        line = self._merge_shown_line(root, cards, frame=frame)
+        if cid not in line or line[0] == cid:
+            return False
+        moved = {**hand, root: (cid,) + tuple(
+            i for i in hand.get(root) or () if i != cid)}
+        if self._merge_shown_line(root, cards, hand=moved,
+                                  frame=frame)[:1] != [cid]:
+            return False
+        behind = ((getattr(self, "_line_facts", None) or {}).get(cid)
+                  or (0, 0, ()))[2]
+        return not any(other in line for other in behind)
+
+    def _merge_why(self, cid: str) -> str:
+        """Why a pressed card still waits, in a few words, or `""`."""
+        if self._restart_hold():
+            return "waits for the restart"
+        held = (getattr(self, "_card_press_waiting", None) or {}).get(cid) or {}
+        if held.get("room"):
+            return "waits for an account with room"
+        other = str((held.get("held_by") or {}).get("title") or "")
+        return f'waits for "{merges.lane_title(other)}"' if other else ""
+
+    def _merge_spot(self, card: dict,
+                    frame: "dict | None" = None) -> "dict | None":
+        """A finished card's one status on the way into main, or None for a
+        card that is ready, stopped or merged (their words are right
+        already). **Executor** (a held card asks the gate)."""
+        cid = str((card or {}).get("id") or "")
+        if not cid or str(card.get("column_name") or "") != "done" \
+                or str(card.get("merge_state") or "") == "merged":
+            return None
+        head = getattr(self, "_batch_head_id", lambda c: c)(cid)
+
+        def spot(state, place=0, step="", since=0.0, why="", action=""):
+            return {"state": state, "place": place, "step": step,
+                    "since": since, "why": why, "action": action}
+
+        merging = (getattr(self, "_merging", None) or {}).get(head)
+        if merging is not None:
+            note = (getattr(self, "_merge_check_notes", None) or {}).get(
+                merging.get("head") or head)
+            return spot("merging", step=merges.check_step(note),
+                        since=float(merging.get("since") or 0.0))
+        pending = (getattr(self, "_review_merge_pending", None) or {}).get(head)
+        if pending is not None:
+            return spot("merging", step="waits to land",
+                        since=float(pending.get("since") or 0.0))
+        entry = (getattr(self, "_consults", None) or {}).get(head) or {}
+        if entry.get("purpose") in ("review", "review_merge"):
+            return spot("reviewing",
+                        since=float(entry.get("started") or 0.0))
+        place = self._review_merge_place(card)
+        if place:
+            root = self._merge_root(head, card)
+            first = self._merge_first_in_line(
+                head, root, self._merge_placed_cards(frame), frame)
+            return spot("line", place=place, why=self._merge_why(head),
+                        action="next" if first else "")
+        if not self._merge_eligible(card, frame):
+            return None
+        lead = (getattr(self, "_card_leads", None) or {}).get(cid)
+        root = self._merge_root(cid, card)
+        placed = cid in ((getattr(self, "_merge_hand_order", None) or {})
+                         .get(root) or ())
+        if not placed and not lead:
+            return None
+        cards = self._merge_placed_cards(frame)
+        line = self._merge_shown_line(root, cards, frame=frame) \
+            if placed else []
+        place = line.index(cid) + 1 if cid in line else 0
+        why, action = "", ""
+        if lead:
+            why = (getattr(self, "_merge_hold_reasons", None) or {}).get(cid, "")
+            if place and getattr(self, "_merge_chief_open", False) \
+                    and not self._merge_goal_runs(card) \
+                    and self._merge_first_in_line(cid, root, cards, frame):
+                action = "next"
+        elif place:
+            action = "review_merge"
+        return spot("held", place=place, why=why, action=action)
+
+    def _merge_offer(self, card: dict) -> bool:
+        """Whether Review & merge could be offered on a card nobody pressed,
+        from the gate's remembered answers (no git). Another card's merge in
+        the project does not count: a place in line outlasts it.
+        **Executor.**"""
+        try:
+            return self._merge_gate_sync(
+                card, busy=False, cached=True, open_ok=True,
+                landing_ok=True)[0] in ("", merges.PROJECT_MERGING_REFUSAL)
+        except Exception:
+            logger.debug("review_merge_offered could not be decided",
+                         exc_info=True)
+            return False
+
+    async def set_merge_order(self, ids, reasons=None) -> tuple:
+        """`order_merges`: finished cards, first to last, by hand, pressed or
+        not, with a short reason each where given; an empty list goes back to
+        the rule. Starts nothing. `(ok, detail)`; a refusal changes
+        nothing."""
         if not isinstance(ids, list) or len(ids) > _HAND_MAX \
                 or not all(isinstance(i, str) and 0 < len(i) <= 64
                            for i in ids):
             return False, (f"give card_ids: up to {_HAND_MAX} card ids, first "
                            "to last, or an empty list to go back to the rule")
+        reasons = [] if reasons is None else reasons
+        if not isinstance(reasons, list) or len(reasons) > len(ids) \
+                or not all(isinstance(r, str) for r in reasons):
+            return False, ("reasons is a list of short lines beside card_ids, "
+                           "no longer than it; nothing was changed")
         if not ids:
             self._merge_hand_order = {}
+            self._merge_hold_reasons = {}
             return await self._hand_order_done(
-                0, "the merge line is back to its own order")
+                0, "the merge line is back to its own order", 0, 0)
         if len(set(ids)) != len(ids):
             return False, "a card is named twice; nothing was changed"
         roots: set = set()
+        held: list = []
         for cid in ids:
             card = await self._board_call("get", cid) or {}
             name = str(card.get("title") or cid)
             entry = (self._card_press_waiting or {}).get(cid) or {}
-            if entry.get("verb") != "review_merge" \
-                    or entry.get("why") != "queued":
-                if cid in (self._review_merge_pending or {}) \
-                        or cid in (self._merging or {}):
-                    where = f"'{name}' is landing already"
-                elif ((self._consults or {}).get(cid) or {}).get("purpose") \
-                        == "review_merge":
-                    where = f"'{name}' is being reviewed already"
-                else:
-                    where = f"'{name}' is not waiting in the merge line"
-                return False, f"{where}; nothing was changed"
-            roots.add(str(entry.get("root") or "")
-                      or dispatch.normalise_root(str(card.get("root") or "")))
+            if entry.get("verb") == "review_merge" \
+                    and entry.get("why") == "queued":
+                roots.add(str(entry.get("root") or "")
+                          or dispatch.normalise_root(
+                              str(card.get("root") or "")))
+                continue
+            if cid in (self._review_merge_pending or {}) \
+                    or cid in (self._merging or {}):
+                return False, (f"'{name}' is landing already; nothing was "
+                               "changed")
+            if ((self._consults or {}).get(cid) or {}).get("purpose") \
+                    in ("review", "review_merge"):
+                return False, (f"'{name}' is being reviewed already; nothing "
+                               "was changed")
+            if not await asyncio.get_running_loop().run_in_executor(
+                    None, self._merge_eligible, card):
+                return False, (f"'{name}' is not waiting in the merge line and "
+                               "is no finished card that can take a place; "
+                               "nothing was changed")
+            held.append(cid)
+            roots.add(dispatch.normalise_root(str(card.get("root") or "")))
         if len(roots) != 1:
             return False, ("those cards are of two projects; name one "
                            "project's cards. Nothing was changed")
@@ -771,13 +991,33 @@ class MergeLanesMixin:
         # Asked again with no await before the store: a card may have started
         # or left while the others were read.
         now_waiting = set(self._review_merge_line())
-        if not all(cid in now_waiting for cid in ids):
+        if not all(self._merge_under_way(cid) is False
+                   and not self._merge_pressed(cid) if cid in held
+                   else cid in now_waiting for cid in ids):
             return False, ("a card left the merge line while this was being "
                            "read; nothing was changed. Try again")
-        self._merge_hand_order = {
-            **(self._merge_hand_order or {}), root: tuple(ids)}
+        hand = dict(self._merge_hand_order or {})
+        # Another Lead's placed cards keep their places behind these; a
+        # pressed card not named falls back to the rule.
+        kept = [i for i in hand.get(root) or ()
+                if i not in ids and not self._merge_pressed(i)]
+        hand[root] = (tuple(ids) + tuple(kept))[:_HAND_MAX]
+        words_by_id = {k: v for k, v in
+                       (self._merge_hold_reasons or {}).items()
+                       if k not in ids}
+        given = 0
+        for n, cid in enumerate(ids):
+            reason = merges.public_text(
+                reasons[n] if n < len(reasons) else "", _REASON_MAX)
+            if reason and cid in held:
+                words_by_id[cid] = reason
+                given += 1
+        self._merge_hand_order = hand
+        self._merge_hold_reasons = words_by_id
         await self._line_facts_refresh()
-        line = self._review_merge_line(root)
+        cards = await self._board_call("cards_by_id", list(hand[root])) or {}
+        line = await asyncio.get_running_loop().run_in_executor(
+            None, self._merge_shown_line, root, cards, None, {})
         names: dict = {}
         for cid in line:
             card = await self._board_call("get", cid) or {}
@@ -792,14 +1032,131 @@ class MergeLanesMixin:
                              or ids.index(other) > ids.index(cid)):
                     words += (f". {names[cid]} stays behind {names[other]}, "
                               "which it waits for")
-        return await self._hand_order_done(len(ids), words)
+        return await self._hand_order_done(len(ids), words, len(held), given)
 
-    async def _hand_order_done(self, count: int, words: str) -> tuple:
+    async def _hand_order_done(self, count: int, words: str, held: int,
+                               reasons: int) -> tuple:
         await self._save_review_merge_state()
         await self._publish_board()
         self.track_event("merge_line_ordered",
-                         {"cards": count, "cleared": not count})
+                         {"cards": count, "cleared": not count,
+                          "held": held, "reasons": reasons})
         return True, words
+
+    # -- Do next --
+
+    async def merge_card_next(self, card_id: str, before_id: str = "first",
+                              by: str = "mac") -> tuple:
+        """Do next: a waiting finished card goes to the front of the line.
+        Reorders only; presses nothing. A held card's Lead is told once
+        (`_coordination_pass`), so the paired bot (`by`) may not move one.
+        `(ok, detail)`."""
+        if before_id != "first":
+            return False, "a finished card can only be moved to the front"
+        card = await self._board_call("get", card_id)
+        if card is None:
+            return False, "no such card"
+        await self._line_facts_refresh()
+        name = merges.lane_title(card.get("title"))
+        cid = getattr(self, "_batch_head_id", lambda c: c)(str(card_id))
+        compose = getattr(self, "_compose_card_leads", None)
+        if compose is not None:
+            self._card_leads = compose()
+        chief_open = getattr(self, "_chief_session_id", None)
+        self._merge_chief_open = bool(chief_open and chief_open())
+        loop = asyncio.get_running_loop()
+        spot = await loop.run_in_executor(None, self._merge_spot, card, {})
+        goal_runs = await loop.run_in_executor(
+            None, self._merge_goal_runs, card)
+        # Read after the awaits: nothing below yields before the store.
+        pressed = self._merge_pressed(str(card_id))
+        place = min(int((spot or {}).get("place") or 0), 9)
+        held = not pressed
+
+        def answer(ok: bool, words: str) -> tuple:
+            self.track_event("merge_next_pressed", {
+                "held": held, "place": place,
+                "outcome": "moved" if ok else "refused"})
+            return ok, words
+
+        if str(card.get("column_name") or "") != "done":
+            return answer(False, f"'{name}' left the Done column; nothing "
+                                 "was moved")
+        if self._merge_under_way(str(card_id)):
+            return answer(False, f"'{name}' has started already; nothing "
+                                 "was moved")
+        if held and by == "bot":
+            return answer(False, f"only the person may move '{name}': nobody "
+                                 "has pressed it, and its Lead would be told "
+                                 "to; nothing was moved")
+        if held and str(card.get("manual_steps") or "").strip():
+            return answer(False, f"'{name}' has a hand check open; settle it "
+                                 "first. Nothing was moved")
+        if held and goal_runs:
+            return answer(False, f"'{name}' belongs to a running goal, which "
+                                 "merges it itself; nothing was moved")
+        if spot is None or not spot["place"]:
+            return answer(False, f"'{name}' is not waiting in the merge line; "
+                                 "nothing was moved")
+        if spot["place"] == 1:
+            return answer(False, f"'{name}' is next already")
+        if spot["action"] != "next":
+            return answer(False, f"'{name}' cannot go next: somebody is ahead "
+                                 "of it by the line's own rule, or its Lead "
+                                 "cannot be told; nothing was moved")
+        rec = None
+        if held:
+            rec = self._chief_state().get("coordinating", {}).get(cid)
+            if rec is None:
+                return answer(False, f"'{name}' has no Lead to tell; nothing "
+                                     "was moved")
+        root = self._merge_root(cid, card)
+        hand = dict(self._merge_hand_order or {})
+        hand[root] = ((cid,) + tuple(
+            i for i in hand.get(root) or () if i != cid))[:_HAND_MAX]
+        self._merge_hand_order = hand
+        if rec is not None:
+            rec["merge_first"] = "1"
+            self._chief_save_lines()
+        await self._save_review_merge_state()
+        await self._publish_board()
+        return answer(True, f"'{name}' goes next" + (
+            "; its Lead is told" if held else ""))
+
+    async def _merge_order_tidy(self) -> None:
+        """Drop the placed cards that no longer qualify, with their reasons.
+        Loop; only while an order exists."""
+        order = self._merge_hand_order or {}
+        ids = [i for row in order.values() for i in row]
+        if not ids:
+            return
+        cards = await self._board_call("cards_by_id", ids)
+        if cards is None:
+            return  # unread: nothing is dropped
+
+        asked = set(ids)
+
+        def keeps(cid: str) -> bool:
+            head = getattr(self, "_batch_head_id", lambda c: c)(cid)
+            entry = (getattr(self, "_consults", None) or {}).get(head) or {}
+            # Placed during the read, or only being reviewed: left alone.
+            return cid not in asked or entry.get("purpose") == "review" \
+                or self._merge_pressed(cid) \
+                or self._merge_holdable(cards.get(cid))
+
+        order = self._merge_hand_order or {}
+        hand = {root: tuple(i for i in row if keeps(i))
+                for root, row in order.items()}
+        hand = {root: row for root, row in hand.items() if row}
+        placed = {i for row in hand.values() for i in row}
+        reasons = {k: v for k, v in (self._merge_hold_reasons or {}).items()
+                   if k in placed and not self._merge_pressed(k)}
+        if hand == order and reasons == self._merge_hold_reasons:
+            return
+        self._merge_hand_order = hand
+        self._merge_hold_reasons = reasons
+        await self._save_review_merge_state()
+        await self._publish_board()
 
     # -- the card's words --
 
@@ -972,13 +1329,13 @@ class MergeLanesMixin:
         self._landing_result = {**(self._landing_result or {}), cid: result}
 
     async def _lane_after_landing(self, cid: str, landing: dict,
-                                  result: tuple, done_round: int) -> None:
+                                  result: tuple, done_round: int) -> bool:
         """What a landing that did not reach main does next, for this card
         alone: back into the line, or its own next round, or a stop in
-        words."""
+        words. Answers whether it scheduled a round."""
         card = await self._board_call("get", cid)
         if card is None or str(card.get("column_name") or "") != "done":
-            return
+            return False
         kind = result[0]
         if kind == "again":
             # A train it was on did not land, and not because of this card:
@@ -986,11 +1343,11 @@ class MergeLanesMixin:
             self._review_merge_pending = {
                 **(self._review_merge_pending or {}),
                 cid: {**landing, **result[1]}}
-            return
+            return False
         if kind == "timed_out":
             # Its stop is recorded, and it is not retried.
             await self._lane_keep_review(cid, kind, landing.get("tip"))
-            return
+            return False
         if kind == "busy":
             tries = int(landing.get("tries") or 0) + 1
             if tries >= merges.LANDING_RETRIES:
@@ -1002,12 +1359,12 @@ class MergeLanesMixin:
                     reason="lock_wait" if lock else "")
                 await self._lane_keep_review(cid, result[1],
                                              landing.get("tip"))
-                return
+                return False
             entry = {k: v for k, v in landing.items() if k != "held_since"}
             entry["tries"] = tries
             self._review_merge_pending = {
                 **(self._review_merge_pending or {}), cid: entry}
-            return
+            return False
         next_round = done_round + 1
         if next_round >= merges.REVIEW_MERGE_MAX_ROUNDS:
             logger.info("review+merge: card %s used its %d rounds; the stop "
@@ -1016,7 +1373,7 @@ class MergeLanesMixin:
                 await self._merge_stop(cid, "blocked",
                                        merges.LANDING_ROUNDS_NOTE,
                                        reason="rounds")
-            return
+            return False
         if kind == "related":
             self._lane_meta_set(
                 cid, again=result[1], red="",
@@ -1028,3 +1385,4 @@ class MergeLanesMixin:
             cid, next_round, stop_if_refused=kind == "related"))
         self._merge_tasks.add(task)
         task.add_done_callback(self._merge_tasks.discard)
+        return True

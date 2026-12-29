@@ -682,6 +682,40 @@ async def test_a_removed_phone_has_its_arriving_photo_cut_off(paired,
 
 
 @pytest.mark.asyncio
+async def test_a_removed_phones_upload_is_refused_with_its_goodbye(
+        paired, attach_dir):
+    """Removed while the photo was arriving, without the hang-up: the
+    pre-verified acceptance reads the key again and refuses with the word.
+    The next upload gets the same."""
+    srv, _daemon, lan_port, _loop, phone = paired
+    frame_id = "up-gone"
+    wire = phone.seal("upload", {"staging": FOLDER, "name": "photo-1.png"},
+                      frame_id=frame_id)
+    blob = relay.seal_blob(phone.key, relay.DIR_PHONE_TO_MAC, frame_id, PNG)
+    reader, writer = await asyncio.open_connection("127.0.0.1", lan_port)
+    try:
+        writer.write(
+            b"POST /api/upload HTTP/1.1\r\nHost: 192.168.1.5\r\n"
+            + f"X-Bob-Channel: {phone.chan}\r\n".encode()
+            + f"X-Bob-Frame: {wire}\r\n".encode()
+            + b"Content-Type: application/octet-stream\r\n"
+            + f"Content-Length: {len(blob)}\r\n\r\n".encode() + blob[:10])
+        await writer.drain()
+        assert await _until(lambda: srv._lan_uploads.get(phone.device_id))
+        assert devices.unpair(phone.device_id, goodbye=True)[0]
+        writer.write(blob[10:])
+        await writer.drain()
+        status, out = await _read_http(reader)
+    finally:
+        writer.close()
+    assert status == 403
+    assert json.loads(out)["goodbye"] == devices.goodbye_for(phone.chan)
+    assert not (attach_dir / FOLDER / "photo-1.png").exists()
+    status, out = await _upload(lan_port, phone)
+    assert status == 403 and json.loads(out)["goodbye"]
+
+
+@pytest.mark.asyncio
 async def test_a_removed_phone_upload_book_is_empty_after_an_ordinary_upload(
         paired):
     srv, _daemon, lan_port, _loop, phone = paired

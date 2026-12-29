@@ -99,7 +99,8 @@ enum TerminalStreamHead {
 /// channel id and one sealed `terminal_stream` frame as the body (sealed by
 /// `HomeChannel.openTerminalStream`, which owns the counter). Three heads
 /// can come back: a non-200 with a JSON body is the door refusing plainly
-/// (403 means "not paired here"); a `200 text/plain` is a sealed `err` —
+/// (a 403 ends the pairing only with the sealed goodbye); a `200 text/plain`
+/// is a sealed `err` —
 /// opened here, a `ctr_expected` inside is handed back so the channel can
 /// fast-forward and the coordinator reopen once; a `200` with
 /// `contentType` starts the framed loop. Every frame after the head is a
@@ -129,6 +130,9 @@ final class SealedTerminalStream {
     /// the stream id, the two transient ones carry `""`.
     var onRefused: ((Int, String, Bool) -> Void)?
     var onClosed: (() -> Void)?
+    /// The plain 403 carried the Mac's sealed goodbye. Fired before
+    /// `onRefused`.
+    var onGoodbye: ((PairingGoodbye.Proof) -> Void)?
     /// Keys this stream could not send and did not keep — the head never
     /// landed and the hold filled, or the stream ended holding them. Fired
     /// once per losing write; the pane says so, because a key that vanishes
@@ -304,6 +308,11 @@ final class SealedTerminalStream {
         }
     }
 
+    /// A test's bytes off the wire, with no socket.
+    func receivedForTests(_ data: Data) {
+        queue.sync { ingest(data) }
+    }
+
     private func ingest(_ data: Data) {
         buffer.append(data)
         if !headDone {
@@ -384,6 +393,12 @@ final class SealedTerminalStream {
             if let expected = payload["ctr_expected"] as? Int {
                 onCounterExpected?(expected)
             }
+        } else if status == 403 {
+            // Anybody's until proven: a stranger's own words are never drawn.
+            if let proof = PairingGoodbye.open(key: key, body: Data(body)) {
+                onGoodbye?(proof)
+            }
+            detail = DoorRefusal.words
         } else if let obj = try? JSONSerialization.jsonObject(with: body) as? [String: Any] {
             detail = (obj["detail"] as? String) ?? (obj["error"] as? String) ?? ""
         }

@@ -165,7 +165,7 @@ struct OpeningRecord {
     enum Step: String { case home, asking, waiting, line, none }
     enum Trouble: String {
         case none, noNetwork = "no_network", relay, macSilent = "mac_silent", pass
-        case foreignHome = "foreign_home", other
+        case foreignHome = "foreign_home", homeRefused = "home_refused", other
     }
 
     struct Ended: Equatable {
@@ -217,6 +217,18 @@ struct OpeningRecord {
         self.startedAt = nil
         return ended
     }
+}
+
+/// A "forbidden" at the Mac's address that nobody can prove is the Mac's:
+/// the words, and the press behind them.
+enum DoorRefusal {
+    static let words = "Something at your Mac's address refuses this phone. "
+        + "If you removed this phone on the Mac, connect it again there. "
+        + "If not, nothing is lost and this phone keeps trying."
+    static let confirmTitle = "Connect this phone again?"
+    static let confirmMessage = "Only do this at your Mac, after removing this phone there. "
+        + "This phone forgets your Mac, and presses that were not sent are gone."
+    static let keepTrying = "Keep trying"
 }
 
 /// Why a chat or terminal read did not land, in words a person can read.

@@ -9,9 +9,10 @@ import Foundation
 /// travels anywhere in it.
 ///
 /// Every answer is HTTP 200 `text/plain` with the real status *inside* the
-/// sealed frame. A non-200 from the door is the door itself refusing — 403
-/// means this phone is not paired here — and is returned as a bare
-/// `Answer(status:)` so the caller can forget the pairing. A transport error
+/// sealed frame. A non-200 is a plain refusal anybody on the network could
+/// send, returned as a bare `Answer(status:)` marked `unverified`: the walk
+/// moves on and nothing is forgotten. Only a 403 carrying the Mac's sealed
+/// goodbye (`PairingGoodbye`) ends a pairing. A transport error
 /// returns **nil**, which is the caller's cue to try the next address; a
 /// zero-status `Answer` there would stop the host walk on the first silent
 /// address.
@@ -111,17 +112,17 @@ final class HomeChannel {
                         kind: String, legs: LinkLegs,
                         retry: (() async -> RelayChannel.Answer?)?)
         async -> RelayChannel.Answer? {
-        // The door refused plainly: 403 is "not paired here", 421 a tunnel
+        // A plain refusal: 403 "that phone is not paired", 421 a tunnel
         // address the door does not serve (`Answer.misdirected` — skipped,
         // never un-paired), 426 an older app against a newer Mac (not this
-        // build's case), anything else the door's own refusal. The body is
-        // the Mac's JSON; carry its words.
+        // build's case). The body is JSON; carry its words.
         guard code == 200 else {
             var out = RelayChannel.Answer(status: code)
             out.refusedAtTheDoor = true
-            // 403 and 421 are the door's own words; any other plain status
-            // could be anybody's.
-            out.unverified = code != 403 && code != 421
+            // Anybody can send a status. A 403 counts as the Mac's only with
+            // its sealed goodbye; 421 is skipped by its own rule.
+            if code == 403 { out.goodbye = PairingGoodbye.open(key: key, body: data) }
+            out.unverified = code != 421 && out.goodbye == nil
             if let obj = try? JSONSerialization.jsonObject(with: data)
                 as? [String: Any] {
                 out.detail = (obj["detail"] as? String)

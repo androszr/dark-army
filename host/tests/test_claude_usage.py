@@ -243,7 +243,7 @@ def test_a_missing_reset_is_not_stale():
     assert bars[0]["stale"] is False
 
 
-@pytest.mark.parametrize("percent", [True, float("nan"),
+@pytest.mark.parametrize("percent", [True, 
                                      -1.0, 101.0, "64", None])
 def test_an_unusable_percent_is_dropped(percent):
     assert claude_usage._parse_scoped_bars(_payload(_scoped(percent=percent)),

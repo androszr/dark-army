@@ -36,10 +36,10 @@ phone's board — and always on the conservative fallback
   In-progress rule; the snapshot adds `no_work_due`, and both clients list
   *Nothing to do — <reason>* with `CardActionWeight`'s `deleteOffered`
   outlining Delete over Refine. The store clears the note on a Refine or a
-  column write. A Done card whose review said STOP needs the person too while
-  nobody carries it (`_stop_unwatched`: the Chief Agent closed, no Lead on the
-  card, no review or merge running, and not a test limit the person has
-  approved, `docs/test-budget.md`); its mark names the version judged. **Delete closes the planning terminal**
+  column write. A Done card whose merge or review stopped needs the person
+  while nobody carries it (`_stop_unwatched`: the Chief Agent closed, no Lead
+  told of it, Dark Army no longer trying, and not a test limit the person has
+  approved, `docs/test-budget.md`); its mark names the stop. **Delete closes the planning terminal**
   (`_close_no_work_terminal`: the session by `refine_session_id`, never
   `refine_state`, through `_close_session_terminal`'s identity re-check; a
   refusal is logged, not blocking), and `delete(no_work_ok=True)` is the one
@@ -388,7 +388,8 @@ show it; `queue_lines`' `places` counts the lent one. A start there sends
 **Review & merge lines up per project**, two unrelated cards side by side in
 Dark Army's own checkout (`daemon_merge_lanes.py`, `merge_overlap.py`). The
 line's order is `merge_order.py`'s: what most cards wait for, then priority,
-then time, or a Lead's order by hand:
+then time, or a Lead's order by hand. A finished card's `merge_spot` (status,
+place, one press) and Do next are stated there too:
 `docs/card-worktrees.md`, *Review and merge*.
 
 **A project whose merges keep stopping starts nothing by itself** until the

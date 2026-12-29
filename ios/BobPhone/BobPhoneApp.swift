@@ -361,7 +361,7 @@ struct BobPhoneApp: App {
                         // Provably unpaired, behind the gate: whatever the
                         // delegate or a tray read banked since the un-pair
                         // (an old Mac keeps pushing until its own un-pair;
-                        // the 403 paths unregister nothing) is dropped
+                        // the goodbye path unregisters nothing) is dropped
                         // here, or the next pairing's first drain would
                         // file it under the new token. Not a guard inside
                         // `bank`: the cold launch's `.active` runs before
@@ -747,6 +747,8 @@ struct ContentView: View {
         .onChange(of: client.snapshot.generatedAt) { applyPlaceTrailIfReady() }
         .onChange(of: client.snapshot.generatedAt) { pruneAgentPages() }
         .onChange(of: client.snapshot.generatedAt) { openPendingAgent(front: selectedTab) }
+        // A card a later read brings (the Done archive, the left-out cards).
+        .onChange(of: client.snapshot.board.cards.count) { openPendingAgent(front: selectedTab) }
         .onChange(of: outbox.resumeSignal) { applyResumeTab() }
         .onChange(of: router.signal) { applyPendingTab() }
     }
@@ -1105,12 +1107,23 @@ struct ContentView: View {
     /// is the honest fallback.
     private func openPendingAgent(front: PhoneTab) {
         // A sheet the person opened meanwhile is not covered: the link ends.
-        guard let (agent, category) = router.takeSession(
-                  front: sheets.stack.isEmpty ? front : nil, heard: client.lastHeard, listed: {
-                      PhoneInbox.uniqueAgent(session: $0, agents: client.snapshot.agents)
-                  }) else { return }
-        router.whenSheetGone(keeping: PhoneRouter.sharedSheet) { [sheets] in
-            sheets.show(.agent(agent, category))
+        let clear = sheets.stack.isEmpty ? front : nil
+        if let (agent, category) = router.takeSession(
+            front: clear, heard: client.lastHeard, listed: {
+                PhoneInbox.uniqueAgent(session: $0, agents: client.snapshot.agents)
+            }) {
+            router.whenSheetGone(keeping: PhoneRouter.sharedSheet) { [sheets] in
+                sheets.show(.agent(agent, category))
+            }
+        }
+        // A named card (the large widget's "Next up"), the same way.
+        let heard = client.cardsStillLoading ? nil : client.lastHeard
+        if let card = router.takeCard(front: clear, heard: heard, listed: { id in
+            client.snapshot.board.cards.first { $0.id == id }
+        }) {
+            router.whenSheetGone(keeping: PhoneRouter.sharedSheet) { [sheets] in
+                sheets.show(.card(card))
+            }
         }
     }
 
@@ -1128,7 +1141,7 @@ struct ContentView: View {
         LiveActivityController.shared.endAll(unregistering: true)
         // Everything pairing-scoped goes with the pairing: the snapshot, the
         // bars, the card cache and the command receipts. Without this the
-        // deliberate un-pair dropped less than an involuntary 403 did, and a
+        // deliberate un-pair dropped less than an involuntary one did, and a
         // re-pair against another Mac read the old Mac's cards.
         client.forgetPairedState()
         client.stop()
@@ -1194,7 +1207,9 @@ struct PhoneTabRoot<Content: View>: View {
                         sentence: client.lastError.isEmpty
                             ? "Could not reach the Mac." : client.lastError,
                         phase: client.phase,
-                        onRetry: retryNow)
+                        onRetry: retryNow,
+                        doorRefuses: client.doorRefuses,
+                        onForget: onForget)
                 }
             } else {
                 content()

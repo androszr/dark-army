@@ -103,9 +103,17 @@ enum AskBandRules {
     /// picture that replaced the one it was hidden with leads.
     static let reopenSettle: TimeInterval = 0.3
 
-    static func headline(count: Int, silent: Bool) -> String {
-        silent && count == 0 ? "Dark Army is not answering"
-            : AskRules.headline(count: count, offline: false)
+    static func headline(count: Int, silent: Bool, elsewhere: Int = 0) -> String {
+        if count == 0 && silent { return "Dark Army is not answering" }
+        if count == 0 && elsewhere > 0 { return "Nothing needs you here" }
+        return AskRules.headline(count: count, offline: false)
+    }
+
+    /// The press that shows all projects; said in full when nothing waits here.
+    static func elsewhereTitle(count: Int, elsewhere: Int) -> String {
+        guard count == 0 else { return "+\(elsewhere) elsewhere" }
+        return elsewhere == 1 ? "1 waiting in another project"
+            : "\(elsewhere) waiting in other projects"
     }
 
     /// The oldest answerable ask first, else the list's own order.
@@ -365,7 +373,7 @@ struct AskBand: View {
 
     private var head: some View {
         HStack(alignment: .firstTextBaseline, spacing: 10) {
-            Text(AskBandRules.headline(count: count, silent: silent))
+            Text(AskBandRules.headline(count: count, silent: silent, elsewhere: elsewhere))
                 .lookFont(.headline)
                 .foregroundStyle(Look.text)
                 .fixedSize(horizontal: false, vertical: true)
@@ -373,9 +381,11 @@ struct AskBand: View {
             Spacer(minLength: 8)
             if elsewhere > 0 {
                 let heard = "Show all projects, \(elsewhere) more waiting"
-                LookVerbButton(verb: LookVerb(id: "elsewhere", title: "+\(elsewhere) elsewhere",
-                                              role: .quiet, spoken: heard,
-                                              action: onEverywhere))
+                LookVerbButton(verb: LookVerb(
+                    id: "elsewhere",
+                    title: AskBandRules.elsewhereTitle(count: count, elsewhere: elsewhere),
+                    role: count == 0 ? .outlined : .quiet, spoken: heard,
+                    action: onEverywhere))
             }
             if count > 1 + AskBandRules.besideCap {
                 LookVerbButton(verb: LookVerb(id: "all", title: "All \(count)", role: .quiet,

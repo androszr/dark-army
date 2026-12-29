@@ -12,14 +12,67 @@ import Foundation
 /// (`widget-summary.json`), never in the app's own sandbox, because the
 /// widget process cannot see that.
 struct FleetSummary: Codable, Equatable {
-    /// One provider's worst current window — the number a person would act
-    /// on. `percent` is 0–100; `stale` is carried so a summary written from
-    /// only-stale bars can say so rather than draw a confident meter.
+    /// One provider's headline window. `percent` is 0–100; `stale` is carried
+    /// so a note written from only-stale bars says the limit was not read
+    /// rather than draw a confident meter.
     struct Bar: Codable, Equatable {
         var provider = ""
         var label = ""
         var percent: Double = 0
         var stale = false
+        /// The name written beside the figure: the Claude account's on a Mac
+        /// with more than one, else the provider's.
+        var account = ""
+        /// "5 hours" or "the week".
+        var window = ""
+
+        init(provider: String = "", label: String = "", percent: Double = 0,
+             stale: Bool = false, account: String = "", window: String = "") {
+            self.provider = provider
+            self.label = label
+            self.percent = percent
+            self.stale = stale
+            self.account = account
+            self.window = window.isEmpty ? Self.window(label: label) : window
+        }
+
+        init(from decoder: Decoder) throws {
+            let c = try decoder.container(keyedBy: CodingKeys.self)
+            provider = (try? c.decodeIfPresent(String.self, forKey: .provider)) ?? ""
+            label = (try? c.decodeIfPresent(String.self, forKey: .label)) ?? ""
+            percent = (try? c.decodeIfPresent(Double.self, forKey: .percent)) ?? 0
+            // A missing word is no reading, never a confident zero.
+            stale = (try? c.decodeIfPresent(Bool.self, forKey: .stale)) ?? true
+            account = (try? c.decodeIfPresent(String.self, forKey: .account)) ?? ""
+            let said = (try? c.decodeIfPresent(String.self, forKey: .window)) ?? ""
+            window = said.isEmpty ? Self.window(label: label) : said
+        }
+
+        /// An older note's window, from its short label ("5h", "7d·Fable").
+        static func window(label: String) -> String {
+            label.hasPrefix("7d") || label.hasSuffix("d") ? "the week" : "5 hours"
+        }
+    }
+
+    /// One card that comes next, for the large tile.
+    struct Next: Codable, Equatable {
+        var id = ""
+        var title = ""
+        /// In the queue rather than waiting for review.
+        var queued = false
+
+        init(id: String = "", title: String = "", queued: Bool = false) {
+            self.id = id
+            self.title = title
+            self.queued = queued
+        }
+
+        init(from decoder: Decoder) throws {
+            let c = try decoder.container(keyedBy: CodingKeys.self)
+            id = (try? c.decodeIfPresent(String.self, forKey: .id)) ?? ""
+            title = (try? c.decodeIfPresent(String.self, forKey: .title)) ?? ""
+            queued = (try? c.decodeIfPresent(Bool.self, forKey: .queued)) ?? false
+        }
     }
 
     /// One agent, as much of it as a tile needs: which photograph to draw,
@@ -39,14 +92,27 @@ struct FleetSummary: Codable, Equatable {
         /// The session the face stands for, so a tap on it can open that
         /// agent (`bobphone://fleet?session=`); empty for the idle cast.
         var sessionId = ""
+        /// The agent's project, so a row reads the card and then the name
+        /// beside its project. `doing` stays "project · card" for an older
+        /// widget.
+        var project = ""
 
         init(slug: String = "", name: String = "", doing: String = "",
-             rule: String = "sleep", sessionId: String = "") {
+             rule: String = "sleep", sessionId: String = "", project: String = "") {
             self.slug = slug
             self.name = name
             self.doing = doing
             self.rule = rule
             self.sessionId = sessionId
+            self.project = project
+        }
+
+        /// `doing` without the project in front of it.
+        var cardLine: String {
+            guard !project.isEmpty else { return doing }
+            if doing == project { return "" }
+            let prefix = project + " \u{00B7} "
+            return doing.hasPrefix(prefix) ? String(doing.dropFirst(prefix.count)) : doing
         }
 
         /// Tolerant for the same reason the summary is: a note written by a
@@ -58,6 +124,7 @@ struct FleetSummary: Codable, Equatable {
             doing = try c.decodeIfPresent(String.self, forKey: .doing) ?? ""
             rule = try c.decodeIfPresent(String.self, forKey: .rule) ?? "sleep"
             sessionId = try c.decodeIfPresent(String.self, forKey: .sessionId) ?? ""
+            project = (try? c.decodeIfPresent(String.self, forKey: .project)) ?? ""
         }
     }
 
@@ -184,9 +251,14 @@ struct FleetSummary: Codable, Equatable {
     /// The board's pipeline, Prep → Deploy; empty from an older app, and
     /// the tile then falls back to the to-do line.
     var stages: [Stage] = []
-    /// How many of the Chief's questions wait, for his tile; 0 from an older
-    /// app, and no number is drawn.
-    var chiefWaiting = 0
+    /// How many of the Chief's questions wait, for his tile; nil from an
+    /// older app or a Mac that publishes no queue, and no line is drawn.
+    var chiefWaiting: Int?
+    /// Cards waiting for review (the road's merge pile); nil from a Mac with
+    /// no road, and the count is then named "Done".
+    var toReview: Int?
+    /// Up to three cards that come next, the review pile's first.
+    var nextUp: [Next] = []
     /// The large tile lists this many agents; the medium one fewer.
     static let maxFleet = 6
     /// At most half a day of hourly rotation is worth carrying.
@@ -197,7 +269,8 @@ struct FleetSummary: Codable, Equatable {
     init(needsYou: Int = 0, working: Int = 0, todo: Int = 0,
          generatedAt: Double = 0, dimAfter: Double = 600, bars: [Bar] = [],
          faces: [Face] = [], top: Top? = nil, fleet: [Face] = [],
-         stages: [Stage] = [], chiefWaiting: Int = 0) {
+         stages: [Stage] = [], chiefWaiting: Int? = nil, toReview: Int? = nil,
+         nextUp: [Next] = []) {
         self.needsYou = needsYou
         self.working = working
         self.todo = todo
@@ -209,6 +282,8 @@ struct FleetSummary: Codable, Equatable {
         self.fleet = fleet
         self.stages = stages
         self.chiefWaiting = chiefWaiting
+        self.toReview = toReview
+        self.nextUp = nextUp
     }
 
     /// Tolerant on every key: a synthesized decoder throws on a missing one
@@ -226,7 +301,9 @@ struct FleetSummary: Codable, Equatable {
         top = (try? c.decodeIfPresent(Top.self, forKey: .top)) ?? nil
         fleet = (try? c.decodeIfPresent([Face].self, forKey: .fleet)) ?? []
         stages = (try? c.decodeIfPresent([Stage].self, forKey: .stages)) ?? []
-        chiefWaiting = (try? c.decodeIfPresent(Int.self, forKey: .chiefWaiting)) ?? 0
+        chiefWaiting = (try? c.decodeIfPresent(Int.self, forKey: .chiefWaiting)) ?? nil
+        toReview = (try? c.decodeIfPresent(Int.self, forKey: .toReview)) ?? nil
+        nextUp = (try? c.decodeIfPresent([Next].self, forKey: .nextUp)) ?? []
     }
 
     /// The App Group the app and the widget share. Read from the
@@ -255,45 +332,16 @@ struct FleetSummary: Codable, Equatable {
     /// while the numbers a person actually acts on never moved. The note is
     /// written on every check-in regardless, so a changed roster rides the
     /// next reload the counts earn, or the freshness rung at the latest.
-    var figures: (Int, Int, Int, [Bar], Int) { (needsYou, working, todo, bars, chiefWaiting) }
+    var figures: (Int, Int, Int, [Bar], Int) { (needsYou, working, todo, bars, chiefWaiting ?? 0) }
 
     /// Whether the tile's hero names the waiters. "0 need you" says nothing
     /// a person can act on, so with nobody waiting the hero counts the
-    /// working agents instead (`heroLine`), and the usage column's count
-    /// line drops its now-repeated working figure (`countsLine`).
+    /// working agents instead (`heroLine`).
     var heroIsNeedsYou: Bool { needsYou > 0 }
 
     /// The medium tile's hero sentence: the waiters, else the workers.
     var heroLine: String {
         heroIsNeedsYou ? "\(needsYou) need you" : "\(working) working"
-    }
-
-    /// The usage column's count line under the meters: never repeats the
-    /// figure the hero already says.
-    var countsLine: String {
-        heroIsNeedsYou ? "\(working) working \u{00B7} \(todo) to-do" : "\(todo) to-do"
-    }
-
-    /// The fleet list a tile draws: the top waiter left out (the tile
-    /// already names it above the list), at most `cap` rows.
-    func fleetRows(cap: Int) -> [Face] {
-        let skip = top?.sessionId ?? ""
-        return Array(fleet.filter { skip.isEmpty || $0.sessionId != skip }
-            .prefix(max(0, cap)))
-    }
-
-    /// The medium tile's four stages: Prep, Backlog, Run, Done — Deploy
-    /// only on the large tile, which has the width for five.
-    var tileStages: [Stage] {
-        stages.filter { $0.column != "deploy" }
-    }
-
-    /// "3 to review" while Done holds cards awaiting the person's review;
-    /// nil otherwise, and from an older note.
-    var reviewLine: String? {
-        guard let done = stages.first(where: { $0.column == "done" }),
-              done.count > 0 else { return nil }
-        return "\(done.count) to review"
     }
 
     /// The top item **only while it carries a button**: what the tile's
@@ -338,6 +386,105 @@ struct FleetSummary: Codable, Equatable {
             return "write failed: \(error.localizedDescription)"
         }
         return ""
+    }
+
+    /// Remove the shared note, for an un-pair: the old Mac's names must not
+    /// stay on a tile. A note that cannot be deleted is overwritten with an
+    /// empty one. False when there was none.
+    @discardableResult
+    static func clear() -> Bool {
+        guard let url = fileURL(),
+              FileManager.default.fileExists(atPath: url.path) else { return false }
+        if (try? FileManager.default.removeItem(at: url)) == nil {
+            FleetSummary().store()
+        }
+        return true
+    }
+}
+
+/// The tiles' words, here so a test reads what every view draws.
+enum WidgetWords {
+    /// "3 need you", "6 working" or "Nobody is working".
+    static func head(_ note: FleetSummary) -> String {
+        if note.needsYou == 1 { return "1 needs you" }
+        if note.needsYou > 1 { return "\(note.needsYou) need you" }
+        return note.working > 0 ? "\(note.working) working" : "Nobody is working"
+    }
+
+    /// A stage's name by its column, never the note's short word.
+    static func stageName(_ column: String, toReview: Bool, short: Bool = false) -> String {
+        switch column {
+        case "prep": return "Prep"
+        case "backlog": return "Backlog"
+        case "in_progress": return short ? "Active" : "In progress"
+        default: return toReview ? "To review" : "Done"
+        }
+    }
+
+    /// The four stage cells; none from a note with no stages.
+    static func cells(_ note: FleetSummary, short: Bool = false) -> [FleetSummary.Stage] {
+        ["prep", "backlog", "in_progress", "done"].compactMap { column in
+            guard let stage = note.stages.first(where: { $0.column == column }) else { return nil }
+            let review = column == "done" ? note.toReview : nil
+            return FleetSummary.Stage(
+                column: column,
+                name: stageName(column, toReview: note.toReview != nil, short: short),
+                count: review ?? stage.count,
+                // No amber zero: nothing to review is nothing to warn of.
+                warn: review.map { $0 > 0 } ?? stage.warn)
+        }
+    }
+
+    /// "3 in progress \u{00B7} 8 to review", a zero part dropped.
+    static func counts(_ note: FleetSummary) -> String {
+        var parts: [String] = []
+        let active = note.stages.first { $0.column == "in_progress" }?.count ?? 0
+        if active > 0 { parts.append("\(active) in progress") }
+        if let review = toReview(note) { parts.append(review) }
+        return parts.joined(separator: " \u{00B7} ")
+    }
+
+    /// "8 to review"; nil for none, or where the Mac says no number.
+    static func toReview(_ note: FleetSummary) -> String? {
+        guard let count = note.toReview, count > 0 else { return nil }
+        return "\(count) to review"
+    }
+
+    /// Whether a limit bar may be drawn: only with a fresh figure.
+    static func hasBar(_ bar: FleetSummary.Bar?) -> Bool { bar.map { !$0.stale } ?? false }
+
+    /// "60% of 5 hours \u{00B7} bob", or that nothing was read.
+    static func limit(_ bar: FleetSummary.Bar?) -> String {
+        guard let bar, !bar.stale else { return "Limits not read yet" }
+        let name = bar.account.isEmpty ? bar.provider.capitalized : bar.account
+        return "\(Int(bar.percent.rounded()))% of \(bar.window) \u{00B7} \(name)"
+    }
+
+    /// The Lock Screen circle's word.
+    static func circle(_ note: FleetSummary, stale: Bool) -> String {
+        if note.needsYou > 0 { return stale ? "waited" : "wait" }
+        if note.working > 0 { return stale ? "worked" : "work" }
+        return stale ? "was idle" : "idle"
+    }
+}
+
+/// Where a tile's press goes, for its family and state. A link only opens;
+/// it starts and writes nothing.
+enum WidgetPress {
+    enum Family: CaseIterable { case small, wide, circle, medium, large }
+
+    static func address(_ family: Family, _ note: FleetSummary?, stale: Bool) -> URL {
+        let needs = FleetLinks.tagged(URL(string: "bobphone://needs")!, from: .widget)
+        guard let note, !stale else { return needs }
+        if note.needsYou > 0 {
+            guard family == .small || family == .wide,
+                  let top = note.top, !top.name.isEmpty,
+                  let agent = FleetLinks.agent(top.sessionId) else { return needs }
+            return agent
+        }
+        let agents = FleetLinks.tagged(FleetLinks.fleetURL, from: .widget)
+        if note.working > 0 || family == .circle { return agents }
+        return FleetLinks.boardURL
     }
 }
 
@@ -407,6 +554,41 @@ enum FleetLinks {
 
     /// `bobphone://fleet`: every live session. The fleet list's "more".
     static let fleetURL = URL(string: "bobphone://fleet")!
+
+    /// The usage sheet: a tile's limit line.
+    static let usageURL = tagged(URL(string: "bobphone://usage")!, from: .widget)
+
+    /// `bobphone://board?card=<id>`; an id out of shape opens the Board.
+    static func card(_ id: String) -> URL {
+        guard NeedsYouButtons.idOK(id) else { return boardURL }
+        var parts = URLComponents()
+        parts.scheme = scheme
+        parts.host = "board"
+        parts.queryItems = [URLQueryItem(name: "card", value: id),
+                            URLQueryItem(name: "from", value: Entry.widget.rawValue)]
+        return parts.url ?? boardURL
+    }
+
+    /// `bobphone://board?stage=<word>`, the app's `BoardStage` words, for a
+    /// column: In progress is `active`, To review is `done`.
+    static func stage(_ column: String) -> URL {
+        let word = column == "in_progress" ? "active" : column
+        var parts = URLComponents()
+        parts.scheme = scheme
+        parts.host = "board"
+        parts.queryItems = [URLQueryItem(name: "stage", value: word),
+                            URLQueryItem(name: "from", value: Entry.widget.rawValue)]
+        return parts.url ?? boardURL
+    }
+
+    /// The Lock Screen card's and the island's press: the waiter, else Needs
+    /// you while somebody waits, else the Agents list.
+    static func liveCard(kind: String, runId: String, sessionId: String,
+                         needsYou: Int?) -> URL {
+        if let waiter = waiter(kind: kind, runId: runId, sessionId: sessionId) { return waiter }
+        let url = (needsYou ?? 0) > 0 ? URL(string: "bobphone://needs")! : fleetURL
+        return tagged(url, from: .liveActivity)
+    }
 
     /// `bobphone://fleet?session=<id>`, or nil for an empty id.
     static func agent(_ sessionId: String, from entry: Entry = .widget) -> URL? {

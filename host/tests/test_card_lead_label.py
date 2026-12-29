@@ -48,6 +48,26 @@ async def _published(d):
     return _cards(d)
 
 
+@pytest.mark.asyncio
+async def test_a_lead_who_was_told_carries_the_stop(daemon, monkeypatch,
+                                                    tmp_path):
+    d, store = daemon
+    _tabs(d, monkeypatch, TWO_FACES)
+    monkeypatch.setattr(d, "_chief_session_id", lambda: "")
+    card = _card(store, tmp_path, column_name="done")
+    store.record_merge(card["id"], "conflict", "clashed")
+    rec = _follow(d, card)
+    seen = (await _published(d))[card["id"]]
+    assert seen["needs_you"] is True
+    rec["merge_sig"] = seen["merge_stop_mark"]
+    assert (await _published(d))[card["id"]]["needs_you"] is False
+    store.record_merge(card["id"], "", "")          # pressed again
+    await d._publish_board()
+    assert rec["merge_sig"] == ""
+    store.record_merge(card["id"], "conflict", "clashed")
+    assert (await _published(d))[card["id"]]["needs_you"] is True
+
+
 # --- the right name -----------------------------------------------------------
 
 
@@ -105,6 +125,8 @@ async def test_no_face_and_no_name_gives_the_pools_word(
         daemon, monkeypatch, tmp_path):
     d, store = daemon
     _tabs(d, monkeypatch, {})
+    # The name is there without the Chief Agent too.
+    monkeypatch.setattr(d, "_chief_session_id", lambda: "")
     main = _card(store, tmp_path)
     extra = _card(store, tmp_path, "Card two")
     _follow(d, main, tab="main")
@@ -112,26 +134,9 @@ async def test_no_face_and_no_name_gives_the_pools_word(
     cards = await _published(d)
     assert cards[main["id"]]["lead_label"] == "main tab"
     assert cards[extra["id"]]["lead_label"] == f"tab {BRAVO_TAB}"
-
-
-@pytest.mark.asyncio
-async def test_a_long_name_is_cut_at_forty(daemon, monkeypatch, tmp_path):
-    d, store = daemon
+    # A name of a person's own is cut at forty.
     _tabs(d, monkeypatch, {}, custom={BRAVO_TAB: "n" * 90})
-    card = _card(store, tmp_path)
-    _follow(d, card)
-    assert (await _published(d))[card["id"]]["lead_label"] == "n" * 40
-
-
-@pytest.mark.asyncio
-async def test_the_name_is_there_without_the_chief_agent(
-        daemon, monkeypatch, tmp_path):
-    d, store = daemon
-    _tabs(d, monkeypatch, TWO_FACES)
-    monkeypatch.setattr(d, "_chief_session_id", lambda: "")
-    card = _card(store, tmp_path)
-    _follow(d, card)
-    assert (await _published(d))[card["id"]]["lead_label"] == "Bravo"
+    assert (await _published(d))[extra["id"]]["lead_label"] == "n" * 40
 
 
 # --- no key -------------------------------------------------------------------

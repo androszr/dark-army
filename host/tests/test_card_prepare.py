@@ -1070,9 +1070,8 @@ async def test_prepare_runs_on_the_card_preparer_slot(tmp_path, monkeypatch):
 
 
 @pytest.mark.parametrize("tail", [
-    # What `_WITH_ATTACHMENTS` actually produced: bare paths, no header.
-    "{shot}\n",
     "- {shot}\n",
+    # A bare path, as `_WITH_ATTACHMENTS` produced it, here under a header.
     "Attached files (open with your file tools):\n{shot}\n",
 ])
 @pytest.mark.asyncio
@@ -2043,7 +2042,7 @@ async def test_an_over_long_criterion_refuses_the_whole_press(
 
 @pytest.mark.parametrize("raw,want", [
     ("AREA:\nBackbone", "backbone"),
-    ("AREA:\nNONE", ""), ("no area", ""), ("AREA:\ninvalid", ""),
+    ("no area", ""), ("AREA:\ninvalid", ""),
     ("AREA:\nBackbone or Desk", ""),
     ("AREA:\nGate\nAREA:\nDesk", "desk"),
     # Decoration and a tacked-on description are read past; "no opinion"

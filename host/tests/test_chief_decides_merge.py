@@ -670,13 +670,13 @@ CLEAN_REPORTS = (
     _WORK_DONE,
     "The bug where the list failed to load is fixed. Checks are green.",
     "Fixed the failing test. The history page now shows colours.",
+    "I removed the old button and added the new one. Tests green. "
     "I added error handling for a crash.",
+    "VERDICT: SHIP. No conflicts, and it pushes nothing. "
     "Nothing was installed or released.",
-    "I removed the old button and added the new one. Tests green.",
-    "VERDICT: SHIP. No conflicts, and it pushes nothing.",
     "No tests failed. Nothing is blocked.",
     "The checks are green; the refused-login message is clearer now.",
-    "Nothing was blocked. The merge did not fail.",
+    "Nothing was blocked. The merge did not fail. "
     "analytics_check: 0 fail. It is no longer blocked.",
 )
 PLAIN_ASKS = (
@@ -703,8 +703,12 @@ PLAIN_ASKS = (
 )
 
 
-@pytest.mark.parametrize("report", CLEAN_REPORTS)
-@pytest.mark.parametrize("question,options", PLAIN_ASKS)
+# The report and the block are read apart, so each is varied alone.
+@pytest.mark.parametrize("report,question,options", [
+    *[(_WORK_DONE, *ask) for ask in PLAIN_ASKS],
+    *[(report, *PLAIN_ASKS[0]) for report in CLEAN_REPORTS
+      if report != _WORK_DONE],
+])
 def test_an_ordinary_leads_question_is_his(report, question, options):
     for marker in (chief.ASK_MARKER, chief.SETTLE_MARKER):
         rows = "".join(f"\n{i}. {o}" for i, o in enumerate(options, 1))

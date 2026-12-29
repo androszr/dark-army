@@ -84,6 +84,7 @@ enum PhoneRowSelection {
             // not a start.
             return card.column == "done"
                 && card.reviewMergeOffered
+                && CardStateRule.offersReviewMerge(card)
                 && !card.reviewMergeRunning
                 && !card.reviewRunning
                 && !card.worktreeBranch.isEmpty

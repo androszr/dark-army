@@ -84,6 +84,18 @@ final class CommChatTests: XCTestCase {
         XCTAssertEqual(feed.pending("s").map(\.id), ["b"])
         feed.settleEcho("b", session: "s", refusal: "")
         XCTAssertEqual(feed.pending("s").first?.taken, true)
+        // A message that arrived changed is kept past a later send, a refused
+        // resend leaves its mark, and "It is fine" takes it away.
+        let changed = CommChat.Echo(id: "c", text: "as typed", sentAt: 1, taken: true,
+                                    turn: 4, changedSeq: 4, arrived: "typed as")
+        feed.addEcho(changed, session: "s")
+        feed.addEcho(CommChat.Echo(id: "d", text: "again", sentAt: Date().timeIntervalSince1970),
+                     session: "s")
+        feed.settleEcho("d", session: "s", refusal: "no")
+        XCTAssertEqual(feed.changed("s").map(\.id), ["c"])
+        XCTAssertFalse(feed.pending("s").contains { $0.id == "c" })
+        feed.keepChanged("c", session: "s")
+        XCTAssertTrue(feed.changed("s").isEmpty)
     }
 
     func testABriefingFoldsWithItsChangeCount() {

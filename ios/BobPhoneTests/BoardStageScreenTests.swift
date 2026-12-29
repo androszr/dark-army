@@ -281,40 +281,9 @@ final class BoardStageScreenTests: XCTestCase {
 
     /// The merge button on a Done card, through the Board's own press: Undo
     /// sends nothing, and the end of the wait sends once. The client is never
-    /// paired, so a send answers with its refusal and nothing leaves.
+    /// paired, so a send answers with its refusal and nothing leaves. The
+    /// result of a merge run offers the same card the same held press.
     func testTheTilesMergeButtonIsHeldAndTakenBackOrSentOnce() throws {
-        let presses = LookPresses()
-        let before = (CardPress.presses, CardPress.isAway)
-        CardPress.presses = presses
-        CardPress.isAway = { _ in false }
-        defer { (CardPress.presses, CardPress.isAway) = before }
-        var board = Board()
-        board.available = true
-        board.mergeWritable = true
-        var card = Self.card(1, column: "done", title: "Ready to merge")
-        card.reviewMergeOffered = true
-        card.worktreeBranch = "card/sample"
-        board.cards = [card]
-        let client = PhoneClient()
-        let window = try mount(board, size: sizes[0], opening: .done, client: client)
-        defer { window.isHidden = true }
-        let word = CardVerbWords.title(.reviewMerge)
-        try activate(word, in: window)
-        XCTAssertEqual(presses.current?.id, CardPress.id(.reviewMerge, card: card.id))
-        presses.undo()
-        RunLoop.current.run(until: Date().addingTimeInterval(0.6))
-        // The press itself clears the card's note; a send would write one.
-        XCTAssertEqual(client.pipelineNotices[card.id] ?? "", "")
-        try activate(word, in: window)
-        presses.flush()
-        RunLoop.current.run(until: Date().addingTimeInterval(0.6))
-        XCTAssertNil(presses.current)
-        XCTAssertEqual(client.pipelineNotices[card.id], "no longer paired")
-    }
-
-    /// A card of a merge run that can still be merged has its button on the
-    /// result, and it is the tile's own held press.
-    func testAMergeResultOffersReviewAndMergeAsAHeldPress() throws {
         let presses = LookPresses()
         let before = (CardPress.presses, CardPress.isAway)
         CardPress.presses = presses
@@ -327,6 +296,8 @@ final class BoardStageScreenTests: XCTestCase {
             store.set(saved.0, forKey: MergeRunRule.key)
             store.set(saved.1, forKey: MergeRunRule.notesKey)
         }
+        store.removeObject(forKey: MergeRunRule.key)
+        store.removeObject(forKey: MergeRunRule.notesKey)
         var board = Board()
         board.available = true
         board.mergeWritable = true
@@ -334,14 +305,52 @@ final class BoardStageScreenTests: XCTestCase {
         card.reviewMergeOffered = true
         card.worktreeBranch = "card/sample"
         board.cards = [card]
-        let spoken = "\(CardVerbWords.title(.reviewMerge)), \(card.title)"
-        store.set(MergeRunRule.encode([card.id]), forKey: MergeRunRule.key)
-        store.removeObject(forKey: MergeRunRule.notesKey)
-        let window = try mount(board, size: sizes[0], opening: .done)
+        let client = PhoneClient()
+        let window = try mount(board, size: sizes[0], opening: .done, client: client)
         defer { window.isHidden = true }
-        try activate(spoken, in: window)
-        XCTAssertEqual(presses.current?.id, CardPress.id(.reviewMerge, card: card.id))
+        let word = CardVerbWords.title(.reviewMerge)
+        let held = CardPress.id(.reviewMerge, card: card.id)
+        try activate(word, in: window)
+        XCTAssertEqual(presses.current?.id, held)
         presses.undo()
+        RunLoop.current.run(until: Date().addingTimeInterval(0.6))
+        // The press itself clears the card's note; a send would write one.
+        XCTAssertEqual(client.pipelineNotices[card.id] ?? "", "")
+        // The run's result names the card on its button; the tile's does not.
+        store.set(MergeRunRule.encode([card.id]), forKey: MergeRunRule.key)
+        RunLoop.current.run(until: Date().addingTimeInterval(0.4))
+        try activate("\(word), \(card.title)", in: window)
+        XCTAssertEqual(presses.current?.id, held, "the result's button")
+        presses.undo()
+        store.removeObject(forKey: MergeRunRule.key)
+        RunLoop.current.run(until: Date().addingTimeInterval(0.4))
+        try activate(word, in: window)
+        presses.flush()
+        RunLoop.current.run(until: Date().addingTimeInterval(0.6))
+        XCTAssertNil(presses.current)
+        XCTAssertEqual(client.pipelineNotices[card.id], "no longer paired")
+
+        // Done in its bands, each under its heading; a held card offers Do
+        // next, held and taken back.
+        var merging = Self.card(2, column: "done", title: "Going in")
+        merging.mergeSpot = MergeSpot(state: "merging")
+        var waiting = Self.card(3, column: "done", title: "Waiting its turn")
+        waiting.worktreeBranch = "card/held"
+        waiting.reviewMergeOffered = true
+        waiting.mergeSpot = MergeSpot(state: "held", place: 2, action: "next")
+        board.queueWritable = true
+        board.cards = [card, waiting, merging]
+        let banded = try mount(board, size: sizes[0], opening: .done, client: PhoneClient())
+        defer { banded.isHidden = true }
+        var found: [(String, CGRect)] = []
+        labels(banded, into: &found)
+        let drawn = Set(found.map(\.0))
+        XCTAssertTrue(drawn.isSuperset(of: [DoneBand.now.title, DoneBand.line.title,
+                                            DoneBand.ready.title]), "\(drawn)")
+        try activate(CardVerbWords.title(.mergeNext), in: banded)
+        XCTAssertEqual(presses.current?.id, CardPress.id(.mergeNext, card: waiting.id))
+        presses.undo()
+        XCTAssertNil(presses.current)
     }
 
     // MARK: - A press under Needs you, on a board and a chat of real size

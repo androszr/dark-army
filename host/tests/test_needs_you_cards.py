@@ -3,7 +3,7 @@ from pathlib import Path
 
 import pytest
 
-from dark_army_daemon import board_queue
+from dark_army_daemon import board_queue, merges
 from dark_army_daemon.api_server import ApiServer
 from dark_army_daemon.board import BoardStore
 from dark_army_daemon.daemon import BobDaemon
@@ -212,6 +212,70 @@ def test_send_back_rule_matches_dispatch_expiry():
     assert '"backlog" if str(card.get("plan_path")' in daemon
 
 
+def _merge_stops(daemon, store, cid, row, chief, monkeypatch):
+    """Every way a merge stops for good, with a reviewed card and nobody
+    there: listed with its reason, gone on the next press, back after it."""
+    assert store.mark_reviewed(cid)
+    for state, note, kind, said in (
+            ("conflict", "clashed in a.py", "conflict", "clashed"),
+            ("checks_failed", "host tests failed", "checks_failed", "failed"),
+            ("blocked", merges.OVERLAP_REFUSAL.format("a.py"), "unsaved",
+             "a.py"),
+            ("blocked", merges.DIRTY_FOLDER_REFUSAL, "folder_dirty", "folder"),
+            ("blocked", merges.TIP_CHANGED_REFUSAL, "blocked", "branch")):
+        store.record_merge(cid, state, note)
+        seen = row()
+        assert seen["needs_you"] is True, kind
+        assert seen["needs_you_mark"] == seen["merge_stop_mark"]
+        assert seen["merge_stop_mark"].startswith(f"merge_stop:{kind}:")
+        assert said in seen["needs_you_line"]
+        store.record_merge(cid, "", "")             # pressed again
+        assert row()["needs_you"] is False
+
+    store.record_merge(cid, "conflict", "clashed in a.py")
+    mark = row()["merge_stop_mark"]
+    # A Lead who follows but was not told does not carry it.
+    daemon._card_leads = {cid: "Vex"}
+    for told, listed in (({}, True), ({cid: mark}, False),
+                         ({cid: "merge_stop:conflict:0"}, True)):
+        daemon._card_leads_told = told
+        assert row()["needs_you"] is listed
+    daemon._card_leads_told = {}
+    for name, value in (("_review_merge_running", lambda c: True),
+                        ("_merge_continuing", frozenset({cid})),
+                        ("_batch_of", lambda c: {"cards": [cid], "head": cid}),
+                        ("_merge_fixer", lambda c, p: (True, ""))):
+        with monkeypatch.context() as m:
+            m.setattr(daemon, name, value)
+            assert row()["needs_you"] is False, name
+
+    daemon._reconcile_board(_running())
+    chief["sid"] = "bob"
+    assert daemon._reconcile_board(_running()) is True
+    assert daemon._reconcile_board(_running()) is False
+    chief["sid"] = ""
+    # Dismissed, then pressed again and stopped the same way: listed again.
+    from dark_army_daemon import inbox_ack
+    daemon._refresh_board_state()
+    kind_fp = inbox_ack.card_kind_and_fp(row())
+    daemon._inbox_acks.ack("c:" + cid, *kind_fp)
+    store.record_merge(cid, "", "")
+    daemon._refresh_board_state()
+    assert daemon._inbox_acks.records() == []
+    store.record_merge(cid, "conflict", "clashed in a.py")
+    assert row()["needs_you"] is True
+
+    # A STOP on approved test limits is none, until the branch changes.
+    store.record_merge(cid, "", "")
+    store.record_review_verdict(cid, "stop", "c" * 40)
+    word = ["approved"]
+    monkeypatch.setattr(daemon, "_limits_stop", lambda card: word[0])
+    seen = row()
+    assert seen["needs_you"] is False and "merge_stop_mark" not in seen
+    word[0] = "changed"
+    assert row()["needs_you"] is True
+
+
 def test_stop_unwatched_asks_when_nobody_carries_the_verdict(tmp_path,
                                                              monkeypatch):
     """A review's STOP belongs to the Chief Agent or the card's Lead while one
@@ -256,7 +320,9 @@ def test_stop_unwatched_asks_when_nobody_carries_the_verdict(tmp_path,
         monkeypatch.setattr(daemon, "_review_merge_running", lambda c: True)
         assert row()["needs_you"] is False
         monkeypatch.undo()
+        monkeypatch.setattr(daemon, "_chief_session_id", lambda: chief["sid"])
         store.record_review_verdict(cid, "ship", "b" * 40)
         assert row()["needs_you"] is False
+        _merge_stops(daemon, store, cid, row, chief, monkeypatch)
     finally:
         store.close()

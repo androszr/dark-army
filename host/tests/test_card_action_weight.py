@@ -37,9 +37,9 @@ STATICS = (
     # Fix (30 Nov 2026) leads a Done card whose merge stands stopped; Answer
     # (13 Dec 2026) leads an In progress card waiting on a decision.
     # Delete (16 Dec 2026) leads a Prep card whose refinement found nothing to plan.
-    "enum Verb: String { case refine, start, startHere, done, reviewMerge, fix, answer, delete }",
-    'static func primary(column: String, kind: String = "", reviewMergeOffered: Bool = false, fixOffered: Bool = false, answerOffered: Bool = false, deleteOffered: Bool = false, working: Bool = false) -> Verb?',
-    'static func isPrimary(_ verb: Verb, column: String, kind: String = "", reviewMergeOffered: Bool = false, fixOffered: Bool = false, answerOffered: Bool = false, deleteOffered: Bool = false, working: Bool = false) -> Bool',
+    "enum Verb: String { case refine, start, startHere, done, reviewMerge, fix, answer, delete, mergeNext }",
+    'static func primary(column: String, kind: String = "", reviewMergeOffered: Bool = false, fixOffered: Bool = false, answerOffered: Bool = false, deleteOffered: Bool = false, working: Bool = false, mergeNextOffered: Bool = false) -> Verb?',
+    'static func isPrimary(_ verb: Verb, column: String, kind: String = "", reviewMergeOffered: Bool = false, fixOffered: Bool = false, answerOffered: Bool = false, deleteOffered: Bool = false, working: Bool = false, mergeNextOffered: Bool = false) -> Bool',
     "static func icon(_ verb: Verb) -> String",
     "static func turnOver(beingWorked: Bool?) -> Bool",
     "static func closeArms(linkState: String) -> Bool",
@@ -81,6 +81,9 @@ TABLE = (
     ("working:prep:scout", "start"),
     ("working-delete:prep", "delete"),
     ("working-delete:in_progress", "none"),
+    # `next:<column>` probes with Do next offered: Done alone hears it.
+    ("next:done", "mergeNext"),
+    ("next:backlog", "start"),
 )
 
 COLUMNS = ("prep", "backlog", "in_progress", "done")
@@ -147,6 +150,8 @@ def test_the_table_by_running_the_rule(tmp_path):
         "    if c.hasPrefix(\"working\") {\n"
         "        let parts = c.split(separator: \":\").map(String.init)\n"
         "        print(CardActionWeight.primary(column: parts[1], kind: parts.count > 2 ? parts[2] : \"\", answerOffered: parts[0] == \"working-answer\", deleteOffered: parts[0] == \"working-delete\", working: true)?.rawValue ?? \"none\")\n"
+        "    } else if c.hasPrefix(\"next:\") {\n"
+        "        print(CardActionWeight.primary(column: String(c.dropFirst(5)), mergeNextOffered: true)?.rawValue ?? \"none\")\n"
         "    } else if c.hasPrefix(\"delete:\") {\n"
         "        print(CardActionWeight.primary(column: String(c.dropFirst(7)), deleteOffered: true)?.rawValue ?? \"none\")\n"
         "    } else if c.hasPrefix(\"answer:\") {\n"
@@ -241,5 +246,5 @@ def test_the_panel_face_has_one_outline_site():
                            "enum CardMainVerb {").split())
     for part in ("CardActionWeight.primary( column: card.column, kind: card.kind,",
                  "fixOffered: offers.fix, answerOffered: card.decisionDue,",
-                 "deleteOffered: card.noWorkDue, working: card.beingWorked != false)"):
+                 "deleteOffered: card.noWorkDue, working: card.beingWorked != false,"):
         assert part in main, part

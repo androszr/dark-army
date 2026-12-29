@@ -37,9 +37,10 @@ Three bounds, all deliberate:
 * **`PARK_MAX_SECONDS` is a ceiling on being wrong.** Over the longest thing a
   person here waits on in the background (a TestFlight archive, up to 45
   minutes), under the overnight outlier in the measurement. A task past it
-  no longer holds its session, marker or not. One exception, on proof: a
-  tool call still open while the session's own run is in the test line
-  (`suite_line`) is asked for again with `LINE_PARK_MAX_SECONDS`.
+  no longer holds its session, marker or not. Two exceptions, on proof: a
+  command `command_life` sees working (`moving`), and a tool call still open
+  while the session's own run is in the test line (`suite_line`), both up to
+  `LINE_PARK_MAX_SECONDS`.
 * **Failure means "not running".** An unreadable, missing, oddly named or
   not-a-regular-file output returns nothing, because a hit here *suppresses*
   a card a person would otherwise be shown. This fails open, towards telling
@@ -268,16 +269,19 @@ def _launches(line: bytes):
                 break
 
 
-def launched(transcript_path: str) -> "dict[str, tuple[str, Optional[float]]]":
+def launched(transcript_path: str, moving=None
+             ) -> "dict[str, tuple[str, Optional[float]]]":
     """Every background launch in the transcript's tail that has not been
     notified back: `{task_id: (claimed output path, launch time)}`.
 
     Order of launch preserved. A task whose `<task-id>` appears in a later
-    record is dropped — its notification is the resumption.
+    record is dropped — its notification is the resumption. `moving.wide`
+    reads far enough back to see a command `command_life` saw working.
     """
     if not transcript_path or "\x00" in transcript_path:
         return {}
-    tail = _read_window(transcript_path)
+    tail = _read_window(transcript_path, ceiling=(
+        LINE_PARK_MAX_SECONDS if getattr(moving, "wide", False) else None))
     if not tail:
         return {}
     out: "dict[str, tuple[str, Optional[float]]]" = {}
@@ -292,16 +296,23 @@ def launched(transcript_path: str) -> "dict[str, tuple[str, Optional[float]]]":
 
 
 def still_running(task_id: str, claimed: str, launched_at: Optional[float],
-                  now: Optional[float] = None) -> bool:
+                  now: Optional[float] = None, moving=None) -> bool:
     """Whether the task the transcript announced is still running.
 
     True only where every proof lines up: a launch time inside
     `PARK_MAX_SECONDS`, an output file at the one name the harness writes,
     and no exit marker on its tail. Everything else is "not running".
+
+    With `moving(task_id)`, a launch past `PARK_MAX_SECONDS` still counts
+    while that says the command is working, never past
+    `LINE_PARK_MAX_SECONDS`.
     """
     if launched_at is None:
         return False
-    if (now or time.time()) - launched_at > PARK_MAX_SECONDS:
+    age = (now or time.time()) - launched_at
+    if age > PARK_MAX_SECONDS and (
+            moving is None or age > LINE_PARK_MAX_SECONDS
+            or not moving(task_id)):
         return False
     path = output_path(task_id, claimed)
     if path is None:
@@ -312,14 +323,14 @@ def still_running(task_id: str, claimed: str, launched_at: Optional[float],
     return EXIT_MARKER not in tail
 
 
-def running_tasks(transcript_path: str,
-                  now: Optional[float] = None) -> "list[str]":
+def running_tasks(transcript_path: str, now: Optional[float] = None,
+                  moving=None) -> "list[str]":
     """The ids of this session's background tasks still running, in launch
     order — empty for anything that is not a Claude Code transcript."""
     return [
         task_id
-        for task_id, (claimed, at) in launched(transcript_path).items()
-        if still_running(task_id, claimed, at, now)
+        for task_id, (claimed, at) in launched(transcript_path, moving).items()
+        if still_running(task_id, claimed, at, now, moving)
     ]
 
 
@@ -363,7 +374,7 @@ def _open_calls(transcript_path: str, ceiling: Optional[float] = None
 
 
 def judge_launches(launches: "dict[str, tuple[str, Optional[float]]]",
-                   now: Optional[float] = None
+                   now: Optional[float] = None, moving=None
                    ) -> "tuple[list[str], bool, Optional[float]]":
     """What `launched()`'s answer says right now: `(running ids, whether any
     launch is visible, newest mtime among the output files that still
@@ -377,7 +388,7 @@ def judge_launches(launches: "dict[str, tuple[str, Optional[float]]]",
     running: "list[str]" = []
     newest: Optional[float] = None
     for task_id, (claimed, at) in launches.items():
-        if still_running(task_id, claimed, at, now):
+        if still_running(task_id, claimed, at, now, moving):
             running.append(task_id)
         path = output_path(task_id, claimed)
         if path is None:
@@ -395,11 +406,45 @@ def judge_launches(launches: "dict[str, tuple[str, Optional[float]]]",
     return running, bool(launches), newest
 
 
-def own_work(transcript_path: str, now: Optional[float] = None
+def own_work(transcript_path: str, now: Optional[float] = None, moving=None
              ) -> "tuple[list[str], bool, Optional[float]]":
     """`judge_launches` over one read of the transcript (a session's own, or
     a helper's)."""
-    return judge_launches(launched(transcript_path), now)
+    return judge_launches(launched(transcript_path, moving), now, moving)
+
+
+def launch_calls(transcript_path: str, task_ids
+                 ) -> "dict[str, Optional[float]]":
+    """`{task_id: when the tool call that launched it was made}`, None where
+    the call's own record is not in the tail."""
+    if not transcript_path or "\x00" in transcript_path:
+        return {}
+    tail = _read_window(transcript_path, ceiling=LINE_PARK_MAX_SECONDS)
+    calls: "dict[str, Optional[float]]" = {}
+    out: "dict[str, Optional[float]]" = {}
+    for line in (tail or b"").split(b"\n"):
+        if b"tool_use" not in line and b"background" not in line:
+            continue
+        try:
+            record = json.loads(line)
+        except ValueError:
+            continue
+        if not isinstance(record, dict):
+            continue
+        content = (record.get("message") or {}).get("content")
+        if not isinstance(content, list):
+            continue
+        for block in content:
+            if isinstance(block, dict) and block.get("type") == "tool_use":
+                calls[str(block.get("id"))] = _stamp(record)
+        for task_id, _path, _at in _launches(line):
+            if task_id not in task_ids:
+                continue
+            out[task_id] = next(
+                (calls.get(str(b.get("tool_use_id"))) for b in content
+                 if isinstance(b, dict) and b.get("type") == "tool_result"),
+                None)
+    return out
 
 
 def open_tool_call(transcript_path: str,

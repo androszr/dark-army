@@ -42,7 +42,7 @@ UNREAD = frozenset({
     "position", "updated_at", "dispatched_at", "session_ended_at",
     "decision_session_id", "manual_session_id", "worktree_path",
     "crew_trail", "finding_key", "run_account", "attachments", "isolation",
-    "author_name",
+    "author_name", "merge_stop_mark",
 })
 # A mark the phone reads as true when it is absent, but only beside the words
 # it belongs to: with no words, a false one says nothing.
@@ -114,7 +114,8 @@ def stays_whole(card: dict) -> bool:
     shortened and never left out."""
     column = card.get("column_name")
     if card.get("review_running") or card.get("review_merge_running") \
-            or card.get("merge_fix_running") or card.get("review_merge_place"):
+            or card.get("merge_fix_running") or card.get("review_merge_place") \
+            or card.get("merge_spot"):
         return True
     if column == "done":
         # Its own old session or kind is no reason to keep a finished card;

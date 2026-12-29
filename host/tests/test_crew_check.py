@@ -276,8 +276,6 @@ def test_the_recorded_figures_are_quoted_verbatim():
 @pytest.mark.parametrize("reading,want", [
     ({"kept": 3, "applicable": 3}, 1.0),
     ({"kept": 2, "applicable": 3}, 0.8),
-    ({"kept": 1, "applicable": 3}, 0.4),
-    ({"kept": 0, "applicable": 3}, 0.2),
     ({"kept": 0, "applicable": 0}, 1.0),
     (None, None),
     ("junk", None),
@@ -337,6 +335,8 @@ def test_validation_drops_a_score_outside_the_four_bands(tree):
 def test_the_models_procedure_score_is_replaced_by_the_daemons(tree):
     out = cc.validate_grades(_grades(), _input(), str(tree))
     assert out["grades"]["c1"]["scores"]["procedure"] == 0.8
+    assert cc.procedure_score({"kept": 1, "applicable": 3}) == 0.4
+    assert cc.procedure_score({"kept": 0, "applicable": 3}) == 0.2
 
 
 @pytest.mark.parametrize("bad", [

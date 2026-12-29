@@ -1617,6 +1617,40 @@ _ADDRESS_RE = re.compile(r"https?://\S+")
 _QUOTED_RE = re.compile(r"\u201c[^\u201c\u201d]*\u201d")
 
 
+#: What may stand before a `"` that opens a quotation.
+_BEFORE_A_QUOTE = " \t([{<-\u2013\u2014/*_>"
+
+
+def _drop_nested(line):
+    """`line` less its outermost quoted spans when it holds quotes inside
+    quotes and every one pairs up, else None (the flat rule then applies).
+    Split at every `"`, the parts of a quoted title that itself quotes a
+    question flip, and the question reads as the agent's own."""
+    spots = [i for i, char in enumerate(line) if char == '"']
+    if len(spots) < 4 or len(spots) % 2:
+        return None
+    depth = peak = start = 0
+    spans = []
+    for i in spots:
+        before, after = line[i - 1:i], line[i + 1:i + 2]
+        if (not before or before in _BEFORE_A_QUOTE) and after.strip():
+            if not depth:
+                start = i
+            depth += 1
+            peak = max(peak, depth)
+        else:
+            depth -= 1
+            if depth < 0:
+                return None
+            if not depth:
+                spans.append((start, i + 1))
+    if depth or peak < 2:
+        return None
+    for first, end in reversed(spans):
+        line = line[:first] + " " + line[end:]
+    return line
+
+
 def _plain_words(text):
     """The message's lines less closed code fences, link addresses and words
     in double quotation marks; inline code becomes one backtick. Whatever is
@@ -1639,9 +1673,13 @@ def _plain_words(text):
         line = _ADDRESS_RE.sub(
             lambda m: " ?" if m.group(0).rstrip(")].,;:!*_>'\"").endswith("?")
             else " ", line)
-        parts = line.split('"')
-        if len(parts) % 2:
-            line = " ".join(parts[::2])
+        nested = _drop_nested(line)
+        if nested is not None:
+            line = nested
+        else:
+            parts = line.split('"')
+            if len(parts) % 2:
+                line = " ".join(parts[::2])
         said.append(" ".join(_QUOTED_RE.sub(" ", line).split()))
     return "\n".join(said).strip()
 
@@ -1700,6 +1738,52 @@ def asks_outright(text) -> bool:
     said = _plain_words(text)
     return bool(_TLDR_RE.search(text) or _ACTIONS_RE.search(text)
                 or _MARK_RE.search(said) or _REQUEST_RE.search(said))
+
+
+#: A closing sentence that says the agent wants nothing: a closed list, whole
+#: sentences only.
+_NOTHING_SENTENCES = frozenset((
+    "nothing is needed from you", "nothing else is needed right now",
+    "no action needed", "you don't need to do anything"))
+_COMMENT_RE = re.compile(r"<!--(?:(?!<!--).)*?-->", re.DOTALL)
+
+
+def _last_sentence(text) -> str:
+    lines = [line for line in _COMMENT_RE.sub("", text).splitlines()
+             if line.strip()]
+    if not lines:
+        return ""
+    parts = [part for part in re.split(r"(?<=[.!?])[\"*_)\]]*\s+",
+                                       lines[-1].strip())
+             if part.strip(" *_>.!")]
+    if not parts:
+        return ""
+    return parts[-1].strip(" \t*_>#\"-.!").replace("\u2019", "'").lower()
+
+
+def closing_kind(text) -> str:
+    """What a turn's last message closes on: `ask` (offered answers, or a
+    summary naming a step), `clear` (its last sentence says nothing is needed
+    and nothing asks) or "". `ask` calls the person even while the turn is
+    held on work; `clear` raises no card. Read before a block headed for the
+    Chief Agent. `NOTIFY_SCRIPT` holds a copy, pinned by
+    `test_stop_quiet_verdict.py`."""
+    if not isinstance(text, str):
+        return ""
+    text = _TO_CHIEF_RE.split(text, 1)[0]
+    if _ACTIONS_RE.search(text):
+        return "ask"
+    summaries = _TLDR_RE.findall(text)
+    if summaries:
+        last = summaries[-1].lower()
+        if "nothing" not in last and "no action" not in last:
+            return "ask"
+    if asks_outright(_TLDR_RE.sub("", text)):
+        return ""
+    said = [_last_sentence(text)]
+    if summaries:
+        said.append(_last_sentence(summaries[-1]))
+    return "clear" if any(s in _NOTHING_SENTENCES for s in said) else ""
 
 
 def quiet_close_out(text: str) -> bool:

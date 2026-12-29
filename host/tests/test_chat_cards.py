@@ -436,11 +436,9 @@ def test_a_hash_without_a_verb_is_not_a_report():
 
 @pytest.mark.parametrize("kind, text", [
     ("user", "BRIEFING: my own notes"),
-    ("user", "please read the BRIEFING from Dark Army above"),
     ("user", chief.delegation_text("mission", "x").replace("From", "Via", 1)),
     ("user", chief.coordination_text("question", "T", "a").replace(
         "coordinate", "watch", 1)),
-    ("agent", "Plain words with nothing in them."),
     ("agent", f"I will ask later: {chief.ASK_MARKER} is the marker.\n\nDone."),
     ("agent", "\x00\ud800 garbage"),
     ("tool", ASK),

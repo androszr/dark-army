@@ -68,6 +68,13 @@ def test_an_old_reviewed_card_with_open_steps_rides_the_frame(daemon):
     # Not stamped as preview: a `?done=review` client keeps receiving it.
     assert not by_id[checking["id"]].get("done_preview")
     assert clean["id"] not in by_id
+    # So does an old reviewed card whose merge stopped; a merged one does not.
+    store.record_merge(clean["id"], "conflict", "clashed")
+    stopped = {c["id"]: c for c in d._build_board_state()["cards"]}
+    assert not stopped[clean["id"]].get("done_preview")
+    store.record_merge(clean["id"], "merged", "")
+    assert clean["id"] not in {c["id"] for c in d._build_board_state()["cards"]
+                               if c.get("done_preview") is not True}
 
 
 def test_its_needs_you_entry_can_be_dismissed_and_stays_dismissed(daemon):
