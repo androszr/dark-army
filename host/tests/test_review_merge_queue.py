@@ -19,7 +19,7 @@ import pytest
 
 from dark_army_daemon import board, dispatch, merges
 from tests.test_merge_card import (  # noqa: F401  (fixtures and helpers)
-    _done_card, _git, _settle, _stub_spawn, _template_repo, daemon, repo)
+    _done_card, _git, _make, _settle, _stub_spawn, _template_repo, daemon, repo)
 from tests.test_review_merge import (  # noqa: F401  (fixtures and helpers)
     _armed, _gone, _open_check_card, _ship_round, _sitting, _snap, _stub_close)
 
@@ -404,13 +404,23 @@ async def test_the_done_view_token_moves_with_merge_work(
 
 @pytest.mark.asyncio
 async def test_a_new_review_merge_clears_an_earlier_stop(
-        daemon, repo, monkeypatch):
+        daemon, repo, tmp_path, monkeypatch):
     d, store = daemon
-    _stub_spawn(d, monkeypatch, repo, [])
+    opened: list = []
+    _stub_spawn(d, monkeypatch, repo, opened)
+    # A place held ahead of it presses nothing and holds nobody.
+    [held] = _finished_cards(d, store, repo, tmp_path, monkeypatch, 1)
+    ok, detail = await d.set_merge_order([held], ["waits for the restart"])
+    assert ok, detail
+    await d._flush_card_press_waiting()
+    assert opened == [] and not d._card_press_waiting
+    assert d._review_merge_line() == []
     card = await _done_card(d, store, repo)
     store.record_merge(card["id"], "blocked", "Stopped: something earlier")
-    ok, _detail = await d.review_merge_card(card["id"])
-    assert ok
+    ok, detail = await d.review_merge_card(card["id"])
+    assert ok, detail
+    assert d._consults[card["id"]]["purpose"] == "review_merge"
+    assert len(opened) == 1 and held not in d._consults
     assert store.get(card["id"])["merge_state"] == ""
     assert "merge_line" not in _snap(d, store, card["id"])
 
@@ -668,16 +678,22 @@ async def test_places_follow_priority_and_a_hand_order(
 
 # -- the status on each finished card (`merge_spot`) --
 
-async def _finished_cards(d, store, repo, monkeypatch, count, lead="Delta"):
-    """`count` Done cards a Lead follows, the Chief Agent open."""
-    cards = [await _done_card(d, store, repo, title=f"card {n}",
-                              file=f"f{n}.txt") for n in range(count)]
-    leads = {c["id"]: lead for c in cards}
+def _finished_cards(d, store, repo, tmp_path, monkeypatch, count):
+    """`count` Done cards a Lead follows, the Chief Agent open. A place is
+    read without git, so each has a plain folder and no worktree of its own."""
+    cards = []
+    for n in range(count):
+        card = _make(store, repo, title=f"card {n}")
+        folder = tmp_path / f"card-{n}"
+        folder.mkdir()
+        store.record_worktree(card["id"], str(folder), f"card/{n}")
+        cards.append(store.get(card["id"]))
+    leads = {c["id"]: "Delta" for c in cards}
     d._card_leads = leads
     d._merge_chief_open = True
     monkeypatch.setattr(d, "_compose_card_leads", lambda: dict(leads))
     monkeypatch.setattr(d, "_chief_session_id", lambda: "bob")
-    return cards, [c["id"] for c in cards]
+    return [c["id"] for c in cards]
 
 
 def _pressed(d, repo, *ids, since=0.0):
@@ -698,31 +714,11 @@ def _brief(spot):
 
 
 @pytest.mark.asyncio
-async def test_a_held_place_presses_nothing_and_holds_nobody(
-        daemon, repo, monkeypatch):
-    d, store = daemon
-    opened: list = []
-    _stub_spawn(d, monkeypatch, repo, opened)
-    _stub_close(d, monkeypatch)
-    cards, ids = await _finished_cards(d, store, repo, monkeypatch, 2)
-    ok, detail = await d.set_merge_order([ids[0]], ["waits for the restart"])
-    assert ok, detail
-    await d._flush_card_press_waiting()
-    assert opened == [] and not d._card_press_waiting
-    assert d._review_merge_line() == []
-    # A card pressed behind the held one starts at once.
-    ok, detail = await d.review_merge_card(ids[1])
-    assert ok, detail
-    assert d._consults[ids[1]]["purpose"] == "review_merge"
-    assert len(opened) == 1 and ids[0] not in d._consults
-
-
-@pytest.mark.asyncio
 async def test_each_finished_card_says_its_merge_spot(
-        daemon, repo, monkeypatch):
+        daemon, repo, tmp_path, monkeypatch):
     d, store = daemon
     _stub_spawn(d, monkeypatch, repo, [])
-    cards, ids = await _finished_cards(d, store, repo, monkeypatch, 4)
+    ids = _finished_cards(d, store, repo, tmp_path, monkeypatch, 4)
     a, b, c, e = ids
     # Followed, no place yet; nobody follows, so no status at all.
     assert _brief(_spots(d, store, [a])[0]) == ("held", 0, "")
@@ -836,9 +832,9 @@ async def test_a_running_check_reaches_a_card_already_looked_at(
 
 @pytest.mark.asyncio
 async def test_do_next_moves_a_waiting_card_to_the_front(
-        daemon, repo, monkeypatch):
+        daemon, repo, tmp_path, monkeypatch):
     d, store = daemon
-    cards, ids = await _finished_cards(d, store, repo, monkeypatch, 4)
+    ids = _finished_cards(d, store, repo, tmp_path, monkeypatch, 4)
     a, b, c, e = ids
     events: list = []
     monkeypatch.setattr(d, "track_event",
