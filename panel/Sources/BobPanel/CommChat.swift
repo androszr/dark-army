@@ -1229,10 +1229,13 @@ extension CommChat {
         return CardRequest(heading: heading, title: name, words: words, slashOpened: slash)
     }
 
-    /// The heads `plain_prompts` writes where a slash command would stand.
+    /// What Dark Army opens such a run with where no slash command stands:
+    /// `plain_prompts`' heads, a plan's split and an account hand-off.
     static let plainOpeningHeads = [
         "Write a plan for this idea: ", "Write one plan for each of the ",
         "Investigate this and write a report: ",
+        "Split one card's plan into stages. ",
+        "You are taking over work another Claude session started. ",
     ]
 
     /// The id of the bubble that holds what Dark Army typed to start the

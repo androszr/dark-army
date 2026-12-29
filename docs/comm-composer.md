@@ -259,7 +259,8 @@ where its provider stamps none (Codex, Grok). `SHOWN_COMMANDS` stays closed.
 What Dark Army typed in plain words to start the run (`openingId`: turn 0 of a
 card's chat) folds as *Opening instructions*, by place and by card, not by the
 `foldLeads` list; a scout, plan or goal run folds it only when it starts with a
-slash or with one of `plain_prompts`' heads, because its own line was dropped.
+slash or with one of `plainOpeningHeads` (`plain_prompts`' heads, a plan's split,
+an account hand-off), because its own line was dropped.
 An empty chat says what is happening (`quietTitle`: waiting for you, working,
 not written yet) and *Nothing said here yet* only when nothing has happened;
 under a request it is one quiet line, and none while the working line speaks.

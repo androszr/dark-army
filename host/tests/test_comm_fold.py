@@ -64,6 +64,9 @@ OPENINGS = [
     (dispatch.scout_prompt({**_CARD, "kind": "scout", "skill_missing": True}),
      "scout", "card-start"),
     (dispatch.refine_prompt({**_CARD, "tool": "codex"}), "", "card-refine"),
+    (dispatch.split_prompt(_CARD, "orders"), "", "card-refine"),
+    (account_handoff.handoff_prompt("b", from_label="A", to_label="B", brief_path="/b"),
+     "scout", "card-start"),
 ]
 
 
