@@ -12,12 +12,12 @@ COLORS = json.loads((ROOT / "design-system/tokens.json").read_text())["colors"]
 PAIRS = (
     ("text", "canvas"), ("text", "surface"), ("text", "raised"),
     ("muted", "canvas"), ("muted", "surface"), ("muted", "raised"),
-    ("subtle", "surface"), ("subtle", "raised"),
+    ("subtle", "canvas"), ("subtle", "surface"), ("subtle", "raised"),
     ("accent", "canvas"), ("accent", "raised"),
     ("attention", "surface"), ("attention", "raised"),
     ("danger", "surface"), ("danger", "raised"),
     ("needsYou", "surface"), ("needsYou", "raised"),
-    ("accentInk", "accent"),
+    ("accentInk", "accent"), ("onNeedsYou", "needsYou"),
 )
 
 
@@ -85,9 +85,8 @@ MAC_LIGHT = {
     "control": "subtle", "attention": "warning", "danger": "danger",
     "needsYou": "needsYou", "onNeedsYou": "needsFillInk",
 }
-#: `control` is `subtle`'s own light colour, so `subtle`'s rows judge it.
-MAC_TEXT = ("text", "muted", "subtle", "accent", "attention", "danger",
-            "needsYou")
+MAC_TEXT = ("text", "muted", "subtle", "accent", "control", "attention",
+            "danger", "needsYou")
 LOOK = json.loads((ROOT / "design-system/phone-look.json").read_text())["colors"]
 
 
@@ -219,16 +218,13 @@ def test_every_old_phone_name_has_its_light_partner(name: str):
 @pytest.mark.parametrize("ground", ("canvas", "card", "raised"))
 @pytest.mark.parametrize("name", ("text", "muted", "subtle", "accent", "attention",
                                   "danger", "needsYou"))
-def test_every_light_text_role_reads(name: str, ground: str):
-    """The stronger light; the ordinary one is the same colours as the Mac's
-    (`test_every_mac_text_colour_reads_in_light`)."""
-    light = "lightContrast"
+@pytest.mark.parametrize("light", ("light", "lightContrast"))
+def test_every_light_text_role_reads(name: str, ground: str, light: str):
     ratio = contrast(LOOK[LIGHT_PARTNERS[name][1]][light], LOOK[ground][light])
     assert ratio >= 4.5, f"{name} on {ground} is {ratio:.2f}:1"
 
 
-def test_the_strong_light_fills_carry_their_ink():
-    """The ordinary light pair is `test_the_macs_filled_inks_read_in_light`'s."""
-    light = "lightContrast"
+@pytest.mark.parametrize("light", ("light", "lightContrast"))
+def test_the_light_fills_carry_their_ink(light: str):
     assert contrast(LOOK["needsFillInk"][light], LOOK["needsYou"][light]) >= 4.5
     assert contrast(LOOK["accentInk"][light], LOOK["accent"][light]) >= 4.5

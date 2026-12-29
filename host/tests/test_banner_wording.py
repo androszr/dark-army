@@ -59,9 +59,7 @@ def test_every_banner_is_found():
     )
 
 
-# The `.agents` mirror is held byte for byte below, so its files are read once.
-@pytest.mark.parametrize("path", sorted(_banners_under(CLAUDE_SKILLS) + _banners_under(PACK)),
-                         ids=lambda p: str(p.relative_to(ROOT)))
+@pytest.mark.parametrize("path", _banners(), ids=lambda p: str(p.relative_to(ROOT)))
 def test_no_banner_quotes_the_show_or_the_old_name(path):
     hits = _hits(path.read_text(encoding="utf-8"))
     rel = path.relative_to(ROOT)
