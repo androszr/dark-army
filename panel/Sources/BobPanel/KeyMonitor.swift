@@ -95,6 +95,8 @@ extension AppDelegate {
     func installKeyMonitor() {
         NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] event in
             guard let self else { return event }
+            // A copy that starts with the talk key finds its marked words.
+            DictationFocus.giveBack(event)
             if HeldReturn.swallows(code: event.keyCode, repeats: event.isARepeat) { return nil }
             // **The strip's menu owns every key it is sent**, before anything
             // of the window behind it: Escape there closes the menu alone.
@@ -378,13 +380,7 @@ extension AppDelegate {
             // **The board's own keys** (`BoardKeys`, the one table), before
             // the agents' arrows and letters. A control Tabbed onto keeps
             // Return and Space, as below.
-            let flags = event.modifierFlags
-            if let action = BoardKeys.action(
-                keyCode: event.keyCode, characters: event.charactersIgnoringModifiers,
-                command: flags.contains(.command), option: flags.contains(.option),
-                control: flags.contains(.control), shift: flags.contains(.shift),
-                repeats: event.isARepeat),
-               BoardKeys.takes(self.boardContext(event)),
+            if let action = self.boardAction(event),
                modified || !TriageKeys.handsToControl(
                 keyCode: event.keyCode, characters: event.charactersIgnoringModifiers,
                 controlFocused: FocusedControls.shared.holdsFocus) {
@@ -465,6 +461,26 @@ extension AppDelegate {
             }
             return event
         }
+    }
+
+    /// The board's own key this press is, or nil: not one, or something else
+    /// has the keyboard.
+    func boardAction(_ event: NSEvent) -> BoardKeys.Action? {
+        let flags = event.modifierFlags
+        guard let action = BoardKeys.action(
+            keyCode: event.keyCode, characters: event.charactersIgnoringModifiers,
+            command: flags.contains(.command), option: flags.contains(.option),
+            control: flags.contains(.control), shift: flags.contains(.shift),
+            repeats: event.isARepeat),
+              BoardKeys.takes(self.boardContext(event)) else { return nil }
+        // Marked words are what ⌘C copies, and with no chosen card the
+        // board has nothing to copy: the key is Edit ▸ Copy's.
+        if action == .copyTitle,
+           MarkedWords.held(in: event.window ?? NSApp.keyWindow)
+               || boardState.chosenCard(in: client.snapshot.board) == nil {
+            return nil
+        }
+        return action
     }
 
     /// Escape in the main window: the one thing that is innermost goes.

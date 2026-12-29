@@ -128,9 +128,16 @@ enum DictationFocus {
             // the caret out of the hosted terminal and into the board's
             // search field behind it. The monitor keeps returning `event`
             // either way; with nothing recorded it promotes nothing at all.
-            if down, isShortcutModifier(keyCode: event.keyCode,
-                                        label: shortcutLabel) {
-                promote(reason: "physical \(name)")
+            if isShortcutModifier(keyCode: event.keyCode, label: shortcutLabel) {
+                if down {
+                    // A local event monitor runs on the main thread.
+                    MainActor.assumeIsolated {
+                        lend(in: NSApp.keyWindow ?? NSApp.mainWindow)
+                    }
+                    promote(reason: "physical \(name)")
+                } else {
+                    lender = nil
+                }
             }
             return event
         }
@@ -147,8 +154,9 @@ enum DictationFocus {
         // safe to run after every press. Deferred one turn because AppKit
         // sets the first responder while handling the event, not before it.
         focusMonitor = NSEvent.addLocalMonitorForEvents(
-            matching: [.leftMouseUp, .keyDown]
+            matching: [.leftMouseDown, .leftMouseUp, .rightMouseDown, .keyDown]
         ) { event in
+            forgetLender(onMouse: event)
             DispatchQueue.main.async { syncAXFocus(window: event.window) }
             return event
         }
@@ -159,7 +167,60 @@ enum DictationFocus {
         ) { note in
             syncAXFocus(window: note.object as? NSWindow)
         }
+        watchForAway()
         Trace.log("dictate key monitor installed")
+    }
+
+    /// The marked message the talk key's press took the keyboard from, for
+    /// as long as that key is down.
+    private static weak var lender: NSTextView?
+
+    /// Remember who holds marked words, before the talk key promotes a field.
+    /// A second modifier of the same press finds that field focused and keeps
+    /// what the first one lent.
+    @MainActor
+    static func lend(in window: NSWindow?) {
+        let current = window?.firstResponder as? NSTextView
+        if current?.isEditable == true, lender != nil { return }
+        lender = nil
+        if let current, !current.isEditable, MarkedWords.held(in: window) {
+            lender = current
+        }
+    }
+
+    /// A press of the mouse has aimed the caret by hand: nothing is owed.
+    static func forgetLender(onMouse event: NSEvent) {
+        if event.type != .keyDown { lender = nil }
+    }
+
+    private static var awayObservers: [Any] = []
+
+    /// The talk key's release is never heard once Dark Army or the window has
+    /// lost the keyboard, so the loan ends there.
+    static func watchForAway() {
+        guard awayObservers.isEmpty else { return }
+        awayObservers = [NSApplication.didResignActiveNotification,
+                         NSWindow.didResignKeyNotification].map { name in
+            NotificationCenter.default.addObserver(
+                forName: name, object: nil, queue: nil
+            ) { _ in lender = nil }
+        }
+    }
+
+    /// The talk key turned out to start a copy (⌘C): the keyboard goes
+    /// back to the marked words, so the C reaches them.
+    @MainActor
+    static func giveBack(_ event: NSEvent) {
+        let flags = event.modifierFlags
+        guard flags.contains(.command), !flags.contains(.control),
+              !flags.contains(.shift) else { return }
+        let typed = (event.charactersIgnoringModifiers ?? "").lowercased()
+        // A layout whose letters are not Latin answers by place.
+        guard typed == "c"
+                || (!typed.unicodeScalars.allSatisfy(\.isASCII) && event.keyCode == 8),
+              let lender, let home = lender.window,
+              home === (event.window ?? NSApp.keyWindow) else { return }
+        home.makeFirstResponder(lender)
     }
 
     /// The window's editable text responder, or nil.

@@ -177,7 +177,12 @@ highlighted (`CommRangeMark`); a plain click clears it. ⌘C copies
 agent's name above each change of speaker, a folded message in full, steps and
 notes left out. Echo rows stay unselectable; the talk key types only into an
 editable view (`DictationFocus.promotionTarget`). Event `comm_selection_copied
-{surface: mac, messages, via: drag|shift|all}`. The Mac's long-document readers
+{surface: mac, messages, via: drag|shift|all}`. Marked words, or a range, come
+before the board's ⌘C (copy the card's title; `MarkedWords.held`), and a talk
+key that turns out to start ⌘C gives the keyboard back to the marked message
+(`DictationFocus.lend` / `giveBack`); the loan
+ends when the talk key is let go, the app or window loses the keyboard, or the
+mouse is pressed. The Mac's long-document readers
 (a card's Plan tab, its scout Report section, manual-check file, opened
 referenced file and Work report, the Reports pane reader and the Checks window)
 draw through `DocumentProseView`, the same `ChatProseView` in document mode: no
