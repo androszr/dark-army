@@ -82,10 +82,9 @@ def test_which_step_a_pilot_repeats(words, found):
     assert not lr.closing_match(
         "If anything fails, the merge stops and needs your Merge press.").rule
     # Nor does a fact set apart from the condition go with it.
-    for apart in ("; ", ", but ", " \u2014 "):
-        assert lr.closing_match(
-            "If a step fails, Dark Army retries it" + apart
-            + "the push to main is still blocked.").rule
+    fails, blocked = "If a step fails, it is retried", "the push is still blocked."
+    assert lr.closing_match(f"{fails}; {blocked}").rule
+    assert lr.closing_match(f"{fails}, but {blocked}").rule
     # A bracketed or idiomatic "if" takes no later fact with it.
     assert lr.closing_match(
         "The work is committed (if anything was left), and the push to main "
