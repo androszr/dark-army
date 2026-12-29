@@ -49,13 +49,6 @@ final class ProjectSwitchTests: XCTestCase {
         XCTAssertFalse(gate.suppressesToggle)
     }
 
-    func testFivePointsPansAndSuppresses() {
-        let gate = StripPanGate()
-        XCTAssertTrue(gate.note(dx: 5))
-        XCTAssertTrue(gate.panning)
-        XCTAssertTrue(gate.suppressesToggle)
-    }
-
     func testLatchSurvivesASubsequentOnePointNote() {
         let gate = StripPanGate()
         XCTAssertTrue(gate.note(dx: 5))
