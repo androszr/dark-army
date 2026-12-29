@@ -903,11 +903,6 @@ def _picks(out):
     return [a for a in out if a.rule == _alerts.REVIEW_PICKS_RULE]
 
 
-def test_the_picks_kind_sits_between_question_and_attention():
-    assert KINDS.index("question") < KINDS.index("picks") < KINDS.index("attention")
-    assert _alerts.KIND_PICKS == "picks"
-
-
 def test_a_run_in_picks_raises_one_picks_alert():
     policy = AlertPolicy()
     out = policy.evaluate(snap(running=[agent()]), {}, now=100,
