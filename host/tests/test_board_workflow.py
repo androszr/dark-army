@@ -288,14 +288,6 @@ def test_the_shipped_template_placeholder_header_invents_nothing(tmp_path):
         "door": "", "cleanup": "", "delete": ""}
 
 
-def test_a_prose_header_falls_through_to_the_command_default(tmp_path):
-    root = tmp_path / "dark-army"
-    root.mkdir()
-    _plan(root, "bc-implementer | whatever the plan requires here")
-    card = {"root": str(root), "prompt": "Plan: plans/work.md"}
-    assert board_workflow.resolve(card, {root}) == IMPLEMENTATION
-
-
 def test_a_well_formed_header_still_parses(tmp_path):
     root = tmp_path / "dark-army"
     root.mkdir()

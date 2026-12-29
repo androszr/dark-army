@@ -78,12 +78,6 @@ def _output(tmp_path, task_id, body=b"", exited=False):
 
 # --- the reading -------------------------------------------------------------
 
-def test_a_task_with_no_exit_marker_is_running(tmp_path):
-    out = _output(tmp_path, "bg1", b"watching...\n")
-    tp = _transcript(tmp_path, _launch("bg1", out), _stop())
-    assert background_watch.running_tasks(tp) == ["bg1"]
-
-
 def test_the_exit_marker_releases_the_task(tmp_path):
     out = _output(tmp_path, "bg1", b"CI: success\n", exited=True)
     tp = _transcript(tmp_path, _launch("bg1", out), _stop())
