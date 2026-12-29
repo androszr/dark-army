@@ -57,8 +57,9 @@ def send(daemon, route: str) -> str:
 #: The buzz for a card's answer that did not reach its agent. Fixed words and
 #: the card's own name: never the question or the answer, and no `route`.
 ANSWER_TITLE = "Your answer did not arrive"
-ANSWER_NEED = "Open the card and press Send again"
-ANSWER_NEED_WINDOW = "Close the window in its terminal, then press Send again"
+ANSWER_NEED = "Open the card to see why, then press Send now"
+ANSWER_NEED_AGAIN = "Open the card to see why, then press Send again"
+ANSWER_NEED_WINDOW = "Close the window in its terminal, then press Send now"
 
 
 #: The same buzz for an answer no card holds: it names the session only.
@@ -110,7 +111,10 @@ def answer_not_arrived(daemon, card: dict, window: bool) -> str:
     card_id = str(card.get("id") or "")
     body = {"title": ANSWER_TITLE, "badge": daemon._needs_you_count(),
             "kind": "attention", "card_id": card_id,
-            "need": ANSWER_NEED_WINDOW if window else ANSWER_NEED}
+            "need": (ANSWER_NEED_WINDOW if window else
+                     ANSWER_NEED_AGAIN
+                     if card.get("decision_delivery") == "unconfirmed"
+                     else ANSWER_NEED)}
     work = str(card.get("title") or "")
     if work:
         body["work"] = work

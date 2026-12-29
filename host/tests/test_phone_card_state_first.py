@@ -50,6 +50,7 @@ struct BoardCard {
     var limitsStop = ""
     var queuePlace: Int? = nil
     var decisionDue = false, noWorkDue = false, manualCheckDue = false
+    var answerUnsent = false
     var mergeFixRunning = false, reviewRunning = false, reviewMergeRunning = false
     var mergeOffered = false, reviewMergeOffered = false, runActive = true
     var reviewMergePlace = 0

@@ -249,8 +249,8 @@ they did not have:
   `BOT_NEVER_ACTIONS` and not on `SESSION_ACTIONS` — and answering starts
   nothing. It sends the answer to the card's live session by the reply box's
   own route through the steering lane, so a started card with no channel has
-  it typed into its terminal; the card says when it did not arrive and offers
-  Send again (`docs/steering-queue.md`, *An answer on a card*). The next
+  it typed into its terminal, whatever the parallel limit; the card says when
+  it has not arrived and offers Send now or Send again (`docs/steering-queue.md`, *An answer on a card*). The next
   start's prompt carries the question
   and the answer (`dispatch.decision_block`). A plan declaring a Door
   and a Cleanup also adds `dispatch.door_block`, which orders the close

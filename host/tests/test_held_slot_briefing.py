@@ -227,8 +227,9 @@ async def test_what_is_not_named(daemon, monkeypatch, what):
     elif what == "no_session":
         card["session_id"] = ""
     elif what == "answer_waits":
-        card.update(decision_answer="a", decision_delivery="held",
-                    link_state="live", decision_session_id=card["session_id"])
+        card.update(decision_answer="a", decision_delivery="not_sent",
+                    link_state="live", decision_session_id=card["session_id"],
+                    answer_unsent=True)
     _, events, pushed, _ = _wire(d, monkeypatch, [card], category, row)
     if what == "no_row":
         d._session_states.pop("card-s")

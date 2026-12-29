@@ -830,7 +830,12 @@ that the person can send it again from the card (where the agent has ended,
 that the next start carries it). The tab is credited and the card's thread
 written only once the line was accepted. Sent again by the person it is still
 the Lead's words; no Lead has Send again
-(`docs/steering-queue.md`, *An answer on a card*).
+(`docs/steering-queue.md`, *An answer on a card*). A failed or late answer
+stands under the person's Needs you, and the Chief Agent gets one `⚠` line
+about it (`answer_unsent_line`: title, project, short id and reason, never the
+question or the answer), taken back if the answer arrives first. A note to an
+agent whose card's answer has not arrived is refused `answer_unsent`, not
+`question_open`.
 
 **Judged again as it is typed.** The act carries a `lead` record (the Lead,
 the row, the pop-up's id, the question's stamp, the turn stamp) in the
@@ -1163,8 +1168,8 @@ changes. Why it happens: a session in a terminal Dark Army hosts is never
 evicted while that terminal runs (`_hosted_and_running`), so a finished card
 run that leaves its terminal open keeps its claim. The line offers the
 person Done, Close its terminal or Send back, never an action of Dark Army's
-own. A session waiting on the person, an answer waiting for a run place (Dark
-Army sends it) and a card with no session row are left out. A run stopped by
+own. A session waiting on the person, an answer not yet arrived (kept, or
+under Needs you) and a card with no session row are left out. A run stopped by
 something outside its card parks a question instead and holds no place
 (`.claude/skills/buildidea/references/implement-questions.md`).
 

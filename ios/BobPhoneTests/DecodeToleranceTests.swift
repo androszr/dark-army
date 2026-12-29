@@ -607,6 +607,15 @@ extension DecodeToleranceTests {
     func testTheUndeliveredSentenceDecodesTolerantly() throws {
         let absent = try decode(BoardCard.self, #"{"id": "a", "title": "t"}"#)
         XCTAssertEqual(absent.decisionUndelivered, "")
+        XCTAssertEqual(absent.decisionSendWord, "Send again")
+        XCTAssertFalse(absent.answerUnsent)
+        let unsent = try decode(
+            BoardCard.self, #"{"id": "a", "title": "t", "answer_unsent": true}"#)
+        XCTAssertTrue(unsent.answerUnsent)
+        let now = try decode(
+            BoardCard.self,
+            #"{"id": "a", "title": "t", "decision_send_word": "Send now"}"#)
+        XCTAssertEqual(now.decisionSendWord, "Send now")
         let empty = try decode(
             BoardCard.self,
             #"{"id": "a", "title": "t", "decision_undelivered": ""}"#)

@@ -507,6 +507,10 @@ whole and Codex roots only; background agents are *out entirely*, and
 `_bindable_candidate` keeps one from ever being paired with a card. What a queued
 card waits on arrives as `queue_reason`, composed per frame.
 
+An answer on a parked card is sent at once, so a project may run over its
+limit by the agents answered; nothing new starts until it is back under
+(`docs/steering-queue.md`, *An answer on a card*).
+
 The gate lives inside `_dispatch_card_locked` — one function, both gestures —
 after the plan gate and *before* `dispatch.guard`; after the place gate, the
 size rung splits a too-big card instead of building it (`docs/card-size.md`).

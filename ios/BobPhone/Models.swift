@@ -4668,6 +4668,12 @@ struct BoardCard: Decodable, Identifiable, Equatable {
     /// (`decision_undelivered`), drawn verbatim. Empty when there is nothing
     /// to say, and from an older Mac.
     var decisionUndelivered = ""
+    /// The title of the press beside that sentence (`decision_send_word`):
+    /// "Send now" or "Send again"; an older Mac sends none.
+    var decisionSendWord = "Send again"
+    /// The answer failed or is late, so the card is in Needs you for it
+    /// (`answer_unsent`).
+    var answerUnsent = false
     /// Why a refinement found nothing to plan on this Prep card (the
     /// daemon's `no_work_note`), and whether the card waits on the person to
     /// delete it (`no_work_due`: the note on a Prep card, which the daemon
@@ -4922,6 +4928,8 @@ struct BoardCard: Decodable, Identifiable, Equatable {
         case decisionDue = "decision_due"
         case decisionChoices = "decision_choices"
         case decisionUndelivered = "decision_undelivered"
+        case decisionSendWord = "decision_send_word"
+        case answerUnsent = "answer_unsent"
         case noWorkNote = "no_work_note"
         case changeRequest = "change_request"
         case noWorkDue = "no_work_due"
@@ -5042,6 +5050,8 @@ struct BoardCard: Decodable, Identifiable, Equatable {
             && (c.maybe(.decisionDue) ?? true)
         decisionChoices = (c.maybe(.decisionChoices) as DecisionChoices?)?.readable
         decisionUndelivered = c.value(.decisionUndelivered, "")
+        decisionSendWord = c.value(.decisionSendWord, "Send again")
+        answerUnsent = c.value(.answerUnsent, false)
         noWorkNote = c.value(.noWorkNote, "")
         changeRequest = c.value(.changeRequest, "")
         noWorkDue = !noWorkNote.isEmpty && column == "prep"

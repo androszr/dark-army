@@ -334,37 +334,66 @@ The answer to a parked question (`board_decision_answer`, or a Lead's
   judged by `_lead_may_deliver` before the first key and before the Enter).
 - **The line** is one line: the answer whole, the question shortened to stay
   within `LINE_CHARS` (780) and left out when the answer alone is longer.
-- **Alive** means Dark Army holds the session and the card's link is live.
-  Otherwise nothing is sent or marked: the next start carries the answer
-  (`dispatch.decision_block`).
-- **A run place first.** A parked card holds no place while its agent is not
-  working, so before anything is typed `_answer_has_place` asks, under
-  `_dispatch_lock`, whether the answered card fits the project's limit
-  (`board_queue.answer_may_go`; the load ceiling and the usage holds are not
-  asked, since it continues work already admitted). A goal, a scout and
-  a card in Done hold no place, and a session already working is not held back. Full, or a start
-  under way: the state is `held`, the card says so, and the answer counts as a
-  claim, so no queued card takes the next free place. `_flush_held_answers`
-  runs in every queue drain, whatever the board switches say, earliest-started
-  run first; only the claim `held` to `sending` sends. **Send again** tries
-  that card once and otherwise says why it still waits. `held` survives a
-  restart and a hand-over; a run that ended keeps the answer for the next
-  Start, and a kept answer whose card moves to Done stays unsent. A session owed an answer is not
-  evicted for silence while its process lives (`_kept_for_answer`, and
-  `_readmit_owed_sessions` after the startup prune). A Lead's kept answer is
-  judged again before it is typed and keeps the immediate send's books; after a
-  restart nothing can vouch for it, so the card says it was not sent. Words the
-  person types into the agent's terminal or reply box are never held.
-- **The mark** (`cards.decision_delivery`): `held` (above), `sending`, then `''`, `not_sent`
-  (refused before a byte left) or `unconfirmed` (words may have arrived).
-  A `not_sent` refused by a window over the box says so
-  (`decision_delivery.WINDOW_LINE`); the reason is memory only, so after a
-  restart the card says the plain sentence.
+- **Alive** means Dark Army holds the session and the card's link is live. A
+  link that is not live sends and marks nothing: the next start carries the
+  answer (`dispatch.decision_block`).
+- **Sent at once** (29 Dec 2026). No run place is asked for, and the start
+  lock, the load ceiling and the usage holds are not asked: the run was
+  already admitted and its process exists. The answered card is a claim again
+  as soon as the answer is written, so no new card starts until the project is
+  back under its limit; two answers never block each other, so a project may
+  run over its limit by the agents answered.
+- **An agent not seen.** A live link whose session Dark Army does not hold
+  keeps the answer as `held`, the press says so, and `_flush_held_answers`
+  sends it in the first queue drain that sees the session, earliest-started
+  run first; only the claim `held` to `sending` sends. A run that ended keeps
+  the answer for the next Start, and a kept answer whose card moves to Done
+  stays unsent. An answer not seen at its turn in the lane, with the link
+  live and nothing typed, is kept the same way. A session the card owes an
+  answer (any not yet arrived, or its own parked question, `_card_owes`; a
+  send in its lane by its memory record) is not evicted for silence while its
+  process lives, and every send restarts its staleness clock
+  (`_kept_for_answer`, and `_readmit_owed_sessions` after the startup prune). A
+  session kept past that time only for an answer going nowhere by itself
+  (`own_words`, `not_sent`, `unconfirmed`) stays reachable but holds no run
+  place (`_claiming_session_ids`); one `held` or `sending`, and a fresh
+  session, still count.
+  A Lead's kept answer is judged again before it is typed and keeps the
+  immediate send's books; after a restart nothing can vouch for it, so the
+  card says it was not sent.
+- **The person's own words win.** If the person wrote to the agent since the
+  press (`_prompt_submits` risen and `turn_by` `person`), nothing is typed:
+  the state is `own_words`, the card says so with **Send now**, and nobody is
+  called. A press of the button sends all the same. A Lead's prompt does not
+  stop an answer.
+- **Late after two minutes.** An answer in `held`, or in `sending` and not yet
+  typed (waiting its turn in the lane), for `LATE_SECONDS` (100, with a pass
+  every 10 s) is late. The stamp is memory, on the monotonic clock: after a
+  restart the two minutes start again. A press on an answer still in its lane
+  changes nothing and says it goes by itself.
+- **Under Needs you.** A card outside Done whose answer failed (`not_sent`,
+  `unconfirmed`) or is late publishes `answer_unsent`; its Needs you line is
+  the card's own sentence, its Dismiss mark names the question, and it leaves
+  by itself when the answer arrives. Until late, an answer on its way counts
+  as the card being worked and is not a lost assistant.
+- **The mark** (`cards.decision_delivery`): `held`, `own_words` (both
+  above), `sending`, then `''`, `not_sent` (refused before a byte left) or
+  `unconfirmed` (words may have arrived). The sentences and the button's word
+  are `decision_delivery.line` and `send_word` (**Send now** where the words
+  never left, **Send again** for `unconfirmed`); the reason for a `not_sent`
+  refused by a window is memory only. An `unconfirmed` mark this process did
+  not see made (a restart cut the send off) claims no send: "Your answer may
+  not have arrived, and the agent has not reacted."
 - **The phone is told at once** when an answer ends `not_sent` or
-  `unconfirmed` on a first send: one buzz per question
+  `unconfirmed` on a first send, or goes late: one buzz per question
   (`route_push.answer_not_arrived`, fixed words and the card's title, never
-  the question or the answer). A Send again is read at the press, so it
-  buzzes nobody; a waiting (`held`) answer has not failed yet.
+  the question or the answer). A press of the button is read at the press, so
+  its failure buzzes nobody. A failed or late answer also gets one line to
+  the Chief Agent, after a press too; a failed one found after a restart gets
+  it, with no buzz, after the same two minutes. The line
+  is `chief.answer_unsent_line`, one per question per daemon run, taken back
+  if the answer arrives before he reads it, and one `card_answer_unsent`
+  event.
   `mark_decision_delivery` writes what a send did, guarded on card, session,
   question and the state being left; `hand_over_run` is the second writer
   (`sending` becomes `unconfirmed` as the run moves to a successor), and
@@ -376,7 +405,7 @@ The answer to a parked question (`board_decision_answer`, or a Lead's
   late prompt clears `unconfirmed`, never `not_sent`. A row that stopped
   under three seconds ago still reads as running and is not watched.
 - **Never sent twice by itself.** The card publishes `decision_undelivered`,
-  a sentence, absent otherwise. **Send again** is the same verb with
+  a sentence, absent otherwise. The button is the same verb with
   `resend: "1"`: the stored question and answer echoed, the state claimed, so
   two presses send once and a late replay of the first press (no mark) is
   refused. A Lead's words sent again stay the Lead's. No Lead has the press.

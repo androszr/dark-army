@@ -1075,6 +1075,15 @@ class ChiefMixin:
         launch or a new Chief session does not clear it."""
         self._chief_state().setdefault("held_notes", []).append(line)
 
+    def _chief_note_drop(self, line: str) -> None:
+        """Take back a kept note that no longer holds, where he has not read
+        it yet."""
+        state = self._chief_state()
+        for key in ("held_notes", "lines"):
+            kept = state.get(key) or []
+            if line in kept:
+                kept.remove(line)
+
     def _chief_gather(self, state: dict, lines: list, now: float) -> None:
         """Keep lines for the next briefing and stamp when each class was
         first gathered."""
@@ -3760,14 +3769,15 @@ class ChiefMixin:
         live work, else `("", 0.0)`. `idle`: the run's turn is over
         (bucket `sleeping`, not parked). `stalled`: mid-turn with no helper,
         no park and no event for `chief.HELD_STALL_SECONDS`. A session
-        waiting on the person, a parked turn, an answer waiting for a place
-        (Dark Army sends it) and a card with no session row
+        waiting on the person, a parked turn, an answer not yet arrived
+        (kept, or under Needs you) and a card with no session row
         (the Grok and Codex registers) are never held."""
         none = ("", 0.0)
         sid = str(card.get("session_id") or "")
         if (str(card.get("column_name") or "") != "in_progress"
                 or card.get("work_active") is not True
                 or decision_delivery.waiting(card)
+                or card.get("answer_unsent")
                 or not sid or sid == bob
                 or sid in self._mission_session_ids()):
             return none

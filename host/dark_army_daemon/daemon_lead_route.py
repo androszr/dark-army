@@ -21,7 +21,7 @@ import asyncio
 import logging
 import time
 
-from . import (board_queue, chief, goals, lead_route as lr, limit_resume,
+from . import (board_queue, chief, decision_delivery, goals, lead_route as lr, limit_resume,
                origin, route_push, session_io, session_stats, steering)
 from . import daemon_answer_ending
 from .board import MAX_DECISION_CHARS
@@ -331,10 +331,29 @@ class LeadRouteMixin:
         key of `lead_route.REFUSAL_WORDS`; any failure to read is a
         refusal."""
         try:
-            return self._lead_may_deliver_now(act, card)
+            why = self._lead_may_deliver_now(act, card)
+            if why == "question_open" and self._lead_answer_owed(act, card):
+                return "answer_unsent"
+            return why
         except Exception:
             logger.warning("a Lead's act could not be judged", exc_info=True)
             return "unreadable"
+
+    def _lead_answer_owed(self, act, card) -> bool:
+        """A note to a card whose question the person has answered, the answer
+        not yet with its agent, and no pop-up or prompt open."""
+        sid = str((act or {}).get("session") or "")
+        if not isinstance(act, dict) or act.get("act") != "message" \
+                or sid in self._prompts_by_session() \
+                or self._lead_dialog_open(sid):
+            return False
+        if card is None:
+            cards = (getattr(self, "_board_state", None) or {}).get("cards")
+            card = next((c for c in cards or () if isinstance(c, dict)
+                         and str(c.get("id")) == act.get("card_id")), None)
+        return bool(card and str(card.get("session_id") or "") == sid
+                    and decision_delivery.not_arrived(card)
+                    and not decision_delivery.own_words(card))
 
     def _lead_may_deliver_now(self, act, card) -> str:
         if not isinstance(act, dict) or not act.get("session"):
