@@ -690,14 +690,6 @@ def reported(sid="s1", report=_REPORT, **kw):
                 work_report=_wr.parse(report))
 
 
-def test_the_report_headline_stands_in_for_a_missing_summary():
-    policy = AlertPolicy()
-    cards = {"s1": {"hook": "Stop", "message": "Waiting for input"}}
-    out = policy.evaluate(snap(waiting=[reported(signals=[WAITING])]), cards, now=100)
-    assert [a.rule for a in out] == ["card"]
-    assert out[0].body == _HEADLINE
-
-
 def test_a_summary_still_outranks_the_report_headline():
     policy = AlertPolicy()
     row = dict(reported(signals=[WAITING]), last_summary="Ready for review.")

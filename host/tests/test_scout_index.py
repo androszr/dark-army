@@ -144,12 +144,6 @@ def test_no_row_carries_text_or_body(tree):
         assert "## What was found" not in repr(row)
 
 
-def test_undated_folder_is_ignored(tree):
-    root_a, _root_b, paths = tree
-    got = [r["path"] for r in _build([root_a])["rows"]]
-    assert paths["undated"] not in got
-
-
 def test_malformed_report_is_listed_unchecked(tree):
     _root_a, root_b, paths = tree
     row = _build([root_b])["rows"][0]

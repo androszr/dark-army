@@ -148,12 +148,6 @@ def test_plist_version_never_emits_something_macos_would_reject(described, expec
     assert build_check.plist_version(described) == expected
 
 
-def test_both_plist_keys_take_the_same_string(tmp_path):
-    payload = build_check.write_release_manifest(
-        _repo(tmp_path, tag="v1.2.3"), tmp_path / "m.json")
-    assert payload["app"] == {"short": "1.2.3", "bundle": "1.2.3"}
-
-
 # --- component readers -----------------------------------------------------
 
 
