@@ -4,10 +4,9 @@
 sheet's lead and conversation read — the status
 line under the name, the context figure, the question's words, and the fold
 that drops tool-result rows and gathers runs of tool calls into one line.
-The phone job runs that table (`AgentSheetLeadTests.swift`); the cases it has
-no line for are compiled here beside `PhoneSheet.swift` and
-`ConversationModels.swift` and executed. The source pins below hold the views
-to them.
+They are compiled here beside `PhoneSheet.swift` and `ConversationModels.swift`
+and executed, case by case; the phone job runs the same table
+(`AgentSheetLeadTests.swift`). The source pins below hold the views to them.
 """
 from pathlib import Path
 import re
@@ -45,16 +44,33 @@ func t(_ seq: Int, _ kind: String, _ tool: String = "") -> ConversationTurn {
     ConversationTurn(seq: seq, kind: kind, tool: tool)
 }
 
+func shape(_ rows: [ConversationFold.Row]) -> [String] {
+    rows.map {
+        switch $0 {
+        case .turn(let turn): return "turn:\(turn.kind)"
+        case .run(let tools): return "run(\(tools.count))"
+        }
+    }
+}
+
 let mixed = [t(0, "user"), t(1, "agent"), t(2, "tool", "Bash"), t(3, "result"),
              t(4, "tool", "Read"), t(5, "result"), t(6, "agent"),
              t(7, "tool", "Grep"), t(8, "user")]
 
 switch CommandLine.arguments[1] {
+case "status_line_joins":
+    precondition(AgentSheetLead.statusLine(head: "Working — running Bash", age: "1h",
+                                           ctx: "ctx 20%↑")
+                 == "Working — running Bash · 1h · ctx 20%↑")
 case "status_line_drops_empties":
     precondition(AgentSheetLead.statusLine(head: "Idle in the editor", age: "",
                                            ctx: "") == "Idle in the editor")
     precondition(AgentSheetLead.statusLine(head: "", age: "5m", ctx: " ") == "5m")
     precondition(AgentSheetLead.statusLine(head: "", age: "", ctx: "") == "")
+case "status_line_drops_undated_dash":
+    precondition(AgentSheetLead.statusLine(head: "Stopped, waiting for you", age: "—",
+                                           ctx: "ctx 3%")
+                 == "Stopped, waiting for you · ctx 3%")
 case "ctx_text":
     precondition(AgentSheetLead.ctxText(pct: nil, marker: "↑") == "")
     precondition(AgentSheetLead.ctxText(pct: 19.6, marker: "↑") == "ctx 20%↑")
@@ -64,6 +80,12 @@ case "question_trims_and_joins":
                  == "Which one?\n\nAnd why?")
     precondition(AgentSheetLead.questionText([]) == "")
     precondition(AgentSheetLead.questionText(["only"]) == "only")
+case "rows_fold_a_mixed_list":
+    let rows = ConversationFold.rows(mixed)
+    precondition(shape(rows) == ["turn:user", "turn:agent", "run(2)", "turn:agent",
+                                 "turn:tool", "turn:user"], "\(shape(rows))")
+    precondition(rows[2].id == 2)
+    precondition(rows.map(\.id) == [0, 1, 2, 6, 7, 8])
 case "rows_never_draw_a_result":
     let rows = ConversationFold.rows(mixed + [t(9, "result"), t(10, "result")])
     for row in rows {
@@ -71,6 +93,23 @@ case "rows_never_draw_a_result":
         if case .run(let tools) = row { precondition(tools.allSatisfy { $0.kind == "tool" }) }
     }
     precondition(ConversationFold.rows([t(0, "result")]).isEmpty)
+case "rows_min_run":
+    let rows = ConversationFold.rows(mixed, minRun: 3)
+    precondition(shape(rows) == ["turn:user", "turn:agent", "turn:tool", "turn:tool",
+                                 "turn:agent", "turn:tool", "turn:user"], "\(shape(rows))")
+    precondition(ConversationFold.minRun == 2)
+case "rows_tail_run_keeps_its_id":
+    let short = ConversationFold.rows([t(0, "agent"), t(1, "tool", "Bash"), t(2, "tool", "Bash")])
+    let longer = ConversationFold.rows([t(0, "agent"), t(1, "tool", "Bash"), t(2, "tool", "Bash"),
+                                        t(3, "result"), t(4, "tool", "Read")])
+    precondition(short.last?.id == 1 && longer.last?.id == 1)
+    precondition(shape(longer) == ["turn:agent", "run(3)"])
+case "summary_counts_in_first_seen_order":
+    let tools = [t(0, "tool", "Bash"), t(1, "tool", "Read"), t(2, "tool", "Bash"),
+                 t(3, "tool", "Grep"), t(4, "tool", "Bash")]
+    precondition(ConversationFold.summary(tools) == "⚙ 5 tool calls · Bash ×3, Read, Grep",
+                 ConversationFold.summary(tools))
+    precondition(ConversationFold.spoken(tools) == "5 tool calls: Bash 3 times, Read, Grep")
 case "summary_names_a_nameless_tool":
     precondition(ConversationFold.summary([t(0, "tool", ""), t(1, "tool", " ")])
                  == "⚙ 2 tool calls · tool ×2")
@@ -99,6 +138,14 @@ case "rows_run_keeps_an_expanded_call_open":
     precondition(ConversationFold.runIsOpen(tools, id: 2, openRuns: [], expanded: [2]))
     precondition(ConversationFold.runIsOpen(tools, id: 2, openRuns: [], expanded: [4]))
     precondition(!ConversationFold.runIsOpen(tools, id: 2, openRuns: [9], expanded: [7]))
+case "details_facts_drop_empty":
+    let facts = AgentSheetLead.facts([("a", " "), ("b", "x"), ("c", "—")])
+    precondition(facts.map(\.label) == ["b", "c"], "\(facts)")
+    precondition(facts.map(\.value) == ["x", "—"], "\(facts)")
+case "details_helpers_value":
+    precondition(AgentSheetLead.helpersValue(count: 2, names: [], summary: "2 helpers") == "2 helpers")
+    precondition(AgentSheetLead.helpersValue(count: 2, names: ["Explore", "bc-verifier"],
+                                             summary: "2 helpers") == "2 · Explore, bc-verifier")
 case "details_section_order":
     precondition(AgentSheetLead.DetailsSection.allCases.map(\.rawValue)
                  == ["status", "latest", "run", "place", "origin", "queue", "rails",
@@ -112,14 +159,22 @@ print("ok")
 '''
 
 CASES = [
+    "status_line_joins",
     "status_line_drops_empties",
+    "status_line_drops_undated_dash",
     "ctx_text",
     "question_trims_and_joins",
+    "rows_fold_a_mixed_list",
     "rows_never_draw_a_result",
+    "rows_min_run",
+    "rows_tail_run_keeps_its_id",
+    "summary_counts_in_first_seen_order",
     "summary_names_a_nameless_tool",
     "status_line_spoken",
     "status_line_live_bucket",
     "rows_run_keeps_an_expanded_call_open",
+    "details_facts_drop_empty",
+    "details_helpers_value",
     "details_section_order",
 ]
 
