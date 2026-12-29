@@ -13,14 +13,14 @@ final class AgentSheetPicturesTests: XCTestCase {
     private enum Kind: Equatable {
         case question, questionHeld, permission, working, details, chat
         case questionPart, questionOwn, questionLong, waiting, resting
-        case chatQuestion, chatFailed
+        case chatQuestion, chatFailed, chatStarted
         case terminal, terminalAsk, terminalLost, terminalEnded
         case newTerminal, newTerminalHeld, olderMac, away
 
         var screen: AgentScreen {
             switch self {
             case .details: return .details
-            case .chat, .chatQuestion, .chatFailed, .olderMac: return .conversation
+            case .chat, .chatQuestion, .chatFailed, .chatStarted, .olderMac: return .conversation
             case .terminal, .terminalAsk, .terminalLost, .terminalEnded: return .terminal
             default: return .main
             }
@@ -41,12 +41,12 @@ final class AgentSheetPicturesTests: XCTestCase {
         ("terminal", .terminal), ("terminal-ask", .terminalAsk),
         ("terminal-lost", .terminalLost), ("terminal-ended", .terminalEnded),
         ("new-terminal", .newTerminal), ("new-terminal-held", .newTerminalHeld),
-        ("older-mac", .olderMac), ("away", .away),
+        ("older-mac", .olderMac), ("away", .away), ("chat-started", .chatStarted),
     ]
     // `away` is the question away from home: the sheet draws the same there
     // (Face ID is asked at the press), and the index says so.
     private static let repeated: Set<String> = [
-        "question", "question-held", "permission", "working", "details", "chat",
+        "question", "question-held", "permission", "working", "details", "chat", "chat-started",
     ]
 
     func testRenderTheAgentSheet() throws {
@@ -119,7 +119,11 @@ final class AgentSheetPicturesTests: XCTestCase {
             row["questions"] = list
         }
         var bucket = "waiting"
-        if kind == .working || kind == .details || kind == .chat {
+        if kind == .chatStarted {
+            row["origin_by"] = "card-start"
+            row["origin_card"] = "c1"
+        }
+        if kind == .working || kind == .details || kind == .chat || kind == .chatStarted {
             bucket = "running"
             row["subagents"] = 2
             row["running_tool"] = "Bash"
@@ -142,6 +146,7 @@ final class AgentSheetPicturesTests: XCTestCase {
                     "id": "c1", "title": "Draw the forecast offline",
                     "session_id": "s-cipher", "column_name": "in_progress",
                     "project": "pocket-weather", "link_state": "live",
+                    "summary": "Keep the last forecast on the phone and show when it was read.",
                 ]],
             ],
             "enrollment": ["enrolled": [
@@ -215,6 +220,16 @@ final class AgentSheetPicturesTests: XCTestCase {
                                  turns: turns, nextSeq: turns.count, total: turns.count),
                 session: "s-cipher")
         }
+        if kind == .chatStarted {
+            client.conversationCache.apply(
+                ConversationPage(available: true, provider: "claude", key: "1", reset: true,
+                                 turns: [ConversationTurn(seq: 0, kind: "tool",
+                                                          ts: Date().timeIntervalSince1970 - 20,
+                                                          text: "", tool: "Bash",
+                                                          brief: "List project files")],
+                                 nextSeq: 1, total: 1),
+                session: "s-cipher")
+        }
         if kind == .chatFailed {
             client.status = .unreachable
             client.lastError = "Your Mac did not answer."
@@ -260,7 +275,8 @@ final class AgentSheetPicturesTests: XCTestCase {
         wait(0.4)
         let agent = try XCTUnwrap(client.agent(session: "s-cipher"))
         let category: BobPhone.Category = kind == .resting ? .finished
-            : (kind == .working || kind == .details || kind == .chat) ? .running : .waiting
+            : (kind == .working || kind == .details || kind == .chat || kind == .chatStarted)
+            ? .running : .waiting
         router.show(.agent(agent, category))
         // Before the screen arrives: the page it opens on.
         router.topState?.opensFromMemory = false

@@ -43,6 +43,8 @@ final class ChatHoldsStillTests: XCTestCase {
         @Published var echoes: [CommChat.Echo] = []
         /// Another conversation chosen on the same page.
         @Published var session: String?
+        /// The agent sheet's chat: its field's place and its step line.
+        var agentSheet = false
     }
 
     private struct Hosted: View {
@@ -56,7 +58,8 @@ final class ChatHoldsStillTests: XCTestCase {
                 CommChatView(client: client, session: around.session ?? session,
                              selected: true,
                              status: "ready", echoes: around.echoes, name: "Holds",
-                             typing: around.typing, checking: around.checking)
+                             typing: around.typing, checking: around.checking,
+                             asksInField: around.agentSheet, showsStep: around.agentSheet)
                 Color.clear.frame(height: around.keyboard)
             }
         }
@@ -146,11 +149,12 @@ final class ChatHoldsStillTests: XCTestCase {
     }
 
     private func open(_ count: Int = 45, running: Bool = false,
-                      list: [ConversationTurn]? = nil) throws -> Chat {
+                      list: [ConversationTurn]? = nil, agentSheet: Bool = false) throws -> Chat {
         let client = PhoneClient()
         feed(client, running: running)
         hold(client, list ?? turns(count), reset: true)
         let around = Around()
+        around.agentSheet = agentSheet
         let host = UIHostingController(rootView: Hosted(client: client, around: around,
                                                         session: session))
         let scene = try XCTUnwrap(UIApplication.shared.connectedScenes
@@ -407,6 +411,19 @@ final class ChatHoldsStillTests: XCTestCase {
         XCTAssertGreaterThan(heights[3], heights[0] + 10)
         XCTAssertEqual(heights[2] - heights[1], heights[3] - heights[0], accuracy: 2)
         XCTAssertEqual(heights[4], heights[1], accuracy: 1)
+        // The agent's own chat, the field standing where it asks, still says
+        // the step under way.
+        let own = try open(agentSheet: true)
+        scrollUp(own)
+        var tall: [CGFloat] = []
+        assertHolds(own, "the step line on an agent's chat") {
+            for running in [false, true] {
+                feed(own.client, running: running)
+                settle(own.view, 8)
+                tall.append(own.scroll.contentSize.height)
+            }
+        }
+        XCTAssertGreaterThan(tall[1], tall[0] + 10)
         // The words, and the row field as an older or newer Mac sends it.
         XCTAssertEqual(CompactingRule.line(42.9), "Compacting its memory · 0:42")
         XCTAssertEqual(CompactingRule.spoken(name: "Vex"), "Vex is compacting its memory")

@@ -6,6 +6,42 @@ import UniformTypeIdentifiers
 // unsent draft kept per session, files and images dropped or pasted in as
 // paths, and the conversation following its own bottom edge.
 
+// MARK: the card's request
+
+/// What the card asked of this run, at the top of its chat: the card's words,
+/// never a bubble of the person's.
+struct CardRequestBlock: View {
+    let request: CommChat.CardRequest
+
+    private var spoken: String {
+        var parts = ["From the card"]
+        if request.heading != parts[0] { parts.append(request.heading) }
+        parts.append(request.title)
+        if !request.words.isEmpty { parts.append(request.words) }
+        return parts.joined(separator: ". ")
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 3) {
+            Text(request.heading)
+                .lookFont(.detail)
+                .foregroundStyle(Look.muted)
+            Text(request.title)
+                .lookFont(.body, .semibold)
+                .foregroundStyle(Look.text)
+            if !request.words.isEmpty {
+                Text(request.words)
+                    .lookFont(.body)
+                    .foregroundStyle(Look.muted)
+            }
+        }
+        .fixedSize(horizontal: false, vertical: true)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(spoken)
+    }
+}
+
 // MARK: drafts
 
 /// Each session's unsent words, as a terminal keeps its input line: leaving

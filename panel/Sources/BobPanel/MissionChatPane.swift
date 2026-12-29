@@ -972,6 +972,13 @@ struct MissionChatPane: View {
         ScrollViewReader { proxy in
             ScrollView {
                 CommChatStack {
+                    // The card's request stands first, before a word is read:
+                    // it is there while the conversation still loads.
+                    if let request = facts.facts.request,
+                       CommChat.firstShown(bubbles: bubbles, shown: shown,
+                                           heldFrom: reader.heldFrom) == 0 {
+                        CardRequestBlock(request: request)
+                    }
                     switch MessageFieldDesk.showing(loaded: log.loaded, linkDown: log.linkDown,
                                                     empty: bubbles.isEmpty && echoes.isEmpty) {
                     case .loading:
@@ -992,11 +999,12 @@ struct MissionChatPane: View {
                     // message instead of scrolling down through each page.
                     let start = CommChat.firstShown(bubbles: bubbles, shown: shown,
                                                     heldFrom: reader.heldFrom)
+                    let opening = CommChat.openingId(bubbles, request: facts.facts.request)
                     let _ = reader.drew(from: bubbles.indices.contains(start) ? bubbles[start].id : nil)
                     let edgedId = CommChat.edged(bubbles, baseline: log.baseline)
                     if log.loaded, start > 0 {
                         earlierButton(hidden: start) { showEarlier(bubbles, proxy) }
-                    } else if log.loaded, !bubbles.isEmpty {
+                    } else if log.loaded, !bubbles.isEmpty, facts.facts.request == nil {
                         Text(MessageFieldDesk.startWords)
                             .lookFont(.detail)
                             .foregroundStyle(Look.muted)
@@ -1020,8 +1028,9 @@ struct MissionChatPane: View {
                             if CommChat.startsDay(bubbles, at: start + offset) {
                                 CommDayDivider(label: CommChat.dayLabel(bubble.ts, now: now))
                             }
-                            bubbleView(bubble, opens: CommChat.opensRun(bubbles, at: start + offset,
-                                                                        firstShown: start),
+                            bubbleView(CommChat.folded(bubble, opening: opening),
+                                       opens: CommChat.opensRun(bubbles, at: start + offset,
+                                                                firstShown: start),
                                        edgedId: edgedId,
                                        runEnd: bubble.role == .agent
                                            ? runEnd(bubbles, at: start + offset) : nil,
@@ -1207,22 +1216,58 @@ struct MissionChatPane: View {
         }
     }
 
-    /// Nothing said yet: whose chat it is and how to begin.
-    private var empty: some View {
+    /// The Mac's reason there is nothing to read, "" where it is only that
+    /// the transcript is not written yet.
+    private var emptyReason: String {
+        log.reason == CommChat.noTranscriptYet ? "" : log.reason
+    }
+
+    private var emptyTitle: String {
+        MessageFieldDesk.emptyTitle(chat: chat, name: name, running: running,
+                                    asking: !permissions.isEmpty || !questions.isEmpty,
+                                    steps: feed.liveStep(session).count,
+                                    carded: facts.facts.request != nil)
+    }
+
+    /// Nothing said yet. Under a card's request, one quiet line and not even
+    /// that while the working row speaks; else whose chat it is and how to
+    /// begin.
+    @ViewBuilder private var empty: some View {
+        if facts.facts.request != nil {
+            if !running {
+                Text(emptyTitle)
+                    .lookFont(.body)
+                    .foregroundStyle(Look.muted)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+            }
+            if !emptyReason.isEmpty {
+                Text(emptyReason)
+                    .lookFont(.body)
+                    .foregroundStyle(Look.muted)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+            }
+        } else {
+            introduction
+        }
+    }
+
+    private var introduction: some View {
         let starters = MessageFieldDesk.starters(chat: chat, route: route)
         return VStack(spacing: 8) {
             LookFace(slug: face, state: .quiet, size: 56)
                 .padding(.bottom, 4)
-            Text(MessageFieldDesk.emptyTitle(chat: chat, name: name))
+            Text(emptyTitle)
                 .lookFont(.lead)
                 .foregroundStyle(Look.text)
                 .fixedSize(horizontal: false, vertical: true)
                 .accessibilityAddTraits(.isHeader)
-            Text(log.reason.isEmpty
+            Text(emptyReason.isEmpty
                  ? MessageFieldDesk.emptyWords(chat: chat, name: name,
                                                started: row?.0.startedAt ?? 0,
                                                starters: !starters.isEmpty)
-                 : log.reason)
+                 : emptyReason)
                 .lookFont(.body)
                 .foregroundStyle(Look.muted)
                 .fixedSize(horizontal: false, vertical: true)

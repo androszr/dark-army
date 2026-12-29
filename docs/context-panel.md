@@ -831,7 +831,7 @@ you coral, your turn blue, ended faint with a hollow dot.
   line under it `CommPhoneSweep`, and the pager's tab dots take the phase
   colour.
 - **The working line names the step** (`CommChat.liveStep`): the newest tool
-  call since the person's last words ("Read · CommChat.swift", cut at 64),
+  call since the person's last words ("Reading · CommChat.swift", cut at 64),
   then "step N · 1m 42s" (the Mac: "1 min 42 s") counted from the person's message. On the Mac
   `CommWorkingRow` keeps its verb only before the first call and paints the
   clock alone; the phone draws `ChatWorkingLine` while the row runs. While
