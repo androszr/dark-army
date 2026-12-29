@@ -80,6 +80,7 @@ def test_his_words_name_the_queue_and_never_the_pop_up():
     held = lambda body: chief.holds_question(f"{chief.ASK_MARKER} {body}")
     assert not held("Which one?\nThis deletes the old database for good.")
     assert not held("Which one?\na) Keep it\nb) Delete it")
+    assert not held("Run it?\n1. Yes\n   This will publish the app.\n2. No")
     assert not held("Keep the notes?\n1. Keep: " + "word " * 100 + "then delete")
     assert not held("Subscribe to the $20 plan?")
     brief = (REPO / "docs" / "chief-agent-brief.md").read_text()

@@ -4057,7 +4057,13 @@ class ChiefMixin:
                     and item.get("digest") == digest):
                 return (float(item.get("held_until") or 0.0)
                         if chief.held(item, now) else 0.0)
+        # Words the queue once marked risky are theirs at once, as the queue
+        # would draw them (`chief.hold_risky`).
+        marks = self._chief_state().get("risky_marks") or ()
+        asked = {"source": "delegate", "session_id": sid,
+                 "question": chief.parse_ask(words)["question"]}
         if (route or not self._chief_session_id()
+                or any(key in marks for key in chief.risk_keys(asked))
                 or self._is_scout_session(sid)
                 or self._question_owner(sid, words) != "person"
                 or not chief.holds_question(
@@ -4304,6 +4310,8 @@ class ChiefMixin:
         for a in before:
             if a not in keep:
                 state.setdefault("snoozed", {}).pop(a.get("id"), None)
+                # A held one's line he has not been sent asks nothing now.
+                self._queue_drop_line(state, a)
             if a not in keep and a.get("source") == "card":
                 state.setdefault("card_dismissed", set()).add(a.get("id"))
         state["open_asks"] = keep

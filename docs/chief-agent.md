@@ -1652,8 +1652,9 @@ session, never on the wire), and calls nobody: `chief.held(item, now)`, a test
 of time, keeps it out of the queue's wire form, Bearings, the Lock Screen
 card, `/waiting`, reminders, the overflow bound and the `gone` mark, and the
 person's verbs refuse its id. An item whose answer he is typing counts the
-same after its deadline passes (`_queue_with_him`). A release takes back his
-line while it still waits to be sent. The load's bound keeps every held item.
+same after its deadline passes (`_queue_with_him`). A release, an answer or a
+withdrawal takes back his line while it still waits to be sent. Words the queue
+once marked risky (`risky_marks`) are never held. The load's bound keeps every held item.
 A repeat keeps its deadline. His line opens
 `❓ Yours until 21:04 · <who> asks …` (`HELD_RULE` in the briefing's head).
 **One way out** (`_queue_release`): `passed_on` (`dark_army_queue_ask` with

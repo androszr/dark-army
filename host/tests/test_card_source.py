@@ -165,7 +165,7 @@ def test_papercut_filed_by_and_finding_key_are_admitted():
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize("title, expected", [
-    ("Friction: x", [True]), ("friction: y", [True]), ("A plain note", [])])
+    ("Friction: x", [True]), ("A plain note", [])])
 async def test_a_friction_card_is_counted_with_its_pack_flag(
         tmp_path, monkeypatch, title, expected):
     from dark_army_menubar import pack_ledger

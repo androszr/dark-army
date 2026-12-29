@@ -1007,12 +1007,11 @@ struct CommView: View {
                                          settled: 0))
                 .lookFont(.fine)
                 .foregroundStyle(Look.muted)
-                .frame(maxWidth: .infinity, alignment: .leading)
+                .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
                 .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
         .padding(.horizontal, Look.Size.edge)
-        .padding(.vertical, 6)
     }
 
     /// Who spoke last and the end of what they said, over a full-height field.

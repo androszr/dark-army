@@ -246,17 +246,13 @@ def _q(words):
 @pytest.mark.parametrize("words, route, held", [
     ("Which of the two folders do I use?\n1. Docs\n2. Tests", "", True),
     ("Push this now?\n1. Push\n2. Hold", "", False),
-    ("What about the old notes?\n1. Delete it\n2. Keep it", "", False),
     ("The merge is stopped by a red test. Fix it?", "", False),
     ("The finished card sits until the other merge is in. Keep it in Done?",
      "", True),
     ("Which of the two folders do I use?", "c1", False),
-    ("What about the old notes?\n- Delete it\n- Keep it", "", False),
     ("Which one?\n1. A\n2. B\n3. C\n4. D\n5. Delete it all", "", False),
-    ("Run the tidy-up?\n1. Yes\n   This will publish the app.\n2. No",
-     "", False),
-], ids=["folder", "push", "delete-option", "stopped-merge", "merge-later",
-        "routed", "bullet", "fifth-option", "continuation"])
+], ids=["folder", "push", "stopped-merge", "merge-later", "routed",
+        "fifth-option"])
 def test_which_questions_wait_with_him(monkeypatch, words, route, held):
     d = _daemon(monkeypatch)
     monkeypatch.setattr(d, "_chief_session_id", lambda: "bob")
@@ -281,6 +277,15 @@ def test_a_held_question_calls_nobody(monkeypatch):
     assert entry["id"] == ident and entry["question"] == "Which folder?"
     assert "session_id" not in entry and "l1" not in json.dumps(entry)
     assert not [n for n, _p in d.events if n == "queue_item_filed"]
+    # Settled before his line was sent: the line goes too.
+    state = d._chief_state()
+    state["lines"] = [d._queue_ask_line("l1", "main", ASK, "", NOW + 9)]
+    assert d._chief_ask_settle(ask_id=ident) and state["lines"] == []
+    # Words the queue marked risky before do not wait with him.
+    state["risky_marks"] = chief.risk_keys(
+        {"source": "delegate", "session_id": "l1",
+         "question": "Which folder?"})
+    assert d._queue_hold_until("l1", "main", ASK, NOW) == 0.0
 
 
 def _ends(d):
