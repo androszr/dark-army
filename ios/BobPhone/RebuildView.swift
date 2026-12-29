@@ -117,7 +117,7 @@ struct RebuildRow: View {
     private func question() {
         ask = LookAsk(
             id: "rebuild", title: RebuildRules.askTitle,
-            detail: RebuildRules.ask(working: client.snapshot.counts.working, away: away),
+            detail: RebuildRules.ask(working: client.snapshot.counts.workingWithHelpers, away: away),
             act: "Rebuild and restart", keep: "Not now", perform: { send() })
     }
 

@@ -483,14 +483,14 @@ final class LiveActivityRuleTests: XCTestCase {
           "agents": {"running": [
             {"session_id":"r1","nickname":"Vex","project":"P"}
           ]},
-          "counts": {"working": 1, "idle": 0, "attention": 0},
+          "counts": {"working": 1, "idle": 0, "attention": 0, "subagents": 3},
           "fleet_figures": {"cost_usd": 1.5, "tokens_k": 45, "cost_measured": 1, "cost_rows": 1,
                             "cost_usd_hour": 4.2, "tokens_k_hour": 1100},
           "board": {"live_activity_fleet": true}
         }
         """)
         let state = try XCTUnwrap(NeedsYouActivityRule.fleetState(from: snap))
-        XCTAssertEqual(state.working, 1)
+        XCTAssertEqual(state.working, 4)
         XCTAssertEqual(state.needsYou, 0)
         XCTAssertEqual(state.standingBy, 0)
         XCTAssertFalse(state.hasFace)
