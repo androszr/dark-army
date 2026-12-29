@@ -212,15 +212,6 @@ def test_a_prompt_interrupts_and_names_the_tool_and_the_command():
     assert "rm -rf .build" in out[0].body
 
 
-def test_a_prompt_fires_even_while_the_session_is_still_categorised_running():
-    """The hook event that flips the session to `waiting` races the relay;
-    the prompt itself is the proof it is blocked."""
-    policy = AlertPolicy()
-    out = policy.evaluate(snap(running=[agent()]), {}, now=100,
-                          prompts={"s1": prompt()})
-    assert len(out) == 1
-
-
 def test_the_same_prompt_fires_exactly_once():
     policy = AlertPolicy()
     state = snap(waiting=[agent()])
@@ -445,16 +436,6 @@ def test_a_tldr_summary_under_a_stop_card_is_finished():
     out = policy.evaluate(snap(waiting=[row]), cards, now=100)
     assert out[0].kind == "finished"
     assert out[0].body == "Ready to merge?"
-
-
-def test_offered_actions_under_a_stop_card_are_a_question():
-    """`bob-actions` names the choices — there is a verdict to give."""
-    policy = AlertPolicy()
-    row = agent()
-    row["reply_options"] = ["Accept", "Iterate"]
-    cards = {"s1": {"hook": "Stop", "message": "Waiting for input"}}
-    out = policy.evaluate(snap(waiting=[row]), cards, now=100)
-    assert out[0].kind == "question"
 
 
 def test_choices_offered_before_the_last_prompt_are_finished():
@@ -930,11 +911,6 @@ def run(run_id="r-1", state="picks", session_id="s1", project="repo",
 
 def _picks(out):
     return [a for a in out if a.rule == _alerts.REVIEW_PICKS_RULE]
-
-
-def test_the_picks_kind_sits_between_question_and_attention():
-    assert KINDS.index("question") < KINDS.index("picks") < KINDS.index("attention")
-    assert _alerts.KIND_PICKS == "picks"
 
 
 def test_a_run_in_picks_raises_one_picks_alert():

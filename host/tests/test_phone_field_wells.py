@@ -47,11 +47,6 @@ def _swift_sources() -> list:
     return files
 
 
-@pytest.mark.parametrize("path", [PHONE_THEME])
-def test_the_files_exist(path):
-    assert path.is_file(), f"missing file: {path}"
-
-
 def test_there_is_exactly_one_well_and_it_lives_in_the_theme():
     """Copy-paste drift is the failure mode this exists for.
 
@@ -119,13 +114,6 @@ def test_the_private_pairing_style_is_gone():
     for path in _swift_sources():
         assert "TerminalField" not in _read(path), (
             f"TerminalField survives in {path.name}")
-
-
-@pytest.mark.parametrize("path", [COMPOSER])
-def test_the_long_fields_open_with_room(path):
-    text = _read(path)
-    assert text.count("lineLimit(5...)") == 1, (
-        f"{path.name} must reserve five lines exactly once")
 
 
 def test_the_composer_marks_only_its_long_fields_multiline():

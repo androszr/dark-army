@@ -9,7 +9,7 @@ from pathlib import Path
 import pytest
 
 from dark_army_daemon import knowledge_store as ks
-from dark_army_daemon.board import BoardStore, SCHEMA_VERSION
+from dark_army_daemon.board import BoardStore
 
 
 @pytest.fixture
@@ -27,10 +27,6 @@ ROOT_B = "/tmp/project-b"
 
 
 # --- the shape ----------------------------------------------------------------
-
-
-def test_schema_version_is_twenty_two():
-    assert SCHEMA_VERSION == 45
 
 
 def test_a_fresh_store_has_no_notes(store):

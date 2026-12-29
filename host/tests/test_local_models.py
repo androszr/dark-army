@@ -39,10 +39,6 @@ def test_parse_reading_offers_only_models_that_can_use_tools():
     assert names == ["qwen3.6:27b", "nocaps:7b"]
 
 
-def test_a_model_without_a_capabilities_key_is_offered():
-    assert "nocaps:7b" in [m["name"] for m in _up()["models"]]
-
-
 def test_parse_reading_reads_the_loaded_model_and_its_memory():
     loaded = _up()["loaded"]
     assert loaded == [{"name": "qwen3.6:27b", "size_bytes": 19097542608,

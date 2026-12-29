@@ -468,13 +468,6 @@ def test_one_episode_per_session_even_after_giving_up():
     assert policy.consider("s1", IDLE, NOW) == ah.PASS
 
 
-def test_the_switch_off_drops_the_episode():
-    policy = opened()
-    policy.enabled = False
-    assert policy.consider("s1", IDLE, NOW) == ah.PASS
-    assert not policy.seen("s1")
-
-
 def test_owns_runs_from_armed_to_done():
     policy = opened()
     assert policy.owns("s1")

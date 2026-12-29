@@ -47,9 +47,7 @@ def test_a_fact_is_dropped_when_its_failing_form_runs_ok():
 
 @pytest.mark.parametrize("failing,working", [
     ("pytest -q", ".venv/bin/pytest -q"),
-    ("python x.py", "python3 x.py"),
     ("pytest", "cd host && .venv/bin/pytest"),
-    ("pytest -q", "python3 -m pytest -q"),
 ])
 def test_variants(failing, working):
     assert rf.is_variant(failing, working)

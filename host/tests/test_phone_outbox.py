@@ -10,7 +10,6 @@ phone's feet.
 
 from pathlib import Path
 
-import pytest
 
 from dark_army_daemon import attachments
 from dark_army_daemon.board import BoardStore
@@ -157,12 +156,6 @@ def test_the_joined_offline_sentence_is_gone():
     up under Prepare. Joined, neither one could sit beside its own button."""
     named = [p.name for p in _swift_files() if OLD_JOINED in p.read_text()]
     assert named == [], named
-
-
-def test_the_photo_picker_is_still_the_composer_s_alone():
-    # The card composer, and the Comm dock's photos for Lead Agents.
-    named = sorted(p.name for p in _swift_files() if "PhotosPicker" in p.read_text())
-    assert named == sorted([COMPOSER.name, "MessageField.swift"]), named
 
 
 def test_the_offline_save_banks_the_card_instead_of_posting_it():

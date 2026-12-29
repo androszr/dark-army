@@ -958,7 +958,7 @@ end `failed N, mostly …` (`RunHealth.failedCalls` / `failedKind`, decoded with
 `c.maybe` / `c.value`, no new marker); absent or 0 draws nothing. The phone
 never classifies a path. Absent or an unknown value draws nothing, so the line
 needs no `*_supported` marker; it is read-only and `CardActionWeight` never
-names it. Tests: `DecodeToleranceTests`, `BoardSearchTests`,
+names it. Tests: `DecodeToleranceTests`,
 `test_change_risk.py`.
 
 ## The card screen says whether the run kept the procedure

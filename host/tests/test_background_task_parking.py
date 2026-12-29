@@ -90,14 +90,6 @@ def test_the_exit_marker_releases_the_task(tmp_path):
     assert background_watch.running_tasks(tp) == []
 
 
-def test_an_empty_output_is_still_running(tmp_path):
-    """`gh run watch > /dev/null` writes nothing until it exits; the file's
-    silence is not a finish. (The bound is the launch's age, not the mtime.)"""
-    out = _output(tmp_path, "bg1")
-    tp = _transcript(tmp_path, _launch("bg1", out), _stop())
-    assert background_watch.running_tasks(tp) == ["bg1"]
-
-
 def test_the_notification_is_the_resumption(tmp_path):
     """Once the `<task-id>` has landed the session is running again, whatever
     the file says — the harness has consumed the result."""

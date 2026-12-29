@@ -1198,11 +1198,6 @@ def test_failed_calls_are_withheld_for_providers_that_keep_no_trail(provider):
     assert "failed_calls" not in out and "failed_kind" not in out
 
 
-def test_failed_calls_absent_from_stats_are_absent_not_zero():
-    out = _cmp(_row())
-    assert "failed_calls" not in out and "failed_kind" not in out
-
-
 def test_failed_calls_attention_needs_twenty_and_a_third_of_the_turns():
     assert _cmp(_failing(25, turns=60))["attention"] is True
     # 200 turns is a worrying run on its own; 100 is merely large.

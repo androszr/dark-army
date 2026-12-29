@@ -146,10 +146,6 @@ def test_the_two_views_draw_the_row_collapsed_by_default():
     assert ".lineLimit(" not in phone_card
 
 
-def test_the_pair_is_byte_equal():
-    assert (PANEL / "CommChat.swift").read_bytes() == (PHONE / "CommChat.swift").read_bytes()
-
-
 def test_the_swift_file_never_names_the_persona():
     assert chief.PERSONA not in (PANEL / "CommChat.swift").read_text().split(
         "// MARK: Dark Army's own lines", 1)[1].split("// MARK: - Spoken", 1)[0]

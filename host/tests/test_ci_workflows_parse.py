@@ -134,10 +134,7 @@ def _expression(job: dict) -> str:
 
 
 @pytest.mark.parametrize("name", ["upload", "upload_fallback", "shipped"])
-@pytest.mark.parametrize("gate", ["success", "failure", "cancelled", "skipped"])
-@pytest.mark.parametrize("answer", ["passed", "none", ""])
-@pytest.mark.parametrize("phone", ["success", "failure", "cancelled", "skipped"])
-def test_only_a_phone_pass_opens_the_upload_jobs(name, gate, answer, phone):
+def test_only_a_phone_pass_opens_the_upload_jobs(name):
     jobs = _testflight()
     job = jobs[name]
     assert {"gate", "phone"} <= set(_needs(job))
@@ -148,6 +145,13 @@ def test_only_a_phone_pass_opens_the_upload_jobs(name, gate, answer, phone):
     assert "&& PHONE" in rest and "|| PHONE" not in rest
     assert "needs.phone.result" not in rest and "needs.gate" not in rest
     assert "skipped" not in text
+
+
+@pytest.mark.parametrize("gate", ["success", "failure", "cancelled", "skipped"])
+@pytest.mark.parametrize("answer", ["passed", "none", ""])
+@pytest.mark.parametrize("phone", ["success", "failure", "cancelled", "skipped"])
+def test_the_phone_rule_is_true_for_a_phone_pass_alone(gate, answer, phone):
+    """The one rule all three jobs carry word for word, held above."""
     python = (PHONE_RULE.replace("needs.gate.result", repr(gate))
               .replace("needs.gate.outputs.tests", repr(answer))
               .replace("needs.phone.result", repr(phone))
