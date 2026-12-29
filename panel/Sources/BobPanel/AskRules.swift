@@ -59,6 +59,9 @@ enum AskRules {
             if !canType { return .readOnly(note: note.isEmpty ? item.answerNote : note) }
             if parts > 1 || question.multiSelect { return .openAgent(parts: parts) }
             return .pickOne
+        case .decision:
+            // A parked question with choices is answered from its row.
+            return item.choices > 1 ? .pickOne : .row
         default:
             return .row
         }

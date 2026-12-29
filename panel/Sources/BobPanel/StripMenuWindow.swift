@@ -365,9 +365,12 @@ final class StripMenuWindowController: NSObject, NSWindowDelegate {
         for press in presses.pressed(from: .menu) where told[press.ask.id]?.stamp != press.stamp {
             let id = UUID().uuidString
             told[press.ask.id] = Told(id: id, stamp: press.stamp)
+            // A parked question's `who` is its card's title, nobody told.
+            var session = press.ask.session, who = press.ask.who
+            if case .decision = press.ask.id { (session, who) = (press.ask.cardSession, "") }
             send("held_press", [
-                "id": id, "session_id": press.ask.session, "sending": press.sending,
-                "words": StripMenuRules.heldTitle(who: press.ask.who, words: press.words),
+                "id": id, "session_id": session, "sending": press.sending,
+                "words": StripMenuRules.heldTitle(who: who, words: press.words),
             ])
         }
     }

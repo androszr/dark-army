@@ -2702,6 +2702,49 @@ def group_bulk_ids(items) -> set:
     return out
 
 
+def group_repeat_members(items, group: str, named) -> list:
+    """What a repeat of a group press may still answer: the questions that
+    press found the first time (`named`) and still may be answered with
+    option 1, even when only one is left. One that joined since is never
+    among them."""
+    return [i for i in items
+            if str(i.get("id") or "") in named and _group_of(i) == group
+            and i.get("source") != "card" and i.get("lane") != "risky"
+            and i.get("options")]
+
+
+#: The most group presses remembered in the queue file, oldest dropped.
+MAX_GROUP_PRESSES = 16
+
+
+def clean_group_presses(raw, now: float, keep: float) -> dict:
+    """`{press key: {at, ids}}` younger than `keep` seconds, the newest
+    `MAX_GROUP_PRESSES`; a bad entry is dropped."""
+    out: dict = {}
+    for key, value in (raw.items() if isinstance(raw, dict) else ()):
+        if not isinstance(value, dict) or not isinstance(value.get("ids"), list):
+            continue
+        at = value.get("at")
+        if isinstance(at, bool) or not isinstance(at, (int, float)) \
+                or not now - at < keep:
+            continue
+        out[str(key)[:64]] = {"at": float(at), "ids": [
+            str(i)[:64] for i in value["ids"] if isinstance(i, str)]}
+    newest = sorted(out, key=lambda k: out[k]["at"])[-MAX_GROUP_PRESSES:]
+    return {k: out[k] for k in newest}
+
+
+def load_group_presses(path, now: float, keep: float) -> dict:
+    """The file's `group_presses`; `{}` for a missing, damaged or older one."""
+    try:
+        raw = json.loads(Path(path).read_text(encoding="utf-8"))
+    except (OSError, ValueError, UnicodeError):
+        return {}
+    return clean_group_presses(
+        raw.get("group_presses") if isinstance(raw, dict) else None,
+        now, keep)
+
+
 def answer_words(item: dict, option: int = 0, text: str = "") -> str:
     """The person's answer as words: the option's label (with its detail
     when it has one) or the typed text. `""` when `option` is out of range."""
@@ -2927,7 +2970,7 @@ def load_risky_marks(path) -> list:
 
 def queue_payload(items, snoozed=None, ready_asked=None,
                   reminded_cards=None, risky_marks=None,
-                  notified=None, settled=None) -> dict:
+                  notified=None, settled=None, group_presses=None) -> dict:
     """What is written: only `chief` and `delegate` items (a card's item is
     derived from the board again), and the `snoozed` map `{item id: epoch}`
     when it holds anything. `ready_asked`, `reminded_cards`, `risky_marks`,
@@ -2948,6 +2991,8 @@ def queue_payload(items, snoozed=None, ready_asked=None,
         out["notified"] = {str(k): float(v) for k, v in notified.items()}
     if settled:
         out["settled"] = list(settled)[:MAX_SETTLED]
+    if group_presses:
+        out["group_presses"] = dict(group_presses)
     return out
 
 
@@ -2958,11 +3003,11 @@ def dump_queue(items, snoozed=None, ready_asked=None) -> str:
 
 def save_queue(path, items, snoozed=None, ready_asked=None,
                reminded_cards=None, risky_marks=None,
-               notified=None, settled=None) -> None:
+               notified=None, settled=None, group_presses=None) -> None:
     """Write the queue atomically, 0600. Raises `OSError`."""
     paths.atomic_write_json(
         path, queue_payload(items, snoozed, ready_asked, reminded_cards,
-                            risky_marks, notified, settled))
+                            risky_marks, notified, settled, group_presses))
 
 
 def load_snoozes(path) -> dict:
@@ -3573,10 +3618,27 @@ ENTRY_KINDS = ("handoff", "answer", "milestone")
 _MILESTONE_HEAD = "From Dark Army, for the card"
 
 
+#: What a hand-off left in a Lead's line is told, in both of its sentences.
+#: A group reply counts an answer carrying it as waiting, not typed.
+HANDS_OVER = "Dark Army hands this over the moment"
+
+
+def group_answered(typed: int, waiting: int, reason: str) -> str:
+    """A group answer's reply. An iPhone reads a refusal only after
+    "answered N; ", and marks the press failed there, so a waiting count
+    with no refusal holds no "; "."""
+    said = f"answered {typed}"
+    still = f"{waiting} still waiting, not typed yet" if waiting else ""
+    if reason:
+        said += f"; {reason}"
+        return f"{said}; {still}" if still else said
+    return f"{said}, {still}" if still else said
+
+
 def _clean_entry(raw):
     """One waiting hand-off as it is kept: `{text, at, conv, target, label,
-    tied, kind, card, now, withdrawn}`, or `None` for anything that is not
-    one. `kind`, `card` and `now` default for an older file. `tied` (absent in an
+    tied, kind, card, now, withdrawn, device}`, or `None` for anything that
+    is not one. `device` is the paired iPhone whose answer it is, `""` else. `kind`, `card` and `now` default for an older file. `tied` (absent in an
     older file: true, which was every waiting line then) keeps it in its own
     tab's line; an untied one, which joined the shortest line, may be taken
     by whichever Lead is free first."""
@@ -3612,7 +3674,8 @@ def _clean_entry(raw):
             "conv": str(raw.get("conv") or "")[:80],
             "target": str(raw.get("target") or "mission")[:16],
             "label": str(raw.get("label") or "")[:40],
-            "tied": raw.get("tied") is not False}
+            "tied": raw.get("tied") is not False,
+            "device": str(raw.get("device") or "")[:64]}
 
 
 def _clean_coordinated(raw):

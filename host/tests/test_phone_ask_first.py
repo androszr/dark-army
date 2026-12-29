@@ -173,6 +173,12 @@ func item(_ id: String, _ wire: PhoneInboxWireKind, since: Double = 0,
                    answerNote: note)
 }
 
+func parked(_ choices: Int) -> PhoneInboxItem {
+    var entry = item("a", .decision)
+    entry.choices = choices
+    return entry
+}
+
 func question(_ json: String) -> AgentQuestion {
     try! JSONDecoder().decode(AgentQuestion.self, from: Data(json.utf8))
 }
@@ -199,6 +205,8 @@ out["shapes"] = [
     name(AskRules.shape(item("a", .permission, request: "r", answerable: false, note: "no"),
                         question: nil, parts: 0, canType: false)),
     name(AskRules.shape(item("a", .waiting), question: nil, parts: 0, canType: true)),
+    name(AskRules.shape(parked(3), question: nil, parts: 0, canType: false)),
+    name(AskRules.shape(parked(0), question: nil, parts: 0, canType: false)),
 ]
 let asks = [item("new", .permission, since: 200, request: "1"),
             item("undated", .permission, request: "2"),
@@ -248,7 +256,7 @@ def rules(tmp_path_factory):
 def test_each_shape(rules):
     assert rules["shapes"] == [
         "pickOne", "openAgent 3", "openAgent 1", "readOnly ", "permission",
-        "readOnly no", "row"]
+        "readOnly no", "row", "pickOne", "row"]
 
 
 def test_the_longest_waiting_ask_leads_and_undated_comes_last(rules):

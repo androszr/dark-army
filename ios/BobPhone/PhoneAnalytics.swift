@@ -168,6 +168,7 @@ final class PhoneAnalytics {
 
     // Where the person is.
     private(set) var foreground = false
+    private var frontSince: Date?
     private var tab = PhoneScreen.dashboard.rawValue
     private var menu: String?
     private var sheet: String?
@@ -357,6 +358,7 @@ final class PhoneAnalytics {
         if on {
             guard !foreground else { return }
             foreground = true
+            frontSince = now()
             segmentStart = now()
         } else {
             closeSegment()
@@ -716,6 +718,17 @@ final class PhoneAnalytics {
             "kind": .word(word), "door": .word(door), "reason": .word(reason),
             "refusal": .word(split),
         ])
+    }
+
+    /// A chat found a keyboard's room kept with nobody typing: which chat,
+    /// whether it was typed in on this visit, and the seconds since the app
+    /// came to the front.
+    func chatRoomKept(surface: String, after: String) {
+        guard foreground, let since = frontSince else { return }
+        track("phone_chat_room_kept", [
+            "surface": .word(surface), "after": .word(after),
+            "seconds": .number(PhoneAnalyticsRules.clampSeconds(
+                now().timeIntervalSince(since)))])
     }
 
     /// A card verb pressed: which one, from where, and what the card was

@@ -35,6 +35,15 @@ enum AutopilotRules {
         return out
     }
 
+    /// Of `asks`, this goal's: by the session that asked, or by the card a
+    /// parked question sits on.
+    static func asks(_ asks: [Ask], of subjects: Subjects) -> [Ask] {
+        asks.filter { ask in
+            if case .decision(let card) = ask.id { return subjects.cards.contains(card) }
+            return !ask.session.isEmpty && subjects.sessions.contains(ask.session)
+        }
+    }
+
     /// The Needs you entries of one goal, in the inbox's own order.
     static func entries(for subjects: Subjects, in items: [InboxItem]) -> [InboxItem] {
         items.filter { item in

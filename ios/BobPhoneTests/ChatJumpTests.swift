@@ -295,28 +295,6 @@ final class ChatJumpTests: XCTestCase {
         }
     }
 
-    func testWithTheKeyboardUpTheJumpSitsInTheStrip() throws {
-        for width in [CGFloat(375), 402] {
-            for size in [UIContentSizeCategory.large, .accessibilityExtraExtraExtraLarge] {
-                ChatChrome.shared.fieldOwner = "chief"
-                let chat = try open(60, owner: "chief", width: width, height: 420, size: size)
-                stand(chat, at: 0)
-                let label = CommChat.newestLabel(unseen: 0, needsOK: false)
-                turn(0) { pill(chat) == nil && ChatChrome.shared.jumpLabel == label }
-                XCTAssertNil(pill(chat), "the chat draws none of its own")
-                XCTAssertEqual(ChatChrome.shared.jumpLabel, label)
-                let strip = UIHostingController(rootView: FocusStrip(
-                    face: LookTopFace(slug: "overwatch", state: .quiet), name: "Chief Agent",
-                    state: "Working", count: 3))
-                XCTAssertLessThanOrEqual(
-                    strip.sizeThatFits(in: CGSize(width: width, height: 200)).width, width + 0.5)
-                ChatChrome.shared.jumpSignal += 1
-                turn(1.5) { gap(chat.scroll) <= 14 }
-                XCTAssertLessThanOrEqual(gap(chat.scroll), 14)
-            }
-        }
-    }
-
     // MARK: - over the real dock and field
 
     /// A lead's page as the app draws it, asking something or not.
@@ -402,6 +380,15 @@ final class ChatJumpTests: XCTestCase {
                 turn(1.0) { ChatChrome.shared.fieldOwner == "lead" }
                 XCTAssertEqual(ChatChrome.shared.fieldOwner, "lead", "the field has no caret")
                 stand(chat, at: 0)
+                let none = CommChat.newestLabel(unseen: 0, needsOK: false)
+                turn(0) { pill(chat) == nil && ChatChrome.shared.jumpLabel == none }
+                XCTAssertNil(pill(chat), "the chat draws none of its own")
+                XCTAssertEqual(ChatChrome.shared.jumpLabel, none)
+                let strip = UIHostingController(rootView: FocusStrip(
+                    face: LookTopFace(slug: "overwatch", state: .quiet), name: "Chief Agent",
+                    state: "Working", count: 3))
+                XCTAssertLessThanOrEqual(
+                    strip.sizeThatFits(in: CGSize(width: width, height: 200)).width, width + 0.5)
                 hold(chat.client, turns(62), reset: false)
                 let label = CommChat.newestLabel(unseen: 2, needsOK: false)
                 turn(0.8) { pill(chat) == nil && ChatChrome.shared.jumpLabel == label
@@ -413,6 +400,9 @@ final class ChatJumpTests: XCTestCase {
                 assertClear(button, of: try XCTUnwrap(mark("field", chat), what), what)
                 XCTAssertGreaterThanOrEqual(button.minX, 0, what)
                 XCTAssertLessThanOrEqual(button.maxX, width + 0.5, what)
+                ChatChrome.shared.jumpSignal += 1
+                turn(1.5) { gap(chat.scroll) <= 14 }
+                XCTAssertLessThanOrEqual(gap(chat.scroll), 14, what)
                 // The app has one lead's page. This one's late blur would
                 // take the caret's owner from the next, so it goes first.
                 chat.window.endEditing(true)

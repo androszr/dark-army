@@ -480,7 +480,8 @@ def panel_held(value) -> Optional[PanelHeld]:
     if not (isinstance(words, str) and isinstance(sid, str)):
         return None
     words = plain(words, 200)
-    if not words or not sid or len(sid) > 200:
+    # "" is a parked question on a card nobody works on.
+    if not words or len(sid) > 200:
         return None
     return PanelHeld(ident, words, sid, value.get("sending") is True)
 

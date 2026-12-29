@@ -1,6 +1,8 @@
 """The steering queue's pure half: the rules and the lanes
 (`docs/steering-queue.md`). No store, no daemon, `asyncio` only."""
 import asyncio
+import contextvars
+import gc
 
 import pytest
 
@@ -74,6 +76,22 @@ def test_the_caller_defaults_to_the_mac_and_is_restored():
     with steering.calling(steering.Caller("phone", "abc")):
         assert steering.CALLER.get().source == "phone"
     assert steering.CALLER.get() == steering.Caller("mac", "")
+
+    async def finished_press():
+        async def press():
+            with steering.calling(steering.Caller("phone", "abc")):
+                return contextvars.copy_context()
+
+        context = await asyncio.ensure_future(press())
+        gc.collect()
+        loop = asyncio.get_running_loop()
+        seen = loop.create_future()
+        loop.call_soon(lambda: seen.set_result(steering.pressing()),
+                       context=context)
+        return await seen
+
+    # A finished press speaks for nobody, even in a bare loop callback.
+    assert asyncio.run(finished_press()) == steering.Caller()
 
 
 def test_the_caller_is_restored_when_the_block_raises():

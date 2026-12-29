@@ -288,6 +288,9 @@ or Mark as checked; Mark as done; the message field or the state's words while
 work is running; the place in line with Take out; `CardSections.nextAction`'s
 verb; the state's short words. The menu holds every other verb, Remove… last,
 and is one list in the bar and the top bar; the Edit page draws none.
+The answers take at most 420 points, and on a short screen only what is left
+under the state and a three-line question (`LookBarScroll`); the rest scroll
+inside the bar, so it never opens over the question it answers.
 
 **Ask for a change** stands under the state panel on a finished card's
 Summary (`PhoneCardLayout.asksForChange`), against a Mac that keeps the words,
@@ -1047,7 +1050,25 @@ read (`AskCards.swift`, `AskRules.swift`, `AskPress.swift`).
   says the Mac's `answer_note`; a single-choice question draws its options;
   several questions or several picks are a card in Needs you with **Answer N
   questions** / **Choose answers**, which opens the agent, and a row on the
-  Dashboard; free text is a row. Every other kind is a row.
+  Dashboard; free text is a row. A question parked on a card with two or more
+  choices is `.pickOne` too (below). Every other kind is a row.
+- **A parked question is answered where it is listed.** `.decision` draws the
+  same question card: the card's title and project, the choices' short
+  question, the choices with the first recommended, *Something else…* (opens
+  the card with its answer box open, `AskPress.answerRequest`) and under it
+  **Read all of it** where words were left out, else **Open the card**. It is
+  a row where the card has no choices, the Mac takes no answer
+  (`decision_answer_writable`) or the card's own session is stopped on a
+  permission or a pop-up question; those come first, as on the card screen.
+  The hold is the card screen's own (`CardPress.id(.answer, card:)`), so a
+  press here and one there are the same press, and a second card press sends
+  the first. A risky question asks "Send this answer?" first. The write is
+  `board_decision_answer` with the question the buttons were drawn from: a
+  changed or answered one sends nothing and says so. An accepted answer reads
+  as sent for 15 seconds, then the buttons may return. A line about it stays
+  under the question it was said with, and the Mac's refusal is drawn under
+  the first question it is seen with, the replacement included. A held notification
+  never draws it: it keeps opening the agent.
 - **One sender.** `AskPress` is the only writer of an answer, a verdict or a
   dismissal from these two pages; the agent sheet's `AnswerBox` posts its
   own. A press is held five seconds (`VerdictHold`, keyed by request id and
@@ -1585,6 +1606,14 @@ after a finger's scroll, which rests on the nearest whole line until the next
 key or moved caret. It is the
 system face at 17 pt with the system's caret and no cyber effects. The count shows once the words need more lines than
 are shown, `n / 2,000` past 80 %.
+
+**A chat keeps room for the keyboard only while its own field is typed in**
+(`chatKeyboardRoom`, on `CommView` and `ConversationScreen`), and lets it go
+half a second later so the page glides down with the keyboard. Any other
+keyboard (an alert's, a sheet's, one iOS forgot to take back) leaves the page
+at full height. A page that gains a second typing field adds that field's focus
+to the condition, or the keyboard covers it. `phone_chat_room_kept` counts a
+page that found the room kept with nobody typing.
 
 The **round button** is Talk when the field is empty and he is ready, Stop while
 he works and it is empty, Send once something is in it, and Stop dictating while

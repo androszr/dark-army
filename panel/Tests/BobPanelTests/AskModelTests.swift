@@ -68,6 +68,20 @@ final class AskModelTests: XCTestCase {
         XCTAssertTrue(AskModel.ask(queue: queued).answerableHere)
         queued.snoozedUntil = 99
         XCTAssertFalse(AskModel.ask(queue: queued).answerableHere)
+
+        func parked(_ picture: Snapshot) -> Ask {
+            AskModel.asks([AskFixtures.parkedItem], in: picture)[0]
+        }
+        let choosing = parked(try AskFixtures.parked())
+        XCTAssertEqual(choosing.id, .decision(card: "c-store"))
+        XCTAssertTrue(choosing.answerableHere && choosing.takesWords && choosing.more)
+        XCTAssertEqual(choosing.proof, AskFixtures.parkedQuestion)
+        XCTAssertEqual(choosing.answers, ["Use SQLite", "Use files"])
+        XCTAssertEqual(parked(try AskFixtures.parked(choices: false)).shape, .row)
+        // The card's own agent is stopped on a permission: that comes first.
+        let blocked = parked(try AskFixtures.parked(session: "ledger-1"))
+        XCTAssertFalse(blocked.answerableHere)
+        XCTAssertEqual(blocked.shape, .row)
     }
 
     /// One session with both a permission and a question open: the permission

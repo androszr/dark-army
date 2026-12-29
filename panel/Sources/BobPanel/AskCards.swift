@@ -103,6 +103,7 @@ struct AskCard: View {
             // The answers come back under the daemon's words.
             if live && answersOnCard {
                 pickOne(below: AnyView(VStack(alignment: .leading, spacing: 6) {
+                    readAll
                     if writing { field }
                     refusal(why)
                 }))
@@ -119,7 +120,11 @@ struct AskCard: View {
             }
         case .open:
             if answersOnCard {
-                pickOne(below: writing ? AnyView(field) : nil)
+                pickOne(below: writing || ask.more ? AnyView(VStack(alignment: .leading,
+                                                                   spacing: 6) {
+                    readAll
+                    if writing { field }
+                }) : nil)
             } else if ask.shape == .row {
                 frame {
                     row
@@ -176,12 +181,14 @@ struct AskCard: View {
             default: return "\(ask.who) wants to use \(ask.tool.isEmpty ? "a tool" : ask.tool)"
             }
         }
+        // A card's title is not somebody who asks.
+        if case .decision = ask.id { return ask.who }
         return ask.shape == .row ? ask.who : "\(ask.who) asks"
     }
 
     private var corner: AnyView {
         AnyView(HStack(spacing: 4) {
-            if let open, openWord == nil, !ask.session.isEmpty {
+            if let open, openWord == nil, !ask.session.isEmpty || isDecision {
                 Button { open(ask) } label: {
                     Image(systemName: "arrow.up.forward.square")
                         .foregroundStyle(Look.muted)
@@ -189,7 +196,7 @@ struct AskCard: View {
                         .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
-                .help("Open this agent")
+                .help(isDecision ? "Open this card" : "Open this agent")
                 .clickable()
                 .accessibilityLabel("Open, \(ask.who)")
             }
@@ -197,6 +204,11 @@ struct AskCard: View {
             // dismiss it.
             if live, let dismiss { dismiss }
         })
+    }
+
+    private var isDecision: Bool {
+        if case .decision = ask.id { return true }
+        return false
     }
 
     private var head: some View {
@@ -258,6 +270,15 @@ struct AskCard: View {
         }
     }
 
+    /// A parked question that was shortened: the card has every word.
+    @ViewBuilder
+    private var readAll: some View {
+        if ask.more, let open {
+            LookVerbButton(verb: LookVerb(id: "readAll", title: "Read all of it",
+                                          role: .quiet, action: { open(ask) }))
+        }
+    }
+
     private func write() {
         writing = true
         DispatchQueue.main.async { fieldHolds = true }
@@ -289,7 +310,7 @@ struct AskCard: View {
         let asked = ask
         let act = { presses.answer(asked, option: index, from: from, byKey: byKey) }
         guard asked.risky else { return act() }
-        confirm = LookAsk(id: "risky", title: "Send this answer to \(goesTo)?", detail: option.label,
+        confirm = LookAsk(id: "risky", title: riskyTitle, detail: option.label,
                           act: "Send", keep: "Keep", perform: act)
     }
 
@@ -302,7 +323,7 @@ struct AskCard: View {
             writing = false
         }
         guard asked.risky else { return act() }
-        confirm = LookAsk(id: "risky", title: "Send this answer to \(goesTo)?", detail: text,
+        confirm = LookAsk(id: "risky", title: riskyTitle, detail: text,
                           act: "Send", keep: "Keep", perform: act)
     }
 
@@ -468,6 +489,12 @@ struct AskCard: View {
     }
 
     // MARK: - held
+
+    /// A parked question's `who` is its card's title, not a recipient.
+    private var riskyTitle: String {
+        if case .decision = ask.id { return "Send this answer?" }
+        return "Send this answer to \(goesTo)?"
+    }
 
     /// Who gets the answer, inside a sentence.
     private var goesTo: String {

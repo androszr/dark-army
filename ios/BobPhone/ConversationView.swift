@@ -115,6 +115,8 @@ struct ConversationScreen: View {
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { area = $0 }
+        // After the reading, so `area` is still the height above the keyboard.
+        .chatKeyboardRoom(typing: focused)
         .onAppear {
             client.openChatDrafts()
             adoptOldDraft()

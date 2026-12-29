@@ -44,10 +44,8 @@ struct AutopilotActions {
 
     /// Of the answers still said about questions that left, this goal's.
     func left(_ asks: [Ask]) -> [Ask] {
-        let sessions = AutopilotRules.subjects(goal: page.selected,
-                                               steps: page.detail.cards.map(\.cardId),
-                                               board: cards).sessions
-        return asks.filter { !$0.session.isEmpty && sessions.contains($0.session) }
+        AutopilotRules.asks(asks, of: AutopilotRules.subjects(
+            goal: page.selected, steps: page.detail.cards.map(\.cardId), board: cards))
     }
 
     /// The daemon's needs those entries do not say already.
