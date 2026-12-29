@@ -835,7 +835,7 @@ person gives it. Escape closes the menu and never denies.
 
 **Closing never drops an answer.** Escape, a click elsewhere, a Space change, a row that leads away, a second right-click, `hide()`, the red button and Quit all
 go through one `close()`. A click on the strip is not "elsewhere": its own line arrives a moment later. A press still held stays held and is told to the menu
-bar app (`held_press`: an id, the words already shown, the session), which posts its Undo; Undo comes back as that id (`undo_press`), and `held_press_ended`
+bar app (`held_press`: an id, the words already shown, the session, for a parked question its card's, `""` where the card has none), which posts its Undo; Undo comes back as that id (`undo_press`), and `held_press_ended`
 takes the notification down or, for a refusal, says so in one. Opened again, the menu takes the notification back and shows the Undo itself. The words are never
 logged. A panel that dies with a press held may have sent it, so its notification says "may not have been sent"; "already sent" only where the panel said so.
 

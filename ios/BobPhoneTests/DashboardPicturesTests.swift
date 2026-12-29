@@ -41,7 +41,8 @@ final class DashboardPicturesTests: XCTestCase {
         Shot(name: "dashboard-held", held: true),
         Shot(name: "dashboard-offline", silent: true),
         Shot(name: "dashboard-slow", slow: true),
-        Shot(name: "needs-you", page: .needsYou),
+        // One agent waiting, so the parked question and every choice of it fit.
+        Shot(name: "needs-you", page: .needsYou, waiting: 1),
         Shot(name: "needs-you-held", page: .needsYou, held: true),
         Shot(name: "needs-you-dismissed", page: .needsYou, dismissed: true),
         Shot(name: "needs-you-menu", page: .needsYou, menu: true),

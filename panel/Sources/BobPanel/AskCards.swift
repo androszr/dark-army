@@ -310,7 +310,7 @@ struct AskCard: View {
         let asked = ask
         let act = { presses.answer(asked, option: index, from: from, byKey: byKey) }
         guard asked.risky else { return act() }
-        confirm = LookAsk(id: "risky", title: "Send this answer to \(goesTo)?", detail: option.label,
+        confirm = LookAsk(id: "risky", title: riskyTitle, detail: option.label,
                           act: "Send", keep: "Keep", perform: act)
     }
 
@@ -323,7 +323,7 @@ struct AskCard: View {
             writing = false
         }
         guard asked.risky else { return act() }
-        confirm = LookAsk(id: "risky", title: "Send this answer to \(goesTo)?", detail: text,
+        confirm = LookAsk(id: "risky", title: riskyTitle, detail: text,
                           act: "Send", keep: "Keep", perform: act)
     }
 
@@ -489,6 +489,12 @@ struct AskCard: View {
     }
 
     // MARK: - held
+
+    /// A parked question's `who` is its card's title, not a recipient.
+    private var riskyTitle: String {
+        if case .decision = ask.id { return "Send this answer?" }
+        return "Send this answer to \(goesTo)?"
+    }
 
     /// Who gets the answer, inside a sentence.
     private var goesTo: String {

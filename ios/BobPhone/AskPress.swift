@@ -40,6 +40,10 @@ final class AskPress: ObservableObject {
     /// A line under one ask or row, by `noteKey`: it belongs to the ask it
     /// was about, never to the next one from the same agent.
     @Published private(set) var notes: [String: String] = [:]
+    /// A parked question's note keeps its item's id as the card's question
+    /// changes, so each remembers the question it is shown under: by note
+    /// key, and by receipt id for the Mac's refusal.
+    private var shownUnder: [String: String] = [:]
     /// The answer a held id stands for, in its label's words.
     private var labels: [String: String] = [:]
     /// The rows the held Dismiss hides.
@@ -53,6 +57,7 @@ final class AskPress: ObservableObject {
     /// How long an answer the Mac has taken still reads as sent: the next
     /// picture can still list the question.
     static let settledFor: TimeInterval = 15
+    var clock: () -> Double = { Date().timeIntervalSince1970 }
 
     init(verdicts: VerdictHold? = nil, answers: VerdictHold? = nil,
          presses: LookPresses? = nil,
@@ -109,7 +114,22 @@ final class AskPress: ObservableObject {
     }
 
     func note(_ item: PhoneInboxItem, snapshot: Snapshot) -> String? {
-        notes[noteKey(item, snapshot: snapshot)]
+        let key = noteKey(item, snapshot: snapshot)
+        if item.wire == .decision, shownUnder[key] != Self.parked(item, snapshot) {
+            return nil
+        }
+        return notes[key]
+    }
+
+    private static func parked(_ item: PhoneInboxItem, _ snapshot: Snapshot) -> String {
+        snapshot.board.cards.first { $0.id == item.cardId }?.decisionQuestion ?? ""
+    }
+
+    /// Writes a row's line, under the question the card asks now.
+    private func say(_ words: String?, _ item: PhoneInboxItem, client: PhoneClient) {
+        let key = noteKey(item, snapshot: client.snapshot)
+        if item.wire == .decision { shownUnder[key] = Self.parked(item, client.snapshot) }
+        notes[key] = words
     }
 
     /// The line a Needs you row or card carries below itself. A row says the
@@ -118,7 +138,11 @@ final class AskPress: ObservableObject {
     func rowNote(_ item: PhoneInboxItem, client: PhoneClient) -> String? {
         let row = Self.shape(item, snapshot: client.snapshot) == .row
         if row, let own = note(item, snapshot: client.snapshot) { return own }
-        guard let queued = client.queueNote(for: Self.scope(item)) else { return nil }
+        // A parked question's answer is scoped to its card; Stop, Close and
+        // Dismiss on the same row to its session.
+        let onCard = item.wire == .decision ? client.queueNote(for: item.cardId) : nil
+        guard let queued = onCard ?? client.queueNote(for: Self.scope(item))
+        else { return nil }
         let action = client.receipts.receipts.first { $0.id == queued.id }?.action ?? ""
         let answers = [PhoneActions.answerQuestion, PhoneActions.answerQuestions,
                        PhoneActions.permissionVerdict, PhoneActions.boardDecisionAnswer]
@@ -150,16 +174,31 @@ final class AskPress: ObservableObject {
            held.id == CardPress.id(.answer, card: item.cardId) {
             return .held(words: held.words, since: held.since)
         }
-        let note = notes[item.id] ?? ""
+        var note = self.note(item, snapshot: client.snapshot) ?? ""
         guard let card = client.boardCard(id: item.cardId) else {
             return .open(note: note)
         }
-        let receipt = client.receipts.receipts
-            .filter {
-                $0.action == PhoneActions.boardDecisionAnswer
-                    && $0.fields["card_id"] == card.id
-                    && $0.fields["expected_decision_question"] == card.decisionQuestion
+        let mine = client.receipts.receipts.filter {
+            $0.action == PhoneActions.boardDecisionAnswer && $0.fields["card_id"] == card.id
+        }
+        // A refusal is said under the first question it is seen with, the
+        // one that replaced it included, and not under the next. That is
+        // remembered only until a restart, so only a recent refusal goes to
+        // a question other than its own.
+        if let last = mine.max(by: { $0.createdAt < $1.createdAt }),
+           last.state == .refused || last.state == .stuck {
+            if shownUnder[last.id] == nil,
+               last.fields["expected_decision_question"] == card.decisionQuestion
+                || clock() - last.createdAt <= ReceiptLedger.refusedShown {
+                shownUnder[last.id] = card.decisionQuestion
             }
+            if shownUnder[last.id] == card.decisionQuestion, !last.lastError.isEmpty {
+                note = last.lastError
+            }
+            return .open(note: note)
+        }
+        let receipt = mine
+            .filter { $0.fields["expected_decision_question"] == card.decisionQuestion }
             .max { $0.createdAt < $1.createdAt }
         let answer = receipt?.fields["answer"] ?? ""
         let label = card.decisionChoices?.options.first { $0.answer == answer }?.label
@@ -312,12 +351,12 @@ final class AskPress: ObservableObject {
               choices.options.indices.contains(option) else { return }
         let key = item.id, choice = choices.options[option]
         guard await passes(client) else {
-            notes[key] = ReceiptLedger.faceNeededLine
+            say(ReceiptLedger.faceNeededLine, item, client: client)
             return
         }
         // Read again: the sheet may have stood while the Mac moved on.
         guard Self.stillParked(card, client: client) else {
-            notes[key] = AskRules.answeredAlready
+            say(AskRules.answeredAlready, item, client: client)
             return
         }
         notes[key] = nil
@@ -329,12 +368,12 @@ final class AskPress: ObservableObject {
             [weak self, weak client] in
             guard let self, let client else { return }
             guard Self.stillParked(card, client: client) else {
-                self.notes[key] = AskRules.answeredAlready
+                self.say(AskRules.answeredAlready, item, client: client)
                 return
             }
             let result = client.enqueueHeld(action: PhoneActions.boardDecisionAnswer,
                                             fields: fields, scope: card.id)
-            self.notes[key] = result.ok ? nil : result.detail
+            self.say(result.ok ? nil : result.detail, item, client: client)
         }
     }
 
@@ -464,8 +503,7 @@ final class AskPress: ObservableObject {
         guard !fresh.isEmpty else { return }
         guard await passes(client) else {
             for row in fresh {
-                notes[noteKey(row.item, snapshot: client.snapshot)] =
-                    ReceiptLedger.faceNeededLine
+                say(ReceiptLedger.faceNeededLine, row.item, client: client)
             }
             return
         }
@@ -491,7 +529,7 @@ final class AskPress: ObservableObject {
             if result.ok {
                 landed.insert(row.item.id)
             } else {
-                notes[noteKey(row.item, snapshot: client.snapshot)] = result.detail
+                say(result.detail, row.item, client: client)
             }
         }
         guard !landed.isEmpty else { return }

@@ -155,6 +155,13 @@ final class AutopilotRulesTests: XCTestCase {
         XCTAssertEqual(subjects.sessions, ["cipher-1"])
         let items = [F.asking, AskFixtures.check, AskFixtures.item(.endedWork, "Done?", card: "s2")]
         XCTAssertEqual(AutopilotRules.entries(for: subjects, in: items).map(\.title), ["Cipher", "Done?"])
+        // A parked refusal still said is matched by its card: it names no session.
+        var parked = AskModel.asks([AskFixtures.parkedItem],
+                                   in: try AskFixtures.parked())[0]
+        parked.id = .decision(card: "s2")
+        var elsewhere = parked
+        elsewhere.id = .decision(card: "other")
+        XCTAssertEqual(AutopilotRules.asks([parked, elsewhere], of: subjects).map(\.id), [parked.id])
     }
 
     func testANeedAnEntrySaysIsListedOnce() throws {

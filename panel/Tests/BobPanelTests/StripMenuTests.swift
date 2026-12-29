@@ -103,8 +103,13 @@ final class StripMenuTests: XCTestCase {
     func testOpenAgainTheMenuTakesItsUndoBack() throws {
         let (menu, presses, _, desk) = try menu(seconds: 5)
         menu.open(anchor: anchor)
-        presses.answer(question(desk), option: 0, from: .menu, byKey: false)
+        desk.picture = try AskFixtures.parked(session: "s-9")
+        presses.answer(AskModel.asks([AskFixtures.parkedItem], in: desk.picture)[0],
+                       option: 1, from: .menu, byKey: false)
         menu.close()
+        let told = desk.lines("held_press")
+        XCTAssertEqual([told.first?["session_id"] as? String, told.first?["words"] as? String],
+                       ["s-9", "You answered: Files"], "the card's title is not who was told")
         menu.open(anchor: anchor)
         XCTAssertEqual(desk.lines("held_press_ended").last?["outcome"] as? String, "shown")
         XCTAssertEqual(presses.held.count, 1)

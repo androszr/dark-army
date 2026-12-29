@@ -658,6 +658,37 @@ final class AskPressTests: XCTestCase {
         XCTAssertTrue(sent.isEmpty, "a changed question sends nothing")
         XCTAssertEqual(press.note(asked, snapshot: client.snapshot),
                        AskRules.answeredAlready)
+        _ = try park("A third?")
+        XCTAssertNil(press.note(asked, snapshot: client.snapshot), "it was about the second")
+
+        // Refused by the Mac after the question had changed: said once, there.
+        client.receipts.forget()
+        _ = try park()
+        await press.answerDecision(asked, card: try XCTUnwrap(client.boardCard(id: "k")),
+                                   option: 0, client: client)
+        press.presses.flush()
+        _ = try park("Something newer?")
+        client.receipts.refuse(try XCTUnwrap(sent.first).id, detail: "It changed.")
+        XCTAssertEqual(press.state(asked, client: client), .open(note: "It changed."))
+        XCTAssertNotNil(press.rowNote(try park("Something newer?", choices: 0), client: client),
+                        "a row finds it by its card")
+        _ = try park("A third?")
+        XCTAssertEqual(press.state(asked, client: client), .open(note: ""))
+        // After a restart an old refusal is not carried to another question.
+        let later = self.press()
+        later.clock = { Date().timeIntervalSince1970 + ReceiptLedger.refusedShown + 1 }
+        XCTAssertEqual(later.state(asked, client: client), .open(note: ""))
+        client.receipts.forget()
+
+        // A row's Stop or Dismiss is scoped to the session, not the card.
+        let row = try park(choices: 0)
+        _ = client.enqueueHeld(action: PhoneActions.inboxAck,
+                               fields: ["key": "s:s", "kind": "question", "fingerprint": "f"],
+                               scope: "s")
+        client.receipts.refuse(try XCTUnwrap(written(PhoneActions.inboxAck).first).id,
+                               detail: "Not now.")
+        XCTAssertEqual(press.rowNote(row, client: client), "Not now.")
+        client.receipts.forget()
 
         // Each shape is read against the picture its own park just set.
         func drawn(_ item: PhoneInboxItem) -> AskShape {

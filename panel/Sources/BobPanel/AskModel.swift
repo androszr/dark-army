@@ -70,6 +70,9 @@ struct Ask: Identifiable, Equatable {
     var answers: [String] = []
     /// Words of a parked question were left out of `question`.
     var more = false
+    /// The session of a parked decision's card, for its held line only:
+    /// `session` stays `""`, so nothing typed to that agent drops the answer.
+    var cardSession = ""
 
     /// The word on the held answer's analytics row.
     var kindWord: String {
@@ -340,7 +343,7 @@ enum AskModel {
                             recommended: index == 0)
         }
         let title = card.title.isEmpty ? "Untitled card" : card.title
-        return Ask(
+        var ask = Ask(
             id: .decision(card: card.id), proof: card.decisionQuestion, session: "",
             who: title, slug: agent.map { Cast.character(for: $0) } ?? title,
             place: card.project, since: 0,
@@ -350,6 +353,8 @@ enum AskModel {
             risky: choices?.risky ?? false, expiresAt: 0,
             answerableHere: shape == .pickOne && !card.decisionQuestion.isEmpty,
             note: "", answers: listed.map(\.answer), more: choices?.more ?? false)
+        ask.cardSession = card.sessionId
+        return ask
     }
 
     /// The named choices at the end of a turn, only for an idle agent Dark

@@ -1061,7 +1061,9 @@ read (`AskCards.swift`, `AskRules.swift`, `AskPress.swift`).
   the first. A risky question asks "Send this answer?" first. The write is
   `board_decision_answer` with the question the buttons were drawn from: a
   changed or answered one sends nothing and says so. An accepted answer reads
-  as sent for 15 seconds, then the buttons may return. A held notification
+  as sent for 15 seconds, then the buttons may return. A line about it stays
+  under the question it was said with, and the Mac's refusal is drawn under
+  the first question it is seen with, the replacement included. A held notification
   never draws it: it keeps opening the agent.
 - **One sender.** `AskPress` is the only writer of an answer, a verdict or a
   dismissal from these two pages; the agent sheet's `AnswerBox` posts its
