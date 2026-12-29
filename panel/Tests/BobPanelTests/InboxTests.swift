@@ -154,6 +154,10 @@ final class InboxTests: XCTestCase {
         XCTAssertEqual(items[0].cardId, "e")
     }
 
+    func testAnEmptyCardYieldsNoItem() throws {
+        XCTAssertTrue(Inbox.items(rows: [], prompts: [], cards: [try card(#"{"id":"a"}"#)]).isEmpty)
+    }
+
     // MARK: one per row, one per card
 
     func testAPromptAndAQuestionOnOneRowIsOnePermissionItem() throws {

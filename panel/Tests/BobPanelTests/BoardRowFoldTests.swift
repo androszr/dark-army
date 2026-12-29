@@ -88,6 +88,12 @@ final class BoardRowFoldTests: XCTestCase {
         XCTAssertEqual(BoardRowFold.encode([]), [])
     }
 
+    /// The array spelling round-trips.
+    func testArrayRoundTrip() {
+        let set: Set<String> = ["in_progress", "done"]
+        XCTAssertEqual(BoardRowFold.decode(BoardRowFold.encode(set)), set)
+    }
+
     /// The phone's comma-joined spelling round-trips, drops what is not a
     /// row, and reads the empty string as the defaults.
     func testJoinedRoundTripAndEmpty() {
