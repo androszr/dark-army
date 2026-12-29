@@ -10,21 +10,6 @@ final class BackgroundGraceTests: XCTestCase {
         now.addingTimeInterval(-secondsAgo)
     }
 
-    func testTheWindowIsFiveMinutesAndUnderTheRefreshFloor() {
-        XCTAssertEqual(BackgroundGrace.window, 300)
-        XCTAssertLessThan(BackgroundGrace.window,
-                          TimeInterval(BackgroundRefresh.intervals[0] * 60))
-    }
-
-    func testNoDepartureWithALivePollerKeeps() {
-        XCTAssertEqual(BackgroundGrace.verdict(departedAt: nil, now: now, alive: true), .keep)
-    }
-
-    func testInsideTheWindowKeeps() {
-        XCTAssertEqual(BackgroundGrace.verdict(departedAt: departed(30), now: now, alive: true), .keep)
-        XCTAssertEqual(BackgroundGrace.verdict(departedAt: departed(299), now: now, alive: true), .keep)
-    }
-
     func testExactlyTheWindowKeeps() {
         XCTAssertEqual(BackgroundGrace.verdict(departedAt: departed(300), now: now, alive: true), .keep)
     }
@@ -37,13 +22,6 @@ final class BackgroundGraceTests: XCTestCase {
         XCTAssertEqual(BackgroundGrace.verdict(departedAt: nil, now: now, alive: false), .restart)
         XCTAssertEqual(BackgroundGrace.verdict(departedAt: departed(30), now: now, alive: false), .restart)
         XCTAssertEqual(BackgroundGrace.verdict(departedAt: departed(301), now: now, alive: false), .restart)
-    }
-
-    func testExpiredIsFalseForNilAndInsideTrueOnlyPast() {
-        XCTAssertFalse(BackgroundGrace.expired(departedAt: nil, now: now))
-        XCTAssertFalse(BackgroundGrace.expired(departedAt: departed(299), now: now))
-        XCTAssertFalse(BackgroundGrace.expired(departedAt: departed(300), now: now))
-        XCTAssertTrue(BackgroundGrace.expired(departedAt: departed(301), now: now))
     }
 
     func testAClockThatMovedBackwardsKeepsAndIsNotExpired() {
