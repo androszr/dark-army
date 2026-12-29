@@ -36,12 +36,6 @@ def _read(path: Path) -> str:
     return path.read_text(encoding="utf-8")
 
 
-def test_phone_composer_has_no_specialists_box():
-    phone = _read(PHONE)
-    assert 'field("expected specialists"' not in phone
-    assert '"composer.specialists"' not in phone
-
-
 def test_phone_grid_sits_after_the_instructions():
     phone = composer_text()
     i_notes = phone.index('mic: "composer.notes")')

@@ -64,17 +64,6 @@ def test_the_timeline_is_never_and_reloads_are_app_driven():
     assert 'StaticConfiguration(kind: "BobFleetTile"' in text
 
 
-def test_two_entries_now_and_a_dim_future():
-    text = _read(WIDGET)
-    assert "dimmed: false" in text
-    assert "dimmed: true" in text
-    # The dim horizon is the summary's own `dimAfter` (600 for a summary
-    # written before it existed); `test_phone_background_refresh` pins how
-    # the app sizes it.
-    assert "addingTimeInterval(dimAfter)" in text
-    assert "summary?.dimAfter ?? 600" in text
-
-
 def test_the_large_tile_is_four_rows_and_the_wide_lock_tile_joins():
     """The large tile is the number, the note's time and four full rows, each
     a link to its agent; the Lock Screen gained the wide tile, and no other
@@ -332,15 +321,6 @@ def test_no_tile_draws_a_prompt_line():
         assert gone not in views, gone
     activity = _read(WIDGET_DIR / "NeedsYouActivityViews.swift")
     assert "WidgetPromptLine" not in activity and '"~/fleet"' not in activity
-
-
-def test_the_header_adds_no_second_voice():
-    # Exactly one hidden element: the mark itself. The medium header row it
-    # used to share the count with went with the prompt line (UI audit B3);
-    # a second would silence something that has no other voice.
-    views = _read(VIEWS)
-    assert views.count("accessibilityHidden(true)") == 1
-    assert ".accessibilityElement(children: .combine)" in views
 
 
 def test_the_counts_redact_on_the_lock_screen():

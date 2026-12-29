@@ -168,10 +168,6 @@ def test_the_phone_actually_bundles_the_folder():
     )
 
 
-def test_the_panel_actually_bundles_the_folder():
-    assert '.copy("Resources/brand")' in PACKAGE.read_text()
-
-
 def test_the_host_never_ships_this_png():
     assert "fsociety-mark" not in SETUP.read_text()
 

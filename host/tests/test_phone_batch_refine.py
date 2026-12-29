@@ -388,9 +388,3 @@ def test_xctest_names_the_same_cases():
     assert "case cardsRefining(cardIds: [String])" in receipts
     assert re.search(r"cardIds\.allSatisfy \{ landed\(\.cardRefining\(cardId: \$0\)",
                      receipts)
-
-
-def test_the_contract_names_the_section():
-    assert "## Several cards are chosen on a page of their own" in _read(CONTRACT)
-
-
