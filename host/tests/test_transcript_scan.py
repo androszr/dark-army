@@ -166,6 +166,20 @@ def test_tool_name_and_sidechain_captured():
 # --- scanning ----------------------------------------------------------------
 
 
+def test_scan_ingests_turns(store, projects):
+    _write(projects, "s1", [_assistant(output_tokens=100, input_tokens=10)])
+    summary = scan(store, projects)
+    assert summary["turns_added"] == 1
+    assert store._scalar("SELECT SUM(output_tokens) FROM turns") == 100
+
+
+def test_rescanning_an_unchanged_file_reads_nothing(store, projects):
+    _write(projects, "s1", [_assistant(output_tokens=100)])
+    scan(store, projects)
+    second = scan(store, projects)
+    assert second["files_read"] == 0 and second["turns_added"] == 0
+
+
 def test_only_the_appended_tail_is_parsed(store, projects, monkeypatch):
     path = _write(projects, "s1", [_assistant(message_id="m1", output_tokens=1)])
     scan(store, projects)
@@ -406,6 +420,17 @@ def test_rescanning_never_duplicates_a_compaction(store, projects):
 # The live writer only stores statusline `session_name`, which Claude Code
 # leaves empty once terminal_title disables AI title generation. The scan is
 # what has the transcript, so it is what has to name the History row.
+
+
+def test_scan_fills_title_from_ai_title(store, projects):
+    _write(projects, "s1", [
+        _user(),
+        _ai_title(title="Fix the sprite pipeline"),
+        _assistant(output_tokens=10),
+    ])
+    assert scan(store, projects)["titles_filled"] == 1
+    assert store._query("SELECT title FROM sessions")[0]["title"] == \
+        "Fix the sprite pipeline"
 
 
 def test_scan_falls_back_to_the_opening_prompt(store, projects):
