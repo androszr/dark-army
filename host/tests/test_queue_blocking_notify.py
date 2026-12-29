@@ -9,7 +9,9 @@ import json
 import time
 from unittest.mock import MagicMock
 
-from dark_army_daemon import alerts, chief, lead_route, paths
+import pytest
+
+from dark_army_daemon import alerts, chief, lead_route, live_activity, paths
 from dark_army_daemon.daemon import BobDaemon
 from dark_army_menubar import banner_answers, notifier
 
@@ -17,6 +19,13 @@ ASK = "Question for the Chief Agent: Which folder?\n1. Docs\n2. Tests"
 NOW = time.time()
 #: The asking tab as the queue names it, which is how the alert names it.
 WHO = chief.who_of("main", "Velvet")
+
+
+@pytest.fixture(autouse=True)
+def _fresh_now(monkeypatch):
+    """`NOW` as each test begins: a whole run reaches this file minutes after
+    reading it, and a hold on the reading's clock has run out by then."""
+    monkeypatch.setitem(globals(), "NOW", time.time())
 
 
 def _daemon(monkeypatch):
@@ -232,3 +241,115 @@ def test_the_row_has_every_key_a_decided_alert_has():
                            body="", severity="", rule="", created_at=0.0)
     assert set(row) == set(decided.as_dict())
     assert len(row["body"]) <= 200 and row["id"] == "l1:queue_blocking:aaaaaaaa"
+
+
+# --- held with the Chief Agent first (`docs/chief-agent.md`) ----------------
+
+
+def _q(words):
+    return "Done. Question for the Chief Agent: " + words
+
+
+@pytest.mark.parametrize("words, route, held", [
+    ("Which of the two folders do I use?\n1. Docs\n2. Tests", "", True),
+    ("Push this now?\n1. Push\n2. Hold", "", False),
+    ("The merge is stopped by a red test. Fix it?", "", False),
+    ("The finished card sits until the other merge is in. Keep it in Done?",
+     "", True),
+    ("Which of the two folders do I use?", "c1", False),
+    ("Which one?\n1. A\n2. B\n3. C\n4. D\n5. Delete it all", "", False),
+], ids=["folder", "push", "stopped-merge", "merge-later", "routed",
+        "fifth-option"])
+def test_which_questions_wait_with_him(monkeypatch, words, route, held):
+    d = _daemon(monkeypatch)
+    monkeypatch.setattr(d, "_chief_session_id", lambda: "bob")
+    got = d._queue_hold_until("l1", "main", _q(words), NOW, route)
+    assert got == (NOW + chief.HOLD_SECONDS if held else 0.0)
+
+
+def _held(d, monkeypatch, words=ASK, chief_sid="bob"):
+    monkeypatch.setattr(d, "_chief_session_id", lambda: chief_sid)
+    until = d._queue_hold_until("l1", "main", words, NOW)
+    return _ask(d, words, hold_until=until)
+
+
+def test_a_held_question_calls_nobody(monkeypatch):
+    d = _daemon(monkeypatch)
+    ident = _held(d, monkeypatch)
+    assert d.rows == []
+    assert d.chief_asks_snapshot() == [] and d.chief_queue_awake() == []
+    assert live_activity.queue_fields(d.chief_asks_snapshot()) == \
+        live_activity.queue_fields([])
+    (entry,) = d.chief_held_snapshot()["waiting"]
+    assert entry["id"] == ident and entry["question"] == "Which folder?"
+    assert "session_id" not in entry and "l1" not in json.dumps(entry)
+    assert not [n for n, _p in d.events if n == "queue_item_filed"]
+    # Settled before his line was sent: the line goes too.
+    state = d._chief_state()
+    state["lines"] = [d._queue_ask_line("l1", "main", ASK, "", NOW + 9)]
+    assert d._chief_ask_settle(ask_id=ident) and state["lines"] == []
+    # Words the queue marked risky before do not wait with him.
+    state["risky_marks"] = chief.risk_keys(
+        {"source": "delegate", "session_id": "l1",
+         "question": "Which folder?"})
+    assert d._queue_hold_until("l1", "main", ASK, NOW) == 0.0
+
+
+def _ends(d):
+    return [p["how"] for n, p in d.events if n == "queue_hold_ended"]
+
+
+@pytest.mark.parametrize("how, chief_now, at", [
+    ("timeout", "bob", [chief.HOLD_SECONDS + 1]),
+    ("undelivered", "bob", [chief.HOLD_HANDED_SECONDS + 1]),
+    ("chief_gone", "", [1, lead_route.CHIEF_GONE_SECONDS + 2]),
+    ("chief_gone", "bob-after-clear", [1]),
+], ids=["timeout", "undelivered", "chief-closed", "replaced-chat"])
+def test_a_hold_ends_by_itself(monkeypatch, how, chief_now, at):
+    d = _daemon(monkeypatch)
+    ident = _held(d, monkeypatch)
+    monkeypatch.setattr(d, "_chief_session_id", lambda: chief_now)
+    for after in at:
+        d._queue_holds_check(NOW + after)
+    d._queue_holds_check(NOW + at[-1] + 1)
+    (row,) = d.rows
+    assert [a["id"] for a in d.chief_asks_snapshot()] == [ident]
+    assert d.chief_held_snapshot()["waiting"] == []
+    assert _ends(d) == [how] and row["session_id"] == "l1"
+
+
+def test_a_hold_survives_a_restart(monkeypatch):
+    d = _daemon(monkeypatch)
+    _held(d, monkeypatch)
+    again = _daemon(monkeypatch)
+    monkeypatch.setattr(again, "_chief_session_id", lambda: "bob")
+    (item,) = again._chief_state()["open_asks"]
+    assert item["held_until"] == NOW + chief.HOLD_SECONDS
+    again._queue_holds_check(NOW + 1)
+    assert again.rows == [] and again.chief_asks_snapshot() == []
+
+    # The oldest item, held, is not cut by the load's bound.
+    full = paths.CHIEF_QUEUE_PATH.read_text()
+    many = json.loads(full)
+    many["items"] += [{**many["items"][0], "id": f"later{n}", "held_until": 0}
+                      for n in range(chief.MAX_OPEN_ASKS + 4)]
+    paths.CHIEF_QUEUE_PATH.write_text(json.dumps(many))
+    loaded = chief.load_queue(paths.CHIEF_QUEUE_PATH)
+    assert loaded[0]["id"] == item["id"]
+    assert len(loaded) == chief.MAX_OPEN_ASKS + 5
+    paths.CHIEF_QUEUE_PATH.write_text(full)
+
+    raw = json.loads(paths.CHIEF_QUEUE_PATH.read_text())
+    raw["items"][0]["held_until"] = NOW - 1
+    paths.CHIEF_QUEUE_PATH.write_text(json.dumps(raw))
+    late = _daemon(monkeypatch)
+    monkeypatch.setattr(late, "_chief_session_id", lambda: "bob")
+    assert len(late.chief_asks_snapshot()) == 1
+    late._queue_holds_check(NOW + 2)
+    late._queue_holds_check(NOW + 3)
+    assert len(late.rows) == 1 and _ends(late) == ["timeout"]
+
+    for key in ("held_until", "held_by"):
+        raw["items"][0].pop(key, None)
+    paths.CHIEF_QUEUE_PATH.write_text(json.dumps(raw))
+    assert len(_daemon(monkeypatch).chief_asks_snapshot()) == 1

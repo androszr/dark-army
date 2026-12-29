@@ -443,6 +443,9 @@ decision, and `chief_ask_dismiss` stays loopback only. The queue on the wire,
 `mission.chief_asks`, carries no session id; question words already cross the
 sealed door inside `mission` and must never reach a push body or the Live
 Activity, which stay closed sets. Pinned by `test_chief_queue.py`.
+`mission.chief_held` rides the same way (no session id), and **Show it to me
+now** is `chief_queue_snooze` with `choice: wake` on a held id, so no door list
+changes.
 
 **`chief_queue_snooze`** (21 Dec 2026, `docs/chief-agent.md`, *The question
 queue*, *Snooze*) is chosen on its own line on both tuples, on

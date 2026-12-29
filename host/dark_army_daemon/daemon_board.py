@@ -11248,6 +11248,8 @@ class BoardVerbsMixin:
             # Questions waiting on the person, oldest first: the Chief
             # Agent's Actions tab (`docs/chief-agent.md`). No session id.
             "chief_asks": self.chief_asks_snapshot(),
+            # What still waits with him first, and what he settled today.
+            "chief_held": self.chief_held_snapshot(),
             # What a Snooze may be: the daemon owns the choices and their
             # words, the clients only draw them.
             "chief_queue_snooze_choices": [

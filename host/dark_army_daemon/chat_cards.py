@@ -221,6 +221,12 @@ def _row(line: str, context: Context) -> dict:
            "lead": "", "who": "", "about": "", "ask": "", "quote": "",
            "full": "", "card_id": "", "card_title": "", "commits": [],
            "options": []}
+    if mark == "\u2753":
+        # The deadline is for him: the person never reads "Yours until".
+        mine = chief.HELD_HEAD_RE.match(text)
+        if mine:
+            text = row["text"] = text[mine.end():]
+            row["needs"] = False
     # A repeated line's count stays in `text`; everything is read without it.
     words = chief.split_times(text)[0]
     if mark == "\u2753":

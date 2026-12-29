@@ -1513,9 +1513,10 @@ DELEGATE_TOOL = {
         "A message holds at most 1640 characters (Dark Army's own lines "
         "fill the rest of the 2000 a terminal takes): a longer one is "
         "refused whole with the real limit, never cut or dropped, so split "
-        "it or file it as a card. A queued question stays until the person "
-        "answers it: give answers_question only when this message carries "
-        "their answer. To the person, name a "
+        "it or file it as a card. A queued question stays until answered: "
+        "give answers_question when this message carries the person's "
+        "answer, or yours to a question marked 'Yours until'. To the "
+        "person, name a "
         "tab only by its name, never by an id. Only the Chief "
         "Agent may call it."
     ),
@@ -1536,8 +1537,9 @@ DELEGATE_TOOL = {
             "answers_question": {
                 "type": "string", "maxLength": 600,
                 "description": "Only when this message carries the person's "
-                               "answer: the queued question's first words. "
-                               "That one question leaves the queue."},
+                               "answer, or yours to a question marked 'Yours "
+                               "until': the question's first words. That "
+                               "one question leaves the queue."},
             "new_job": {
                 "type": "boolean",
                 "description": "true when the message starts a new job for "
@@ -1605,7 +1607,8 @@ QUEUE_ASK_TOOL = {
         "exactly one of 'question' or 'questions'. Keep each option, its "
         "explanation included, to 400 characters. A line starting "
         "\U0001f4a4 means the person put a question off: do not ask it "
-        "again."
+        "again. A question marked 'Yours until' is still with you, not in "
+        "their queue: give 'pass_on' (its first words) alone to pass it on."
     ),
     "inputSchema": {
         "type": "object",
@@ -1651,6 +1654,10 @@ QUEUE_ASK_TOOL = {
                     "required": ["label"],
                 },
             },
+            "pass_on": {"type": "string", "maxLength": 600,
+                        "description": "Alone: the first words of a "
+                                       "question marked 'Yours until', to "
+                                       "pass it to the person."},
             "lane": {"type": "string", "enum": ["blocking", "risky"],
                      "description": "Default 'blocking'."},
             "about": {"type": "string", "maxLength": 200,
@@ -3933,6 +3940,27 @@ class ChannelServer:
         """`dark_army_queue_ask`. See `QUEUE_ASK_TOOL`."""
         question = " ".join(str(args.get("question") or "").split())[:600]
         questions = args.get("questions")
+        pass_on = " ".join(str(args.get("pass_on") or "").split())[:600]
+        if pass_on:
+            if question or questions:
+                return self._tool_result(
+                    "give pass_on alone, without question or questions",
+                    is_error=True)
+            reply = self.call_daemon({
+                "type": "chief_queue_request", "port": self.port,
+                "secret": self.secret, "pid": os.getppid(),
+                "pass_on": pass_on})
+            if reply is None:
+                return self._tool_result(
+                    "Dark Army did not answer \u2014 nothing was passed on.",
+                    is_error=True)
+            if not reply.get("ok"):
+                return self._tool_result(
+                    str(reply.get("detail") or "Dark Army refused."),
+                    is_error=True)
+            return self._tool_result(
+                "Passed on: it is in the person's queue in the Lead's words. "
+                "Do not ask it again.")
         if question and questions:
             return self._tool_result(
                 "give either question or questions, not both",

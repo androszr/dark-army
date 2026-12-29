@@ -218,6 +218,94 @@ enum ChiefQueueRules {
     }
 }
 
+/// The words of the quiet line about questions held with the Chief Agent.
+enum ChiefHeldRules {
+    static let showNowLabel = "Show it to me now"
+    static let settledTitle = "Settled today"
+
+    /// The one line, `""` when there is nothing to say.
+    static func line(waiting: Int, settled: Int) -> String {
+        if waiting == 1 { return "1 question is with the Chief Agent" }
+        if waiting > 1 { return "\(waiting) questions are with the Chief Agent" }
+        return settled > 0 ? "The Chief Agent settled \(settled) today" : ""
+    }
+
+    static func answerLine(_ answer: String) -> String {
+        answer.isEmpty ? "" : "He answered: \(answer)"
+    }
+}
+
+/// One dim line under the queue that opens in place: who asks what, **Show it
+/// to me now**, and what he settled today. Information, never a call: no
+/// amber, no hand and no count anywhere else.
+struct ChiefHeldLine: View {
+    let held: ChiefHeld
+    /// Answers with the refusal's words, `""` when it landed.
+    let onShowNow: (String) async -> String
+
+    @State private var open = false
+    @State private var refusals: [String: String] = [:]
+
+    var body: some View {
+        let line = ChiefHeldRules.line(waiting: held.waiting.count,
+                                       settled: held.settled.count)
+        if !line.isEmpty {
+            VStack(alignment: .leading, spacing: 8) {
+                ChatCardButton { open.toggle() } label: {
+                    HStack(spacing: 6) {
+                        Image(systemName: open ? "chevron.down" : "chevron.right")
+                        Text(line)
+                    }
+                    .font(Theme.mono(10))
+                    .foregroundStyle(Theme.dim)
+                }
+                if open { rows }
+                Divider()
+            }
+            .padding(.horizontal, 12)
+            .padding(.top, 8)
+            .frame(maxWidth: .infinity, alignment: .leading)
+        }
+    }
+
+    @ViewBuilder
+    private var rows: some View {
+        ForEach(held.waiting) { ask in
+            VStack(alignment: .leading, spacing: 3) {
+                ColumnText(text: ask.who, size: 10, color: Theme.faint)
+                ColumnText(text: ask.question, size: 11, color: Theme.text)
+                ChatCardButton {
+                    Task { @MainActor in refusals[ask.id] = await onShowNow(ask.id) }
+                } label: {
+                    Text(ChiefHeldRules.showNowLabel)
+                        .font(Theme.mono(10))
+                        .foregroundStyle(Theme.text)
+                        .padding(.horizontal, 8)
+                        .padding(.vertical, 4)
+                        .overlay(RoundedRectangle(cornerRadius: 5, style: .continuous)
+                            .stroke(Theme.line, lineWidth: 1))
+                }
+                if let words = refusals[ask.id], !words.isEmpty {
+                    ColumnText(text: words, size: 10, color: Theme.attention)
+                }
+            }
+        }
+        if !held.settled.isEmpty {
+            Text(ChiefHeldRules.settledTitle)
+                .font(Theme.mono(10).weight(.semibold))
+                .foregroundStyle(Theme.dim)
+            ForEach(Array(held.settled.enumerated()), id: \.offset) { _, done in
+                VStack(alignment: .leading, spacing: 2) {
+                    ColumnText(text: "\(done.who): \(done.question)", size: 10,
+                               color: Theme.dim)
+                    ColumnText(text: ChiefHeldRules.answerLine(done.answer), size: 10,
+                               color: Theme.faint)
+                }
+            }
+        }
+    }
+}
+
 struct ChiefQueueList: View {
     let asks: [ChiefAsk]
     /// What Snooze offers, as the daemon sent it; empty hides the control.

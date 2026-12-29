@@ -171,6 +171,8 @@ struct ChiefColumn<Asks: View, Chat: View, Team: View>: View {
     @ViewBuilder let asks: () -> Asks
     @ViewBuilder let chat: () -> Chat
     @ViewBuilder let team: () -> Team
+    /// **Show it to me now** on a question he still has.
+    var onShowNow: (String) async -> String = { _ in "" }
     @Environment(\.fleetRailWidth) private var columnWidth
 
     @ObservedObject private var tabChoice = MissionTabChoice.shared
@@ -255,6 +257,10 @@ struct ChiefColumn<Asks: View, Chat: View, Team: View>: View {
                             asks()
                             Divider()
                         }
+                        // With an empty queue too: it is where he is said
+                        // to have one.
+                        ChiefHeldLine(held: client.snapshot.mission.chiefHeld,
+                                      onShowNow: onShowNow)
                         if slot == .chat, middleShowsChief { showTeamBar }
                     }
                     VStack(spacing: 0) {

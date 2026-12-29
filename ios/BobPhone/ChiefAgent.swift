@@ -116,6 +116,7 @@ struct ChiefQuestionsPage: View {
         ChiefQueueView(client: client, items: items,
                        snoozeChoices: mission.chiefQueueSnoozeChoices,
                        cards: client.snapshot.board.cards,
+                       held: mission.chiefHeld,
                        barGroup: groups.count == 1 ? groups.first : nil,
                        back: { dismiss() },
                        openNeedsYou: { showingNeedsYou = true })
@@ -136,6 +137,17 @@ enum ChiefQueuePane: Equatable {
     case chat
 
     static func queueLabel(count: Int) -> String { "Queue \u{00B7} \(count)" }
+
+    static let showNowLabel = "Show it to me now"
+    static let settledTitle = "Settled today"
+
+    /// The quiet line about held questions, `""` with nothing to say: the
+    /// Mac's `ChiefHeldRules.line`.
+    static func heldLine(waiting: Int, settled: Int) -> String {
+        if waiting == 1 { return "1 question is with the Chief Agent" }
+        if waiting > 1 { return "\(waiting) questions are with the Chief Agent" }
+        return settled > 0 ? "The Chief Agent settled \(settled) today" : ""
+    }
 
     /// The segment's label: the awake count, and `1 snoozed` beside it when
     /// anything is snoozed (`countWords`).
@@ -297,6 +309,8 @@ struct ChiefQueueView: View {
     var snoozeChoices: [ChiefQueueSnoozeChoice] = []
     /// The cards on the board: what **Open the card** shows.
     var cards: [BoardCard] = []
+    /// What the Chief Agent still has and what he settled today.
+    var held = ChiefHeld()
     /// The one group whose *Answer all* stands in the bar.
     var barGroup: ChiefQueuePane.Group?
     var back: () -> Void = {}
@@ -313,6 +327,8 @@ struct ChiefQueueView: View {
     @FocusState private var editing: String?
     /// Each several-part item's picks, by item id.
     @State private var picks: [String: [ChiefQueuePane.PartPick]] = [:]
+    /// The quiet line about held questions, opened in place.
+    @State private var heldOpen = false
     /// The several-part item last picked in: the one the bottom bar sends.
     @State private var lastPicked: String?
     /// A press between the tap and its record (Face ID, from away), by scope.
@@ -343,6 +359,7 @@ struct ChiefQueueView: View {
                         }
                     }
                 }
+                heldBlock
                 let other = client.needsYouCount
                 if other > 0 {
                     LookRow(symbol: "hand.raised", title: ChatPageRules.otherNeeds(other),
@@ -396,6 +413,76 @@ struct ChiefQueueView: View {
                 presses.undo()
                 PhoneAnalytics.shared.undoPressed("answer")
             }
+        }
+    }
+
+    // MARK: held with the Chief Agent
+
+    /// One quiet line that opens: who asks what, **Show it to me now**, and
+    /// what he settled today. Information, so no accent and no count
+    /// elsewhere.
+    @ViewBuilder
+    private var heldBlock: some View {
+        let line = ChiefQueuePane.heldLine(waiting: held.waiting.count,
+                                           settled: held.settled.count)
+        if !line.isEmpty {
+            DecryptButton(action: { heldOpen.toggle() }) {
+                HStack(spacing: 6) {
+                    Image(systemName: heldOpen ? "chevron.down" : "chevron.right")
+                        .accessibilityHidden(true)
+                    Text(line)
+                }
+                .lookFont(.fine)
+                .foregroundStyle(Look.muted)
+                .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            if heldOpen {
+                ForEach(held.waiting) { ask in heldRow(ask) }
+                if !held.settled.isEmpty {
+                    Text(ChiefQueuePane.settledTitle)
+                        .lookFont(.fine, .semibold)
+                        .foregroundStyle(Look.muted)
+                        .accessibilityAddTraits(.isHeader)
+                    ForEach(Array(held.settled.enumerated()), id: \.offset) { _, done in
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text("\(done.who): \(done.question)")
+                            if !done.answer.isEmpty {
+                                Text("He answered: \(done.answer)")
+                            }
+                        }
+                        .lookFont(.fine)
+                        .foregroundStyle(Look.muted)
+                        .fixedSize(horizontal: false, vertical: true)
+                    }
+                }
+            }
+        }
+    }
+
+    private func heldRow(_ ask: ChiefHeld.Waiting) -> some View {
+        let scope = ReceiptLedger.queueScope(ask.id)
+        let now = resolved(scope, ChiefQueueSend.state(
+            itemId: ask.id, receipts: client.receipts.receipts,
+            pictureStamp: client.snapshot.generatedAt))
+        return VStack(alignment: .leading, spacing: 4) {
+            Text(ask.who)
+                .lookFont(.fine)
+                .foregroundStyle(Look.muted)
+            Text(ask.question)
+                .lookFont(.fine)
+                .fixedSize(horizontal: false, vertical: true)
+            DecryptButton(ChiefQueuePane.showNowLabel) {
+                press(["id": ask.id, "choice": "wake"],
+                      action: PhoneActions.chiefQueueSnooze, scope: scope)
+            }
+            .font(Theme.Text.micro.mono())
+            .foregroundStyle(ChatInk.accent)
+            .frame(minHeight: 44, alignment: .leading)
+            .disabled(now.isSending)
+            .opacity(now.isSending ? 0.5 : 1)
+            statusLine(now, scope: scope)
         }
     }
 
