@@ -229,10 +229,8 @@ def _break(app, reason):
         app._daemon_thread = SimpleNamespace(is_alive=lambda: False)
 
 
-@pytest.mark.parametrize("reason,press", [
-    ("gave_up", "_on_open_panel"), ("no_daemon", "_on_open_panel"),
-    ("not_built", "_on_open_panel"), ("would_not_start", "_on_open_panel"),
-    ("no_daemon", "_popup_menu"), ("would_not_start", "_popup_menu")])
+@pytest.mark.parametrize("press", ["_on_open_panel", "_popup_menu"])
+@pytest.mark.parametrize("reason", sorted(A.MENU_REASONS))
 def test_either_button_says_why_and_offers_the_way_on(app, reason, press):
     _break(app, reason)
     click = getattr(app, press)

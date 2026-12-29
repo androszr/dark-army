@@ -1386,9 +1386,8 @@ def test_codex_pending_question_payload_and_snapshot(tmp_path, monkeypatch, key,
     assert 'original Codex session' in entry['interaction_note']
 
 
-@pytest.mark.parametrize('ending,with_text', [
-    ('turn_aborted', False), ('task_complete', False), ('task_completed', False),
-    ('task_complete', True)])
+@pytest.mark.parametrize('ending', ['turn_aborted', 'task_complete', 'task_completed'])
+@pytest.mark.parametrize('with_text', [False, True])
 def test_codex_terminal_turn_clears_tools_and_questions(tmp_path, ending, with_text):
     events = [_parity_call('request_user_input', arguments={'questions': [{'question': 'Continue?'}]})]
     if with_text:
