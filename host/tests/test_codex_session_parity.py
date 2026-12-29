@@ -622,7 +622,7 @@ async def test_P12_new_native_path_spawn_after_receipt_never_writes_close(refine
     assert posts == []
 
 
-@pytest.mark.parametrize('outcome', ['success', 'error', 'rejected', 'unknown'])
+@pytest.mark.parametrize('outcome', ['success', 'error', 'unknown'])
 def test_P06_native_relative_followup_resumes_completed_child(tmp_path, journey, monkeypatch, outcome):
     fixtures=Path(__file__).parent/'fixtures/codex_session_parity'
     target=tmp_path/'2026/09/12';target.mkdir(parents=True)

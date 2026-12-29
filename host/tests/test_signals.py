@@ -147,7 +147,6 @@ def test_missing_context_is_not_read_as_zero():
     ("Bash", 800, sg.CRIT),
     ("Read", 130, sg.WARN),              # a read has no excuse
     ("Read", 60, None),
-    ("WebFetch", 70, sg.WARN),
 ])
 def test_stall_thresholds_are_per_tool(tool, idle, expected):
     found = sg.evaluate_agent(

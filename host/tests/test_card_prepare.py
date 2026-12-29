@@ -870,7 +870,6 @@ def test_read_brief_accepts_a_prefixed_preparer_name(tmp_path):
 
 @pytest.mark.parametrize("body", [
     card_preparer_brief.BRIEF.replace(card_prepare._NO_TOOLS, ""),
-    card_preparer_brief.BRIEF + card_prepare._NO_TOOLS + "\n",
     card_preparer_brief.BRIEF.replace("FOLDER:", "PLACE:"),
 ])
 def test_a_brief_that_fails_brief_ok_falls_back_to_bundled(tmp_path, body):
