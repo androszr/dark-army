@@ -311,9 +311,11 @@ _CONDITION_RE = re.compile(
     r"(?![^.!?\n,;]{0,300}?\b(?:person|agrees?|agreed|approv\w*|ok(?:ay)?|fine|"
     r"right|good|yes)\b)[^.!?\n,;]*", re.I)
 #: That condition with what it leads to: a sentence that only says what would
-#: need the person if something went wrong holds nothing for them.
+#: need the person if something went wrong holds nothing for them. A
+#: semicolon, a dash or a "but" ends it: what follows is a fact of its own.
 _CONSEQUENCE_RE = re.compile(
-    "(" + _CONDITION_RE.pattern + r")([^.!?\n]*)", re.I)
+    "(" + _CONDITION_RE.pattern + r")((?:(?!,? (?:but|however)\b)"
+    r"[^.!?\n;\u2014\u2013])*)", re.I)
 _PAREN_IF_RE = re.compile(r"\([ \t>*-]*if ", re.I)
 #: A report's own line repeating what the person asked for.
 _ASKED_LINE_RE = re.compile(r"(?m)^[ \t>*-]*\*\*Asked:\*\*.*$")

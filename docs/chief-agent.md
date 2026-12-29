@@ -790,7 +790,7 @@ says something is still blocked, pending, missing or waited for (a wait on a
 test run or a review does not count). The report's `**Asked:**` line, "nothing
 is waiting on you" and a condition such as "if a step fails" are not read, nor,
 for the held and risky words, what that condition leads to up to the sentence's
-end (an "if anything", or a bracketed "if", takes no later fact with it); a condition that names the person or an approval is. A parked turn is judged by
+end, a semicolon, a dash or a "but" (an "if anything", or a bracketed "if", takes no later fact with it); a condition that names the person or an approval is. A parked turn is judged by
 the marker and the question alone (`person_match`). `asks_anything` and
 `screen_text`, which decide whether a Lead may *answer*, are unchanged.
 
