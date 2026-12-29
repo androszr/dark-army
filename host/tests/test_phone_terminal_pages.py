@@ -4,8 +4,8 @@
 band above the raw terminal: where the shown terminal stands among the open
 ones, whether the band draws dots or a count, what VoiceOver says, which
 terminal a step reaches and where the sheet stack lands when the cover comes
-down. The phone job runs that table (`TerminalPagesTests.swift`); the four
-cases it has no line for are compiled and run here. The source pins hold
+down. They are compiled here and executed case by case; the phone job runs
+the same table (`TerminalPagesTests.swift`). The source pins hold
 `TerminalsView.swift`, `AgentDetailView.swift`, `TerminalPane.swift` and the
 project file to them.
 """
@@ -32,6 +32,7 @@ import Foundation
 typealias T = TerminalPages
 
 let three = ["a", "b", "c"]
+let eight = ["1", "2", "3", "4", "5", "6", "7", "8"]
 
 switch CommandLine.arguments[1] {
 case "position_middle_of_three":
@@ -40,13 +41,47 @@ case "position_middle_of_three":
 case "position_unlisted_is_nil":
     precondition(T.position(of: "zz", in: three) == nil)
     precondition(T.position(of: "a", in: []) == nil)
+case "dots_off_at_zero_and_one":
+    precondition(T.showsDots(count: 0) == false)
+    precondition(T.showsDots(count: 1) == false)
+case "dots_on_from_two_to_the_cap":
+    precondition(T.dotCap == 5)
+    precondition(T.showsDots(count: 2) == true)
+    precondition(T.showsDots(count: 5) == true)
+case "dots_off_past_the_cap":
+    precondition(T.showsDots(count: 6) == false)
 case "count_only_past_the_cap":
     precondition(T.showsCount(count: 5) == false)
     precondition(T.showsCount(count: 6) == true)
     precondition(T.showsCount(count: 1) == false)
+case "mark_n_of_m":
+    precondition(T.mark(T.position(of: "3", in: eight), count: 8) == "3 of 8")
+case "mark_unlisted_is_m_open":
+    precondition(T.mark(nil, count: 8) == "8 open")
+case "spoken_with_position":
+    precondition(T.spoken(title: "fix login", position: T.position(of: "b", in: three))
+                 == "terminal fix login, 2 of 3")
+case "spoken_one_terminal_drops_position":
+    precondition(T.spoken(title: "fix login", position: T.position(of: "a", in: ["a"]))
+                 == "terminal fix login")
+case "spoken_unlisted_drops_position":
+    precondition(T.spoken(title: "fix login", position: nil) == "terminal fix login")
 case "neighbour_forward_and_back":
     precondition(T.neighbour(of: "a", in: three, forward: true) == "b")
     precondition(T.neighbour(of: "c", in: three, forward: false) == "b")
+case "neighbour_ends_stop_no_wrap":
+    precondition(T.neighbour(of: "a", in: three, forward: false) == nil)
+    precondition(T.neighbour(of: "c", in: three, forward: true) == nil)
+case "neighbour_unlisted_goes_to_first":
+    precondition(T.neighbour(of: "zz", in: three, forward: true) == "a")
+    precondition(T.neighbour(of: "zz", in: three, forward: false) == nil)
+case "neighbour_empty_is_nil":
+    precondition(T.neighbour(of: "a", in: [], forward: true) == nil)
+    precondition(T.neighbour(of: "a", in: [], forward: false) == nil)
+case "cover_same_terminal_is_nil":
+    precondition(T.rungAfterCover(seed: "a", shown: "a") == nil)
+case "cover_other_terminal_is_its_session":
+    precondition(T.rungAfterCover(seed: "a", shown: "b") == "b")
 default:
     fatalError("unknown case")
 }
@@ -56,8 +91,21 @@ print("ok")
 CASES = [
     "position_middle_of_three",
     "position_unlisted_is_nil",
+    "dots_off_at_zero_and_one",
+    "dots_on_from_two_to_the_cap",
+    "dots_off_past_the_cap",
     "count_only_past_the_cap",
+    "mark_n_of_m",
+    "mark_unlisted_is_m_open",
+    "spoken_with_position",
+    "spoken_one_terminal_drops_position",
+    "spoken_unlisted_drops_position",
     "neighbour_forward_and_back",
+    "neighbour_ends_stop_no_wrap",
+    "neighbour_unlisted_goes_to_first",
+    "neighbour_empty_is_nil",
+    "cover_same_terminal_is_nil",
+    "cover_other_terminal_is_its_session",
 ]
 
 
