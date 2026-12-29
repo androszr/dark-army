@@ -298,10 +298,11 @@ def test_anything_else_answers_nothing_and_shows_an_example(line, named):
 def test_all_recommended_leaves_risky_and_optionless_ones():
     listed = {1: {"options": [{}], "lane": "blocking"},
               2: {"options": [{}], "lane": "risky"},
-              3: {"options": [], "lane": "blocking"}}
+              3: {"options": [], "lane": "blocking"},
+              4: {"options": [{}], "lane": "blocking", "source": "card"}}
     got = chief_waiting.read_reply("All recommended", listed)
     assert [p["number"] for p in got.picks] == [1]
-    assert got.risky == [2] and got.left == [3]
+    assert got.risky == [2] and got.left == [3, 4]
 
 
 # --- whose line --------------------------------------------------------------

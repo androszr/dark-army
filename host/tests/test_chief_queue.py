@@ -244,6 +244,9 @@ def test_queue_order_and_the_bulk_flag():
     assert order == ["c1", "c2", "b1", "b3", "b2", "b4", "r1", "r2", "n1"]
     bulk = chief.group_bulk_ids(items)
     assert bulk == {"b1", "b3", "b2", "b4"}      # risky never; C has a bare one
+    cards = [{**item(i, "blocking", "D", 1), "source": "card"}
+             for i in ("d1", "d2")]
+    assert chief.group_bulk_ids(cards) == set()
     assert chief.group_bulk_ids([item("x", "next", "chief", 1)]) == set()
 
 
@@ -277,6 +280,21 @@ async def test_a_card_waiting_on_a_decision_is_queued(daemon, monkeypatch):
          {"source": "card", "lane": "blocking", "parts": 1,
           "ready": "none"})]
     assert len(d.chief_asks_snapshot()) == 2
+    listed = "Ship it? (1) Yes (recommended) (2) No \u2014 wait"
+    d._board_state["cards"] = [
+        _card("cccc3333", decision_question=listed),
+        _card("dddd4444", decision_question=listed.replace("wait", "deletes")),
+        _card("eeee5555", decision_question=listed)]
+    d._chief_state()["risky_marks"].append("card:eeee5555")
+    await d._chief_pass(1060.0)
+    by = {w["card_id"]: w for w in d.chief_asks_snapshot()}
+    assert by["cccc3333"]["question"] == "Ship it?"
+    assert by["cccc3333"]["options"] == [{"label": "Yes", "detail": ""},
+                                         {"label": "No", "detail": "wait"}]
+    assert by["dddd4444"]["options"] == []
+    assert by["dddd4444"]["question"].startswith("Ship it? (1)")
+    assert by["eeee5555"]["options"] == []
+    assert by["eeee5555"]["question"].startswith("Ship it? (1)")
 
 
 @pytest.mark.asyncio
@@ -353,12 +371,13 @@ async def test_a_blocking_item_never_answers_itself_and_is_reminded_once(
     d._agents_snapshot_cache = _rows(l1=ASK, l2=ASK + " ")
     d.push_channel_event.reset_mock()
     await d._chief_pass(late)
+    await d._chief_pass(late + chief.NEWS_SECONDS)
     assert len(d.chief_asks_snapshot()) == 2           # age settles nothing
     pushed = " ".join(c.args[1] for c in d.push_channel_event.await_args_list)
     assert pushed.count("\u23f3 Still waiting on the person") == 1
     assert "2 items" in pushed
     d.push_channel_event.reset_mock()
-    await d._chief_pass(late + 60)
+    await d._chief_pass(late + chief.NEWS_SECONDS + 60)
     pushed = " ".join(c.args[1] for c in d.push_channel_event.await_args_list)
     assert "Still waiting" not in pushed
 

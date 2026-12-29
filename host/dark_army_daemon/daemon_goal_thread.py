@@ -36,6 +36,7 @@ import time
 from . import goal_thread
 from . import goals
 from . import session_io
+from . import steering
 from . import worktrees
 from .daemon_board import _D
 
@@ -256,14 +257,19 @@ class GoalThreadMixin:
             return "woken"
         if detail == self.GOAL_THREAD_CAP_REFUSAL:
             return "capped"
-        if detail in (self.GOAL_THREAD_BUSY_REFUSAL,
-                      _D.PROMPT_BLOCKED_REFUSAL,
-                      _D.CARD_MESSAGE_QUESTION_REFUSAL):
+        if detail in self._goal_thread_holding():
             self._goal_thread_hold(member, goal, poster_name, poster_id8)
+            self._goal_thread_held_map()[member.card_id]["draft"] = (
+                detail == _D.TERMINAL_DRAFT_REFUSAL)
             return "held"
         logger.info("goal thread: could not wake card %s (%s)",
                     member.id8, detail)
         return "told"
+
+    def _goal_thread_holding(self) -> tuple:
+        """The refusals that keep a wake held rather than told or dropped."""
+        return (self.GOAL_THREAD_BUSY_REFUSAL, _D.PROMPT_BLOCKED_REFUSAL,
+                _D.CARD_MESSAGE_QUESTION_REFUSAL, _D.TERMINAL_DRAFT_REFUSAL)
 
     def _goal_thread_gate_up(self, sid: str) -> bool:
         return bool(sid in self._prompts_by_session()
@@ -345,6 +351,14 @@ class GoalThreadMixin:
             pid = self._roster_pid(sid)
         if not pid:
             return False, _D.CARD_MESSAGE_NO_PID_REFUSAL
+        # Never into a person's draft, and before the cap: a refusal spends
+        # no wake. Clearing own words takes time, so the dialogs again.
+        if not await self._input_line_ready(sid, route="wake"):
+            return False, _D.TERMINAL_DRAFT_REFUSAL
+        if sid in self._prompts_by_session():
+            return False, _D.PROMPT_BLOCKED_REFUSAL
+        if self._questions.get(sid) or self._pending_questions.get(sid):
+            return False, _D.CARD_MESSAGE_QUESTION_REFUSAL
         # Check and record in one step, here: the lane runs one body per
         # target at a time and nothing is awaited between the two, so two
         # posts naming one card at its last slot cannot both pass.
@@ -352,9 +366,10 @@ class GoalThreadMixin:
             return False, self.GOAL_THREAD_CAP_REFUSAL
         self._goal_thread_record_wake(card_id)
         self._lead_own_typed(sid)
-        result = await session_io.send_text(
-            pid, "", _D.INPUT_LINE_CLEAR + line,
-            still_clear=lambda: not self._goal_thread_gate_up(sid))
+        with steering.composing():
+            result = await session_io.send_text(
+                pid, "", _D.INPUT_LINE_CLEAR + line,
+                still_clear=lambda: not self._goal_thread_gate_up(sid))
         if not (result and result.get("sent")):
             self._lead_own_untyped(sid)
             return False, (_D._typed_nothing_refusal(result)
@@ -435,21 +450,23 @@ class GoalThreadMixin:
             line = goal_thread.wake_line(entry["poster"], entry["poster_id8"],
                                          entry["title"])
             ok, detail = await self._goal_thread_wake(card_id, sid, line)
+            entry["draft"] = detail == _D.TERMINAL_DRAFT_REFUSAL
             if ok:
                 who = " and ".join(entry["posters"])
                 return await finish("typed", f"Woke {label} for {who}'s post")
             if detail == self.GOAL_THREAD_CAP_REFUSAL:
                 return await finish(
                     "dropped", f"Did not wake {label}: it hit its wake limit")
-            if detail not in (self.GOAL_THREAD_BUSY_REFUSAL,
-                              _D.PROMPT_BLOCKED_REFUSAL,
-                              _D.CARD_MESSAGE_QUESTION_REFUSAL):
+            if detail not in self._goal_thread_holding():
                 return await finish("dropped",
                                     f"Did not wake {label}: {detail}")
+        else:
+            entry["draft"] = False
         if now - entry["since"] >= goal_thread.HELD_WAKE_SECONDS:
-            return await finish(
-                "gave_up", f"Did not wake {label}: it never stopped within "
-                          "30 minutes")
+            why = ("unsent words stayed in its terminal for 30 minutes"
+                   if entry.get("draft")
+                   else "it never stopped within 30 minutes")
+            return await finish("gave_up", f"Did not wake {label}: {why}")
         return False
 
     # --- the read ---------------------------------------------------------

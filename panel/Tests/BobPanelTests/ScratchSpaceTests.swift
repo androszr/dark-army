@@ -122,6 +122,11 @@ final class ScratchSpaceTests: XCTestCase {
         state.scratchSpace = report()
         actions.handleCustom(.freeScratch)
         XCTAssertNotNil(state.ask)
+        let said = state.ask?.detail ?? ""
+        XCTAssertTrue(said.contains("running Claude session"), said)
+        XCTAssertTrue(said.contains("five minutes"), said)
+        XCTAssertTrue(said.contains("left over from an ended session"), said)
+        XCTAssertFalse(said.contains("no running agent owns"), said)
         state.scratchSpace = report(freeable: 1_000_000_000)
         actions.reconcileAsk()
         XCTAssertNil(state.ask)

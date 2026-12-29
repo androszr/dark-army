@@ -80,7 +80,7 @@ async def test_buzz_one_push_with_a_closed_body_and_no_question_words(rig):
                     "kind": "attention", "route": "needs"}
     blob = repr(body)
     assert "column" not in blob and card["id"] not in blob
-    assert rig.events[-1] == ("card_decision", {"status": "sent"})
+    assert rig.events[-1] == ("card_decision", {"status": "sent", "count": 0})
 
 
 @pytest.mark.asyncio
@@ -89,7 +89,7 @@ async def test_buzz_the_same_question_again_sends_no_second_push(rig):
     await rig.d.flag_decision_by_session("s1", Q1)
     await _settle()
     assert len(rig.calls) == 1
-    assert rig.events[-1] == ("card_decision", {"status": "repeat"})
+    assert rig.events[-1] == ("card_decision", {"status": "repeat", "count": 0})
 
 
 @pytest.mark.asyncio
@@ -110,7 +110,7 @@ async def test_buzz_gates_say_which_gate_held(rig, attr, value, word):
     await rig.d.flag_decision_by_session("s1", Q1)
     await _settle()
     assert rig.calls == []
-    assert rig.events[-1] == ("card_decision", {"status": word})
+    assert rig.events[-1] == ("card_decision", {"status": word, "count": 0})
 
 
 @pytest.mark.asyncio
@@ -119,7 +119,8 @@ async def test_buzz_no_devices_sends_nothing(rig, monkeypatch):
     await rig.d.flag_decision_by_session("s1", Q1)
     await _settle()
     assert rig.calls == []
-    assert rig.events[-1] == ("card_decision", {"status": "no_devices"})
+    assert rig.events[-1] == ("card_decision", {"status": "no_devices",
+                                                "count": 0})
 
 
 @pytest.mark.asyncio
@@ -139,7 +140,7 @@ async def test_answer_after_a_restart_logs_no_duration(rig):
     card, _ = await rig.d.flag_decision_by_session("s1", Q1)
     rig.d._decision_buzzed.clear()
     await rig.d.answer_card_decision(card["id"], "keep it", Q1)
-    assert rig.events[-1] == ("card_decision_answered", {})
+    assert rig.events[-1] == ("card_decision_answered", {"outcome": "none"})
 
 
 @pytest.mark.asyncio
@@ -224,4 +225,4 @@ async def test_a_routed_decision_sends_no_push(rig, monkeypatch):
     await rig.d.flag_decision_by_session("s1", Q1)
     await _settle()
     assert not rig.calls
-    assert rig.events[-1] == ("card_decision", {"status": "routed"})
+    assert rig.events[-1] == ("card_decision", {"status": "routed", "count": 0})

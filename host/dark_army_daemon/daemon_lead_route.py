@@ -48,7 +48,8 @@ _LIVE_STATES = ("working", "thinking")
 
 
 #: What one stop's reading sets, kept together so a reread undoes all of it.
-_STOP_KEYS = ("open_ask", "asked_since", "open_ask_words", "open_ask_rule")
+_STOP_KEYS = ("open_ask", "asked_since", "open_ask_words", "open_ask_rule",
+              "asked_on")
 
 
 def _recheck_read(path: str):
@@ -420,7 +421,8 @@ class LeadRouteMixin:
                            or limit_resume.is_limit_card(notification)
                            or (notification or {}).get("hook")
                            == "StopFailure"),
-                "open_ask": state.get("open_ask")}, parked=parked)
+                "open_ask": state.get("open_ask"),
+                "answered": self._lead_ask_answered(state)}, parked=parked)
 
     def _lead_refusal_match(self, act, why: str, card=None) -> lr.Match:
         """What the refusal `why` found, for the one reading it: the reply of
@@ -535,6 +537,7 @@ class LeadRouteMixin:
                 state["open_ask"] = False
                 state.pop("open_ask_words", None)
                 state.pop("open_ask_rule", None)
+                state.pop("asked_on", None)
                 state["asked_since"] = False
                 self._lead_stops.pop(sid, None)    # no reread undoes this
             tail = f" (picks: {picks})" if picks else ""
@@ -606,32 +609,53 @@ class LeadRouteMixin:
             state.pop("open_ask", None)           # unknown counts as open
             state.pop("open_ask_words", None)
             state.pop("open_ask_rule", None)
+            state.pop("asked_on", None)
             return
         pending = [str(c.get("decision_question") or "") for c in cards
                    if board_queue.decision_pending(c)]
+        steps = self._lead_steps_pending(session_id)
         before = tuple(state.get(key) for key in _STOP_KEYS)
-        self._lead_stops[session_id] = (state.get("turn_no"), before, pending)
-        if self._lead_read_stop(state, pending):
+        self._lead_stops[session_id] = (state.get("turn_no"), before, pending,
+                                        steps)
+        if self._lead_read_stop(state, pending, steps):
             return
         state["open_ask"], state["asked_since"] = True, True
         state.pop("open_ask_words", None)     # these words were never read
         state.pop("open_ask_rule", None)
+        state.pop("asked_on", None)
         self._lead_reread_later(session_id, state.get("turn_no"), before,
-                                pending, 0)
+                                pending, steps, 0)
+
+    def _lead_steps_pending(self, session_id: str) -> tuple:
+        """`(steps, own)`: the `(card id, title, question)` of each card with
+        a pending decision in the goal this session pilots, its steps apart
+        from the goal card. Empty for every other session."""
+        cards = (getattr(self, "_board_state", None) or {}).get("cards") or ()
+        goal_cards = [c for c in self._lead_session_cards(session_id)
+                      if str(c.get("kind") or "") == goals.KIND_GOAL]
+
+        def parked(found) -> tuple:
+            return tuple((str(c.get("id") or ""), str(c.get("title") or ""),
+                          str(c.get("decision_question") or ""))
+                         for c in found if board_queue.decision_pending(c))
+
+        children = [c for g in goal_cards
+                    for c in goals.goal_children(g.get("id"), cards)]
+        return parked(children), parked(goal_cards)
 
     def _lead_reread_later(self, session_id: str, turn, before: tuple,
-                           pending: list, nth: int) -> None:
+                           pending: list, steps: tuple, nth: int) -> None:
         try:
             loop = asyncio.get_running_loop()
         except RuntimeError:
             return
         loop.call_later(STOP_REREAD_SECONDS[nth], self._lead_reread_stop,
-                        session_id, turn, before, pending, nth)
+                        session_id, turn, before, pending, steps, nth)
 
     @property
     def _lead_stops(self) -> dict:
-        """`{session id: (turn, what was open before it, parked questions)}`
-        for the last stop read. Memory only."""
+        """`{session id: (turn, what was open before it, parked questions,
+        the goal's pending steps)}` for the last stop read. Memory only."""
         return self.__dict__.setdefault("_lead_stop_map", {})
 
     def _lead_stop_was_parked(self, session_id: str) -> None:
@@ -641,7 +665,8 @@ class LeadRouteMixin:
         if stop is not None:
             self._lead_reread_stop(session_id, *stop)
 
-    def _lead_read_stop(self, state: dict, pending: list) -> bool:
+    def _lead_read_stop(self, state: dict, pending: list,
+                        steps: tuple = ((), ())) -> bool:
         words = standing_closing(str(state.get("transcript_path") or ""))
         if words is None:
             return False
@@ -649,10 +674,25 @@ class LeadRouteMixin:
         # question in it leaves one open.
         parked = state.get("turn_parked_at")
         if (lr.asks_person if parked else lr.closing_asks)(words):
+            was = state.get("open_ask")
+            prior = state.get("asked_on") or {}
+            same = prior.get("words") == state.get("open_ask_words")
             state["open_ask"] = True
             match = (lr.person_match if parked else lr.closing_match)(words)
             state["open_ask_words"] = match.words
             state["open_ask_rule"] = match.rule
+            # A pilot repeating one step's question ends with that answer,
+            # and only when nothing older of its own is still open.
+            state.pop("asked_on", None)
+            card = lr.step_asked(words, *steps)
+            if card is not None:
+                stamp = board_queue.routine_stamp(card[2])
+                if was is False or (
+                        was is True and same and prior.get("card") == card[0]
+                        and prior.get("stamp") == stamp):
+                    state["asked_on"] = {
+                        "card": card[0], "stamp": stamp, "words": match.words,
+                        "turn": state.get("turn_no")}
         rest = words
         for question in pending:
             rest = rest.replace(question, "")
@@ -661,7 +701,8 @@ class LeadRouteMixin:
         return True
 
     def _lead_reread_stop(self, session_id: str, turn, before: tuple,
-                          pending: list, nth=None) -> None:
+                          pending: list, steps: tuple = ((), ()),
+                          nth=None) -> None:
         """The transcript was not written yet at the stop: read it again, for
         the same turn only. `nth` is which of the waits this was, `None` for
         a reading nothing follows."""
@@ -676,16 +717,67 @@ class LeadRouteMixin:
                 or "open_ask_words" in state):
             return
         fresh = dict(state, **dict(zip(_STOP_KEYS, before)))
-        if not self._lead_read_stop(fresh, pending):
+        if not self._lead_read_stop(fresh, pending, steps):
             if nth is not None and nth + 1 < len(STOP_REREAD_SECONDS):
                 self._lead_reread_later(session_id, turn, before, pending,
-                                        nth + 1)
+                                        steps, nth + 1)
             return
         for key in _STOP_KEYS:
             if fresh.get(key) is None:
                 state.pop(key, None)
             else:
                 state[key] = fresh[key]
+        self._lead_settle_answered()      # the card may have been answered
+
+    # --- a step's question, answered on its card ----------------------------
+
+    def _lead_ask_answered(self, state: dict) -> bool:
+        """The question this session's last asking stop repeated has been
+        answered on its card."""
+        asked = state.get("asked_on") or {}
+        return (bool(asked.get("answered"))
+                and asked.get("turn") == state.get("turn_no")
+                and state.get("open_ask") is False)
+
+    def _lead_settle_answered(self) -> None:
+        """End a pilot's open question once the card it repeated is answered.
+        Compares dictionaries only, types nothing and never raises: it runs
+        inside every board publish."""
+        try:
+            cards = {str(c.get("id")): c for c in (getattr(
+                self, "_board_state", None) or {}).get("cards") or ()
+                if isinstance(c, dict)}
+            settled = []
+            for sid, state in list(self._session_states.items()):
+                asked = state.get("asked_on")
+                if (not isinstance(asked, dict) or asked.get("answered")
+                        or state.get("open_ask") is not True
+                        or asked.get("words") != state.get("open_ask_words")):
+                    continue
+                card = cards.get(asked.get("card"))
+                if (card is None or asked.get("stamp")
+                        != board_queue.routine_stamp(
+                            str(card.get("decision_question") or ""))
+                        or not str(card.get("decision_answer") or "").strip()):
+                    continue
+                state["asked_on"] = dict(asked, answered=True)
+                state["open_ask"] = False
+                state.pop("open_ask_words", None)
+                state.pop("open_ask_rule", None)
+                settled.append((sid, card))
+            for sid, card in settled:
+                note = self._active_notifications.get(sid) or {}
+                if note.get("hook") in ("Stop", "Notification"):
+                    self._lead_drop(sid, "person")
+                self.track_event("answered_ask_settled", {
+                    "where": ("goal" if str(card.get("kind") or "")
+                              == goals.KIND_GOAL else "step")})
+            if settled:
+                self._persist_sessions()
+                self._schedule_agents_push()
+        except Exception:
+            logger.warning("an answered question could not be settled",
+                           exc_info=True)
 
     # --- an old mark, rechecked once ----------------------------------------
 
@@ -700,6 +792,7 @@ class LeadRouteMixin:
         """A mark left without its words (set before they were kept) is
         cleared only when the whole conversation shows nothing was ever asked.
         Read on the executor, decided on the loop, one session at a time."""
+        self._lead_settle_answered()
         loop = asyncio.get_running_loop()
         changed = False
         for sid, state in list(self._session_states.items()):
@@ -740,6 +833,9 @@ class LeadRouteMixin:
             return
         state["turn_by"] = who
         state["turn_no"] = int(state.get("turn_no") or 0) + 1
+        if who in ("person", "launch") or (
+                state.get("asked_on") or {}).get("answered"):
+            state.pop("asked_on", None)
         if who in ("person", "launch"):
             state["open_ask"] = False
             state.pop("open_ask_words", None)

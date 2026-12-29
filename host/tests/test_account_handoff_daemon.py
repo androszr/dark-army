@@ -645,6 +645,26 @@ def test_a_second_ask_is_not_typed_when_a_person_typed_first(world):
 
 
 @pytest.mark.asyncio
+async def test_an_ask_refused_for_a_draft_waits_and_closes_nothing(
+        world, monkeypatch):
+    w = world
+    w.run_card()
+
+    async def draft(*a, **k):
+        return False
+
+    monkeypatch.setattr(w.d, "_input_line_ready", draft)
+    w.d._decide_account_handoffs({"running": [w.row()]})
+    w.d._decide_account_handoffs({"sleeping": [w.row()]})
+    await w.flush()
+    assert w.d._handoff_policy().episode("old").state == ah.PAUSED
+    monkeypatch.setattr(ah, "BRIEF_TIMEOUT_SECONDS", 0.0)
+    w.d._decide_account_handoffs({"sleeping": [w.row()]})
+    await w.flush()
+    assert w.typed == [] and w.spawned == [] and w.closed == []
+
+
+@pytest.mark.asyncio
 async def test_account_handoff_now_marks_only_hosted_claude_sessions(world):
     w = world
     w.run_card()

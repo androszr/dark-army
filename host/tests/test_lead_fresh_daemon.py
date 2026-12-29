@@ -681,8 +681,7 @@ async def test_words_left_on_the_line_mark_the_person(world, door, refusal):
     assert world.d._lead_person("main", "l1")
 
 
-@pytest.mark.parametrize("answer", [
-    None])
+@pytest.mark.parametrize("answer", [None])
 @pytest.mark.asyncio
 async def test_two_jobs_in_a_row_each_ask_for_their_own_note(
         daemon, monkeypatch, tmp_path, answer):

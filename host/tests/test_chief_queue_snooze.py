@@ -269,6 +269,7 @@ async def test_the_hour_reminder_is_held_while_snoozed(daemon, monkeypatch):
     d._agents_snapshot_cache = _rows(l1=ASK, l2=ASK + " ")
     d.push_channel_event.reset_mock()
     await d._chief_pass(late)
+    await d._chief_pass(late + chief.NEWS_SECONDS)
     pushed = " ".join(c.args[1] for c in d.push_channel_event.await_args_list)
     assert pushed.count("Still waiting on the person") == 1   # only the awake one
     assert not _by(d, id=ident)[0].get("reminded")
@@ -276,6 +277,8 @@ async def test_the_hour_reminder_is_held_while_snoozed(daemon, monkeypatch):
     pushed = " ".join(c.args[1] for c in d.push_channel_event.await_args_list)
     assert pushed.count("Still waiting on the person") == 1   # an hour from now
     await d._chief_pass(max(late, until) + chief.QUEUE_REMIND_SECONDS + 200)
+    await d._chief_pass(max(late, until) + chief.QUEUE_REMIND_SECONDS + 200
+                        + chief.NEWS_SECONDS)
     pushed = " ".join(c.args[1] for c in d.push_channel_event.await_args_list)
     assert pushed.count("Still waiting on the person") == 2
 

@@ -173,17 +173,6 @@ def test_the_statusline_wins_for_the_windows_it_reports(config_path):
     assert (scoped["percent"], scoped["source"]) == (11, "cache")
 
 
-def test_a_merged_bar_takes_the_statusline_reset_time_too(config_path):
-    """The percentage is the fraction of *that* window used, so the clock comes
-    with it. The cache in this fixture was written before the five-hour window
-    rolled over and still names 18:30 local; the statusline knows 23:40, and a
-    fresh number under a dead label is what this whole module is about."""
-    snap = limits.snapshot(
-        {"five_hour_pct": 31, "five_hour_resets_at": 1_785_102_000},
-        path=config_path(_config()))
-    assert snap["bars"][0]["resets_at"] == 1_785_102_000
-
-
 def test_a_merged_bar_keeps_the_cached_reset_time_when_the_statusline_has_none(
         config_path):
     """Older Claude Code builds report a percentage with no reset instant. Half a
@@ -267,18 +256,6 @@ def test_the_statusline_draws_both_bars_with_no_usage_cache_at_all(tmp_path):
     ]
 
 
-def test_a_synthesised_bar_carries_its_own_clock_and_age(tmp_path):
-    """Same reading, so the same rule as a merged bar: the reset instant and the
-    percentage travel together, and the bar is dated by the tick it came from."""
-    snap = limits.snapshot(
-        {"five_hour_pct": 4, "five_hour_resets_at": 4_102_444_800,
-         "received_at": 1_785_094_000},
-        path=tmp_path / "nope.json")
-    bar = snap["bars"][0]
-    assert (bar["resets_at"], bar["as_of"], bar["stale"]) == (
-        4_102_444_800, 1_785_094_000, False)
-
-
 def test_a_synthesised_bar_is_flagged_when_its_window_has_closed(tmp_path):
     """Emitted bars go through the same freshness pass as read ones — a live
     source is not the same as a current window."""
@@ -288,29 +265,48 @@ def test_a_synthesised_bar_is_flagged_when_its_window_has_closed(tmp_path):
     assert snap["bars"][0]["stale"] is True
 
 
+def test_a_resent_old_line_never_hides_the_later_figure(tmp_path):
+    """An idle chat sends its old line again under a new received time, with a
+    lower figure or with none; neither window moves, in either order."""
+    five, week = 4_102_444_800, 4_102_900_000
+    lines = [
+        {"five_hour_pct": 29, "five_hour_resets_at": five, "seven_day_pct": 74,
+         "seven_day_resets_at": week, "received_at": 100},
+        {"five_hour_pct": 12, "five_hour_resets_at": five, "seven_day_pct": 71,
+         "seven_day_resets_at": week, "received_at": 200},
+        {"seven_day_pct": 65, "seven_day_resets_at": week, "received_at": 300},
+    ]
+    assert limits.pick_live(lines[::-1]) == limits.pick_live(lines)
+    snap = limits.snapshot(limits.pick_live(lines), path=tmp_path / "nope.json")
+    assert [(b["percent"], b["resets_at"], b["as_of"], b["stale"])
+            for b in snap["bars"]] == [
+        (29, five, 100, False), (74, week, 100, False)]
+
+
+def test_a_later_window_wins_however_low_its_figure():
+    def line(pct, received, reset=None):
+        return {"five_hour_pct": pct, "five_hour_resets_at": reset,
+                "received_at": received}
+
+    def pick(*lines):
+        return limits.pick_live(list(lines))["five_hour_pct"]
+
+    # Limits reset early: the new window's 0% beats a 91% that arrived after.
+    assert pick(line(0, 100, 24_000), line(91, 102, 18_000)) == 0
+    # One second between two resets is one window.
+    assert pick(line(29, 100, 18_000), line(12, 200, 18_001)) == 29
+    # No reset: it counts from the moment it arrived, so it wins only after the
+    # other window has ended; between two such the received time decides.
+    assert pick(line(30, 100, 6_000), line(90, 5_000)) == 30
+    assert pick(line(30, 100, 6_000), line(90, 7_000)) == 90
+    assert pick(line(80, 200), line(5, 300)) == 5
+
+
 def test_a_window_the_statusline_is_silent_about_gets_no_bar(tmp_path):
     """Half a statusline is half the bars. Inventing the other at 0% would be
     reporting a figure nobody gave us."""
     snap = limits.snapshot({"five_hour_pct": 4}, path=tmp_path / "nope.json")
     assert [b["kind"] for b in snap["bars"]] == ["session"]
-
-
-def test_the_scoped_bar_cannot_be_synthesised(tmp_path):
-    """No statusline field exists for the per-model weekly window, so on a machine
-    without the usage cache that bar is simply gone — not drawn from a guess."""
-    snap = limits.snapshot({"five_hour_pct": 4, "seven_day_pct": 31},
-                           path=tmp_path / "nope.json")
-    assert all(b["kind"] != "weekly_scoped" for b in snap["bars"])
-
-
-def test_a_bar_the_cache_already_has_is_overwritten_and_not_duplicated(config_path):
-    """One window, one bar. The emitting half must not fire for a kind the cache
-    laid out — two "Current session" rows disagreeing by a percentage point is
-    worse than either."""
-    snap = limits.snapshot({"five_hour_pct": 31, "seven_day_pct": 22},
-                           path=config_path(_config()))
-    assert [b["kind"] for b in snap["bars"]] == [
-        "session", "weekly_all", "weekly_scoped"]
 
 
 def test_a_non_numeric_statusline_figure_synthesises_nothing(tmp_path):

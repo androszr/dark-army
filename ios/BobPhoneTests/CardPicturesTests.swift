@@ -101,9 +101,23 @@ final class CardPicturesTests: XCTestCase {
                 #","question":{"id":"q1","text":"Should the old button stay?","options":["Remove it now","Keep it one release"],"details":["Recommended","For people on an older build"]}"#)),
             Shot(name: "decision-long", card: running, agent: agent(
                 #","question":{"id":"q3","text":"Which way should the old button go for people who have not updated their phone yet?","options":["Remove it now and say so in the release notes for this version","Keep it for one more release and then remove it without asking","Keep it for good and move it behind the three dots on every card","Ask each person the first time they press it after they update"],"details":["Recommended, the shortest road","For people on an older build","Nothing anybody has learnt is lost","The most work of the four"]}"#)),
+            // A question and four choices at the caps the asking tool allows
+            // (140, then 40 and 90 characters).
             Shot(name: "parked", card: card("in_progress") {
                 $0.decisionDue = true
-                $0.decisionQuestion = "Should the old button stay for one more release?"
+                let question = "Should the old button stay for people who have "
+                    + "not updated their phone yet, or go now with a line about "
+                    + "it in the notes of the next release?"
+                $0.decisionQuestion = question
+                $0.decisionChoices = DecisionChoices(
+                    question: question, more: false, risky: false,
+                    options: (1...4).map { n in
+                        let label = "Choice \(n): keep it for four more releases"
+                        let detail = "For people on an older build; nothing they "
+                            + "have learnt is lost and the notes all say when."
+                        return DecisionChoice(label: label, detail: detail,
+                                              answer: "\(label) \u{2014} \(detail)")
+                    })
             }),
             Shot(name: "open-agent", card: running, agent: agent(
                 #","question":{"id":"q2","text":"Which of these?","options":["A","B"],"multi_select":true}"#)),
@@ -249,6 +263,23 @@ final class CardPicturesTests: XCTestCase {
                     let box = try XCTUnwrap(seen.all.last { $0.0 == "changeBox" }?.1,
                                             "no change box: \(at)")
                     XCTAssertLessThan(box.height, window.height, at)
+                }
+                // A parked question and all four choices are in view at the
+                // ordinary size, with nothing scrolled.
+                if name == "parked" && variant == "glass"
+                    && !UIApplication.shared
+                        .preferredContentSizeCategory.isAccessibilityCategory {
+                    for n in 0..<4 {
+                        let option = try XCTUnwrap(
+                            seen.all.last { $0.0 == "option.\(n)" }?.1,
+                            "no choice \(n): \(at)")
+                        XCTAssertTrue(bar.insetBy(dx: -0.5, dy: -0.5).contains(option),
+                                      "choice \(option) outside the bar \(bar): \(at)")
+                    }
+                    let question = try XCTUnwrap(
+                        seen.all.last { $0.0 == "question" }?.1, "no question: \(at)")
+                    XCTAssertLessThanOrEqual(question.maxY, bar.minY + 0.5,
+                                             "question under the bar: \(at)")
                 }
                 let buttons = seen.all.filter { $0.0 == "button" }.map(\.1)
                 XCTAssertFalse(buttons.isEmpty, "no button measured: \(at)")

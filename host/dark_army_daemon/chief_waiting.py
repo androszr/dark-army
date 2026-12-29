@@ -119,7 +119,8 @@ def alone_line(line: PersonLine, heard: Optional[Heard], shown_at: float,
 @dataclass
 class Reply:
     picks: list = field(default_factory=list)
-    #: Numbers "all recommended" left: risky ones, and ones with no option.
+    #: Numbers "all recommended" left: risky ones, ones with no option and
+    #: cards' questions.
     risky: list = field(default_factory=list)
     left: list = field(default_factory=list)
     problem: str = ""
@@ -681,7 +682,9 @@ def read_reply(text: str, listed: dict, page=None) -> Reply:
             if is_risky(entry):
                 risky.append(number)
                 continue
-            if not (parts or entry.get("options")):
+            # A parked question is often hard to undo: one at a time.
+            if (entry.get("source") == "card"
+                    or not (parts or entry.get("options"))):
                 left.append(number)
                 continue
             picks.append({"number": number, "option": 0 if parts else 1,

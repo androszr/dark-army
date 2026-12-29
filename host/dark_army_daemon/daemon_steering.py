@@ -359,7 +359,7 @@ class SteeringMixin:
         await self._journal_result(
             intent, "typed" if ok else "refused", detail)
         if not ok and not (detail == session_io.PTY_DRAFT_REFUSAL
-                           and not entry.from_door):
+                           and steering.draft_refusal_waits(entry)):
             # Before the resolve blanks the words (`steer_resolve`). Dark
             # Army's own line held for a draft is still waiting, so it is not
             # listed as undelivered.

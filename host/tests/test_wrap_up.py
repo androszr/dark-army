@@ -27,9 +27,9 @@ def _daemon(monkeypatch, sent=None, result=None):
 
 
 def test_the_command_is_a_bare_slash_clear_behind_a_kill_line(monkeypatch):
-    """Ctrl-U first, for the reason auto-compact pays the same cost: the input
-    line may hold a half-typed draft, and appending to it would submit
-    something the user never wrote."""
+    """Ctrl-U first, for a stray character the box check could not see. It
+    removes one drawn row, never a whole draft: a draft is refused before
+    anything is typed (`test_draft_keeps_apart.py`)."""
     from dark_army_daemon import daemon as dm
 
     sent = []

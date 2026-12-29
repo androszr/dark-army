@@ -121,6 +121,8 @@ struct PhoneCardDetailView: View {
     @State var opened: CardWriteKind?
     /// The one question before a press that cannot be taken back.
     @State var ask: LookAsk?
+    /// The parked question's whole text, folded until pressed.
+    @State private var readAll = false
     @State var ticked: Set<Int> = []
     @State var decisionsOpen = false
     @State var instructionsOpen = false
@@ -506,6 +508,10 @@ struct PhoneCardDetailView: View {
         cardIsLive && PhoneCardAck.showsDecisionAnswer(card: card, board: board)
     }
 
+    /// The parked question is the one being answered: a session's own
+    /// question or a permission comes first in the bar and the text box.
+    var answersParked: Bool { answerOffered && sessionQuestion == nil }
+
     /// Whether this card's assistant can be typed at from here. Every term is
     /// the Mac's own answer, re-checked at the press; the last is the version
     /// marker.
@@ -592,7 +598,7 @@ struct PhoneCardDetailView: View {
     /// Which question typed words are for.
     var answerSubject: String {
         let question = sessionQuestion?.agent.question
-        return CardAnswerSubject.key(decision: answerOffered ? card.decisionQuestion : nil,
+        return CardAnswerSubject.key(decision: answersParked ? card.decisionQuestion : nil,
                                      id: question?.id ?? "", text: question?.text ?? "")
     }
 
@@ -613,7 +619,8 @@ struct PhoneCardDetailView: View {
         i.approvalOpen = approvalOpen
         i.canMessage = canMessageSession
         i.question = sessionQuestion?.shape ?? .none
-        i.parkedAnswer = answerOffered
+        i.parkedAnswer = answersParked
+        i.parkedChoices = answersParked && card.decisionChoices != nil
         i.checkOutcome = offersManualOutcome && card.manualCheckDue
         i.markChecked = cardIsLive && offersManualClear && card.manualCheckDue
         i.doneOffered = showsDoneClose
@@ -679,11 +686,18 @@ struct PhoneCardDetailView: View {
         case .message:
             return .write(writeBar(.message, cancel: nil))
         case .answers:
-            guard let question = sessionQuestion?.agent.question else {
+            if let question = sessionQuestion?.agent.question {
+                return .answers(answerOptions(question), chosen: nil, pick: { option in
+                    pickAnswer(option, question: question)
+                }, writeOwn: { opened = .answer })
+            }
+            // The press answers the question these buttons were drawn from.
+            let drawn = card
+            guard answersParked, let choices = drawn.decisionChoices else {
                 return .waiting(words: reading.short, more: menu)
             }
-            return .answers(answerOptions(question), chosen: nil, pick: { option in
-                pickAnswer(option, question: question)
+            return .answers(choiceOptions(choices), chosen: nil, pick: { option in
+                pickChoice(option, of: drawn)
             }, writeOwn: { opened = .answer })
         case .openAgent:
             return .verbs(main: LookVerb(id: "answer", title: CardVerbWords.title(.answer),
@@ -769,6 +783,37 @@ struct PhoneCardDetailView: View {
         }
     }
 
+    private func choiceOptions(_ choices: DecisionChoices) -> [LookOption] {
+        choices.options.enumerated().map { index, choice in
+            // Said in words, not only by the fill and the first place.
+            let why = index > 0 ? choice.detail
+                : choice.detail.isEmpty ? "Recommended."
+                : "Recommended. " + choice.detail
+            return LookOption(id: String(index), label: choice.label,
+                              detail: why, recommended: index == 0)
+        }
+    }
+
+    /// One press on a parked question's choice: the typed answer's own path,
+    /// asked about first where the question is risky.
+    private func pickChoice(_ option: LookOption, of drawn: BoardCard) {
+        guard let choices = drawn.decisionChoices, let index = Int(option.id),
+              choices.options.indices.contains(index) else { return }
+        let words = choices.options[index].answer
+        let fields = PhoneCardAck.decisionAnswerFields(drawn, answer: words)
+        let client = client, id = drawn.id, state = reading.kind
+        let act = {
+            PhoneAnalytics.shared.cardVerbPressed(.answer, from: "bar", state: state)
+            hold(.answer) {
+                client.enqueueHeld(action: PhoneActions.boardDecisionAnswer,
+                                   fields: fields, scope: id)
+            }
+        }
+        guard choices.risky else { return act() }
+        ask = LookAsk(id: "risky-answer", title: "Send this answer?", detail: words,
+                      act: "Send", keep: "Not yet", perform: act)
+    }
+
     private func pickAnswer(_ option: LookOption, question: AgentQuestion) {
         guard let index = Int(option.id) else { return }
         PhoneAnalytics.shared.cardVerbPressed(.answer, from: "bar", state: reading.kind)
@@ -795,7 +840,7 @@ struct PhoneCardDetailView: View {
             }
         case .answer:
             return LookWriteBar(prompt: CardBarFace.parked.words,
-                                text: answerOffered ? $decisionDraft : $ownWords,
+                                text: answersParked ? $decisionDraft : $ownWords,
                                 mic: "card-answer-\(card.id)", cancel: cancel) {
                 sendWrittenAnswer()
             }
@@ -816,7 +861,7 @@ struct PhoneCardDetailView: View {
     private func sendWrittenAnswer() {
         PhoneAnalytics.shared.cardVerbPressed(.answer, from: "bar", state: reading.kind)
         let client = client, id = card.id
-        if answerOffered {
+        if answersParked {
             // The echo is the question on the live card at this tap.
             let fields = PhoneCardAck.decisionAnswerFields(
                 card, answer: String(decisionDraft.prefix(1000)))
@@ -1771,8 +1816,13 @@ struct PhoneCardDetailView: View {
         // Words typed for one question are never sent to another.
         .onChange(of: answerSubject) { _, _ in
             ownWords = ""
-            decisionDraft = ""
             if opened == .answer { opened = nil }
+        }
+        // A permission or a pop-up coming and going leaves the parked
+        // answer's words where they are.
+        .onChange(of: card.decisionQuestion) { _, _ in
+            decisionDraft = ""
+            readAll = false
         }
         .onChange(of: card.startWhenPlanned) { _, landed in
             if pendingStartWhenPlanned == landed { pendingStartWhenPlanned = nil }
@@ -1781,6 +1831,7 @@ struct PhoneCardDetailView: View {
         // last one's presses, pages or text.
         .onChange(of: seed.id) { _, _ in
             pendingStartWhenPlanned = nil
+            decisionDraft = ""
             changes = nil
             changesFailed = false
             openChangeFile = nil
@@ -1903,10 +1954,10 @@ struct PhoneCardDetailView: View {
         if nextAction == .start, let readiness = card.readiness {
             CardReadinessList(readiness: readiness)
         }
-        if card.decisionDue && !card.decisionQuestion.isEmpty {
-            questionText(card.decisionQuestion)
-        } else if let question = sessionQuestion?.agent.question, !question.text.isEmpty {
+        if let question = sessionQuestion?.agent.question, !question.text.isEmpty {
             questionText(question.text)
+        } else if card.decisionDue && !card.decisionQuestion.isEmpty {
+            parkedQuestion
         } else if !card.decisionQuestion.isEmpty && !card.decisionAnswer.isEmpty {
             prose("You answered: \(card.decisionAnswer)", ink: Look.muted)
         }
@@ -1965,6 +2016,32 @@ struct PhoneCardDetailView: View {
             .textSelection(.enabled)
             .fixedSize(horizontal: false, vertical: true)
             .accessibilityAddTraits(.isHeader)
+            .lookProbe("question")
+    }
+
+    /// The parked question: the Mac's short one over its choices, with the
+    /// whole text folded away; a long one with none is read as prose.
+    @ViewBuilder
+    private var parkedQuestion: some View {
+        if let choices = card.decisionChoices {
+            questionText(choices.question)
+            if choices.more && choices.risky {
+                // What would be lost is never left folded away.
+                prose(card.decisionQuestion)
+            } else if choices.more {
+                DecryptButton { readAll.toggle() } label: {
+                    Label("Read all of it",
+                          systemImage: readAll ? "chevron.down" : "chevron.right")
+                }
+                .buttonStyle(.look(.plain, .small))
+                .accessibilityValue(readAll ? "open" : "closed")
+                if readAll { prose(card.decisionQuestion) }
+            }
+        } else if card.decisionQuestion.count > 200 {
+            prose(card.decisionQuestion)
+        } else {
+            questionText(card.decisionQuestion)
+        }
     }
 
     /// The journey's dots, or a goal card's mission map in their place.

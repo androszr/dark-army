@@ -229,8 +229,9 @@ they did not have:
   data) that the plan and the card do not settle. Same no-`card_id` shape and
   resolution as `dark_army_needs_manual_check` (message
   `board_decision_request`, `_board_request_session_fresh`, the batch
-  positional rule); the arguments are `question`, clamped to 1000
-  characters, and an optional `mark` whose one value `routine` lets a Lead or
+  positional rule); the arguments are `question` (clamped to 1000
+  characters), the optional `detail` and `choices` (*A decision's choices*,
+  below) and an optional `mark` whose one value `routine` lets a Lead or
   the Chief Agent settle it (`docs/chief-agent.md`, *A card's question goes to
   its Lead first*); omitted or anything else, it is the person's. A question
   asking for a higher test limit is refused and nothing is stored
@@ -259,6 +260,43 @@ they did not have:
   ones through this tool; the goal holds while a child waits and the pilot is
   woken once (`_goal_decision`); on a goal with a route, only the steps
   that depend on it wait.
+
+  **A decision's choices** (`plans/2026-12-28-phone-one-press-answers.md`).
+  `choices` is 2 to 4 `{label (40), detail (90)}`, recommended first; with
+  them `question` is at most 140 characters. The tool writes one form into the
+  same stored string, so the echo, the routine stamp, the word screens and the
+  next start read every choice:
+
+      <question>
+
+      <detail>
+
+      (1) <label> (recommended) — <why>
+      (2) <label> — <why>
+
+  It joins white space, drops hidden characters, turns `(2)` inside a part
+  into `2`, and moves the one label marked "(recommended)" to the front. A
+  label with no detail that the reader would part (a colon, a dash, a stop)
+  ends in ` —`, and a ` — ` inside a label is written ` – `. Two
+  marked, equal labels, a wrong count, a part over its length or a whole of
+  1000 characters or more is refused and nothing is stored: the text is never
+  cut. **Sent back once**: without `choices`, a text that lists options
+  (`(1)` and `(2)`; lines opening `1.` and `2.`; `A)` and `B)`; "Options:")
+  is answered once per process with "send them as choices"; the next call is
+  taken as it is. The daemon message is unchanged.
+  `decision_choices.read` alone decides whether a stored text has choices: 2
+  to 4 marks from `(1)` in order with white space round each and no other
+  `(<number>)`, exactly one `(recommended)`, `(recommended; …)` or
+  `(recommended, …)` inside a choice, words before the list, each choice at
+  most 200 characters, no hidden character. Anything else stays text. A
+  choice is parted at its first ` — ` before any other dash or colon.
+  `risky` is `decision_choices.risky` (the chat's words, forms of delete,
+  erase, remove, drop, wipe, destroy, overwrite, push, deploy, release,
+  publish, spend, buy, pay, purchase, force and cost, a sum of money,
+  "cannot" or "can never be undone", "irreversible") or the card's kept risky mark. The
+  board publishes `decision_choices` (`question`, `more`, `risky`,
+  `options[{label, detail, answer}]`, recommended first) on a card whose
+  decision is due; `answer` is the words a press sends. Nothing is stored.
 - `dark_army_answer_card` — one message onto the thread of the card Dark Army just
   asked about. Same no-`card_id` shape; changes nothing else.
   **In a batch it answers the card the session is on** (29 Sep 2026): the open

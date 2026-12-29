@@ -194,6 +194,18 @@ MESSAGE_KINDS = frozenset({"reply", "card_message", "card_ask",
                            "terminal_line"})
 
 
+def draft_refusal_waits(entry) -> bool:
+    """Whether a line refused for a person's draft is still waiting, and so is
+    not listed as not delivered: Dark Army's own, which its sender tries again.
+    A person's words, a card message and a Wrap up or Low priority press
+    (no `work`: Dark Army's own chores carry one) are not tried again, and
+    their caller may already have been answered "queued"."""
+    if entry.from_door or entry.kind == "card_message":
+        return False
+    return not (entry.kind in ("wrap_up", "low_priority")
+                and entry.work is None)
+
+
 @dataclass(frozen=True)
 class Caller:
     """Who is pressing: `"mac"` (the loopback door) or `"phone"` (a sealed

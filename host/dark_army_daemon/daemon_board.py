@@ -57,6 +57,7 @@ from . import factory_fix
 from . import scout_agent as scout_mod
 from . import card_change_request
 from . import card_line_notes
+from . import decision_choices
 from . import decision_delivery
 from . import card_run_steps
 from . import card_size
@@ -111,6 +112,7 @@ from . import scout_report
 from . import scouting
 from . import session_io
 from . import steering
+from . import input_draft
 from . import subprocess_env
 from . import taste_canvas
 from . import trust_marks
@@ -2004,6 +2006,9 @@ class BoardVerbsMixin:
         # The one predicate the gate, the hold and the goal share, composed
         # once here; both clients draw it and never re-derive it.
         out["decision_due"] = self._lead_decision_due(out)
+        choices = self._decision_choices_view(out)
+        if choices:
+            out["decision_choices"] = choices
         # An answer the waiting agent has not had, in the daemon's words;
         # absent where there is nothing to say.
         if (decision_delivery.undelivered(out)
@@ -2763,6 +2768,9 @@ class BoardVerbsMixin:
         if told is not None:
             self._card_leads_told = told()
         await loop.run_in_executor(None, self._refresh_board_state)
+        settle = getattr(self, "_lead_settle_answered", None)
+        if settle is not None:
+            settle()
         forget = getattr(self, "_chief_forget_stops", None)
         if forget is not None:
             forget()
@@ -3919,6 +3927,38 @@ class BoardVerbsMixin:
             str(card.get("closed_by") or card.get("session_id") or ""))
         return True, "marked as checked"
 
+    def _decision_choices_view(self, card: dict) -> dict:
+        """The waiting question's choices as both clients draw them, `{}`
+        where it has none. Nothing is stored; the risky marks are read as a
+        copy, this running off the loop."""
+        if not card.get("decision_due"):
+            return {}
+        text = str(card.get("decision_question") or "")
+        read = decision_choices.read(text)
+        if not read:
+            return {}
+        marks = list((self.__dict__.get("_chief") or {}).get("risky_marks")
+                     or [])
+        return {
+            "question": read["question"], "more": read["more"],
+            "risky": (decision_choices.risky(text)
+                      or f"card:{card.get('id')}" in marks),
+            "options": [{**o, "answer": chief_mod.answer_words(read, n)}
+                        for n, o in enumerate(read["options"], 1)]}
+
+    @staticmethod
+    def _decision_outcome(question: str, answer: str) -> str:
+        """Which offered choice an answer was, as a word for the diary."""
+        read = decision_choices.read(question)
+        if not read:
+            return "none"
+        offered = [" ".join(chief_mod.answer_words(read, n).split())
+                   for n in range(1, len(read["options"]) + 1)]
+        said = " ".join(answer.split())
+        if said not in offered:
+            return "own_words"
+        return "recommended" if said == offered[0] else "other"
+
     async def flag_decision_by_session(self, session_id: str,
                                        question: str,
                                        mark: str = "") -> tuple:
@@ -3979,8 +4019,11 @@ class BoardVerbsMixin:
             else:
                 status = route_push.send(self, "needs").split(":")[0]
                 self._decision_buzzed[cid] = (fp, time.time())
+            read = decision_choices.read(
+                str(card.get("decision_question") or ""))
             self._log_card_event(card, "card_decision",
-                                 session_id=session_id, status=status)
+                                 session_id=session_id, status=status,
+                                 count=len(read.get("options") or []))
             await self._wake_surfaces()
         return card, detail
 
@@ -4025,7 +4068,9 @@ class BoardVerbsMixin:
         # Names the card only, never the question or the answer; the wait
         # is a number, absent where a restart lost the stamp.
         stamp = self._decision_buzzed.pop(card_id, None)
-        detail_extra = {}
+        detail_extra = {"outcome": self._decision_outcome(
+            str(card.get("decision_question") or ""),
+            str(card.get("decision_answer") or ""))}
         if stamp:
             detail_extra["duration_seconds"] = max(
                 0, round(time.time() - stamp[1]))
@@ -9615,12 +9660,14 @@ class BoardVerbsMixin:
         Dark Army itself started for this card, while that card's link is live".
         Neither surface passes a session id.
 
-        Eight refusals, in the order the code runs them, each its own sentence
+        Nine refusals, in the order the code runs them, each its own sentence
         because a person turned down needs to know which one it was: an empty
         box, a message that would run as a command, a message of more than one
         line, a message over `MAX_REPLY_CHARS`, nothing working the card, an
         assistant Dark Army cannot type at, a permission prompt already on that
-        terminal, and a *question* already on that terminal.
+        terminal, a *question* already on that terminal, and unsent words of the
+        person's in that terminal's input box (`TERMINAL_DRAFT_REFUSAL`): the
+        message is refused, never held, and nothing of the draft is touched.
 
         Four of them are not tidiness. `send_text` appends a newline, so an
         embedded one submits the head of the message at a prompt that has
@@ -9768,6 +9815,10 @@ class BoardVerbsMixin:
                         or self._questions.get(sid)
                         or self._pending_questions.get(sid))
 
+        # Never into a person's draft. Clearing Dark Army's own words takes
+        # time, so the judge and the dialogs are asked after it.
+        if not await self._input_line_ready(sid, route="card"):
+            return False, _D.TERMINAL_DRAFT_REFUSAL, "", False, ""
         if not still_clear():
             if dropped:
                 return False, lead_route.refusal_words(dropped[0]), dropped[0], False, ""
@@ -9776,8 +9827,9 @@ class BoardVerbsMixin:
                        else _D.CARD_MESSAGE_QUESTION_REFUSAL)
             return False, refusal, "question_open", False, ""
         self._lead_own_typed(sid)
-        result = await session_io.send_text(
-            pid, "", _D.INPUT_LINE_CLEAR + typed, still_clear=still_clear)
+        with steering.composing():
+            result = await session_io.send_text(
+                pid, "", _D.INPUT_LINE_CLEAR + typed, still_clear=still_clear)
         sent = bool(result and result.get("sent"))
         if not sent:
             self._lead_own_untyped(sid)
@@ -9787,9 +9839,16 @@ class BoardVerbsMixin:
                     and not self._answer_hint_on(
                         self._pty_handle_for(sid) or "")):
                 # No dialog owns the line: take the unsent words off it.
-                cleared = await session_io.send_text(
-                    pid, "", _D.INPUT_LINE_CLEAR, newline=False)
-                left = not (cleared and cleared.get("sent"))
+                # One Ctrl-U removes one drawn row, so where the box can be
+                # read, the read-back clear takes them all.
+                handle = self._draft_handle(sid)
+                if (handle and self._read_input_box(handle).state
+                        == input_draft.DRAFT):
+                    left = not await self._clear_own_words(handle, sid)
+                else:
+                    cleared = await session_io.send_text(
+                        pid, "", _D.INPUT_LINE_CLEAR, newline=False)
+                    left = not (cleared and cleared.get("sent"))
             return False, lead_route.refusal_words(dropped[0]), dropped[0], left, ""
         if not sent:
             return (False, _D._typed_nothing_refusal(result)
@@ -9889,6 +9948,14 @@ class BoardVerbsMixin:
                             or self._questions.get(sid)
                             or self._pending_questions.get(sid))
 
+            # Refused, never held, over a person's draft. These words stay
+            # unmarked (not composed): Dark Army never clears them.
+            if not await self._input_line_ready(sid, route="card"):
+                return False, _D.TERMINAL_DRAFT_REFUSAL
+            if sid in self._prompts_by_session():
+                return False, _D.PROMPT_BLOCKED_REFUSAL
+            if self._questions.get(sid) or self._pending_questions.get(sid):
+                return False, _D.CARD_MESSAGE_QUESTION_REFUSAL
             self._lead_person_words(sid)
             result = await session_io.send_text(
                 pid, "", _D.INPUT_LINE_CLEAR + typed, still_clear=still_clear)
@@ -15565,7 +15632,8 @@ class BoardVerbsMixin:
 
         With "Use more than one Claude account" off this is Main's, from the
         live Claude rows (`limits.claude_payloads` filters Grok and every
-        other account out), exactly as before. On, it is the account
+        other account out) and the remembered reading
+        (`launch_accounts.reading`). On, it is the account
         `_launch_account_for("claude", ceiling=share, unknown_holds=True)`
         chooses — the one `_flush_goal_starts` then launches on with the same
         ceiling — so the gate and the launch judge one account, at one share
@@ -15580,8 +15648,9 @@ class BoardVerbsMixin:
             self._agents_snapshot_cache or {})
         rows = [agent for group in snapshot.values() if isinstance(group, list)
                 for agent in group]
-        return goals.window_reading(limits.pick_live(
-            limits.claude_payloads(rows, account="")))
+        return goals.window_reading(launch_accounts.reading(
+            launch_accounts.MAIN_ID, limits.claude_payloads(rows, account=""),
+            self._account_ledger, time.time()))
 
     @staticmethod
     def _goal_share(goal: dict) -> int:
@@ -16567,7 +16636,8 @@ class BoardVerbsMixin:
     async def _type_goal_wake(self, session_id: str, line: str) -> str:
         """Type an autopilot line into a stopped pilot's own terminal, in its
         steering lane behind anything already waiting there. `"typed"`,
-        `"busy"` (the pilot is mid-turn or a dialog owns its input line) or
+        `"busy"` (the pilot is mid-turn, a dialog owns its input line, or a
+        person's unsent words sit in its box) or
         `""` (no running goal, a Codex pilot, nothing to type at, or the
         typing refused). Never raises.
 
@@ -16581,7 +16651,14 @@ class BoardVerbsMixin:
                          if str(c.get("kind") or "") == goals.KIND_GOAL
                          and goals.goal_running(c)), None)
             if goal is None:
+                self._goal_draft_since().pop(session_id, None)
                 return ""
+            drafted = self._input_draft(session_id)
+            if not drafted and not self._own_words_in_box(
+                    self._draft_handle(session_id)):
+                # The box is clear: a later draft can be told again. Dark
+                # Army's own words that would not clear still hold the wake.
+                self._goal_draft_since().pop(session_id, None)
             if (self._reconciled_categories().get(session_id)
                     not in ("waiting", "sleeping")
                     or session_id in self._prompts_by_session()
@@ -16595,10 +16672,22 @@ class BoardVerbsMixin:
             text = " ".join(text.split()).lstrip("/ ")[:self.MAX_REPLY_CHARS]
             if not text:
                 return ""
+            if drafted:
+                self._note_draft_held(session_id, route="wake")
+                await self._goal_draft_waits(session_id, goal)
+                return "busy"
             ok, detail = await self._steer(
                 "goal_wake", session_id, {},
                 work=lambda: self._goal_wake_now(session_id, text))
+            if not ok and detail == _D.TERMINAL_DRAFT_REFUSAL:
+                await self._goal_draft_waits(session_id, goal)
+                return "busy"
+            if not ok and detail == _D.TERMINAL_WINDOW_REFUSAL:
+                # Claude Code's own window over the box: try again later,
+                # never swap the pilot for it.
+                return "busy"
             if ok:
+                self._goal_draft_since().pop(session_id, None)
                 logger.info("autopilot: woke the pilot %s of goal %s in its "
                             "terminal", session_id[:8], str(goal["id"])[:8])
                 return "typed"
@@ -16609,6 +16698,34 @@ class BoardVerbsMixin:
             logger.warning("autopilot could not type a wake into the pilot %s",
                            session_id[:8], exc_info=True)
             return ""
+
+    #: How long a draft may hold a wake before the goal's thread says so.
+    GOAL_DRAFT_NOTE_SECONDS = 300.0
+
+    def _goal_draft_since(self) -> dict:
+        """`{session_id: {"since", "told"}}` for pilots whose draft holds a
+        wake. Memory only."""
+        return self.__dict__.setdefault("_goal_draft_held", {})
+
+    async def _goal_draft_waits(self, session_id: str, goal: dict) -> None:
+        """A wake is held for unsent words in the pilot's box: logged once per
+        hold, and after `GOAL_DRAFT_NOTE_SECONDS` said once on the goal."""
+        held = self._goal_draft_since()
+        record = held.get(session_id)
+        if record is None:
+            record = held[session_id] = {"since": time.monotonic(),
+                                         "told": False}
+            logger.info("autopilot: a wake waits for the draft in the pilot "
+                        "%s's terminal", session_id[:8])
+        if (not record["told"] and time.monotonic() - record["since"]
+                >= self.GOAL_DRAFT_NOTE_SECONDS):
+            record["told"] = True
+            await self._goal_thread_note(
+                str(goal["id"]),
+                "Autopilot is waiting: there are unsent words in the pilot's "
+                "terminal. Send or clear them and it carries on.")
+            # The goal card's thread count moved: both clients are told.
+            await self._publish_board()
 
     async def _goal_wake_now(self, session_id: str, text: str) -> tuple:
         """`_type_goal_wake`'s typing, at its turn in the lane: the dialog
@@ -16630,9 +16747,14 @@ class BoardVerbsMixin:
             pid = self._roster_pid(session_id)
         if not pid:
             return False, _D.CARD_MESSAGE_NO_PID_REFUSAL
+        if not await self._input_line_ready(session_id, route="wake"):
+            return False, _D.TERMINAL_DRAFT_REFUSAL
+        if not clear():
+            return False, _D.PROMPT_BLOCKED_REFUSAL
         self._lead_own_typed(session_id)
-        result = await session_io.send_text(
-            pid, "", _D.INPUT_LINE_CLEAR + text, still_clear=clear)
+        with steering.composing():
+            result = await session_io.send_text(
+                pid, "", _D.INPUT_LINE_CLEAR + text, still_clear=clear)
         if not (result and result.get("sent")):
             self._lead_own_untyped(session_id)
             return False, (_D._typed_nothing_refusal(result)
@@ -16655,7 +16777,9 @@ class BoardVerbsMixin:
                 return ""
             if (self._reconciled_categories().get(session_id)
                     not in ("waiting", "sleeping")
-                    or session_id in self._prompts_by_session()):
+                    or session_id in self._prompts_by_session()
+                    # Closing the tab would lose the person's unsent words.
+                    or self._input_draft(session_id)):
                 return "busy"
             gid = str(goal["id"])
             ok, detail = await self.close_session_terminal(

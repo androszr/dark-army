@@ -577,6 +577,31 @@ extension DecodeToleranceTests {
             BoardCard.self,
             #"{"id": "a", "title": "t", "decision_question": "Drop it?", "decision_due": false}"#)
         XCTAssertFalse(held.decisionDue)
+
+        // The choices: absent and damaged are none, never a lost card; a
+        // press is built from the card its buttons were drawn from.
+        XCTAssertNil(due.decisionChoices)
+        let notAnObject = try decode(
+            BoardCard.self,
+            #"{"id": "a", "title": "kept", "decision_choices": 7}"#)
+        XCTAssertNil(notAnObject.decisionChoices)
+        XCTAssertEqual(notAnObject.title, "kept")
+        let oneChoice = try decode(
+            BoardCard.self,
+            #"{"id": "a", "title": "t", "decision_choices": {"question": "q", "options": [{"label": "x", "answer": "x"}]}}"#)
+        XCTAssertNil(oneChoice.decisionChoices)
+        let full = try decode(
+            BoardCard.self,
+            #"{"id": "a", "title": "t", "decision_question": "Which? (1) a (2) b", "decision_choices": {"question": "Which?", "more": true, "risky": true, "options": [{"label": "Keep", "detail": "", "answer": "Keep"}, {"label": "Drop", "detail": "gone", "answer": "Drop it"}]}}"#)
+        let choices = try XCTUnwrap(full.decisionChoices)
+        XCTAssertEqual(choices.question, "Which?")
+        XCTAssertTrue(choices.more)
+        XCTAssertTrue(choices.risky)
+        XCTAssertEqual(choices.options.map(\.label), ["Keep", "Drop"])
+        XCTAssertEqual(
+            PhoneCardAck.decisionAnswerFields(full, answer: choices.options[1].answer),
+            ["card_id": "a", "answer": "Drop it",
+             "expected_decision_question": "Which? (1) a (2) b"])
     }
 
     func testTheUndeliveredSentenceDecodesTolerantly() throws {
