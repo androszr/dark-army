@@ -967,10 +967,14 @@ the cent, and `push.js` checks them again (`FLEET_INT_KEYS` / `FLEET_USD_KEYS`) 
 `activity_shape` (`relay.note_activity_token`'s optional `shape`, default
 1; `register_activity_token` accepts 1 or 2, an int or a decimal string,
 and stores nothing on any other) and is never on a snapshot. A shape-2
-picture that differs from the last landed one only in the figures
-(`FIGURE_KEYS`, the two rates included) waits `LIVE_ACTIVITY_FIGURES_INTERVAL_SECONDS` (60) so a
-figures tick cannot spend the bucket the buzz shares; a count, the face
-or the event is sent at once. A mailbox that learned the fields answers
+picture that differs only in the figures (`FIGURE_KEYS`, the two rates
+included) or in helpers (`working` is sessions plus helpers) waits
+`LIVE_ACTIVITY_FIGURES_INTERVAL_SECONDS` (60), measured against the last
+landed card, one in flight or one refused, so neither a figures tick nor a
+helper can spend the bucket the buzz shares; it leaves on the first agents
+pass after that. A session, another count, the face or the event is sent at
+once. The sessions without helpers are noted beside each state as
+`SESSIONS_KEY`, which is memory and never on the wire. A mailbox that learned the fields answers
 the activity leg `ok shape=2` (the alert leg still answers `ok`); a landed
 fleet update whose reply lacks that marker is logged once per run — the
 mailbox drops the fleet figures, redeploy the relay folder — and the phone

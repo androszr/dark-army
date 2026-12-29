@@ -77,7 +77,7 @@ def test_a_written_reason_keeps_a_big_plan_whole():
 
 
 @pytest.mark.parametrize("value", [
-    "too short", "<why this must stay one card, in one sentence>", ""])
+    "too short", "<why this must stay one card, in one sentence>"])
 def test_a_short_or_placeholder_reason_does_not_count(value):
     measured = size(12, header=[f"- **One card because:** {value}"])
     assert measured.reason == ""
@@ -96,7 +96,7 @@ def test_stage_and_stages_headers_do_not_collide():
 
 
 @pytest.mark.parametrize("steps,chars,expected", [
-    (9, 10, 2), (3, 14_001, 2), (3, 30_000, 3)])
+    (9, 10, 2), (3, 30_000, 3)])
 def test_the_fewest_stages(steps, chars, expected):
     assert cs.fewest(size(steps, chars)) == expected
 

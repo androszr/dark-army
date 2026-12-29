@@ -2960,7 +2960,10 @@ a live-card leg*. Pinned by `LiveActivityRuleTests`,
 `NeedsYouActivityStateTests`, `test_phone_widget.py` and
 `test_live_activity.py`.
 
-**The card is the fleet, and the waiter sits on top.** The card is up while
+**The card is the fleet, and the waiter sits on top.** Its `working` is
+working agents and their helpers (`Counts.workingWithHelpers`, the Mac's
+`fleet_state`, the menu-bar strip's rule); the card and a widget can differ
+until each next updates. The card is up, by sessions and waiters alone, while
 `working + attention > 0` (`NeedsYouActivityRule.isUp`, the strip's own
 counts, read on the phone as `snapshot.counts` — the home-screen tile's
 own numbers, never re-derived) and ends when that sum is 0, so a fleet of

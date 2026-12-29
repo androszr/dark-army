@@ -249,6 +249,7 @@ def test_cards_read_the_published_flag_and_keep_the_empty_state_honest():
     source = _read(NEEDS)
     assert "let items = client.decisionItems.filter" in source
     assert "AskRules.emptyPage(" in source
+    assert "working: snapshot.counts.workingWithHelpers," in source
     assert '"All clear"' in _read(PHONE / "AskRules.swift")
     assert "PhoneInboxRoute.open" in source
     assert "PhoneBoardCard" not in source
