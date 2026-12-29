@@ -196,11 +196,17 @@ enum MessageFieldDesk {
     static let startWords =
         "This is the start of the session. Anything earlier is in the terminal."
 
-    static func emptyTitle(chat: Chat, name: String) -> String {
+    /// An agent's chat says what is happening (`CommChat.quietTitle`); a
+    /// lead's and the Chief's invite a question.
+    static func emptyTitle(chat: Chat, name: String, running: Bool = false,
+                           asking: Bool = false, steps: Int = 0,
+                           carded: Bool = false) -> String {
         switch chat {
         case .chief: return "Ask the Chief Agent anything"
         case .lead: return "Ask \(short(name)) anything"
-        case .agent: return "Nothing said here yet"
+        case .agent:
+            return CommChat.quietTitle(name: name, running: running, asking: asking,
+                                       steps: steps, carded: carded)
         }
     }
 

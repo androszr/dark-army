@@ -4,7 +4,7 @@ import XCTest
 @testable import BobPanel
 
 /// The chats in each of their states, pictured when `DARK_ARMY_LOOK_OUT` is
-/// set: 50 pictures and a page that puts each beside its drawing
+/// set: 54 pictures and a page that puts each beside its drawing
 /// (`DARK_ARMY_LOOK_DRAWINGS`). Every word is made up and the client is never
 /// started.
 @MainActor
@@ -27,6 +27,8 @@ final class ChatLookPicturesTests: XCTestCase {
         var solid = false
         /// The status line drawn alone, once per state.
         var lines = false
+        /// The card that started the run, as the board holds it.
+        var card: (kind: String, origin: String)?
     }
 
     private static let session = "chat-look"
@@ -87,6 +89,15 @@ final class ChatLookPicturesTests: XCTestCase {
         .init(name: "empty-chief", drawing: "agents-chat-empty", who: .chief, width: 520),
         .init(name: "empty-lead", drawing: "agents-chat-empty", who: .lead, width: 520),
         .init(name: "empty-agent", drawing: "agents-chat-empty", width: 520),
+        .init(name: "started-scout", drawing: "agents-chat-empty", width: 520,
+              turns: [CommChat.Turn(seq: 0, kind: "tool", ts: Date().timeIntervalSince1970 - 20,
+                                    text: "", tool: "Bash",
+                                    brief: "List project files")],
+              working: true, card: ("scout", "card-start")),
+        .init(name: "build-opening", drawing: "agents-chat", turns: [
+            said(0, "user", "Plan: /tmp/plan.md\n\nRead that plan first, then build it."),
+            said(1, "agent", "I read the plan and started on the first step."),
+        ], working: true, card: ("", "card-start")),
         .init(name: "loading", drawing: "agents-chat-loading", loaded: false),
         .init(name: "failed", drawing: "agents-chat-loading", loaded: false, down: true),
         .init(name: "link-lost", drawing: "agents-chat-link-lost", turns: talk, down: true),
@@ -210,6 +221,16 @@ final class ChatLookPicturesTests: XCTestCase {
                  "description": "Run the tests", "input_preview": "swift test"}
                 """.utf8))
             snap.permissions = [prompt!]
+        }
+        if let started = shot.card {
+            let card = try JSONDecoder().decode(BoardCard.self, from: Data("""
+                {"id": "c1", "title": "Draw the forecast offline", "kind": "\(started.kind)",
+                 "summary": "Keep the last forecast on the phone and show when it was read."}
+                """.utf8))
+            agent.originBy = started.origin
+            agent.originCard = card.id
+            snap.agents.running = [agent]
+            snap.board.cards = [card]
         }
         client.apply(snap, normalized: "one", via: "test")
         let appearance: NSAppearance.Name = look == "light" ? .aqua : .darkAqua

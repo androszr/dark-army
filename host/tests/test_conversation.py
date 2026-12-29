@@ -167,6 +167,8 @@ def test_tool_turns_carry_a_brief_and_results_carry_a_summary_never_the_bytes():
     assert len(row["text"]) <= RESULT_SUMMARY_CHARS
     assert blob not in row["text"]
     assert tool_brief("Bash", {"command": "ls -la"}) == "ls -la"
+    assert tool_brief("Bash", {"command": "ls -la",
+                               "description": "List project files"}) == "List project files"
     assert tool_brief("Read", {"file_path": "a.py"}) == "a.py"
     assert tool_brief("Mystery", {"other": "first string"}) == "first string"
     assert len(tool_brief("Bash", {"command": "c" * 400})) == TOOL_BRIEF_CHARS

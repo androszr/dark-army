@@ -254,6 +254,24 @@ that was sent, so the chat shows it above the answer and both apps' "sent"
 mark settles. Every other command stays out: the record does not say who
 typed it, and Dark Army types some itself (`/buildidea` opens a card).
 
+**A card's chat opens with the card's request** (`CommChat.cardRequest`, both
+clients): what kind of run it is, the card's title and its summary, read from
+the board and never from the transcript, so it is there before the agent's
+first word and stays above it, as the card's and never as a bubble of the
+person's. The card is the one the row's `origin_card` names (a `card-`
+origin), else the one bound to the session; a row with no origin names one only
+where its provider stamps none (Codex, Grok). `SHOWN_COMMANDS` stays closed.
+What Dark Army typed in plain words to start the run (`openingId`: turn 0 of a
+card's chat) folds as *Opening instructions*, by place and by card, not by the
+`foldLeads` list; a scout, plan or goal run folds it only when it starts with a
+slash or with one of `plainOpeningHeads` (`plain_prompts`' heads, a plan's split,
+an account hand-off), because its own line was dropped.
+An empty chat says what is happening (`quietTitle`: waiting for you, working,
+not written yet) and *Nothing said here yet* only when nothing has happened;
+under a request it is one quiet line, and none while the working line speaks.
+That line names the step in plain words (`stepWords`), a command by the
+description the agent gave it (`conversation.tool_brief`).
+
 ## The route (`comm_complete.py`)
 
 Loopback `GET /api/comm/complete?session=&kind=slash|file&q=`: **desk token**
