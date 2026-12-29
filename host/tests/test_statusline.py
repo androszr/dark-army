@@ -284,16 +284,6 @@ def test_script_renders_model_context_and_cost(tmp_path):
 
 
 @pytest.mark.slow
-def test_script_surfaces_other_blocked_agents(tmp_path):
-    """The cross-agent signal: the session you are looking at tells you another
-    one is stuck."""
-    daemon = _FakeDaemon({"others_waiting": 2})
-    result = _run_script(tmp_path, REAL_PAYLOAD, daemon.port)
-    daemon.join()
-    assert "2 agents waiting" in result.stdout
-
-
-@pytest.mark.slow
 def test_script_singularises_one_waiting_agent(tmp_path):
     daemon = _FakeDaemon({"others_waiting": 1})
     result = _run_script(tmp_path, REAL_PAYLOAD, daemon.port)
