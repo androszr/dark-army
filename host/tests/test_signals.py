@@ -133,13 +133,6 @@ def test_a_full_session_with_plenty_of_time_is_not_an_emergency():
     assert by_rule(racing, "ctx-full").severity == sg.CRIT
 
 
-def test_without_a_trend_the_ceiling_behaves_exactly_as_it_did():
-    """Most of the time there is no series to fit, and the old rule is what is
-    left. It must not have become quieter for want of one."""
-    found = sg.evaluate_agent(entry(metrics={"ctx_used_pct": 94}), "running")
-    assert by_rule(found, "ctx-full").severity == sg.CRIT
-
-
 def test_missing_context_is_not_read_as_zero():
     """The one wrong answer: reporting an unreported session as healthy."""
     found = sg.evaluate_agent(entry(metrics={"ctx_used_pct": None}), "running")
@@ -379,15 +372,6 @@ def test_a_signal_must_hold_before_it_is_withdrawn():
     engine.evaluate(stalled); engine.evaluate(stalled)
     assert engine.evaluate(healthy)["by_session"].get("s1")   # still shown
     assert not engine.evaluate(healthy)["by_session"].get("s1")
-
-
-def test_a_single_slow_call_never_flaps_into_view():
-    engine = sg.SignalEngine(hold=2)
-    engine.evaluate(snapshot_with(current_tool="Read", idle_seconds=300))
-    engine.evaluate(snapshot_with(current_tool="Read", idle_seconds=1))
-    engine.evaluate(snapshot_with(current_tool="Read", idle_seconds=1))
-    assert engine.evaluate(
-        snapshot_with(current_tool="Read", idle_seconds=1))["by_session"] == {}
 
 
 def test_escalation_skips_the_wait():

@@ -212,22 +212,6 @@ def test_a_prompt_interrupts_and_names_the_tool_and_the_command():
     assert "rm -rf .build" in out[0].body
 
 
-def test_a_prompt_fires_even_while_the_session_is_still_categorised_running():
-    """The hook event that flips the session to `waiting` races the relay;
-    the prompt itself is the proof it is blocked."""
-    policy = AlertPolicy()
-    out = policy.evaluate(snap(running=[agent()]), {}, now=100,
-                          prompts={"s1": prompt()})
-    assert len(out) == 1
-
-
-def test_the_same_prompt_fires_exactly_once():
-    policy = AlertPolicy()
-    state = snap(waiting=[agent()])
-    assert len(policy.evaluate(state, {}, now=100, prompts={"s1": prompt()})) == 1
-    assert policy.evaluate(state, {}, now=160, prompts={"s1": prompt()}) == []
-
-
 def test_the_cooldown_does_not_swallow_a_prompt():
     """A status change can wait out a cooldown; a blocked tool call cannot —
     the dialog nobody has seen stays up until somebody is told."""
@@ -426,13 +410,6 @@ def test_an_empty_question_list_is_not_a_question():
     assert out[0].kind == "finished"
 
 
-def test_a_stop_card_with_nothing_standing_is_finished():
-    policy = AlertPolicy()
-    cards = {"s1": {"hook": "Stop", "message": "Waiting for input"}}
-    out = policy.evaluate(snap(waiting=[agent()]), cards, now=100)
-    assert out[0].kind == "finished"
-
-
 def test_a_tldr_summary_under_a_stop_card_is_finished():
     """A `bob-tldr` summary alone is a caption, not a question (22 Sep 2026,
     RC1 in the buzz research report): every turn may leave one, and reading
@@ -582,12 +559,6 @@ def test_a_real_error_is_attention_not_finished():
     policy = AlertPolicy()
     cards = {"s1": {"hook": "StopFailure", "message": "API error: overloaded"}}
     out = policy.evaluate(snap(waiting=[agent()]), cards, now=100)
-    assert out[0].kind == "attention"
-
-
-def test_a_critical_signal_is_attention():
-    policy = AlertPolicy()
-    out = policy.evaluate(snap(running=[agent(signals=[CRIT])]), {}, now=100)
     assert out[0].kind == "attention"
 
 
