@@ -540,7 +540,8 @@ CHIEF_ANSWER_SECONDS = 600
 #: The kinds of milestone handed to the coordinating tab.
 COORDINATION_KINDS = ("decision", "planned",
                       "finished", "stopped", "merged", "merge_stopped",
-                      "limits_stopped", "cancelled", "taken_back")
+                      "limits_stopped", "cancelled", "taken_back",
+                      "merge_first")
 #: The kinds that add no `⇢` line: Bob already gets `⤴` and `⛔`.
 #: `cancelled` adds none either: the verb's own answer told him.
 SILENT_COORDINATION_KINDS = ("merged", "merge_stopped", "limits_stopped",
@@ -583,6 +584,9 @@ _COORDINATION_WHAT = {
                   "start, merge or push it"),
     "taken_back": ("the Chief Agent took it back from this tab. Stop working "
                    "on it; never start, merge or push it"),
+    "merge_first": ("the person wants this card next (Do next): press Review "
+                    "& merge (dark_army_review_merge) as soon as what held it "
+                    "is over \u2014 {ask}"),
 }
 
 
@@ -686,6 +690,7 @@ def coordination_line(kind: str, title: str, label: str = "") -> str:
     what = {"decision": "is answering its parked question",
             "planned": "is taking it on now its plan is attached",
             "finished": "is taking it on to Review & merge",
+            "merge_first": "is to merge it next",
             "stopped": "is looking into its stopped run"}.get(
                 kind, "has it")
     return (f"\u21e2 {who_of('mission', label)} {what}: "
@@ -1628,6 +1633,12 @@ def gist(words) -> str:
     return _clip(line, GIST_CHARS)
 
 
+def _quoted_block(text: str, b) -> str:
+    """The block as a line quotes it: a bold heading's closing stars fall
+    after the marker, so they are left out."""
+    return text[b.start:b.after] + text[b.after:b.end].lstrip("*_")
+
+
 def ask_line(target: str, words: str, label: str = "") -> str:
     """A delegate the person spoke to directly ends on a question: carried to
     Bob, who alone asks the person. The quote starts at the marker, after one
@@ -1636,7 +1647,7 @@ def ask_line(target: str, words: str, label: str = "") -> str:
     about = gist(text)
     b = ask_block(text)
     if b:
-        text = text[b.start:b.end]
+        text = _quoted_block(text, b)
     web = FROM_THE_WEB if target == "scout" else ""
     head = f"\u2753 {who_of(target, label)}{web} asks"
     if about:
@@ -1955,16 +1966,98 @@ def merge_owned(words, titles=()) -> bool:
 _MERGE_WORD_RE = re.compile(r"\bmerg\w*", re.I)
 
 
+#: A block under `SETTLE_MARKER` is judged by the act it asks for
+#: (`_settle_owner`). What only looks like one: the name "Release 2", a time
+#: ("before the 8 am deploy"), a fix called after a force-quit.
+_RELEASE_NAME_RE = re.compile(r"\bRelease \d+(?!\.?\d)")
+_NOT_THE_ACT_RE = re.compile(
+    r"\b(?:before|after|during|until|miss)\s+the\s+"
+    r"(?:\d{1,2}\s*(?:am|pm)\s+)?(?:deploy|push|release)\b"
+    r"|(?:(?<=\bthe )|(?<=\ba )|(?<=\bthis )|(?<=\bthat ))"
+    r"force-quit(?=\s+(?:fix|bug|card)\b)", re.I)
+#: Any of these, and "Release 2" may be going out: it counts as publishing.
+_GOES_OUT_RE = re.compile(
+    r"\b(?:versions?|apps?|builds?|tag\w*|push\w*|publish\w*|github|"
+    r"testflight|website|users?|customers?|testers?|everyone|public|ship\w*|"
+    r"production|prod|store|pypi|npm|go(?:es)?\s+(?:out|live))\b|\d\.\d"
+    r"|\b(?:cut(?:s|ting)?|mak(?:es?|ing)|send(?:s|ing)?|start|finish|run|do)"
+    r"\s+(?:the\s+)?release \d+|\bsend\s+(?:it|them|this)\b"
+    r"|\brelease \d+\s+(?:now|today|tonight|tomorrow|to|"
+    r"go(?:es)?\s+(?:now|today|ahead(?!\s+of)))\b", re.I)
+#: "Release both now" over cards said to be held lets them merge.
+_LET_GO_RE = re.compile(
+    r"\brelease\s+(?:both|them|these|those|all|the\s+(?:two\s+)?cards?)\b",
+    re.I)
+_HELD_CARDS_RE = re.compile(
+    r"\bcards?\b[^.?!\n]{0,40}\bheld\b|\bheld\b[^.?!\n]{0,40}\bcards?\b", re.I)
+#: Asking to merge, in the question or an option's name; and in an
+#: explanation, only a merge it proposes: the asker's own act, "merge it" as
+#: an order, or one said to happen now.
+_MERGE_ASKED_RE = re.compile(
+    r"\bmerg\w*|\bland\b|\bgo(?:es)?\s+(?:in|to\s+main)\b"
+    r"|\bpress\s+(?:it|them|this|these|both|all|the\s+group)\b", re.I)
+_MERGE_OWN_ACT_RE = re.compile(
+    r"\bpress\w*\s+" + _REVIEW_MERGE + r"\b"
+    r"|\b(?:I|we)(?:['\u2019]ll|\s+will|\s+would)?(?:\s+then)?\s+merge\b"
+    r"|^\W*(?:(?:then|just|now|also|and)\s+)?(?:merge|land)\b"
+    r"|\bmerges\s+(?:it|them|this|both|now|today|tonight|tomorrow|anyway|"
+    r"despite)\b|\bwill\s+merge\b"
+    r"|\bmerging\s+(?:it|them|this|both|now|anyway|despite)\b"
+    r"|\bpress(?:es)?\s+(?:it|them|this|these|both|all|the\s+group)\b"
+    r"|\b(?:is|are|gets?|will\s+be)\s+merged\s+(?:now|today|tonight|tomorrow)\b",
+    re.I | re.M)
+#: A merge only named, which asks for none. It is still read for a stop.
+_MERGE_NAMED_RE = re.compile(
+    r"\bmerge\s+(?:line|order|clash)\b|\b(?:is|are|has|have)\s+merged\b", re.I)
+#: "Sends me the diff" is neither a merge nor the stop word "send".
+_SENDS_ME_RE = re.compile(r"\bsends?\s+(?:me|us)\b", re.I)
+
+
+def _settle_owner(text: str, b, titles, stopped: bool) -> str:
+    """Whose a block under `SETTLE_MARKER` is: the Chief Agent's, unless it
+    asks to spend, delete or publish, or to merge a card with a STOP, a
+    conflict or a failed check. A merge is read in the question and the
+    options' names; a risky act in the explanations too, because "Yes: I
+    delete it" asks for it there. In doubt it is the person's."""
+    asked, why = [], []
+    for row in text[b.after:b.end].splitlines():
+        m = _OPTION_RE.match(row)
+        name, rest = split_option(m.group(1)) if m else (row, "")
+        asked.append(name)
+        why.append(rest)
+    asked = _DENIAL_RE.sub(" ", _drop_titles("\n".join(asked), titles))
+    why = _DENIAL_RE.sub(" ", _drop_titles("\n".join(why), titles))
+    block = f"{asked}\n{why}"
+    goes_out = _GOES_OUT_RE.search(block)
+    let_go = (not goes_out and _LET_GO_RE.search(asked)
+              and _HELD_CARDS_RE.search(block))
+    read = _SENDS_ME_RE.sub(" ", asked)
+    named = _MERGE_NAMED_RE.sub(" ", read)
+    if let_go or (_MERGE_WORD_RE.search(block) and (
+            _MERGE_ASKED_RE.search(named) or _MERGE_OWN_ACT_RE.search(why))):
+        report = f"{text[:b.start]}\n{text[b.end:]}\n{why}"
+        if (stopped or _MERGE_STOP_RE.search(read)
+                or _report_stops(report, titles)):
+            return "person"
+    block = _NOT_THE_ACT_RE.sub(" ", block)
+    if not goes_out:
+        block = _RELEASE_NAME_RE.sub(" ", block)
+    if let_go:
+        block = _LET_GO_RE.sub(" ", block)
+    return "person" if any(rx.search(block) for rx in (
+        _RISKY_RE, _RISKY_PASSIVE_RE, _PERSONS_RE)) else "chief"
+
+
 def question_owner(words, refused: bool = False, titles=(),
                    stopped: bool = False) -> str:
     """Whose a report's closing block is: `person` or `chief`. A question only
     about merging is the Chief Agent's (`merge_owned`), unless the card it is
-    about is `stopped` (a STOP, a conflict or a failed check); a block about
-    merging with any of those is the person's whatever its marker. A block that
-    names spending, deleting or publishing is the person's whatever marker it
-    carries. One under `SETTLE_MARKER` is the Chief Agent's; so is one about
-    a hand-off or a permission from a tab Dark Army itself refused
-    (`refused`). Everything else is the person's, as before. Pure."""
+    about is `stopped` (a STOP, a conflict or a failed check). One under
+    `SETTLE_MARKER` is judged by the act it asks for (`_settle_owner`). An
+    unmarked block about merging with any of those is the person's, as is one
+    that names spending, deleting or publishing; one about a hand-off or a
+    permission from a tab Dark Army itself refused (`refused`) is his.
+    Everything else is the person's. Pure."""
     text = str(words or "")
     b = ask_block(text)
     if b is None:
@@ -1972,6 +2065,8 @@ def question_owner(words, refused: bool = False, titles=(),
     block = text[b.start:b.end]
     if not stopped and merge_owned(text, titles):
         return "chief"
+    if SETTLE_MARKER.lower() in text[b.start:b.after].lower():
+        return _settle_owner(text, b, titles, stopped)
     if _MERGE_WORD_RE.search(block) and (
             stopped or _MERGE_STOP_RE.search(
                 _DENIAL_RE.sub(" ", _drop_titles(block, titles)))
@@ -1980,8 +2075,6 @@ def question_owner(words, refused: bool = False, titles=(),
     if _RISKY_RE.search(block) or _PERSONS_RE.search(block):
         return "person"
     if asks_raise(text, titles):
-        return "chief"
-    if SETTLE_MARKER.lower() in text[b.start:b.after].lower():
         return "chief"
     if refused and _PERMISSION_RE.search(block):
         return "chief"
@@ -2020,7 +2113,7 @@ def settle_line(target: str, words: str, label: str = "",
     about = gist(text)
     b = ask_block(text)
     if b:
-        text = text[b.start:b.end]
+        text = _quoted_block(text, b)
     web = FROM_THE_WEB if target == "scout" else ""
     head = f"\u26a0 {who_of(target, label)}{web} {SETTLE_WORDS}"
     if about:
@@ -3053,19 +3146,26 @@ def _open_asks_words(permissions: int, questions: int) -> str:
             (max(0, int(questions)), "question", " on screen")) if count)
 
 
-def waiting_line(items, permissions: int = 0, questions: int = 0) -> str:
+def waiting_line(items, permissions: int = 0, questions: int = 0,
+                 chat: int = 0) -> str:
     """How many decisions wait for the person, from the queue's awake items
     (`chief_queue_awake`), and what is open on screen
-    (`BobDaemon.open_asks_for_person`), which only an app can answer."""
+    (`BobDaemon.open_asks_for_person`), which only an app can answer; `chat`
+    are questions written in a chat, answered there."""
     items = list(items or ())
     asks = _open_asks_words(permissions, questions)
     it = "it" if permissions + questions == 1 else "them"
     there = f"answer {it} on the Mac or phone."
+    one = chat == 1
+    said = (f"{chat} question{'' if one else 's'} asked in a chat "
+            f"{'waits' if one else 'wait'} for you: answer "
+            f"{'it' if one else 'them'} there.") if chat > 0 else ""
     if not items:
         if not asks:
-            return "No decisions wait for you."
+            return said or "No decisions wait for you."
         verb = "waits" if permissions + questions == 1 else "wait"
-        return f"{asks} {verb} for you: {there}"
+        line = f"{asks} {verb} for you: {there}"
+        return f"{line} {said}" if said else line
     ready = [str(i.get("ready") or "") for i in items]
     ready = [r if r in ("merge", "design", "plan") else "" for r in ready]
     kinds = ", ".join(
@@ -3074,7 +3174,9 @@ def waiting_line(items, permissions: int = 0, questions: int = 0) -> str:
     head = ("1 decision waits" if len(items) == 1
             else f"{len(items)} decisions wait")
     line = f"{head} for you: {kinds}. Type /waiting to answer."
-    return f"{line} Also {asks}: {there}" if asks else line
+    if asks:
+        line = f"{line} Also {asks}: {there}"
+    return f"{line} {said}" if said else line
 
 
 def compose(lines: list, limit: int = BRIEFING_CHARS,
@@ -3156,7 +3258,7 @@ def render(lines: list, limit: int = BRIEFING_CHARS,
 HELD_EXCERPT_CHARS = 80
 #: What a coordination record keeps across a restart, all but `at` text.
 _COORD_TEXT_KEYS = ("tab", "label", "brief", "column", "q_sig", "d_sig",
-                    "stop_sig", "merge_sig", "terminal")
+                    "stop_sig", "merge_sig", "terminal", "merge_first")
 #: The most "already carried to the Chief" digests kept, oldest dropped.
 MAX_DELIVERED_ASKS = 64
 #: Questions remembered as told per tab (`told` in `chief-lines.json`), and

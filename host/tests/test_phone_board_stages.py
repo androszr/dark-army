@@ -114,6 +114,22 @@ enum Runner {
         check("done fix", R.next(.done, d) == .fix && R.rest(.done, d).isEmpty)
         d.primary = .reviewMerge
         check("done merge", R.next(.done, d) == .reviewMerge)
+        d.primary = .mergeNext
+        check("done do next", R.next(.done, d) == .mergeNext)
+        check("do next after merge", PhoneCardSwipe.primary(
+            column: "done", canRefine: false, canStart: false, mergeNext: true) == .mergeNext
+              && PhoneCardSwipe.primary(column: "done", canRefine: false, canStart: false,
+                                        fix: true, mergeNext: true) == .fix)
+        let bands = [R.Group(epic: "band:line", ids: ["b", "a"]),
+                     R.Group(epic: "band:ready", ids: ["u"])]
+        let banded = R.sections(.done, cards: cards, waiting: ["u"], epics: ["E"], bands: bands)
+        check("done by bands", banded == R.Sections(waiting: [], groups: bands, rest: []))
+        check("bands held still", R.steady(R.Sections(
+            waiting: [], groups: [R.Group(epic: "band:line", ids: ["a", "b"])], rest: []),
+            held: banded).groups == [R.Group(epic: "band:line", ids: ["b", "a"])])
+        check("done counts", R.fact(.done, count: 9, mergeable: 4, needsYou: 1, inLine: 3)
+              == "1 needs you, 3 in line"
+              && R.fact(.done, count: 9, mergeable: 4, needsYou: 2) == "2 need you")
         d.primary = .finish; d.merged = true
         check("done clear left", R.next(.done, d) == nil && R.rest(.done, d) == [.clear])
         for stage in BoardStage.allCases {

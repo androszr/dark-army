@@ -88,7 +88,20 @@ final class BoardPicturesTests: XCTestCase {
             card(12, "done", "Trail photos load once") { $0.mergeState = "merged" },
             card(13, "done", "A longer pretend hike") {
                 $0.worktreeBranch = "card/third"
-                $0.reviewMergePlace = 2
+                $0.reviewMergePlace = 1
+                $0.leadLabel = "Delta"
+                $0.mergeSpot = MergeSpot(state: "line", place: 1,
+                                         why: "waits for an account with room")
+            },
+            card(14, "done", "A tidier sample list") {
+                $0.worktreeBranch = "card/fourth"
+                $0.reviewMergeOffered = true
+                $0.mergeSpot = MergeSpot(state: "held", place: 2, action: "next")
+            },
+            card(15, "done", "A quieter toy reminder") {
+                $0.worktreeBranch = "card/fifth"
+                $0.mergeSpot = MergeSpot(state: "merging", step: "the tests",
+                                         since: 1_000_000)
             },
         ]
         board.queueLines = [QueueLine(project: "inkwell", queued: 2, queueLimit: 20,

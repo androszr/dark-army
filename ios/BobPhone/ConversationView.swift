@@ -103,6 +103,11 @@ struct ConversationScreen: View {
             olderMacLine
             CommChatView(client: client, session: agent.sessionId, selected: true,
                          status: ended ? "ended" : "ready", echoes: echoes,
+                         changed: ConversationLive.changed(
+                             receipts: client.receipts.receipts, sessionId: agent.sessionId,
+                             turns: client.conversationCache.turns(agent.sessionId),
+                             now: Date().timeIntervalSince1970),
+                         resend: { send(CommChat.resendLine($0.typed, limit: CommRules.maxChars)) },
                          name: speaker, takenMark: ConversationLive.takenMark,
                          typing: typing, asksInField: true)
                 .frame(maxWidth: .infinity, maxHeight: .infinity)

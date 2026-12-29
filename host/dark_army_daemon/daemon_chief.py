@@ -3414,6 +3414,22 @@ class ChiefMixin:
                         and not stop and not not_yet)
             if not kind and finished:
                 kind = "finished"
+            # The person's Do next holds only while the card still waits for
+            # its press.
+            if rec.get("merge_first") and (
+                    column != "done" or stop or card.get("merge_state")
+                    or card.get("review_merge_running")
+                    or self._merge_pressed(cid)):
+                marks["merge_first"] = ""
+            if (not kind and rec.get("merge_first") and not not_yet
+                    and "merge_first" not in marks
+                    and not self._merge_under_way(cid)):
+                # The person's Do next, handed on once.
+                kind = "merge_first"
+                why = (getattr(self, "_merge_hold_reasons", None) or {}).get(cid)
+                ask = (f"it was held because it {why}" if why
+                       else "no reason was given")
+                marks["merge_first"] = ""
             if (not finished or kind == "finished") and not not_yet:
                 marks["column"] = column
             if lifted and kind == "finished":
@@ -5834,6 +5850,12 @@ class ChiefMixin:
         lines += self._lead_route_pass(state, now, bob)
         notes, state["held_notes"] = state.get("held_notes") or [], []
         lines += notes + reread
+        # The waits this look found, for the log line once he is told.
+        state.setdefault("told_wait", set()).update(
+            sid for sid in wait
+            if sid not in state["wait"]
+            or ((asks_before or {}).get(sid) and state["wait_asks"].get(sid)
+                and asks_before[sid] != state["wait_asks"][sid]))
         state["cards"], state["wait"] = cards, wait
         self._chief_gather(state, lines, now)
         if (not state["lines"]
@@ -5854,6 +5876,10 @@ class ChiefMixin:
         if not delivered:
             logger.info("the Chief Agent could not be briefed (%s)", bob[:8])
             return
+        for sid in sorted(state.pop("told_wait", ())):
+            if sid in wait:
+                # `tools/needs_you_audit.py` counts these.
+                logger.info("Needs-you told for %s", sid[:12])
         # `compose` folds equal lines, so a line left over is told by its
         # words without the count.
         kept = {chief.split_times(x)[0] for x in left}

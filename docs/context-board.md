@@ -388,7 +388,8 @@ show it; `queue_lines`' `places` counts the lent one. A start there sends
 **Review & merge lines up per project**, two unrelated cards side by side in
 Dark Army's own checkout (`daemon_merge_lanes.py`, `merge_overlap.py`). The
 line's order is `merge_order.py`'s: what most cards wait for, then priority,
-then time, or a Lead's order by hand:
+then time, or a Lead's order by hand. A finished card's `merge_spot` (status,
+place, one press) and Do next are stated there too:
 `docs/card-worktrees.md`, *Review and merge*.
 
 **A project whose merges keep stopping starts nothing by itself** until the

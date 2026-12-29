@@ -349,6 +349,15 @@ final class ConversationLiveTests: XCTestCase {
             sessionId: "s", turns: [], now: 1001)
         XCTAssertEqual(echoes.map(\.text), ["keep going"])
         XCTAssertEqual(ConversationLive.mark(echoes[0]), "sending")
+        // The agent chat marks a changed arrival too.
+        let typed = "please look at the whole of the release notes, which I pressed"
+        let damaged = "please look at the whole of the release noteshich I pressed, w"
+        let turns = [user(2, damaged, ts: 1001)]
+        let taken = [reply("b", typed, state: .done)]
+        XCTAssertTrue(ConversationLive.echoes(receipts: taken, sessionId: "s",
+                                              turns: turns, now: 1002).isEmpty)
+        XCTAssertEqual(ConversationLive.changed(receipts: taken, sessionId: "s", turns: turns,
+                                                now: 1002).map(\.arrived), [damaged])
     }
 
     /// The Mac's 200 is not the agent receiving it (13 Oct 2026): taken

@@ -55,6 +55,13 @@ final class BoardVisibleTests: XCTestCase {
         XCTAssertEqual(visible.cards(.backlog).map(\.id), ["b1", "b2", "b3"])
         XCTAssertEqual(visible.cards(.done).map(\.id), ["d2", "d1"])
         XCTAssertTrue(visible.anyVisible)
+        // Done stands in the rule's bands: a card in line leads the ready one.
+        var lined = board
+        for index in lined.cards.indices where lined.cards[index].id == "d1" {
+            lined.cards[index].mergeSpot = MergeSpot(state: "line", place: 1)
+        }
+        XCTAssertEqual(BoardVisible.compute(board: lined, state: openState())
+                        .cards(.done).map(\.id), ["d1", "d2"])
     }
 
     func testTheForwardingOrderIsTheSameRule() {

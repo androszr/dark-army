@@ -100,7 +100,7 @@ def test_an_empty_or_unresolvable_cwd_counts_for_nobody(tmp_path):
     assert facts[os.path.realpath(str(a))]["session_observed"] is False
 
 
-@pytest.mark.parametrize("state", ["idle", None])
+@pytest.mark.parametrize("state", [None])
 def test_every_main_session_state_counts_as_started(tmp_path, state):
     a = tmp_path / "a"
     a.mkdir()

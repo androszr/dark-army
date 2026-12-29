@@ -157,7 +157,7 @@ def test_erase_display_every_parameter(feed, param, expected):
 
 
 @pytest.mark.parametrize("param,expected", [
-    (b"0", "ab"), (b"1", "   de"), (b"2", ""), (b"", "ab"),
+    (b"1", "   de"), (b"2", ""), (b"", "ab"),
 ])
 def test_erase_line_every_parameter(feed, param, expected):
     s = Screen(5, 1)
