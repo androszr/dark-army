@@ -122,6 +122,14 @@ def test_facts_carry_no_key_digest_session_id_or_pid(tmp_path):
     assert set(facts[0]) == {"root", "session_observed", "own_checkout"}
 
 
+def test_pid_alive_reads_zero_as_alive_and_a_dead_pid_as_dead():
+    from dark_army_daemon import session_io
+    assert session_io.pid_alive(0) is True
+    assert session_io.pid_alive(os.getpid()) is True
+    # A pid nobody has: the highest pid macOS hands out is well below this.
+    assert session_io.pid_alive(2 ** 22 + 12345) is False
+
+
 # ── the daemon: helpers out, main sessions in, no walk at publication ────────
 
 def test_observe_checklist_takes_main_agents_from_the_live_buckets(

@@ -173,6 +173,12 @@ def test_forget_session(tmp_path):
     assert [row["key"] for row in store.records()] == ["c:keep"]
 
 
+def test_missing_file_is_empty(tmp_path):
+    store = InboxAckStore(path=tmp_path / "nope.json")
+    store.load()
+    assert store.records() == []
+
+
 def test_corrupt_json_loads_empty(tmp_path):
     path = tmp_path / "inbox-acks.json"
     path.write_text("{not json", encoding="utf-8")
