@@ -489,6 +489,10 @@ class ChiefMixin:
         return {"ok": True, "detail": detail, "title": card.get("title"),
                 "project": card.get("project")}
 
+    def _chief_has_delegation(self, session_id: str) -> bool:
+        """Whether a hand-off of the Chief Agent's is open on this session."""
+        return session_id in self._chief_state()["delegations"]
+
     # --- dark_army_done_card -------------------------------------------
 
     def _carries_chief_handoff(self, session_id: str) -> bool:

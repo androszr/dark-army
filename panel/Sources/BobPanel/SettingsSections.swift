@@ -109,7 +109,8 @@ enum SettingsSections {
         "toggle:set_launch_accounts_enabled": [
             "submenu:new-sessions-use", "submenu:helpers-use", "submenu:account-limits",
             "submenu:account-five-hour", "submenu:account-seven-day",
-            "toggle:set_account_handoff_enabled", "custom:accountHandoffNow",
+            "toggle:set_account_handoff_enabled",
+            "toggle:set_account_early_move_enabled", "custom:accountHandoffNow",
         ],
         "toggle:set_lan_access": [
             "toggle:set_remote_access", "custom:relayAddress", "toggle:set_relay_ws",

@@ -3064,6 +3064,7 @@ class BobDaemon(BoardVerbsMixin, CardSizeMixin, IssueVerbsMixin,
         self.launch_account_five_hour_percent: int = 90
         self.launch_account_seven_day_percent: int = 97
         self.account_handoff_enabled: bool = False
+        self.account_early_move_enabled: bool = True
         # `UserPromptSubmit`s seen per session, stepped on the loop; memory
         # only. A helper's hand-back or a task notification is not counted
         # (`machine_prompt`, the hook handler's word). The hand-off reads it to tell a person typing from its own ask.

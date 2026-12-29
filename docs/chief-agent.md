@@ -34,7 +34,10 @@ that happens below him. He never writes code.
   plain extra tab.
 - **Identity.** `ChiefMixin._is_chief_session` reads only the record and the
   pty table, so the agents snapshot may call it off the loop. An account
-  hand-off continues him as himself (`_handoff_spawn_mission`, `chief=True`);
+  hand-off continues him as himself (`_handoff_spawn_mission`, `chief=True`).
+  He is also moved before his account's limit, at a quiet moment and never
+  while a question of his is open (`docs/launch-accounts.md`, *Before the
+  limit*);
   his briefings are held during the move and the lines gathered for him go to
   the successor.
 - **His face.** It is `identity.CHIEF_FACE` (`Chief`), which

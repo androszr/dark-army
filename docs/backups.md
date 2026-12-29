@@ -74,9 +74,10 @@ status is 0 on success and 1 on any refusal.
 3. Run `restore <day>`. Add `--preferences` to put that day's settings back
    as well; without it your current settings are left alone. Even with it,
    the consent switches (phone access on this network, away access and its
-   live link, phone notifications, the session channel, typed replies, and
-   whether the board may start sessions) keep their current values, and the
-   restore names any whose saved value differed.
+   live link, phone notifications, the session channel, typed replies,
+   whether the board may start sessions, and moving agents before the limit)
+   keep their current values, and the restore names any whose saved value
+   differed.
 4. Read what it prints: the day it put back and the `before-restore-…`
    folder the replaced files were moved into.
 5. Decide now whether to keep this restore. **Opening Dark Army after a

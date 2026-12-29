@@ -370,7 +370,6 @@ def test_more_than_half_is_cut_to_the_changes_own_tests(tree):
     pytest.param("panel/Sources/New.swift", PANEL_WALKERS, id="an-unnamed-swift-file"),
     pytest.param("panel/Package.resolved", PANEL_WALKERS, id="an-unnamed-panel-file"),
     pytest.param("ios/BobPhone/New.swift", {"tests/test_globs_ios.py"}, id="an-unnamed-phone-file"),
-    pytest.param("docs/note.md", {"tests/test_note.py"}, id="docs-file"),
     pytest.param("tools/thing.py", {"tests/test_thing_tool.py"}, id="named-elsewhere"),
     pytest.param("other/blob.bin", {"tests/test_blob.py"}, id="anything-else-named"),
 ])

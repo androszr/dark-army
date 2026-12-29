@@ -27,6 +27,16 @@ extension SettingsMenuModel {
         + "fresh session on an account with room, in the same folder and on "
         + "the same card, and closes the old one. Lead Agents moves too."
     static let handoffNowTitle = "Hand off running sessions now"
+    static let earlyMoveToggleAction = "set_account_early_move_enabled"
+    static let earlyMoveTitle =
+        "Move the Chief Agent and Lead Agents before their account's limit"
+    static let earlyMoveTooltip =
+        "When the Chief Agent's or a Lead Agents tab's account passes 80% of "
+        + "five hours or 93% of seven days, and another account has at least "
+        + "20 points more room, Dark Army moves that conversation to the "
+        + "account with the most room at a quiet moment, with a brief. It "
+        + "never moves an agent in the middle of a step, and never back until "
+        + "the first account has reset."
 
     /// The Automatic label, composed from the two limits.
     static func automaticChoiceLabel(_ s: DaemonClient.Settings) -> String {
@@ -130,6 +140,9 @@ extension SettingsMenuModel {
         rows.append(toggle(handoffTitle, action: handoffToggleAction,
                            isOn: s.accountHandoffEnabled,
                            tooltip: handoffTooltip))
+        rows.append(toggle(earlyMoveTitle, action: earlyMoveToggleAction,
+                           isOn: s.accountEarlyMoveEnabled,
+                           tooltip: earlyMoveTooltip))
         rows.append(SettingsRow(
             id: handoffNowRowId,
             title: handoffNowTitle,

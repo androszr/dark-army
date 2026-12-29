@@ -76,7 +76,8 @@ enum SettingsHomes {
             "submenu:helpers-use", "pick:set_helper_account_choice:",
             "submenu:account-limits", "submenu:account-five-hour",
             "submenu:account-seven-day", "pick:set_account_thresholds:",
-            "toggle:set_account_handoff_enabled", "custom:accountHandoffNow",
+            "toggle:set_account_handoff_enabled",
+            "toggle:set_account_early_move_enabled", "custom:accountHandoffNow",
         ]),
         SettingsHome(section: .accounts, heading: "Your accounts", patterns: [
             "submenu:account-list", "submenu:account:", "info:account:",
