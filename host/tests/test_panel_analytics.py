@@ -240,6 +240,7 @@ def test_an_unlisted_event_is_never_queued_or_passed_to_the_daemon(tmp_path, eve
 
 def test_values_outside_the_lists_are_dropped_and_ranges_clamped():
     admit = panel_analytics.admit
+    assert admit("ask_answered_in_place", {"kind": "decision"}) == {"kind": "decision"}
     assert admit("panel_screen_viewed", {"screen": "settings"}) == {}
     assert admit("panel_screen_viewed", {"screen": "dark army"}) == {}
     assert admit("panel_window_shown", {"how": "toggle", "cold": "yes"}) == {"how": "toggle"}

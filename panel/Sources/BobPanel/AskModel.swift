@@ -13,6 +13,7 @@ struct PhoneInboxItem: Identifiable, Equatable {
     var answerable = true
     var answerNote = ""
     var since: Double = 0
+    var choices: Int = 0
 }
 
 /// Whether a permission ask may be answered here.
@@ -26,11 +27,13 @@ enum PhoneInboxVerdict {
 struct Ask: Identifiable, Equatable {
     enum Key: Hashable {
         case question(session: String), permission(request: String),
-             choices(session: String), queue(id: String), item(id: String)
+             choices(session: String), queue(id: String), item(id: String),
+             decision(card: String)
     }
     var id: Key
-    /// Question id, request id, the choices joined, or queue id: what must
-    /// still be true when a held answer goes.
+    /// Question id, request id, the choices joined, queue id, or a parked
+    /// decision's whole question: what must still be true when a held answer
+    /// goes.
     var proof: String
     /// `""` for a queue item or a card.
     var session: String
@@ -63,6 +66,10 @@ struct Ask: Identifiable, Equatable {
     var tool = ""
     /// The Needs you entry this was read from, `""` for a queue item.
     var itemID = ""
+    /// What each of a parked decision's `options` sends.
+    var answers: [String] = []
+    /// Words of a parked question were left out of `question`.
+    var more = false
 
     /// The word on the held answer's analytics row.
     var kindWord: String {
@@ -71,6 +78,7 @@ struct Ask: Identifiable, Equatable {
         case .choices: return "choices"
         case .queue: return "queue"
         case .question, .item: return "question"
+        case .decision: return "decision"
         }
     }
 }
@@ -189,6 +197,9 @@ enum AskModel {
             guard let queued = snapshot.mission.chiefAsks.first(where: { $0.id == id }),
                   asleepToo || queued.snoozedUntil <= 0 else { return nil }
             return ask(queue: queued, asleepToo: asleepToo)
+        case .decision(let card):
+            return snapshot.board.cards.first { $0.id == card && $0.decisionDue }
+                .map { decisionAsk($0, in: snapshot) }
         case .item:
             return nil
         }
@@ -213,6 +224,14 @@ enum AskModel {
         case .waiting:
             if let (agent, bucket) = row {
                 out = choicesAsk(agent, bucket: bucket, in: snapshot)
+            }
+        case .decision:
+            if let card = snapshot.board.cards.first(where: {
+                $0.id == item.cardId && $0.decisionDue
+            }) {
+                // Without choices to press it stays the row it was.
+                let asked = decisionAsk(card, in: snapshot)
+                if asked.shape == .pickOne { out = asked }
             }
         default:
             break
@@ -301,6 +320,36 @@ enum AskModel {
             note: prompt.answerable ? "" : prompt.answerNote)
         ask.tool = prompt.toolName
         return ask
+    }
+
+    /// A question parked on a card. It has choices here only where the
+    /// card's own agent is not stopped on a permission or a question of its
+    /// own, which comes first.
+    private static func decisionAsk(_ card: BoardCard, in snapshot: Snapshot) -> Ask {
+        let agent = snapshot.agents.row(session: card.sessionId)?.0
+        let stopped = !card.sessionId.isEmpty
+            && (snapshot.permissions.contains { $0.sessionId == card.sessionId }
+                || agent?.questionList.contains { !$0.text.isEmpty } ?? false)
+        let choices = stopped ? nil : card.decisionChoices
+        let listed = choices?.options ?? []
+        let shape = AskRules.shape(
+            PhoneInboxItem(wire: .decision, id: card.id, choices: listed.count),
+            question: nil, parts: 0, canType: false)
+        let options = listed.enumerated().map { index, choice in
+            LookOptionWords(label: choice.label, detail: choice.detail,
+                            recommended: index == 0)
+        }
+        let title = card.title.isEmpty ? "Untitled card" : card.title
+        return Ask(
+            id: .decision(card: card.id), proof: card.decisionQuestion, session: "",
+            who: title, slug: agent.map { Cast.character(for: $0) } ?? title,
+            place: card.project, since: 0,
+            question: choices?.question ?? card.decisionQuestion, about: "",
+            options: options, permission: nil, shape: shape, isChoices: false,
+            takesWords: shape == .pickOne, canSnooze: false,
+            risky: choices?.risky ?? false, expiresAt: 0,
+            answerableHere: shape == .pickOne && !card.decisionQuestion.isEmpty,
+            note: "", answers: listed.map(\.answer), more: choices?.more ?? false)
     }
 
     /// The named choices at the end of a turn, only for an idle agent Dark

@@ -5,6 +5,20 @@ import SwiftUI
 // (`docs/phone-contract.md`, *The answer comes first*). The words are
 // `AskRules`', the presses are `AskPress`'s.
 
+extension LookOption {
+    /// A parked question's choices as buttons: the first is the recommended
+    /// one, said in words and not only by the fill and the place.
+    static func choices(_ choices: DecisionChoices) -> [LookOption] {
+        choices.options.enumerated().map { index, choice in
+            let why = index > 0 ? choice.detail
+                : choice.detail.isEmpty ? "Recommended."
+                : "Recommended. " + choice.detail
+            return LookOption(id: String(index), label: choice.label,
+                              detail: why, recommended: index == 0)
+        }
+    }
+}
+
 /// The words a card or row says about who waits, and where.
 @MainActor
 struct AskWho {
@@ -111,6 +125,8 @@ struct AskCard: View {
     var placeOverride: String? = nil
     var open: (() -> Void)? = nil
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+    /// The one question before a risky parked answer.
+    @State private var confirm: LookAsk?
 
     private var snapshot: Snapshot { client.snapshot }
 
@@ -120,6 +136,7 @@ struct AskCard: View {
                 content(now: context.date.timeIntervalSince1970)
             }
         }
+        .lookAsk($confirm)
         .onChange(of: press.state(item, client: client)) { _, state in
             announce(state)
         }
@@ -179,7 +196,9 @@ struct AskCard: View {
         VStack(alignment: .leading, spacing: 6) {
             switch shape {
             case .pickOne:
-                if let question {
+                if item.wire == .decision {
+                    decision(who: who)
+                } else if let question {
                     pickOne(question, who: who, place: place)
                 }
             case .openAgent(let parts):
@@ -216,6 +235,51 @@ struct AskCard: View {
             },
             open: open)
             .disabled(!answerable)
+    }
+
+    /// A question parked on a card, answered where it is listed. The card and
+    /// its choices can be gone between two pictures: then it is a row.
+    @ViewBuilder
+    private func decision(who: AskWho) -> some View {
+        if let card = client.boardCard(id: item.cardId), card.decisionDue,
+           let choices = card.decisionChoices {
+            LookQuestionCard(
+                face: who.slug, who: item.title,
+                place: placeOverride ?? (item.project.isEmpty ? "Other" : item.project),
+                question: choices.question,
+                options: LookOption.choices(choices),
+                pick: { option in pickChoice(option, of: card) },
+                writeOwn: open.map { open in
+                    {
+                        press.answerRequest = card.id
+                        open()
+                    }
+                })
+                .disabled(!answerable)
+            if let open {
+                LookVerbButton(verb: LookVerb(
+                    id: "openCard", title: choices.more ? "Read all of it" : "Open the card",
+                    role: .plain, action: open), wide: true)
+            }
+        } else {
+            AskRow(item: item, client: client, opens: open)
+        }
+    }
+
+    private func pickChoice(_ option: LookOption, of drawn: BoardCard) {
+        guard answerable, let choices = drawn.decisionChoices,
+              let index = Int(option.id), choices.options.indices.contains(index)
+        else { return }
+        let act = {
+            _ = Task {
+                await press.answerDecision(item, card: drawn, option: index,
+                                           client: client)
+            }
+        }
+        guard choices.risky else { return act() }
+        confirm = LookAsk(id: "risky-answer", title: "Send this answer?",
+                          detail: choices.options[index].answer,
+                          act: "Send", keep: "Not yet", perform: act)
     }
 
     private func openAgent(_ question: AgentQuestion?, parts: Int, who: AskWho,

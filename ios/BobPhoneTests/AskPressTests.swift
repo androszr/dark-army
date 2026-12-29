@@ -605,6 +605,69 @@ final class AskPressTests: XCTestCase {
                        ["1"])
     }
 
+    /// A card parked on a question, `choices` answers on it, asked by
+    /// session `s`. `asking` puts a pop-up of that session on the screen's
+    /// dismissed list, `prompted` an Allow on its finished row.
+    private func park(_ question: String = "Which store?", choices: Int = 3,
+                      writable: Bool = true, asking: Bool = false,
+                      prompted: Bool = false) throws -> PhoneInboxItem {
+        let options = (0..<choices).map {
+            #"{"label":"Choice \#($0)","detail":"","answer":"Use \#($0)"}"#
+        }.joined(separator: ",")
+        let row = #"{"session_id":"s","nickname":"Ask","project":"P","can_type":true\#(asking ? #","question":{"id":"q","text":"Now?","options":["One"]},"questions":[{"id":"q","text":"Now?","options":["One"]}]"# : "")}"#
+        let prompt = #"{"request_id":"r","session_id":"s","tool_name":"Bash","description":"ls"}"#
+        let fp = InboxFingerprint.value(kind: "question", material: "q")
+        let acks = asking ? #"{"key":"s:s","kind":"question","fp":"\#(fp)"}"# : ""
+        client.snapshot = try JSONDecoder().decode(Snapshot.self, from: Data(
+            #"{"agents":{"\#(prompted ? "finished" : "waiting")":[\#(row)]},"permissions":[\#(prompted ? prompt : "")],"inbox":{"available":true,"acks":[\#(acks)]},"board":{"available":true,"decision_answer_writable":\#(writable),"cards":[{"id":"k","title":"Pick a store","project":"P","column_name":"in_progress","session_id":"s","decision_question":"\#(question)","decision_choices":{"question":"Which?","more":false,"risky":false,"options":[\#(options)]}}]}}"#.utf8))
+        return try XCTUnwrap(client.decisionItems.first { $0.wire == .decision })
+    }
+
+    func testAParkedChoiceIsAnsweredFromItsRow() async throws {
+        let press = press()
+        let asked = try park()
+        let card = try XCTUnwrap(client.boardCard(id: "k"))
+        XCTAssertEqual(AskPress.shape(asked, snapshot: client.snapshot), .pickOne)
+        var sent: [Receipt] { written(PhoneActions.boardDecisionAnswer) }
+
+        await press.answerDecision(asked, card: card, option: 0, client: client)
+        guard case .held(let words, _) = press.state(asked, client: client) else {
+            return XCTFail("the press is not held")
+        }
+        XCTAssertEqual(words, "You answered: Choice 0")
+        press.undo(asked, client: client)
+        press.presses.flush()
+        XCTAssertTrue(sent.isEmpty, "undone")
+
+        await press.answerDecision(asked, card: card, option: 0, client: client)
+        await press.answerDecision(asked, card: card, option: 2, client: client)
+        press.presses.flush()
+        XCTAssertEqual(sent.map { $0.fields["answer"] }, ["Use 2"])
+        XCTAssertEqual(sent.first?.fields["expected_decision_question"], "Which store?")
+        XCTAssertEqual(sent.first?.fields["card_id"], "k")
+        guard case .sent = press.state(asked, client: client) else {
+            return XCTFail("the buttons are back while it goes")
+        }
+        client.receipts.refuse(try XCTUnwrap(sent.first).id, detail: "It was answered.")
+        XCTAssertEqual(press.state(asked, client: client), .open(note: "It was answered."))
+
+        client.receipts.forget()
+        await press.answerDecision(asked, card: card, option: 1, client: client)
+        _ = try park("Something newer?")
+        press.presses.flush()
+        XCTAssertTrue(sent.isEmpty, "a changed question sends nothing")
+        XCTAssertEqual(press.note(asked, snapshot: client.snapshot),
+                       AskRules.answeredAlready)
+
+        // Each shape is read against the picture its own park just set.
+        func drawn(_ item: PhoneInboxItem) -> AskShape {
+            AskPress.shape(item, snapshot: client.snapshot)
+        }
+        XCTAssertEqual([drawn(try park(choices: 0)), drawn(try park(writable: false)),
+                        drawn(try park(asking: true)), drawn(try park(prompted: true))],
+                       [.row, .row, .row, .row])
+    }
+
     /// The chat and the agent screen send from a task their hold starts.
     func testATaskStartedByAFlushKeepsThePass() async throws {
         try show(permissions: ["r"])

@@ -966,7 +966,8 @@ struct NotificationDestinationView: View {
     private func heldAsk(_ held: HeldDestination) -> PhoneInboxItem? {
         guard case .agent(let agent, _) = held else { return nil }
         return client.decisionItems.first {
-            $0.sessionId == agent.sessionId
+            // A notification about an agent keeps opening the agent.
+            $0.sessionId == agent.sessionId && $0.wire != .decision
                 && AskRules.answersHere(AskPress.shape($0, snapshot: client.snapshot))
         }
     }

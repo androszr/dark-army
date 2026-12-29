@@ -18,6 +18,8 @@ enum AskWire: Equatable {
     /// Every named item of `group`, each with its recommended choice.
     case queueGroup(group: String)
     case snooze(id: String, choice: String)
+    /// A parked question on a card: the whole question goes with the words.
+    case decision(card: String, question: String, text: String)
 
     /// The daemon's verb, for `RefusalRecovery`.
     var verb: String {
@@ -28,6 +30,7 @@ enum AskWire: Equatable {
         case .reply: return "reply"
         case .queue, .queueParts, .queueGroup: return "chief_queue_answer"
         case .snooze: return "chief_queue_snooze"
+        case .decision: return "board_decision_answer"
         }
     }
 }
@@ -177,6 +180,9 @@ final class AskPresses: ObservableObject {
             return await client.chiefQueueAnswerGroup(group)
         case .snooze(let id, let choice):
             return await client.chiefQueueSnooze(id: id, choice: choice)
+        case .decision(let card, let question, let text):
+            return await client.answerDecision(cardId: card, answer: text,
+                                               expectedQuestion: question)
         }
     }
 
@@ -194,6 +200,9 @@ final class AskPresses: ObservableObject {
             wire = .reply(session: session, text: raw[option])
         case .queue(let id):
             wire = .queue(id: id, option: option + 1, text: "")
+        case .decision(let card):
+            guard ask.answers.indices.contains(option) else { return }
+            wire = .decision(card: card, question: ask.proof, text: ask.answers[option])
         case .permission, .item:
             return
         }
@@ -210,6 +219,8 @@ final class AskPresses: ObservableObject {
             wire = .words(session: session, questionId: ask.proof, text: text)
         case .choices(let session): wire = .reply(session: session, text: text)
         case .queue(let id): wire = .queue(id: id, option: 0, text: text)
+        case .decision(let card):
+            wire = .decision(card: card, question: ask.proof, text: text)
         case .permission, .item: return
         }
         hold(ask, wire: wire, words: AskRules.heldAnswer(label: text),
@@ -227,7 +238,7 @@ final class AskPresses: ObservableObject {
             wire = .queueParts(id: id, picks: picks.map {
                 ChiefQueueRules.PartPick(option: ($0.first ?? -1) + 1)
             })
-        case .choices, .permission, .item: return
+        case .choices, .permission, .item, .decision: return
         }
         hold(ask, wire: wire,
              words: AskRules.heldAnswer(label: "\(picks.count) answers"),

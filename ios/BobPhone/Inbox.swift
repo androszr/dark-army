@@ -128,6 +128,9 @@ struct PhoneInboxItem: Identifiable, Hashable {
     var answerable: Bool = true
     /// The Mac's own words when it cannot.
     var answerNote: String = ""
+    /// How many choices a parked question (`.decision`) can be answered with
+    /// from its row; 0 where it only opens the card.
+    var choices: Int = 0
 
     var kind: PhoneInboxKind { wire.kind }
 
@@ -568,6 +571,15 @@ enum PhoneInbox {
         return out
     }
 
+    /// Whether `session` is itself stopped on a permission or a pop-up
+    /// question.
+    private static func stoppedOnAsk(session: String, in snapshot: Snapshot) -> Bool {
+        guard !session.isEmpty else { return false }
+        if snapshot.permissions.contains(where: { $0.sessionId == session }) { return true }
+        let agent = uniqueAgent(session: session, agents: snapshot.agents)?.0
+        return agent?.questionList.contains { !$0.text.isEmpty } ?? false
+    }
+
     private static func cardItems(from snapshot: Snapshot) -> [PhoneInboxItem] {
         var seen = Set<String>()
         var out: [PhoneInboxItem] = []
@@ -576,11 +588,18 @@ enum PhoneInbox {
             seen.insert(card.id)
             let wire: PhoneInboxWireKind
             let detail: String
+            var choices = 0
             if card.decisionDue {
                 // The decision outranks everything else the card is live
                 // under — the Mac's `Inbox.items`, rung for rung.
                 wire = .decision
                 detail = card.decisionQuestion
+                // As on the card screen, a permission or a pop-up question of
+                // the card's own session comes first, dismissed or not.
+                if snapshot.board.decisionAnswerWritable,
+                   !stoppedOnAsk(session: card.sessionId, in: snapshot) {
+                    choices = card.decisionChoices?.options.count ?? 0
+                }
             } else if card.needsYou {
                 wire = .endedWork
                 // The Mac's line, then the run's own headline; an older Mac
@@ -609,7 +628,7 @@ enum PhoneInbox {
                 // An asked start is a card nobody has started: it stands
                 // for no session.
                 sessionId: wire == .startAsked ? "" : card.sessionId,
-                category: nil))
+                category: nil, choices: choices))
         }
         return out
     }

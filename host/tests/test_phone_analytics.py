@@ -417,6 +417,9 @@ def test_a_discard_says_how_and_how_many_and_nothing_else():
 
 def test_an_undone_press_says_which_kind_and_nothing_else():
     clean = phone_analytics.clean_event
+    # A parked question answered from its row is counted as its own place.
+    pressed = {"verb": "answer", "from": "needs_you", "state": "needsAnswer"}
+    assert clean("phone_card_verb_pressed", dict(pressed)) == pressed
     for action in ("allow", "deny", "answer", "dismiss", "reviewMerge", "other"):
         assert clean("phone_undo_pressed", {"action": action}) == {"action": action}
     forged = clean("phone_undo_pressed", {"action": "rm -rf", "title": "secret"})

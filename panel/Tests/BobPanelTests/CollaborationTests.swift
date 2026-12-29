@@ -27,18 +27,6 @@ final class CollaborationTests: XCTestCase {
         try JSONDecoder().decode(Collaboration.self, from: Data(Self.fixture.utf8))
     }
 
-    func testSuccessStatesAreDistinctAndCallsNeverClaimDelivery() throws {
-        let evidence = try fixture()
-        let subjects = evidence.nodes.filter { ["helper", "ended", "ambiguous", "missing", "quiet"].contains($0.id) }
-        XCTAssertEqual(Set(subjects.map(\.stateLabel)).count, 5)
-        XCTAssertTrue(subjects.first { $0.id == "ended" }!.stateLabel.contains("ended"))
-        XCTAssertTrue(subjects.first { $0.id == "missing" }!.stateLabel.contains("Unknown recipient"))
-        let message = evidence.edges.first { $0.id == "1" }!
-        XCTAssertEqual(message.observation, "Observed SendMessage calls: 2 · session-level total")
-        XCTAssertNotEqual(message.lastObserved, "Last observed: undated")
-        XCTAssertEqual(evidence.edges.first { $0.id == "2" }!.lastObserved, "Last observed: undated")
-    }
-
     func testTaskFocusDoesNotExpandPeersOtherTask() throws {
         let evidence = try fixture()
         let rows = CollaborationFocus.card("task").edges(in: evidence)

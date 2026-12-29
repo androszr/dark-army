@@ -1046,7 +1046,23 @@ read (`AskCards.swift`, `AskRules.swift`, `AskPress.swift`).
   says the Mac's `answer_note`; a single-choice question draws its options;
   several questions or several picks are a card in Needs you with **Answer N
   questions** / **Choose answers**, which opens the agent, and a row on the
-  Dashboard; free text is a row. Every other kind is a row.
+  Dashboard; free text is a row. A question parked on a card with two or more
+  choices is `.pickOne` too (below). Every other kind is a row.
+- **A parked question is answered where it is listed.** `.decision` draws the
+  same question card: the card's title and project, the choices' short
+  question, the choices with the first recommended, *Something else…* (opens
+  the card with its answer box open, `AskPress.answerRequest`) and under it
+  **Read all of it** where words were left out, else **Open the card**. It is
+  a row where the card has no choices, the Mac takes no answer
+  (`decision_answer_writable`) or the card's own session is stopped on a
+  permission or a pop-up question; those come first, as on the card screen.
+  The hold is the card screen's own (`CardPress.id(.answer, card:)`), so a
+  press here and one there are the same press, and a second card press sends
+  the first. A risky question asks "Send this answer?" first. The write is
+  `board_decision_answer` with the question the buttons were drawn from: a
+  changed or answered one sends nothing and says so. An accepted answer reads
+  as sent for 15 seconds, then the buttons may return. A held notification
+  never draws it: it keeps opening the agent.
 - **One sender.** `AskPress` is the only writer of an answer, a verdict or a
   dismissal from these two pages; the agent sheet's `AnswerBox` posts its
   own. A press is held five seconds (`VerdictHold`, keyed by request id and
