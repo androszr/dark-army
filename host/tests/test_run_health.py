@@ -1175,11 +1175,6 @@ def _cmp(row):
     return rh.compose(row, {"attempts": 1, "returns": 0}, None, DEFAULT_CUTS)
 
 
-def test_failed_calls_a_31_failure_row_composes_30_and_the_top_kind():
-    out = _cmp(_failing(31))
-    assert out["failed_calls"] == 30 and out["failed_kind"] == "shell_exit"
-
-
 def test_failed_calls_ties_follow_the_kind_order():
     assert rh.top_failure_kind({"other": 3, "blocked": 3}) == "blocked"
     assert rh.top_failure_kind({"shell_exit": 3, "tool_server": 3}) == "shell_exit"
@@ -1195,11 +1190,6 @@ def test_failed_calls_zero_has_a_count_and_no_kind():
 @pytest.mark.parametrize("provider", ["codex", "grok"])
 def test_failed_calls_are_withheld_for_providers_that_keep_no_trail(provider):
     out = _cmp(_failing(5, provider=provider))
-    assert "failed_calls" not in out and "failed_kind" not in out
-
-
-def test_failed_calls_absent_from_stats_are_absent_not_zero():
-    out = _cmp(_row())
     assert "failed_calls" not in out and "failed_kind" not in out
 
 

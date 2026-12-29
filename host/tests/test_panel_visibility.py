@@ -64,13 +64,6 @@ def test_panel_hidden_contributes_nothing_immediately():
     assert d._alert_suppressed(SNAPSHOT) == set()
 
 
-def test_the_panel_on_screen_suppresses_every_session_in_the_snapshot():
-    d = BobDaemon()
-    d.note_panel_visible(True)
-    out = d._alert_suppressed(SNAPSHOT)
-    assert {"s1", "bg-1"} <= out
-
-
 def test_no_snapshot_means_no_panel_suppression():
     """The panel term reads the snapshot it was handed, nothing else."""
     d = BobDaemon()

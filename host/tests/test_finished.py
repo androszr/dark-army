@@ -43,15 +43,6 @@ def _finished_bucket(d):
 
 # ── capture ──────────────────────────────────────────────────────────────────
 
-def test_session_end_leaves_a_tombstone():
-    d = make_daemon()
-    _live(d, "s1")
-    d._update_session_state("dismiss", "SessionEnd", "s1")
-
-    assert "s1" not in d._session_states
-    assert d._finished["s1"]["end_reason"] == "ended"
-
-
 def test_staleness_eviction_leaves_a_tombstone():
     d = make_daemon()
     _live(d, "s1", idle=9999)

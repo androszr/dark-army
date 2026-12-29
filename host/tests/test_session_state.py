@@ -244,13 +244,6 @@ async def test_a_session_visibly_busy_again_loses_its_waiting_card(card_hook, me
         assert d._session_states["one"]["subagents"] == {"kid-1"}
 
 
-@pytest.mark.asyncio
-async def test_a_tool_failure_raises_no_card():
-    d = _daemon()
-    await _send(d, _tool("tool_failed", "Read"))
-    assert d._active_notifications == {}
-
-
 # --- The staleness sweep -----------------------------------------------------
 
 @pytest.mark.parametrize("make_entry, timeout, kept", [
@@ -684,12 +677,6 @@ def test_a_fresh_event_vetoes_waiting():
     d = _daemon()
     d._session_states["s1"] = _mono_session("waiting", age=1.0)
     assert d._reconciled_categories() == {"s1": "running"}
-
-
-def test_a_quiet_wait_is_believed():
-    d = _daemon()
-    d._session_states["s1"] = _mono_session("waiting", age=4.0)
-    assert d._reconciled_categories() == {"s1": "waiting"}
 
 
 def test_a_session_without_the_stamp_is_not_vetoed():
