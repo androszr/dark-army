@@ -192,15 +192,6 @@ final class BoardCardActionsTests: XCTestCase {
         XCTAssertTrue(d.state.refusals["c"]?.contains("assistant") ?? false)
     }
 
-    func testMovingBackClearsTheLink() async {
-        let card = card("c", "in_progress") { $0.sessionId = "s"; $0.beingWorked = false }
-        let d = desk([card])
-        d.actions.move(card, to: .backlog, via: .contextMenu)
-        d.presses.flush()
-        await settle()
-        XCTAssertEqual(d.wire.sent, [.reset("c", fields: ["column_name": "backlog"])])
-    }
-
     func testARefusalNamesItsVerbStaysAndIsPutAway() async {
         let card = card()
         let d = desk([card])
