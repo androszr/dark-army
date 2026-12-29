@@ -110,21 +110,23 @@ class SteeringMixin:
                 self._fast_wrote(session_id)
             return await self._steer_inline(kind, session_id, payload, work)
         kd = steering.KINDS[kind]
-        caller = steering.CALLER.get()
+        caller = steering.pressing()
         now = time.time()
+        # The press's mark, narrowed to these words and this recipient.
+        mark = steering.entry_mark(caller.dedupe, kind, session_id, payload)
         durable = (kd.durable and work is None
                    and getattr(self, "_board", None) is not None)
-        if durable and caller.dedupe:
+        if durable and mark:
             since = now - steering.STEER_RETENTION_SECONDS
-            live = lanes.find_dedupe(caller.dedupe, since)
+            live = lanes.find_dedupe(mark, since)
             if live is not None:
                 return await self._steer_wait(live)
-            seen = await self._steer_seen(lanes, caller.dedupe, now)
+            seen = await self._steer_seen(lanes, mark, now)
             if seen is not None:
                 return seen
             # Checked again with nothing awaited between here and `reserve`:
             # a twin press may have taken its place while the store answered.
-            live = lanes.find_dedupe(caller.dedupe, since)
+            live = lanes.find_dedupe(mark, since)
             if live is not None:
                 return await self._steer_wait(live)
         same = (lanes.find_replay_twin(key, kind, payload, caller.source, now)
@@ -133,7 +135,7 @@ class SteeringMixin:
             return await self._steer_wait(same)
         entry = steering.Entry(
             kind=kind, session_id=session_id, payload=dict(payload or {}),
-            source=caller.source, dedupe=caller.dedupe, created_at=now,
+            source=caller.source, dedupe=mark, created_at=now,
             work=work, from_door=from_door, device=caller.device,
             resent=caller.resent,
             on_removed=on_removed, late=late,
@@ -171,7 +173,7 @@ class SteeringMixin:
         """Raw keys: written at once on an idle lane, in order behind
         anything else. A device's keys that wait are refused at their turn
         once that device is removed."""
-        caller = steering.CALLER.get()
+        caller = steering.pressing()
         device = caller.device
         if not device:
             return self._steering_lanes().offer_raw(key, write)

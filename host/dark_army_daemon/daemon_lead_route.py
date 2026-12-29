@@ -920,7 +920,7 @@ class LeadRouteMixin:
         self._lead_acts.pop(session_id, None)
         self._lead_own_untyped(session_id)
         (self.__dict__.get("_fast_pushes") or set()).discard(session_id)
-        if not steering.CALLER.get().bot:
+        if not steering.pressing().bot:
             (self.__dict__.get("_fast_bots") or set()).discard(session_id)
 
     def _lead_person_entered(self, session_id: str, data,
