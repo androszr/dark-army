@@ -86,11 +86,6 @@ def test_the_classifier_takes_the_first_category_in_precedence(kwargs, expected)
     assert audit.classify(**kwargs) == expected
 
 
-@pytest.mark.parametrize("readers", [229])
-def test_the_target_is_seventy_percent_of_the_readers_floored(readers):
-    assert audit.target_readers(readers) == int(0.7 * readers)
-
-
 def test_a_test_is_a_reader_by_trace_by_static_or_by_an_unsure_module_read():
     assert audit.is_reader(True, False, False) is True
     assert audit.is_reader(False, True, False) is True

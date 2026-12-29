@@ -77,7 +77,7 @@ import time
 
 from . import (board, board_queue, card_change_request, dispatch, enrollment,
                goals, lead_permission, lead_route, loops, merges, rebuild_state,
-               scout_report, setting_asks)
+               scout_report, setting_asks, steering)
 
 logger = logging.getLogger(__name__)
 
@@ -533,19 +533,23 @@ class HandoffVerbsMixin:
                 card, args, report=True, still=still)
         elif action == "review_only":
             ok, detail = await self.run_card_review(card_id)
-        elif action == "message":
-            # A handed-on answer types the person's quote, not the Lead's
-            # words.
-            ok, detail = await self.message_card(
-                card_id,
-                record["quote"] if record["row"] == "word" else text,
-                lead=record)
-        elif action == "answer":
-            ok, detail = await self.answer_card_decision(
-                card_id, text, str(card.get("decision_question") or ""),
-                lead=record)
-        elif action == "pick":
-            ok, detail = await self._handoff_pick(args.get("picks"), record)
+        elif action in ROUTE_ACTIONS:
+            # Refused after a wait, the Lead is told (`daemon_answer_ending`).
+            with steering.telling({"to": "lead", "act": record}):
+                if action == "message":
+                    # A handed-on answer types the person's quote, not the
+                    # Lead's words.
+                    ok, detail = await self.message_card(
+                        card_id,
+                        record["quote"] if record["row"] == "word" else text,
+                        lead=record)
+                elif action == "answer":
+                    ok, detail = await self.answer_card_decision(
+                        card_id, text,
+                        str(card.get("decision_question") or ""), lead=record)
+                else:
+                    ok, detail = await self._handoff_pick(
+                        args.get("picks"), record)
         elif action == "close":
             ok, detail = await self.close_session_terminal(
                 str(card.get("session_id") or ""), by_person=True)

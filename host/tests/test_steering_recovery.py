@@ -3,11 +3,14 @@
 daemon, as a relaunch finds it."""
 import asyncio
 import time
+from types import SimpleNamespace
+from unittest.mock import AsyncMock
 
 import pytest
 
-from dark_army_daemon import daemon_steering, devices, dispatch, steering
-from tests.test_steering_daemon import World, phones  # noqa: F401  (fixture)
+from dark_army_daemon import (daemon_answer_ending, daemon_steering, devices,
+                              dispatch, relay, steering)
+from tests.test_steering_daemon import World, hearing, phones  # noqa: F401  (fixture)
 
 
 def _rows(w, **kw):
@@ -176,14 +179,22 @@ async def test_a_fresh_answer_is_never_typed_and_is_surfaced(relaunch):
     w = relaunch(lambda dead: _rows(
         dead, kind="answer", created_at=_age(5),
         payload={"question_id": "q", "option_index": 0}))
+    lost = []
+    w.d._observers.append(SimpleNamespace(
+        on_answer_lost=lambda sid, why: lost.append(sid)))
+    w.d._session_states["s1"]["state"] = "waiting"
+    w.d._pending_questions["s1"] = {"id": "q", "text": "?", "options": ["a"]}
+    w.d._agents_snapshot_cache = {}     # the roster has been read
     rep = await _recover(w)
+    await w.d._answer_endings_idle(5)
+    assert lost == ["s1"]
     assert rep["dropped"] == 1 and w.sent == []
     assert _kinds(w) == ["steer_not_delivered"]
     assert w.logged[0][1]["detail"]["kind"] == "answer"
 
 
 @pytest.mark.asyncio
-async def test_an_answer_with_its_own_action_is_resolved_silently(relaunch):
+async def test_an_answer_with_its_own_action_is_listed_and_told(relaunch):
     def seed(dead):
         _rows(dead, kind="answer", created_at=_age(5),
               payload={"question_id": "q", "option_index": 0})
@@ -191,10 +202,21 @@ async def test_an_answer_with_its_own_action_is_resolved_silently(relaunch):
         dead.store.journal_intent(aid, "answer_burst", "s1", "type", {})
 
     w = relaunch(seed)
+    lost = []
+    w.d._observers.append(SimpleNamespace(
+        on_answer_lost=lambda sid, why: lost.append(sid)))
+    w.d._session_states["s1"]["state"] = "waiting"
+    w.d._pending_questions["s1"] = {"id": "q", "text": "?", "options": ["a"]}
+    w.d._agents_snapshot_cache = {}     # the roster has been read
     rep = await _recover(w)
+    await w.d._answer_endings_idle(5)
     assert rep["interrupted"] == 1 and w.sent == []
     assert "steer_not_delivered" not in _kinds(w)
     assert w.store.steer_counts() == {"interrupted": 1}
+    # Listed and told, still never typed.
+    assert lost == ["s1"]
+    (row,) = w.d._steer_undelivered["s1"]
+    assert "partly" in row.item["status"]
 
 
 @pytest.mark.asyncio
@@ -370,3 +392,92 @@ async def test_a_removed_phone_stored_line_is_not_typed_after_a_restart(
             if k == "steer_not_delivered"] == [steering.STEER_REMOVED_REFUSAL]
     record, = w.d._steer_undelivered["s1"]
     assert record.payload == {"text": "from-gone"}
+
+
+@pytest.mark.asyncio
+async def test_queued_ending_after_a_restart_reaches_the_lead(relaunch,
+                                                             monkeypatch):
+    monkeypatch.setattr(daemon_answer_ending, "LEAD_PUSH_RETRY_SECONDS", 0.01)
+    monkeypatch.setattr(daemon_answer_ending, "START_POLL_SECONDS", 0.01)
+    monkeypatch.setattr(devices, "is_paired", lambda did: True)
+    monkeypatch.setattr(relay, "channel_ids", lambda: {"dev1": "a"})
+    monkeypatch.setattr(relay, "push_token", lambda did: "tok")
+    ids = {}
+
+    def seed(dead):
+        ids["cid"] = dead.card()
+        act = {"act": "message", "lead": "lead-1", "label": "Bravo",
+               "card_id": ids["cid"], "session": "s1"}
+        _rows(dead, kind="card_message", created_at=_age(500),
+              payload={"card_id": ids["cid"], "text": "go", "lead": act,
+                       "late": {"to": "lead", "act": act}})
+        _rows(dead, created_at=_age(500), payload={"text": "c", "late": {
+            "to": "lead", "act": {"act": "message", "lead": "bob"}}})
+        _rows(dead, created_at=_age(500), source="phone",
+              payload={"text": "p", "from_door": True, "device": "dev1"})
+        _rows(dead, created_at=_age(500), session_id="codex:one",
+              payload={"text": "m", "from_door": True})
+        # Fresh: replayed, then refused at its turn.
+        _rows(dead, created_at=_age(10), payload={"text": "r", "late": {
+            "to": "lead", "act": {"act": "message", "lead": "lead-2"}}})
+
+    w = relaunch(seed)
+    w.result = {"matched": True, "sent": False}
+    notes, pushes, back, counted, bodies = [], [], set(), [], []
+
+    async def note(card_id, words):
+        notes.append((card_id, words))
+
+    async def push(sid, content, meta=None):
+        if sid not in back:
+            back.add(sid)
+            return False
+        pushes.append((sid, content))
+        return True
+
+    async def push_alert(device_id, body):
+        bodies.append(device_id)
+
+    monkeypatch.setattr(w.d, "_lead_note", note)
+    monkeypatch.setattr(w.d, "push_channel_event", push)
+    monkeypatch.setattr(w.d, "_is_chief_session", lambda sid: sid == "bob")
+    monkeypatch.setattr(w.d, "track_event",
+                        lambda name, props=None: counted.append((name, props)))
+    w.d.phone_push_enabled = w.d.remote_access_enabled = True
+    w.d._codex_records["codex:one"] = SimpleNamespace()
+    lost = hearing(w.d)
+    # Never assigned: the class default is an empty roster, not a read one.
+    assert "_agents_snapshot_cache" not in w.d.__dict__
+    await _recover(w)
+    await w.d._answer_endings_idle(5)
+    # The queue's own note is the card's only one.
+    assert notes == []
+    assert len([m for m in w.store.messages(ids["cid"])
+                if "not delivered" in m["text"]]) == 1
+    # The phone waits for the connector, which starts after recovery.
+    assert bodies == [] and lost == []
+    w.d._codex_records.clear()      # not yet read is not gone
+    w.d._relay_connector = None
+    assert w.d._answer_still_open(steering.Entry(
+        kind="reply", session_id="codex:one", payload={}, source="mac",
+        dedupe="", created_at=0.0), True)
+    w.d._codex_records["codex:one"] = SimpleNamespace()
+    w.d._agents_snapshot_cache = {}
+    w.d._relay_connector = SimpleNamespace(push_alert=push_alert)
+    for _ in range(200):
+        if len(pushes) == 2 and bodies:
+            break
+        await asyncio.sleep(0.01)
+    await asyncio.sleep(0.05)
+    assert sorted(sid for sid, _c in pushes) == ["lead-1", "lead-2"]
+    assert [sid for sid, _why in lost] == ["codex:one"]
+    assert bodies == ["dev1"] and [t for _p, t, _n in w.sent] == ["\x15r"]
+    assert {p["restart"] for n, p in counted
+            if n == "answer_ended_late"} == {True}
+    # The Chief's line survives the first look after the launch.
+    monkeypatch.setattr(w.d, "_chief_session_id", lambda: "bob")
+    monkeypatch.setattr(w.d, "_chief_deliver", AsyncMock(return_value=False))
+    w.d._board_state = {"cards": []}
+    await w.d._chief_pass(1000.0)
+    assert any("was not typed" in line
+               for line in w.d._chief_state()["lines"])

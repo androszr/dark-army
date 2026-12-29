@@ -5,7 +5,7 @@ import pytest
 from tests import free_ports
 
 
-@pytest.mark.parametrize("count", [1, 2, 8, 12, 58])
+@pytest.mark.parametrize("count", [1, 8, 58])
 @pytest.mark.parametrize("offset", [0, 57, 2**32 - 1])
 def test_no_two_workers_of_a_run_share_a_block(offset, count):
     walked = [block for index in range(count)

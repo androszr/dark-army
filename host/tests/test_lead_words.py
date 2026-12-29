@@ -13,9 +13,11 @@ from pathlib import Path
 import pytest
 
 from dark_army_daemon import lead_route as lr, origin, session_io, steering
-from dark_army_daemon import board_queue, session_store
+from dark_army_daemon import board_queue, decision_delivery, session_store
+from dark_army_daemon import daemon as daemon_module
 from tests.test_lead_coordinates_cards import _card
 from tests.test_lead_route_daemon import World
+from tests.test_steering_daemon import endings
 from tests.test_mission_control import (  # noqa: F401 — fixtures
     checkout, daemon)
 
@@ -274,6 +276,8 @@ async def test_gap_2_a_waiting_message_is_dropped_after_a_risky_ask(words):
     assert not ok and detail == lr.refusal_words("stopped")
     assert not words.typed
     assert words.dropped()[0]["act"] == "message"
+    # Told once, by the judge: nothing tells it a second time.
+    assert len([t for _s, t in words.pushed if "was not typed" in t]) == 1
     assert any(sid == "lead-main" and "was not typed" in text
                for sid, text in words.pushed)
 
@@ -1375,3 +1379,49 @@ async def test_a_pilots_other_question_still_refuses(words):
     ok, detail = await words.send()
     assert not ok and detail.startswith(lr.refusal_words("asked_earlier"))
     assert not words.typed
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("action", ["answer", "message"])
+async def test_queued_ending_reaches_the_lead_once(words, monkeypatch,
+                                                   action):
+    monkeypatch.setattr(steering, "STEER_REPLY_WAIT_SECONDS", 0.01)
+    if action == "answer":
+        assert words.park()
+        words.end_turn()
+        real = words.d._board_call
+
+        async def changed(verb, cid="", *args):
+            if verb == "answer_decision":
+                return None, "The question changed."
+            return await real(verb, cid, *args)
+
+        monkeypatch.setattr(words.d, "_board_call", changed)
+    else:
+        async def refused(*_a, **_kw):
+            return {"sent": False}
+
+        monkeypatch.setattr(session_io, "send_text", refused)
+    gate, held = await words.hold_lane()
+    ok, detail = await words.press(action, text="red")
+    assert ok and steering.STEER_QUEUED_NOTE in detail
+    words.pushed.clear()
+    words.notes.clear()
+    gate.set()
+    await held
+    await endings(words.d)
+    told = [t for sid, t in words.pushed if sid == "lead-main"]
+    assert len(told) == 1 and "It will not be sent later" in told[0]
+    assert len([n for _a, n in words.notes if "Bravo" in n]) == 1
+    # Words that may be in the terminal are never called "not typed", and the
+    # daemon's own "did not arrive" sentence is said alone.
+    words.pushed.clear()
+    partly = daemon_module.OWN_WORDS_NOT_SENT_REFUSAL
+    alone = decision_delivery.lead_not_arrived("The terminal said no.")
+    for reason in (partly, steering.STEER_INTERRUPTED_REFUSAL, alone):
+        await words.d._lead_told_late(
+            {"act": "answer", "lead": "lead-main"}, reason, False)
+    first, second, third = [t for _s, t in words.pushed]
+    assert all("may only partly have landed" in t and "not typed" not in t
+               for t in (first, second))
+    assert third == alone

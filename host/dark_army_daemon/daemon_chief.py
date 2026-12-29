@@ -1050,6 +1050,11 @@ class ChiefMixin:
         mark (`chief.wake_class`)."""
         self._chief_gather(self._chief_state(), [line], time.time())
 
+    def _chief_note_kept(self, line: str) -> None:
+        """A note nothing will make again: held, so the first look after a
+        launch or a new Chief session does not clear it."""
+        self._chief_state().setdefault("held_notes", []).append(line)
+
     def _chief_gather(self, state: dict, lines: list, now: float) -> None:
         """Keep lines for the next briefing and stamp when each class was
         first gathered."""
@@ -1123,6 +1128,32 @@ class ChiefMixin:
                     del flight[i]
                     break
 
+    @staticmethod
+    def _answer_telling(kind: str, line: str, sid: str, route: str):
+        """An answer's send carries what undoes it if it is refused after a
+        wait: added to the question list's own record where there is one,
+        else a record of its own (a line leaving a Lead's queue)."""
+        if kind != "answer":
+            return contextlib.nullcontext()
+        extra = {"line": line, "sid": sid, "route": route}
+        late = steering.pending_late()
+        if late is not None and late.get("to") == "queue":
+            late.update(extra)
+            return contextlib.nullcontext()
+        return steering.telling({"to": "queue", **extra})
+
+    def _chief_waiting_lost(self, target: str, label: str, reason: str,
+                            partly: bool = False, note=None) -> None:
+        """A line waiting for a tab was refused: the Chief Agent hands it
+        over again, after a look where part of it may have landed."""
+        who = chief.who_of(target, label)
+        (note or self._chief_note)(
+            f"\u26a0 {who} may only partly have received a waiting hand-off "
+            f"({reason}); check its terminal before handing it over again."
+            if partly else
+            f"\u26a0 {who} did not get a waiting hand-off ({reason}); "
+            "hand it over again.")
+
     async def _delegate_send(self, session_id: str, sid: str, target: str,
                              text: str, label: str, *, kind: str,
                              cards=None, card: str = "",
@@ -1156,7 +1187,8 @@ class ChiefMixin:
                         if p["session_id"] == sid),
                        "") if target == "mission" else ""
             with self._delegate_carrying(cards, tab) as typed:
-                with steering.composing():
+                with steering.composing(), self._answer_telling(
+                        kind, carried["token"], sid, route):
                     ok, detail = await self.reply_to_session(sid, text)
         finally:
             sending.discard(sid)
@@ -2517,9 +2549,7 @@ class ChiefMixin:
                 if not ok and item.get("route"):
                     self._lead_route_undelivered(item["route"])
                 elif not ok:
-                    self._chief_note(
-                        f"\u26a0 {chief.who_of(target, label)} did not get a "
-                        f"waiting hand-off ({reason}); hand it over again.")
+                    self._chief_waiting_lost(target, label, reason)
         except asyncio.CancelledError:
             cancelled = True
             raise
@@ -4303,6 +4333,10 @@ class ChiefMixin:
         withdrawal, `answers_question` or a ready item's board fact reach
         here."""
         state = self._chief_state()
+        # Its answer is on the way: one taken back meanwhile is neither put
+        # back nor told.
+        if ask_id and ask_id in (state.get("answering") or ()):
+            state.setdefault("withdrawn", set()).add(ask_id)
         before = state.get("open_asks") or []
         keep = [a for a in before if not (ask_id and a.get("id") == ask_id)]
         if len(keep) == len(before):
@@ -4374,7 +4408,11 @@ class ChiefMixin:
         that raised a question never withdraws it (`turn`). No reason, or no
         single match, withdraws nothing and he hears one line."""
         by_sid: dict = {}
-        for a in state.get("open_asks") or []:
+        # One whose answer is still going out can be taken back too.
+        flying = [item for ident, item
+                  in (state.get("answering_items") or {}).items()
+                  if ident in (state.get("answering") or ())]
+        for a in [*(state.get("open_asks") or []), *flying]:
             if a.get("source") == "delegate":
                 by_sid.setdefault(a.get("session_id", ""), []).append(a)
         read = state.setdefault("withdraw_read", {})
@@ -4413,7 +4451,9 @@ class ChiefMixin:
                 live.remove(hit)
                 until = (float(hit["held_until"])
                          if chief.held(hit, time.time()) else 0.0)
-                if self._chief_ask_settle(ask_id=hit.get("id", "")):
+                # An answer in flight is not listed: it is marked, not removed.
+                if (self._chief_ask_settle(ask_id=hit.get("id", ""))
+                        or hit.get("id") in (state.get("answering") or ())):
                     self._queue_forget(state, hit)
                     self._chief_tell(chief.withdrawn_line(
                         who, hit.get("question", ""), why))
@@ -5515,17 +5555,27 @@ class ChiefMixin:
                        and chief._group_of(a) == group]
             if not members:
                 return False, "nothing in that group can be answered together"
-            done, last = 0, ""
+            done, last, queued, waiting = 0, "", "", 0
             for item in members:
                 ok, detail = await self._queue_answer_item(
                     item, 1, "", surface, bulk=True)
                 if ok:
                     done += 1
+                    if detail == steering.STEER_QUEUED_NOTE:
+                        queued = detail
+                        waiting += 1
                 else:
                     last = detail
             if not done:
                 return False, last
-            return True, f"answered {done}" + (f"; {last}" if last else "")
+            if not last:
+                return True, queued or f"answered {done}"
+            # An older iPhone reads the reason only after "answered N; ", and
+            # one still waiting is not counted as answered.
+            said = f"answered {done - waiting}; {last}"
+            if waiting:
+                said += f"; {waiting} still waiting, not typed yet"
+            return True, said
         if not ask_id or len(ask_id) > 64:
             return False, "say which question"
         if parts is not None:
@@ -5636,41 +5686,83 @@ class ChiefMixin:
         until = state.setdefault("snoozed", {}).pop(ident, None)
         answering = state.setdefault("answering", set())
         answering.add(ident)           # the cards sweep must not re-derive it
+        state.setdefault("withdrawn", set()).discard(ident)
         self._queue_save()
         self._notify_board()
-        try:
-            ok, detail = await self._queue_route(item, answer, stand_by)
-        except Exception:
-            logger.warning("a queued answer could not be delivered",
-                           exc_info=True)
-            ok, detail = False, "Dark Army could not deliver that answer"
-        finally:
-            answering.discard(ident)
-        if not ok:
-            asks = state.setdefault("open_asks", [])
-            if not any(a.get("id") == ident for a in asks):
-                asks.insert(min(position, len(asks)), item)
-            if until is not None:
-                state.setdefault("snoozed", {})[ident] = until
-            self._queue_save()
-            self._notify_board()
-            return False, detail
-        self._waiting_numbers_change(waiting_numbers.drop, ident)
-        self._fix_answered(str(ident or ""), option=option, typed=bool(text),
-                           bulk=bulk)
-        await self._limits_answered(str(ident or ""), option=option,
-                                    typed=bool(text), bulk=bulk)
-        try:
-            self.track_event("queue_item_answered", {
-                "surface": surface, "lane": str(item.get("lane") or ""),
-                "source": str(item.get("source") or ""),
+        record = {
+            "to": "queue", "item": item, "position": position,
+            "until": until, "surface": surface,
+            "pick": {
+                "option": option, "typed": bool(text), "bulk": bool(bulk),
                 "recommended": (all(o == 1 for o, _t in picks)
                                 if picks is not None
                                 else bool(not text and option == 1)),
                 "other": (any(bool(t) for _o, t in picks)
                           if picks is not None else bool(text)),
-                "bulk": bool(bulk),
-                "parts": len(questions) or 1, "was_snoozed": was_snoozed,
+                "parts": len(questions) or 1, "was_snoozed": was_snoozed}}
+        routed = next((r for r in self._lead_routes.values()
+                       if r.ask_id == ident), None) if ident else None
+        if routed is not None:
+            record["routed"] = routed.card_id
+        queued = False
+        try:
+            # A card's answer keeps its own mark and Send again.
+            with (contextlib.nullcontext() if item.get("source") == "card"
+                  else steering.telling(record)):
+                ok, detail = await self._queue_route(item, answer, stand_by)
+            queued = (ok and detail == steering.STEER_QUEUED_NOTE
+                      and bool(record.get("attached")))
+        except Exception:
+            logger.warning("a queued answer could not be delivered",
+                           exc_info=True)
+            ok, detail = False, "Dark Army could not deliver that answer"
+        finally:
+            if not queued:
+                answering.discard(ident)
+        if queued:
+            state.setdefault("answering_items", {})[ident] = item
+            return True, detail        # settled at its real ending
+        return await self._queue_answer_settle(record, ok, detail)
+
+    async def _queue_answer_settle(self, record: dict, ok: bool,
+                                   detail: str) -> tuple:
+        """The ending of an answer to a listed question: the question goes back
+        with its number, or it is counted as answered. Called at once, or when
+        an answer that waited has its real ending."""
+        state = self._chief_state()
+        item = record["item"]
+        ident = item.get("id")
+        pick = record.get("pick") or {}
+        until = record.get("until")
+        state.setdefault("answering", set()).discard(ident)
+        if not ok:
+            asks = state.setdefault("open_asks", [])
+            if not any(a.get("id") == ident for a in asks):
+                asks.insert(min(int(record.get("position") or 0), len(asks)),
+                            item)
+            if until is not None:
+                state.setdefault("snoozed", {})[ident] = until
+            self._queue_save()
+            self._notify_board()
+            return False, detail
+        option = int(pick.get("option") or 0)
+        typed = bool(pick.get("typed"))
+        bulk = bool(pick.get("bulk"))
+        self._waiting_numbers_change(waiting_numbers.drop, ident)
+        self._fix_answered(str(ident or ""), option=option, typed=typed,
+                           bulk=bulk)
+        await self._limits_answered(str(ident or ""), option=option,
+                                    typed=typed, bulk=bulk)
+        try:
+            self.track_event("queue_item_answered", {
+                "surface": str(record.get("surface") or "mac"),
+                "lane": str(item.get("lane") or ""),
+                "source": str(item.get("source") or ""),
+                "recommended": bool(pick.get("recommended")),
+                "other": bool(pick.get("other")),
+                "bulk": bulk,
+                "parts": int(pick.get("parts") or 1),
+                "was_snoozed": bool(pick.get("was_snoozed")),
                 "age_minutes": max(0, int((time.time()
                                            - float(item.get("at") or 0)) / 60))})
         except Exception:

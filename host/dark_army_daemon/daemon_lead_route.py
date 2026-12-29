@@ -22,7 +22,8 @@ import logging
 import time
 
 from . import (board_queue, chief, goals, lead_route as lr, limit_resume,
-               origin, route_push, session_stats, steering)
+               origin, route_push, session_io, session_stats, steering)
+from . import daemon_answer_ending
 from .board import MAX_DECISION_CHARS
 from .session_stats import closing_words, standing_closing
 
@@ -554,6 +555,8 @@ class LeadRouteMixin:
         """Words refused at their turn in the lane: dropped for good, never
         held or typed later, and the Lead is told."""
         act = act if isinstance(act, dict) else {}
+        # One mark decides who speaks: this, the late teller or recovery.
+        act["told"] = True
         kind = str(act.get("act") or "message")
         match = self._lead_refusal_match(act, why)
         self._lead_route_count("lead_words_dropped", {
@@ -580,6 +583,51 @@ class LeadRouteMixin:
         except Exception:
             logger.debug("could not say a Lead's words were dropped",
                          exc_info=True)
+
+    async def _lead_told_late(self, act: dict, reason: str,
+                              restart: bool, noted: bool = False) -> None:
+        """Words refused after their sender was told they were queued, in the
+        daemon's own reason: the card note, and a line to the Lead (the Chief
+        Agent's next briefing). After a restart the Lead's channel is not back
+        yet, so the line is tried again for a while. `noted` says the card
+        already carries the steering queue's own note."""
+        act["told"] = True
+        kind = str(act.get("act") or "message")
+        label = act.get("label") or "A Lead"
+        if reason.startswith(daemon_answer_ending._NOT_ARRIVED):
+            # The daemon's sentence already says it all.
+            told, note = reason, f"{label}: {reason}"
+        else:
+            fate = ("may only partly have landed"
+                    if daemon_answer_ending.may_have_landed(reason)
+                    else "was typed but not sent"
+                    if reason == session_io.PTY_TYPED_NOT_SENT_REFUSAL
+                    else "was not typed")
+            told = (f"Your {kind} on card {act.get('card_id') or '?'} {fate}. "
+                    f"{reason} It will not be sent later.")
+            note = f"{label}'s {kind} {fate}. {reason}"
+        try:
+            if not noted and act.get("card_id") and self._board is not None:
+                await self._lead_note(str(act["card_id"]), note)
+            lead = str(act.get("lead") or "")
+            if self._is_chief_session(lead):
+                self._chief_note_kept(told)
+            elif lead and not await self.push_channel_event(
+                    lead, told, {"kind": "fleet"}) and restart:
+                self._answer_task(self._lead_push_again(lead, told),
+                                  "_answer_retries")
+        except Exception:
+            logger.debug("could not say a Lead's words were lost",
+                         exc_info=True)
+
+    async def _lead_push_again(self, lead: str, told: str) -> None:
+        every = daemon_answer_ending.LEAD_PUSH_RETRY_SECONDS
+        waited = 0.0
+        while waited < daemon_answer_ending.LEAD_PUSH_GIVE_UP_SECONDS:
+            await asyncio.sleep(every)
+            waited += every
+            if await self.push_channel_event(lead, told, {"kind": "fleet"}):
+                return
 
     def _lead_log_refusal(self, act: dict, why: str, rule: str = "") -> None:
         """One line a refusal, so the next case can be looked up. Never the
