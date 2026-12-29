@@ -745,9 +745,10 @@ GROK_HEADLESS_GRACE_SECONDS = 300.0
 # retried at all; see `_push_live_activity`.
 LIVE_ACTIVITY_RETRY_SECONDS = 30.0
 
-# How long a shape-2 card holds a change that is only cost or tokens.
-# Counts, the face and an end send at once; a figures tick does not, or
-# five working agents would spend the bucket the buzz shares.
+# How long a shape-2 card holds a change that is only cost, tokens or
+# helpers. Sessions, the face, the ask, the queue and an end send at once;
+# a figures tick or a helper starting does not, or five working agents would
+# spend the bucket the buzz shares.
 # `LIVE_ACTIVITY_FIGURES_INTERVAL_SECONDS` is that hold.
 LIVE_ACTIVITY_FIGURES_INTERVAL_SECONDS = 60.0
 
@@ -1517,6 +1518,8 @@ SCRATCH_UNAVAILABLE_REFUSAL = "Temporary-folder cleanup is not available on this
 SCRATCH_BUSY_REFUSAL = "Already freeing space — wait for it to finish."
 SCRATCH_UNCHECKED_REFUSAL = ("Could not check which programs are using these folders, "
                              "so nothing was removed.")
+SCRATCH_STOPPED_REFUSAL = ("Stopped part way: could not check again which programs "
+                           "are using the other folders, so they stay.")
 
 #: The board's daily copy (`backups.py`, `docs/backups.md`). The first look
 #: waits ten minutes, so it never meets the store's own start-up work and a
@@ -2439,7 +2442,8 @@ class BobDaemon(BoardVerbsMixin, CardSizeMixin, IssueVerbsMixin,
             resolve=lambda sid: self._claude_transcript(sid),
             records=lambda sids, index: self._claude_transcripts(sids, index),
             needs_record=lambda sid: self._scratch_needs_record(sid),
-            running=lambda: self._scratch_running_sessions())
+            running=lambda: self._scratch_running_sessions(),
+            unlisted=lambda: self._scratch_unlisted_sessions())
         self._scratch_executor = None
         self._scratch_task: Optional[asyncio.Task] = None
         self._maintenance_task: Optional[asyncio.Task] = None
@@ -13785,8 +13789,8 @@ class BobDaemon(BoardVerbsMixin, CardSizeMixin, IssueVerbsMixin,
         except Exception:
             logger.warning("could not decide account hand-offs", exc_info=True)
         self._decide_limit_resumes(out)
-        # Which account each live Claude row came from, remembered
-        # (`launch_accounts.py`); nothing at all while no account is set up.
+        # Which account each live Claude row came from, and its latest
+        # reading, remembered (`launch_accounts.py`); Main's too.
         try:
             self._observe_account_readings(out)
         except Exception:
@@ -14565,9 +14569,9 @@ class BobDaemon(BoardVerbsMixin, CardSizeMixin, IssueVerbsMixin,
 
     def launch_account_readings(self, now: Optional[float] = None) -> dict:
         """`{id: reading + seen_at}` for Main and every registered account:
-        the newest live payload, else the ledger's remembered reading
-        (`launch_accounts.reading`), plus `seen_at` from the ledger or a live
-        session now. In-memory dicts only — read from the menu bar's limits
+        per window the best of the live payloads and the ledger's remembered
+        reading (`launch_accounts.reading`), plus `seen_at` from the ledger or a
+        live session now. In-memory dicts only — read from the menu bar's limits
         worker and from the loop at every launch, as
         `live_statusline_metrics` is."""
         from . import launch_accounts
@@ -14593,12 +14597,10 @@ class BobDaemon(BoardVerbsMixin, CardSizeMixin, IssueVerbsMixin,
         On the snapshot executor beside `_decide_limit_resumes`: `seen_at` is
         set the first time any live Claude row comes from an account (the
         credential-free sign its folder is signed in), and the reading is
-        replaced when a whole percent or a reset moved. Written only then.
-        Off and empty, it does nothing at all — not even the load."""
+        merged window by window. Main's is kept with no extra account too.
+        Written only when a whole percent or a reset moved."""
         from . import launch_accounts
         from . import limits as limits_mod
-        if not self.launch_accounts:
-            return
         if self._account_ledger is None:
             self._account_ledger = launch_accounts.load()
         ledger = self._account_ledger
@@ -18254,16 +18256,19 @@ class BobDaemon(BoardVerbsMixin, CardSizeMixin, IssueVerbsMixin,
             subject, self._work_line_for_session(sid) if sid else "",
             time.time())
 
-    def _activity_fleet_state(self, snapshot: dict) -> dict | None:
+    def _activity_fleet_state(self, snapshot: dict,
+                              counts: dict | None = None) -> dict | None:
         """The shape-2 card, or None when the fleet is not up.
 
         "Need you" is the one number (`_needs_you_count`); the other counts
-        are `_activity_counts()`, never a second reading of the snapshot. Figures are `fleet_figures.compose` over
+        are `_activity_counts()` (the caller's reading when handed one), never
+        a second reading of the snapshot. Figures are `fleet_figures.compose` over
         the same published rows. The face is the subject's content state,
         or `empty_face` when nobody is waiting. Loop thread only, beside
         `_activity_subject`.
         """
-        counts = self._activity_counts()
+        if counts is None:
+            counts = self._activity_counts()
         if not live_activity.is_up(counts):
             return None
         # `fleet_face`, not `_activity_subject`: a waiter whose Needs-you
@@ -18320,7 +18325,10 @@ class BobDaemon(BoardVerbsMixin, CardSizeMixin, IssueVerbsMixin,
         outcome sit in `_live_activity_attempt`: the same body refused (a
         4xx, Apple's refusal of a dead token, an undeployed route) is not
         sent again until the picture changes; the same body unreachable (no
-        answer, a 5xx) waits `LIVE_ACTIVITY_RETRY_SECONDS`. So an old mailbox
+        answer, a 5xx) waits `LIVE_ACTIVITY_RETRY_SECONDS`. A change in cost,
+        tokens or helpers alone waits `LIVE_ACTIVITY_FIGURES_INTERVAL_SECONDS`
+        from the last landed card, and counts as the same picture against one
+        in flight or refused (`_live_activity_body_pending`). So an old mailbox
         or a dead token costs one token from the shared `_push_bucket` per
         distinct state, and the buzz beside it is never starved — the rule
         `docs/transport-contract.md` states under *The buzz has a live-card
@@ -18351,7 +18359,10 @@ class BobDaemon(BoardVerbsMixin, CardSizeMixin, IssueVerbsMixin,
             # not pay for it, and must not send a face-less update.
             shape = relay.activity_shape(device_id)
             if shape == 2:
-                state = self._activity_fleet_state(snapshot)
+                counts = self._activity_counts()
+                state = self._activity_fleet_state(snapshot, counts)
+                if state is not None:
+                    state[live_activity.SESSIONS_KEY] = counts["working"]
             else:
                 state = shape1
             last = self._live_activity_last.get(device_id)
@@ -18363,8 +18374,9 @@ class BobDaemon(BoardVerbsMixin, CardSizeMixin, IssueVerbsMixin,
                     body.update(last)
                 remember = "ended"
             else:
-                # A figures-only change waits out the interval; a count,
-                # the face or the event falls through and sends at once.
+                # A change in figures or helpers alone waits out the
+                # interval; a session, the face or the event falls through
+                # and sends at once.
                 if (shape == 2 and isinstance(last, dict)
                         and live_activity.figures_only_change(state, last)):
                     sent_at = self._live_activity_sent_at.get(device_id)
@@ -18396,21 +18408,35 @@ class BobDaemon(BoardVerbsMixin, CardSizeMixin, IssueVerbsMixin,
         state_b = {k: v for k, v in b.items() if k != "event"}
         return live_activity.same(state_a, state_b)
 
+    @staticmethod
+    def _paced_activity_body(a: dict, b: dict) -> bool:
+        """Two composed bodies of one event that differ only in what waits
+        the figures interval (`live_activity.figures_only_change`)."""
+        return (a.get("event") == b.get("event")
+                and live_activity.figures_only_change(a, b))
+
     def _live_activity_body_pending(self, device_id: str, body: dict) -> bool:
         """Whether this body is already out, already refused, or unreachable
         too recently to try again — the three reasons a pass sends nothing
-        although the picture and the memory disagree."""
+        although the picture and the memory disagree. A paced body (figures
+        or helpers alone apart) is pending behind one in flight, waits
+        `LIVE_ACTIVITY_FIGURES_INTERVAL_SECONDS` after a refused one and the
+        same retry as the same body after an unreachable one."""
         inflight = self._live_activity_inflight.get(device_id)
-        if inflight is not None and self._same_activity_body(inflight, body):
+        if inflight is not None and (
+                self._same_activity_body(inflight, body)
+                or self._paced_activity_body(inflight, body)):
             return True
         attempt = self._live_activity_attempt.get(device_id)
         if attempt is None:
             return False
         sent, outcome, at = attempt
-        if not self._same_activity_body(sent, body):
+        same = self._same_activity_body(sent, body)
+        if not same and not self._paced_activity_body(sent, body):
             return False
         if outcome == "refused":
-            return True
+            return same or (time.monotonic() - at
+                            < LIVE_ACTIVITY_FIGURES_INTERVAL_SECONDS)
         if outcome == "unreachable":
             return time.monotonic() - at < LIVE_ACTIVITY_RETRY_SECONDS
         return False
@@ -19319,6 +19345,15 @@ class BobDaemon(BoardVerbsMixin, CardSizeMixin, IssueVerbsMixin,
             [session_registry.SESSIONS_DIR,
              *BobDaemon._account_dirs(self, "sessions")])
 
+    def _scratch_unlisted_sessions(self) -> Optional[frozenset]:
+        """The running Claude sessions no account's list shows, or None when
+        one cannot be placed. Called on the scratch worker. The processes are
+        read before the lists, so a session that starts in between is in one."""
+        processes = scratch_sweep.claude_processes(dispatch._SUBCOMMANDS["claude"])
+        return scratch_sweep.unlisted_sessions(
+            processes, self._scratch_running_sessions().entries,
+            _still_our_process)
+
     async def _scratch_live_ids_async(self) -> frozenset:
         return self._scratch_live_ids()
 
@@ -19439,7 +19474,15 @@ class BobDaemon(BoardVerbsMixin, CardSizeMixin, IssueVerbsMixin,
         freed = sum(int(b) for _, _, b in removed)
         extra = {"freed_bytes": freed, "freed_count": len(removed), "report": figures}
         if unchecked:
-            return False, SCRATCH_UNCHECKED_REFUSAL, extra
+            outcome = "stopped" if removed else "unchecked"
+        else:
+            outcome = "freed" if removed else "nothing"
+        self.analytics().track("scratch_freed", {
+            "outcome": outcome, "freed_count": len(removed),
+            "freed_mb": freed // 1_000_000})
+        if unchecked:
+            return (False, SCRATCH_STOPPED_REFUSAL if removed
+                    else SCRATCH_UNCHECKED_REFUSAL, extra)
         logger.info("Scratch: a person freed %.1f MB from %d folders",
                     freed / (1024 * 1024), len(removed))
         return True, "", extra

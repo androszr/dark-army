@@ -5388,8 +5388,8 @@ final class PhoneClient: ObservableObject {
     }
 
     /// The home-screen tile's note, composed from the picture held. Counts are
-    /// the daemon's own — `glanceNeedsYou` / `counts.working` straight off the
-    /// snapshot, to-do as Prep + Backlog each read on its own (the menu bar's
+    /// the daemon's own — `glanceNeedsYou` / `counts.workingWithHelpers` straight
+    /// off the snapshot, to-do as Prep + Backlog each read on its own (the menu bar's
     /// recipe; one junk value must not zero the other), to review and what
     /// comes next off the road.
     func widgetNote() -> FleetSummary {

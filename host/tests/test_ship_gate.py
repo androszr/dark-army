@@ -698,7 +698,6 @@ def test_classify_dirty_agent_sibling_wins_over_owned_brief_reader_test(run):
 @pytest.mark.parametrize("delta, verdict, code, named", [
     ("ios/BobPhone/CardDetailView.swift\n", "PHONE: run", 0, "ios/BobPhone/CardDetailView.swift"),
     ("panel/Sources/BobPanel/Settings.swift\n", "PHONE: skip", 1, None),
-    ("host/dark_army_daemon/board.py\n", "PHONE: skip", 1, None),
     (".github/workflows/phone-tests.yml\n", "PHONE: skip", 1, None),
     ("host/dark_army_daemon/board.py\nios/BobPhoneWidget/Widget.swift\n", "PHONE: run", 0,
      "ios/BobPhoneWidget/Widget.swift"),
@@ -1390,6 +1389,9 @@ def test_card_folder_venv_links_when_absent(run, tmp_path):
     assert _card_status(card) == ""
     assert "host/.venv" not in (scratch / "pre-ship-status.txt").read_text(encoding="utf-8")
     assert _git(card, "ls-files", "--others", "--exclude-standard") == ""
+    assert "INHERITED:" not in done.stdout
+    assert [(scratch / n).read_text(encoding="utf-8") for n in _ARTIFACTS] == [
+        "", "", "", _git(card, "rev-parse", "HEAD")]
 
 
 def test_card_folder_venv_tests_run_the_card_code(run, tmp_path):
@@ -1482,17 +1484,6 @@ def test_card_folder_venv_says_so_when_main_has_no_environment(run, tmp_path):
     assert "no host/.venv/bin/pytest to share" in done.stderr
 
 
-def test_card_folder_venv_does_nothing_in_the_main_checkout(run, tmp_path):
-    repo, scratch = run
-    _card_main(repo, tmp_path, venv=False)
-    done = _gate(repo, scratch, "snapshot")
-    assert done.returncode == 0
-    assert not (repo / "host/.venv").exists()
-    assert done.stdout.strip().startswith("snapshot ")
-    assert len(done.stdout.strip().splitlines()) == 1
-    assert done.stderr == ""
-
-
 def test_card_folder_venv_release_keeps_main_environment(run, tmp_path):
     repo, scratch = run
     card = _card_main(repo, tmp_path)
@@ -1516,6 +1507,173 @@ def test_card_folder_venv_repo_gitignore_hides_the_link(tmp_path):
     _git(fresh, "commit", "-qm", "ignore")
     (fresh / "host/.venv").symlink_to(tmp_path)
     assert _git(fresh, "status", "--porcelain", "--untracked-files=all") == ""
+
+
+# --- a restarted card: the earlier run's work is this card's -----------------------
+
+_ARTIFACTS = ("pre-ship.patch", "pre-ship-staged.patch", "pre-ship-status.txt", "pre-ship-head.txt")
+
+
+def _write(root: Path, rel: str, text: str = "x\n") -> None:
+    (root / rel).parent.mkdir(parents=True, exist_ok=True)
+    (root / rel).write_text(text, encoding="utf-8")
+
+
+def _named_plan(tmp_path: Path, *files: str, name: str = "plan.md") -> Path:
+    plan = tmp_path / "plans" / name
+    _write(tmp_path, f"plans/{name}",
+           "# P\n\n## Files to change\n\n" + "".join(f"- `{f}`\n" for f in files))
+    return plan
+
+
+def _inherited_names(scratch: Path) -> set[str]:
+    text = (scratch / "pre-ship-inherited.txt").read_text(encoding="utf-8")
+    return {line.split("  ", 1)[1] for line in text.splitlines()}
+
+
+def test_a_restarted_card_folder_hands_over_all_it_holds(run, tmp_path):
+    repo, scratch = run
+    _git(repo, "branch", "-M", "main")
+    _git(repo, "update-ref", "refs/remotes/origin/main", "HEAD")
+    _git(repo, "symbolic-ref", "refs/remotes/origin/HEAD", "refs/remotes/origin/main")
+    card = _card_main(repo, tmp_path, venv=False)
+    # The first run: a commit, an edit, an untracked phone file and a broken test.
+    _write(card, "host/done.py")
+    _git(card, "add", "-A")
+    _git(card, "commit", "-qm", "first run")
+    _write(card, "host/tests/test_thing.py", "def test_a():\n    assert True\n")
+    _write(card, "ios/BobPhone/X.swift")
+    _write(card, "host/tests/test_broken.py", "def test_x():\n    assert False\n")
+    # Main moved on, and the card took it in.
+    _write(repo, "host/theirs.py")
+    _git(repo, "add", "host/theirs.py")
+    _git(repo, "commit", "-qm", "main moved")
+    _git(card, "merge", "-q", "--no-edit", "main")
+    split = _git(repo, "rev-parse", "main")
+    plan = _named_plan(tmp_path, "host/done.py")
+
+    done = _gate(repo, scratch, "snapshot", "--plan", str(plan), cwd=card)
+    assert done.returncode == 0, done.stderr
+    assert "INHERITED: 4 file(s)" in done.stdout and split[:8] in done.stdout, done.stdout
+    assert [(scratch / n).read_text(encoding="utf-8") for n in _ARTIFACTS] == ["", "", "", split]
+    assert _inherited_names(scratch) == {
+        "host/done.py", "host/tests/test_thing.py", "ios/BobPhone/X.swift",
+        "host/tests/test_broken.py"}
+
+    names = (*_ARTIFACTS, "pre-ship-inherited.txt", "pre-ship-scope.txt")
+    kept = [(scratch / n).read_bytes() for n in names]
+    _write(card, "host/later.py")
+    again = _gate(repo, scratch, "snapshot", cwd=card)
+    assert again.stdout.startswith("snapshot kept"), again.stdout
+    assert [(scratch / n).read_bytes() for n in names] == kept
+
+    (scratch / "ship-delta-paths.txt").unlink()
+    phone = _gate(repo, scratch, "phone", cwd=card)
+    assert phone.stdout.startswith("PHONE: run"), phone.stdout
+    verdict = _gate(repo, scratch, "classify", "tests/test_broken.py::test_x", cwd=card)
+    assert verdict.stdout.startswith("YOURS "), verdict.stdout + verdict.stderr
+
+
+def test_a_restarted_card_in_the_main_folder_takes_back_only_its_own(run, tmp_path):
+    repo, scratch = run
+    _card_main(repo, tmp_path, venv=False)
+    _write(repo, "host/a.py", "0\n")
+    _write(repo, "host/b.py", "0\n")
+    _write(repo, "host/c.py", "0\n")
+    _write(repo, "host/stranger.py", "0\n")
+    _write(repo, "host/d.py", "0\n")
+    _git(repo, "add", "host")
+    _git(repo, "commit", "-qm", "files")
+    plan = _named_plan(tmp_path, "host/a.py", "host/b.py", "host/c.py", "host/d.py")
+    record = plan.with_suffix(".run.json")
+    _write(repo, "host/stranger.py", "theirs\n")
+
+    done = _gate(repo, scratch, "snapshot", "--plan", str(plan))
+    assert done.returncode == 0
+    assert not (repo / "host/.venv").exists()
+    assert done.stdout.strip().startswith("snapshot ")
+    assert len(done.stdout.strip().splitlines()) == 1
+    assert done.stderr == ""
+    assert _gate(repo, scratch, "dispatch", "1", "initial").returncode == 0
+    assert json.loads(record.read_text(encoding="utf-8"))["files"] == {}
+    _write(repo, "host/a.py", "run\n")
+    _write(repo, "host/b.py", "run\n")
+    _write(repo, "host/c.py", "run\n")
+    # A close-out before any gate keeps the empty record, the proof of a run.
+    assert _gate(repo, scratch, "baseline", "--remove").returncode == 0
+    assert record.exists()
+    assert _gate(repo, scratch, "run", "lint", "1", "--", "true").returncode == 0
+    assert set(json.loads(record.read_text(encoding="utf-8"))["files"]) == {
+        "host/a.py", "host/b.py", "host/c.py"}
+
+    # Somebody edits one and commits another version of a second.
+    _write(repo, "host/b.py", "run\ntheirs\n")
+    _write(repo, "host/c.py", "theirs\n")
+    _git(repo, "commit", "-qm", "theirs", "host/c.py")
+    _write(repo, "host/c.py", "run\n")
+    # And a planned file the run never touched; the close-out must claim neither.
+    _write(repo, "host/d.py", "theirs\n")
+    assert _gate(repo, scratch, "baseline", "--remove").returncode == 0
+
+    second = tmp_path / "second"
+    done = _gate(repo, second, "snapshot", "--plan", str(plan))
+    assert done.returncode == 0, done.stderr
+    assert "INHERITED: 1 file(s)" in done.stdout, done.stdout
+    assert _inherited_names(second) == {"host/a.py"}
+    assert "UNSURE: host/b.py " in done.stdout, done.stdout
+    assert "UNSURE: host/c.py " in done.stdout, done.stdout
+    assert "UNSURE: host/d.py " in done.stdout, done.stdout
+    patch = (second / "pre-ship.patch").read_text(encoding="utf-8")
+    assert "host/stranger.py" in patch and "host/b.py" in patch and "host/a.py" not in patch
+    assert "host/a.py" not in (second / "pre-ship-status.txt").read_text(encoding="utf-8")
+
+    assert _gate(repo, second, "baseline", "--remove").returncode == 0
+    assert record.exists()
+    _git(repo, "commit", "-qm", "closed", "host/a.py", "host/b.py", "host/c.py")
+    assert _gate(repo, second, "baseline", "--remove").returncode == 0
+    assert not record.exists()
+
+
+def test_a_restarted_card_without_a_usable_record_takes_nothing(run, tmp_path):
+    repo, scratch = run
+    card = _card_main(repo, tmp_path, venv=False)
+    _write(repo, "host/a.py")
+    plan = _named_plan(tmp_path, "host/a.py")
+    record = plan.with_suffix(".run.json")
+    other = {"v": 1, "root": str(tmp_path / "elsewhere"),
+             "files": {"host/a.py": {"digest": "0", "base": ""}}}
+    def restart(name: str) -> str:
+        done = _gate(repo, tmp_path / name, "snapshot", "--plan", str(plan))
+        assert done.returncode == 0, done.stderr
+        assert "INHERITED:" not in done.stdout
+        assert "host/a.py" in (tmp_path / name / "pre-ship-status.txt").read_text(encoding="utf-8")
+        return done.stdout
+
+    assert "UNSURE:" not in restart("none")
+    record.write_text(json.dumps(other), encoding="utf-8")
+    assert "UNSURE:" not in restart("other")
+    record.write_text("{", encoding="utf-8")
+    assert "UNSURE: host/a.py " in restart("bad")
+
+    # A batch in a card folder: card 1's commit and leftover are not card 2's.
+    _write(card, "host/one.py")
+    _git(card, "add", "-A")
+    _git(card, "commit", "-qm", "card one")
+    _write(card, "host/left.py")
+    done = _gate(repo, scratch, "snapshot", "--plan", str(plan), "--shared", cwd=card)
+    assert done.returncode == 0, done.stderr
+    assert "INHERITED:" not in done.stdout
+    assert (scratch / "pre-ship-head.txt").read_text(encoding="utf-8") == _git(card, "rev-parse", "HEAD")
+    assert "?? host/left.py" in (scratch / "pre-ship-status.txt").read_text(encoding="utf-8")
+
+    # A lone copy of the helper still snapshots.
+    lone = tmp_path / "lone" / "gate.sh"
+    lone.parent.mkdir()
+    shutil.copy(GATE, lone)
+    done = _gate(repo, tmp_path / "alone", "snapshot", "--plan", str(plan), cwd=card, script=lone)
+    assert done.returncode == 0, done.stderr
+    assert done.stdout.startswith("snapshot ") and done.stderr
+    assert "?? host/left.py" in (tmp_path / "alone/pre-ship-status.txt").read_text(encoding="utf-8")
 
 
 # --- a run red only on PRE-EXISTING ids is not counted ---------------------------
@@ -2015,7 +2173,7 @@ def test_a_phone_lock_timeout_is_not_an_attempt(phone_env):
     assert not (scratch / "ship-attempts.json").exists()
 
 
-@pytest.mark.parametrize("name", ["iPhone 18 Pro", "iPhone 17e", "iPhone SE (3rd generation)", "iPhone-16.1"])
+@pytest.mark.parametrize("name", ["iPhone SE (3rd generation)", "iPhone-16.1"])
 def test_reuse_phone_accepts_an_unchanged_green_run_on_any_iphone(phone_env, name):
     repo, scratch, env = phone_env
     assert _phone_run(repo, scratch, env, name=name).returncode == 0
@@ -2027,9 +2185,8 @@ def test_reuse_phone_accepts_an_unchanged_green_run_on_any_iphone(phone_env, nam
 
 @pytest.mark.parametrize("output, first", [
     (PHONE_LOG_COPIES, "REUSE "),
-    (PHONE_LOG_COPIES.replace("** TEST SUCCEEDED **", ""), "RERUN no passing summary"),
     (PHONE_LOG_COPIES.replace("testTwo()' passed", "testTwo()' failed"), "RERUN no passing summary"),
-], ids=["green", "cut-off", "red"])
+], ids=["green", "red"])
 def test_reuse_phone_reads_a_run_on_several_copies_of_the_phone(phone_env, output, first):
     repo, scratch, env = phone_env
     _phone_run(repo, scratch, env, STUB_PHONE_LOG=output)

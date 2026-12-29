@@ -187,6 +187,33 @@ the baseline are the worktree's and the record says what changed on the
 card's own branch; `_consider_work_record` reads `worktree_path` before
 `root`.
 
+## A card started again
+
+A run that stopped halfway leaves work in its folder. `gate.sh snapshot
+--plan <plan>` (`.claude/skills/buildidea/inherited.py`) counts it as the
+card's, so the checks, the reviews and the commit see it.
+
+- **A card's own folder** (directly under `.worktrees/`, on a `card/` branch,
+  not a batch): everything past the trunk is the card's, committed or not. The
+  baseline is the merge-base with `origin/HEAD` or local `main`, whichever has
+  fewer commits up to `HEAD`, with empty patches. A card sent back with words
+  is reviewed again with its first pass, unless that was already merged.
+- **A shared folder** (the main checkout, or a batch, which says so with
+  `--shared`): the run notes the files it changed, with fingerprints, in
+  `<plan>.run.json` beside the plan, at each dispatch and gate. A file is the
+  card's only if that record names it, its bytes match and `HEAD` holds what it
+  held then. Anything else named by the record or the plan and dirty is said as
+  `UNSURE:`, stays outside the delta and is never staged. With no record the
+  snapshot is the ordinary one. `baseline --remove` only prunes: it drops
+  files no longer dirty and deletes the record with the last one, never adding
+  a file or taking a new fingerprint. An already-empty record stays: it is
+  the proof that a run happened.
+
+A second snapshot in one run changes nothing. What was inherited is listed in
+`pre-ship-inherited.txt`; tests-first answers `inherited` for it, since no test
+can be shown to have failed before product files that were already there.
+Two people's edits inside one file are not told apart.
+
 ## The copy-on-write copies
 
 A card's folder is made from the base commit, so the project's installed

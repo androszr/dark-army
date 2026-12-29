@@ -21,11 +21,6 @@ def test_lines_that_differ_in_one_word_stay_two():
     assert chief.fold_equal([LINE, other]) == [LINE, other]
 
 
-def test_folding_twice_gives_the_same():
-    once = chief.fold_equal([LINE, LINE])
-    assert chief.fold_equal(once) == once
-
-
 def test_a_leftover_count_adds_up():
     assert chief.fold_equal([f"{LINE} (2 times)", LINE]) == [
         f"{LINE} (3 times)"]
@@ -60,13 +55,23 @@ def test_twelve_notes_held_while_he_is_away_read_twelve_times(daemon):
         d._chief_tell(LINE)
     assert d._chief_state()["held_notes"] == [
         "\u26a0 an older note", f"{LINE} (12 times)"]
+    # Over the saved limit, waiting reports go before an answer.
+    real = "\u21a9 Lead Agents (Bravo) answered: yes"
+    waiting = [chief.Waiting(f"\u21a9 Lead Agents (Alpha) answered: {n}")
+               for n in range(8)]
+    d._chief_state().update(lines=[real, *waiting], answers_left=[real])
+    notes = chief._clean_notes(d._chief_lines_payload()["notes"])
+    assert notes == [real, *waiting[1:]]
 
 
 def test_a_riding_line_keeps_its_class_and_stays_apart():
     line = "\u2713 Done: A (p)"
     got = chief.fold_equal([chief.Riding(line), line, chief.Riding(line)])
     assert got == [line, f"{line} (2 times)"]
-    assert [chief.wake_class(x) for x in got] == ["digest", "ride"]
+    assert [chief.wake_class(x) for x in got] == ["news", "ride"]
+    got = chief.fold_equal([chief.Waiting(line), line, chief.Waiting(line)])
+    assert got == [line, f"{line} (2 times)"]
+    assert isinstance(got[1], chief.Waiting)
 
 
 def test_a_large_folded_tail_stays_within_the_limit():

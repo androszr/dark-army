@@ -1204,9 +1204,9 @@ def test_live_statusline_metrics_is_empty_when_nothing_reported():
     assert daemon.live_statusline_metrics() == []
 
 
-def test_pick_live_takes_the_freshest_of_those_payloads():
-    """Newest, not highest: a session parked on a prompt keeps its last payload,
-    and a max across those re-elects a percentage from a window that has reset."""
+def test_pick_live_takes_the_freshest_of_payloads_with_no_reset():
+    """With no reset the received time is the only clock, so the newer line
+    wins; with one, the later window does (`test_limits.py`)."""
     from dark_army_daemon import limits
 
     picked = limits.pick_live([

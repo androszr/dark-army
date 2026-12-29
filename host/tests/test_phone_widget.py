@@ -118,7 +118,7 @@ def test_todo_is_prep_plus_backlog_each_on_its_own():
 def test_the_summary_reads_the_daemons_counts():
     client = _read(CLIENT)
     assert "needsYou: snapshot.glanceNeedsYou" in client
-    assert "working: snapshot.counts.working" in client
+    assert "working: snapshot.counts.workingWithHelpers" in client
 
 
 def test_both_poll_paths_feed_the_tile():
