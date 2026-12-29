@@ -43,7 +43,7 @@ WINDOW_HIDDEN_HOW = ("escape", "close", "toggle", "jump", "quit", "other")
 CARD_VERBS = (
     "start", "start_here", "start_unplanned", "approve", "refine", "done", "reviewed",
     "review_merge", "review_run", "merge", "fix", "promote", "unqueue",
-    "queue_sooner", "queue_later", "queue_next",
+    "queue_sooner", "queue_later", "queue_next", "merge_next",
     "reset", "delete", "move_backlog", "move_in_progress", "undo", "ask",
     "message", "manual_passed", "manual_failed", "manual_clear",
     "start_when_planned", "start_batch", "refine_batch", "start_epic",

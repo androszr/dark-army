@@ -131,7 +131,8 @@ def _code(text: str) -> str:
 @pytest.fixture(scope="module")
 def rule_bin(tmp_path_factory):
     folder = tmp_path_factory.mktemp("phone-batch-refine")
-    sources = [str(PHONE / name) for name in SOURCES] + [str(RULE)]
+    sources = [str(PHONE / name) for name in SOURCES] + [str(RULE),
+        str(PHONE / "CardStateRule.swift"), str(PHONE / "CardCheckRule.swift")]
     return swift_build.build(sources, name="phone-batch-refine", harness=HARNESS,
                              harness_name="batch_main.swift", timeout=240,
                              missing="fail", into=folder)

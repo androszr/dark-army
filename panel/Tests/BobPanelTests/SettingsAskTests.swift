@@ -11,7 +11,9 @@ final class SettingsAskTests: XCTestCase {
     private var client: DaemonClient!
     private var state: SettingsWindowState!
     private var actions: SettingsActions!
-    private let board = NSPasteboard(name: .init("settings-ask-tests-\(UUID().uuidString)"))
+    /// Its own per test: a named pasteboard is shared by the whole Mac, and a
+    /// sibling test process clearing it empties this one mid-test.
+    private let board = NSPasteboard.withUniqueName()
 
     override func setUp() async throws {
         sent = []

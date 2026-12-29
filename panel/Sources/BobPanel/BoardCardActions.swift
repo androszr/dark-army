@@ -10,6 +10,10 @@ struct CardOffers: Equatable {
     var refine = false
     var done = false
     var reviewMerge = false
+    /// The same without asking who has the card in line: the card's own
+    /// window keeps the verb in its list.
+    var reviewMergeInWindow = false
+    var mergeNext = false
     var merge = false
     var fix = false
     var reviewRun = false
@@ -30,10 +34,12 @@ struct CardOffers: Equatable {
         startHere = start && !board.ownTerminalEnabled
         refine = !onItsWay && RowSelection.tickable(.prep, card: card, chrome: board)
         self.done = column == .inProgress && !onItsWay
-        reviewMerge = !onItsWay && !merging && board.dispatchEnabled
+        mergeNext = done && CardStateRule.offersMergeNext(card)
+        reviewMergeInWindow = !onItsWay && !merging && board.dispatchEnabled
             && CardMerge.reviewMergeOffered(column: card.column, branch: card.worktreeBranch,
                                             running: card.reviewMergeRunning,
                                             daemonOffers: card.reviewMergeOffered)
+        reviewMerge = reviewMergeInWindow && CardStateRule.offersReviewMerge(card)
         merge = !onItsWay && !merging
             && CardMerge.offered(column: card.column, branch: card.worktreeBranch,
                                  mergeState: card.mergeState,
@@ -61,11 +67,14 @@ enum CardMainVerb {
         // Not known to have stopped counts as worked on.
         guard let verb = CardActionWeight.primary(
             column: card.column, kind: card.kind,
-            reviewMergeOffered: CardMerge.reviewMergeOffered(
-                column: card.column, branch: card.worktreeBranch,
-                running: card.reviewMergeRunning, daemonOffers: card.reviewMergeOffered),
+            reviewMergeOffered: CardStateRule.offersReviewMerge(card)
+                && CardMerge.reviewMergeOffered(
+                    column: card.column, branch: card.worktreeBranch,
+                    running: card.reviewMergeRunning,
+                    daemonOffers: card.reviewMergeOffered),
             fixOffered: offers.fix, answerOffered: card.decisionDue,
-            deleteOffered: card.noWorkDue, working: card.beingWorked != false)
+            deleteOffered: card.noWorkDue, working: card.beingWorked != false,
+            mergeNextOffered: CardStateRule.offersMergeNext(card))
         else { return nil }
         switch verb {
         case .answer, .delete: return verb
@@ -74,6 +83,7 @@ enum CardMainVerb {
         case .done: return offers.done ? verb : nil
         case .reviewMerge: return offers.reviewMerge ? verb : nil
         case .fix: return offers.fix ? verb : nil
+        case .mergeNext: return offers.mergeNext ? verb : nil
         }
     }
 
@@ -86,6 +96,7 @@ enum CardMainVerb {
         case .done: return .done
         case .reviewMerge: return .reviewMerge
         case .fix: return .fix
+        case .mergeNext: return .mergeNext
         case .answer: return .answer
         case .delete: return .remove
         }
@@ -106,6 +117,8 @@ enum CardSend: Equatable {
     case reviewMerge(String)
     case reviewRun(String)
     case reviewed(String)
+    /// A choice of a card's parked question, with the question it answers.
+    case answer(String, words: String, question: String)
     case promote(String)
     case unqueue(String)
     case queueMove(String, beforeId: String)
@@ -203,7 +216,7 @@ struct BoardCardActions {
     static let sendable: Set<CardVerb> = [
         .start, .startHere, .refine, .done, .reviewMerge, .merge, .fix, .markRead,
         .promote, .answer, .reviewRun, .takeOut, .moveUp, .moveDown,
-        .startUnplanned, .startChanged, .remove]
+        .startUnplanned, .startChanged, .remove, .mergeNext]
 
     private var board: Board { client.snapshot.board }
 
@@ -265,7 +278,28 @@ struct BoardCardActions {
         case .refine: return .plan
         case .done: return .done
         case .merge, .reviewMerge, .fix: return .merge
+        case .mergeNext: return .move
         default: return .other
+        }
+    }
+
+    /// A choice pressed on the card window: held with Undo, then sent with
+    /// the question it was drawn under, so a changed question refuses it.
+    func answer(_ card: BoardCard, words: String) {
+        let id = card.id
+        let question = card.decisionQuestion
+        hold(id, CardVerb.answer.rawValue, verb: .answer,
+             words: CardVerbWords.held(.answer), counts: .answer) {
+            let result = await send(.answer(id, words: words, question: question))
+            record(id, result, press: .answer)
+            await refresh()
+        }
+    }
+
+    /// A choice still held for this card is dropped unsent and uncounted.
+    func dropHeldAnswer(_ cardId: String) {
+        if presses.current?.id == Self.pressID(cardId, CardVerb.answer.rawValue) {
+            presses.discard()
         }
     }
 
@@ -405,6 +439,10 @@ struct BoardCardActions {
         case .fix:
             count(.fix, card, via: via)
             await verbSend(card, .fix(id), verb: verb, daemon: "board_merge_fix")
+        case .mergeNext:
+            count(.mergeNext, card, via: via)
+            await plainSend(id, .queueMove(id, beforeId: "first"), verb: verb,
+                            daemon: "board_queue_move")
         case .reviewRun:
             count(.reviewRun, card, via: via)
             await verbSend(card, .reviewRun(id), verb: verb, daemon: "board_review_run")
@@ -695,13 +733,18 @@ struct BoardCardActions {
         let column = BoardColumn(rawValue: card.column) ?? .backlog
         let known = BoardEpics.groups(card.column) ? Set(board.epics.map(\.id)) : []
         func epic(_ c: BoardCard) -> String { known.contains(c.epicId) ? c.epicId : "" }
+        func band(_ c: BoardCard) -> DoneBand {
+            CardStateRule.band(c, CardStateRule.read(c, facts: CardStateFacts(), now: 0))
+        }
         let waits = state.waitingCards
         let done = state.finishedCards
         // Done's end stands by the day each card finished.
         if done.contains(card.id) { return [] }
         return board.cards(in: card.column)
-            // Those that wait stand above the rest, in a half of their own.
-            .filter { waits.contains($0.id) == waits.contains(card.id) }
+            // Those that wait stand above the rest, in a half of their own;
+            // in Done each band is one.
+            .filter { column == .done ? band($0) == band(card)
+                : waits.contains($0.id) == waits.contains(card.id) }
             .filter { !done.contains($0.id) }
             .filter { !$0.isQueued && state.showsProject($0.project)
                 && state.keepsFacets($0) && state.matches($0) }
@@ -738,6 +781,7 @@ struct BoardCardActions {
         out.starting = state.starting.contains(card.id)
         out.verbPressed = state.verbPressed[card.id] != nil
         out.refiningPressed = state.refining.contains(card.id)
+        out.inWindow = inWindow
         if let press = presses.current,
            press.id.hasPrefix(Self.pressID(card.id, "")) {
             out.held = CardVerb(rawValue: String(press.id.dropFirst(
@@ -1017,6 +1061,9 @@ struct BoardCardActions {
     private func send(_ write: CardSend) async -> ActionResult {
         if let transport { return await transport(write) }
         switch write {
+        case .answer(let id, let words, let question):
+            return await client.answerDecision(cardId: id, answer: words,
+                                               expectedQuestion: question)
         case .dispatch(let id, let skip, let own):
             return await client.boardDispatch(id, skipPlanGate: skip, ownTerminal: own)
         case .refine(let id): return await client.boardRefine(id)

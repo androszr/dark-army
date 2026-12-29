@@ -689,6 +689,7 @@ def test_a_stamped_row_publishes_the_origin_line_and_its_two_fields(monkeypatch)
     assert row["origin_line"] == origin.sentence(
         "card-start", "Rename the strip ladder", "bc-implementer")
     assert "Rename the strip ladder" in row["origin_line"]
+    assert row["origin_title"] == "Rename the strip ladder"
 
 
 def test_an_unstamped_row_publishes_none_of_the_three():

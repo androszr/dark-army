@@ -138,7 +138,8 @@ def test_every_surface_reads_the_one_rule():
     # The away risk is said before the press: the agent sheet's armed line,
     # and the question's words on Your Mac.
     assert "RebuildRules.awayArmedWarning" in _read(PHONE / "AgentDetailView.swift")
-    assert "RebuildRules.ask(" in _read(PHONE / "RebuildView.swift")
+    assert ("RebuildRules.ask(working: client.snapshot.counts.workingWithHelpers,"
+            in _read(PHONE / "RebuildView.swift"))
     assert "away ? awayArmedWarning" in _read(RULES)
 
 

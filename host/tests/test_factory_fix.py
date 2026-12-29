@@ -29,6 +29,8 @@ def test_every_protected_file_named_whole_exists():
     gone = [r for r in ff._NEVER + ff._ASK_FIRST if not r.endswith("/")
             and r not in names and r != ".claude/settings.local.json"]
     assert gone == []
+    # It settles what a run's reviews cover, as gate.sh does.
+    assert ff.never(".claude/skills/buildidea/inherited.py")
 
 
 @pytest.mark.parametrize("path", [

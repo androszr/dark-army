@@ -1615,8 +1615,10 @@ struct BoardView: View {
         let items = tileItems(cards, compact: compact)
         let epicIds = Set(board.epics.map(\.id))
         let grouped = BoardEpics.groups(column.rawValue) && !epicIds.isEmpty
-        // What waits for the person stands above every group.
-        let plan = BoardRowPlan(cards, waiting: state.waitingCards, epicIds: epicIds,
+        // What waits for the person stands above every group, but in Done,
+        // which keeps its bands.
+        let plan = BoardRowPlan(cards, waiting: column == .done ? [] : state.waitingCards,
+                                epicIds: epicIds,
                                 grouped: grouped)
         let sections = plan.sections
         let byId = Dictionary(items.map { ($0.card.id, $0) },
@@ -1680,7 +1682,10 @@ struct BoardView: View {
         BoardDoneTail.split(
             visible.cards(.done).map { .init(id: $0.id, finishedAt: $0.knownFinishedAt) },
             // One that was refused something keeps its words and Try again.
-            finished: state.finishedCards.filter { (state.refusals[$0] ?? "").isEmpty },
+            // One that is counted as needing the person is never folded away.
+            finished: state.finishedCards.filter {
+                (state.refusals[$0] ?? "").isEmpty && !state.needsYouCards.contains($0)
+            },
             now: Date())
     }
 
@@ -1692,13 +1697,10 @@ struct BoardView: View {
     private var todayOpen: Bool { state.mergedOpen || state.searching }
     private var olderOpen: Bool { state.olderOpen || state.searching }
 
-    /// Done's cards with something drawn of their own, top first: what waits
-    /// stands before the rest.
+    /// Done's cards with something drawn of their own, top first.
     private var doneDrawn: [String] {
         let tail = doneTail
-        return tail.top.filter(state.waitingCards.contains)
-            + tail.top.filter { !state.waitingCards.contains($0) }
-            + tail.drawn(todayOpen: todayOpen, olderOpen: olderOpen)
+        return tail.top + tail.drawn(todayOpen: todayOpen, olderOpen: olderOpen)
     }
 
     /// The end of Done: today's, the older ones, and clearing them.

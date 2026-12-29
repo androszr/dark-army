@@ -203,3 +203,15 @@ def test_one_helper_presses_enter_behind_a_typed_line():
                        + [k.value for k in node.keywords]):
                     offenders.add(fn.name)
     assert offenders <= _ENTER_WRITERS, sorted(offenders - _ENTER_WRITERS)
+
+    # And every function that starts a line with the kill-line asks first
+    # whether the person has words in the box.
+    unasked = set()
+    for path in sorted(DAEMON_DIR.glob("*.py")):
+        for fn in _functions(ast.parse(path.read_text())):
+            names = {getattr(n, "id", getattr(n, "attr", ""))
+                     for n in ast.walk(fn)}
+            if (names & {"INPUT_LINE_CLEAR", "_KILL_LINE"}
+                    and "_input_line_ready" not in names):
+                unasked.add(fn.name)
+    assert unasked == {"_clear_own_words", "_delegate_clear_failed"}

@@ -50,12 +50,15 @@ typed mid-turn. The briefing and the nudge are awaited to the end
 a briefing is not marked delivered before it is typed; a full lane is a
 refusal. Both are left out of the agent detail. A line of Dark Army's own
 refused for a person's draft is not listed as undelivered: it is still
-waiting (`docs/pty-broker-contract.md`, *A draft keeps apart*).
+waiting. A person's words, a card message and a Wrap up or Low priority press
+are listed, since nothing tries them again (`steering.draft_refusal_waits`;
+`docs/pty-broker-contract.md`, *A draft keeps apart*).
 
-The daemon's six acting places keep their contract: auto-compact is still
+The daemon's eight acting places keep their contract: auto-compact is still
 decided on the executor and performed on the loop, now as a memory-only entry
-that is submitted and not awaited (a done-callback calls `note_failed` for a
-refusal, a full lane or a failure); the question burst is a durable `answer`
+that is submitted and not awaited (a done-callback calls `note_draft` for a
+draft refusal and `note_failed` for any other refusal, a full lane or a
+failure); the question burst is a durable `answer`
 entry; alerts type nothing and do not ride the lane. The lane orders acts and
 decides none. Raw keys (`terminal_stream_input`, `terminal_input` with
 `raw`/`data`) are synchronous: written inline on an idle lane (today's latency

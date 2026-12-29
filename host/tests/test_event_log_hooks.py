@@ -528,7 +528,7 @@ def test_the_diarys_kind_tuple_is_unchanged_by_the_auto_start():
         # A goal's thread: a post stored and a held wake settled.
         "goal_thread_post", "goal_thread_refused", "goal_thread_wake",
         # An account hand-off (`account_handoff.py`): words only.
-        "session_handed_off", "session_handoff_failed",
+        "session_handed_off", "session_handoff_failed", "session_moved_early",
         "session_switched_local", "session_switch_local_failed",
         # The local model (`local_usage.py`): a session that left the fleet,
         # a start refused and a finished speed test; words and numbers.

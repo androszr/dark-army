@@ -37,6 +37,10 @@ def block(text: str, head: str) -> str:
 
 
 def test_the_state_rule_is_the_phones_byte_for_byte():
+    # The Mac's Done row stands in the rule's order, and Do next is the
+    # queue's own verb.
+    assert "CardStateRule.doneOrder(" in (PANEL / "BoardVisible.swift").read_text("utf-8")
+    assert 'beforeId: "first"' in (PANEL / "BoardCardActions.swift").read_text("utf-8")
     marker = "enum CardStateTone"
     assert (tail_from(PANEL / "CardStateRule.swift", marker)
             == tail_from(PHONE / "CardStateRule.swift", marker))

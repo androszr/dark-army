@@ -243,14 +243,27 @@ extension CardWindowView {
     /// **Answer**. The press carries the question it drew, so an answer to
     /// one that has since changed is refused. An answered one says what was
     /// said; an answer that did not arrive carries its sentence and Send
-    /// again.
+    /// again. A question that came with choices is answered with one press.
     @ViewBuilder
     var decisionSection: some View {
         if let live, !live.decisionQuestion.isEmpty {
             if live.decisionDue {
                 LookCard(needsYou: true) {
                     VStack(alignment: .leading, spacing: 10) {
-                        CardLine(live.decisionQuestion, ink: Look.text, style: .strong)
+                        if let choices = live.decisionChoices {
+                            CardLine(choices.question, ink: Look.text, style: .strong)
+                            if choices.more && choices.risky {
+                                // What would be lost is never left folded away.
+                                CardLine(live.decisionQuestion, ink: Look.text, style: .body)
+                            } else if choices.more {
+                                CardFold("Read all of it", open: fold("decision")) {
+                                    CardLine(live.decisionQuestion, ink: Look.text, style: .body)
+                                }
+                            }
+                            decisionButtons(choices, of: live)
+                        } else {
+                            CardLine(live.decisionQuestion, ink: Look.text, style: .strong)
+                        }
                         TextField("", text: $model.answer,
                                   prompt: Text("Your answer").foregroundStyle(Look.muted),
                                   axis: .vertical)
@@ -259,8 +272,12 @@ extension CardWindowView {
                             .modifier(CardBox(on: answerFocused))
                             .accessibilityLabel("Your answer")
                         HStack(spacing: 10) {
-                            LookVerbButton(verb: LookVerb(id: "answer", title: "Answer",
-                                                          role: .main) { answerDecision(live) })
+                            LookVerbButton(verb: LookVerb(
+                                id: "answer", title: "Answer",
+                                // The recommended choice is the filled one.
+                                role: live.decisionChoices == nil ? .main : .plain) {
+                                    answerDecision(live)
+                                })
                                 .disabled(decisionSending
                                           || model.answer.trimmingCharacters(
                                               in: .whitespacesAndNewlines).isEmpty)
@@ -282,6 +299,34 @@ extension CardWindowView {
                 }
             }
         }
+    }
+
+    /// One button for each choice, the recommended one first. The press
+    /// answers the question these buttons were drawn under.
+    private func decisionButtons(_ choices: DecisionChoices, of drawn: BoardCard) -> some View {
+        let options = choices.options.enumerated().map { index, choice in
+            LookOption(id: String(index), label: choice.label,
+                       detail: choice.detail, recommended: index == 0)
+        }
+        return VStack(spacing: 6) {
+            ForEach(Array(options.enumerated()), id: \.element.id) { index, option in
+                LookOptionButton(option: option,
+                                 look: LookOptionButton.look(of: option, in: options,
+                                                             chosen: nil),
+                                 number: index + 1, keyed: false) {
+                    choose(choices.options[index].answer, of: drawn, risky: choices.risky)
+                }
+                .reportsKeyboardFocus()
+            }
+        }
+        .lookAsk($decisionAsk)
+    }
+
+    private func choose(_ words: String, of drawn: BoardCard, risky: Bool) {
+        let act = { actions.answer(drawn, words: words) }
+        guard risky else { return act() }
+        decisionAsk = LookAsk(id: "risky-answer", title: "Send this answer?",
+                              detail: words, act: "Send", keep: "Not yet", perform: act)
     }
 
     /// The hand-check the session left, first on the page. Drawn on the
@@ -863,6 +908,8 @@ extension CardWindowView {
         let id = live.id
         let question = live.decisionQuestion
         let answer = model.answer
+        // The typed words win over a choice still waiting out its Undo.
+        actions.dropHeldAnswer(id)
         decisionSending = true
         Task { @MainActor in
             let result = await client.answerDecision(

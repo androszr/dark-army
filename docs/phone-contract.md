@@ -283,7 +283,7 @@ Run review, Take out, Move up, Move down and a typed message.
 **The bar** (`CardBarRule.face`), first match: the text box the person opened;
 Undo; a refusal with its way out; the queue's word; "Removing"; Approve the
 plan (tab Plan); the message field (tab Work); the session's answers, or
-Answer, which opens the agent; the parked question's box; Passed and Failed…
+Answer, which opens the agent; the parked question's choices, or its box; Passed and Failed…
 or Mark as checked; Mark as done; the message field or the state's words while
 work is running; the place in line with Take out; `CardSections.nextAction`'s
 verb; the state's short words. The menu holds every other verb, Remove… last,
@@ -349,7 +349,22 @@ while the Mac holds cards of it. A line under the list says how many are not
 here yet, with Try again where the read failed; an older Mac that cannot
 split them by project reads "12+". The card cache keeps its copies meanwhile.
 
-**Order** (`BoardStageRule`, `BoardStage.swift`): the cards that wait for the
+**Done stands in bands** (`CardStateRule.doneOrder`, `DoneBand`): Now (merging
+or in review), In line (by place), Needs you, Ready, Finished, each under its
+heading; a card a Lead has without a place is last in Ready. The status comes
+from the Mac's `merge_spot` (`docs/card-worktrees.md`, *Review and merge*),
+worded by `CardStateRule`: "Merging" and the check, "In review", "Next" or
+"2nd in line" with the reason and the Lead's name, "Delta has it", and a
+stopped card adds the Lead's name. Each row offers one press or none:
+Review & merge only where nobody has the card (`offersReviewMerge`, also the
+swipe, Merge all and Quick decisions), Fix on a stopped one, and **Do next**
+where the Mac offers it (`board_queue_move`, `before_id` `"first"`, held five
+seconds with Undo). The second line is the reading's detail and time; in the
+line the place number stands where the portrait would. The thin line says
+"1 needs you, 3 in line" when either is above zero. Sort by newest works inside
+Ready and Finished.
+
+**Order** (`BoardStageRule`, `BoardStage.swift`), outside Done: the cards that wait for the
 person first (`CardStateRule.read(...).waitsOnPerson`), then the others, each
 half in the Mac's order; nothing moves while a finger is on a card. Queue is
 never sorted. Done sorts newest first only when its menu asks, for this
@@ -2963,7 +2978,10 @@ a live-card leg*. Pinned by `LiveActivityRuleTests`,
 `NeedsYouActivityStateTests`, `test_phone_widget.py` and
 `test_live_activity.py`.
 
-**The card is the fleet, and the waiter sits on top.** The card is up while
+**The card is the fleet, and the waiter sits on top.** Its `working` is
+working agents and their helpers (`Counts.workingWithHelpers`, the Mac's
+`fleet_state`, the menu-bar strip's rule); the card and a widget can differ
+until each next updates. The card is up, by sessions and waiters alone, while
 `working + attention > 0` (`NeedsYouActivityRule.isUp`, the strip's own
 counts, read on the phone as `snapshot.counts` — the home-screen tile's
 own numbers, never re-derived) and ends when that sum is 0, so a fleet of
@@ -3695,13 +3713,31 @@ on its card. The tile wears an amber `DECISION NEEDED` line above the title
 (the title is never rewritten), the line tag `DECISION` and the spoken part
 "decision needed", and the pipeline list the same line; all three read
 `decision_due`, composed once by the Mac and decoded tolerantly (absent keys
-mean no decision). The card screen shows the question in large type under its
-state and the text box in the bar, sent through the queue as
+mean no decision). The card screen shows the question under its state (large
+type, or as ordinary text past 200 characters) and the text box in the bar,
+sent through the queue as
 `board_decision_answer` with `expected_decision_question`, so a late replay
 against a replaced question is refused, not misapplied. The box is **absent**
 unless the board says `decision_answer_writable`; once answered the card
 reads "You answered: …". Answering starts nothing;
 the bot paired on the phone link is refused the verb.
+
+**A question with choices is answered with one press.** Where the Mac sends
+`decision_choices` (tolerant: absent, unreadable or under two choices means
+the text box above), the screen draws its short `question`, folds the whole
+text under **Read all of it** where `more` (drawn open where also `risky`),
+and the bar holds one button per
+choice, the recommended one first, filled and marked "Recommended.", then
+**Something else…**, which
+opens the box. The phone draws what it is sent and never parses the text. A
+press sends the choice's `answer` with the question of the card the buttons
+were drawn from, by the typed answer's path: held five seconds with Undo, Face
+ID first when away, refused if the question changed. A `risky` one asks "Send
+this answer?" (Send / Not yet) first. **One rule for which question is
+answered** (`answersParked`): a session's own question or a permission comes
+first in the bar, the draft and the send. The page draws the session's
+question first too; a permission has no words there, so the parked question
+stays on the page while the bar opens the agent.
 
 **An answer that did not arrive says so.** Under "You answered" the card
 screen draws `decision_undelivered`, the Mac's sentence, verbatim, with **Send

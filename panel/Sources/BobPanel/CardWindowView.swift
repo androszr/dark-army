@@ -89,6 +89,8 @@ struct CardWindowView: View {
     @State var manualCheckFetchFailed = false
 
     @State var decisionSending = false
+    /// The question asked before a risky choice of that question is sent.
+    @State var decisionAsk: LookAsk?
 
     /// SHA-256 of the plan text drawn above, computed once beside the read.
     /// It is what an Approve press echoes to the daemon, so the approval is
@@ -495,7 +497,7 @@ struct CardWindowView: View {
     /// One of the window's own keys; false hands it on.
     func press(_ key: CardToolbarRule.Key) -> Bool {
         // A question over the window has the keys.
-        if key != .escape, ownAsk != nil || model.ask != nil { return false }
+        if key != .escape, ownAsk != nil || model.ask != nil || decisionAsk != nil { return false }
         switch key {
         case .main:
             guard let verb = slot.verb else { return false }

@@ -302,6 +302,8 @@ extension DaemonClient {
         var launchAccountFiveHourPercent = 90
         var launchAccountSevenDayPercent = 97
         var accountHandoffEnabled = false
+        /// On unless turned off; an older menu bar sends no key.
+        var accountEarlyMoveEnabled = true
         var launchAccounts: [LaunchAccount] = []
         /// Main's own reading, for the list's first row.
         var launchAccountMain = LaunchAccount.main
@@ -434,6 +436,9 @@ extension DaemonClient {
             }
             if let v = raw["account_handoff_enabled"] as? Bool {
                 accountHandoffEnabled = v
+            }
+            if let v = raw["account_early_move_enabled"] as? Bool {
+                accountEarlyMoveEnabled = v
             }
             if let rows = raw["launch_accounts"] as? [[String: Any]] {
                 launchAccounts = rows.compactMap(LaunchAccount.init(row:))

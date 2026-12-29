@@ -659,6 +659,93 @@ enum WorkRecordFormat {
     }
 }
 
+/// One choice of a parked question: what the button says, and `answer`, the
+/// words a press sends (the daemon composes them).
+struct DecisionChoice: Equatable, Decodable {
+    var label = ""
+    var detail = ""
+    var answer = ""
+}
+
+extension DecisionChoice {
+    private enum Keys: String, CodingKey { case label, detail, answer }
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: Keys.self)
+        label = c.value(.label, "")
+        detail = c.value(.detail, "")
+        answer = c.value(.answer, "")
+    }
+}
+
+/// The choices of a card's parked question (`decision_choices`), read by the
+/// daemon and drawn as sent: the short question, whether it leaves words out,
+/// whether a press should ask once more, and the choices, recommended first.
+struct DecisionChoices: Equatable, Decodable {
+    var question = ""
+    var more = false
+    var risky = false
+    var options: [DecisionChoice] = []
+}
+
+extension DecisionChoices {
+    private enum Keys: String, CodingKey { case question, more, risky, options }
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: Keys.self)
+        question = c.value(.question, "")
+        more = c.value(.more, false)
+        // Unreadable counts as risky: asking once more costs one press.
+        risky = c.value(.risky, true)
+        options = c.value(.options, [DecisionChoice]())
+            .filter { !$0.label.isEmpty && !$0.answer.isEmpty }
+    }
+
+    /// Nothing to draw with fewer than two choices or no question.
+    var readable: DecisionChoices? {
+        question.isEmpty || options.count < 2 ? nil : self
+    }
+}
+
+/// A finished card's one status on the way into main, as the Mac publishes it
+/// (`merge_spot`). Every key is tolerant; a state this build does not know
+/// reads as none.
+struct MergeSpot: Decodable, Equatable {
+    var state = ""
+    var place = 0
+    var step = ""
+    var since = 0.0
+    var why = ""
+    /// The one press the Mac offers: `next`, `review_merge` or "".
+    var action = ""
+
+    static let states: Set<String> = ["merging", "reviewing", "line", "held"]
+
+    init(state: String = "", place: Int = 0, step: String = "", since: Double = 0,
+         why: String = "", action: String = "") {
+        self.state = state
+        self.place = place
+        self.step = step
+        self.since = since
+        self.why = why
+        self.action = action
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case state, place, step, since, why, action
+    }
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        state = (try? c.decodeIfPresent(String.self, forKey: .state)) ?? ""
+        place = (try? c.decodeIfPresent(Int.self, forKey: .place)) ?? 0
+        step = (try? c.decodeIfPresent(String.self, forKey: .step)) ?? ""
+        since = (try? c.decodeIfPresent(Double.self, forKey: .since)) ?? 0
+        why = (try? c.decodeIfPresent(String.self, forKey: .why)) ?? ""
+        action = (try? c.decodeIfPresent(String.self, forKey: .action)) ?? ""
+    }
+}
+
 struct BoardCard: Decodable, Identifiable, Equatable {
     var outcomeRevision = 0
     var outcomeStatus = "unaccepted"
@@ -782,6 +869,9 @@ struct BoardCard: Decodable, Identifiable, Equatable {
     /// The Lead Agent following the card, by the name the daemon gives it
     /// (`lead_label`); `""` where none does.
     var leadLabel = ""
+    /// The card's status on the way into main (`merge_spot`); nil where it is
+    /// ready, stopped or merged, and from an older daemon.
+    var mergeSpot: MergeSpot? = nil
     /// Who added the card: `owner`, `workflow` or `analytics`, composed once
     /// by the daemon (`card_source.py`, `BoardFacets`). `""` from an older
     /// daemon, which draws no badge and matches no chosen source.
@@ -947,6 +1037,9 @@ struct BoardCard: Decodable, Identifiable, Equatable {
     /// two strings folded in so a question with nothing behind it cannot
     /// exist and an older daemon (no key) still draws a pending question.
     var decisionDue = false
+    /// The waiting question's choices (`decision_choices`); nil where it has
+    /// none, the value is unreadable or the daemon is older.
+    var decisionChoices: DecisionChoices? = nil
     /// The daemon's sentence saying the answer did not reach the agent (its
     /// `decision_undelivered`), drawn verbatim beside Send again. Empty when
     /// there is nothing to say, and from an older daemon, which sends no key.
@@ -1335,6 +1428,7 @@ struct BoardCard: Decodable, Identifiable, Equatable {
         case withPartner = "with_partner"
         case priority, area, kind, source
         case leadLabel = "lead_label"
+        case mergeSpot = "merge_spot"
         case reportPath = "report_path"
         case reportVerdict = "report_verdict"
         case reportRecommendation = "report_recommendation"
@@ -1372,6 +1466,7 @@ struct BoardCard: Decodable, Identifiable, Equatable {
         case decisionQuestion = "decision_question"
         case decisionAnswer = "decision_answer"
         case decisionDue = "decision_due"
+        case decisionChoices = "decision_choices"
         case decisionUndelivered = "decision_undelivered"
         case noWorkNote = "no_work_note"
         case noWorkDue = "no_work_due"
@@ -1484,6 +1579,7 @@ struct BoardCard: Decodable, Identifiable, Equatable {
         worktreePrepare = c.maybe(.worktreePrepare)
         mergeState = c.value(.mergeState, "")
         mergeLine = c.value(.mergeLine, "")
+        mergeSpot = c.maybe(.mergeSpot)
         reviewVerdict = c.value(.reviewVerdict, "")
         limitsStop = c.value(.limitsStop, "")
         reviewRunning = c.value(.reviewRunning, false)
@@ -1529,6 +1625,7 @@ struct BoardCard: Decodable, Identifiable, Equatable {
         decisionAnswer = c.value(.decisionAnswer, "")
         decisionDue = !decisionQuestion.isEmpty && decisionAnswer.isEmpty
             && (c.maybe(.decisionDue) ?? true)
+        decisionChoices = (c.maybe(.decisionChoices) as DecisionChoices?)?.readable
         decisionUndelivered = c.value(.decisionUndelivered, "")
         noWorkNote = c.value(.noWorkNote, "")
         noWorkDue = !noWorkNote.isEmpty && column == "prep"

@@ -110,9 +110,19 @@ struct BoardVisible: Equatable {
                         : cardOrder(a, b, column: column)
                 }
             // What waits for the person stands first; never in Queue, whose
-            // order is the daemon's places alone.
-            out.byColumn[column] = column == .queue || waiting.isEmpty ? cards
-                : arranged(cards, BoardStageRule.order(cards.map(\.id), waiting: waiting))
+            // order is the daemon's places alone, nor in Done, which stands in
+            // the rule's bands (`CardStateRule.doneOrder`), an unacknowledged
+            // close still leading inside its band.
+            switch column {
+            case .queue: out.byColumn[column] = cards
+            case .done:
+                out.byColumn[column] = CardStateRule.doneOrder(cards) {
+                    CardStateRule.read($0, facts: CardStateFacts(), now: 0)
+                }.map(\.card)
+            default:
+                out.byColumn[column] = waiting.isEmpty ? cards
+                    : arranged(cards, BoardStageRule.order(cards.map(\.id), waiting: waiting))
+            }
             if !cards.isEmpty { out.anyVisible = true }
         }
         return out

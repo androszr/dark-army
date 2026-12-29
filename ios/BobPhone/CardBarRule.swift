@@ -10,7 +10,7 @@ enum CardVerb: String, CaseIterable {
     case start, startHere, refine, approve, approveStart, done, reviewMerge,
          merge, fix, passed, failed, markChecked, markRead, promote, answer,
          reviewRun, takeOut, moveUp, moveDown, startUnplanned, startChanged, remove,
-         pause
+         pause, mergeNext
 }
 
 enum CardVerbWords {
@@ -43,6 +43,7 @@ enum CardVerbWords {
         case .startChanged: return "Start the changed plan"
         case .remove: return "Remove\u{2026}"
         case .pause: return "Pause"
+        case .mergeNext: return "Do next"
         }
     }
 
@@ -63,6 +64,7 @@ enum CardVerbWords {
         case .moveDown: return "arrow.down"
         case .answer: return nil
         case .pause: return "pause.fill"
+        case .mergeNext: return "arrow.up.to.line"
         }
     }
 
@@ -83,6 +85,7 @@ enum CardVerbWords {
         case .promote: return "Making a card"
         case .answer: return "Answering"
         case .pause: return "Pausing"
+        case .mergeNext: return "The move"
         case .reviewRun, .takeOut, .moveUp, .moveDown, .startUnplanned,
              .startChanged, .remove: return ""
         }
@@ -129,6 +132,8 @@ struct CardBarInputs {
     var canMessage = false
     var question = CardBarQuestion.none
     var parkedAnswer = false
+    /// That parked question came with choices, drawn as buttons.
+    var parkedChoices = false
     /// Passed / Failed are offered; else Mark as checked may be.
     var checkOutcome = false
     var markChecked = false
@@ -210,7 +215,7 @@ enum CardBarRule {
         case .openAgent: return .openAgent
         case .none: break
         }
-        if i.parkedAnswer { return .parked }
+        if i.parkedAnswer { return i.parkedChoices ? .answers : .parked }
         if i.checkOutcome { return .check(outcome: true) }
         if i.markChecked { return .check(outcome: false) }
         if i.doneOffered { return verb(.done, i) }

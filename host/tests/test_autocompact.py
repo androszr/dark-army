@@ -1,4 +1,6 @@
 """Dark Army compacting a full session instead of interrupting about it."""
+import time
+
 import pytest
 
 from tests.typing_seam import foreign_terminal
@@ -269,6 +271,30 @@ def test_a_push_that_does_not_land_re_arms_the_banner_next_tick(monkeypatch):
     daemon._decide_auto_compacts(_snapshot(signals))
     assert daemon._compact_queue == []
     assert "handled" not in signals[0]
+
+
+def test_a_draft_keeps_the_banner_and_a_later_look_sends_again():
+    """Nothing was typed, so the episode is not over; a real failure is."""
+    from concurrent.futures import Future
+    from dark_army_daemon.daemon import BobDaemon, TERMINAL_DRAFT_REFUSAL
+
+    policy = autocompact.AutoCompactPolicy()
+    signals = [ctx_signal()]
+    now = time.time()
+    assert policy.consider("s1", signals, 91.0, True, now) == autocompact.SEND
+    refused = Future()
+    refused.set_result((False, TERMINAL_DRAFT_REFUSAL))
+    BobDaemon._auto_compact_done(None, policy, "s1", refused)
+    assert not policy.pending("s1")
+    assert policy.consider("s1", signals, 91.0, True, now + 1) == autocompact.PASS
+    later = now + autocompact.DRAFT_RETRY_SECONDS + 5
+    assert policy.consider("s1", signals, 91.0, True, later) == autocompact.SEND
+    assert policy.pending("s1")
+    failed = Future()
+    failed.set_result((False, "did not land"))
+    BobDaemon._auto_compact_done(None, policy, "s1", failed)
+    assert policy.consider("s1", signals, 91.0, True,
+                           later + 600) == autocompact.PASS
 
 
 def test_the_switch_off_stops_the_daemon_deciding_anything(monkeypatch):

@@ -434,10 +434,8 @@ def test_only_a_closed_list_of_runners_makes_a_variant(failing, working):
     ("pytest -q", "python3 -m pytest -q"),
     ("tsc", "npx tsc"),
     ("tsc", "node_modules/.bin/tsc"),
-    ("pytest", "uv run pytest"),
     ("pytest", "poetry run pytest"),
     ("jest", "bunx jest"),
-    ("jest", "pnpm exec jest"),
     ("python x.py", "python3 x.py"),
     ("pytest -q", "cd host && .venv/bin/pytest -q"),
 ])

@@ -7,8 +7,8 @@ import Foundation
 /// `ios/BobPhone/ReviewMergeAll.swift`) are byte-equal from
 /// `enum ReviewMergeAll {` down (`test_review_merge_all_rule.py`).
 enum ReviewMergeAll {
-    /// Review & merge all: every card the board offers Review & merge on,
-    /// in the order the board draws them. The column header's bulk button
+    /// Review & merge all: every card the board offers Review & merge on and
+    /// nobody holds in line, in the order the board draws them. The column header's bulk button
     /// presses each in turn; the daemon queues the ones whose project is
     /// already starting a helper, so the presses never race each other.
     static func ids(_ cards: [BoardCard]) -> [String] {
@@ -16,6 +16,7 @@ enum ReviewMergeAll {
             CardMerge.reviewMergeOffered(column: $0.column, branch: $0.worktreeBranch,
                                running: $0.reviewMergeRunning,
                                daemonOffers: $0.reviewMergeOffered)
+                && CardStateRule.offersReviewMerge($0)
         }.map(\.id)
     }
 

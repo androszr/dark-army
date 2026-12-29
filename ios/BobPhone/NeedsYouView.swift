@@ -177,8 +177,7 @@ struct NeedsYouView: View {
         let onMac = silent ? "" : snapshot.needsYou.macLine
         let words = AskRules.emptyPage(
             offline: silent,
-            working: FleetView.rows(snapshot: snapshot)
-                .filter { $0.category == .running }.count,
+            working: snapshot.counts.workingWithHelpers,
             slow: MacSilent.kind(client) == .slow)
         return ScrollView {
             VStack(spacing: 0) {

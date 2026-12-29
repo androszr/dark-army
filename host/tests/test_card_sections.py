@@ -103,8 +103,9 @@ def test_a_waiting_decision_leads_with_answer_in_both_copies():
         assert "var canAnswer = false }" in block, path
         assert block.count("if reach.canAnswer { return .answer }") == 5, path
     assert "CardToolbarRule.slot(" in _code(_read(PANEL_VIEW))
-    assert "i.parkedAnswer = answerOffered" in _code(_read(PHONE_VIEW))
-    assert "if i.parkedAnswer { return .parked }" in _code(_read(PHONE_BAR))
+    assert "i.parkedAnswer = answersParked" in _code(_read(PHONE_VIEW))
+    assert ("if i.parkedAnswer { return i.parkedChoices ? .answers : .parked }"
+            in _code(_read(PHONE_BAR)))
 
 
 def test_a_waiting_decision_keeps_refine_and_start_reachable_as_dim_words():

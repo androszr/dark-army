@@ -42,6 +42,8 @@ enum RunFigures {
 }
 struct BoardCard {
     var id = "c1", column = "backlog", kind = "", linkState = "", refineState = ""
+    var leadLabel = ""
+    var mergeSpot: MergeSpot? = nil
     var sessionId = "", queueState = "", queueReason = "", dispatchError = ""
     var planPath = "", manualSteps = "", noWorkNote = "", mergeState = ""
     var reviewVerdict = "", reviewMergePhase = "", reportPath = "", dependencyLine = ""
@@ -160,6 +162,47 @@ for (phase, place, runs, short, headline, left) in [
 check(CardStateRule.place(of: "c1", in: [card { $0.id = "x" }, card { $0.queuePlace = 7 }]) == 7, "place")
 check(CardStateRule.place(of: "c1", in: [card { $0.id = "c1" }]) == nil, "place from an older Mac")
 
+// A finished card's place on the way into main (`merge_spot`).
+func spotted(_ state: String, _ place: Int = 0, step: String = "", why: String = "",
+             action: String = "", id: String = "c1") -> BoardCard {
+    card { $0.id = id; $0.column = "done"; $0.reviewMergeOffered = true; $0.leadLabel = "Delta"
+           $0.mergeSpot = MergeSpot(state: state, place: place, step: step, why: why, action: action) }
+}
+func says(_ c: BoardCard, _ headline: String, _ detail: String, _ kind: CardStateKind,
+          _ band: DoneBand, merge: Bool = false, next: Bool = false, _ what: String) {
+    let r = read(c)
+    check(r.headline == headline && r.short == headline && r.detail == detail && r.kind == kind,
+          "\(what): \(r.kind) \(r.headline) / \(r.detail)")
+    check(!r.waitsOnPerson && CardStateRule.band(c, r) == band, "\(what): band")
+    check(CardStateRule.offersReviewMerge(c) == merge && CardStateRule.offersMergeNext(c) == next,
+          "\(what): press")
+}
+says(spotted("merging", step: "check 2 of 3, Mac tests"), "Merging", "check 2 of 3, Mac tests",
+     .merging, .now, "merging")
+says(spotted("reviewing"), "In review", "", .reviewing, .now, "reviewing")
+says(spotted("line", 2, action: "next"), "2nd in line", "Delta", .reviewing, .line, next: true, "line")
+says(spotted("held", 1, why: "waits for the restart"), "Next", "waits for the restart \u{00B7} Delta",
+     .inLine, .line, "held first")
+says(spotted("held", 3, action: "review_merge"), "3rd in line", "Delta", .inLine, .line,
+     merge: true, "let go")
+says(spotted("held"), "Delta has it", "", .inLine, .ready, "no place")
+var timedSpot = spotted("merging"); timedSpot.mergeSpot?.since = 45_600
+check(read(timedSpot).timeLeft.hasPrefix("since "), "since a clock time")
+let strange = spotted("something new", 2)
+check(read(strange).kind == .ready && CardStateRule.offersReviewMerge(strange), "unknown state")
+let free = card { $0.id = "free"; $0.column = "done"; $0.reviewMergeOffered = true }
+check(CardStateRule.band(free, read(free)) == .ready && CardStateRule.offersReviewMerge(free), "free")
+let clash = card { $0.id = "stop"; $0.column = "done"; $0.mergeState = "conflict"; $0.leadLabel = "Delta" }
+check(read(clash).detail == "It clashes with newer work. \u{00B7} Delta", "who has a stopped one")
+let landed = card { $0.id = "in"; $0.column = "done"; $0.mergeState = "merged" }
+let drawn = CardStateRule.doneOrder(
+    [free, spotted("held", id: "has"), spotted("line", 2, id: "two"), clash, landed,
+     spotted("merging", id: "now"), spotted("held", 1, id: "one")]) { read($0) }
+check(drawn.map(\.card.id) == ["now", "one", "two", "stop", "free", "has", "in"],
+      "order \(drawn.map(\.card.id))")
+check(drawn.map(\.band) == [.now, .line, .line, .needsYou, .ready, .ready, .rest], "bands")
+check(DoneBand.allCases.map(\.title) == ["Now", "In line", "Needs you", "Ready", "Finished"], "headings")
+
 // The bar over the product of stage, link, merge state, bucket, tab, markers
 // and a due check. A marker is nothing, everything reachable, and everything
 // reachable beside a due decision, no work due, or a place in line.
@@ -233,6 +276,7 @@ check(face { $0.question = .pickOne(1) } == .answers, "one answer")
 check(face { $0.question = .pickOne(4) } == .answers, "four answers")
 check(face { $0.question = .openAgent } == .openAgent, "five, parts or a permission")
 check(face { $0.parkedAnswer = true } == .parked, "parked question")
+check(face { $0.parkedAnswer = true; $0.parkedChoices = true } == .answers, "parked choices")
 check(face { $0.opened = .failed; $0.held = true } == .write(.failed), "the box first")
 check(face { $0.held = true; $0.refused = true } == .holding, "held before refused")
 check(face { $0.refused = true; $0.mark = "QUEUED" } == .refused, "refused before queued")
@@ -250,6 +294,8 @@ check(face { $0.nextAction = .done; $0.column = "in_progress" } == .verb(.done, 
 // Every verb is taken back, asks, or goes at once.
 let asks: Set<CardVerb> = [.startUnplanned, .startChanged, .remove]
 let now: Set<CardVerb> = [.reviewRun, .takeOut, .moveUp, .moveDown]
+check(CardVerbWords.title(.mergeNext) == "Do next" && CardVerbWords.held(.mergeNext) == "The move"
+      && CardVerbWords.confirm(.mergeNext) == .undo, "Do next is held")
 for verb in CardVerb.allCases {
     let how = CardVerbWords.confirm(verb, working: false, sessionLive: true)
     check(how == (asks.contains(verb) ? .ask : now.contains(verb) ? .now : .undo), "confirm \(verb)")
@@ -304,7 +350,10 @@ def card_sections() -> str:
 @pytest.mark.slow
 @pytest.mark.skipif(shutil.which("swiftc") is None, reason="swiftc unavailable")
 def test_the_rules_run(tmp_path):
-    (tmp_path / "Stubs.swift").write_text(STUBS, encoding="utf-8")
+    models = (PHONE / "Models.swift").read_text(encoding="utf-8")
+    spot = models[models.index("struct MergeSpot:"):]
+    (tmp_path / "Stubs.swift").write_text(
+        STUBS + spot[:spot.index("\n}\n") + 3], encoding="utf-8")
     (tmp_path / "Sections.swift").write_text(card_sections(), encoding="utf-8")
     (tmp_path / "main.swift").write_text(MAIN, encoding="utf-8")
     binary = tmp_path / "rules"
@@ -412,8 +461,11 @@ def test_the_reader_says_a_refused_approval():
 def test_typed_words_are_cleared_when_the_question_changes():
     view = _phone("CardDetailView.swift")
     change = _between(view, ".onChange(of: answerSubject)", "\n        }")
-    for line in ('ownWords = ""', 'decisionDraft = ""', "if opened == .answer { opened = nil }"):
+    for line in ('ownWords = ""', "if opened == .answer { opened = nil }"):
         assert line in change
+    # A parked answer's words go only when its own question changes.
+    parked = _between(view, ".onChange(of: card.decisionQuestion)", "\n        }")
+    assert 'decisionDraft = ""' in parked
 
 
 def test_every_held_write_reads_its_answer():

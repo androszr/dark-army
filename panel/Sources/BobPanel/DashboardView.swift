@@ -532,7 +532,7 @@ struct DashboardView: View {
         case .done: word = "done"
         case .start, .startHere: word = "start"
         case .answer: word = "answer"
-        case .refine, .fix, .delete: word = "open"
+        case .refine, .fix, .delete, .mergeNext: word = "open"
         }
         countPress(place, word)
         onCardVerb(card, verb)

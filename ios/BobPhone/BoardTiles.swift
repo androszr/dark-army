@@ -77,6 +77,8 @@ struct BoardTileFacts {
     var face: (slug: String, state: LookFace.State)? = nil
     var stage: BoardStage = .active
     var merged = false
+    /// The card's place in the merge line, drawn where the portrait stands.
+    var place: Int? = nil
     /// A press held on this phone, a queue mark, or a card on its way out.
     var mark = ""
     /// The Mac's or this phone's refusal, in its own words.
@@ -95,9 +97,21 @@ struct BoardTileFacts {
     /// The Mac's line for the preparation step, or where it stopped.
     var prepare: WorktreePrepare? = nil
 
+    /// Done's second line: the reading's detail and time. A finished card's
+    /// figures are not said here.
+    var secondLine: String {
+        guard stage == .done else { return "" }
+        let figures = [.ready, .merged, .live, .done].contains(reading.kind)
+        return [figures ? "" : reading.detail, reading.timeLeft]
+            .filter { !$0.isEmpty }.joined(separator: " \u{00B7} ")
+    }
+
     /// Prep, Backlog, Queue and Done: the project and the card's state.
     var stageLine: String {
-        let state = reading.short.prefix(1).lowercased() + reading.short.dropFirst()
+        // A Lead's name keeps its capital ("Delta has it").
+        let named = !card.leadLabel.isEmpty && reading.short.hasPrefix(card.leadLabel)
+        let state = named ? reading.short[...]
+            : (reading.short.prefix(1).lowercased() + reading.short.dropFirst())[...]
         return [project, String(state)].filter { !$0.isEmpty }
             .joined(separator: " \u{00B7} ")
     }
@@ -107,7 +121,8 @@ struct BoardTileFacts {
         if !card.scoreSpoken.isEmpty { parts.append(card.scoreSpoken) }
         if !project.isEmpty { parts.append(project) }
         parts.append(reading.short)
-        if !reading.timeLeft.isEmpty { parts.append(reading.timeLeft) }
+        if !secondLine.isEmpty { parts.append(secondLine) }
+        else if !reading.timeLeft.isEmpty { parts.append(reading.timeLeft) }
         if let line = prepare?.line, !line.isEmpty { parts.append(line) }
         if !goalLine.isEmpty { parts.append(goalLine) }
         if !goalMark.isEmpty { parts.append(goalMark) }
@@ -175,13 +190,25 @@ struct BoardTile: View {
                         } else {
                             LookFace(slug: face.slug, state: face.state, size: Self.faceSize)
                         }
+                    } else if let place = facts.place {
+                        Text("\(place)")
+                            .lookFont(.detail, .semibold)
+                            .monospacedDigit()
+                            .foregroundStyle(Look.text)
+                            .frame(minWidth: Self.faceSize, minHeight: Self.faceSize)
+                            .background(Circle().fill(Look.raised))
+                            .accessibilityHidden(true)
                     }
                     VStack(alignment: .leading, spacing: 2) {
                         Text(facts.title.isEmpty ? "untitled" : facts.title)
                             .lookFont(.body, .semibold)
                             .foregroundStyle(Look.text)
+                            .multilineTextAlignment(.leading)
                             .fixedSize(horizontal: false, vertical: true)
                         line
+                        if !facts.secondLine.isEmpty {
+                            words(facts.secondLine, ink: Look.muted)
+                        }
                     }
                     .frame(maxWidth: .infinity, alignment: .leading)
                     trailing

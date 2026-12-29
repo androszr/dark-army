@@ -62,7 +62,7 @@ are chosen the same way — each its own line on `LAN_ACTIONS` and again on
 `board_approve_plan`'s shape of echo: `expected_manual_steps`, or
 `expected_closed_by` + `expected_close_note` (half a pair is refused before
 any UPDATE), envelope keys the store ANDs into its own one-shot WHERE.
-`board_decision_answer` (6 Dec 2026) is chosen the same way on `BOARD_ACTIONS`, both phone tuples and `_LAN_BOARD`, and is in `BOT_NEVER_ACTIONS` beside the outcome verbs, an answer to a one-way question being a person's decision. It is not on `SESSION_ACTIONS` (the session token cannot post it) and reads `answer` and the required echo `expected_decision_question` in its own `_board_action` branch, never through `_BOARD_FIELDS`; the store ANDs the echo into its own WHERE. The optional `resend: "1"` is **Send again** for an answer that did not arrive (`docs/steering-queue.md`, *Never sent twice by itself*). `decision_answer_writable` is its version marker on `_pipeline_writable()`; an older Mac sends none and the phone draws no Answer.
+`board_decision_answer` (6 Dec 2026) is chosen the same way on `BOARD_ACTIONS`, both phone tuples and `_LAN_BOARD`, and is in `BOT_NEVER_ACTIONS` beside the outcome verbs, an answer to a one-way question being a person's decision. It is not on `SESSION_ACTIONS` (the session token cannot post it) and reads `answer` and the required echo `expected_decision_question` in its own `_board_action` branch, never through `_BOARD_FIELDS`; the store ANDs the echo into its own WHERE. The optional `resend: "1"` is **Send again** for an answer that did not arrive (`docs/steering-queue.md`, *Never sent twice by itself*). `decision_answer_writable` is its version marker on `_pipeline_writable()`; an older Mac sends none and the phone draws no Answer. A question's choices ride the card as `decision_choices`; a press is this same verb with the same echo, the answer being that choice's words.
 `board_promote` (21 Sep 2026) is chosen the same way and carries `card_id`
 alone: every field of the new card comes off the scout's own row, it
 dispatches nothing, and a second press is refused. Where that report opens with an answer block, the title, summary and notes come instead from the report the scout itself attached (`report_path`, never the phone's words), read bounded and containment-checked again at the press; the press still dispatches nothing.
@@ -967,10 +967,14 @@ the cent, and `push.js` checks them again (`FLEET_INT_KEYS` / `FLEET_USD_KEYS`) 
 `activity_shape` (`relay.note_activity_token`'s optional `shape`, default
 1; `register_activity_token` accepts 1 or 2, an int or a decimal string,
 and stores nothing on any other) and is never on a snapshot. A shape-2
-picture that differs from the last landed one only in the figures
-(`FIGURE_KEYS`, the two rates included) waits `LIVE_ACTIVITY_FIGURES_INTERVAL_SECONDS` (60) so a
-figures tick cannot spend the bucket the buzz shares; a count, the face
-or the event is sent at once. A mailbox that learned the fields answers
+picture that differs only in the figures (`FIGURE_KEYS`, the two rates
+included) or in helpers (`working` is sessions plus helpers) waits
+`LIVE_ACTIVITY_FIGURES_INTERVAL_SECONDS` (60), measured against the last
+landed card, one in flight or one refused, so neither a figures tick nor a
+helper can spend the bucket the buzz shares; it leaves on the first agents
+pass after that. A session, another count, the face or the event is sent at
+once. The sessions without helpers are noted beside each state as
+`SESSIONS_KEY`, which is memory and never on the wire. A mailbox that learned the fields answers
 the activity leg `ok shape=2` (the alert leg still answers `ok`); a landed
 fleet update whose reply lacks that marker is logged once per run — the
 mailbox drops the fleet figures, redeploy the relay folder — and the phone

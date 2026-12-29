@@ -59,6 +59,8 @@ enum BoardCardMenu {
         /// The cards the person sees in the card's column, top first.
         var column: [Place] = []
         var canJump = false
+        /// The list of the card's own window.
+        var inWindow = false
         /// The verb a press is holding for this card: not offered again.
         var held: CardVerb? = nil
         /// A press sent that the board does not show yet.
@@ -141,7 +143,7 @@ enum BoardCardMenu {
         if offers.start { verbs.append(.start) }
         if offers.startHere { verbs.append(.startHere) }
         if offers.done { verbs.append(.done) }
-        if offers.reviewMerge { verbs.append(.reviewMerge) }
+        if facts.inWindow ? offers.reviewMergeInWindow : offers.reviewMerge { verbs.append(.reviewMerge) }
         if offers.merge { verbs.append(.merge) }
         if offers.fix { verbs.append(.fix) }
         if offers.reviewRun { verbs.append(.reviewRun) }

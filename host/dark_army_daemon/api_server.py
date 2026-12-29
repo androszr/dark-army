@@ -8694,7 +8694,7 @@ class ApiServer:
             # `_board_fields`.
             before_id = str(payload.get("before_id") or "")
             ok, detail = await self._daemon.move_queued_card(
-                card_id, before_id)
+                card_id, before_id, by=by)
             body = json.dumps({"ok": ok, "detail": detail}).encode()
             return (200 if ok else 409), "application/json", body
         if action == "board_manual_clear":

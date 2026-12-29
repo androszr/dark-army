@@ -14,6 +14,7 @@ from pathlib import Path
 import pytest
 
 from dark_army_daemon import daemon as daemon_mod
+from dark_army_daemon import api_server
 from dark_army_daemon.api_server import ApiServer
 from tests import card_screen
 
@@ -75,8 +76,9 @@ class _StubDaemon:
         self.unqueued.append(card_id)
         return True, "taken out of the queue"
 
-    async def move_queued_card(self, card_id, before_id):
+    async def move_queued_card(self, card_id, before_id, by="mac"):
         self.moved.append((card_id, before_id))
+        self.by = by
         return True, "moved"
 
 
@@ -98,12 +100,21 @@ def test_board_unqueue_reaches_the_daemon():
     assert json.loads(body)["ok"] is True
 
 
-def test_board_queue_move_carries_the_before_id():
+def test_board_queue_move_carries_the_before_id(monkeypatch):
     daemon = _StubDaemon()
-    status, _, _ = _run(_server(daemon), "board_queue_move",
+    server = _server(daemon)
+    status, _, _ = _run(server, "board_queue_move",
                         {"card_id": "c1", "before_id": "c2"})
-    assert status == 200
-    assert daemon.moved == [("c1", "c2")]
+    again, _, _ = _run(server, "board_queue_move",
+                       {"card_id": "d1", "before_id": "first"})
+    assert status == again == 200
+    # "first" is Do next on a finished card (`merge_card_next`).
+    assert daemon.moved == [("c1", "c2"), ("d1", "first")]
+    # The daemon is told who pressed: a held card is never the bot's to move.
+    monkeypatch.setattr(api_server.devices, "is_bot", lambda i: True)
+    asyncio.run(server._lan_run(
+        "board_queue_move", {"card_id": "d1", "before_id": "first"}, "dev"))
+    assert daemon.by == "bot"
 
 
 def test_an_absent_before_id_appends_rather_than_refusing():

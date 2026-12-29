@@ -459,9 +459,12 @@ final class DashboardDenseTests: XCTestCase {
         goal.kind = "goal"
         goal.reviewMergeOffered = false
         goal.worktreeBranch = ""
-        let cards = [offered("a"), running, goal, offered("b")]
-        XCTAssertEqual(DashboardDense.reviewQueue(cards).map(\.id), ReviewMergeAll.ids(cards))
-        XCTAssertEqual(DashboardDense.reviewQueue(cards).map(\.id), ["a", "b"])
+        // A card held in line still waits for review; only Merge all skips it.
+        var held = offered("h")
+        held.mergeSpot = MergeSpot(state: "held", place: 2, action: "next")
+        let cards = [offered("a"), running, goal, offered("b"), held]
+        XCTAssertEqual(ReviewMergeAll.ids(cards), ["a", "b"])
+        XCTAssertEqual(DashboardDense.reviewQueue(cards).map(\.id), ["a", "b", "h"])
     }
 
     func testUnderWayIsInProgressOnlyInBoardOrder() {

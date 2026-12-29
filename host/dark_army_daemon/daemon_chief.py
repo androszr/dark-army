@@ -38,8 +38,9 @@ the acts (`plans/2026-12-20-chief-agent.md`, `docs/chief-agent.md`):
   at the board and the fleet; what changed is gathered and pushed into
   Bob's session as one `kind="fleet"` channel event, paced by each line's
   mark (`chief.wake_class`, `chief.due_at`): what needs somebody at once, a
-  Lead's answer and landed work after a short gap, progress only along with
-  the next briefing. Nothing is pushed while Bob is not alive, and the
+  Lead's answer and work that hands him something after a short gap, news
+  that asks nothing within ten minutes, progress only along with the next
+  briefing. Nothing is pushed while Bob is not alive, and the
   first look after he appears is only a baseline.
 """
 
@@ -58,6 +59,7 @@ from datetime import datetime
 from typing import Optional
 
 from . import alerts as alerting
+from . import decision_choices
 from . import (background_watch, bearings, board_queue, cast, chat_names, chief, dispatch, identity,
                limit_resume, live_activity, merges, mission, paths, session_io)
 from . import (daemon_test_limits, decision_delivery, delivery, factory_fix, input_draft,
@@ -128,9 +130,11 @@ MAX_COMMIT_NAMES = 500
 ALERT_WORDS_CHARS = 200
 #: The classes of a briefing line, most pressing first, and what the diary
 #: calls a briefing each one made due.
-_CLASS_ORDER = ("now", "soon", "digest", "ride")
+_CLASS_ORDER = ("now", "soon", "digest", "news", "ride")
 _BRIEFING_KINDS = {"now": "decision", "soon": "answer", "digest": "landed",
-                   "ride": "progress"}
+                   "news": "news", "ride": "progress"}
+#: The milestones whose report may wait while their card moves.
+_QUIET_MILESTONES = ("finished", "planned", "cancelled", "taken_back")
 
 
 class ChiefMixin:
@@ -502,6 +506,10 @@ class ChiefMixin:
                     str(card.get("id") or "")[:8])
         return {"ok": True, "detail": detail, "title": card.get("title"),
                 "project": card.get("project")}
+
+    def _chief_has_delegation(self, session_id: str) -> bool:
+        """Whether a hand-off of the Chief Agent's is open on this session."""
+        return session_id in self._chief_state()["delegations"]
 
     # --- dark_army_done_card -------------------------------------------
 
@@ -1065,14 +1073,16 @@ class ChiefMixin:
 
     @staticmethod
     def _undelivered_answers(state: dict) -> list:
-        """The Leads' answers and let-go cards gathered but not yet
-        delivered. An answer may
+        """The Leads' answers, waiting reports and let-go cards gathered but
+        not yet delivered, and the lines said only once
+        (`chief.is_said_once`). An answer may
         be held `chief.SOON_SECONDS`, its hand-off is closed and it counts as
         `reported`, so nothing makes it again: it outlives his `/clear` or a
         closed tab. (A question is carried again by the baseline.)"""
         return [line for line in state["lines"]
                 if chief.wake_class(line) == "soon"
-                or isinstance(line, chief.Riding)
+                or isinstance(line, (chief.Riding, chief.Waiting))
+                or chief.is_said_once(line)
                 or str(line).startswith(chief.LET_GO_MARK + " ")]
 
     def _chief_due(self, state: dict, now: float) -> tuple:
@@ -1206,8 +1216,14 @@ class ChiefMixin:
                 kept.pop(next(iter(kept)))
         if route and kind == "milestone":
             self._lead_route_landed(route, sid)
+        # A Lead that sent only a parked note still owes the real answer, and
+        # what is typed now would take it over: it must not wait.
+        follow = state.setdefault("follow_ups", {}).get(sid)
+        if ((follow is not None and not follow.get("answered"))
+                or (older or {}).get("owed")):
+            record["owed"] = True
         # A new hand-off ends the old one's follow-up window.
-        state.setdefault("follow_ups", {}).pop(sid, None)
+        state["follow_ups"].pop(sid, None)
         state["delegations"][sid] = record
         if target == delivery.TARGET \
                 and not text.startswith(delivery.WAKE_HEAD):
@@ -1216,9 +1232,17 @@ class ChiefMixin:
             self._chief_state()["delegations"][sid]["midturn"] = True
         # Only when nothing else was still unanswered there: the next words
         # would else be that hand-off's own report, which may not wait.
-        if chief.is_merged_milestone(text) and (
+        if chief.is_merged_milestone(text) and not record.get("owed") and (
                 not older or older.get("landed")):
             self._chief_state()["delegations"][sid]["landed"] = True
+        milestone = chief.milestone_kind(text) if kind == "milestone" else ""
+        if milestone in _QUIET_MILESTONES and not record.get("owed") and (
+                not older or older.get("quiet") or older.get("landed")):
+            record["quiet"] = milestone
+            if older and older.get("quiet"):
+                # One report covers both: the older card must move too.
+                record["also"] = list(older.get("also") or ()) + [
+                    (older["quiet"], older.get("card"))]
         if target == "mission" and not route:
             handed = self._chief_state().setdefault("handed", {})
             brief = text[:chief.COORDINATION_BRIEF_CHARS * 2]
@@ -2543,13 +2567,27 @@ class ChiefMixin:
                   for items in (state.get("queued") or {}).values()
                   for e in items
                   if e.get("route") and e.get("kind") == "answer"]
-        # An answer a briefing left for the next one outlives a restart.
-        gathered = {chief.split_times(x)[0]
-                    for x in [*(state.get("lines") or []), *held]}
-        for answer in state.get("answers_left") or []:
-            if (answer not in notes
-                    and chief.split_times(answer)[0] in gathered):
-                notes.append(str(answer))
+        # An answer a briefing left for the next one outlives a restart, and
+        # so does a waiting report, both in the briefing's order. Over the
+        # limit the waiting reports go first, never an answer.
+        lines = [*(state.get("lines") or []), *held]
+        left = {chief.split_times(x)[0]: str(x)
+                for x in state.get("answers_left") or []}
+        reports: list = []
+        waiting: list = []
+        for line in chief.answer_order(lines):
+            base = chief.split_times(line)[0]
+            if base not in left and not isinstance(line, chief.Waiting):
+                continue
+            text = left.get(base, str(line))
+            if text not in notes and text not in reports:
+                reports.append(text)
+                if base not in left:
+                    waiting.append(text)
+        over = len(notes) + len(reports) - chief.MAX_SAVED_NOTES
+        for text in waiting[:max(0, over)]:
+            reports.remove(text)
+        notes += reports
         queued = {tab: [copied(e) for e in items if not e.get("route")]
                   for tab, items in (state.get("queued") or {}).items()
                   if any(not e.get("route") for e in items)}
@@ -3431,6 +3469,22 @@ class ChiefMixin:
                         and not stop and not not_yet)
             if not kind and finished:
                 kind = "finished"
+            # The person's Do next holds only while the card still waits for
+            # its press.
+            if rec.get("merge_first") and (
+                    column != "done" or stop or card.get("merge_state")
+                    or card.get("review_merge_running")
+                    or self._merge_pressed(cid)):
+                marks["merge_first"] = ""
+            if (not kind and rec.get("merge_first") and not not_yet
+                    and "merge_first" not in marks
+                    and not self._merge_under_way(cid)):
+                # The person's Do next, handed on once.
+                kind = "merge_first"
+                why = (getattr(self, "_merge_hold_reasons", None) or {}).get(cid)
+                ask = (f"it was held because it {why}" if why
+                       else "no reason was given")
+                marks["merge_first"] = ""
             if (not finished or kind == "finished") and not not_yet:
                 marks["column"] = column
             if lifted and kind == "finished":
@@ -4061,8 +4115,9 @@ class ChiefMixin:
         read = state.setdefault("withdraw_read", {})
         for sid, items in by_sid.items():
             row, bucket = self._chief_row(sid)
-            if row is None or (bucket == "running"
-                               and not self._turn_parked_over(sid)):
+            if row is None or self._turn_snagged(sid) or (
+                    bucket == "running"
+                    and not self._turn_parked_over(sid)):
                 continue
             if sid in self._prompts_by_session() or (
                     self.__dict__.get("_questions") or {}).get(sid):
@@ -4216,7 +4271,8 @@ class ChiefMixin:
             ask["reminded"] = True
             if ask.get("source") == "card":
                 state.setdefault("reminded_cards", set()).add(ask.get("id"))
-        self._chief_note(chief.queue_remind_line(chief.queue_order(due)))
+        self._chief_gather(
+            state, [chief.queue_remind_line(chief.queue_order(due))], now)
         self._queue_save()
         try:
             self.track_event("queue_item_reminded", {"count": len(due)})
@@ -4306,10 +4362,18 @@ class ChiefMixin:
             # Lock Screen's stamp never moves on a Chief tick.
             seen_at = state.setdefault("card_seen_at", {}).setdefault(
                 ident, now)
+            # Choices are listed beside the words before them, so the list is
+            # not printed twice; a risky question keeps its whole text and a
+            # typed answer.
+            read = decision_choices.read(question)
+            if read and decision_choices.risky(question):
+                read = {}
             asks.append({
                 "id": ident, "session_id": "", "target": "", "who": title,
                 "question": chief._clip(question, chief.QUOTE_CHARS),
-                "full_question": question, "about": "", "options": [],
+                "full_question": question, "about": "",
+                "options": [dict(o) for o in read.get("options") or []],
+                "asked": chief._clip(read.get("lead"), chief.QUOTE_CHARS),
                 "at": seen_at, "lane": "blocking", "source": "card",
                 "group": "card:" + str(card.get("id") or ""),
                 "group_label": title, "expires_at": 0.0,
@@ -4347,7 +4411,15 @@ class ChiefMixin:
                 waiting_numbers.keep,
                 {a.get("id") for a in asks} | set(want)
                 | set(state.get("answering") or ()))
-        if self._queue_hold_risky() or pruned:
+        held_risky = self._queue_hold_risky()
+        # A card marked risky, now or before, is typed and never picked.
+        marks = state.get("risky_marks") or ()
+        for a in asks:
+            if a.get("asked") and (a.get("lane") == "risky"
+                                   or f"card:{a.get('card_id')}" in marks):
+                a["options"], a["asked"] = [], ""
+                changed = True
+        if held_risky or pruned:
             changed = True
             self._queue_save()
         seen = state.get("card_seen_at")
@@ -4789,6 +4861,7 @@ class ChiefMixin:
             about = f"{title}: {said(sentence)}" if sentence else title
             break
         return {**item, "question": said(item.get("question")),
+                "asked": said(item.get("asked") or ""),
                 "about": about, "options": choices(item.get("options")),
                 "questions": [
                     {**p, "question": said(p.get("question")),
@@ -4819,7 +4892,8 @@ class ChiefMixin:
             a = self._queue_named(stored, find)
             out.append({"id": str(a.get("id") or ""),
                         "who": str(a.get("who") or ""),
-                        "question": str(a.get("question") or ""),
+                        "question": str(a.get("asked")
+                                        or a.get("question") or ""),
                         "about": str(a.get("about") or ""),
                         "options": [dict(o) for o in a.get("options") or []],
                         "at": float(a.get("at") or 0.0),
@@ -5414,10 +5488,78 @@ class ChiefMixin:
             return None
         return rec
 
-    def _chief_report_count(self, turn: str) -> None:
+    def _turn_snagged(self, sid: str) -> bool:
+        """A command of `sid`'s just failed and its turn goes on: the bucket
+        reads `sleeping`, but nothing it has written yet is its report. A
+        turn that ended parked is over, whatever failed in it."""
+        state = self._session_states.get(sid) or {}
+        return (state.get("state") == "confused"
+                and bool(state.get("tool_snag"))
+                and not state.get("turn_parked_at"))
+
+    @staticmethod
+    def _report_cards(record: dict) -> list:
+        ids = [*(record.get("cards") or ()), record.get("card"),
+               *(card for _, card in record.get("also") or ())]
+        return [str(c) for c in ids if c]
+
+    def _report_waits(self, record: dict, sid: str, row: dict,
+                      words: str) -> bool:
+        """Whether a Lead's report asks nothing and may wait for company.
+        Recorded facts only, the first answer wins, any doubt is no. Loop."""
+        if chief.asks(words) or record.get("route"):
+            return False
+        board = {str(c.get("id")): c for c in self._board_cards()}
+        for cid in self._report_cards(record):
+            card = board.get(cid)
+            if card is None:
+                continue
+            health = card.get("run_health")
+            if (self._merge_stopped(card) or self._card_stop_sig(card)
+                    or board_queue.decision_pending(card)
+                    or (isinstance(health, dict)
+                        and health.get("class") == "worrying")):
+                return False
+        helpers = row.get("subagents")
+        if (type(helpers) is int and helpers > 0
+                and self._turn_parked_over(sid)):
+            return True
+        quiet = record.get("quiet")
+        if quiet and all(
+                self._card_moving(kind, board.get(str(cid or "")))
+                for kind, cid in [(quiet, record.get("card")),
+                                  *(record.get("also") or ())]):
+            return True
+        return bool(record.get("answered"))
+
+    def _card_moving(self, kind: str, card: Optional[dict]) -> bool:
+        """Whether the card a quiet milestone was about is going where the
+        milestone sent it."""
+        if card is None:
+            return False
+        if kind == "finished":
+            return (self._queue_merge_underway(card)
+                    or card.get("merge_state") == "merged"
+                    or str(card.get("id") or "") in self._batch_holds())
+        if kind == "planned":
+            return (card.get("column_name") == "in_progress"
+                    or card.get("queue_state") == "queued")
+        return True
+
+    def _chief_save_waiting(self, state: dict) -> None:
+        """Save the lines when the waiting reports among them change."""
+        held = tuple(str(x) for x in [*state["lines"],
+                                      *(state.get("held_notes") or ())]
+                     if isinstance(x, chief.Waiting))
+        if held != state.get("waiting_saved", ()):
+            state["waiting_saved"] = held
+            self._chief_save_lines()
+
+    def _chief_report_count(self, turn: str, waits: bool) -> None:
         """Count one delegate's report that went into Bob's briefing."""
         try:
-            self.track_event("chief_report_carried", {"turn": turn})
+            self.track_event("chief_report_carried",
+                             {"turn": turn, "waits": waits})
         except Exception:
             logger.debug("could not count a carried report", exc_info=True)
 
@@ -5440,6 +5582,11 @@ class ChiefMixin:
             if (sid in self._prompts_by_session() or self._questions.get(sid)):
                 # Stopped mid-turn on a prompt or a dialog: what it has written
                 # so far is not its report.
+                d["seen_working"] = True
+                d.pop("still_at", None)
+                d.pop("over_at", None)
+                continue
+            if self._turn_snagged(sid):
                 d["seen_working"] = True
                 d.pop("still_at", None)
                 d.pop("over_at", None)
@@ -5502,17 +5649,26 @@ class ChiefMixin:
             state.setdefault("follow_ups", {})[sid] = {
                 "target": d.get("target", "mission"), "at": now, "count": 0,
                 "route": str(d.get("route") or ""),
+                "cards": self._report_cards(d),
+                # A parked turn's note is not the answer yet.
+                "answered": not self._turn_parked_over(sid),
                 "typed": int((self.__dict__.get("_prompt_submits")
                               or {}).get(sid, 0))}
             made, owner = self._chief_report_lines(
                 state, sid, d.get("target", "mission"), words,
                 d.get("label", ""))
-            if any(line.startswith("\u21a9") for line in made):
-                self._chief_report_count("first")
+            wrap = None
             if d.get("landed") and not chief.asks(words):
                 # The merge was told already: the landing needs no turn of
                 # its own.
-                made = [chief.Riding(line) for line in made]
+                wrap = chief.Riding
+            elif self._report_waits(d, sid, row, words):
+                wrap = chief.Waiting
+            if any(line.startswith("\u21a9") for line in made):
+                self._chief_report_count("first", wrap is not None)
+            if wrap is not None:
+                made = [wrap(line) if line.startswith("\u21a9") else line
+                        for line in made]
             lines.extend(made)
             item_id = ""
             if owner:
@@ -5666,8 +5822,9 @@ class ChiefMixin:
                         or (only and sid != only)):
                     continue
                 row, bucket = self._chief_row(sid)
-                if row is None or (bucket == "running"
-                                   and not self._turn_parked_over(sid)):
+                if row is None or self._turn_snagged(sid) or (
+                        bucket == "running"
+                        and not self._turn_parked_over(sid)):
                     continue
                 words = str(row.get("last_text") or "")
                 if words == state["asked"].get(sid):
@@ -5685,10 +5842,17 @@ class ChiefMixin:
                 if rec is not None and words:
                     made, owner = self._chief_report_lines(
                         state, sid, target, words, entry["label"])
-                    lines.extend(made)
                     if any(line.startswith("\u21a9") for line in made):
+                        waits = self._report_waits(rec, sid, row, words)
+                        if waits:
+                            made = [chief.Waiting(line)
+                                    if line.startswith("\u21a9") else line
+                                    for line in made]
+                        if not self._turn_parked_over(sid):
+                            rec["answered"] = True
                         rec["count"] += 1
-                        self._chief_report_count("later")
+                        self._chief_report_count("later", waits)
+                    lines.extend(made)
                     if owner == "person":
                         self._chief_ask_open(
                             state, sid, target, entry["label"], words,
@@ -5742,6 +5906,7 @@ class ChiefMixin:
         lines += self._chief_asks(state, now=now, only=sid)
         if lines:
             self._chief_gather(state, lines, now)
+            self._chief_save_waiting(state)
             self._chief_nudge()
 
     def _chief_allow_own_prompt(self, sid: str) -> None:
@@ -5787,9 +5952,14 @@ class ChiefMixin:
             # sweep above).
             # What was gathered and not delivered is not told: the next
             # baseline, with him back, carries it again.
-            state["held_notes"] = chief.fold_equal(
+            held = chief.fold_equal(
                 (state.get("held_notes") or [])
-                + self._undelivered_answers(state))[-MAX_HELD_NOTES:]
+                + self._undelivered_answers(state))
+            # Over the limit, a line said once goes before any answer.
+            for line in [x for x in held if chief.is_said_once(x)][
+                    :max(0, len(held) - MAX_HELD_NOTES)]:
+                held.remove(line)
+            state["held_notes"] = held[-MAX_HELD_NOTES:]
             state.setdefault("carrying", {}).clear()
             state.pop("carrying_stops", None)
             self._drop_listed_stops(state)
@@ -5797,6 +5967,7 @@ class ChiefMixin:
             state.update(sid="", cards=cards, wait=wait, lines=[], urgent=False,
                          first_at=0.0, line_at={}, idle_leads={},
                          held_slots={}, rest_spells={}, rest_look=False)
+            self._chief_save_waiting(state)
             return
         # A waiting hand-off restored from `chief-lines.json` is resumed now
         # that he is alive, and not before.
@@ -5815,6 +5986,7 @@ class ChiefMixin:
             state.pop("carrying_stops", None)
             carried += self._carry_stops(state, cards)
             self._chief_gather(state, carried, now)
+            self._chief_save_waiting(state)
             if state.get("seed_pending", True):
                 state["seed_pending"] = False
                 self._chief_save_lines()
@@ -5859,6 +6031,7 @@ class ChiefMixin:
                 and asks_before[sid] != state["wait_asks"][sid]))
         state["cards"], state["wait"] = cards, wait
         self._chief_gather(state, lines, now)
+        self._chief_save_waiting(state)
         if (not state["lines"]
                 or bob in self.__dict__.get("_rules_reopening", ())
                 or self._rules_still_opening(bob)):
@@ -5894,8 +6067,8 @@ class ChiefMixin:
         if chief.ASK_RULE in text.split("\n", 1)[0]:
             state["ruled"] = {bob: now}
         answers_left = [x for x in left if chief.wake_class(x) == "soon"]
-        oldest = next((chief.split_times(x)[0] for x in chief.fold_equal(batch)
-                       if chief.wake_class(x) == "soon"), "")
+        oldest = next((chief.split_times(x)[0] for x in
+                       chief.answer_order(chief.fold_equal(batch))), "")
         state["answer_waited"] = oldest if oldest in kept else ""
         try:
             self._log_event(
@@ -5914,11 +6087,16 @@ class ChiefMixin:
         state.update(lines=[], urgent=False, first_at=0.0, line_at={},
                      sent_at=now)
         self._chief_gather(state, left + late, now)
+        if any(chief.wake_class(x) == "news" for x in left):
+            # It had no room: soon, not another ten minutes.
+            state["line_at"]["news"] = (now - chief.NEWS_SECONDS
+                                        + chief.SOON_SECONDS)
         # Saved when an answer starts to wait and when the last one is sent.
         had_left = state.get("answers_left")
         state["answers_left"] = answers_left
         if answers_left or had_left:
             self._chief_save_lines()
+        self._chief_save_waiting(state)
         # A question left for the next briefing is not told yet.
         if not any(str(line).startswith("\u2753") for line in left):
             self._chief_mark_delivered(state)

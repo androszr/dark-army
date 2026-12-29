@@ -281,6 +281,7 @@ struct LookOptionButton: View {
         }
         .buttonStyle(.plain)
         .accessibilityAddTraits(checked ? .isSelected : [])
+        .lookProbe("option." + option.id)
         if look == .filled {
             face
         } else {

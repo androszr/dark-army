@@ -237,7 +237,7 @@ Each is stated in full where named. Standing no's: `docs/decisions/`.
 - **A card outlines one verb, chosen by its column** (`CardActionWeight`,
   byte-equal on the phone's card screen):
   Answer while a decision waits outside Done, else Refine in Prep (a scout: Start), Start in Backlog, Done in In progress once nobody is working it (`being_worked`),
-  Review & merge in Done where offered; every other verb is in its list, and an absent primary promotes nothing (`docs/context-panel.md`,
+  Review & merge in Done where offered, else Do next; every other verb is in its list, and an absent primary promotes nothing (`docs/context-panel.md`,
   `test_card_action_weight.py`, `test_phone_parity_verbs.py`).
 - **The daemon acts on a session in exactly eight places** — `autocompact`
   (and `limit_resume` and its close), `alerts`, the question burst, the

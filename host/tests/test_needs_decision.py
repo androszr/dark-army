@@ -15,8 +15,8 @@ import time
 import pytest
 
 from dark_army_daemon import (board as board_mod, board_queue,
-                              board_workflow, channel_server as cs, dispatch,
-                              event_log, goals)
+                              board_workflow, channel_server as cs,
+                              decision_choices, dispatch, event_log, goals)
 from dark_army_daemon.api_server import ApiServer
 from dark_army_daemon import api_server as api_mod
 from dark_army_daemon.board import (DECISION_CHANGED_REFUSAL,
@@ -363,6 +363,7 @@ async def test_the_snapshot_says_a_decision_is_due_and_the_phone_may_answer(
     out = d._decorate_card_for_snapshot(store.get(card["id"]), {})
     assert out["decision_due"] is True
     assert out["decision_question"] == QUESTION
+    assert "decision_choices" not in out
     store.answer_decision(card["id"], "keep it", QUESTION)
     out = d._decorate_card_for_snapshot(store.get(card["id"]), {})
     assert out["decision_due"] is False
@@ -379,6 +380,10 @@ async def test_the_snapshot_says_a_decision_is_due_and_the_phone_may_answer(
 def test_both_hosts_list_the_tool_and_it_takes_no_card_id(host):
     tools = {t["name"]: t for t in cs.tools_for_host(host)}
     tool = tools["dark_army_needs_decision"]
+    properties = tool["inputSchema"]["properties"]
+    assert properties["choices"]["minItems"] == 2
+    assert properties["choices"]["maxItems"] == 4
+    assert "detail" in properties
     assert "card_id" not in tool["inputSchema"]["properties"]
     assert "session_id" not in tool["inputSchema"]["properties"]
     assert tool["inputSchema"]["required"] == ["question"]
@@ -426,6 +431,11 @@ def test_an_empty_question_is_refused_locally_and_a_refusal_is_relayed():
     server = _server(daemon)
     result = server.call_tool({"name": "dark_army_needs_decision",
                                "arguments": {"question": "  "}})
+    assert result["isError"] is True and daemon.sent == []
+    result = server.call_tool({
+        "name": "dark_army_needs_decision",
+        "arguments": {"question": " ", "choices": [{"label": "a"},
+                                                   {"label": "b"}]}})
     assert result["isError"] is True and daemon.sent == []
     refused = _Daemon({"ok": False, "detail": "no card names this session"})
     result = _server(refused).call_tool({
@@ -478,6 +488,154 @@ async def test_a_card_that_asks_for_a_raise_is_refused(daemon):
     _, detail = await d.flag_decision_by_session("s1", ask + " And which font?")
     assert detail.endswith("Leave the raise out and ask again about the rest.")
     assert store.get(card["id"]) == before
+
+
+# --- choices as buttons --------------------------------------------------------
+
+NUMBERED = (
+    "Export check: every test passes except the one that times the large "
+    "report, after 4 tries on a crowded machine (load 6-12). Misses: the "
+    "report builds in 41-44 seconds (limit 40; the old build also missed it "
+    "once) and uses 510-530 MB of memory (limit 500). Already tried: smaller "
+    "pages, fewer fonts. Options: (1) Try again on an idle machine, then "
+    "finish if it passes (recommended; load had dropped to 2.5 by noon). (2) "
+    "Leave out the charts too: simpler report, may not help. (3) Finish as it "
+    "is and judge the time limit later on a slower machine. No slower machine "
+    "has been tried. The new report is switched off; readers still see the "
+    "old one.")
+
+
+def test_a_long_numbered_question_reads_as_three_choices():
+    got = decision_choices.read(NUMBERED)
+    assert got["question"] == (
+        "Export check: every test passes except the one that times the large "
+        "report, after 4 tries on a crowded machine (load 6-12).")
+    assert got["more"] is True
+    assert got["lead"].endswith("smaller pages, fewer fonts.")
+    assert got["options"] == [
+        {"label": "Try again on an idle machine, then finish if it passes",
+         "detail": "load had dropped to 2.5 by noon."},
+        {"label": "Leave out the charts too",
+         "detail": "simpler report, may not help."},
+        {"label": "Finish as it is and judge the time limit later on a slower "
+                  "machine",
+         "detail": "No slower machine has been tried. The new report is "
+                   "switched off; readers still see the old one."}]
+
+
+def test_text_that_is_not_surely_a_list_stays_text():
+    read = decision_choices.read
+    assert read("Which? (1) Keep it (recommended) (2) Drop it")
+    assert read("Does (1) the schema change and (2) the migration ship?") == {}
+    assert read("Which? (1) Keep (recommended) (3) Drop") == {}
+    assert read("Which? (1) Keep (recommended) (2) Drop (2) Both") == {}
+    assert read("Which? (1) a (recommended) (2) b (3) c (4) d (5) e") == {}
+    assert read("Which? (1) Keep (2) Drop (recommended: 1)") == {}
+    assert read("Which? (1) Keep (recommended) (2) Dr\u202eop") == {}
+    assert read("Which? (1) Keep (recommended) (2) " + "x" * 201) == {}
+    assert read("(1) Keep (recommended) (2) Drop") == {}
+    assert read("Recommended (recommended)? (1) Keep (2) Drop") == {}
+    assert read("") == {} and read(None) == {}
+
+
+def test_the_tools_choices_read_back_as_they_were_given():
+    text, problem = cs._decision_text(
+        "Keep the old column (2)?", "It holds\n\n the old\tnames.",
+        [{"label": "Drop it", "detail": "cannot be undone"},
+         {"label": "Keep it (recommended)", "detail": "costs (1) column"}])
+    assert problem == ""
+    got = decision_choices.read(text)
+    assert got["question"] == "Keep the old column 2?"
+    assert got["more"] is True
+    assert got["options"] == [
+        {"label": "Keep it", "detail": "costs 1 column"},
+        {"label": "Drop it", "detail": "cannot be undone"}]
+    # A name with a colon, a dash or a stop in it comes back whole.
+    text, _ = cs._decision_text("Which?", "", [
+        {"label": "Keep: old column"}, {"label": "Keep: new column"},
+        {"label": "Remove build . (recommended)"}])
+    assert [o["label"] for o in decision_choices.read(text)["options"]] == [
+        "Remove build .", "Keep: old column", "Keep: new column"]
+    text, _ = cs._decision_text("Which?", "", [
+        {"label": "Stop. Then go", "detail": "slow"}, {"label": "a \u2014 b"}])
+    assert [o["label"] for o in decision_choices.read(text)["options"]] == [
+        "Stop. Then go", "a \u2013 b"]
+    two = [{"label": "a"}, {"label": "b"}]
+    assert cs._decision_text("q", "", two[:1])[0] == ""
+    assert cs._decision_text("q", "", two * 3)[0] == ""
+    assert cs._decision_text("q", "", [{"label": "a"}, {"label": "A"}])[0] == ""
+    assert cs._decision_text("q", "", [{"label": "a (recommended)"},
+                                       {"label": "b (recommended)"}])[0] == ""
+    assert "41" in cs._decision_text(
+        "q", "", [{"label": "x" * 41}, {"label": "b"}])[1]
+    assert "90" in cs._decision_text(
+        "q", "", [{"label": "a", "detail": "x" * 91}, {"label": "b"}])[1]
+    assert "140" in cs._decision_text("q" * 141, "", two)[1]
+    whole, problem = cs._decision_text("q", "d" * 1000, two)
+    assert whole == "" and "999" in problem
+
+
+def test_listed_options_are_sent_back_once_and_then_taken():
+    daemon = _Daemon()
+    server = _server(daemon)
+    ask = {"name": "dark_army_needs_decision",
+           "arguments": {"question": "Which?\nA) keep\nB) drop"}}
+    first = server.call_tool(ask)
+    assert first["isError"] is True and daemon.sent == []
+    assert "send them as choices" in first["content"][0]["text"]
+    assert not server.call_tool(ask).get("isError")
+    assert daemon.sent[0]["question"] == "Which?\nA) keep\nB) drop"
+    given = server.call_tool({
+        "name": "dark_army_needs_decision",
+        "arguments": {"question": "Which?",
+                      "choices": [{"label": "Keep"}, {"label": "Drop"}]}})
+    assert not given.get("isError")
+    assert daemon.sent[1]["question"] == (
+        "Which?\n\n(1) Keep (recommended)\n(2) Drop")
+    assert set(daemon.sent[1]) == set(daemon.sent[0])
+
+
+@pytest.mark.asyncio
+async def test_a_choices_card_is_published_and_a_risky_one_says_so(
+        daemon, monkeypatch):
+    d, store = daemon
+    logged = []
+    monkeypatch.setattr(d, "_log_card_event",
+                        lambda card, kind, **kw: logged.append((kind, kw)))
+    text = "Which way?\n\n(1) Keep it (recommended)\n(2) Rename it \u2014 gone"
+    card = _parked(store, question=text)
+    out = d._decorate_card_for_snapshot(store.get(card["id"]), {})
+    shown = out["decision_choices"]
+    assert shown["question"] == "Which way?" and shown["more"] is False
+    assert shown["risky"] is False
+    assert shown["options"][1] == {"label": "Rename it", "detail": "gone",
+                                   "answer": "Rename it \u2014 gone"}
+    ok, detail = await d.answer_card_decision(
+        card["id"], shown["options"][1]["answer"], text)
+    assert ok, detail
+    assert store.get(card["id"])["decision_answer"] == "Rename it \u2014 gone"
+    assert ("card_decision_answered", {"outcome": "other"}) in logged
+    after = d._decorate_card_for_snapshot(store.get(card["id"]), {})
+    assert "decision_choices" not in after
+    # A risky word inside one choice marks the whole question.
+    worse = text.replace("gone", "delete the old rows")
+    store.flag_decision(card["id"], "s1", worse)
+    out = d._decorate_card_for_snapshot(store.get(card["id"]), {})
+    assert out["decision_choices"]["risky"] is True
+    risky = decision_choices.risky
+    assert risky("This deletes it") and risky("It erases the list")
+    assert risky("That cannot be undone") and risky("deleted for good")
+    assert risky("It publishes the page") and risky("This costs $40")
+    assert risky("It drops the table") and risky("This wipes the disk")
+    assert risky("It destroys the backups") and risky("overwrites the file")
+    assert risky("It pushes to the public repo") and risky("deploys to prod")
+    assert risky("It releases the build") and risky("It buys two seats")
+    assert risky("It pays, purchases and forces it")
+    assert risky("That can\u2019t be undone") and risky("can never be undone")
+    assert not risky("Keep the old name?")
+    # A press drawn from the old choices is refused.
+    ok, detail = await d.answer_card_decision(card["id"], "Keep it", text)
+    assert not ok and detail == DECISION_CHANGED_REFUSAL
 
 
 # --- the API: a person's verb --------------------------------------------------

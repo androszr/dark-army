@@ -215,7 +215,7 @@ def test_the_action_weight_rule_is_untouched():
     # (30 Nov 2026) leads it while a merge stands stopped.
     # 13 Dec 2026: `answer` joined the enum (a card waiting on a decision).
     # 16 Dec 2026: so did `delete` (a Prep card whose refinement found nothing to plan).
-    assert "enum Verb: String { case refine, start, startHere, done, reviewMerge, fix, answer, delete }" in weight
+    assert "enum Verb: String { case refine, start, startHere, done, reviewMerge, fix, answer, delete, mergeNext }" in weight
 
 
 def test_the_phone_holds_merge_and_fix_and_sends_through_the_queue():

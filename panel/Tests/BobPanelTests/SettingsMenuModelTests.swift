@@ -1174,6 +1174,10 @@ final class SettingsMenuModelTests: XCTestCase {
         XCTAssertEqual(s.launchAccountFiveHourPercent, 90)
         XCTAssertEqual(s.launchAccountSevenDayPercent, 97)
         XCTAssertFalse(s.accountHandoffEnabled)
+        XCTAssertTrue(s.accountEarlyMoveEnabled)
+        XCTAssertFalse(DaemonClient.Settings(
+            ["account_early_move_enabled": false],
+            base: DaemonClient.Settings()).accountEarlyMoveEnabled)
         let custom = DaemonClient.Settings([
             "launch_account_five_hour_percent": 85,
             "launch_account_seven_day_percent": 99,
@@ -1221,6 +1225,15 @@ final class SettingsMenuModelTests: XCTestCase {
         XCTAssertEqual(toggle?.title,
                        "Hand off running sessions when their account reaches its limit")
         XCTAssertEqual(toggle.flatMap(toggleIsOn), false)
+        XCTAssertTrue(SettingsMenuModel.toggleActions.contains("set_account_early_move_enabled"))
+        let ids = group.map(\.id)
+        let at = ids.firstIndex(of: "toggle:set_account_handoff_enabled") ?? -2
+        XCTAssertEqual(ids.firstIndex(of: "toggle:set_account_early_move_enabled"), at + 1)
+        let early = group.first { $0.id == "toggle:set_account_early_move_enabled" }
+        XCTAssertEqual(early?.title,
+                       "Move the Chief Agent and Lead Agents before their account's limit")
+        XCTAssertEqual(early.flatMap(toggleIsOn), true)
+        XCTAssertEqual(early?.disabled, false)
         let now = group.first { $0.id == "custom:accountHandoffNow" }
         XCTAssertEqual(now?.title, "Hand off running sessions now")
         XCTAssertEqual(now?.disabled, true)
@@ -1240,6 +1253,7 @@ final class SettingsMenuModelTests: XCTestCase {
         for id in ["toggle:set_account_handoff_enabled", "custom:accountHandoffNow"] {
             XCTAssertTrue(governed.contains(id), id)
         }
+        XCTAssertTrue(governed.contains("toggle:set_account_early_move_enabled"))
         XCTAssertFalse(governed.contains(master))
     }
 

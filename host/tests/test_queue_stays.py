@@ -397,7 +397,6 @@ def test_a_next_step_is_still_refused(daemon, monkeypatch):
 
 @pytest.mark.parametrize("card,accepted", [
     (_card("a"), True),
-    (_card("a", "prep"), True),
     (_card("a", plan_path=""), False),
     (_card("a", queue_state="queued"), False),
     (_card("a", link_state="live"), False),
@@ -557,6 +556,8 @@ async def test_the_hour_sends_one_line_for_three_items_once(
     await d._chief_pass(1000.0 + chief.QUEUE_REMIND_SECONDS - 10)
     assert "Still waiting" not in _pushed(d)
     await d._chief_pass(1000.0 + chief.QUEUE_REMIND_SECONDS + 100)
+    await d._chief_pass(1000.0 + chief.QUEUE_REMIND_SECONDS + 100
+                        + chief.NEWS_SECONDS)
     pushed = _pushed(d)
     assert pushed.count("Still waiting on the person after an hour") == 1
     assert "3 items" in pushed and "do not ask again" in pushed

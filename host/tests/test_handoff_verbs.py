@@ -913,22 +913,35 @@ async def test_order_merges_sets_the_line_and_an_empty_list_goes_back(
     assert ok, detail
     assert d._review_merge_line() == [c, a, b]
     assert "1. C; 2. A; 3. B" in detail
-    assert ("merge_line_ordered", {"cards": 3, "cleared": False}) in events
+    assert ("merge_line_ordered", {"cards": 3, "cleared": False,
+                                   "held": 0, "reasons": 0}) in events
     assert ("handoff_action_used", {"action": "order_merges",
                                     "outcome": "done", "via": "live"}) in events
     ok, detail, _ = await _order(d, [])
     assert ok and d._review_merge_line() == [a, b, c]
-    assert ("merge_line_ordered", {"cards": 0, "cleared": True}) in events
+    assert ("merge_line_ordered", {"cards": 0, "cleared": True,
+                                   "held": 0, "reasons": 0}) in events
 
 
 @pytest.mark.asyncio
-async def test_order_merges_refuses_a_card_not_waiting(daemon, monkeypatch):
+async def test_order_merges_refuses_a_card_not_waiting(daemon, monkeypatch, tmp_path):
+    (tmp_path / "plans").mkdir(exist_ok=True)
     d, store = daemon
     _real_handoff(d, monkeypatch)
     a, b = _waiting(d, store, "A", "B")
     for bad in ([b, "nope"], [b, a, "nope"]):
         ok, detail, _ = await _order(d, bad)
         assert not ok and "not waiting" in detail
+    # A Prep, merged or stopped card takes no place either.
+    prep = _finished(store, tmp_path, column_name="prep")
+    merged = _finished(store, tmp_path)
+    store.record_merge(merged, "merged", "Merged.")
+    stopped = _finished(store, tmp_path)
+    store.record_merge(stopped, "conflict", "It clashes.")
+    refused = [await _order(d, [b, prep]), await _order(d, [b, merged]),
+               await _order(d, [b, stopped])]
+    assert all(not ok and "not waiting" in detail
+               for ok, detail, _ in refused)
     d._consults[a] = {"purpose": "review_merge"}
     d._card_press_waiting = {k: v for k, v in d._card_press_waiting.items()
                              if k != a}
@@ -978,14 +991,6 @@ async def test_order_merges_says_who_stays_behind(daemon, monkeypatch):
     assert "B stays behind A" in detail
 
 
-def test_order_merges_is_on_the_tool_schema():
-    props = channel_server.HANDOFF_TOOL["inputSchema"]["properties"]
-    assert "order_merges" in props["action"]["enum"]
-    assert props["card_ids"]["maxItems"] == 50
-    assert props["card_ids"]["items"]["maxLength"] == 64
-    assert "order_merges" in channel_server.HANDOFF_TOOL["description"]
-
-
 @pytest.mark.asyncio
 async def test_order_merges_refuses_a_card_that_left_while_it_was_checked(
         daemon, monkeypatch):
@@ -1003,6 +1008,148 @@ async def test_order_merges_refuses_a_card_that_left_while_it_was_checked(
     ok, detail, _ = await _order(d, [b, a])
     assert not ok and "left the merge line" in detail
     assert d._merge_hand_order == {}
+
+
+@pytest.mark.asyncio
+async def test_order_merges_places_a_finished_card_nobody_pressed(
+        daemon, monkeypatch, tmp_path):
+    (tmp_path / "plans").mkdir(exist_ok=True)
+    d, store = daemon
+    events = _real_handoff(d, monkeypatch)
+    root = str(tmp_path.resolve())
+    monkeypatch.setattr(d, "_merge_offer", lambda card: True)
+    a, b, c = (_finished(store, tmp_path) for _ in range(3))
+    ok, detail, _ = await d.handoff_action("lead-main", "order_merges", {
+        "card_ids": [a, b], "reasons": ["waits for the restart"]})
+    assert ok, detail
+    assert d._merge_hand_order == {root: (a, b)}
+    assert d._merge_hold_reasons == {a: "waits for the restart"}
+    assert d._card_press_waiting == {} and "1. " in detail
+    assert ("merge_line_ordered", {"cards": 2, "cleared": False,
+                                   "held": 2, "reasons": 1}) in events
+    # A second Lead names its own card: the first one's places stay.
+    ok, detail, _ = await _order(d, [c])
+    assert ok, detail
+    assert d._merge_hand_order == {root: (c, a, b)}
+    assert d._merge_hold_reasons == {a: "waits for the restart"}
+    # Named again without a reason, the old one goes.
+    await _order(d, [a])
+    assert d._merge_hold_reasons == {}
+    # A card only being reviewed keeps its place, and one placed while the
+    # tidy was reading is left alone.
+    real = d._board_call
+
+    async def placed_meanwhile(verb, *args):
+        out = await real(verb, *args)
+        d._merge_hand_order = {root: (*d._merge_hand_order[root], "new")}
+        return out
+
+    d._consults[a] = {"purpose": "review"}
+    monkeypatch.setattr(d, "_board_call", placed_meanwhile)
+    await d._merge_order_tidy()
+    assert d._merge_hand_order == {root: (a, c, b, "new")}
+    monkeypatch.setattr(d, "_board_call", real)
+    d._consults.pop(a)
+    await _order(d, [])
+    assert d._merge_hand_order == {} and d._merge_hold_reasons == {}
+    props = channel_server.HANDOFF_TOOL["inputSchema"]["properties"]
+    assert "order_merges" in props["action"]["enum"]
+    assert props["card_ids"]["maxItems"] == 50
+    assert props["card_ids"]["items"]["maxLength"] == 64
+    assert props["reasons"]["maxItems"] == 50
+    assert props["reasons"]["items"]["maxLength"] == 80
+    assert "order_merges" in channel_server.HANDOFF_TOOL["description"]
+    # A long or wrong line never drops the list: the daemon clips or refuses.
+    sent: dict = {}
+    server = object.__new__(channel_server.ChannelServer)
+    server.port, server.secret = 1, "s"
+    monkeypatch.setattr(server, "call_daemon",
+                        lambda msg: sent.update(msg) or {"ok": True},
+                        raising=False)
+    server._call_handoff_action({"action": "order_merges", "card_ids": [a],
+                                 "reasons": ["y" * 900, 4]})
+    assert sent["args"]["reasons"] == ["y" * 500, 4]
+
+
+@pytest.mark.asyncio
+async def test_do_next_on_a_held_card_tells_its_lead_once(
+        daemon, monkeypatch, tmp_path):
+    (tmp_path / "plans").mkdir(exist_ok=True)
+    d, store = daemon
+    _real_handoff(d, monkeypatch)
+    root = str(tmp_path.resolve())
+    monkeypatch.setattr(d, "_merge_offer", lambda card: True)
+    a, b = (_finished(store, tmp_path) for _ in range(2))
+    ok, detail = await d.set_merge_order([a, b], ["", "waits for the restart"])
+    assert ok, detail
+    leads: dict = {}
+    monkeypatch.setattr(d, "_compose_card_leads", lambda: dict(leads))
+    monkeypatch.setattr(d, "_chief_session_id", lambda: "")
+    ok, detail = await d.move_queued_card(b, "first")
+    assert not ok, detail  # nobody to tell
+    assert d._merge_hand_order == {root: (a, b)}
+    leads.update({a: "Delta", b: "Delta"})
+    monkeypatch.setattr(d, "_chief_session_id", lambda: "bob")
+    state = d._chief_state()
+    state["coordinating"] = {b: {"tab": "main", "at": time.time(),
+                                 "column": "done", "d_sig": "",
+                                 "stop_sig": "", "merge_sig": ""}}
+    # Never the paired bot's, a card with a hand check open, or a goal's.
+    ok, detail = await d.move_queued_card(b, "first", by="bot")
+    assert not ok and "only the person" in detail
+    store.update(b, {}, bump=False)
+    open_check = {**store.get(b), "manual_steps": "1. look"}
+    real = d._board_call
+
+    async def with_check(verb, *args):
+        return open_check if verb == "get" else await real(verb, *args)
+
+    monkeypatch.setattr(d, "_board_call", with_check)
+    ok, detail = await d.move_queued_card(b, "first")
+    assert not ok and "hand check" in detail
+    monkeypatch.setattr(d, "_board_call", real)
+    # A goal that will not press again holds its card back no longer.
+    with monkeypatch.context() as m:
+        m.setattr(goals, "goal_merges_on", lambda goal: True)
+        m.setattr(goals, "auto_merge_ready", lambda card: True)
+        m.setattr(d, "_goal_merge_left_to_person",
+                  lambda card: card["id"] == a)
+        assert d._merge_goal_runs({"id": b, "goal_id": "g"})
+        assert not d._merge_goal_runs({"id": a, "goal_id": "g"})
+    monkeypatch.setattr(d, "_merge_goal_runs", lambda card: True)
+    ok, detail = await d.move_queued_card(b, "first")
+    assert not ok and "goal" in detail
+    monkeypatch.setattr(d, "_merge_goal_runs", lambda card: False)
+    assert d._merge_hand_order == {root: (a, b)}
+    ok, detail = await d.move_queued_card(b, "first")
+    assert ok, detail
+    monkeypatch.setattr(d, "_delegate_pool", lambda target: [
+        {"tab": "main", "session_id": "lead-main", "label": "Delta"}])
+    monkeypatch.setattr(d, "_delegate_tab_handle", lambda tab: "")
+    typed: list = []
+    monkeypatch.setattr(d, "_delegate_queue",
+                        lambda *a, **kw: (typed.append(a[3]), (True, ""))[1])
+    rec = state["coordinating"][b]
+
+    def pass_with(**change):
+        d._board_state = {"cards": [{**store.get(b), **change}]}
+        d._coordination_pass(state, {}, time.time(), "bob")
+        return [t for t in typed if "wants this card next" in t]
+
+    # An open check holds it back; it is told once the check is settled.
+    assert not pass_with(manual_steps="1. look") and rec["merge_first"]
+    pass_with()
+    told = pass_with()
+    assert len(told) == 1 and "waits for the restart" in told[0]
+    # A STOP, a stopped merge, a press or leaving Done drops the wish.
+    def dropped(**change):
+        rec["merge_first"] = "1"
+        return len(pass_with(**change)) == 1 and not rec["merge_first"]
+
+    assert dropped(review_verdict="stop")
+    assert dropped(merge_state="conflict")
+    assert dropped(review_merge_running=True)
+    assert dropped(column_name="in_progress")
 
 
 # --- the Chief Agent's message -------------------------------------------------

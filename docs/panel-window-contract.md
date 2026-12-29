@@ -782,7 +782,9 @@ five choices. A strip made by the width and one the person folded are two states
 empty list is Done folded). A pressed strip, a reveal and a map link open their column whatever the width says (`BoardState.show(stage:)`), and the next in line
 gives way.
 
-- **What waits for the person stands first** in every column but Queue (`BoardStageRule`, by `CardStateReading.waitsOnPerson`), above epics. While a card is
+- **What waits for the person stands first** in every column but Queue and Done (`BoardStageRule`, by `CardStateReading.waitsOnPerson`), above epics. **Done
+  is the exception**: it stands in the iPhone's bands (`CardStateRule.doneOrder`), merging or in review, in line by place, what needs the person, ready,
+  finished, with no headings. A card there that needs the person is marked and counted as in any column, and its folded end never holds one. While a card is
   dragged, a menu or question is open or a press is held, the order on screen stands.
 - **Every number on a heading is the cards under it** (`BoardVisible`); the coral one is this column's cards in the one need-you list
   (`BoardState.needsYouCards`, from `NeedsYou`).

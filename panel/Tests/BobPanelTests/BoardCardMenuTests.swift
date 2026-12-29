@@ -50,6 +50,9 @@ final class BoardCardMenuTests: XCTestCase {
                           $0.mergeOffered = true }),
             ("reviewing", { $0.reviewRunning = true; $0.worktreeBranch = "card/x" }),
             ("batch", { $0.batch = BatchMark(rank: 1, size: 2, state: "waiting") }),
+            ("held place", { $0.worktreeBranch = "card/x"; $0.reviewMergeOffered = true;
+                             $0.mergeSpot = MergeSpot(state: "held", place: 2,
+                                                      action: "next") }),
         ]
         for column in ["prep", "backlog", "in_progress", "done"] {
             for (name, change) in changes {
@@ -123,6 +126,23 @@ final class BoardCardMenuTests: XCTestCase {
         }
     }
 
+    /// A card a Lead holds in the merge line offers no Review & merge on the
+    /// board, and keeps it in the list of its own window.
+    func testTheWindowKeepsReviewAndMergeForACardInLine() {
+        let held = card("done") {
+            $0.worktreeBranch = "card/x"
+            $0.reviewMergeOffered = true
+            $0.mergeSpot = MergeSpot(state: "held", place: 2, action: "next")
+        }
+        var facts = BoardCardMenu.Facts()
+        facts.chrome = chrome()
+        XCTAssertFalse(ids(BoardCardMenu.entries(card: held, facts: facts))
+            .contains(verb(.reviewMerge)))
+        facts.inWindow = true
+        XCTAssertTrue(ids(BoardCardMenu.entries(card: held, facts: facts))
+            .contains(verb(.reviewMerge)))
+    }
+
     func testAHeldVerbIsNotOfferedAgain() {
         let chrome = chrome()
         let card = card("backlog") { $0.planPath = "/p/plan.md" }
@@ -192,5 +212,13 @@ final class BoardCardMenuTests: XCTestCase {
             }
             XCTAssertNil(CardMainVerb.of(card, board: chrome()))
         }
+        // A card somebody holds in line offers Do next, or nothing.
+        var held = card("done") {
+            $0.worktreeBranch = "card/x"; $0.reviewMergeOffered = true
+            $0.mergeSpot = MergeSpot(state: "held", place: 2, action: "next")
+        }
+        XCTAssertEqual(CardMainVerb.of(held, board: chrome()), .mergeNext)
+        held.mergeSpot?.action = ""
+        XCTAssertNil(CardMainVerb.of(held, board: chrome()))
     }
 }

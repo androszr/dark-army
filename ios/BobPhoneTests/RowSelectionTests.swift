@@ -150,6 +150,14 @@ final class RowSelectionTests: XCTestCase {
         let other = planned(["id": "o", "root": "/r/b"])
         XCTAssertFalse(PhoneRowSelection.admits("backlog", card: other, given: [planned()],
                                                 dispatchEnabled: true))
+        // Merge several never ticks a card somebody holds in line.
+        var finished = BoardCard()
+        finished.column = "done"
+        finished.worktreeBranch = "card/x"
+        finished.reviewMergeOffered = true
+        XCTAssertTrue(PhoneRowSelection.tickable("done", card: finished, dispatchEnabled: true))
+        finished.mergeSpot = MergeSpot(state: "held", place: 2)
+        XCTAssertFalse(PhoneRowSelection.tickable("done", card: finished, dispatchEnabled: true))
     }
 
     func testTheStartVerbAndArmedVerbCarryTheCount() {

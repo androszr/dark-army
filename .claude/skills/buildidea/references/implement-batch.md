@@ -12,7 +12,7 @@ start, each next card when you call `dark_army_next_card`. For each card, in
 order, one at a time:
 
 1. `SCRATCH=<run scratch>/card-<k>`, then Phase 6 → 7b on that card's plan
-   **exactly as a single run**: its own `gate.sh snapshot` baseline (so card
+   **exactly as a single run**: its own `gate.sh snapshot --plan <plan path> --shared` baseline (so card
    k's work is pre-existing to card k+1's review), its own six-dispatch
    ledger, lane, panel and check file.
 2. Print that card's `## Work done` **first** — Dark Army records it as

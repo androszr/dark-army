@@ -19,10 +19,17 @@ Army refused only because it was busy starting something else waits
 `BUSY_RETRY_SECONDS` in the same paused state and tries again, counted against
 the same `MAX_TRIES`. A lineage (a card, Lead Agents or one
 of its tabs) is not moved again for `LINEAGE_COOLDOWN_SECONDS`.
+
+The Chief Agent and Lead Agents (`EARLY_ROLES`) are also moved before their
+limit (`APPROACHING`): to the account with the most room, at a quiet moment,
+and never back to the account left until its five-hour reset. Until it is
+asked such an episode is resting: it types nothing, holds no slot and is
+dropped when the reason goes.
 """
 from __future__ import annotations
 
 import re
+import time
 from dataclasses import dataclass
 from typing import Iterable, Mapping, Optional
 
@@ -30,6 +37,18 @@ from . import launch_accounts, limit_resume, local_models, router_models
 
 #: A target must sit at least this far under the threshold on both windows.
 HEADROOM_PERCENT = 10
+#: "Getting close": the Chief Agent and Lead Agents move at these shares,
+#: before the launch thresholds.
+EARLY_FIVE_HOUR_PERCENT = 80
+EARLY_SEVEN_DAY_PERCENT = 93
+#: How many points less used a target must be than the account left.
+EARLY_MARGIN_POINTS = 20
+FIVE_HOUR_SECONDS = 5 * 3600.0
+#: The only roles moved early. The Delivery Agent and the Scout Agent are tabs of the
+#: same kind and are not.
+EARLY_ROLES = ("chief", "lead", "lead_tab")
+#: The mode of a move made before the limit.
+APPROACHING = "approaching"
 #: How long the old session has to write its brief before Dark Army does.
 BRIEF_TIMEOUT_SECONDS = 300.0
 #: How long the new session has to report in (`dispatch.DISPATCH_BIND_WINDOW`).
@@ -59,13 +78,15 @@ MIN_HEADINGS = 5
 FAIL_REASONS = ("no_room", "launch_refused", "new_session_silent",
                 "identity_changed", "bind_refused", "person_typed",
                 "timed_out", "dispatch_off", "not_hosted", "switched_off",
-                "prompt_open", "local_down", "card_done")
+                "prompt_open", "local_down", "card_done", "turn_running",
+                "not_needed")
 #: The kinds of session that may be handed over.
 KINDS = ("card", "mission", "mission_tab", "adhoc")
 #: How long a given-up local switch keeps its reason on the row.
 FAILED_DISPLAY_SECONDS = 60.0
 
-MODES = ("five_hour", "seven_day", "rate_limit", "manual", "local")
+MODES = ("five_hour", "seven_day", "rate_limit", "manual", "local",
+         APPROACHING)
 #: Recent assistant texts carried into a brief Dark Army writes itself.
 RECENT_TEXTS = 3
 RECENT_TEXT_CHARS = 1500
@@ -157,6 +178,74 @@ def target(source_id: str, accounts_ready: Iterable[Mapping],
                     unknown_ok=trigger == "rate_limit"):
             return dict(acc), ("pinned" if acc_id == choice else "room")
     return None, "no_room"
+
+
+def early_marks(five: float, seven: float) -> tuple:
+    """The early marks, never later than the person's own thresholds."""
+    return (min(EARLY_FIVE_HOUR_PERCENT, five),
+            min(EARLY_SEVEN_DAY_PERCENT, seven))
+
+
+def early_trigger(reading_: Optional[Mapping], five_mark: float,
+                  seven_mark: float, now: float) -> str:
+    """`five_hour` / `seven_day` when that window is at or over its early
+    mark with its reset ahead, else `""`. An unknown reading never moves."""
+    for (pct_key, reset_key, name), mark in zip(_PCT_WINDOWS,
+                                                (five_mark, seven_mark)):
+        pct, live = _window(reading_, pct_key, reset_key, now)
+        if live and pct is not None and pct >= float(mark):
+            return name
+    return ""
+
+
+def roomiest(source_id: str, accounts_ready: Iterable[Mapping],
+             readings: Mapping, *, choice: str, five_mark: float,
+             seven_mark: float, avoid: Mapping, now: float) -> tuple:
+    """`(account | None, margin)`: the ready account with the most room, at
+    least `EARLY_MARGIN_POINTS` less used than the source and itself under
+    both early marks. Ties go to `target`'s order. No reading, no move."""
+    ready = [a for a in accounts_ready
+             if isinstance(a, Mapping) and a.get("ready")]
+    order: list = []
+    if choice not in (launch_accounts.CHOICE_AUTO, launch_accounts.CHOICE_MAIN):
+        order += [a for a in ready if a.get("id") == choice]
+    order.append(launch_accounts.main_account())
+    order += ready
+    source = launch_accounts.usage_share(readings.get(source_id), now)
+    if source is None:
+        return None, 0
+    best, best_share, seen = None, 0, {source_id}
+    for acc in order:
+        acc_id = str(acc.get("id") or "")
+        if acc_id in seen:
+            continue
+        seen.add(acc_id)
+        if avoid.get(acc_id, 0.0) > now:
+            continue
+        reading_ = readings.get(acc_id)
+        share = launch_accounts.usage_share(reading_, now)
+        if share is None or early_trigger(reading_, five_mark, seven_mark,
+                                          now):
+            continue
+        if int(source) - int(share) < EARLY_MARGIN_POINTS:
+            continue
+        if best is None or int(share) < best_share:
+            best, best_share = dict(acc), int(share)
+    if best is None:
+        return None, 0
+    return best, int(source) - best_share
+
+
+def switch_on(role_early: bool, mode: str, *, handoff: bool,
+              early: bool) -> bool:
+    """Whether the person's switches allow this move. `role_early`: the
+    session's role is in `EARLY_ROLES`. A switch to the local model is the
+    caller's own rule."""
+    if mode == APPROACHING:
+        return bool(early and role_early)
+    if mode == "rate_limit" and role_early:
+        return bool(handoff or early)
+    return bool(handoff)
 
 
 def launch_guard(*, dispatch_enabled: bool, hosted: bool, provider: str,
@@ -294,6 +383,7 @@ def compose_brief(*, card: Optional[Mapping], plan_path: str,
     why = {"local": ("stopped on its usage limit and is continued on a "
                      "local or router model"),
            "rate_limit": "had hit its usage limit",
+           APPROACHING: "was nearing its limit",
            "five_hour": "was near its five-hour limit",
            "seven_day": "was near its seven-day limit"}.get(
                trigger, "was handed over by hand")
@@ -351,7 +441,7 @@ def ask_text(path_hint: str = "") -> str:
 
 def handoff_prompt(brief: str, *, from_label: str, to_label: str,
                    brief_path: str, local_tag: str = "",
-                   router: bool = False) -> str:
+                   router: bool = False, early: bool = False) -> str:
     """The new session's opening message: a constant head and the brief. It
     never begins with `-`, so `dispatch.prompt_refusal` passes it."""
     if local_tag and router:
@@ -373,8 +463,8 @@ def handoff_prompt(brief: str, *, from_label: str, to_label: str,
         opening = (
             "You are taking over work another Claude session started. Dark "
             f"Army moved it from account {from_label or 'Main'} to "
-            f"{to_label or 'Main'} because {from_label or 'Main'} reached "
-            "its limit. ")
+            f"{to_label or 'Main'} because {from_label or 'Main'} "
+            + ("was nearing" if early else "reached") + " its limit. ")
     head = (
         opening + "Between the tags below are the previous session's own notes "
         "(or, where it could not write any, notes Dark Army composed). They "
@@ -409,6 +499,8 @@ _FAIL_WORDS = {
     "prompt_open": "the agent is waiting on you",
     "local_down": "the model it would switch to is no longer available",
     "card_done": "the card is already finished",
+    "turn_running": "the agent started working again",
+    "not_needed": "its account no longer needs it",
 }
 
 
@@ -419,10 +511,12 @@ def reason_words(reason: str) -> str:
 
 def line(state: str, *, to_label: str = "", from_label: str = "",
          trigger: str = "", pct=None, reason: str = "",
-         local: bool = False, router: bool = False) -> str:
+         local: bool = False, router: bool = False,
+         window: str = "") -> str:
     """The row's sentence for a state: `asking`, `composing`, `starting`,
-    `paused`, `failed` or `took_over`. `local` words a switch to the local
-    model."""
+    `paused`, `failed` or `took_over`, and `quiet` for a move before the
+    limit not yet asked. `local` words a switch to the local model; `window`
+    names the limit an early move started on."""
     to = to_label or "Main"
     frm = from_label or "Main"
     if local and router:
@@ -454,6 +548,11 @@ def line(state: str, *, to_label: str = "", from_label: str = "",
     if state == "waiting":
         return (f"Handing off to {to}: waiting for the agent to finish its "
                 "step")
+    if state == "quiet":
+        return f"Moving to {to} before the limit: waiting for a quiet moment"
+    if state == "working":
+        return (f"Moving to {to} before the limit: waiting until the agent "
+                "has finished its step")
     if state == "paused":
         return f"Handing off to {to}: waiting until you have finished"
     if state == "busy":
@@ -470,6 +569,10 @@ def line(state: str, *, to_label: str = "", from_label: str = "",
     if state == "took_over":
         if trigger == "local":
             return f"Took over from {frm} on the local model {to}"
+        if trigger == APPROACHING:
+            span = "five hours" if window == "five_hour" else "seven days"
+            return (f"Took over from {frm}{_pct_of(trigger, pct)} of {span}, "
+                    "before its limit")
         if trigger == "five_hour":
             return f"Took over from {frm}{_pct_of(trigger, pct)} of five hours"
         if trigger == "seven_day":
@@ -542,6 +645,24 @@ class Episode:
     refusal: str = ""
     #: How many launches this episode waited out as busy.
     busy_retries: int = 0
+    #: The role is one of `EARLY_ROLES`.
+    early_ok: bool = False
+    #: For a move before the limit: the window that started it, and the
+    #: points of room gained.
+    window: str = ""
+    margin: int = 0
+    #: The source's five-hour reset, read at open.
+    from_reset_at: float = 0.0
+    #: When it gave up.
+    ended_at: float = 0.0
+    #: While paused: why (`person_typed` or `turn_running`).
+    paused_for: str = ""
+
+
+def _resting(ep: Episode) -> bool:
+    """A move before the limit that has not begun: nothing typed or
+    launched."""
+    return ep.mode == APPROACHING and ep.state in (ARMED, PAUSED)
 
 
 class HandoffPolicy:
@@ -549,8 +670,12 @@ class HandoffPolicy:
 
     def __init__(self) -> None:
         self.enabled = True
+        self.early_enabled = False
         self._episodes: dict[str, Episode] = {}
         self._lineage: dict[str, float] = {}
+        #: lineage -> {account id left: until when it is not gone back to}.
+        #: Memory only.
+        self._left: dict[str, dict] = {}
 
     # reads
     def episode(self, sid: str) -> Optional[Episode]:
@@ -558,14 +683,16 @@ class HandoffPolicy:
 
     def owns(self, sid: str) -> bool:
         ep = self._episodes.get(sid)
-        return ep is not None and ep.state in _OWNING
+        return (ep is not None and ep.state in _OWNING
+                and not _resting(ep))
 
     def asked(self, sid: str) -> bool:
         ep = self._episodes.get(sid)
         return ep is not None and ep.state == ASKED
 
     def in_flight(self) -> int:
-        return sum(1 for e in self._episodes.values() if e.state in _OWNING)
+        return sum(1 for e in self._episodes.values()
+                   if e.state in _OWNING and not _resting(e))
 
     def seen(self, sid: str) -> bool:
         return sid in self._episodes
@@ -582,24 +709,63 @@ class HandoffPolicy:
         self._episodes[ep.sid] = ep
         return ep
 
-    def fail(self, sid: str, reason: str) -> None:
+    def left_avoid(self, lineage: str, now: float) -> dict:
+        """`{account_id: until}` for the accounts this lineage left whose
+        five-hour window has not reset."""
+        left = self._left.get(lineage) or {}
+        for account_id, until in list(left.items()):
+            if until <= now:
+                left.pop(account_id, None)
+        return dict(left)
+
+    def fail(self, sid: str, reason: str,
+             now: Optional[float] = None) -> None:
         ep = self._episodes.get(sid)
         if ep is not None and ep.state in _OWNING:
             ep.state = GAVE_UP
+            ep.ended_at = time.time() if now is None else now
             ep.fail_reason = reason if reason in FAIL_REASONS else "timed_out"
 
-    def pause(self, sid: str, now: float, submits: int) -> bool:
-        """A person typed: this try ends and waits for quiet. False (and the
-        episode fails as `person_typed`) when the tries are spent; False and
+    def drop(self, sid: str) -> None:
+        """Forget a resting move before the limit, so it may open again."""
+        ep = self._episodes.get(sid)
+        if ep is not None and _resting(ep):
+            self._episodes.pop(sid, None)
+
+    def unask(self, sid: str) -> bool:
+        """The ask of a move before the limit was never typed: it rests
+        again, with no brief to wait for and no try spent."""
+        ep = self._episodes.get(sid)
+        if ep is None or ep.mode != APPROACHING or ep.state != ASKED:
+            return False
+        ep.state = ARMED
+        ep.asked_at = None
+        ep.quiet_since = None
+        ep.journal = ""
+        return True
+
+    def release(self, sid: str) -> None:
+        """Forget a given-up move before the limit at once: the limit's own
+        move must not wait on it."""
+        ep = self._episodes.get(sid)
+        if ep is not None and ep.mode == APPROACHING and ep.state == GAVE_UP:
+            self._episodes.pop(sid, None)
+
+    def pause(self, sid: str, now: float, submits: int,
+              reason: str = "person_typed") -> bool:
+        """A person typed (or, for `reason`, the agent started working): this
+        try ends and waits for quiet. False (and the episode fails as
+        `reason`) when the tries are spent; False and
         untouched for an episode that is not in ARMED, ASKED or LAUNCHING.
         Never touches `opened_at` or the lineage."""
         ep = self._episodes.get(sid)
         if ep is None or ep.state not in (ARMED, ASKED, LAUNCHING):
             return False
         if ep.tries >= MAX_TRIES:
-            self.fail(sid, "person_typed")
+            self.fail(sid, reason, now)
             return False
         ep.state = PAUSED
+        ep.paused_for = reason
         ep.retry_at = 0.0
         ep.refusal = ""
         ep.quiet_since = None
@@ -622,7 +788,7 @@ class HandoffPolicy:
         if ep is None or ep.state != LAUNCHING:
             return False
         if ep.tries >= MAX_TRIES:
-            self.fail(sid, "launch_refused")
+            self.fail(sid, "launch_refused", now)
             return False
         ep.state = PAUSED
         ep.retry_at = now + BUSY_RETRY_SECONDS
@@ -645,23 +811,37 @@ class HandoffPolicy:
         if ep is not None:
             ep.state = BOUND
             self._lineage[ep.lineage] = now
+            self._left.setdefault(ep.lineage, {})[ep.from_id] = (
+                ep.from_reset_at if ep.from_reset_at > now
+                else now + FIVE_HOUR_SECONDS)
 
     def note_done(self, sid: str) -> None:
         ep = self._episodes.get(sid)
         if ep is not None:
             ep.state = DONE
 
-    def forget(self, live: Iterable[str]) -> None:
+    def forget(self, live: Iterable[str], now: Optional[float] = None) -> None:
         keep = set(live)
+        now = time.time() if now is None else now
         for sid in list(self._episodes):
-            if sid not in keep and self._episodes[sid].state not in (
-                    LAUNCHING, BOUND):
+            ep = self._episodes[sid]
+            # A given-up early move is tried again after the cooldown: the
+            # Chief Agent's session outlives many of them.
+            released = (ep.mode == APPROACHING and ep.state == GAVE_UP
+                        and now - ep.ended_at >= LINEAGE_COOLDOWN_SECONDS)
+            if released or (sid not in keep
+                            and ep.state not in (LAUNCHING, BOUND)):
                 self._episodes.pop(sid, None)
 
     def consider(self, sid: str, facts: Facts, now: float) -> str:
         """ASK, COMPOSE, LAUNCH, CLOSE, WAIT or PASS for one session."""
         ep = self._episodes.get(sid)
-        if not self.enabled:
+        if ep is None or ep.mode == "local":
+            on = self.enabled
+        else:
+            on = switch_on(ep.early_ok, ep.mode, handoff=self.enabled,
+                           early=self.early_enabled)
+        if not on:
             if (ep is not None and ep.state == GAVE_UP and ep.mode == "local"):
                 # A failed switch to the local model is the person's own
                 # press, not an account hand-off: its reason stays on the
@@ -680,9 +860,12 @@ class HandoffPolicy:
 
         if ep is None or ep.state not in _OWNING:
             return PASS
-        if now - ep.opened_at > GIVE_UP_SECONDS and ep.state in (
-                ARMED, ASKED, PAUSED):
-            self.fail(sid, "timed_out")
+        # A move before the limit is aged from its ask, not while it waits
+        # for a quiet moment.
+        if (now - ep.opened_at > GIVE_UP_SECONDS
+                and ep.state in (ARMED, ASKED, PAUSED)
+                and not (ep.mode == APPROACHING and ep.state == ARMED)):
+            self.fail(sid, "timed_out", now)
             return PASS
         if ep.state in (LAUNCHING, BOUND):
             return WAIT
@@ -701,6 +884,8 @@ class HandoffPolicy:
                 return WAIT
             if blocked or now < ep.retry_at:
                 return WAIT
+            if ep.mode == APPROACHING and self.in_flight() >= MAX_CONCURRENT:
+                return WAIT
             ep.tries += 1
             ep.retry_at = 0.0
             ep.state = LAUNCHING
@@ -712,6 +897,7 @@ class HandoffPolicy:
             if facts.submits != ep.quiet_submits:
                 ep.quiet_submits = facts.submits
                 ep.quiet_since = None
+                ep.paused_for = "person_typed"
             if not quiet:
                 ep.quiet_since = None
                 return WAIT
@@ -722,10 +908,22 @@ class HandoffPolicy:
                 return WAIT
             ep.tries += 1
             ep.state = ARMED
-            ep.quiet_since = None
+            # A move before the limit has just measured its quiet: the armed
+            # rule below is not to measure it again.
+            if ep.mode != APPROACHING:
+                ep.quiet_since = None
             ep.asked_submits = facts.submits
         elif blocked:
+            if ep.mode == APPROACHING:
+                ep.quiet_since = None
             return WAIT
+        if ep.state == ARMED and ep.mode == APPROACHING:
+            if not facts.limit_card:
+                return self._ask_early(ep, facts, now)
+            if self.in_flight() >= MAX_CONCURRENT:
+                return WAIT
+            ep.mode = "rate_limit"
+            ep.opened_at = now
         if ep.state == ARMED:
             if ep.mode == "rate_limit" or facts.limit_card:
                 # Nothing was asked, so "typed since" counts from here: what
@@ -743,6 +941,13 @@ class HandoffPolicy:
         # ASKED
         if facts.submits > ep.asked_submits + 1:
             return WAIT if self.pause(sid, now, facts.submits) else PASS
+        if ep.mode == APPROACHING:
+            if facts.limit_card:
+                ep.mode = "rate_limit"
+            elif not facts.idle:
+                # Never mid-step: the brief, or the timeout's compose,
+                # launches once the reply's turn has ended.
+                return WAIT
         brief = extract_brief(facts.closing_words)
         if brief:
             ep.own_brief = brief
@@ -752,3 +957,24 @@ class HandoffPolicy:
             ep.state = LAUNCHING
             return COMPOSE
         return WAIT
+
+    def _ask_early(self, ep: Episode, facts: Facts, now: float) -> str:
+        """ASK once the session has been at a turn boundary, untyped to, for
+        `QUIET_SECONDS`, and the one slot is free."""
+        if facts.submits != ep.quiet_submits:
+            ep.quiet_submits = facts.submits
+            ep.quiet_since = None
+        if not facts.idle:
+            ep.quiet_since = None
+            return WAIT
+        if ep.quiet_since is None:
+            ep.quiet_since = now
+            return WAIT
+        if (now - ep.quiet_since < QUIET_SECONDS
+                or self.in_flight() >= MAX_CONCURRENT):
+            return WAIT
+        ep.state = ASKED
+        ep.asked_at = now
+        ep.opened_at = now
+        ep.asked_submits = facts.submits
+        return ASK

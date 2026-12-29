@@ -416,7 +416,7 @@ fold, and a folded one takes a drop. **The board never moves under the reader**:
 (`docs/epics.md`). The chosen project, the running goal and what merging came
 to are lines above the columns, Done ends in its finished cards folded, and
 **Ship** opens from the toolbar: `docs/panel-window-contract.md`, *Above,
-beside and at the end of the columns*. Prep has **Refine** (dispatches a planning session); the plan that session attaches moves the card to Backlog, and every newly written card lands there. **A card outlines one verb, chosen by its column** (`CardActionWeight`): Answer while a decision waits outside Done, else Refine in Prep, Start in Backlog, Done in In progress once nobody is working it (`being_worked`; until then no verb), Review & merge in Done where offered; every other verb is in the card's list, Start in a new tab included, and an absent primary promotes nothing — with one kind-aware exception: a scout in Prep outlines Start, because it has no plan to refine. Verbs, the confirmation rule, headings and the card window: `docs/panel-window-contract.md`, *Card verbs and one confirmation rule*.
+beside and at the end of the columns*. Prep has **Refine** (dispatches a planning session); the plan that session attaches moves the card to Backlog, and every newly written card lands there. **A card outlines one verb, chosen by its column** (`CardActionWeight`): Answer while a decision waits outside Done, else Refine in Prep, Start in Backlog, Done in In progress once nobody is working it (`being_worked`; until then no verb), Review & merge in Done where offered, else Do next on a waiting card the Mac offers it on; every other verb is in the card's list, Start in a new tab included, and an absent primary promotes nothing — with one kind-aware exception: a scout in Prep outlines Start, because it has no plan to refine. Verbs, the confirmation rule, headings and the card window: `docs/panel-window-contract.md`, *Card verbs and one confirmation rule*.
 
 **A compact row draws one line per card** (`BoardRowDensity`): face or
 symbol, title, project, the state in words (`CardStateRule`, the phone's
@@ -439,7 +439,7 @@ both ways: `docs/phone-contract.md`.
 
 **The Mac board's picked cards outlive looking away too**: a search, a
 project change or a fold keeps them; the bar counts and sends only those on
-screen (`docs/panel-window-contract.md`, *Searching and picking cards*).
+screen (`docs/panel-window-contract.md`, *Searching and picking cards*). Done: `doneOrder`.
 
 **Each card shows who added it, and the board's search holds its filters** (13 Dec 2026): "Added by …" on the card window and labels in the search field on the Mac; `docs/card-sources.md`.
 
