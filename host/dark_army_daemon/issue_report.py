@@ -150,22 +150,25 @@ _TOKEN_SHAPES = tuple(re.compile(p) for p in (
     r"(?i)\bBearer\s+[A-Za-z0-9._~+/=-]{8,}",
 ))
 # A keyword inside `client_secret` or `AUTH_TOKEN` starts after the `_` / `-`,
-# which the lookbehind allows. A joined-up name (`clientSecret`) is one run of
-# lower-case letters, then a capitalised keyword: case tells it from `mytoken`,
-# so only the first alternative ignores case, never the whole pattern. That run
-# is possessive and the `_suffix` parts are capped, or a long `token_token_…`
-# is read again from every keyword in it, which is quadratic. A bare `key` is
-# never a keyword, only the compound forms, and neither is `pass` (`pass: 12`).
+# which the lookbehind allows. A joined-up name (`clientSecret`,
+# `awsSecretAccessKey`, `AWSSecretKey`) is one to six words, then a capitalised
+# keyword: case tells it from `mytoken`, so only the first alternative ignores
+# case, never the whole pattern. The words and the `_suffix` parts are capped,
+# or a long `token_token_…` is read again from every keyword in it, which is
+# quadratic. A bare `key` is never a keyword, only the compound forms, and
+# neither is `pass` (`pass: 12`).
 _KEYWORD = re.compile(
     r"(?<![A-Za-z0-9])"
     r"((?i:(?:private|secret|access|auth|signing|encryption)[_-]key"
     r"|password|passwd|pwd|secret|token|api[_-]?key)"
     r"|(?:private|secret|access|auth|signing|encryption)Key"
-    r"|[a-z]++(?:Secret|Token|Password|Passwd|Pwd|ApiKey|APIKey"
+    r"|(?:[A-Z]?[a-z0-9]++|[A-Z]+(?=APIKey|[A-Z][a-z])){1,6}?(?:Secret|Token|Password|Passwd|Pwd|ApiKey|APIKey"
     r"|(?:Private|Secret|Access|Auth|Signing|Encryption)Key))"
     r"([sS]?)((?:[_-][A-Za-z0-9]+){0,8}+)([\"']?)(\s*[:=]\s*)"
     r"((?i:\[secret removed\])[^\s\"']*+|\"[^\"\n]*\"?|'[^'\n]*'?|[^\s\"']+)")
-_PLACEHOLDER = re.compile(r"\[secret removed\]|<[^<>\s]*>")
+# Closing punctuation after the mark is no secret: `{token: [secret removed]}`
+# is already clean and keeps its bracket.
+_PLACEHOLDER = re.compile(r"\[secret removed\][)\]}>.,;:!?|&*`]*|<[^<>\s]*>")
 # The scheme starts only where a run of scheme characters starts, and is
 # taken whole (possessive): `\b[a-z][a-z0-9+.-]*://` restarted at every `-`
 # inside a long `a-a-a-…` run and re-read the rest of it, which is quadratic
