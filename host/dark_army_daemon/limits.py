@@ -67,7 +67,7 @@ import math
 import threading
 import time
 from pathlib import Path
-from typing import Optional
+from typing import Mapping, Optional
 
 logger = logging.getLogger("dark-army.limits")
 
@@ -106,9 +106,12 @@ _STATUSLINE_RESET_FIELDS = {
     "weekly_all": "seven_day_resets_at",
 }
 
-# Every field one statusline payload contributes here. Taken together or not at
-# all — see `pick_live`.
-_LIVE_FIELDS = tuple(_STATUSLINE_FIELDS.values()) + tuple(_STATUSLINE_RESET_FIELDS.values())
+# When each window's own figure arrived, in a reading put together from several
+# payloads — see `pick_live` and `window_received`.
+_RECEIVED_FIELDS = {
+    "session": "five_hour_received_at",
+    "weekly_all": "seven_day_received_at",
+}
 
 # Everything except the usage cache names a window in the *rate-limit type*
 # vocabulary (`five_hour`, `seven_day`) while the bars themselves come back keyed
@@ -343,35 +346,65 @@ def claude_payloads(entries, account: str = "") -> list[dict]:
     return out
 
 
+def window_received(reading: Mapping, kind: str) -> Optional[float]:
+    """When one window's figure arrived: the window's own time, else the
+    reading's `received_at` (a raw payload, or a ledger an older build
+    wrote)."""
+    own = _num(reading.get(_RECEIVED_FIELDS.get(kind, "")))
+    return own if own is not None else _num(reading.get("received_at"))
+
+
+def _window_rank(metrics: Mapping, kind: str) -> tuple:
+    """The one order of two figures for one window, compared left to right: the
+    reset in whole minutes (the received time where there is no reset, so such
+    a figure counts from the moment it arrived); the percentage; the received
+    time; the exact reset. One tuple, so the winner cannot depend on the order
+    of the list."""
+    reset = _num(metrics.get(_STATUSLINE_RESET_FIELDS[kind]))
+    got = window_received(metrics, kind) or 0.0
+    when = reset if reset is not None else got
+    return (round(when / 60), _num(metrics.get(_STATUSLINE_FIELDS[kind])),
+            got, reset or 0.0)
+
+
 def pick_live(payloads) -> dict:
-    """The one statusline payload the bars should be drawn from.
+    """The reading the bars should be drawn from: each window whole, from the
+    payload that knows that window best.
 
     Every payload must already belong to the Claude account — see
     `claude_payloads`, which is the only thing standing between these bars and a
     Grok weekly percentage wearing the five-hour title.
 
-    Newest, not highest. Rate limits are per account, so every session reports
-    the same figure and the freshest tick is simply the truth — but a session
-    parked on a prompt keeps its last payload for as long as it stays alive, and
-    a `max` across those re-elects a percentage from a window that has since
-    reset. It never falls, either: `max` has no way back down.
+    Per window, because a statusline payload may carry the weekly figure and no
+    five-hour one, and such a line must not hide another's. **The later reset
+    first, then the higher percentage** (`_window_rank`): an idle chat sends
+    its old line again under a new received time, so that time does not say
+    which figure is newer. A maximum is safe because it is taken inside one
+    window only, where use only goes up; the next window has a later reset and
+    starts afresh, so nothing is stuck at an old window's figure.
 
-    Taken whole rather than field-by-field, because the four figures are two
-    percentages and the two clocks they reset on. Mixing a percentage from one
-    reading with a reset time from another is the bug this module exists to fix,
-    only smaller. A payload carrying none of them is skipped so a session whose
-    statusline has not reported limits yet does not shadow one that has."""
-    best = None
-    for metrics in payloads:
-        if not isinstance(metrics, dict):
+    A percentage and its reset come from the same payload, never mixed. A full
+    tie keeps the first given. `received_at` is the newest of the windows' own
+    times; `{}` when no window has a percentage."""
+    payloads = [m for m in payloads if isinstance(m, dict)]
+    out: dict = {}
+    times = []
+    for kind, field in _STATUSLINE_FIELDS.items():
+        reset_field = _STATUSLINE_RESET_FIELDS[kind]
+        best = max((m for m in payloads if _num(m.get(field)) is not None),
+                   key=lambda m: _window_rank(m, kind), default=None)
+        if best is None:
             continue
-        picked = {f: metrics[f] for f in _LIVE_FIELDS if _num(metrics.get(f)) is not None}
-        if not picked:
-            continue
-        picked["received_at"] = _num(metrics.get("received_at"))
-        if best is None or (picked["received_at"] or 0.0) > (best["received_at"] or 0.0):
-            best = picked
-    return best or {}
+        out[field] = best[field]
+        if _num(best.get(reset_field)) is not None:
+            out[reset_field] = best[reset_field]
+        got = window_received(best, kind)
+        if got is not None:
+            out[_RECEIVED_FIELDS[kind]] = got
+            times.append(got)
+    if out:
+        out["received_at"] = max(times, default=None)
+    return out
 
 
 def merge_bars(bars: list, metrics: dict) -> list[dict]:
@@ -411,7 +444,7 @@ def merge_bars(bars: list, metrics: dict) -> list[dict]:
             out.append(dict(bar))
             continue
         merged = dict(bar, percent=live, source="statusline",
-                      as_of=_num(metrics.get("received_at")))
+                      as_of=window_received(metrics, kind))
         resets = _num(metrics.get(_STATUSLINE_RESET_FIELDS.get(kind, "")))
         if resets is not None:
             merged["resets_at"] = resets
@@ -430,7 +463,7 @@ def merge_bars(bars: list, metrics: dict) -> list[dict]:
             "resets_at": _num(metrics.get(_STATUSLINE_RESET_FIELDS.get(kind, ""))),
             "severity": "normal",
             "source": "statusline",
-            "as_of": _num(metrics.get("received_at")),
+            "as_of": window_received(metrics, kind),
         })
     return out
 
@@ -589,7 +622,7 @@ def account_bars(account_id: str, label: str, reading,
             "resets_at": resets,
             "severity": "normal",
             "source": "statusline",
-            "as_of": _num(reading.get("received_at")),
+            "as_of": window_received(reading, kind),
             "stale": bool(resets is not None and resets <= now),
         })
     return out

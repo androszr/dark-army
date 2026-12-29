@@ -80,6 +80,9 @@ _SLUG_RE = re.compile(r"[^a-z0-9]+")
 #: with each percentage. A percentage is never judged under another's clock.
 _WINDOWS = (("five_hour_pct", "five_hour_resets_at"),
             ("seven_day_pct", "seven_day_resets_at"))
+#: Each window's `limits` kind and its length in seconds.
+_WINDOW_KINDS = {"five_hour_pct": ("session", 5 * 3600.0),
+                 "seven_day_pct": ("weekly_all", 7 * 86400.0)}
 
 
 def main_account() -> dict:
@@ -278,46 +281,38 @@ def _num(value) -> Optional[float]:
     return float(value) if math.isfinite(value) else None
 
 
-def _windows_of(source: Mapping) -> dict:
-    out = {}
-    for pct_key, reset_key in _WINDOWS:
-        pct = _num(source.get(pct_key))
-        if pct is None:
-            continue
-        out[pct_key] = pct
-        reset = _num(source.get(reset_key))
-        if reset is not None:
-            out[reset_key] = reset
-    return out
-
-
 def reading(account_id: str, payloads, ledger: Optional[Mapping],
             now: float) -> Optional[dict]:
-    """One account's reading: the newest live payload among `payloads` (the
-    statusline metrics already attributed to this account, `limits.pick_live`
-    choosing), else the ledger's remembered one; `None` with neither.
+    """One account's reading: for each window the best figure among the live
+    `payloads` (the statusline metrics already attributed to this account) and
+    the ledger's remembered one, by `limits.pick_live`'s rule, live winning a
+    tie; `None` with neither.
 
-    A window whose reset has passed reads 0 — a new window starts empty.
-    `source` says `live` or `ledger`."""
+    A window whose reset has passed reads 0 — a new window starts empty — and
+    so does one with no reset once it is older than the window is long.
+    `source` says `ledger` when any figure came from the memory, else `live`."""
     live = limits.pick_live(list(payloads or []))
-    windows = _windows_of(live) if live else {}
-    source = "live"
-    received = _num(live.get("received_at")) if live else None
-    if not windows:
-        entry = (ledger or {}).get(account_id) if isinstance(ledger, Mapping) else None
-        remembered = entry.get("reading") if isinstance(entry, Mapping) else None
-        windows = _windows_of(remembered) if isinstance(remembered, Mapping) else {}
-        source = "ledger"
-        received = (_num(remembered.get("received_at"))
-                    if isinstance(remembered, Mapping) else None)
+    entry = (ledger or {}).get(account_id) if isinstance(ledger, Mapping) else None
+    remembered = entry.get("reading") if isinstance(entry, Mapping) else None
+    windows = limits.pick_live([live, remembered])
     if not windows:
         return None
+    source = "live"
     for pct_key, reset_key in _WINDOWS:
-        reset = windows.get(reset_key)
-        if pct_key in windows and reset is not None and reset <= now:
+        if pct_key not in windows:
+            continue
+        kind, length = _WINDOW_KINDS[pct_key]
+        got = limits.window_received(windows, kind)
+        if (live.get(pct_key) != windows[pct_key]
+                or live.get(reset_key) != windows.get(reset_key)
+                or limits.window_received(live, kind) != got):
+            source = "ledger"
+        ends = _num(windows.get(reset_key))
+        if ends is None and got is not None:
+            ends = got + length
+        if ends is not None and ends <= now:
             windows[pct_key] = 0.0
     windows["source"] = source
-    windows["received_at"] = received
     return windows
 
 
@@ -457,7 +452,7 @@ def _spent_ends(reading_: Optional[Mapping], now: float) -> list:
             if reset > now:
                 ends.append(reset)
             continue
-        got = _num(reading_.get("received_at"))
+        got = limits.window_received(reading_, _WINDOW_KINDS[pct_key][0])
         if got is not None and now - got < UNKNOWN_FULL_SECONDS:
             ends.append(None)
     return ends
@@ -794,8 +789,10 @@ def save(ledger: Mapping, path=None) -> bool:
 def observe(ledger: Mapping, account_id: str, live: Optional[Mapping],
             now: float) -> tuple:
     """`(ledger, changed)` after seeing a live Claude row from `account_id`:
-    `seen_at` set the first time, the reading replaced when its whole-percent
-    key moved. Never writes for Main-less ids (`OTHER_ID`) or no id."""
+    `seen_at` set the first time, the reading merged window by window
+    (`limits.pick_live`), so a window missing from the new line is kept, and
+    replaced when its whole-percent key moved. Never writes for Main-less ids
+    (`OTHER_ID`) or no id."""
     if not account_id or account_id == OTHER_ID:
         return dict(ledger), False
     out = {k: dict(v) for k, v in ledger.items() if isinstance(v, Mapping)}
@@ -804,12 +801,13 @@ def observe(ledger: Mapping, account_id: str, live: Optional[Mapping],
     if not _num(entry.get("seen_at")):
         entry["seen_at"] = float(now)
         changed = True
-    windows = _windows_of(live) if isinstance(live, Mapping) else {}
-    if windows:
-        windows["received_at"] = _num((live or {}).get("received_at")) or float(now)
-        if reading_key(windows) != reading_key(entry.get("reading")):
-            entry["reading"] = windows
-            changed = True
+    line = dict(live) if isinstance(live, Mapping) else {}
+    line["received_at"] = _num(line.get("received_at")) or float(now)
+    stored = entry.get("reading")
+    merged = limits.pick_live([line, stored])
+    if merged and reading_key(merged) != reading_key(stored):
+        entry["reading"] = merged
+        changed = True
     out[account_id] = entry
     return out, changed
 

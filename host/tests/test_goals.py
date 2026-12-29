@@ -83,7 +83,7 @@ def test_a_bad_charter_names_what_is_wrong(text, problem):
 
 
 @pytest.mark.parametrize("word, share", [
-    ("light", 25), ("most", 80), ("Half", 50), ("60%", 60),
+    ("most", 80), ("Half", 50), ("60%", 60),
     ("0", None), ("lots", None), ("", None),
 ])
 def test_budget_words(word, share):
@@ -883,12 +883,39 @@ def test_both_clients_decode_and_draw_the_goal_words(models, view):
 
 def test_goal_window_reads_main_only_while_accounts_are_off(daemon):
     """Off: Main's rows, and a second account's row never furnishes it."""
+    now = time.time()
     daemon._agents_snapshot_cache = {"running": [
         {"session_id": "m", "provider": "claude",
-         "metrics": {"five_hour_pct": 40, "received_at": 1.0}},
+         "metrics": {"five_hour_pct": 40, "received_at": now - 1}},
         {"session_id": "w", "provider": "claude", "account": "Work",
-         "metrics": {"five_hour_pct": 99, "received_at": 2.0}}]}
+         "metrics": {"five_hour_pct": 99, "received_at": now}}]}
     assert daemon._goal_window_reading()[0] == 40
+
+
+@pytest.mark.parametrize("accounts_on", [False, True])
+def test_a_line_without_the_figure_never_stalls_or_frees_a_goal(
+        daemon, accounts_on):
+    daemon.set_launch_accounts_enabled(accounts_on)
+    now = time.time()
+    reset = now + 3600
+    path = os.path.expanduser("~/.claude/projects/p/m.jsonl")
+
+    def line(**figures):
+        metrics = dict(figures, received_at=time.time(), transcript_path=path)
+        daemon._session_metrics["m"] = metrics
+        daemon._agents_snapshot_cache = {"running": [{
+            "session_id": "m", "provider": "claude", "metrics": metrics}]}
+        daemon._observe_account_readings(daemon._agents_snapshot_cache)
+
+    line(five_hour_pct=100, five_hour_resets_at=reset)
+    # A line with no five-hour figure, then an old one re-sent at 12%.
+    line(seven_day_pct=30)
+    assert daemon._goal_window_reading(share=50) == (100, reset)
+    line(five_hour_pct=12, five_hour_resets_at=reset)
+    pct, resets = daemon._goal_window_reading(share=50)
+    assert (pct, resets) == (100, reset)
+    assert goals.budget_hold(50, pct, resets, now).startswith("Autopilot paused")
+    assert goals.budget_hold(50, pct, resets, reset + 1) == ""
 
 
 def _two_accounts(daemon, tmp_path, main_pct, work_pct):

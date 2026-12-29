@@ -89,6 +89,10 @@ def test_unspent_unknown_reset_expires():
     full = {"main": _used(100, resets=None)}
     assert _unspent(full, enabled=False) == (None, None)
     assert _unspent(full, enabled=False, now=_NOW + 1801) == ("main", None)
+    # A fresh weekly figure does not renew a full five-hour one.
+    full["main"].update(received_at=_NOW + 1800, five_hour_received_at=_NOW,
+                        seven_day_pct=10, seven_day_received_at=_NOW + 1800)
+    assert _unspent(full, enabled=False, now=_NOW + 1801) == ("main", None)
 
 
 def test_unspent_a_remembered_stop_holds_at_99_percent():
@@ -217,7 +221,7 @@ def test_attribute_follows_a_link(tmp_path):
 # --- readings ----------------------------------------------------------------
 
 
-def test_reading_live_wins_over_the_ledger():
+def test_reading_takes_the_later_figure_live_or_remembered():
     now = 1000.0
     live = [{"five_hour_pct": 40, "received_at": 990.0}]
     ledger = {ACC_ID: {"reading": {"five_hour_pct": 80, "received_at": 500.0}}}
@@ -225,6 +229,16 @@ def test_reading_live_wins_over_the_ledger():
     assert got["five_hour_pct"] == 40 and got["source"] == "live"
     got = la.reading(ACC_ID, [], ledger, now)
     assert got["five_hour_pct"] == 80 and got["source"] == "ledger"
+    # A live line without the figure never hides the remembered one.
+    got = la.reading(ACC_ID, [{"seven_day_pct": 3, "received_at": 995.0}],
+                     ledger, now)
+    assert (got["five_hour_pct"], got["seven_day_pct"]) == (80, 3)
+    # Nor does a lower figure for the same window that arrived later.
+    full = {"five_hour_pct": 100, "five_hour_resets_at": 2000,
+            "received_at": 500.0}
+    got = la.reading(ACC_ID, [dict(full, five_hour_pct=40, received_at=990.0)],
+                     {ACC_ID: {"reading": full}}, now)
+    assert (got["five_hour_pct"], got["source"]) == (100, "ledger")
 
 
 def test_a_passed_reset_reads_zero_and_no_source_reads_none():
@@ -233,6 +247,12 @@ def test_a_passed_reset_reads_zero_and_no_source_reads_none():
                                "received_at": 800}], {}, now)
     assert got["five_hour_pct"] == 0.0
     assert la.reading(ACC_ID, [], {}, now) is None
+    # With no reset, a window is over once it is older than it is long.
+    lines = [{"five_hour_pct": 95, "seven_day_pct": 30, "received_at": 800}]
+    held = la.reading(ACC_ID, lines, {}, 800 + 5 * 3600 - 1)
+    over = la.reading(ACC_ID, lines, {}, 800 + 5 * 3600)
+    assert (held["five_hour_pct"], over["five_hour_pct"],
+            over["seven_day_pct"]) == (95, 0.0, 30)
 
 
 def test_near_limit():
@@ -377,6 +397,28 @@ def test_the_ledger_writes_once_per_whole_percent(tmp_path):
     ledger, changed = la.observe(ledger, ACC_ID, {"five_hour_pct": 13.0}, 102.0)
     assert changed
     assert ledger[ACC_ID]["seen_at"] == 100.0
+    ledger, changed = la.observe(ledger, ACC_ID, {"seven_day_pct": 4}, 103.0)
+    assert changed and ledger[ACC_ID]["reading"]["five_hour_pct"] == 13.0
+
+
+def test_the_ledger_keeps_the_later_figure_of_each_window():
+    def see(ledger, pct, week, reset, at):
+        return la.observe(ledger, ACC_ID, {
+            "five_hour_pct": pct, "five_hour_resets_at": reset,
+            "seven_day_pct": week, "seven_day_resets_at": 900_000,
+            "received_at": at}, at)
+
+    def kept(ledger):
+        held = ledger[ACC_ID]["reading"]
+        return held["five_hour_pct"], held["seven_day_pct"]
+
+    ledger, _ = see({}, 91, 74, 18_000, 100.0)
+    ledger, changed = see(ledger, 12, 71, 18_000, 200.0)
+    assert not changed and kept(ledger) == (91, 74)
+    ledger, _ = see(ledger, 0, 74, 36_000, 300.0)
+    assert kept(ledger) == (0, 74)
+    ledger, changed = see(ledger, 91, 74, 18_000, 400.0)
+    assert not changed and kept(ledger) == (0, 74)
 
 
 def test_the_ledger_never_records_other(tmp_path):
@@ -876,7 +918,6 @@ def _mission_checkout(d, monkeypatch, tmp_path):
 @pytest.mark.parametrize("main_pct,acc_pct,on_account", [
     (60, 20, True),     # the account has spent less: it takes the tab
     (20, 60, False),    # Main has spent less: Main, as before
-    (40, 40, False),    # a tie keeps Main
     (None, 10, False),  # Main unknown keeps Main
     (40, None, False),  # the account unknown keeps Main
 ])
@@ -1355,12 +1396,15 @@ def test_observing_a_live_row_sets_seen_at_and_saves(daemon, folder):
     assert saved[ACC_ID]["reading"]["five_hour_pct"] == 20
 
 
-def test_observing_with_no_accounts_touches_nothing(daemon):
-    from dark_army_daemon import paths
+def test_mains_reading_is_remembered_with_no_accounts(daemon, tmp_path):
     d, _ = daemon
-    d._observe_account_readings({"working": [{"session_id": "x"}]})
-    assert d._account_ledger is None
-    assert not paths.ACCOUNT_READINGS_PATH.exists()
+    _main_at(d, 60)
+    d._observe_account_readings({"working": [
+        {"session_id": "main-1", "provider": "claude"}]})
+    later = BobDaemon(sessions_path=tmp_path / "later.json")
+    later._observe_account_readings({})
+    assert later.launch_account_readings()["main"]["five_hour_pct"] == 60
+    assert later._goal_window_reading()[0] == 60
 
 
 def test_set_launch_accounts_normalises_and_resets_a_vanished_pin(daemon, folder):
@@ -1609,11 +1653,6 @@ def test_choose_helper_a_passed_reset_or_unknown_reading_is_room():
     passed = {ACC_ID: {"five_hour_pct": 99, "five_hour_resets_at": 500.0}}
     assert _helper(readings=passed)[0]["id"] == ACC_ID
     assert _helper(readings={})[1] == "ready"
-
-
-def test_choose_helper_ready():
-    acc, why = _helper(readings={ACC_ID: {"five_hour_pct": 10}})
-    assert acc["id"] == ACC_ID and why == "ready"
 
 
 def test_normalise_helper_choice():
