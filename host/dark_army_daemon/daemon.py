@@ -185,6 +185,7 @@ from .daemon_pilot_lessons import PilotLessonsMixin
 from .daemon_fast_track import FastTrackMixin
 from .daemon_factory import FactoryMixin
 from .daemon_factory_fix import FactoryFixMixin
+from .daemon_finished_hold import FinishedHoldMixin
 from .daemon_test_limits import TestLimitsMixin
 from .daemon_goal_thread import GoalThreadMixin
 from .daemon_setting_asks import SettingAsksMixin
@@ -1516,6 +1517,8 @@ SCRATCH_UNAVAILABLE_REFUSAL = "Temporary-folder cleanup is not available on this
 SCRATCH_BUSY_REFUSAL = "Already freeing space — wait for it to finish."
 SCRATCH_UNCHECKED_REFUSAL = ("Could not check which programs are using these folders, "
                              "so nothing was removed.")
+SCRATCH_STOPPED_REFUSAL = ("Stopped part way: could not check again which programs "
+                           "are using the other folders, so they stay.")
 
 #: The board's daily copy (`backups.py`, `docs/backups.md`). The first look
 #: waits ten minutes, so it never meets the store's own start-up work and a
@@ -2219,7 +2222,7 @@ class BobDaemon(BoardVerbsMixin, CardSizeMixin, IssueVerbsMixin,
                 FactoryMixin, FactoryFixMixin, TestLimitsMixin,
                 ChiefWaitsMixin, BrokerStopMixin, ReviewLimitsMixin,
                 ReviewBatchMixin, WorkRoadMixin, MachineDeskMixin,
-                MergeTrainMixin):
+                MergeTrainMixin, FinishedHoldMixin):
     def __init__(
         self,
         observer: Optional["DaemonObserver"] = None,
@@ -2438,7 +2441,8 @@ class BobDaemon(BoardVerbsMixin, CardSizeMixin, IssueVerbsMixin,
             resolve=lambda sid: self._claude_transcript(sid),
             records=lambda sids, index: self._claude_transcripts(sids, index),
             needs_record=lambda sid: self._scratch_needs_record(sid),
-            running=lambda: self._scratch_running_sessions())
+            running=lambda: self._scratch_running_sessions(),
+            unlisted=lambda: self._scratch_unlisted_sessions())
         self._scratch_executor = None
         self._scratch_task: Optional[asyncio.Task] = None
         self._maintenance_task: Optional[asyncio.Task] = None
@@ -2684,6 +2688,9 @@ class BobDaemon(BoardVerbsMixin, CardSizeMixin, IssueVerbsMixin,
         for entry in self._session_states.values():
             entry["last_event_monotonic"] = restarted
             entry.setdefault("ask_note", "")
+        #: A restored session still stamped with this has not been heard from
+        #: since the start (`_lost_stop`).
+        self._restored_at = restarted
         # After the prune, so a question whose session did not survive it
         # goes with the session.
         self._restore_pending_questions(load_pending_questions(self._sessions_path))
@@ -14846,7 +14853,8 @@ class BobDaemon(BoardVerbsMixin, CardSizeMixin, IssueVerbsMixin,
         for sid, entry in held.items():
             if sid in self._session_states or not self._hosted_and_running(sid):
                 continue
-            entry["last_event_monotonic"] = now_mono
+            entry["last_event_monotonic"] = (
+                getattr(self, "_restored_at", None) or now_mono)
             entry.setdefault("ask_note", "")
             self._session_states[sid] = entry
             back.append(sid)
@@ -19265,6 +19273,15 @@ class BobDaemon(BoardVerbsMixin, CardSizeMixin, IssueVerbsMixin,
             [session_registry.SESSIONS_DIR,
              *BobDaemon._account_dirs(self, "sessions")])
 
+    def _scratch_unlisted_sessions(self) -> Optional[frozenset]:
+        """The running Claude sessions no account's list shows, or None when
+        one cannot be placed. Called on the scratch worker. The processes are
+        read before the lists, so a session that starts in between is in one."""
+        processes = scratch_sweep.claude_processes(dispatch._SUBCOMMANDS["claude"])
+        return scratch_sweep.unlisted_sessions(
+            processes, self._scratch_running_sessions().entries,
+            _still_our_process)
+
     async def _scratch_live_ids_async(self) -> frozenset:
         return self._scratch_live_ids()
 
@@ -19385,7 +19402,15 @@ class BobDaemon(BoardVerbsMixin, CardSizeMixin, IssueVerbsMixin,
         freed = sum(int(b) for _, _, b in removed)
         extra = {"freed_bytes": freed, "freed_count": len(removed), "report": figures}
         if unchecked:
-            return False, SCRATCH_UNCHECKED_REFUSAL, extra
+            outcome = "stopped" if removed else "unchecked"
+        else:
+            outcome = "freed" if removed else "nothing"
+        self.analytics().track("scratch_freed", {
+            "outcome": outcome, "freed_count": len(removed),
+            "freed_mb": freed // 1_000_000})
+        if unchecked:
+            return (False, SCRATCH_STOPPED_REFUSAL if removed
+                    else SCRATCH_UNCHECKED_REFUSAL, extra)
         logger.info("Scratch: a person freed %.1f MB from %d folders",
                     freed / (1024 * 1024), len(removed))
         return True, "", extra

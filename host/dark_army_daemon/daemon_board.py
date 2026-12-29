@@ -14744,7 +14744,8 @@ class BoardVerbsMixin:
             goal, kids, events, charter_text, progress_text, now,
             merging_ids=merging, reviewing_ids=reviewing,
             permission_ids=permission, loop_readings=readings,
-            quiet_ids=quiet)
+            quiet_ids=quiet,
+            merge_waits=dict(self.__dict__.get("_goal_merge_held") or {}))
         return {"supported": True, "available": True, "reason": "",
                 "detail": detail}
 
@@ -15660,6 +15661,8 @@ class BoardVerbsMixin:
         held_seen: dict = {}
         lapse_new: list = []
         lapse_seen = set(getattr(self, "_loop_lapse_seen", None) or ())
+        #: card id -> the hold's words: a goal's ready next step it keeps back.
+        start_held: dict = {}
         seen = dict(getattr(self, "_goal_seen", None) or {})
         try:
             running_goals = [c for c in cards if goals.goal_running(c)]
@@ -15769,9 +15772,15 @@ class BoardVerbsMixin:
                 # A project whose merges keep stopping starts nothing by
                 # itself: no start, no relaunch, no nudge. The wakes above
                 # still go, so the pilot hears a card stopped.
-                if self._auto_start_hold(goal_root, cards):
-                    continue
+                hold = self._auto_start_hold(goal_root, cards)
                 by_id = {str(c.get("id") or ""): c for c in cards}
+                if hold:
+                    step = self._goal_held_step(
+                        kids, routed, goal_root, attempts, now, by_id,
+                        active, preparing)
+                    if step:
+                        start_held[step] = hold
+                    continue
                 if routed:
                     self._decide_route_walk(
                         goal, kids, cards, by_id, pilot, active, preparing,
@@ -15783,16 +15792,7 @@ class BoardVerbsMixin:
                 # waiting in the queue, or waiting for the person's MERGE
                 # keeps the next one back: one at a time, each on top of the
                 # last.
-                busy = any(
-                    str(k.get("column_name") or "") == "in_progress"
-                    or str(k.get("queue_state") or "") == "queued"
-                    # Being split before its start (`docs/card-size.md`):
-                    # the goal's own flush takes it out of the queue.
-                    or self._split_running(k)
-                    or str(k.get("id") or "") in preparing
-                    or board_queue.run_active(k, active)
-                    or goals.awaiting_merge(k)
-                    for k in kids)
+                busy = self._goal_kids_busy(kids, active, preparing)
                 if busy:
                     continue
                 ready = [k for k in kids
@@ -15822,6 +15822,7 @@ class BoardVerbsMixin:
             self._goal_pilot_nudges = []
             return [], []
         self._goal_seen = seen
+        self._goal_start_held = start_held
         self._goal_merge_held_seen = held_seen
         self._goal_transitions = transitions
         self._remember_wake_meta(meta)
@@ -15920,6 +15921,54 @@ class BoardVerbsMixin:
                              kid, by_id, None, active or set(),
                              fetch=False)))
 
+    def _goal_kids_busy(self, kids: list, active, preparing: set) -> bool:
+        """An unrouted goal's one-at-a-time rung."""
+        return any(
+            str(k.get("column_name") or "") == "in_progress"
+            or str(k.get("queue_state") or "") == "queued"
+            # Being split before its start (`docs/card-size.md`): the
+            # goal's own flush takes it out of the queue.
+            or self._split_running(k)
+            or str(k.get("id") or "") in preparing
+            or board_queue.run_active(k, active)
+            or goals.awaiting_merge(k)
+            for k in kids)
+
+    def _route_holding(self, kids: list, active, preparing: set) -> bool:
+        """A routed goal's one-at-a-time rung (`_decide_route_walk`)."""
+        for k in kids:
+            if goals.route_replaced(k):
+                continue
+            parked = board_queue.decision_pending(k)
+            in_progress = str(k.get("column_name") or "") == "in_progress"
+            if (str(k.get("queue_state") or "") == "queued"
+                    or self._split_running(k)
+                    or str(k.get("id") or "") in preparing
+                    or (in_progress
+                        and str(k.get("link_state") or "") in (
+                            "dispatching", "live") and not parked)
+                    or (board_queue.run_active(k, active) and not parked)
+                    or (goals.awaiting_merge(k)
+                        and not self._goal_merge_left_to_person(k))):
+                return True
+        return False
+
+    def _goal_held_step(self, kids: list, routed: bool, goal_root: str,
+                        attempts: dict, now: float, by_id: dict, active,
+                        preparing: set) -> str:
+        """The next step a goal would start but for a project hold, or `""`:
+        the walks' own filters, for the telling only. Starts nothing."""
+        holding = self._route_holding if routed else self._goal_kids_busy
+        if holding(kids, active, preparing):
+            return ""
+        ready = [k for k in kids if self._goal_start_eligible(
+            k, goal_root, attempts, now, by_id, active, cooldown=False)]
+        if routed:
+            ready.sort(key=lambda k: (goals.route_place(k)
+                                      if goals.route_place(k) is not None
+                                      else 10 ** 9))
+        return str(ready[0]["id"]) if ready else ""
+
     def _decide_route_walk(self, goal: dict, kids: list, cards: list,
                            by_id: dict, pilot: str, active, preparing: set,
                            attempts: dict, now: float, starts: list,
@@ -15939,21 +15988,8 @@ class BoardVerbsMixin:
         start, the pilot hears once that the route is exhausted."""
         gid = str(goal.get("id") or "")
         goal_root = str(goal.get("root") or "")
-        for k in kids:
-            if goals.route_replaced(k):
-                continue
-            parked = board_queue.decision_pending(k)
-            in_progress = str(k.get("column_name") or "") == "in_progress"
-            if (str(k.get("queue_state") or "") == "queued"
-                    or self._split_running(k)
-                    or str(k.get("id") or "") in preparing
-                    or (in_progress
-                        and str(k.get("link_state") or "") in (
-                            "dispatching", "live") and not parked)
-                    or (board_queue.run_active(k, active) and not parked)
-                    or (goals.awaiting_merge(k)
-                        and not self._goal_merge_left_to_person(k))):
-                return
+        if self._route_holding(kids, active, preparing):
+            return
         eligible = [k for k in kids if self._goal_start_eligible(
             k, goal_root, attempts, now, by_id, active, cooldown=False)]
         ready = [k for k in eligible
@@ -16028,8 +16064,14 @@ class BoardVerbsMixin:
         presses nothing."""
         now = time.time() if now is None else now
         if not (self.board_dispatch_enabled and self.board_autostart_enabled):
+            self._goal_merge_open = {}
             return []
         tries = getattr(self, "_goal_merge_tries", None) or {}
+        #: card id -> the project hold's words, `""` for none: every step
+        #: still waiting to be pressed (`_settle_merge_waits`).
+        open_steps: dict = {}
+        # A press under way has its try counted already: still open.
+        pressing = getattr(self, "_goal_merge_pressing", None) or ()
         seen = dict(getattr(self, "_goal_merge_ships", None) or {})
         picks: list = []
         try:
@@ -16061,16 +16103,17 @@ class BoardVerbsMixin:
                     # branch whose project is already conflicting. The
                     # person's own presses stay open.
                     if (goals.auto_merge_ready(kid)
-                            and not self._auto_start_hold(
-                                kid.get("root"), cards)
                             and not self._goal_merge_busy(kid_id)
-                            and count < cap
-                            and now - last > self.GOAL_RETRY_SECONDS):
-                        picks.append(kid_id)
+                            and count - (kid_id in pressing) < cap):
+                        hold = self._auto_start_hold(kid.get("root"), cards)
+                        open_steps[kid_id] = hold
+                        if not hold and now - last > self.GOAL_RETRY_SECONDS:
+                            picks.append(kid_id)
         except Exception:
             logger.warning("autopilot merge decision failed", exc_info=True)
             return []
         self._goal_merge_ships = seen
+        self._goal_merge_open = open_steps
         return picks
 
     @staticmethod
@@ -16123,6 +16166,7 @@ class BoardVerbsMixin:
         `merge_card` pinned to the reviewed tip instead."""
         picks, self._goal_merge_candidates = (
             list(getattr(self, "_goal_merge_candidates", []) or []), [])
+        await self._settle_merge_waits(time.time())
         if not picks:
             return
         tries = dict(getattr(self, "_goal_merge_tries", None) or {})
@@ -16187,6 +16231,8 @@ class BoardVerbsMixin:
                                       - self.GOAL_RETRY_SECONDS
                                       + self.GOAL_MERGE_WAIT_SECONDS)
                     self._goal_merge_tries = tries
+                    if detail in self._FINISHED_GOING_REFUSALS:
+                        await self._note_merge_wait(card, time.time())
                 elif ok:
                     self._log_card_event(card, "autopilot_merge_started",
                                          one_way=bool(one_way))
@@ -22449,10 +22495,12 @@ class BoardVerbsMixin:
     def _finished_card_sessions_sync(self, card) -> list:
         """The live sessions holding this Done card that have **finished**:
         the card's own session and any live session in its folder, every
-        one of them in the sleeping or finished bucket. **Executor.** `[]`
-        when there is none, or when any of them is still working or waiting
-        on a person, or a launch is under way — the press then refuses as
-        before. Read off the cached agents snapshot; the close re-checks."""
+        one of them in the sleeping or finished bucket, or the card's own
+        with nothing open on it (`_own_agent_open_sync`: flagged, or its
+        Stop lost). **Executor.** `[]` when there is none, or when any of
+        them is still working or waiting on a person, or a launch is under
+        way — the press then refuses as before. Read off the cached agents
+        snapshot; the close re-checks."""
         if not isinstance(card, dict) \
                 or str(card.get("column_name") or "") != "done" \
                 or str(card.get("link_state") or "") == "dispatching":
@@ -22485,7 +22533,9 @@ class BoardVerbsMixin:
                     where == base or where.startswith(base + os.sep)))
                 if sid != own and not inside:
                     continue
-                if bucket not in ("sleeping", "finished"):
+                if bucket not in ("sleeping", "finished") and (
+                        sid != own
+                        or self._own_agent_open_sync(card, row, bucket)):
                     return []
                 if sid not in found:
                     found.append(sid)
@@ -22562,7 +22612,10 @@ class BoardVerbsMixin:
             await self._publish_board()
             return True, merges.CLOSING_FINISHED_NOTE
         for sid in sids:
-            ok, detail = await self.close_session_terminal(sid)
+            result = await self._close_finished_agent(card, sid)
+            if result is None:
+                return None
+            ok, detail = result
             if not ok:
                 return False, detail
         waiting = dict(getattr(self, "_card_press_waiting", None) or {})
@@ -23476,6 +23529,20 @@ class BoardVerbsMixin:
             for cid in ids if isinstance(ids, list) else ():
                 if isinstance(cid, str) and cid:
                     self._note_cut_short(cid, landed)
+        # A wait is timed from now: the minutes Dark Army was down are
+        # nobody's. A press's `since` is its place in the line and stays.
+        self._card_press_waiting = {
+            cid: ({**entry, "held_since": now}
+                  if "held_since" in entry or entry.get("why") != "queued"
+                  else entry)
+            for cid, entry in
+            (getattr(self, "_card_press_waiting", None) or {}).items()}
+        self._review_merge_pending = {
+            cid: {**entry,
+                  **({} if entry.get("lanes") else {"since": now}),
+                  **({"held_since": now} if "held_since" in entry else {})}
+            for cid, entry in
+            (getattr(self, "_review_merge_pending", None) or {}).items()}
         if restored:
             logger.info("review+merge: took back %d in-flight piece(s) "
                         "after a restart", restored)

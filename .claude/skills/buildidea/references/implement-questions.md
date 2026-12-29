@@ -76,8 +76,9 @@ else in prose.
 
 **On the answer:** look again before believing it. Still missing: park once
 more, naming what is missing. There: in a `card/` folder run `git merge main`
-on the card branch, as a Fix does; then take a new `gate.sh snapshot` when
-nothing was built yet, and go on from where the run stopped.
+on the card branch, as a Fix does; when nothing was built yet, remove
+`$SCRATCH/pre-ship-scope.txt`, then `gate.sh snapshot --plan <plan path>`
+(`--shared` in a batch); go on from where the run stopped.
 
 **Tool not callable:** ask by the spent-budget question's route and say in the
 report that the card keeps its run place.

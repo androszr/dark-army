@@ -10,6 +10,7 @@ from __future__ import annotations
 import asyncio
 import inspect
 import json
+import time
 
 import pytest
 
@@ -78,11 +79,21 @@ async def test_pending_merge_and_waiting_press_come_back(daemon, repo):
     d._review_merge_pending = {cid: {"tip": "abc", "session_id": "rm-1",
                                      "since": 1.0}}
     d._card_press_waiting = {"other": {"verb": "review_merge", "tip": "",
-                                       "since": 2.0, "why": "queued"}}
+                                       "since": 2.0, "why": "queued"},
+                             "closing": {"verb": "review_merge", "tip": "",
+                                         "since": 3.0}}
     await d._save_review_merge_state()
     _forget(d)
+    before = time.time()
     d._restore_review_merge_state()
     assert d._review_merge_pending[cid]["tip"] == "abc"
+    # A wait starts afresh: the time Dark Army was down is nobody's.
+    assert d._review_merge_pending[cid]["since"] >= before
+    assert d._card_press_waiting["closing"]["held_since"] >= before
+    assert d._card_press_waiting["closing"]["since"] == 3.0
+    # A press in the line keeps its place and is not timed.
+    assert d._card_press_waiting["other"]["since"] == 2.0
+    assert "held_since" not in d._card_press_waiting["other"]
     assert d._card_press_waiting["other"]["why"] == "queued"
     assert _running(d, store, cid)
 

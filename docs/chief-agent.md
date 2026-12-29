@@ -982,7 +982,7 @@ never wakes itself.
 | ▸ | a card started |
 | ✓ | a card done |
 | ⇄ | a card moved |
-| ⚠ | a run turned worrying |
+| ⚠ | a run turned worrying, or a finished autopilot step held for five minutes |
 | ⇠ | cards a full Lead let go: his to hand over again, drawn quietly |
 | − | a card removed |
 | ↩ | a delegate's answer, a later report on the same hand-off, or the person's own answer already delivered |

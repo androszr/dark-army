@@ -67,11 +67,11 @@ class _Alive:
         return self.alive
 
 
-def _sweeper(roots, alive=False, held=frozenset()):
+def _sweeper(roots, alive=False, held=frozenset(), **kw):
     owner = alive if callable(alive) else _Alive(alive)
     return ScratchSweeper(roots, owner_alive=owner,
                           held=(held if callable(held) else (lambda: held)),
-                          clock=lambda: NOW, resolve=lambda sid: "")
+                          clock=lambda: NOW, resolve=lambda sid: "", **kw)
 
 
 def _no_live():
@@ -178,13 +178,16 @@ def test_each_guard_keeps_its_folder_on_a_press_and_in_the_report(roots, tmp_pat
     elsewhere.mkdir()
     link = roots.claude / "-Users-me-p" / _sid()
     link.symlink_to(elsewhere)
-    s = _sweeper(roots, held=frozenset({os.path.realpath(held)}))
+    unlisted = _folder(roots, 10 * MIN)     # a session no list shows
+    s = _sweeper(roots, held=frozenset({os.path.realpath(held)}),
+                 unlisted=lambda: frozenset({unlisted.name}))
     live_ids = lambda: frozenset({live_sid})
     r = s.report(live_ids)
-    assert r.freeable_count == 0 and r.kept_count == 4
+    assert r.freeable_count == 0 and r.kept_count == 5
     assert s.run_pass(live_ids, idle_seconds=sw.SETTLE_SECONDS) == []
     for f in (live, held, young, trees, elsewhere):
         assert f.exists()
+    assert unlisted.exists()
 
 
 def test_a_recent_owner_still_running_keeps_its_folder(roots):
@@ -222,6 +225,35 @@ def test_an_unreadable_process_scan_removes_nothing(roots):
     assert s.run_pass(_no_live, idle_seconds=sw.SETTLE_SECONDS) == []
     assert s.last_unchecked is True
     assert folder.exists()
+    # A running session that could not be placed is the same answer.
+    s = _sweeper(roots, unlisted=lambda: None)
+    r = s.report(_no_live)
+    assert not r.processes_checked and r.freeable_bytes == 0
+    assert s.run_pass(_no_live, idle_seconds=sw.SETTLE_SECONDS) == []
+    assert s.last_unchecked is True
+    assert folder.exists()
+
+
+def test_a_press_looks_again_just_before_each_delete(roots):
+    """A folder written into after the first look survives, and a look that
+    fails keeps every folder that is left."""
+    for _ in range(4):
+        _folder(roots, 10 * MIN)
+    order = sw.orphan_candidates(roots)
+    seen = []
+
+    def held():
+        seen.append(sum(f.exists() for f in order))
+        if len(seen) == 1:
+            (order[1] / "scratchpad" / "late.txt").write_bytes(b"y")
+        return None if len(seen) == 3 else frozenset()
+
+    s = _sweeper(roots, held=held)
+    removed = s.run_pass(_no_live, idle_seconds=sw.SETTLE_SECONDS)
+    assert [p for p, _, _ in removed] == [str(order[0])]
+    assert seen == [4, 3, 3]
+    assert s.last_unchecked is True
+    assert all(f.exists() for f in order[1:])
 
 
 def test_the_report_removes_nothing_and_leaves_the_queue(roots):
@@ -386,10 +418,25 @@ async def test_an_unchecked_scan_is_refused_in_words():
         return real(*a, **k)[:0]
 
     daemon._scratch.run_pass = run_pass
+    sent = []
+    daemon._analytics = type("Tracker", (), {
+        "track": lambda _self, name, props: sent.append((name, props))})()
     try:
         ok, words, extra = await daemon.free_scratch_space()
         assert not ok and words == daemon_mod().SCRATCH_UNCHECKED_REFUSAL
         assert extra["freed_count"] == 0
+
+        def part_way(*a, **k):
+            daemon._scratch.last_unchecked = True
+            return real(*a, **k)[:1]
+
+        daemon._scratch.run_pass = part_way
+        ok, words, extra = await daemon.free_scratch_space()
+        assert not ok and words == daemon_mod().SCRATCH_STOPPED_REFUSAL
+        assert extra["freed_count"] == 1
+        assert [(n, p["outcome"], p["freed_count"], p["freed_mb"])
+                for n, p in sent] == [("scratch_freed", "unchecked", 0, 0),
+                                      ("scratch_freed", "stopped", 1, 0)]
     finally:
         daemon._scratch_executor.shutdown()
 
