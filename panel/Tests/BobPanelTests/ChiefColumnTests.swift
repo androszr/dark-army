@@ -14,18 +14,57 @@ final class ChiefColumnTests: XCTestCase {
         let two = [queued("a"), queued("b", lane: "risky")]
         XCTAssertEqual(ChiefColumnRules.needsSignals(mood: .needsYou, chiefAsking: true,
                                                      asks: two), ["card"])
-        XCTAssertTrue(ChiefQueueRules.folds(two, behindHis: true))
-        XCTAssertEqual(ChiefQueueRules.foldedWords(two, behindHis: true), "Also queued \u{00B7} 2")
         XCTAssertEqual(ChiefColumnRules.needsSignals(mood: .working, chiefAsking: false,
                                                      asks: two), ["queue"])
+        // A waiting question that is not urgent counts too.
         XCTAssertEqual(ChiefColumnRules.needsSignals(mood: .working, chiefAsking: false,
-                                                     asks: [queued("n", lane: "next")]), [])
+                                                     asks: [queued("n", lane: "next")]), ["queue"])
+        var asleep = queued("s")
+        asleep.snoozedUntil = 1
+        XCTAssertEqual(ChiefColumnRules.needsSignals(mood: .working, chiefAsking: false,
+                                                     asks: [asleep]), [])
     }
 
+    func testTheQueueSaysHowManyWait() {
+        let waiting = ChiefPaneRules.queue(awake: 3, snoozed: 0, known: true)
+        XCTAssertEqual(ChiefPaneRules.words(waiting), "Queue \u{00B7} 3")
+        XCTAssertEqual(waiting.spoken, "Queue, 3 questions wait")
+        let none = ChiefPaneRules.queue(awake: 0, snoozed: 0, known: true)
+        XCTAssertEqual(ChiefPaneRules.words(none), "Queue \u{00B7} 0")
+        XCTAssertFalse(none.calls)
+        XCTAssertEqual(ChiefPaneRules.words(ChiefPaneRules.queue(awake: 2, snoozed: 1, known: true)),
+                       "Queue \u{00B7} 2 \u{00B7} 1 snoozed")
+        let putOff = ChiefPaneRules.queue(awake: 0, snoozed: 1, known: true)
+        XCTAssertEqual(ChiefPaneRules.words(putOff), "Queue \u{00B7} 0 \u{00B7} 1 snoozed")
+        XCTAssertFalse(putOff.calls)
+        XCTAssertEqual(ChiefPaneRules.words(ChiefPaneRules.queue(awake: 3, snoozed: 1, known: false)),
+                       "Queue")
+        // Coral: only the side not chosen, while awake questions wait, he
+        // does not ask and Increase Contrast is off.
+        XCTAssertTrue(ChiefSideRules.coral(calls: true, chosen: false, asking: false, contrast: false))
+        XCTAssertFalse(ChiefSideRules.coral(calls: false, chosen: false, asking: false, contrast: false))
+        XCTAssertFalse(ChiefSideRules.coral(calls: true, chosen: true, asking: false, contrast: false))
+        XCTAssertFalse(ChiefSideRules.coral(calls: true, chosen: false, asking: true, contrast: false))
+        XCTAssertFalse(ChiefSideRules.coral(calls: true, chosen: false, asking: false, contrast: true))
+    }
+
+    func testAPressAboutAQuestionLandsOnTheQueue() {
+        XCTAssertEqual(ChiefSideRules.landing(asking: true, awake: 2), .chat)
+        XCTAssertEqual(ChiefSideRules.landing(asking: false, awake: 2), .queue)
+        // Snoozed only and nothing: no awake question.
+        XCTAssertEqual(ChiefSideRules.landing(asking: false, awake: 0), .chat)
+    }
+
+    @MainActor
     func testHisQuestionStandsWhereTheMiddleDoesNotAskIt() {
-        XCTAssertTrue(ChiefColumnRules.showsOwnQuestion(asking: true, middleShowsChat: false))
-        XCTAssertFalse(ChiefColumnRules.showsOwnQuestion(asking: true, middleShowsChat: true))
-        XCTAssertFalse(ChiefColumnRules.showsOwnQuestion(asking: false, middleShowsChat: false))
+        // His own page is his over a closed conversation too: switch there,
+        // list alone in the column. No other place becomes his by it.
+        let offDuty = MissionSection(available: true)
+        XCTAssertTrue(ChiefPlacement.chiefSelected(at: .chief, chosen: "chief", mission: offDuty))
+        XCTAssertFalse(ChiefPlacement.chiefSelected(at: .leads, chosen: "chief", mission: offDuty))
+        XCTAssertTrue(ChiefColumnRules.showsOwnQuestion(asking: true, onHisPage: false))
+        XCTAssertFalse(ChiefColumnRules.showsOwnQuestion(asking: true, onHisPage: true))
+        XCTAssertFalse(ChiefColumnRules.showsOwnQuestion(asking: false, onHisPage: false))
     }
 
     func testHisChatWearsNoPillWhileHeAsks() {
@@ -35,14 +74,18 @@ final class ChiefColumnTests: XCTestCase {
 
     func testHisChatIsMountedInOnePlace() {
         // The middle shows his chat only on his tab, with chat picked.
-        XCTAssertTrue(ChiefPlacement.middleShowsChat(missionShown: true, chiefSelected: true,
-                                                     preference: true, flipped: false))
-        XCTAssertFalse(ChiefPlacement.middleShowsChat(missionShown: true, chiefSelected: true,
-                                                      preference: true, flipped: true))
-        XCTAssertFalse(ChiefPlacement.middleShowsChat(missionShown: true, chiefSelected: false,
-                                                      preference: true, flipped: false))
-        XCTAssertFalse(ChiefPlacement.middleShowsChat(missionShown: false, chiefSelected: true,
-                                                      preference: true, flipped: false))
+        func middle(_ shown: Bool = true, _ chief: Bool = true, flipped: Bool = false,
+                    side: ChiefSide = .chat) -> ChiefPlacement.Middle {
+            ChiefPlacement.middle(missionShown: shown, chiefSelected: chief,
+                                  preference: true, flipped: flipped, side: side)
+        }
+        XCTAssertEqual(middle(), .chat)
+        XCTAssertEqual(middle(flipped: true), .terminal)
+        XCTAssertEqual(middle(true, false), .none)
+        XCTAssertEqual(middle(false), .none)
+        // The Queue side takes the middle from the chat and the terminal.
+        XCTAssertEqual(middle(side: .queue), .queue)
+        XCTAssertEqual(middle(flipped: true, side: .queue), .queue)
     }
 
     func testTheMiddleChatCanBePickedAndTheTerminalForced() {
@@ -95,24 +138,6 @@ final class ChiefColumnTests: XCTestCase {
         for gone in ["Inbox", "Agents", "Map"] { XCTAssertFalse(names.contains(gone)) }
     }
 
-    // MARK: the chat's height under the queue
-
-    func testTheChatFillsWhatTheQueueLeaves() {
-        XCTAssertEqual(ChiefColumnRules.chatHeight(viewport: 800, queue: 0), 800)
-        XCTAssertEqual(ChiefColumnRules.chatHeight(viewport: 800, queue: 200), 600)
-    }
-
-    func testALongQueueLeavesTheChatItsMinimum() {
-        XCTAssertEqual(ChiefColumnRules.chatMinHeight, 360)
-        XCTAssertEqual(ChiefColumnRules.chatHeight(viewport: 800, queue: 700), 360)
-        XCTAssertEqual(ChiefColumnRules.chatHeight(viewport: 800, queue: 2000), 360)
-    }
-
-    func testAShortViewportGivesTheChatAllOfIt() {
-        XCTAssertEqual(ChiefColumnRules.chatHeight(viewport: 300, queue: 0), 300)
-        XCTAssertEqual(ChiefColumnRules.chatHeight(viewport: 300, queue: 100), 300)
-    }
-
     // MARK: his tab on screen, walked through every top view
 
     private struct Stop {
@@ -137,15 +162,16 @@ final class ChiefColumnTests: XCTestCase {
             Stop(name: "scouting", tab: .scouting),
             Stop(name: "an agent's detail", tab: .agents, selected: "s-1"),
         ]
-        for asTerminal in [false, true] {
+        for (asTerminal, side) in [(false, ChiefSide.chat), (true, .chat),
+                                   (false, .queue)] {
             for stop in [home] + away.flatMap({ [$0, home] }) {
                 let pane = RailLayout.leftPane(tab: stop.tab, selected: stop.selected,
                                                terminals: stop.terminals)
                 let onScreen = ChiefPlacement.missionOnScreen(
                     pane: pane, missionShown: stop.missionShown, dashboardOpen: stop.dashboard)
-                let middle = ChiefPlacement.middleShowsChat(
+                let middle = ChiefPlacement.middle(
                     missionShown: onScreen, chiefSelected: true,
-                    preference: true, flipped: asTerminal)
+                    preference: true, flipped: asTerminal, side: side) == .chat
                 // The column draws the list on his page and his chat elsewhere.
                 let list = ChiefPlacement.middleShowsChief(
                     missionShown: onScreen, chiefSelected: true)
@@ -156,7 +182,7 @@ final class ChiefColumnTests: XCTestCase {
                 // a cover; `covered` is what takes his chat out of it.
                 let mounted = pane == .terminals && stop.missionShown
                 let middleMounts = mounted && !asTerminal && !stop.dashboard
-                if !asTerminal {
+                if !asTerminal, side == .chat {
                     XCTAssertEqual(middleMounts, list, stop.name)
                 }
             }

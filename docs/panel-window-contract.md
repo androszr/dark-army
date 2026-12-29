@@ -717,7 +717,8 @@ dashboard" on hover and to VoiceOver (`BrandBarRules.showsBackToDashboard`: came
 
 ## The list beside the Chief Agent
 
-`AgentOrder.groups` (pure) and `AgentsColumn`, on the Chief Agent's page.
+`AgentOrder.groups` (pure) and `AgentsColumn`, on the Chief Agent's page, where
+they are the column's whole content: his queue stands in the middle, not above them.
 
 - **Groups, empty ones left out:** *Needs you* (every live agent the Needs you
   list has an entry for, Leads too; longest wait first, unknown last), *Leads*
@@ -739,7 +740,7 @@ dashboard" on hover and to VoiceOver (`BrandBarRules.showsBackToDashboard`: came
 ## The right column draws no Needs you list (21 Dec 2026)
 
 `plans/2026-12-21-remove-chief-column-needs-you.md`. The Chief column's Needs you block (heading, **Dismiss all**, one row per entry) and `InboxView.swift` are
-gone; the column reads his head, his own question, the queue, his chat. `Inbox.swift` stays: it feeds the tally, the Dashboard's band and the coral count's
+gone; the column reads his head, his own question, the **Queue | Chat** switch and one side. `Inbox.swift` stays: it feeds the tally, the Dashboard's band and the coral count's
 list, `open(item:)` and the phone's byte-pins.
 
 - **Where a waiter is reached on the Mac:** the menu-bar strip's count, banners (a tap opens the agent), the Map's faces, the Dashboard's band and needs-you
@@ -752,6 +753,23 @@ list, `open(item:)` and the phone's byte-pins.
   or closed list. Both lists under *Needs you lists* draw them through `NeedsYouDismiss`; a permission ask has neither, and an older Mac (`inbox.available`
   false) draws no control. The counted values are `inbox_dismiss` / `inbox_dismiss_all`, `via` `inbox`.
 - Pinned by `test_chief_column_no_needs_you.py`.
+
+## Queue and Chat (`ChiefSides.swift`)
+
+The words and counts are `ChiefPaneRules`, byte-equal with the iPhone's file: `Queue · 3`, `Queue · 2 · 1 snoozed`, `Queue · 0`, and `Queue` alone before the
+first picture. Queue stands left of Chat, also at zero; the count is coral only on the side not chosen, while an awake question waits, he does not ask and
+Increase Contrast is off. A narrow column drops the snoozed part, which VoiceOver and the hover keep. The side picked (`MissionTabChoice.chiefSide`) starts
+on Chat, is one value for both places and is never written to disk.
+
+- **The column**, away from his page: the head, his own question (at most half the room, scrolling within itself), the switch, one side.
+- **His page**: `ChiefMiddlePage` draws the switch over the whole middle, a closed conversation included, and the column is the agents list alone. On Queue the
+  middle holds his question, the queue (720 points wide at most) and the held line; under the dashboard it is clear.
+- **One side is mounted**, never hidden: a mounted chat says it is being read and a mounted terminal owns the pty's width. What is half written lives outside
+  the views (`ChiefQueueDesk`, `CommDrafts`, `AskStepsKept`). An answer held on the hidden side is offered by the window's Undo toast.
+- **The toolbar's Chat | Terminal** on his page is lit for neither while Queue shows; a press on either goes to the conversation drawn that way.
+- **Which side a press lands on:** opening the marked column, or a notification naming his session with no view, goes to Queue while awake questions wait and he
+  does not ask (`ChiefSideRules.landing`). Every press about talking to him, or naming the chat or terminal, goes to Chat. The sidebar, the palette, the Map and
+  Back keep the side last picked. On his page the column button carries no mark.
 
 ## The chat holds still under a reader (22 Dec 2026)
 

@@ -22,9 +22,8 @@ menu bar (`panel_process.py`), not respawned per click.
 **The right side is the Chief column** (`ChiefColumn.swift`; no Inbox / Agents /
 Map / Chief tab strip), open on the Dashboard and per place elsewhere
 (`ChiefColumnState`): his face and mood,
-his own question, the queue (one scroll), then his chat; no Needs you list (the toolbar's
-coral label lists it, `docs/panel-window-contract.md`). His question shows once, the
-dock (`CommAskStub`) on his page; his chat mounts once (`ChiefPlacement`); his page has the list of agents there (`AgentsColumn`). 340pt by default, dragged 300–560 (`panel-window-contract.md`, *The window's frame*). The
+his own question, **Queue | Chat**, one side; no Needs you list (the toolbar lists it).
+His page has both sides in the middle, the agents here; one side is mounted (`ChiefPlacement`; `panel-window-contract.md`). 340pt by default, dragged 300–560 (`panel-window-contract.md`, *The window's frame*). The
 agents' list is a page of its own (the sidebar's **Agents**, `AgentsPage`); agents open from it, the Map, the coral label's list or a banner tap;
 nothing selects itself on open, arrows walk agents only while one is open,
 ⌃Tab walks the seven views (`Tab` stays, always `.agents`).

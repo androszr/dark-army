@@ -22,6 +22,7 @@ final class ChiefColumnScrollTests: XCTestCase {
         CommDrafts.reset()
         MissionTabChoice.shared.selected = "chief"
         MissionTabChoice.shared.flipped = false
+        MissionTabChoice.shared.chiefSide = .chat
     }
 
     override func tearDown() async throws {
@@ -33,6 +34,7 @@ final class ChiefColumnScrollTests: XCTestCase {
         windows = []
         MissionTabChoice.shared.selected = ""
         MissionTabChoice.shared.flipped = false
+        MissionTabChoice.shared.chiefSide = .chat
         CommDrafts.defaults.removePersistentDomain(forName: suite)
         CommDrafts.defaults = .standard
         CommDrafts.reset()
@@ -63,15 +65,25 @@ final class ChiefColumnScrollTests: XCTestCase {
         all(NSView.self, in: view).first { $0.identifier?.rawValue == name }
     }
 
-    private func settle(_ host: NSView) {
-        for _ in 0..<8 {
+    /// Waits for what is looked for, not for the clock.
+    private func shows(_ host: NSView, _ what: String, _ ready: () -> Bool,
+                       file: StaticString = #filePath, line: UInt = #line) {
+        XCTAssertTrue(PumpWait.until {
+            host.layoutSubtreeIfNeeded()
+            return ready()
+        }, what, file: file, line: line)
+    }
+
+    private func settle(_ host: NSView, turns: Int = 8) {
+        for _ in 0..<turns {
             host.layoutSubtreeIfNeeded()
             PumpWait.turn(0.02)
         }
         host.layoutSubtreeIfNeeded()
     }
 
-    private func mount<V: View>(_ view: V, width: CGFloat, height: CGFloat) -> NSHostingView<V> {
+    private func mount<V: View>(_ view: V, width: CGFloat, height: CGFloat,
+                                turns: Int = 8) -> NSHostingView<V> {
         let host = NSHostingView(rootView: view)
         host.sizingOptions = []
         let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: width, height: height),
@@ -81,7 +93,7 @@ final class ChiefColumnScrollTests: XCTestCase {
         window.setContentSize(NSSize(width: width, height: height))
         window.orderFront(nil)
         windows.append(window)
-        settle(host)
+        settle(host, turns: turns)
         return host
     }
 
@@ -97,10 +109,11 @@ final class ChiefColumnScrollTests: XCTestCase {
                  options: [ChiefAsk.Option(label: label), ChiefAsk.Option(label: second)])
     }
 
-    private func list(_ asks: [ChiefAsk]) -> ChiefQueueList {
+    private func list(_ asks: [ChiefAsk], presses: AskPresses? = nil,
+                      desk: ChiefQueueDesk? = nil) -> ChiefQueueList {
         ChiefQueueList(asks: asks, snoozeChoices: [.init(key: "hour", label: "For an hour")],
                        onSnooze: { _, _ in "" }, onDismiss: { _ in "" }, onChat: { _ in },
-                       presses: AskPresses())
+                       presses: presses ?? AskPresses(), desk: desk ?? ChiefQueueDesk())
     }
 
     private func mission(_ asks: [ChiefAsk]) -> MissionSection {
@@ -128,10 +141,15 @@ final class ChiefColumnScrollTests: XCTestCase {
     private typealias Column = ChiefColumn<ChiefQueueList, Probe, AnyView>
 
     private func column(_ client: DaemonClient, missionShown: Bool,
-                        agents: AnyView? = nil) -> Column {
+                        agents: AnyView? = nil, asking: Bool = false,
+                        presses: AskPresses? = nil, desk: ChiefQueueDesk? = nil,
+                        queued: [ChiefAsk]? = nil) -> Column {
         ChiefColumn(client: client, missionShown: missionShown,
-                    hasOwnQuestion: false, onOpenChief: {},
-                    asks: { [unowned client] in self.list(client.snapshot.mission.chiefAsks) },
+                    hasOwnQuestion: asking, onOpenChief: {},
+                    asks: { [unowned client] in
+                        self.list(queued ?? client.snapshot.mission.chiefAsks,
+                                  presses: presses, desk: desk)
+                    },
                     chat: { Probe(name: "chat") },
                     agents: { _, _ in agents ?? AnyView(Color.clear.frame(height: 700)) })
     }
@@ -153,65 +171,6 @@ final class ChiefColumnScrollTests: XCTestCase {
         }
     }
 
-    func testTheQueueHasNoScrollOfItsOwn() {
-        for width: CGFloat in [360, 400] {
-            let host = mount(list((1...5).map { ask($0) }), width: width, height: 300)
-            XCTAssertEqual(all(NSScrollView.self, in: host).count, 0, "at \(width)")
-        }
-    }
-
-    // MARK: - One scroll
-
-    func testTheQueueAndTheListShareOneScroll() throws {
-        // His own page: the list, whichever the middle shows.
-        MissionTabChoice.shared.flipped = ChiefPlacement.flippedForTerminal(preference: true)
-        let asks = (1...5).map { ask($0) }
-        for width: CGFloat in [360, 400] {
-            for tall: CGFloat in [400, 900] {
-                let host = mount(column(client(asks), missionShown: true),
-                                 width: width, height: tall)
-                let scrolls = all(NSScrollView.self, in: host)
-                XCTAssertEqual(scrolls.count, 1, "at \(width)x\(tall)")
-                let document = try XCTUnwrap(scrolls.first?.documentView)
-                let queue = height(list(asks), width: width)
-                XCTAssertEqual(document.frame.height, queue + 700, accuracy: 4,
-                               "at \(width)x\(tall)")
-            }
-        }
-    }
-
-    /// The real list: as tall as it needs, under the queue, in the column's
-    /// one scroll.
-    func testTheAgentsMoveWithTheQueueInTheOneScroll() throws {
-        MissionTabChoice.shared.flipped = ChiefPlacement.flippedForTerminal(preference: true)
-        let asks = (1...5).map { ask($0) }
-        let c = client(asks)
-        var snap = c.snapshot
-        snap.generatedAt += 1
-        snap.agents.running = (0..<12).map { i in
-            var agent = Agent.stub(sessionId: "s-tile-\(i)")
-            agent.nickname = "Agent \(i)"
-            agent.startedAt = Double(i + 1)
-            return agent
-        }
-        c.apply(snap, normalized: "scroll-tiles", via: "test")
-        let tiles = agents(c)
-        for width: CGFloat in [360, 400] {
-            let fleet = height(tiles, width: width)
-            XCTAssertGreaterThan(fleet, 12 * 40, "at \(width)")
-            let queue = height(list(asks), width: width)
-            for tall: CGFloat in [400, 900] {
-                let host = mount(column(c, missionShown: true, agents: AnyView(tiles)),
-                                 width: width, height: tall)
-                let scrolls = all(NSScrollView.self, in: host)
-                XCTAssertEqual(scrolls.count, 1, "at \(width)x\(tall)")
-                let document = try XCTUnwrap(scrolls.first?.documentView)
-                XCTAssertEqual(document.frame.height, queue + fleet, accuracy: 4,
-                               "at \(width)x\(tall)")
-            }
-        }
-    }
-
     /// The wheel over a tile's words moves the column.
     func testTheWheelOverATilesWordsMovesTheColumn() throws {
         MissionTabChoice.shared.flipped = ChiefPlacement.flippedForTerminal(preference: true)
@@ -227,7 +186,11 @@ final class ChiefColumnScrollTests: XCTestCase {
         c.apply(snap, normalized: "scroll-wheel", via: "test")
         let host = mount(column(c, missionShown: true, agents: AnyView(agents(c))),
                          width: 360, height: 400)
-        let scroll = try XCTUnwrap(all(NSScrollView.self, in: host).first)
+        let scrolls = all(NSScrollView.self, in: host)
+        XCTAssertEqual(scrolls.count, 1)
+        let scroll = try XCTUnwrap(scrolls.first)
+        XCTAssertEqual(try XCTUnwrap(scroll.documentView).frame.height,
+                       height(agents(c), width: 360), accuracy: 4)
         let words = try XCTUnwrap(all(ChatProseTextView.self, in: host)
             .first { $0.string == "Agent 0" })
         XCTAssertTrue(words.isDescendant(of: try XCTUnwrap(scroll.documentView)))
@@ -240,38 +203,113 @@ final class ChiefColumnScrollTests: XCTestCase {
         XCTAssertNotEqual(scroll.contentView.bounds.minY, top, "the column did not move")
     }
 
-    func testTheChatKeepsAUsableHeightUnderALongQueue() throws {
-        let asks = (1...5).map { ask($0) }
-        for width: CGFloat in [360, 400] {
-            for tall: CGFloat in [500, 900] {
-                let host = mount(column(client(asks), missionShown: false),
-                                 width: width, height: tall)
-                let chat = try XCTUnwrap(probe("chat", in: host))
-                XCTAssertGreaterThanOrEqual(chat.frame.height,
-                                            ChiefColumnRules.chatMinHeight - 1,
-                                            "at \(width)x\(tall)")
-            }
-        }
-    }
-
     func testTheChatFillsTheColumnWithNoQueueAndSurvivesOneArriving() throws {
         let c = client([])
         let host = mount(column(c, missionShown: false), width: 360, height: 900)
-        let scroll = try XCTUnwrap(all(NSScrollView.self, in: host).first)
         let chat = try XCTUnwrap(probe("chat", in: host))
-        let quiet = height(list([]), width: 360)
-        XCTAssertLessThan(quiet, 60, "an empty queue is one quiet sentence")
-        XCTAssertEqual(chat.frame.height, scroll.frame.height - quiet, accuracy: 1)
-        XCTAssertEqual(try XCTUnwrap(scroll.documentView).frame.height, scroll.frame.height,
-                       accuracy: 1)
+        let tall = chat.frame.height
+        // All that the head and the switch leave.
+        XCTAssertGreaterThan(tall, 900 - 130)
+        XCTAssertEqual(all(NSScrollView.self, in: host).count, 0, "his chat is in no scroll")
         feed(c, [ask(1)])
         settle(host)
         let after = try XCTUnwrap(probe("chat", in: host))
         XCTAssertTrue(after === chat, "the chat was rebuilt when a question arrived")
-        XCTAssertLessThan(after.frame.height, scroll.frame.height)
+        XCTAssertEqual(after.frame.height, tall, accuracy: 1)
         feed(c, [])
         settle(host)
         XCTAssertTrue(try XCTUnwrap(probe("chat", in: host)) === chat)
+    }
+
+    // MARK: - One side at a time
+
+    private func hold(_ one: ChiefAsk, in presses: AskPresses) {
+        presses.answer(ChiefQueueRules.card(one, now: Date()), option: 0,
+                       from: .queue, byKey: false)
+    }
+
+    func testEachSideStandsAloneUnderTheSwitch() throws {
+        let asks = [ask(1)]
+        let c = client(asks)
+        let presses = AskPresses(seconds: 60, send: { _ in ActionResult(ok: true, detail: "") },
+                                 snapshot: { c.snapshot }, track: { _, _ in },
+                                 countUndo: { _ in })
+        hold(asks[0], in: presses)
+        let key = Ask.Key.queue(id: "a1")
+        let host = mount(column(c, missionShown: false, presses: presses), width: 360, height: 700, turns: 2)
+        func onChat() -> Bool { probe("chat", in: host) != nil && presses.awayHeld?.key == key }
+        shows(host, "Undo is offered from the hidden side", onChat)
+        XCTAssertEqual(all(NSScrollView.self, in: host).count, 0, "no queue on Chat")
+        MissionTabChoice.shared.chiefSide = .queue
+        shows(host, "the queue's own card holds the Undo, and no chat") {
+            probe("chat", in: host) == nil && presses.awayHeld == nil
+        }
+        XCTAssertEqual(all(NSScrollView.self, in: host).count, 1, "one scroll on Queue")
+        MissionTabChoice.shared.chiefSide = .chat
+        shows(host, "back on Chat", onChat)
+        presses.undo(key)
+    }
+
+    private func typedFields(in host: NSView) -> [String] {
+        all(NSTextField.self, in: host).filter(\.isEditable).map(\.stringValue)
+    }
+
+    func testHalfWrittenAnswersComeBackWithTheQueue() throws {
+        let c = client([parts("Green"), ask(2)])
+        let desk = ChiefQueueDesk()
+        desk.picks["p1"] = [ChiefQueueRules.PartPick(option: 0, text: "half typed")]
+        desk.drafts["a2"] = "and this"
+        MissionTabChoice.shared.chiefSide = .queue
+        let host = mount(column(c, missionShown: false, desk: desk), width: 360, height: 900,
+                         turns: 2)
+        shows(host, "the typed words") { typedFields(in: host).contains("half typed") }
+        MissionTabChoice.shared.chiefSide = .chat
+        shows(host, "the chat") { probe("chat", in: host) != nil }
+        MissionTabChoice.shared.chiefSide = .queue
+        shows(host, "the part's words were lost") { typedFields(in: host).contains("half typed") }
+        XCTAssertEqual(desk.drafts["a2"], "and this")
+        feed(c, [])
+        shows(host, "kept after the items left") { desk.drafts.isEmpty && desk.picks.isEmpty }
+    }
+
+    func testALongQuestionOfHisLeavesTheSwitchOnScreen() throws {
+        defer { DemoWindow.stopAccessibility() }
+        let many = (1...22).map { i -> ChiefAsk in
+            var one = ask(i)
+            if i > 12 { one.snoozedUntil = Date().timeIntervalSince1970 + 3_600 }
+            return one
+        }
+        let c = client(many)
+        var mine = Agent.stub(sessionId: chiefSession)
+        mine.askNote = String(repeating: "Shall the station stay green? ", count: 80)
+        var snap = c.snapshot
+        snap.generatedAt += 1
+        snap.agents.waiting = [mine]
+        c.apply(snap, normalized: "scroll-long", via: "test")
+        let width: CGFloat = 260, tall: CGFloat = 550
+        let window = DemoWindow(size: NSSize(width: width, height: tall)) {
+            // The switch counts the wire's; drawing them all proves nothing.
+            self.column(c, missionShown: false, asking: true, queued: [many[0]])
+        }
+        defer { window.close() }
+        XCTAssertTrue(window.rest())
+        let chat = try XCTUnwrap(probe("chat", in: window.host))
+        XCTAssertGreaterThanOrEqual(chat.frame.height, 200)
+        func count(_ match: (String) -> Bool) -> Int {
+            buttons(in: window).filter { match($0.label) }.count
+        }
+        for side: ChiefSide in [.chat, .queue] {
+            MissionTabChoice.shared.chiefSide = side
+            XCTAssertTrue(window.rest { (probe("chat", in: window.host) != nil) == (side == .chat) })
+            let all = buttons(in: window)
+            for name in ["Queue", "Chat"] {
+                let frame = try XCTUnwrap(all.first { $0.label.hasPrefix(name) }?.frame, name)
+                XCTAssertTrue(CGRect(x: 0, y: 0, width: width, height: tall).contains(frame),
+                              "\(name) left the window at \(frame)")
+            }
+            XCTAssertEqual(count { $0 == ChiefOwnQuestionRules.openLabel }, 1,
+                           "his question on \(side)")
+        }
     }
 
     // MARK: - Answers wrap
@@ -294,7 +332,7 @@ final class ChiefColumnScrollTests: XCTestCase {
         }
         // Several questions at once, in the narrowest column and a short
         // window: every button keeps the height of its words.
-        MissionTabChoice.shared.flipped = ChiefPlacement.flippedForTerminal(preference: true)
+        MissionTabChoice.shared.chiefSide = .queue
         defer { DemoWindow.stopAccessibility() }
         for width in [WindowLayout.columnSqueezed, WindowLayout.columnMin] {
             for more in ["", " The little station stays closed until every train is counted twice."] {
@@ -305,7 +343,7 @@ final class ChiefColumnScrollTests: XCTestCase {
                 } }
                 let client = client((1...4).map { severalAsks($0, options) })
                 let window = DemoWindow(size: NSSize(width: width, height: 400)) {
-                    self.column(client, missionShown: more.isEmpty)
+                    self.column(client, missionShown: false)
                 }
                 window.settle(0.4)
                 window.answersAreWhole(options, select: true, "\(width), \(more.count) more letters")

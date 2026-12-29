@@ -51,6 +51,12 @@ final class PanelUsageTests: XCTestCase {
         XCTAssertEqual(PanelUsageRules.rail(tab: "Map", hidden: false), .map)
         XCTAssertEqual(PanelUsageRules.rail(tab: "Agents", hidden: false), .agents)
         XCTAssertEqual(PanelUsageRules.rail(tab: "Inbox", hidden: true), .hidden)
+        XCTAssertEqual(PanelUsageRules.rail(tab: "Agents", hidden: false, chiefQueue: true),
+                       .chiefQueue)
+        XCTAssertEqual(PanelUsageRules.rail(tab: "Agents", hidden: true, chiefQueue: true), .hidden)
+        XCTAssertEqual(PanelUsageRules.screen(
+            dashboardOpen: false, pane: .terminals, detailTab: .summary, terminalsMission: true,
+            terminalsGit: false, chiefQueue: true), .chiefQueue)
     }
 
     func testBoardToTerminalAndBackEmitsTwoDwells() {

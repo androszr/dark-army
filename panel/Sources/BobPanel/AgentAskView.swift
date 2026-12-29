@@ -87,9 +87,14 @@ struct AgentAskView: View, Equatable {
 
     var body: some View {
         content
-            .onAppear { presses.showing(from, true) }
+            .onAppear {
+                if let kept = AskStepsKept.byProof[ask.proof] { steps = kept }
+                presses.showing(from, true)
+            }
             .onDisappear { presses.showing(from, false) }
-            .onChange(of: ask.proof) { _, _ in
+            .onChange(of: steps) { _, now in AskStepsKept.byProof[ask.proof] = now }
+            .onChange(of: ask.proof) { old, _ in
+                AskStepsKept.byProof[old] = nil
                 steps = AskSteps()
                 sentHolding = false
             }
@@ -185,6 +190,14 @@ struct AgentAskView: View, Equatable {
                                           role: .outlined, action: jump))
         }
     }
+}
+
+/// The picks made so far, by the ask's proof: they come back with a view that
+/// was taken off screen (the Chief Agent's other side), and after Undo or a
+/// refusal. Dropped once the answer is taken or the question has left.
+@MainActor
+enum AskStepsKept {
+    static var byProof: [String: AskSteps] = [:]
 }
 
 /// The picks of a question in several parts, one part on screen at a time.
