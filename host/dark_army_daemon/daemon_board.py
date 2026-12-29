@@ -2763,6 +2763,9 @@ class BoardVerbsMixin:
         if told is not None:
             self._card_leads_told = told()
         await loop.run_in_executor(None, self._refresh_board_state)
+        settle = getattr(self, "_lead_settle_answered", None)
+        if settle is not None:
+            settle()
         forget = getattr(self, "_chief_forget_stops", None)
         if forget is not None:
             forget()

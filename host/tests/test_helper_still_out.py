@@ -1020,6 +1020,55 @@ def test_nothing_needed_does_not_hide_unfinished_work(world, monkeypatch, why):
     assert _raised(d)
 
 
+# --- a finished card --------------------------------------------------------------
+
+#: The two ended turns of 28 Dec 2026, after the card had closed.
+_CLOSE_OUT = "close-out: could not work out which session this is; nothing closed."
+_IS_FINISHED = (
+    "Yes, it's finished. The card is in Done, and `docs/look.md` is committed on "
+    "the card branch (`ae788f4`), not yet merged into main or pushed.\n\nThe "
+    "last `close-out:` line only means the script couldn't close this terminal "
+    "tab by itself. You can close it yourself.")
+
+
+def _says(world, words):
+    world.say(json.dumps({"type": "assistant", "message": {
+        "content": [{"type": "text", "text": words}]}}))
+
+
+def _done_card(world, column="done"):
+    d = _daemon(world, origin=origin.stamp("card-start", "c1", "bc-implementer"))
+    d._board_state = {"cards": [{
+        "id": "c1", "column_name": column, "session_id": "s",
+        "link_state": "live"}]}
+    return d
+
+
+def test_a_done_cards_agent_that_asks_nothing_is_quiet(world, caplog):
+    d = _done_card(world)
+    with caplog.at_level("INFO"):
+        _says(world, _CLOSE_OUT)
+        _send(d, _msg(), _msg("add", "Notification"))
+        assert not _raised(d)
+        _says(world, _IS_FINISHED)
+        _send(d, _msg(), _msg("add", "Notification"))
+        assert not _raised(d)
+    assert "its card is in Done and it asked nothing" in caplog.text
+
+
+@pytest.mark.parametrize("why", [
+    "question", "marker", "card not done", "unreadable", "failed turn"])
+def test_a_done_cards_agent_still_calls(world, why):
+    d = _done_card(world, "in_progress" if why == "card not done" else "done")
+    words = {"question": "Shall I delete the old table?",
+             "marker": "Parked.\n\n<!-- bob-tldr: pick a format -->"}.get(
+                 why, _CLOSE_OUT)
+    if why != "unreadable":
+        _says(world, words)
+    _send(d, _msg(hook="StopFailure" if why == "failed turn" else "Stop"))
+    assert _raised(d)
+
+
 # --- the count by cause -----------------------------------------------------------
 
 @pytest.mark.parametrize("how,cause,row,roster", [

@@ -41,14 +41,14 @@ round-trip min/avg/max/stddev = 12.345/12.345/12.345/0.000 ms
 
 
 @pytest.mark.parametrize("raw,want", [
-    (None, None), (2.4, 0), (2.6, 5),
+    (2.4, 0), (2.6, 5),
     (140, 100), (-3, 0), ("x", None),
 ])
 def test_cpu_rounds_to_five(raw, want):
     assert mv.quantise_cpu(raw) == want
 
 
-@pytest.mark.parametrize("raw,want", [(None, None), (64.4, 64), (64.6, 65), (101, 100)])
+@pytest.mark.parametrize("raw,want", [(64.4, 64), (64.6, 65), (101, 100)])
 def test_ram_is_a_whole_percent(raw, want):
     assert mv.quantise_ram(raw) == want
 

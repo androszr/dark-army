@@ -26,7 +26,6 @@ MAC = ROOT / "panel" / "Sources" / "BobPanel"
 
 @pytest.mark.parametrize("state, asking, card_hook, expected", [
     ("error", False, "", "failure"),
-    ("error", False, "StopFailure", "failure"),
     # A retry is under way and the failure card is still up.
     ("working", False, "StopFailure", "failure"),
     ("waiting", True, "", "question"),

@@ -788,8 +788,9 @@ push" or "I'll remove", or a step named as next, remaining or not done yet). A f
 is not finished is also risky where the agent stopped before such a step, or
 says something is still blocked, pending, missing or waited for (a wait on a
 test run or a review does not count). The report's `**Asked:**` line, "nothing
-is waiting on you" and a condition such as "if a step fails" are not read; a
-condition that names the person or an approval is. A parked turn is judged by
+is waiting on you" and a condition such as "if a step fails" are not read, nor,
+for the held and risky words, what that condition leads to up to the sentence's
+end, a semicolon, a dash or a "but" (an "if anything", or a bracketed "if", takes no later fact with it); a condition that names the person or an approval is. A parked turn is judged by
 the marker and the question alone (`person_match`). `asks_anything` and
 `screen_text`, which decide whether a Lead may *answer*, are unchanged.
 
@@ -798,7 +799,9 @@ the marker and the question alone (`person_match`). `asks_anything` and
 ended over (its question), and by a stop whose words could not be read (no
 sentence; read again after 2, 10 and 30 seconds, for the same turn, and only
 while the mark is still as the stop left it). It is cleared only by the person's own turn, Dark
-Army's launch or their answer handed on; unknown counts as open. A card's
+Army's launch, their answer handed on, or, for a goal pilot's stop that only
+repeated one card's parked question, that card being answered
+(`asked_on`, `docs/session-state-contract.md`); unknown counts as open. A card's
 review keeps it like a card's own session. **A mark without its sentence is
 rechecked once at start-up** (`_lead_recheck_open_asks`, after the board is
 read, and not at all without one): the whole transcript is read, and the mark is cleared only when no ended turn ever asked anything.

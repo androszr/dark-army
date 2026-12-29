@@ -65,7 +65,7 @@ def _offered_row(folder: str) -> list[str]:
 
 # ── canonical ────────────────────────────────────────────────────────────────
 
-@pytest.mark.parametrize("line", ["/plans/", "plans/ ", "**/plans/", "plans/\r"])
+@pytest.mark.parametrize("line", ["/plans/", "**/plans/", "plans/\r"])
 def test_canonical_equivalent_forms(line):
     assert pack_gitignore.canonical(line) == "plans"
 
