@@ -399,7 +399,10 @@ final class BoardStageScreenTests: XCTestCase {
     private static let question = "Which way should this go? "
         + String(repeating: "It is one of the things the run could not settle. ", count: 17)
 
-    /// 664 cards over several projects, one in progress asking.
+    private static let choiceWords = ["On the phone", "On the Mac",
+                                      "In both places", "Nowhere yet"]
+
+    /// 665 cards over several projects, two in progress asking.
     private static func heavy() -> Board {
         var board = Board()
         board.available = true
@@ -416,7 +419,16 @@ final class BoardStageScreenTests: XCTestCase {
         var asking = card(999, column: "in_progress", title: "The one that asks")
         asking.decisionDue = true
         asking.decisionQuestion = question
-        board.cards = cards + [asking]
+        var choosing = card(998, column: "in_progress", title: "The one with choices")
+        choosing.decisionDue = true
+        choosing.decisionQuestion = "Where should the ledger live, and why?"
+        choosing.decisionChoices = DecisionChoices(
+            question: "Where should the ledger live?",
+            options: choiceWords.map {
+                DecisionChoice(label: $0, detail: "", answer: $0)
+            })
+        board.cards = cards + [asking, choosing]
+        board.decisionAnswerWritable = true
         return board
     }
 
@@ -497,7 +509,7 @@ final class BoardStageScreenTests: XCTestCase {
     }
 
     private func askingLabel(_ client: PhoneClient) throws -> String {
-        let item = try XCTUnwrap(client.decisionItems.first)
+        let item = try XCTUnwrap(client.decisionItems.first { $0.choices == 0 })
         return PhoneInbox.spokenLabel(for: item, card: client.boardCard(id: item.cardId))
     }
 
@@ -523,6 +535,29 @@ final class BoardStageScreenTests: XCTestCase {
         var cached = 0
         let watching = phone.client.cardCache.objectWillChange.sink { _ in cached += 1 }
         defer { watching.cancel() }
+
+        // A parked question with choices is answered where it stands.
+        let record = try JSONDecoder().decode(PairingRecord.self, from: Data(
+            #"{"token":"t","host":"127.0.0.1","port":1,"deviceId":"d"}"#.utf8))
+        phone.client.receipts.forget()
+        phone.client.standForTests(record: record)
+        defer {
+            LookPresses.shared.undo()
+            phone.client.receipts.forget()
+        }
+        var spoken: [(String, CGRect)] = []
+        labels(phone.window, into: &spoken)
+        XCTAssertEqual(Self.choiceWords.filter { words in
+            !spoken.contains { $0.0.hasPrefix(words) }
+        }, [], "a choice has no button")
+        try activate(Self.choiceWords[1], in: phone.window)
+        LookPresses.shared.flush()
+        let answers = phone.client.receipts.receipts
+            .filter { $0.action == PhoneActions.boardDecisionAnswer }
+        XCTAssertEqual(answers.map { $0.fields["answer"] }, [Self.choiceWords[1]])
+        XCTAssertNil(phone.sheets.presentation, "a press on a choice opened a sheet")
+        phone.client.receipts.forget()
+
         try activate(askingLabel(phone.client), in: phone.window)
         XCTAssertNotNil(phone.sheets.presentation, "the press opened nothing")
         // Inside the sheet only: the row behind it says the question too.

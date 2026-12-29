@@ -124,7 +124,12 @@ def clamp_text(text: str) -> tuple[str, bool]:
 def tool_brief(name: str, payload) -> str:
     data = payload if isinstance(payload, dict) else {}
     picked = ""
-    for key in _TOOL_BRIEF_KEYS:
+    # A command that says what it is for is read as that, not as its text.
+    command, said = data.get("command"), data.get("description")
+    if (isinstance(command, str) and command.strip()
+            and isinstance(said, str) and said.strip()):
+        picked = said
+    for key in () if picked else _TOOL_BRIEF_KEYS:
         value = data.get(key)
         if isinstance(value, str) and value.strip():
             picked = value

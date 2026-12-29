@@ -189,7 +189,8 @@ PANEL_EVENTS: dict = {
     "ask_answered_in_place": {
         "where": _set(("band", "list", "map", "queue", "agent", "chat", "menu",
                        "goal")),
-        "kind": _set(("question", "permission", "choices", "queue")),
+        "kind": _set(("question", "permission", "choices", "queue",
+                      "decision")),
         "via": _set(("key", "click")),
         "outcome": _set(("sent", "refused", "gone"))},
     "account_handoff_switched": {"on": bool},

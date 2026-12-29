@@ -47,6 +47,33 @@ enum AskFixtures {
                   cardId: card, sessionId: session, since: since)
     }
 
+    static let parkedQuestion = "Which store should we use? Every word of it."
+
+    /// The fixture's picture with one card parked on a question.
+    static func parked(question: String = parkedQuestion, choices: Bool = true,
+                       risky: Bool = false, session: String = "") throws -> Snapshot {
+        var card: [String: Any] = [
+            "id": "c-store", "title": "Pick a store", "project": "p",
+            "column_name": "in_progress", "session_id": session,
+            "decision_question": question]
+        if choices {
+            card["decision_choices"] = [
+                "question": "Which store?", "more": true, "risky": risky,
+                "options": [["label": "SQLite", "detail": "d", "answer": "Use SQLite"],
+                            ["label": "Files", "detail": "", "answer": "Use files"]]]
+        }
+        return try snapshot {
+            var board = $0["board"] as? [String: Any] ?? [:]
+            board["available"] = true
+            board["cards"] = [card]
+            $0["board"] = board
+        }
+    }
+
+    static var parkedItem: InboxItem {
+        item(.decision, "Pick a store", card: "c-store", project: "p")
+    }
+
     static var question: InboxItem {
         item(.question, "Cipher", session: "cipher-1", project: "pocket-weather", since: 100)
     }

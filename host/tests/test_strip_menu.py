@@ -169,6 +169,11 @@ def test_a_refusal_after_the_menu_closed_is_one_notification(app):
     _end(app, "refused", B.ALREADY_ANSWERED)
     assert app._notifier.of("failed")[-1] == (
         "failed", "cipher-1", "", "This was already answered.")
+    # A parked question on a card nobody works on has no session to name.
+    app._on_panel_action("held_press", dict(HELD, id="a-2", session_id=""))
+    _end(app, "refused", "That card is gone.", ident="a-2")
+    assert app._notifier.of("failed")[-1] == (
+        "failed", "", "That card is gone.", N.FAILED_TITLE)
 
 
 def test_the_menu_open_again_takes_its_undo_back_quietly(app):
@@ -184,8 +189,11 @@ def _undo(app):
 
 
 def test_undo_crosses_as_an_id(app):
-    app._on_panel_action("held_press", dict(HELD))
-    _undo(app)
+    # From macOS's own door, for a card nobody works on: no session to name.
+    app._on_panel_action("held_press", dict(HELD, session_id=""))
+    door = object.__new__(N.Notifier)
+    door._on_action = app._on_notification_action
+    door._handle_response(N.ACTION_UNDO, {"session_id": "", "held": IDENT})
     assert app._panel.calls == [("undo_press", "a-1")]
     _end(app, "undone")
     assert app._notifier.of("failed") == []
@@ -226,7 +234,7 @@ def test_stop_everything_takes_the_undo_down(app):
 
 @pytest.mark.parametrize("value", [
     None, "a-1", {}, {**HELD, "id": 7}, {**HELD, "id": "a b"}, {**HELD, "id": "x" * 65},
-    {**HELD, "words": ["x"]}, {**HELD, "words": "\n"}, {**HELD, "session_id": ""},
+    {**HELD, "words": ["x"]}, {**HELD, "words": "\n"},
     {**HELD, "session_id": "s" * 201}])
 def test_a_line_that_is_not_a_held_press_does_nothing(app, value):
     app._on_panel_action("held_press", value)

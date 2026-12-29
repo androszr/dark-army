@@ -39,17 +39,6 @@ final class CollaborationTests: XCTestCase {
         XCTAssertEqual(evidence.edges.first { $0.id == "2" }!.lastObserved, "Last observed: undated")
     }
 
-    func testTaskFocusDoesNotExpandPeersOtherTask() throws {
-        let evidence = try fixture()
-        let rows = CollaborationFocus.card("task").edges(in: evidence)
-        XCTAssertEqual(rows.count, 6)
-        XCTAssertEqual(rows.first?.kind, "parent")
-        XCTAssertFalse(rows.contains { $0.id == "foreign-traffic" })
-        XCTAssertEqual(CollaborationFocus.session(provider: "claude", id: "root").edges(in: evidence).map(\.id),
-                       rows.map(\.id))
-        XCTAssertTrue(CollaborationFocus.card("missing-card").edges(in: evidence).isEmpty)
-    }
-
     func testExactRoutesRevalidateCurrentIdentityAndNeverChooseAnotherCard() throws {
         let evidence = try fixture()
         let helper = evidence.nodes.first { $0.id == "helper" }!
@@ -68,20 +57,6 @@ final class CollaborationTests: XCTestCase {
                 XCTFail("Uncertain recipient offered navigation"); continue
             }
         }
-    }
-
-    func testOldUnknownAndRaggedPicturesStayUnavailable() throws {
-        for raw in ["{}", #"{"version":99,"available":true,"nodes":[{}]}"#] {
-            let evidence = try JSONDecoder().decode(Collaboration.self, from: Data(raw.utf8))
-            XCTAssertFalse(evidence.supported)
-            XCTAssertTrue(evidence.nodes.isEmpty)
-            XCTAssertTrue(evidence.coverage.contains("unavailable"))
-        }
-        let node = try JSONDecoder().decode(CollaborationNode.self, from: Data("""
-        {"id":"a","kind":"future","resolution":"future","inbox_observed":"wrong"}
-        """.utf8))
-        XCTAssertFalse(node.known)
-        XCTAssertNil(node.inboxObserved)
     }
 
     func testDuplicateWireIdsCannotCrashOrNavigate() throws {

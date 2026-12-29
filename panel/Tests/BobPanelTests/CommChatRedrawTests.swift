@@ -304,17 +304,25 @@ final class CommChatRedrawTests: XCTestCase {
         settle(host, nil, "the chat never held still after hosting")
         let ask = try JSONDecoder().decode(ChiefAsk.self, from: Data(
             #"{"id": "a", "question": "Which?", "options": [{"label": "One"}]}"#.utf8))
+        // The same frame also says which card started the row.
+        let card = try JSONDecoder().decode(BoardCard.self, from: Data(
+            #"{"id": "c1", "title": "Fix the chat", "summary": "It says nothing."}"#.utf8))
         func push() {
             frames += 1
             var snap = Snapshot()
             snap.generatedAt = Double(frames)
-            snap.agents.running = [agent(session), agent(other)]
+            var mine = agent(session)
+            mine.originBy = "card-start"
+            mine.originCard = card.id
+            snap.agents.running = [mine, agent(other)]
+            snap.board.cards = [card]
             snap.mission.chiefAsks = [ask]
             client.apply(snap, normalized: "frame-\(frames)-asks", via: "test")
         }
         zero()
         push()
         settle(host, nil, "the chat never held still after the queue moved")
+        XCTAssertEqual(CommRowFeed.shared.box(session).facts.request?.title, "Fix the chat")
         #if DEBUG
         XCTAssertEqual(MissionChatPane.bodyEvaluations, 1, reading("queue"))
         #endif
