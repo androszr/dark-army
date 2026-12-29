@@ -21,7 +21,8 @@ from tests.test_chief_agent import _pool, chief_checkout  # noqa: F401
 from tests.test_mission_control import (  # noqa: F401 — fixtures
     _close_all, _enrol, _real_spawn, checkout, daemon)
 from tests.test_mission_local import _ready
-from tests.test_steering_daemon import endings, held_lane
+from tests.test_steering_daemon import (endings, held_lane,  # noqa: F401
+                                        phones)
 
 REPO = Path(__file__).resolve().parents[2]
 ASK = ("Done. Question for the Chief Agent: Which folder?\n"
@@ -537,25 +538,6 @@ async def test_direct_route_reaches_the_lead_and_not_the_chief(
 
 
 @pytest.mark.asyncio
-async def test_direct_route_to_a_busy_lead_waits_in_its_line(
-        daemon, monkeypatch):
-    d, _store = daemon
-    await _asked(d, monkeypatch)
-    ask = _by(d, session_id="l1")[0]
-    monkeypatch.setattr(d, "_delegate_free", lambda entry, **kw: False)
-    queued = []
-    monkeypatch.setattr(d, "_delegate_queue", lambda *a, **kw: (
-        queued.append(a) or (True, "busy; queued")))
-    reply = AsyncMock(return_value=(True, ""))
-    monkeypatch.setattr(d, "reply_to_session", reply)
-    ok, detail = await d.chief_queue_answer(ask_id=ask["id"], text="  my own  ")
-    assert ok, detail
-    reply.assert_not_awaited()
-    assert queued and queued[0][1] == "mission" and queued[0][2] == "main"
-    assert "my own" in queued[0][3]
-
-
-@pytest.mark.asyncio
 async def test_direct_route_to_a_closed_tab_goes_through_the_chief(
         daemon, monkeypatch):
     d, _store = daemon
@@ -694,44 +676,6 @@ async def test_answers_are_validated(daemon, monkeypatch):
     assert not ok
     reply.assert_not_awaited()
     assert len(d.chief_asks_snapshot()) == 1
-
-
-@pytest.mark.asyncio
-async def test_a_group_answers_only_its_bulk_items_with_option_one(
-        daemon, monkeypatch):
-    d, _store = daemon
-    _as_bob(d, monkeypatch)
-    state = d._chief_state()
-
-    def item(i, lane, options):
-        return {"id": i, "session_id": f"l{i}", "target": "mission",
-                "who": "Lead", "question": f"Q{i}?", "about": "",
-                "options": options, "at": 1.0, "lane": lane,
-                "source": "delegate", "group": "G", "group_label": "G",
-                "expires_at": 0.0, "card_id": "", "reminded": False}
-    one = [{"label": "Yes", "detail": ""}]
-    state["open_asks"] = [item("1", "blocking", one), item("2", "blocking", one),
-                          item("3", "risky", one)]
-    d._chief_state()["open_asks"][2]["group"] = "R"
-    monkeypatch.setattr(d, "_delegate_pool", lambda target: [
-        {"tab": f"t{i}", "session_id": f"l{i}", "label": f"tab t{i}"}
-        for i in "123"])
-    sent: list = []
-
-    async def send(bob, sid, target, text, label, **kw):
-        sent.append((sid, text))
-        return True, ""
-
-    monkeypatch.setattr(d, "_delegate_free", lambda entry, **kw: True)
-    monkeypatch.setattr(d, "_delegate_send", send)
-    ok, detail = await d.chief_queue_answer(group="G", surface="phone")
-    assert ok, detail
-    assert sorted(s for s, _ in sent) == ["l1", "l2"]
-    assert [a["id"] for a in state["open_asks"]] == ["3"]
-    ok, _ = await d.chief_queue_answer(group="R")        # risky: never bulk
-    assert not ok
-    ok, _ = await d.chief_queue_answer(group="G", ask_id="3")
-    assert not ok
 
 
 @pytest.mark.asyncio
@@ -966,30 +910,6 @@ async def test_two_answers_to_one_lead_arrive_one_after_the_other(
 
 
 @pytest.mark.asyncio
-async def test_the_line_holds_the_tab_while_it_types(daemon, monkeypatch):
-    d, _store = daemon
-    state = _leads(d, monkeypatch, _ask_item("1", "l1"))
-    held: list = []
-
-    async def reply(sid, text):
-        held.append(set(state.get("taking", set())))
-        return True, ""
-
-    monkeypatch.setattr(d, "reply_to_session", reply)
-    real_sleep = asyncio.sleep
-    monkeypatch.setattr(asyncio, "sleep", lambda s: real_sleep(0))
-    d._delegate_queue("bob", "mission", "main", "words", "tab main",
-                      kind="answer")
-    try:
-        for _ in range(50):
-            await real_sleep(0)
-        assert held == [{"main"}]
-        assert state["taking"] == set()
-    finally:
-        _cancel_lines(d)
-
-
-@pytest.mark.asyncio
 async def test_two_answers_to_different_leads_do_not_wait_for_each_other(
         daemon, monkeypatch):
     d, _store = daemon
@@ -1050,32 +970,226 @@ async def test_one_question_answered_twice_at_once_is_delivered_once(
     assert reply.await_count == 1
 
 
+def _typing(d, monkeypatch, refuse=()):
+    """Only the last step before typing is made up; the lanes are real."""
+    typed: list = []
+
+    async def body(sid, text):
+        if sid in refuse:
+            return False, "no terminal"
+        typed.append((sid, text))
+        return True, ""
+
+    monkeypatch.setattr(d, "_reply_to_session_now", body)
+    return typed
+
+
+async def _press(d, device, token, **kw):
+    """One sealed press from an iPhone, as the sealed door opens it."""
+    with steering.calling(steering.Caller(
+            "phone", steering.dedupe_digest(device, token), device=device)):
+        return await d.chief_queue_answer(surface="phone", **kw)
+
+
+def _sids(typed):
+    return sorted(sid for sid, _ in typed)
+
+
+def _three_leads(d, monkeypatch):
+    _as_bob(d, monkeypatch, {"main": "l1", "t2": "l2", "t3": "l3"})
+    state = d._chief_state()
+    state["open_asks"] = [_ask_item(i, f"l{i}", f"Q{i}?") for i in "123"]
+    return state
+
+
+@pytest.mark.asyncio
+async def test_one_phone_press_types_every_answer_of_its_group(
+        daemon, monkeypatch, phones):
+    d, _store = daemon
+    phone = phones[1]
+    both = lambda: [_ask_item("1", "l1"), _ask_item("2", "l2")]
+    state = _leads(d, monkeypatch, *both())
+    typed = _typing(d, monkeypatch)
+    got = await _press(d, phone, "group-1", group="G")
+    assert got == (True, "answered 2") and _sids(typed) == ["l1", "l2"]
+    # The same press again, even with the questions back: nothing more typed.
+    state["open_asks"] = both()
+    state["delegations"].clear()
+    assert await _press(d, phone, "group-1", group="G") == got
+    assert len(typed) == 2
+    # Three of the Chief Agent's own; a risky one is never in a group.
+    typed.clear()
+    state["open_asks"] = [
+        dict(_ask_item(i, "bob", f"Chief {i}?"), source="chief", target="")
+        for i in "345"] + [dict(_ask_item("9", "l1", "Push?"), lane="risky")]
+    got = await _press(d, phone, "group-2", group="G")
+    assert got == (True, "answered 3") and _sids(typed) == ["bob"] * 3
+    assert [a["id"] for a in state["open_asks"]] == ["9"]
+    ok, _ = await _press(d, phone, "group-3", group="G", ask_id="9")
+    assert not ok and len(typed) == 3
+    # Two several-part questions answered in the same words are both typed.
+    part = {"header": "Which", "options": [{"label": "Yes", "detail": ""},
+                                           {"label": "No", "detail": ""}]}
+    state["open_asks"] = [
+        dict(_ask_item(i, "bob", q), source="chief", target="",
+             questions=[dict(part, question=q), dict(part, question=q)])
+        for i, q in (("6", "Ship A?"), ("7", "Ship B?"))]
+    typed.clear()
+    assert await _press(d, phone, "group-4", group="G") == (True, "answered 2")
+    assert len(typed) == 2 and typed[0] == typed[1]
+
+
+@pytest.mark.asyncio
+async def test_a_group_cut_short_by_a_restart_types_the_rest_once(
+        daemon, monkeypatch, phones, tmp_path):
+    d, store = daemon
+    phone = phones[1]
+    monkeypatch.setattr(steering, "STEER_REPLAY_SETTLE_SECONDS", 0)
+    _three_leads(d, monkeypatch)
+    typed = _typing(d, monkeypatch)
+    _gate, held = await held_lane(d, "l2")
+    press = asyncio.ensure_future(_press(d, phone, "cut", group="G"))
+    for _ in range(3000):       # one typed, one written down, one not begun
+        if any(r["session_id"] == "l2" for r in store.steer_queued()):
+            break
+        await asyncio.sleep(0.01)
+    assert _sids(typed) == ["l1"]
+    await d._steering_lanes().stop()
+    await asyncio.gather(press, held)
+    await d._chief_saves_done()
+
+    from dark_army_daemon.daemon import BobDaemon
+    d2 = BobDaemon(sessions_path=tmp_path / "sessions2.json")
+    d2._board = store
+    _as_bob(d2, monkeypatch, {"main": "l1", "t2": "l2", "t3": "l3"})
+    later = _typing(d2, monkeypatch)
+    await d2.recover_actions()
+    await d2.recover_steering()
+    assert await _press(d2, phone, "cut", group="G") == (True, "answered 2")
+    await d2._steering_lanes().drained()
+    assert _sids(typed + later) == ["l1", "l2", "l3"]
+
+    # A group of two, cut after the first: the lone one left is still typed.
+    state = d2._chief_state()
+    state["open_asks"] = [_ask_item("4", "l1", "Q4?"),
+                          _ask_item("5", "l2", "Q5?")]
+    state["delegations"].clear()
+    real = d2._queue_answer_item
+
+    async def dies(item, *args, **kw):
+        if item["id"] == "5":
+            raise asyncio.CancelledError
+        return await real(item, *args, **kw)
+
+    monkeypatch.setattr(d2, "_queue_answer_item", dies)
+    with pytest.raises(asyncio.CancelledError):
+        await _press(d2, phone, "two", group="G")
+    await d2._chief_saves_done()
+    d3 = BobDaemon(sessions_path=tmp_path / "sessions3.json")
+    d3._board = store
+    _as_bob(d3, monkeypatch, {"main": "l1", "t2": "l2", "t3": "l3"})
+    last = _typing(d3, monkeypatch)
+    state = d3._chief_state()
+    state["open_asks"].append(_ask_item("6", "l3", "Joined since?"))
+    nothing = (False, "nothing in that group can be answered together")
+    assert await _press(d3, phone, "two", group="G") == (True, "answered 1")
+    assert _sids(last) == ["l2"]
+    assert [a["id"] for a in state["open_asks"]] == ["6"]
+    # The Mac, and a new press, still need two.
+    assert await d3.chief_queue_answer(group="G") == nothing
+    assert await _press(d3, phone, "new", group="G") == nothing
+
+
+@pytest.mark.asyncio
+async def test_a_busy_leads_line_types_every_phone_answer_and_what_follows(
+        daemon, monkeypatch, phones):
+    d, _store = daemon
+    gone, kept = phones
+    state = _leads(d, monkeypatch, _ask_item("1", "l1", "First?"),
+                   _ask_item("2", "l1", "Second?"),
+                   _ask_item("3", "l1", "Third?"))
+    typed: list = []
+    held: list = []
+
+    async def body(sid, text):
+        held.append(set(state.get("taking", set())))
+        typed.append(text)
+        return True, ""
+
+    monkeypatch.setattr(d, "_reply_to_session_now", body)
+    ready = []
+    monkeypatch.setattr(d, "_delegate_ready",
+                        lambda sid, addressed=False: bool(ready))
+    # Before the line's task starts: its two-second look costs nothing here.
+    real_sleep = asyncio.sleep
+    monkeypatch.setattr(asyncio, "sleep", lambda s: real_sleep(0))
+    try:
+        pressed = [
+            await _press(d, gone, "a", ask_id="1", option=1),
+            await _press(d, kept, "b", ask_id="2", text="  my own  "),
+            await _press(d, kept, "c", ask_id="3", option=1)]
+        assert all(ok and chief.HANDS_OVER in said for ok, said in pressed)
+        d._delegate_queue("bob", "mission", "main", "the later hand-off",
+                          "tab main")
+        assert not typed
+        assert chief._clean_entry(state["queued"]["main"][0])["device"] == gone
+        ok, detail = d.unpair_device(gone)
+        assert ok, detail
+        ready.append(True)
+        for _ in range(3000):
+            if len(typed) == 3 and not state["queued"].get("main"):
+                break
+            state["delegations"].clear()          # the Lead finishes
+            await real_sleep(0.001)
+    finally:
+        _cancel_lines(d)
+    assert [("Second?" in typed[0] and "my own" in typed[0]),
+            "Third?" in typed[1], "the later hand-off" in typed[2]] == [True] * 3
+    assert not any("First?" in t for t in typed)
+    assert held == [{"main"}] * 3
+    assert steering.STEER_REMOVED_REFUSAL in "".join(state["lines"])
+
+
 @pytest.mark.asyncio
 async def test_a_partly_refused_group_says_the_count_then_the_reason(
-        daemon, monkeypatch):
+        daemon, monkeypatch, phones):
     """The phone reads this shape (`ReceiptLedger.queuePartialReason`)."""
     d, _store = daemon
-    state = _leads(d, monkeypatch, _ask_item("1", "l1"), _ask_item("2", "l2"))
-
-    async def reply(sid, text):
-        return (True, "") if sid == "l1" else (False, "no terminal")
-
-    monkeypatch.setattr(d, "reply_to_session", reply)
-    ok, detail = await d.chief_queue_answer(group="G", surface="phone")
-    assert ok
-    assert detail.startswith("answered 1; ") and "no terminal" in detail
-    assert [a["id"] for a in state["open_asks"]] == ["2"]
-
-    # One that waits is not counted as answered, and the reason still reads.
-    async def waits(sid, text):
-        return ((True, steering.STEER_QUEUED_NOTE) if sid == "l1"
-                else (False, "no terminal"))
-
-    monkeypatch.setattr(d, "reply_to_session", waits)
-    state["open_asks"] = [_ask_item("3", "l1"), _ask_item("4", "l2")]
+    phone = phones[1]
+    monkeypatch.setattr(steering, "STEER_REPLY_WAIT_SECONDS", 0.2)
+    # A group needs two members, so two are refused and two asked again.
+    _as_bob(d, monkeypatch, {"main": "l1", "t2": "l2", "t3": "l3", "t4": "l4"})
+    state = d._chief_state()
+    state["open_asks"] = [_ask_item(i, f"l{i}", f"Q{i}?") for i in "1234"]
+    seen = _events(d, monkeypatch)
+    refuse = {"l2", "l4"}
+    typed = _typing(d, monkeypatch, refuse)
+    gate, held = await held_lane(d, "l3")
+    got = await _press(d, phone, "partly-1", group="G")
+    assert got == (
+        True, "answered 1; no terminal; 1 still waiting, not typed yet")
+    assert [a["id"] for a in state["open_asks"]] == ["2", "4"]
+    assert [p for n, p in seen if n == "queue_group_answered"] == [
+        {"surface": "phone", "members": 4, "typed": 1, "waiting": 1,
+         "refused": 2}]
+    # The same press again is the recorded refusal; a new one types it.
+    refuse.clear()
+    assert await _press(d, phone, "partly-1", group="G") == (
+        False, "no terminal")
+    assert _sids(typed) == ["l1"]
+    assert await _press(d, phone, "partly-2", group="G") == (
+        True, "answered 2")
+    assert _sids(typed) == ["l1", "l2", "l4"]
+    # One that waits, with nothing refused: no "; ", which an iPhone reads as
+    # a failed press.
+    state["open_asks"] = [_ask_item("4", "l3", "Q4?"),
+                          _ask_item("5", "l1", "Q5?")]
     state["delegations"].clear()
-    ok, detail = await d.chief_queue_answer(group="G", surface="phone")
-    assert ok and detail.startswith("answered 0; no terminal; 1 still waiting")
+    assert await _press(d, phone, "partly-3", group="G") == (
+        True, "answered 1, 1 still waiting, not typed yet")
+    gate.set()
+    await held
+    await endings(d)
 
 
 # --- card codes become card names (`plans/2026-12-22-queue-names-cards.md`) --

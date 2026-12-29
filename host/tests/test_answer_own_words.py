@@ -316,8 +316,11 @@ def test_the_words_reach_no_intent_capture_or_event(monkeypatch):
 
 def test_one_event_per_run_with_the_door_and_a_bucket(monkeypatch):
     d = _daemon(monkeypatch, FakeScreen(focus=3))
-    with steering.calling(steering.Caller("phone", "x")):
-        ok, _ = asyncio.run(d.answer_question("s1", "tu_1", -1, other_text=WORDS))
+    async def press():
+        with steering.calling(steering.Caller("phone", "x")):
+            return await d.answer_question("s1", "tu_1", -1, other_text=WORDS)
+
+    ok, _ = asyncio.run(press())
     assert ok
     assert _events(d) == [{"door": "phone", "outcome": "typed",
                            "chars_bucket": "lt_50"}]
