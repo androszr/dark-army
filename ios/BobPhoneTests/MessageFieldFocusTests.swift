@@ -418,9 +418,11 @@ final class MessageFieldFocusTests: XCTestCase {
         field.box.room = 250
         field.settle()
         XCTAssertEqual(height(), 4 * pitch, accuracy: 2, "a short screen")
+        field.close()
+        try checkAFingersScrollSettlesWhereItLeftNotAtTheCaret()
     }
 
-    func testAFingersScrollSettlesWhereItLeftNotAtTheCaret() throws {
+    private func checkAFingersScrollSettlesWhereItLeftNotAtTheCaret() throws {
         let field = try MessageFieldHarness(width: 393)
         defer { field.close() }
         field.drafts.setText(String(repeating: "one more line of words\n", count: 20),
