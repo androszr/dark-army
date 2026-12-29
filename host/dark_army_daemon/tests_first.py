@@ -10,6 +10,10 @@ Pure standard library, so it runs under any project's own `python3` (3.9
 included). It carries no double-brace placeholder, because the pack renderer
 substitutes those in every template file.
 
+A restarted card may hold product files an earlier run left
+(`pre-ship-inherited.txt`, written by `gate.sh snapshot`): no test can be
+shown to have failed before those, and the record says so (`inherited`).
+
 The CLI (`red`, `none`, `check`) is the implementer's and the verifier's
 helper: the implementer runs the plan's tests before any product code and
 saves a record that they failed; the verifier reads the record. The line it
@@ -33,6 +37,7 @@ from datetime import datetime
 RECORD_NAME = "tests-first.json"
 LOG_NAME = "tests-first-red.log"
 BASELINE_NAME = "pre-ship-status.txt"
+INHERITED_NAME = "pre-ship-inherited.txt"
 RECORD_VERSION = 1
 RED_TIMEOUT_SECONDS = 1800
 MIN_REASON = 10
@@ -102,14 +107,57 @@ def _baseline_paths(scratch) -> set:
     return paths
 
 
+def file_digest(root, path) -> str:
+    """A file's fingerprint, or `absent`; a link is its target, a nested
+    repository `dir`."""
+    full = os.path.join(root, path)
+    try:
+        if os.path.islink(full):
+            data = os.fsencode(os.readlink(full))
+        elif os.path.isdir(full):
+            return "dir"
+        elif not os.path.exists(full):
+            return "absent"
+        else:
+            with open(full, "rb") as fh:
+                data = fh.read()
+    except OSError:
+        return "unreadable"
+    return hashlib.sha256(data).hexdigest()
+
+
+def _inherited(scratch) -> dict:
+    """`{path: fingerprint}` of what an earlier run of this card left."""
+    found = {}
+    try:
+        with open(os.path.join(scratch, INHERITED_NAME), encoding="utf-8",
+                  errors="surrogateescape") as fh:
+            lines = fh.read().split("\n")
+    except OSError:
+        return found
+    for line in lines:
+        digest, gap, path = line.partition("  ")
+        if gap and path:
+            found[path] = digest
+    return found
+
+
+def _left_as_inherited(root, scratch) -> list:
+    """The inherited files nothing has changed since, when a product file is
+    among them; else nothing, so tests the earlier run wrote before any
+    product code still count."""
+    left = sorted(p for p, digest in _inherited(scratch).items()
+                  if not p.startswith(_NOT_PRODUCT)
+                  and file_digest(root, p) == digest)
+    return left if any(not is_test_path(p) for p in left) else []
+
+
 def _changed_paths(root, scratch) -> list:
     found = set()
-    for out in (_git(root, "diff", "--name-only", "HEAD"),
-                _git(root, "ls-files", "--others", "--exclude-standard")):
-        for line in out.splitlines():
-            if line.strip():
-                found.add(line.strip())
-    return sorted(found - _baseline_paths(scratch))
+    for out in (_git(root, "diff", "-z", "--name-only", "HEAD"),
+                _git(root, "ls-files", "-z", "--others", "--exclude-standard")):
+        found.update(p for p in out.split("\0") if p)
+    return sorted((found - _baseline_paths(scratch)) | set(_inherited(scratch)))
 
 
 def _digest(root, tests) -> str:
@@ -165,7 +213,8 @@ def cmd_red(args) -> int:
         print("TESTS-FIRST: refused - no test command after --")
         return 2
     root = _root(args.root)
-    changed = _changed_paths(root, scratch)
+    left = _left_as_inherited(root, scratch)
+    changed = [p for p in _changed_paths(root, scratch) if p not in left]
     tests = sorted(p for p in changed if is_test_path(p))
     others = sorted(p for p in changed if not is_test_path(p)
                     and not p.startswith(_NOT_PRODUCT))
@@ -216,6 +265,8 @@ def cmd_red(args) -> int:
         "others": others, "tail": output.splitlines()[-TAIL_LINES:],
         "reason": "",
     }
+    if left:
+        record["inherited"] = left
     _write_record(scratch, record)
     print("TESTS-FIRST: recorded - %d test file(s) red (exit %d)"
           % (len(tests), code))
@@ -232,15 +283,24 @@ def cmd_none(args) -> int:
               "characters" % MIN_REASON)
         return 2
     root = _root(args.root)
+    left = [p for p in _left_as_inherited(root, args.scratch)
+            if not is_test_path(p)]
     record = {
-        "v": RECORD_VERSION, "kind": "none", "at": _now(),
+        "v": RECORD_VERSION, "kind": "inherited" if left else "none",
+        "at": _now(),
         "head": _git(root, "rev-parse", "HEAD").strip(),
         "cwd": os.path.relpath(os.getcwd(), root), "command": [], "exit": 0,
         "log": "", "tests": [], "tests_digest": "", "others": [], "tail": [],
         "reason": reason,
     }
+    if left:
+        record["inherited"] = left
     _write_record(args.scratch, record)
-    print("TESTS-FIRST: none - %s" % reason)
+    if left:
+        print("TESTS-FIRST: inherited - %d product file(s) from an earlier "
+              "run; %s" % (len(left), reason))
+    else:
+        print("TESTS-FIRST: none - %s" % reason)
     return 0
 
 
@@ -272,6 +332,14 @@ def _field(record, key, default):
     return value if isinstance(value, type(default)) else default
 
 
+def _inherited_line(record) -> str:
+    count = len([p for p in _field(record, "inherited", [])
+                 if not is_test_path(p)])
+    return ("TESTS-FIRST: inherited — %d product file(s) were already here "
+            "from an earlier run, so red-before cannot be shown for them"
+            % count)
+
+
 def cmd_check(args) -> int:
     path = _record_path(args.scratch)
     if not os.path.exists(path):
@@ -289,6 +357,9 @@ def cmd_check(args) -> int:
     kind = record.get("kind")
     if kind == "none":
         print("TESTS-FIRST: none — %s" % _field(record, "reason", ""))
+        return 0
+    if kind == "inherited":
+        print(_inherited_line(record))
         return 0
     if kind != "red":
         print("TESTS-FIRST: invalid — unknown record kind")
@@ -308,6 +379,9 @@ def cmd_check(args) -> int:
     code = record.get("exit")
     if first:
         print("TESTS-FIRST: not-first — %s" % ", ".join(first))
+    elif _field(record, "inherited", []):
+        print("%s ; %d new test file(s) failed first"
+              % (_inherited_line(record), len(tests)))
     else:
         print("TESTS-FIRST: red-before — %d test file(s) failed (exit %s) "
               "at %s; no planned file had changed" % (len(tests), code, at))

@@ -1118,6 +1118,10 @@ What changed, and what it measured:
   error line, else nothing (the failure reader both helpers share,
   `docs/agent-pack.md`), so two different failures no longer compare equal.
   `host/tests/test_ship_gate.py` runs it on a throwaway repository.
+- **The snapshot knows a restart (28 Dec 2026).** `snapshot --plan` calls
+  `inherited.py`: in a card's own folder the baseline is the trunk commit, and
+  in a shared one only files an earlier run recorded and nobody changed are the
+  card's (`docs/card-worktrees.md`, *A card started again*).
 - **Three failure classes.** `YOURS` (the delta touches the test or its
   module, or a tree the test greps *and* the id is green at the baseline,
   or the id is green at the baseline),

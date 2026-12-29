@@ -74,7 +74,8 @@ TOOLING: dict[str, tuple[str, ...]] = {
                                 "host/tests/fixtures/ship_efficiency/"),
     # The briefs' words are `test_ship_gate_briefs.py`, which never sleeps.
     "test_ship_gate.py": (*_GATE, *_PACK_GATE, *_LINE, *_PICKER, ".gitignore",
-                          ".claude/agents/bc-verifier.md"),
+                          ".claude/agents/bc-verifier.md",
+                          ".claude/skills/buildidea/inherited.py"),
     "test_ship_gate_worktree.py": (*_GATE,),
     "test_simulator_lock.py": (*_GATE, *_PACK, *_LINE, *_PICKER,
                                "tools/landing_check.py", "tools/train_blame.py",

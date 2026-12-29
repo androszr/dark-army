@@ -177,9 +177,10 @@ locate is not a finding — say so separately under `Unverified concerns`.
 
 Review the packet's **delta identity** (`ship-delta-paths.txt`,
 `ship-delta.patch`): the tree against `baseline_head` and the baseline
-patches, staged and untracked included. A card branch (`card/`, `batch/`
-in `.worktrees/`) commits only after review: its delta is uncommitted
-work, never the branch against `main`. On `main` the tree is shared and
+patches, staged and untracked included, and what an earlier run of the
+card left, committed or not. A card branch (`card/`, `batch/`
+in `.worktrees/`) commits only after review: its delta is that,
+never the branch against `main`. On `main` the tree is shared and
 dirty. A file dirty at baseline and absent from `## Files to change` is
 the user's; one in both is this run's only for hunks not in the
 baseline. Never credit, blame or revert the rest. Open whatever the
