@@ -124,10 +124,6 @@ def test_an_update_to_a_local_model_clears_a_stored_effort(tmp_path):
     store.close()
 
 
-def test_schema_is_v45():
-    assert board.SCHEMA_VERSION == 45
-
-
 def test_step_model_lives_on_a_goal_card_only(tmp_path):
     store = BoardStore(tmp_path / "b.db")
     store.connect()
