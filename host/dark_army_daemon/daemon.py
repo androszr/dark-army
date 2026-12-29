@@ -13741,8 +13741,8 @@ class BobDaemon(BoardVerbsMixin, CardSizeMixin, IssueVerbsMixin,
         except Exception:
             logger.warning("could not decide account hand-offs", exc_info=True)
         self._decide_limit_resumes(out)
-        # Which account each live Claude row came from, remembered
-        # (`launch_accounts.py`); nothing at all while no account is set up.
+        # Which account each live Claude row came from, and its latest
+        # reading, remembered (`launch_accounts.py`); Main's too.
         try:
             self._observe_account_readings(out)
         except Exception:
@@ -14521,9 +14521,9 @@ class BobDaemon(BoardVerbsMixin, CardSizeMixin, IssueVerbsMixin,
 
     def launch_account_readings(self, now: Optional[float] = None) -> dict:
         """`{id: reading + seen_at}` for Main and every registered account:
-        the newest live payload, else the ledger's remembered reading
-        (`launch_accounts.reading`), plus `seen_at` from the ledger or a live
-        session now. In-memory dicts only — read from the menu bar's limits
+        per window the best of the live payloads and the ledger's remembered
+        reading (`launch_accounts.reading`), plus `seen_at` from the ledger or a
+        live session now. In-memory dicts only — read from the menu bar's limits
         worker and from the loop at every launch, as
         `live_statusline_metrics` is."""
         from . import launch_accounts
@@ -14549,12 +14549,10 @@ class BobDaemon(BoardVerbsMixin, CardSizeMixin, IssueVerbsMixin,
         On the snapshot executor beside `_decide_limit_resumes`: `seen_at` is
         set the first time any live Claude row comes from an account (the
         credential-free sign its folder is signed in), and the reading is
-        replaced when a whole percent or a reset moved. Written only then.
-        Off and empty, it does nothing at all — not even the load."""
+        merged window by window. Main's is kept with no extra account too.
+        Written only when a whole percent or a reset moved."""
         from . import launch_accounts
         from . import limits as limits_mod
-        if not self.launch_accounts:
-            return
         if self._account_ledger is None:
             self._account_ledger = launch_accounts.load()
         ledger = self._account_ledger

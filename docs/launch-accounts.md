@@ -8,9 +8,9 @@ point here.
 
 **It is off until switched on.** With `launch_accounts_enabled` false no
 argv gets an account lead, no card records an account, no row carries
-`account`, and the account ledger is never even loaded. Remote Control and
-the session name (*Remote Control is on for every account*) do not depend on
-the switch.
+`account`. The account ledger is still kept, for Main's reading alone
+(*Readings and the ledger*). Remote Control and the session name (*Remote
+Control is on for every account*) do not depend on the switch.
 
 ## An account is a folder
 
@@ -270,8 +270,20 @@ account); the panel's footer draws a chip per account ("Claude · <label>");
 ## Readings and the ledger
 
 `launch_account_readings()` gives `{id: reading + seen_at}` for Main and every
-account: the newest live payload (`limits.pick_live`), else the remembered
-one; a window whose reset has passed reads 0. The ledger,
+account, Main with the switch off and with no extra account too. A reading is
+put together **window by window** (five-hour and weekly alike) from the live
+payloads and the remembered one (`limits.pick_live`): the later reset (in
+whole minutes) wins, with the same reset the higher percentage, because an
+idle chat sends old lines again under a new received time. That time decides
+only where a reset is missing: such a figure counts from the moment it
+arrived. So a line without a window never hides it, and an old line changes
+nothing. Signing one folder in to a different subscription looks the same: the
+old login's figure stands until its reset passes, if that is the later one.
+Each window keeps its percentage, reset and own time
+(`five_hour_received_at`, `seven_day_received_at`; `received_at` is the newest
+of them, and serves a file written before). A window whose reset has passed
+reads 0; so does one with no reset once it is older than the window is long
+(five hours, seven days). The ledger,
 `~/.dark-army/account-readings.json` (0600, in `paths._PRIVATE_FILES`), is
 written on the snapshot executor by `_observe_account_readings` only when a
 whole percent or a reset moved, or an account reports for the first time.
@@ -285,7 +297,9 @@ share — reads the account `_launch_account_for("claude", ceiling=share,
 unknown_holds=True)` chooses, and `_flush_goal_starts` passes the same share
 as `account_ceiling` to `dispatch_card` — an internal keyword, never read
 from a payload. For a goal an account with no reading **holds**: the gate
-cannot vouch for a budget it cannot see.
+cannot vouch for a budget it cannot see. With the switch off it reads Main's
+live rows and remembered reading the same way
+(`launch_accounts.reading`).
 
 ## Setting a folder up, and resync
 

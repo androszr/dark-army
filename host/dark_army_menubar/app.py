@@ -1971,7 +1971,7 @@ class BobCompanionApp(rumps.App, DaemonObserver):
         """Re-read the account's limit windows, off the main thread.
 
         The percentages come from the statusline payloads the tracked sessions
-        already report (`limits.pick_live` picks the freshest), so this costs no
+        already report (`limits.pick_live` picks per window), so this costs no
         network and no credential — but `limits.snapshot` also parses
         ``~/.claude.json``, which is a six-figure JSON file, and that must not
         happen on the thread drawing the menu bar twenty times a second.

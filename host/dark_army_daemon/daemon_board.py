@@ -15563,7 +15563,8 @@ class BoardVerbsMixin:
 
         With "Use more than one Claude account" off this is Main's, from the
         live Claude rows (`limits.claude_payloads` filters Grok and every
-        other account out), exactly as before. On, it is the account
+        other account out) and the remembered reading
+        (`launch_accounts.reading`). On, it is the account
         `_launch_account_for("claude", ceiling=share, unknown_holds=True)`
         chooses — the one `_flush_goal_starts` then launches on with the same
         ceiling — so the gate and the launch judge one account, at one share
@@ -15578,8 +15579,9 @@ class BoardVerbsMixin:
             self._agents_snapshot_cache or {})
         rows = [agent for group in snapshot.values() if isinstance(group, list)
                 for agent in group]
-        return goals.window_reading(limits.pick_live(
-            limits.claude_payloads(rows, account="")))
+        return goals.window_reading(launch_accounts.reading(
+            launch_accounts.MAIN_ID, limits.claude_payloads(rows, account=""),
+            self._account_ledger, time.time()))
 
     @staticmethod
     def _goal_share(goal: dict) -> int:

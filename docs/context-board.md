@@ -175,8 +175,8 @@ decision) names at most **one card per running goal** — goal card In
 progress, `board_dispatch` and `board_autostart` on, the charter fit
 (`_goal_allows`; an unfit one **fails closed**), deadline not passed, no more
 cards than its limit (`goals.card_limit`: 40, or up to 100 on the person's
-word), the five-hour window (`limits.pick_live` over
-Claude rows) under the charter's share with an unknown reading holding (a
+word), the five-hour window (`launch_accounts.reading`) under the
+charter's share with an unknown reading holding (a
 passed reset reads 0%), and no card of the goal In progress, preparing its
 worktree, queued, `run_active` or `goals.awaiting_merge` — the first
 planned Backlog card in the goal's root, in board order, whose
