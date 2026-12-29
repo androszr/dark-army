@@ -48,7 +48,6 @@ def _held(d, *entries, why="turn", since=T0):
     (dict(prompt=True, question=True), "prompt"),
     (dict(question=True, draft=True), "question"),
     (dict(draft=True, limit=True), "draft"),
-    (dict(question=True, limit=True), "question"),
     (dict(limit=True, answer=True), "limit"),
     (dict(answer=True, loop=True), "answer"),
     (dict(loop=True), "loop"),

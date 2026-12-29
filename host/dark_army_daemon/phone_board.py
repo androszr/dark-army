@@ -114,7 +114,8 @@ def stays_whole(card: dict) -> bool:
     shortened and never left out."""
     column = card.get("column_name")
     if card.get("review_running") or card.get("review_merge_running") \
-            or card.get("merge_fix_running") or card.get("review_merge_place"):
+            or card.get("merge_fix_running") or card.get("review_merge_place") \
+            or card.get("merge_spot"):
         return True
     if column == "done":
         # Its own old session or kind is no reason to keep a finished card;

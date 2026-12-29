@@ -424,12 +424,15 @@ async def test_the_hand_order_comes_back_after_a_restart(daemon):
     entry = {"verb": "review_merge", "why": "queued", "root": "/r"}
     d._card_press_waiting = {"a": {**entry, "since": 1.0e10},
                              "b": {**entry, "since": 1.0e10 + 1}}
-    d._merge_hand_order = {"/r": ("b", "a")}
+    d._merge_hand_order = {"/r": ("b", "a", "c")}
+    d._merge_hold_reasons = {"c": "waits for the restart"}
     await d._save_review_merge_state()
     _forget(d)
     d._merge_hand_order = {}
+    d._merge_hold_reasons = {}
     d._restore_review_merge_state()
     assert d._review_merge_line("/r") == ["b", "a"]
+    assert d._merge_hold_reasons == {"c": "waits for the restart"}
 
 
 def test_a_file_without_a_hand_order_or_with_a_bad_one_loads(daemon):
@@ -441,3 +444,7 @@ def test_a_file_without_a_hand_order_or_with_a_bad_one_loads(daemon):
     assert d._merge_hand_order == {"/t": ("x",)}
     d._restore_review_merge_state({"hand_order": ["x"]})
     assert d._merge_hand_order == {"/t": ("x",)}
+    d._restore_review_merge_state({"hand_reasons": ["x"]})
+    # Read back as public words, clipped.
+    d._restore_review_merge_state({"hand_reasons": {"a": 1, "b": "why\u202e"}})
+    assert d._merge_hold_reasons == {"b": "why"}

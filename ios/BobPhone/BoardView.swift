@@ -318,8 +318,12 @@ struct BoardView: View {
     private func thinLine(cards: [BoardCard], project: String) -> some View {
         let facts = menuFacts(cards: cards, project: project)
         let entries = BoardStageRule.menu(shownStage, facts)
+        let drawn = shownStage == .done ? doneDrawn(cards) : []
+        let needsYou = drawn.filter { $0.band == .needsYou }.count
+        let inLine = drawn.filter { $0.band == .line }.count
         let fact = BoardStageRule.fact(shownStage, count: cards.count,
-                                       mergeable: facts.mergeable)
+                                       mergeable: facts.mergeable,
+                                       needsYou: needsYou, inLine: inLine)
         if !fact.isEmpty || !entries.isEmpty {
             HStack(spacing: 8) {
                 Text(fact)
@@ -636,7 +640,16 @@ struct BoardView: View {
             }
         }
         ForEach(sections.groups, id: \.epic) { group in
-            epicRow(group, byId: byId)
+            if stage == .done {
+                bandHeading(group.epic)
+                ForEach(group.ids, id: \.self) { id in
+                    if let card = byId[id], let reading = readings[id] {
+                        cardRow(card, reading: reading, stage: stage)
+                    }
+                }
+            } else {
+                epicRow(group, byId: byId)
+            }
         }
         ForEach(sections.rest, id: \.self) { id in
             if let card = byId[id], let reading = readings[id] {
@@ -674,7 +687,48 @@ struct BoardView: View {
         BoardStageRule.sections(
             stage, cards: drawnMembers(stage, cards: cards),
             waiting: Set(readings.filter { $0.value.waitsOnPerson }.map(\.key)),
-            epics: Set(board.epics.map(\.id)))
+            epics: Set(board.epics.map(\.id)),
+            bands: stage == .done ? doneBands(cards) : [])
+    }
+
+    private static let bandKey = "band:"
+
+    private func doneDrawn(_ cards: [BoardCard]) -> [(card: BoardCard, band: DoneBand)] {
+        CardStateRule.doneOrder(cards) { client.boardReading($0) }
+    }
+
+    /// Done's groups. Sort by newest works inside Ready and Finished, a card
+    /// a Lead has still last among the ready ones.
+    private func doneBands(_ cards: [BoardCard]) -> [BoardStageRule.Group] {
+        let drawn = doneDrawn(cards)
+        return DoneBand.allCases.compactMap { band in
+            var members = drawn.filter { $0.band == band }.map(\.card)
+            if newestFirst && (band == .ready || band == .rest) {
+                let doneAt = Dictionary(members.map { ($0.id, $0.doneAt) },
+                                        uniquingKeysWith: { a, _ in a })
+                let held = Set(members.filter { CardStateRule.spot($0) != nil }.map(\.id))
+                let order = BoardStageRule.newestFirst(members.map(\.id), doneAt: doneAt)
+                let ids = order.filter { !held.contains($0) } + order.filter { held.contains($0) }
+                let byId = Dictionary(members.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
+                members = ids.compactMap { byId[$0] }
+            }
+            return members.isEmpty ? nil
+                : BoardStageRule.Group(epic: Self.bandKey + String(band.rawValue),
+                                       ids: members.map(\.id))
+        }
+    }
+
+    @ViewBuilder
+    private func bandHeading(_ key: String) -> some View {
+        if let raw = Int(key.dropFirst(Self.bandKey.count)),
+           let band = DoneBand(rawValue: raw) {
+            Text(band.title)
+                .lookFont(.detail, .semibold)
+                .foregroundStyle(band == .needsYou ? Look.warning : Look.muted)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .accessibilityAddTraits(.isHeader)
+                .modifier(BoardListRow())
+        }
     }
 
     /// The layout as it would be drawn now.
@@ -734,13 +788,19 @@ struct BoardView: View {
             ?? client.queueNote(for: card.id)?.text
             ?? nonEmpty(client.pipelineNotices[card.id])
             ?? nonEmpty(client.boardNotices[card.id]) ?? ""
+        // In the line the place stands where the portrait would.
+        let spot = stage == .done ? CardStateRule.spot(card) : nil
+        let place = spot.flatMap { ["line", "held"].contains($0.state) && $0.place > 0
+            ? $0.place : nil }
         var made = BoardTileFacts(
             card: card, reading: reading,
-            face: client.boardFace(card, lead: stage == .active), stage: stage,
+            face: place == nil ? client.boardFace(card, lead: stage == .active) : nil,
+            stage: stage,
             merged: card.mergeState == "merged", mark: mark, note: note,
             leaving: leaving, goalLine: card.goalLine, goalMark: card.goalMark,
             goalWarns: card.goalMarkTone == "warn",
             prepare: card.worktreePrepare)
+        made.place = place
         if let heldPress, let verb = CardPress.verb(of: heldPress) {
             made.heldWords = CardVerbWords.held(verb)
             made.heldSince = heldPress.since
@@ -889,7 +949,9 @@ struct BoardView: View {
             reviewMerge: showsReviewMerge(card),
             fix: showsFix(card),
             finish: PhoneCardSwipe.finishOffered(column: card.column,
-                                                 mergeState: card.mergeState))
+                                                 mergeState: card.mergeState),
+            mergeNext: board.queueWritable && card.column == "done"
+                && CardStateRule.offersMergeNext(card))
         facts.answer = PhoneCardAck.showsDecisionAnswer(card: card, board: board)
         facts.working = card.beingWorked
         facts.canSooner = board.parityVerbsWritable && sooner(card) != nil
@@ -908,6 +970,7 @@ struct BoardView: View {
 
     private func showsReviewMerge(_ card: BoardCard) -> Bool {
         board.mergeWritable
+            && CardStateRule.offersReviewMerge(card)
             && CardMerge.reviewMergeOffered(
                 column: card.column, branch: card.worktreeBranch,
                 running: card.reviewMergeRunning || card.reviewRunning,
@@ -984,6 +1047,9 @@ struct BoardView: View {
         case .refine: action = PhoneActions.boardRefine
         case .reviewMerge: action = PhoneActions.boardReviewMerge
         case .fix: action = PhoneActions.boardMergeFix
+        case .mergeNext:
+            action = PhoneActions.boardQueueMove
+            fields["before_id"] = "first"
         case .done:
             let done = PhoneCardSwipe.doneWrite(card: card, closes: true)
             send(card, action: done.action, fields: done.fields,

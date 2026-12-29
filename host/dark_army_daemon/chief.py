@@ -540,7 +540,8 @@ CHIEF_ANSWER_SECONDS = 600
 #: The kinds of milestone handed to the coordinating tab.
 COORDINATION_KINDS = ("decision", "planned",
                       "finished", "stopped", "merged", "merge_stopped",
-                      "limits_stopped", "cancelled", "taken_back")
+                      "limits_stopped", "cancelled", "taken_back",
+                      "merge_first")
 #: The kinds that add no `⇢` line: Bob already gets `⤴` and `⛔`.
 #: `cancelled` adds none either: the verb's own answer told him.
 SILENT_COORDINATION_KINDS = ("merged", "merge_stopped", "limits_stopped",
@@ -583,6 +584,9 @@ _COORDINATION_WHAT = {
                   "start, merge or push it"),
     "taken_back": ("the Chief Agent took it back from this tab. Stop working "
                    "on it; never start, merge or push it"),
+    "merge_first": ("the person wants this card next (Do next): press Review "
+                    "& merge (dark_army_review_merge) as soon as what held it "
+                    "is over \u2014 {ask}"),
 }
 
 
@@ -686,6 +690,7 @@ def coordination_line(kind: str, title: str, label: str = "") -> str:
     what = {"decision": "is answering its parked question",
             "planned": "is taking it on now its plan is attached",
             "finished": "is taking it on to Review & merge",
+            "merge_first": "is to merge it next",
             "stopped": "is looking into its stopped run"}.get(
                 kind, "has it")
     return (f"\u21e2 {who_of('mission', label)} {what}: "
@@ -3253,7 +3258,7 @@ def render(lines: list, limit: int = BRIEFING_CHARS,
 HELD_EXCERPT_CHARS = 80
 #: What a coordination record keeps across a restart, all but `at` text.
 _COORD_TEXT_KEYS = ("tab", "label", "brief", "column", "q_sig", "d_sig",
-                    "stop_sig", "merge_sig", "terminal")
+                    "stop_sig", "merge_sig", "terminal", "merge_first")
 #: The most "already carried to the Chief" digests kept, oldest dropped.
 MAX_DELIVERED_ASKS = 64
 #: Questions remembered as told per tab (`told` in `chief-lines.json`), and

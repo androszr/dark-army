@@ -35,6 +35,7 @@ CONSENT_WORDS = {
     "channel_enabled": "the session channel",
     "typed_reply": "typed replies",
     "board_dispatch": "starting sessions from the board",
+    "account_early_move_enabled": "moving agents before the limit",
 }
 
 # The row's place in words: the one string the launch notice quotes. Equal to

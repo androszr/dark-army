@@ -189,11 +189,11 @@ of three words per id:
   this tree: `git checkout` and `git reset` stay banned. List it under the
   `PRE-EXISTING:` report line and **never fix it** in this run; the helper
   keeps it out of `failing_ids` so it cannot trip the same-failure stop.
-- **IN-FLIGHT** — another run's half-built work: a candidate dirty now, clean
-  at this run's baseline, and absent from the delta — a grepped tree too
-  (`gate.sh` holds the list), even when this card touched one file of it.
-  List it under `IN-FLIGHT:`, never fix it, never count it; the last
-  run to finish is the one that must be green on the whole tree.
+- **IN-FLIGHT** — another run's half-built work (a candidate dirty now, clean
+  at this run's baseline, absent from the delta; grepped trees too, even one
+  this card touched), or a test green at baseline and red at clean HEAD, broken
+  by a commit landed since. List it under `IN-FLIGHT:`, never fix or count it;
+  the last run must leave the tree green.
 
 Only an id the baseline collected and executed can be PRE-EXISTING. A patch
 that no longer applies is `UNAVAILABLE`; classify then still checks the

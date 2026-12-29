@@ -400,7 +400,7 @@ or do (mirror the plan's `## What this does` register), then report:
 - plan path and verifier verdicts; never rewrite the accepted acceptance criteria
 - the lane (`Lane: fast|full`, with the line count) and which phases it skipped
 - the `PRE-EXISTING:` and `IN-FLIGHT:` ids with the helper's line for each;
-  an in-flight id names the other run's file, and it is that run's to fix
+  an in-flight id names the other run's file or commit, theirs to fix
 - files changed (`git diff --stat`), without the Phase 0 out-of-scope paths
   so the number means something
 - the implementer's `TESTS ADDED:` line (`docs/test-budget.md`)

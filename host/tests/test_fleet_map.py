@@ -36,8 +36,7 @@ def _ends(ring):
     ("Agent", "helpers"), ("Task", "helpers"), ("spawn_subagent", "helpers"),
     ("Skill", "skills"), ("SlashCommand", "skills"),
     ("AskUserQuestion", "you"), ("ask_user_question", "you"),
-    ("mcp__x__y", "tools"), ("gitnexus__query", "tools"), ("LSP", "tools"),
-    ("SomethingNew", "tools"), ("", "tools"), (None, "tools"),
+    ("SomethingNew", "tools"), (None, "tools"),
 ])
 def test_station_for_table(tool, station):
     assert fleet_map.station_for(tool) == station

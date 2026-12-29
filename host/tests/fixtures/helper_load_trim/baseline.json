@@ -1628,6 +1628,11 @@
    "home": ".claude/skills/buildidea/references/implement.md",
    "anchor": "files changed (`git diff --stat`), without the Phase 0 out-of-scope paths",
    "why": "the same rule in fewer words, to stay inside the reading budget"
+  },
+  "457e28c159ee": {
+   "home": ".claude/skills/buildidea/references/implement.md",
+   "anchor": "an in-flight id names the other run's file or commit, theirs to fix",
+   "why": "classify now also calls a test broken by a landed commit IN-FLIGHT, so the line names a commit too, in fewer words"
   }
  }
 }

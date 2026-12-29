@@ -371,7 +371,42 @@ precedence over `limit_resume`, is `docs/session-state-contract.md`,
 - **Where to.** `account_handoff.target`: the pinned account, then Main, then
   ready accounts in the person's order, never the source, each at least
   `HEADROOM_PERCENT` (10) under both limits. An unknown reading holds, except
-  for a usage-limit stop.
+  for a usage-limit stop. A move made before the limit chooses by most room
+  instead (next).
+- **Before the limit: the Chief Agent and Lead Agents.** With
+  `account_early_move_enabled` (on unless turned off, so upgrading with more
+  than one account on starts these moves with no press) and the master switch,
+  the Chief Agent's tab and Lead Agents' main terminal and tabs are moved
+  before their limit. The roles are `EARLY_ROLES` (`chief`, `lead`,
+  `lead_tab`): the Delivery Lead and Scout are tabs of the same kind and are
+  left out, as are card runs and ad-hoc terminals. The marks are
+  `EARLY_FIVE_HOUR_PERCENT` (80) and `EARLY_SEVEN_DAY_PERCENT` (93), never
+  later than the person's own two limits, on the account's current reading
+  (`early_trigger`); an unknown reading never moves. The target is
+  `roomiest`: the ready account with the lowest `usage_share` in whole
+  percents, both known windows under the marks and at least
+  `EARLY_MARGIN_POINTS` (20) less used than the account left; ties go to
+  `target`'s order. No Chief Agent hand-off may be open on the session. The
+  episode then rests until the session has been at a turn boundary (stopped,
+  no prompt, question or unread reply, no line from the person) for
+  `QUIET_SECONDS`; only then is it asked for its brief, and the successor
+  starts only once that reply's turn has ended. A session found `running`
+  again at the spawn, bind or close (a background watch counts) is
+  `turn_running`: before the bind the move pauses and tries later. A source
+  that no longer nears its limit at the launch ends it as `not_needed`. The
+  hold and the carry-over are those of *What is held and what follows*. It
+  does not bounce: a lineage is not moved again for 30 minutes, never back to
+  an account it left until that account's five-hour reset (in memory; five
+  hours when no reset is known), and a given-up early move is tried again only
+  after 30 minutes. While it rests it types nothing, holds no hand-off slot
+  and does not hold back a Lead's fresh start or `limit_resume`: a deliberate
+  exception to counting a paused episode, safe because every way out of
+  resting re-checks the one slot. It is dropped when its reason goes. With
+  this switch on, the Chief Agent or a Lead stopped on its usage limit is
+  moved (`rate_limit`, to `target`'s account) even with the hand-off switch
+  off. It is a fresh session with a brief and not `--resume`: the CLI's
+  `--allow-account-switch` works only with `--print`, and the transcript sits
+  under the account that started it.
 - **The brief.** The old session is asked once, after the kill-line and at a
   turn boundary, for a Markdown brief under nine headings; if it cannot
   answer in five minutes (or it is stopped on the usage limit) Dark Army
@@ -461,7 +496,9 @@ through `request_preference` to the menu-bar app's setters; a 200 means
 accepted and the phone holds its value until a snapshot shows it. With no
 section from the Mac, Your Mac draws no accounts. Adding, removing, repairing,
 signing in and the master switch stay at the desk; "Hand off running
-sessions now" is a Mac button (`account_handoff_now`).
+sessions now" is a Mac button (`account_handoff_now`), and the switch for
+moving the Chief Agent and Lead Agents before their limit is a Mac setting
+only.
 
 ## Helpers on another account
 
