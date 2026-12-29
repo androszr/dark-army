@@ -52,6 +52,9 @@ struct CommChatView: View {
     /// working sign over it (the Chief's and a lead's chat). False, the
     /// agent sheet: its own dock, permission card and working line.
     var asksInField: Bool = false
+    /// The agent sheet's chat asks in the field's place and still names the
+    /// step under way.
+    var showsStep: Bool = false
     /// The chat's reply size: the body type, growing with the person's text.
     @ScaledMetric(relativeTo: .body) private var replyBase: CGFloat = 17
     /// Whose message field folds the bar into the strip over this chat.
@@ -224,6 +227,61 @@ struct CommChatView: View {
         AgentSheetLead.questionText((row?.0.questionList ?? []).map(\.text))
     }
 
+    /// What the card that started this run asked: the one a card start
+    /// stamped, else the one bound to the session. A row with no stamp names a
+    /// card only where the provider stamps none (Codex, Grok): a Claude
+    /// session without one may be the person's own.
+    private var request: CommChat.CardRequest? {
+        guard let agent = row?.0 else { return nil }
+        let card: BoardCard?
+        if agent.originBy.hasPrefix("card-") {
+            card = client.boardCard(id: agent.originCard) ?? client.boardCard(forSession: session)
+        } else if agent.originBy.isEmpty, agent.provider != "claude" {
+            card = client.boardCard(forSession: session)
+        } else {
+            card = nil
+        }
+        guard let card else { return nil }
+        return CommChat.cardRequest(title: card.title, summary: card.summary,
+                                    cardKind: card.kind, originBy: agent.originBy,
+                                    refining: card.isRefining)
+    }
+
+    /// The card's own words at the top of its chat, never a bubble of the
+    /// person's.
+    private func requestBlock(_ request: CommChat.CardRequest) -> some View {
+        var spoken = ["From the card"]
+        if request.heading != spoken[0] { spoken.append(request.heading) }
+        spoken.append(request.title)
+        if !request.words.isEmpty { spoken.append(request.words) }
+        return VStack(alignment: .leading, spacing: 3) {
+            Text(request.heading)
+                .font(Theme.Text.meta.mono())
+                .foregroundStyle(ChatInk.dim)
+            Text(request.title)
+                .font(Theme.Text.body.mono(.semibold))
+                .foregroundStyle(ChatInk.text)
+            if !request.words.isEmpty {
+                Text(request.words)
+                    .font(Theme.Text.meta.mono())
+                    .foregroundStyle(ChatInk.dim)
+            }
+        }
+        .fixedSize(horizontal: false, vertical: true)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .accessibilityElement(children: .combine)
+        .accessibilityLabel(spoken.joined(separator: ". "))
+    }
+
+    /// An empty chat in words (`CommChat.quietTitle`).
+    private var quiet: String {
+        CommChat.quietTitle(name: name, running: running,
+                            asking: !(row?.0.questionList ?? []).isEmpty
+                                || client.snapshot.permissions.contains { $0.sessionId == session },
+                            steps: CommChat.liveStep(chatTurns).count,
+                            carded: request != nil)
+    }
+
     var body: some View {
         // With no actions of its own the alert draws the system's OK.
         page.picturePopup($picture, client: client)
@@ -236,6 +294,13 @@ struct CommChatView: View {
             refreshLine
             ScrollView {
                 ChatStack {
+                    let all = bubbles
+                    let start = CommChat.firstShown(bubbles: all, shown: shown,
+                                                    heldFrom: held.from)
+                    // The card's request stands first, before a word is read.
+                    let asked = request
+                    let opening = CommChat.openingId(all, request: asked)
+                    if let asked, start == 0 { requestBlock(asked) }
                     if bubbles.isEmpty, nothingSent {
                         if asksInField {
                             if let reason = failure { failedPage(reason) }
@@ -247,9 +312,6 @@ struct CommChatView: View {
                     }
                     // Only the newest bubbles are drawn: a long chat held
                     // whole made the phone slow and hungry.
-                    let all = bubbles
-                    let start = CommChat.firstShown(bubbles: all, shown: shown,
-                                                    heldFrom: held.from)
                     let _ = held.drew(from: all.indices.contains(start) ? all[start].id : nil)
                     let edgedId = CommChat.edged(all, baseline: baseline)
                     let shownReceipts = receipts
@@ -281,8 +343,9 @@ struct CommChatView: View {
                             CommPhoneDayDivider(label: CommChat.dayLabel(
                                 bubble.ts, now: Date().timeIntervalSince1970))
                         }
-                        bubbleView(bubble, opens: CommChat.opensRun(all, at: start + offset,
-                                                                    firstShown: start),
+                        bubbleView(CommChat.folded(bubble, opening: opening),
+                                   opens: CommChat.opensRun(all, at: start + offset,
+                                                            firstShown: start),
                                    edgedId: edgedId,
                                    run: (all, start + offset))
                             .id(bubble.id)
@@ -300,7 +363,7 @@ struct CommChatView: View {
                     }
                     ForEach(echoes) { echo in echoView(echo) }
                     ForEach(outgoing) { message in outgoingView(message) }
-                    if running, !asksInField {
+                    if running, !asksInField || showsStep {
                         ChatWorkingLine(step: CommChat.liveStep(chatTurns), ticking: selected, name: name)
                     }
                     // Under the working line while the turn runs, alone when
@@ -621,7 +684,24 @@ struct CommChatView: View {
 
     // MARK: the rows
 
-    private var empty: some View {
+    @ViewBuilder private var empty: some View {
+        if request != nil {
+            // The request says whose chat this is; the step line speaks
+            // while it runs.
+            VStack(alignment: .leading, spacing: 3) {
+                if !running { Text(quiet) }
+                if !emptyReason.isEmpty { Text(emptyReason) }
+            }
+            .font(Theme.Text.meta.mono())
+            .foregroundStyle(ChatInk.dim)
+            .fixedSize(horizontal: false, vertical: true)
+            .frame(maxWidth: .infinity, alignment: .leading)
+        } else {
+            introduction
+        }
+    }
+
+    private var introduction: some View {
         VStack(spacing: 12) {
             if isMission {
                 CommPhoneBadge(size: 44, nickname: row?.0.nickname ?? "")
@@ -698,9 +778,16 @@ struct CommChatView: View {
         .accessibilityElement(children: .combine)
     }
 
+    /// The Mac's reason there is nothing to read, "" where it is only that
+    /// the transcript is not written yet.
+    private var emptyReason: String {
+        let reason = client.conversationUnavailable[session] ?? ""
+        return reason == CommChat.noTranscriptYet ? "" : reason
+    }
+
     private var emptyHint: String {
-        if let reason = client.conversationUnavailable[session], !reason.isEmpty { return reason }
-        return isMission ? CommChat.emptyHint : "Nothing said here yet."
+        if !emptyReason.isEmpty { return emptyReason }
+        return isMission ? CommChat.emptyHint : quiet
     }
 
     /// The Claude app's shape: the person's words in a soft bubble on the

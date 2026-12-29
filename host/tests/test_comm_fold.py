@@ -14,8 +14,9 @@ from pathlib import Path
 
 import pytest
 
-from dark_army_daemon import (account_handoff, analytics_review, chief, goal_thread,
-                              mission, panel_analytics, phone_analytics, stuck_turn)
+from dark_army_daemon import (account_handoff, analytics_review, chief, dispatch,
+                              goal_thread, mission, panel_analytics, phone_analytics,
+                              stuck_turn)
 from tests import swift_build
 
 REPO = Path(__file__).resolve().parents[2]
@@ -52,6 +53,20 @@ NEGATIVES = [
 ]
 
 
+_CARD = {"title": "Fix the chat", "summary": "It says nothing.",
+         "plan_path": "/p/plan.md", "tool": "claude"}
+#: What Dark Army types to open a card's run, with the card's kind and the
+#: row's origin: each folds in a card's chat and nowhere else.
+OPENINGS = [
+    (dispatch.start_prompt(_CARD), "", "card-start"),
+    (dispatch.review_merge_prompt(_CARD, branch="card/x", trunk="main", worktree="/w"),
+     "", "card-review-merge"),
+    (dispatch.scout_prompt({**_CARD, "kind": "scout", "skill_missing": True}),
+     "scout", "card-start"),
+    (dispatch.refine_prompt({**_CARD, "tool": "codex"}), "", "card-refine"),
+]
+
+
 def lit(text):
     return json.dumps(text, ensure_ascii=False)
 
@@ -71,9 +86,22 @@ out["bubble"] = [folded.count, folded.first.map { $0.role == .person } ?? false,
                  folded.first?.id ?? -1, folded.first?.fold?.kind.rawValue ?? ""] as [Any]
 let typed = CommChat.chatBubbles([CommChat.Turn(seq: 8, kind: "user", ts: 1, text: "hi")])
 out["typed"] = typed.first?.fold == nil
+func opening(_ text: String, _ kind: String, _ origin: String, carded: Bool = true) -> Int {
+    let drawn = CommChat.chatBubbles([CommChat.Turn(seq: 0, kind: "user", ts: 1, text: text)])
+    let request = carded ? CommChat.cardRequest(title: "T", summary: "S", cardKind: kind,
+                                                originBy: origin, refining: false) : nil
+    let id = CommChat.openingId(drawn, request: request)
+    let fold = drawn.first.flatMap { CommChat.folded($0, opening: id).fold }
+    return fold?.kind == .opening ? id ?? -1 : -1
+}
+let openings: [(String, String, String)] = [%s]
+out["openings"] = openings.map { [opening($0.0, $0.1, $0.2),
+                                  opening($0.0, $0.1, $0.2, carded: false)] }
+out["typedFirst"] = opening("wait, use the other branch", "scout", "card-start")
 print(String(data: try! JSONSerialization.data(withJSONObject: out, options: [.sortedKeys]),
              encoding: .utf8)!)
-""" % (", ".join(lit(t) for _, t in KINDS), ", ".join(lit(t) for t in NEGATIVES))
+""" % (", ".join(lit(t) for _, t in KINDS), ", ".join(lit(t) for t in NEGATIVES),
+       ", ".join("(%s, %s, %s)" % tuple(map(lit, o)) for o in OPENINGS))
 
 
 @pytest.fixture(scope="module")
@@ -116,6 +144,10 @@ def test_the_person_s_own_words_are_never_folded(ran):
 def test_a_folded_bubble_keeps_its_role_and_id(ran):
     assert ran["bubble"] == [1, True, 7, "briefing"]
     assert ran["typed"] is True
+    # A card's opening folds in that card's chat, and a person's first words
+    # in a run whose slash line was dropped never do.
+    assert ran["openings"] == [[0, -1]] * len(OPENINGS)
+    assert ran["typedFirst"] == -1
 
 
 def test_the_swift_kinds_equal_both_allow_lists(ran):

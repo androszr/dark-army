@@ -867,11 +867,26 @@ enum CommChat {
     /// The longest step line shown before it is cut.
     static let stepLimit = 64
 
-    /// One tool call in words: "Read · CommChat.swift", the tool alone
-    /// without a brief, on one line and cut at `stepLimit`.
+    /// The assistants' tool names in plain words; any other name stays.
+    static let stepNames: [String: String] = [
+        "Read": "Reading", "Grep": "Searching", "Glob": "Searching",
+        "Edit": "Editing", "MultiEdit": "Editing", "Write": "Editing",
+        "Bash": "Command", "exec_command": "Command", "run_terminal_command": "Command",
+        "WebFetch": "On the web", "WebSearch": "On the web",
+        "Task": "Asking a helper", "Agent": "Asking a helper",
+    ]
+
+    /// One tool call in words: "Reading · CommChat.swift", the tool alone
+    /// without a brief, on one line and cut at `stepLimit`. A brief that is
+    /// one absolute path shows its last part.
     static func stepWords(tool: String, brief: String) -> String {
-        let name = normalised(tool).isEmpty ? "tool" : normalised(tool)
-        let said = normalised(brief)
+        let raw = normalised(tool).isEmpty ? "tool" : normalised(tool)
+        let name = stepNames[raw] ?? raw
+        var said = normalised(brief)
+        if said.hasPrefix("/"), !said.contains(" "),
+           let last = said.split(separator: "/").last {
+            said = String(last)
+        }
         let whole = said.isEmpty ? name : "\(name) · \(said)"
         let chars = Array(whole)
         guard chars.count > stepLimit else { return whole }
@@ -880,18 +895,22 @@ enum CommChat {
 
     /// The live step of the turn under way: the tool calls after the
     /// person's last words. `line` is empty before the first call; `since`
-    /// is the person's message time (0 with none).
+    /// is the person's message time, or the first call's where nobody has
+    /// spoken, so the clock does not restart each time the chat opens.
     static func liveStep(_ turns: [Turn]) -> LiveStep {
         let sorted = turns.sorted { $0.seq < $1.seq }
         var since = 0.0
+        var spoke = false
         var count = 0
         var line = ""
         for turn in sorted {
             if turn.kind == "user", drawsBubble(kind: turn.kind, text: turn.text) {
                 since = turn.ts
+                spoke = true
                 count = 0
                 line = ""
             } else if turn.kind == "tool" {
+                if !spoke, since == 0 { since = turn.ts }
                 count += 1
                 line = stepWords(tool: turn.tool,
                                  brief: named(turn.brief, names: turn.names))
@@ -1154,6 +1173,103 @@ extension CommChat {
         guard fold.kind == .briefing, fold.changes > 0 else { return label }
         return label + " \u{00B7} \(fold.changes) " + (fold.changes == 1 ? "change" : "changes")
     }
+}
+
+// MARK: - What the card asked, and what is happening
+
+/// A card's run says nothing for minutes while it reads. The chat opens with
+/// the card's own request, read from the board and never from the transcript,
+/// and says what the agent is doing rather than that nothing was said.
+extension CommChat {
+    struct CardRequest: Equatable {
+        var heading: String
+        var title: String
+        /// The card's summary on one line, "" where it only repeats the title.
+        var words: String
+        /// The run opened with a slash command, which the journal drops.
+        var slashOpened: Bool
+    }
+
+    static let requestLimit = 240
+
+    /// What the card asked of this run; nil for a card with no title.
+    static func cardRequest(title: String, summary: String, cardKind: String,
+                            originBy: String, refining: Bool) -> CardRequest? {
+        let name = normalised(title)
+        guard !name.isEmpty else { return nil }
+        let heading: String
+        var slash = false
+        switch originBy {
+        case "card-review", "card-review-merge": heading = "Checking what this card built"
+        case "card-merge-fix": heading = "Fixing this card's merge"
+        case "card-consult": heading = "Answering a question about this card"
+        default:
+            if cardKind == "scout" {
+                heading = "This card asks for a scouting report"
+                slash = true
+            } else if originBy == "card-refine" || refining {
+                heading = "This card asks for a plan"
+                slash = true
+            } else if cardKind == "goal" {
+                heading = "This card runs a goal"
+                slash = true
+            } else if originBy == "card-start" {
+                heading = "This card asks to build this"
+            } else {
+                heading = "From the card"
+            }
+        }
+        var words = normalised(summary)
+        if words == name { words = "" }
+        if words.count > requestLimit {
+            var head = words.prefix(requestLimit - 1)
+            if let space = head.lastIndex(of: " ") { head = head[..<space] }
+            words = head + "\u{2026}"
+        }
+        return CardRequest(heading: heading, title: name, words: words, slashOpened: slash)
+    }
+
+    /// The heads `plain_prompts` writes where a slash command would stand.
+    static let plainOpeningHeads = [
+        "Write a plan for this idea: ", "Write one plan for each of the ",
+        "Investigate this and write a report: ",
+    ]
+
+    /// The id of the bubble that holds what Dark Army typed to start the
+    /// run: the very first turn of a card's chat. A run opened with a slash
+    /// command must also look like one, because its own line was dropped and
+    /// the first words held may be the person's.
+    static func openingId(_ bubbles: [Bubble], request: CardRequest?) -> Int? {
+        guard let request, let first = bubbles.first, first.id == 0, first.role == .person,
+              first.fold == nil, first.shape == nil else { return nil }
+        if request.slashOpened, !first.text.hasPrefix("/"),
+           !plainOpeningHeads.contains(where: { first.text.hasPrefix($0) }) {
+            return nil
+        }
+        return first.id
+    }
+
+    /// The bubble drawn folded as opening instructions when it is that one.
+    static func folded(_ bubble: Bubble, opening: Int?) -> Bubble {
+        guard bubble.id == opening else { return bubble }
+        var folded = bubble
+        folded.fold = Fold(kind: .opening, changes: 0)
+        return folded
+    }
+
+    /// An empty chat in words: never "nothing" while something is happening.
+    static func quietTitle(name: String, running: Bool, asking: Bool, steps: Int,
+                           carded: Bool) -> String {
+        let who = name.components(separatedBy: " \u{00B7} ").first ?? name
+        if asking { return "\(who) is waiting for you" }
+        if running { return "\(who) is working" }
+        if steps > 0 || carded { return "\(who) has not written yet" }
+        return "Nothing said here yet"
+    }
+
+    /// `conversation.NO_TRANSCRIPT_REASON`: the Mac's words for a session
+    /// whose transcript it has not found yet. Not a failure, and not shown.
+    static let noTranscriptYet = "Dark Army has not found this session's transcript yet"
 }
 
 // MARK: - Chat cards

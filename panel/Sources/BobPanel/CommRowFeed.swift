@@ -25,6 +25,9 @@ struct CommRowFacts: Equatable {
     var asks: [ChiefAsk] = []
     /// What the Chief Agent still has: a chat card says so.
     var held: [ChiefHeld.Waiting] = []
+    /// What the card that started this run asked. Only the finished words,
+    /// never the card: a card's clocks would redraw the whole chat.
+    var request: CommChat.CardRequest?
 
     /// A row carrying only what the chat draws: the working folder, the
     /// helpers, the dialog, when it started and whether a line may be typed. A field the pane
@@ -57,6 +60,30 @@ struct CommRowFacts: Equatable {
         queue = own ?? snapshot.agents.row(session: session)?.0.messageQueue
         asks = snapshot.mission.chiefAsks
         held = snapshot.mission.chiefHeld.waiting
+        if let row = snapshot.agents.row(session: session)?.0 {
+            request = Self.cardRequest(row, session: session, board: snapshot.board)
+        }
+    }
+
+    /// The request of the card this run is for: the one a card start stamped,
+    /// else the one bound to the session. A row with no stamp names a card
+    /// only where the provider stamps none (Codex, Grok): a Claude session
+    /// without one may be the person's own.
+    private static func cardRequest(_ row: Agent, session: String,
+                                    board: Board) -> CommChat.CardRequest? {
+        let card: BoardCard?
+        if row.originBy.hasPrefix("card-") {
+            card = board.cards.first { $0.id == row.originCard }
+                ?? board.card(forSession: session)
+        } else if row.originBy.isEmpty, row.provider != "claude" {
+            card = board.card(forSession: session)
+        } else {
+            card = nil
+        }
+        guard let card else { return nil }
+        return CommChat.cardRequest(title: card.title, summary: card.summary,
+                                    cardKind: card.kind, originBy: row.originBy,
+                                    refining: card.isRefining)
     }
 }
 

@@ -699,7 +699,8 @@ has not yet complied and a refusal are drawn under the head on every page
 **Chat is `CommChatView` under the agent's name** (20 Dec 2026):
 `ConversationScreen` is a thin container — the chat's own header
 (`ChatHeader`: Back, face, name, state, the same menu), one
-`CommChatView(name: "nickname · provider", takenMark:…, asksInField: true)`
+`CommChatView(name: "nickname · provider", takenMark:…, asksInField: true,
+showsStep: true)`
 that owns the one watch, catch-up and follow loop, and **one message field**
 (`MessageField`, without pictures) pinned under it as a stack sibling, never
 an overlay, drawn whether the agent is working or stopped. An open ask stands
@@ -1649,12 +1650,13 @@ today's card. An answer the Mac turned down says why under its question
 (`AskPress.answerNote`). The draft and pictures stay behind it.
 
 **The conversation** (`CommChatView` with `asksInField`): no ask dock,
-permission card or working line of its own, no empty-chat rain, replies at body
+permission card or working line of its own (an agent's sheet passes
+`showsStep` and keeps the working line), no empty-chat rain, replies at body
 size, the person's bubble at most 80 % wide (long press: Copy, *Edit and send
 again*, Share), Dark Army's folded lines as centred pills, quiet shapes while
 loading and *This chat did not load* with Try again (never for a session that
-has written nothing yet: that is the empty chat). An agent's sheet, whose
-empty chat keeps its own quiet row, says the same reason with **Try again**, in
+has written nothing yet: that is the empty chat). A chat with `asksInField`
+false keeps its own quiet row and says the same reason with **Try again**, in
 place of "Can't reach the Mac". The reason, in order: the Mac's own for this
 session, the failed read's (`PhoneClient.conversationMisses`), why the Mac is
 out of reach, then "Your Mac has not answered yet." after 20 s
@@ -1670,9 +1672,8 @@ not moved. While he works a pill over
 the field (*Working · 1:12 · 2 helpers*) opens **What he is doing**. A report
 card offers **Merge** when it names exactly one card the Mac offers Review &
 merge for (held five seconds, under the card screen's own id, so one card is
-held once), else **Open card**. An agent's sheet keeps
-`asksInField` false, so none of this paragraph's look applies to it; it shares
-only the reason, **Try again** and the line under the last message above.
+held once), else **Open card**. An agent's sheet passes `asksInField` true,
+so this look applies to it too.
 
 **The jump to the newest** (`ChatJump`, Foundation only, one rule for every
 chat): shown whenever the reader is scrolled up, on its own line above the field

@@ -14,6 +14,7 @@ from pathlib import Path
 
 import pytest
 
+from dark_army_daemon import conversation
 from dark_army_daemon.api_server import ApiServer
 from dark_army_menubar.app import BobCompanionApp
 from dark_army_daemon.daemon import PHONE_PREFERENCES
@@ -292,7 +293,44 @@ let fresh = CommChat.liveStep(turns + [CommChat.Turn(seq: 9, kind: "user", ts: 2
 out["liveFresh"] = [fresh.line, fresh.count, fresh.since] as [Any]
 out["stepWords"] = [CommChat.stepWords(tool: "Read", brief: "  a.swift \n"),
                     CommChat.stepWords(tool: "", brief: ""),
-                    CommChat.stepWords(tool: "Bash", brief: String(repeating: "x", count: 100))]
+                    CommChat.stepWords(tool: "Bash", brief: String(repeating: "x", count: 100)),
+                    CommChat.stepWords(tool: "Edit", brief: "/Users/sam/app/host/a.py"),
+                    CommChat.stepWords(tool: "Grep", brief: "/tmp/a or b"),
+                    CommChat.stepWords(tool: "mcp__x__y", brief: "")]
+// a just-started card: 34 steps and nobody has spoken
+let startedSteps = (1...34).map { CommChat.Turn(seq: $0, kind: "tool", ts: 1000 + Double($0), text: "",
+                                        tool: "Bash", brief: "List project files") }
+let busyStep = CommChat.liveStep(startedSteps)
+out["busyStep"] = [busyStep.line, busyStep.count, busyStep.since] as [Any]
+let asked = CommChat.cardRequest(title: "Fix the chat", summary: "It says\n  nothing.",
+                                 cardKind: "scout", originBy: "card-start", refining: false)!
+let longRequest = CommChat.cardRequest(title: "T", summary: String(repeating: "word ", count: 60),
+                                cardKind: "", originBy: "card-start", refining: false)!
+func quiet(_ running: Bool, _ asking: Bool, _ steps: Int, _ carded: Bool) -> String {
+    CommChat.quietTitle(name: "Vex \u{00B7} claude", running: running, asking: asking,
+                        steps: steps, carded: carded)
+}
+out["justStarted"] = [
+    "\(CommChat.chatBubbles(startedSteps).count)",
+    asked.heading, asked.title, asked.words, "\(asked.slashOpened)",
+    quiet(true, false, busyStep.count, true),
+    quiet(true, false, busyStep.count, false),
+    quiet(true, true, busyStep.count, true),
+    quiet(false, false, busyStep.count, false),
+    quiet(false, false, 0, true),
+    quiet(false, false, 0, false),
+    CommChat.cardRequest(title: "Same", summary: "Same", cardKind: "", originBy: "",
+                         refining: false)!.words,
+    "\(longRequest.words.count <= 240) \(longRequest.words.hasSuffix("word\u{2026}"))",
+    "\(CommChat.cardRequest(title: " ", summary: "s", cardKind: "", originBy: "", refining: false) == nil)",
+    CommChat.cardRequest(title: "T", summary: "", cardKind: "scout",
+                         originBy: "card-review-merge", refining: false)!.heading,
+    CommChat.cardRequest(title: "T", summary: "", cardKind: "", originBy: "",
+                         refining: true)!.heading,
+    CommChat.cardRequest(title: "T", summary: "", cardKind: "", originBy: "",
+                         refining: false)!.heading,
+    CommChat.noTranscriptYet,
+]
 out["duration"] = [CommChat.duration(9.7), CommChat.duration(185), CommChat.duration(3720), CommChat.duration(-3)]
 let exchange = [
     CommChat.Turn(seq: 0, kind: "agent", ts: 50, text: "hello before anyone spoke"),
@@ -433,6 +471,15 @@ def test_the_chat_draws_words_alone(ran):
         assert "CommChat.chatBubbles(" in text, name
         assert "CommChat.bubbles(" not in text, name
         assert "stepsView" not in text, name
+    # A just-started card: steps alone draw no bubble, and the chat still
+    # says what was asked and what is happening.
+    assert ran["justStarted"] == [
+        "0", "This card asks for a scouting report", "Fix the chat", "It says nothing.", "true",
+        "Vex is working", "Vex is working", "Vex is waiting for you",
+        "Vex has not written yet", "Vex has not written yet", "Nothing said here yet",
+        "", "true true", "true",
+        "Checking what this card built", "This card asks for a plan", "From the card",
+        conversation.NO_TRANSCRIPT_REASON]
 
 
 def test_a_run_reads_as_one_line(ran):
@@ -497,11 +544,16 @@ def test_the_chat_says_where_it_stands(ran):
 
 def test_the_working_line_names_the_step_under_way(ran):
     # The tool calls after the person's last words: the newest named, all counted.
-    assert ran["live"] == ["Read", 4, 100]
+    assert ran["live"] == ["Reading", 4, 100]
     assert ran["liveFresh"] == ["", 0, 200]
-    assert ran["stepWords"][0] == "Read · a.swift"
+    assert ran["stepWords"][0] == "Reading · a.swift"
     assert ran["stepWords"][1] == "tool"
     assert len(ran["stepWords"][2]) == 64 and ran["stepWords"][2].endswith("…")
+    assert ran["stepWords"][2].startswith("Command · x")
+    assert ran["stepWords"][3:] == ["Editing · a.py", "Searching · /tmp/a or b", "mcp__x__y"]
+    # Nobody has spoken: the clock counts from the first step, not from the
+    # moment the chat was opened.
+    assert ran["busyStep"] == ["Command · List project files", 34, 1001]
     assert ran["duration"] == ["9s", "3m 05s", "1h 02m", "0s"]
 
 
