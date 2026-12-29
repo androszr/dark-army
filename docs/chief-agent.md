@@ -1765,6 +1765,18 @@ person's press, so the queue adds no eighth place where the daemon acts on a
 session (`steering.TYPING_SITES` is unchanged). The answer's words never reach
 analytics, the diary or a log line.
 
+**A group's reply says what was typed** (`chief.group_answered`). Each member
+is typed, still waiting (behind other input, or in a busy Lead's line:
+`chief.HANDS_OVER`) or refused, and only a typed one is counted as answered:
+`answered 2`; `answered 1, 1 still waiting, not typed yet` (no `; `, which an
+iPhone reads as a failed press); `answered 1; no terminal; 1 still waiting,
+not typed yet`. All refused is the last refusal itself. A refused question
+stays in the list. A group needs two questions, except for a repeat of an
+iPhone's press, which answers what is left of those it first found. A line's
+answer is dropped when the iPhone that sent it is
+removed (`docs/steering-queue.md`). Each group press is counted as
+`queue_group_answered` (numbers only).
+
 **Snooze** (21 Dec 2026, `plans/2026-12-21-question-queue-snooze-multi.md`).
 A Blocking or Risky item can be put off: `chief_queue_snooze(id, choice)`,
 `choice` one of `hour` (an hour), `morning` (the next 09:00 local, today's

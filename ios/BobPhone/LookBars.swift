@@ -472,8 +472,21 @@ struct LookBarShell<Content: View>: View {
 /// bar may be.
 private struct LookBarScroll<Content: View>: View {
     private static var tallest: CGFloat { 420 }
+    /// What stays free above a bar on a short screen: the top bar, the card's
+    /// state and a three-line question, so the answers never open over it.
+    private static var above: CGFloat { 384 }
+    /// Two answers' worth, however short the screen.
+    private static var shortest: CGFloat { 160 }
     @ViewBuilder let content: Content
     @State private var height: CGFloat = 0
+    /// Where the bar ends in the window. The bar hangs from its bottom edge,
+    /// so its own height never moves this.
+    @State private var bottom: CGFloat?
+
+    private var most: CGFloat {
+        guard let bottom else { return Self.tallest }
+        return min(Self.tallest, max(Self.shortest, bottom - Self.above))
+    }
 
     var body: some View {
         ScrollView {
@@ -481,7 +494,8 @@ private struct LookBarScroll<Content: View>: View {
                 .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { height = $0 }
         }
         .scrollBounceBehavior(.basedOnSize)
-        .frame(height: height > 0 ? min(height, Self.tallest) : nil)
+        .frame(height: height > 0 ? min(height, most) : nil)
+        .onGeometryChange(for: CGFloat.self) { $0.frame(in: .global).maxY } action: { bottom = $0 }
     }
 }
 

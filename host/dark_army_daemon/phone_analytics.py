@@ -202,6 +202,10 @@ PHONE_EVENTS: dict = {
                             "distance": frozenset({"near", "far"})},
     # The message field taken to full height, and a message that did not go.
     "phone_field_full_height": {"surface": frozenset({"chief", "lead", "agent"})},
+    # A chat found a keyboard's room kept with nobody typing.
+    "phone_chat_room_kept": {
+        "surface": frozenset({"chief", "lead", "scout", "delivery"}),
+        "after": frozenset({"typed", "opened"}), "seconds": (0, 3600)},
     "phone_message_rescued": {
         "action": frozenset({"retry", "edit", "waited"}),
         "reason": frozenset({"refused", "unreachable", "too_old"})},

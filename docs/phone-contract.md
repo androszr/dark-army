@@ -288,6 +288,9 @@ or Mark as checked; Mark as done; the message field or the state's words while
 work is running; the place in line with Take out; `CardSections.nextAction`'s
 verb; the state's short words. The menu holds every other verb, Remove… last,
 and is one list in the bar and the top bar; the Edit page draws none.
+The answers take at most 420 points, and on a short screen only what is left
+under the state and a three-line question (`LookBarScroll`); the rest scroll
+inside the bar, so it never opens over the question it answers.
 
 **Ask for a change** stands under the state panel on a finished card's
 Summary (`PhoneCardLayout.asksForChange`), against a Mac that keeps the words,
@@ -1602,6 +1605,14 @@ after a finger's scroll, which rests on the nearest whole line until the next
 key or moved caret. It is the
 system face at 17 pt with the system's caret and no cyber effects. The count shows once the words need more lines than
 are shown, `n / 2,000` past 80 %.
+
+**A chat keeps room for the keyboard only while its own field is typed in**
+(`chatKeyboardRoom`, on `CommView` and `ConversationScreen`), and lets it go
+half a second later so the page glides down with the keyboard. Any other
+keyboard (an alert's, a sheet's, one iOS forgot to take back) leaves the page
+at full height. A page that gains a second typing field adds that field's focus
+to the condition, or the keyboard covers it. `phone_chat_room_kept` counts a
+page that found the room kept with nobody typing.
 
 The **round button** is Talk when the field is empty and he is ready, Stop while
 he works and it is empty, Send once something is in it, and Stop dictating while

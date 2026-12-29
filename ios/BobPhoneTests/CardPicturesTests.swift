@@ -270,12 +270,14 @@ final class CardPicturesTests: XCTestCase {
                                             "no change box: \(at)")
                     XCTAssertLessThan(box.height, window.height, at)
                 }
-                // A parked question and all four choices are in view at the
-                // ordinary size, with nothing scrolled.
+                // A parked question is in view at the ordinary size with
+                // nothing scrolled, and all four choices with it. A short
+                // screen (the iPhone Duo's outer one) has no room for both:
+                // there the first choice is whole and the rest scroll.
                 if name == "parked" && variant == "glass"
                     && !UIApplication.shared
                         .preferredContentSizeCategory.isAccessibilityCategory {
-                    for n in 0..<4 {
+                    for n in 0..<(window.height < 750 ? 1 : 4) {
                         let option = try XCTUnwrap(
                             seen.all.last { $0.0 == "option.\(n)" }?.1,
                             "no choice \(n): \(at)")
