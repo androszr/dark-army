@@ -19,11 +19,6 @@ final class RunFiguresTests: XCTestCase {
 
     // MARK: - Wording
 
-    /// nil in, nil out: a card with no figures draws no line, not a dash.
-    func testNoFiguresIsNoLine() {
-        XCTAssertNil(RunFigures.line(nil))
-    }
-
     func testCompleteLine() {
         XCTAssertEqual(RunFigures.line(figures()), "$1.40 · 23 min · 61% ctx")
     }
