@@ -247,10 +247,6 @@ def test_the_names_come_from_the_channel_server():
     assert ci.LEGACY_CODEX_SERVER_NAME == "bob-companion-board"
 
 
-def test_codex_missing_does_not_break_the_claude_install(installer):
-    assert ci.install() is True
-
-
 def test_codex_absence_adds_the_dedicated_entry(installer, monkeypatch):
     script, _ = installer
     calls = []

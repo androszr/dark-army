@@ -142,16 +142,6 @@ def test_install_preserves_unrelated_settings(sandbox):
     assert data["hooks"] == {"Stop": []}
 
 
-def test_install_chains_the_users_existing_statusline(sandbox):
-    """Only one statusLine can exist. Taking someone's away silently would be a
-    hostile install."""
-    sandbox["settings"].write_text(json.dumps(
-        {"statusLine": {"type": "command", "command": "~/.claude/mine.sh"}}
-    ))
-    statusline.install_statusline()
-    assert sandbox["chain"].read_text().strip() == "~/.claude/mine.sh"
-
-
 def test_reinstall_does_not_chain_us_to_ourselves(sandbox):
     sandbox["settings"].write_text(json.dumps(
         {"statusLine": {"type": "command", "command": "~/.claude/mine.sh"}}

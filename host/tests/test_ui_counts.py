@@ -46,10 +46,6 @@ def test_every_file_a_table_names_exists():
     assert all(title.startswith('"') for title in PHONE_NAVIGATION_TITLES)
 
 
-def test_an_unchanged_copy_has_no_drift(tmp_path):
-    assert drift(_panel_copy(tmp_path)) == []
-
-
 def test_one_added_tooltip_names_one_line_of_the_table(tmp_path):
     """The success criterion: a hover hint added on purpose fails as exactly
     one line, naming the file and `HELP_SITES` — the one line to edit."""

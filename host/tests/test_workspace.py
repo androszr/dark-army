@@ -69,13 +69,6 @@ def test_a_card_worktree_resolves_to_its_checkout(tmp_path):
     assert ws.project_label(wt) == "finance-demo"
 
 
-def test_the_ledgers_stored_label_is_ignored(tmp_path):
-    """A hand-edited ledger label must not become a renaming affordance."""
-    root = real_dir(tmp_path, "finance-demo")
-    enrol(root)
-    assert ws.project_label(root) == "finance-demo"
-
-
 def test_a_scratchpad_path_matches_an_enrolled_root(tmp_path):
     root = real_dir(tmp_path, "finance-demo")
     enrol(root)

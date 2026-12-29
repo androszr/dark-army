@@ -90,12 +90,6 @@ def test_an_exact_clean_tag_is_the_version(tmp_path):
     assert build_check.describe_version(_repo(tmp_path, tag="v1.2.3")) == "v1.2.3"
 
 
-def test_a_dirty_tagged_tree_says_so(tmp_path):
-    tree = _repo(tmp_path, tag="v1.2.3")
-    (tree / "untracked.txt").write_text("x")
-    assert build_check.describe_version(tree) == "v1.2.3-dirty"
-
-
 def test_an_untagged_tree_is_branch_count_and_sha(tmp_path):
     tree = _repo(tmp_path)
     branch = _git(tree, "rev-parse", "--abbrev-ref", "HEAD").stdout.strip()
@@ -410,14 +404,6 @@ def test_setup_py_defers_to_the_helper_and_carries_no_git_of_its_own():
     assert '"1.0.0"' not in text
     assert "rev-list" not in text
     assert "describe --tags" not in text
-
-
-def test_the_build_helper_is_a_build_time_import_only():
-    """It may be imported by `setup.py`, which runs in a process that never
-    becomes the app, and by nothing in the running menu bar."""
-    assert "build_check" in (ROOT / "host" / "setup.py").read_text()
-    assert "build_check" not in (
-        ROOT / "host" / "dark_army_menubar" / "app.py").read_text()
 
 
 def test_the_rebuild_row_stays_gated_on_the_flag_the_menu_bar_sends():

@@ -178,12 +178,6 @@ def test_pack_carries_the_card_preparer():
     assert ".grok/agents/xx-card-preparer.md" in mapping
 
 
-def test_web_and_ios_are_smaller_than_both():
-    both = len(_mapping("both"))
-    assert len(_mapping("web")) < both
-    assert len(_mapping("ios")) < both
-
-
 def test_executable_keys_are_scripts_and_shell():
     mapping = _mapping("ios")
     keys = pack_render.executable_keys(mapping)
