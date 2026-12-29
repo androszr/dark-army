@@ -179,6 +179,10 @@ def test_a_question_row_is_read():
     assert row["who"] == "Lead Agents (Alpha)" and row["lead"] == "Alpha"
     assert row["about"] == "Build the chat cards."
     assert row["ask"] == "What next?"
+    held = shape("user", briefing(chief.ask_line(
+        "mission", ASK, "Alpha", until=1_800_000_000.0)))["rows"][0]
+    assert held["needs"] is False and chief.HELD_HEAD not in held["text"]
+    assert (held["who"], held["ask"]) == (row["who"], row["ask"])
 
 
 def test_a_briefing_row_that_stops_short_says_its_options_were_cut():

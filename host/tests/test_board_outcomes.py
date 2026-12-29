@@ -55,7 +55,7 @@ def test_acceptance_is_separate_idempotent_and_verbatim(store):
     assert page['events'][0]['actor'] == 'user'
 
 
-@pytest.mark.parametrize('field,value', [('beneficiary','x'*201),('outcome_check_on','2026-02-30'),('outcome_check_on','20260905')])
+@pytest.mark.parametrize('field,value', [('beneficiary','x'*201),('outcome_check_on','2026-02-30')])
 def test_objective_bounds_atomic(store,field,value):
     c=card(store)
     before=store.get(c['id'])

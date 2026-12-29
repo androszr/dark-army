@@ -3647,6 +3647,10 @@ struct PanelView: View {
                     },
                     onPutAway: { actions.putAwayRefusal($0) },
                     onNewTerminal: offersAdhocTerminal ? { perform(.newTerminal) } : nil)
+            },
+            onShowNow: { id in
+                let result = await client.chiefQueueSnooze(id: id, choice: "wake")
+                return result.ok ? "" : result.detail
             })
     }
 

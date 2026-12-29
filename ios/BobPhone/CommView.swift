@@ -1062,6 +1062,7 @@ struct CommView: View {
                     .truncationMode(.head)
                     .padding(.horizontal, Look.Size.edge)
             }
+            if chief, !mission.chiefHeld.waiting.isEmpty { heldLine }
             if ask != .none {
                 MessageAsk(kind: ask, session: activeSessionId, client: client,
                            limit: max(0, area - 60), dismiss: { id in
@@ -1079,6 +1080,20 @@ struct CommView: View {
                     .background(ChatFrameMark(kind: "field"))
             }
         }
+    }
+
+    /// What he still has, one fine line; the press opens Questions.
+    private var heldLine: some View {
+        DecryptButton(action: { PhoneRouter.shared.openQuestions() }) {
+            Text(ChiefQueuePane.heldLine(waiting: mission.chiefHeld.waiting.count,
+                                         settled: 0))
+                .lookFont(.fine)
+                .foregroundStyle(Look.muted)
+                .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .padding(.horizontal, Look.Size.edge)
     }
 
     /// Who spoke last and the end of what they said, over a full-height field.

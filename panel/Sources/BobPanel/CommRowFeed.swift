@@ -23,6 +23,8 @@ struct CommRowFacts: Equatable {
     var queue: MessageQueue?
     /// The person's question queue: a chat card's buttons are its options.
     var asks: [ChiefAsk] = []
+    /// What the Chief Agent still has: a chat card says so.
+    var held: [ChiefHeld.Waiting] = []
 
     /// A row carrying only what the chat draws: the working folder, the
     /// helpers, the dialog, when it started and whether a line may be typed. A field the pane
@@ -54,6 +56,7 @@ struct CommRowFacts: Equatable {
             : mission.tabs.first(where: { $0.sessionId == session })?.messageQueue
         queue = own ?? snapshot.agents.row(session: session)?.0.messageQueue
         asks = snapshot.mission.chiefAsks
+        held = snapshot.mission.chiefHeld.waiting
     }
 }
 

@@ -146,6 +146,8 @@ struct ChiefColumn<Asks: View, Chat: View, Agents: View>: View {
     @ViewBuilder let chat: () -> Chat
     /// The list for the column's width; true while the middle draws his chat.
     @ViewBuilder let agents: (CGFloat, Bool) -> Agents
+    /// **Show it to me now** on a question he still has.
+    var onShowNow: (String) async -> String = { _ in "" }
     @ObservedObject private var tabChoice = MissionTabChoice.shared
     @ObservedObject private var presses = AskPresses.shared
 
@@ -200,6 +202,10 @@ struct ChiefColumn<Asks: View, Chat: View, Agents: View>: View {
                                 .padding(.top, 12)
                         }
                         asks()
+                        // With an empty queue too: it is where he is said
+                        // to have one.
+                        ChiefHeldLine(held: client.snapshot.mission.chiefHeld,
+                                      onShowNow: onShowNow)
                     }
                     VStack(spacing: 0) {
                         if middleShowsChief {

@@ -67,6 +67,14 @@ struct ChatCardEnv {
     var visible = false
     var openSession: (String) -> Void = { _ in }
     var openBoard: () -> Void = {}
+    /// The questions the Chief Agent still has, filtered like `entries`.
+    var held: [CommChat.QueueEntry] = []
+
+    static func heldEntries(_ held: [ChiefHeld.Waiting]) -> [CommChat.QueueEntry] {
+        held.map {
+            CommChat.QueueEntry(id: $0.id, who: $0.who, question: $0.question, options: [])
+        }
+    }
 
     /// The queue item a card answers. One put off is answered here with one
     /// press; the queue itself offers only Wake for it.
@@ -477,9 +485,12 @@ struct ChatCardView: View {
             }
             if raw {
                 rawText
-            } else if updatesOpen {
-                ForEach(Array(shape.rows.enumerated()), id: \.offset) { _, row in
-                    updateRow(row)
+            } else {
+                quietAsks
+                if updatesOpen {
+                    ForEach(Array(shape.rows.enumerated()), id: \.offset) { _, row in
+                        if !quietAsk(row) { updateRow(row) }
+                    }
                 }
             }
         }
@@ -509,6 +520,7 @@ struct ChatCardView: View {
                 ForEach(Array(shape.rows.enumerated()), id: \.offset) { index, row in
                     if row.needs { needsRow(row, index: index) }
                 }
+                quietAsks
                 if !line.isEmpty {
                     ChatCardButton { updatesOpen.toggle() } label: {
                         HStack(spacing: 5) {
@@ -521,11 +533,22 @@ struct ChatCardView: View {
                     .accessibilityLabel("\(line), \(updatesOpen ? "open" : "folded")")
                     if updatesOpen {
                         ForEach(Array(shape.rows.enumerated()), id: \.offset) { _, row in
-                            if !row.needs { updateRow(row) }
+                            if !row.needs && !quietAsk(row) { updateRow(row) }
                         }
                     }
                 }
             }
+        }
+    }
+
+    private func quietAsk(_ row: CommChat.ShapeRow) -> Bool {
+        CommChat.quietAsk(row, among: env.entries, held: env.held)
+    }
+
+    /// Questions that call nobody, drawn with their box and no alarm.
+    private var quietAsks: some View {
+        ForEach(Array(shape.rows.enumerated()), id: \.offset) { index, row in
+            if quietAsk(row) { needsRow(row, index: index) }
         }
     }
 
@@ -553,10 +576,10 @@ struct ChatCardView: View {
             HStack(spacing: 6) {
                 Image(systemName: CommChat.markSymbol(row.mark))
                     .lookFont(.detail, .semibold)
-                    .foregroundStyle(Look.needsYou)
+                    .foregroundStyle(row.needs ? Look.needsYou : Look.muted)
                 if !row.lead.isEmpty { ChatFace(lead: row.lead) }
                 Spacer(minLength: 0)
-                let tag = CommChat.markTag(row.mark)
+                let tag = row.needs ? CommChat.markTag(row.mark) : ""
                 if !tag.isEmpty { LookTag(words: tag, tone: .needsYou) }
             }
             ChatCardList(cards: CommChat.cardButtons(row.cards, cardId: row.cardId,
@@ -575,7 +598,8 @@ struct ChatCardView: View {
                     entry: CommChat.queueMatch(question: row.ask, who: row.who,
                                                prefix: true, among: env.entries),
                     note: CommChat.unmatchedLine(question: row.ask, who: row.who,
-                                                 prefix: true, among: env.entries),
+                                                 prefix: true, among: env.entries,
+                                                 held: env.held),
                     kind: "question", env: env)
             } else if row.mark == "\u{21A9}" && !row.who.isEmpty {
                 answer(row, index: index)
@@ -683,7 +707,8 @@ struct ChatCardView: View {
                         written: shape.options,
                         entry: entry,
                         note: CommChat.unmatchedLine(question: shape.question, who: shape.who,
-                                                     prefix: false, among: env.entries),
+                                                     prefix: false, among: env.entries,
+                                                     held: env.held),
                         kind: "question", env: env)
                     .overlay(alignment: .topTrailing) { if live != nil { rawButton } }
                     // The question view draws plain words, so the cards it

@@ -73,6 +73,11 @@ logger = logging.getLogger("dark-army.chief")
 
 #: Refusals in the person's words.
 CHIEF_ONLY_REFUSAL = "only the Chief Agent can do that"
+#: A question the Chief Agent still has (`chief.held`): the person's verbs
+#: wait until it is shown to them.
+HELD_REFUSAL = ("The Chief Agent has this question. Press Show it to me now "
+                "first.")
+ANSWERING_REFUSAL = "The Chief Agent is answering this one now."
 REVIEW_MERGE_ONLY_REFUSAL = (
     "only the Chief Agent or Lead Agents can press Review & merge")
 DONE_CARD_HANDOFF_REFUSAL = (
@@ -265,6 +270,8 @@ class ChiefMixin:
                      # The ready keys ever filed, in the same file.
                      "ready_asked": chief.load_ready_asked(
                          paths.CHIEF_QUEUE_PATH),
+                     # What he settled while it was held, for the person.
+                     "settled": chief.load_settled(paths.CHIEF_QUEUE_PATH),
                      # The card items already pointed out, in the same file:
                      # the items themselves are rebuilt from the board.
                      "reminded_cards": chief.load_reminded_cards(
@@ -314,7 +321,8 @@ class ChiefMixin:
             # counts as told, so a restart never announces it.
             state["notified"] = chief.load_notified(paths.CHIEF_QUEUE_PATH)
             for item in state["open_asks"]:
-                if chief.queue_notifies(item):
+                # A held one is announced when it reaches them.
+                if chief.queue_notifies(item) and not item.get("held_until"):
                     state["notified"].setdefault(chief.queue_notify_key(
                         item["source"], item.get("session_id", ""),
                         item.get("question", "")), time.time())
@@ -2936,36 +2944,54 @@ class ChiefMixin:
         # One list object all the way down, so a take-back can strip a card
         # off a hand-off that has not been typed yet.
         grants_before = dict(self._grants())
-        with self._delegate_carrying(handed):
-            ok, detail = await self._delegate_hand(
-                session_id, target, text, pool, tab, message, replaces,
-                cards=handed, new_job=named_job, reopen=reopen)
-        if not ok:
-            return no(detail)
-        # An older hand-off still waiting for another tab must not take a card
-        # back from the one this gives it to.
-        addressed = self._delegate_entry(pool, tab) if tab else None
-        self._permission_unlist(
-            handed or (), keep=handed,
-            skip_tab=addressed["tab"]
-            if addressed and target == "mission" else "")
-        if ids is not None:
-            detail += self._permission_told(
-                ids, board_cards, message, switched_off,
-                grants_before, named["tab"] if named else "")
-        detail += kept_note + taken_note
-        if answered is not None:
-            if self._chief_ask_settle(ask_id=answered.get("id", "")):
-                self._queue_count_withdrawn("chief_answered")
-        elif named is not None:
-            still = [f"\u201c{chief._clip(a.get('question'), 80)}\u201d"
-                     for a in self._chief_state().get("open_asks") or []
-                     if a.get("source") == "delegate"
-                     and a.get("session_id") == named["session_id"]]
-            if still:
-                detail += (". Still open from " + named["label"] + ": "
-                           + "; ".join(still))
-        return True, detail
+        # While he answers a held question the clock and the person's press
+        # wait, so one of them wins.
+        answering = (answered or {}).get("id") \
+            if chief.held(answered, time.time()) else ""
+        if answering:
+            self._queue_settling().add(answering)
+        try:
+            with self._delegate_carrying(handed):
+                ok, detail = await self._delegate_hand(
+                    session_id, target, text, pool, tab, message, replaces,
+                    cards=handed, new_job=named_job, reopen=reopen)
+            if not ok:
+                return no(detail)
+            # An older hand-off still waiting for another tab must not take a card
+            # back from the one this gives it to.
+            addressed = self._delegate_entry(pool, tab) if tab else None
+            self._permission_unlist(
+                handed or (), keep=handed,
+                skip_tab=addressed["tab"]
+                if addressed and target == "mission" else "")
+            if ids is not None:
+                detail += self._permission_told(
+                    ids, board_cards, message, switched_off,
+                    grants_before, named["tab"] if named else "")
+            detail += kept_note + taken_note
+            if answered is not None:
+                if self._chief_ask_settle(ask_id=answered.get("id", "")):
+                    if answering:
+                        self._queue_note_settled(answered, message)
+                    else:
+                        self._queue_count_withdrawn("chief_answered")
+            elif named is not None:
+                still = [f"\u201c{chief._clip(a.get('question'), 80)}\u201d"
+                         + (" (with you until "
+                            f"{chief.clock_words(a['held_until'])}, then the "
+                            "person gets it)"
+                            if chief.held(a, time.time()) else "")
+                         for a in self._chief_state().get("open_asks") or []
+                         if a.get("source") == "delegate"
+                         and a.get("session_id") == named["session_id"]]
+                if still:
+                    detail += (". Still open from " + named["label"] + ": "
+                               + "; ".join(still))
+            return True, detail
+        finally:
+            if answering:
+                self._queue_settling().discard(answering)
+                self._queue_holds_check(time.time())
 
     async def _delegate_hand(self, session_id: str, target: str, text: str,
                              pool: list, tab: str, message: str = "",
@@ -3805,6 +3831,8 @@ class ChiefMixin:
         ready_asked = list(self._chief_state().get("ready_asked") or [])
         reminded = sorted(self._chief_state().get("reminded_cards") or ())
         notified = dict(self._queue_prune_notified(self._chief_state()))
+        settled = chief.today_settled(self._chief_state().get("settled"),
+                                      time.time())
         path = paths.CHIEF_QUEUE_PATH
         seq = self.__dict__["_queue_save_seq"] = (
             self.__dict__.get("_queue_save_seq", 0) + 1)
@@ -3816,7 +3844,7 @@ class ChiefMixin:
                     return                          # a newer one already landed
                 try:
                     chief.save_queue(path, items, snoozed, ready_asked,
-                                     reminded, marks, notified)
+                                     reminded, marks, notified, settled)
                 except OSError:
                     logger.warning("could not save the question queue",
                                    exc_info=True)
@@ -3868,30 +3896,52 @@ class ChiefMixin:
         def key(a):
             return a.get("digest") or a.get("question")
 
-        def linked(a):
-            # An item a routed question is on stays until that route ends.
-            return self._lead_route_linked(a.get("id", ""))
-
         asks, replaced = [], False
         for a in state.setdefault("open_asks", []):
             if (item["source"] == "delegate" and a.get("source") == "delegate"
                     and a.get("session_id") == item["session_id"]
                     and key(a) == key(item)
-                    and not (linked(a)
+                    and not (self._lead_route_linked(a.get("id", ""))
                              and a.get("card_id") != item.get("card_id"))):
-                for name in ("id", "at", "reminded", "woke_at"):
+                # A repeat neither extends nor restarts a hold.
+                for name in ("id", "at", "reminded", "woke_at",
+                             "held_until", "held_by"):
                     if name in a:
                         item[name] = a[name]
                 replaced = True
                 continue
             asks.append(a)
         asks.append(item)
+        state["open_asks"] = asks
+        self._queue_bound(state)
+        self._queue_save()
+        self._notify_board()
+        self._queue_names_due()
+        # A held one enters the person's queue at its release.
+        if replaced or item.get("held_until"):
+            return
+        self._queue_count_filed(item)
+
+    def _queue_bound(self, state: dict, spare: str = "") -> None:
+        """Drop what is over the queue's bounds. A held item is neither
+        counted nor dropped; `spare` (one just released) is the newest here,
+        so it is never the one that leaves."""
+        now = time.time()
+        asks = state.get("open_asks") or []
+
+        def linked(a):
+            # An item a routed question is on stays until that route ends.
+            return self._lead_route_linked(a.get("id", ""))
+
         filed = [a for a in asks
-                 if a.get("source") != "card" and not linked(a)]
+                 if a.get("source") != "card" and not linked(a)
+                 and not self._queue_with_him(a, now)]
+        filed.sort(key=lambda a: bool(spare) and a.get("id") == spare)
         cards = [a for a in asks if a.get("source") == "card"]
         keep = {id(a) for a in filed[-chief.MAX_OPEN_ASKS:]}
         keep.update(id(a) for a in cards[-chief.MAX_QUEUE_CARDS:])
-        keep.update(id(a) for a in asks if linked(a))
+        keep.update(id(a) for a in asks
+                    if linked(a) or self._queue_with_him(a, now))
         state["open_asks"] = [a for a in asks if id(a) in keep]
         for a in filed[:-chief.MAX_OPEN_ASKS]:
             state.setdefault("snoozed", {}).pop(a.get("id"), None)
@@ -3899,11 +3949,8 @@ class ChiefMixin:
             self._chief_tell(chief.overflow_line(a.get("who", ""),
                                                  a.get("question", "")))
             self._queue_count_withdrawn("overflow")
-        self._queue_save()
-        self._notify_board()
-        self._queue_names_due()
-        if replaced:
-            return
+
+    def _queue_count_filed(self, item: dict) -> None:
         try:
             self.track_event("queue_item_filed", {
                 "source": item["source"], "lane": item["lane"],
@@ -3944,13 +3991,15 @@ class ChiefMixin:
     def _chief_ask_open(self, state: dict, sid: str, target: str,
                         label: str, words: str, now: float, *,
                         lane: str = "", source: str = "delegate",
-                        card_id: str = "", route_card: str = "") -> str:
+                        card_id: str = "", route_card: str = "",
+                        hold_until: float = 0.0) -> str:
         """Queue one delegate's question for the person (`_queue_add`).
         `route_card` is the card the hand-off was routed for, which silences
         the alert while its route lives and never links the item. The
         lane is the daemon's reading (`chief.lane_for`): `risky` when the
         question names spending, deleting or publishing, else `blocking`.
-        Kept in `chief-queue.json`."""
+        Kept in `chief-queue.json`. With `hold_until` it waits with the Chief
+        Agent first and calls nobody until `_queue_release`."""
         parsed = chief.parse_ask(words)
         who = chief.who_of(target, label)
         item = {
@@ -3962,10 +4011,240 @@ class ChiefMixin:
             "source": source, "group": who, "group_label": who,
             "expires_at": 0.0, "card_id": card_id, "reminded": False,
             "digest": chief.ask_digest(words),
-            "turn": chief.report_digest(words)}
+            "turn": chief.report_digest(words),
+            "held_until": hold_until,
+            "held_by": self._chief_session_id() if hold_until else ""}
         self._queue_add(state, item)
-        self._queue_notify(state, item, now, route_card)
+        if item["held_until"]:
+            self._queue_holds_arm(now)
+        else:
+            self._queue_notify(state, item, now, route_card)
         return item["id"]
+
+    # --- held with him first (`docs/chief-agent.md`) ------------------------
+
+    def _queue_settling(self) -> set:
+        """The held items he is answering right now. Memory only."""
+        return self.__dict__.setdefault("_queue_settling_ids", set())
+
+    def _queue_with_him(self, item, now: float) -> bool:
+        """Whether the person neither sees nor may act on the item: its hold
+        runs, or he is typing its answer (a deadline may pass meanwhile)."""
+        return (chief.held(item, now)
+                or (item or {}).get("id") in self._queue_settling())
+
+    def _queue_refusal(self, item) -> str:
+        """Why the person's verb on an item with him is refused."""
+        return (ANSWERING_REFUSAL if item.get("id") in self._queue_settling()
+                else HELD_REFUSAL)
+
+    def _queue_ask_line(self, sid: str, target: str, words: str,
+                        label: str, until: float) -> str:
+        """`chief.ask_line`, remembering a held one so its release can take
+        it back while it still waits to be sent. Memory only: a restart
+        gathers nothing but what the baseline asks again."""
+        line = chief.ask_line(target, words, label, until=until)
+        if until:
+            self.__dict__.setdefault("_queue_held_lines", {})[
+                (sid, chief.ask_digest(words))] = line
+        return line
+
+    def _queue_drop_line(self, state: dict, item: dict) -> None:
+        line = self.__dict__.get("_queue_held_lines", {}).pop(
+            (item.get("session_id", ""), item.get("digest", "")), None)
+        if line:
+            state["lines"] = [x for x in state.get("lines") or []
+                              if chief.split_times(x)[0] != line]
+
+    def _queue_item(self, ident: str):
+        return next((a for a in self._chief_state().get("open_asks") or []
+                     if a.get("id") == ident), None)
+
+    def _queue_hold_until(self, sid: str, target: str, words: str,
+                          now: float, route: str = "") -> float:
+        """The deadline a Lead's question waits with the Chief Agent until,
+        or 0.0: the person's (never Scout's, whose own are theirs for the
+        risk), one `chief.holds_question` allows, not from a hand-off made
+        for a card's own question, and only while he is alive. A question
+        already open keeps its own."""
+        digest = chief.ask_digest(words)
+        for item in self._chief_state().get("open_asks") or []:
+            if (item.get("source") == "delegate"
+                    and item.get("session_id") == sid
+                    and item.get("digest") == digest):
+                return (float(item.get("held_until") or 0.0)
+                        if chief.held(item, now) else 0.0)
+        # Words the queue once marked risky are theirs at once, as the queue
+        # would draw them (`chief.hold_risky`).
+        marks = self._chief_state().get("risky_marks") or ()
+        asked = {"source": "delegate", "session_id": sid,
+                 "question": chief.parse_ask(words)["question"]}
+        if (route or not self._chief_session_id()
+                or any(key in marks for key in chief.risk_keys(asked))
+                or self._is_scout_session(sid)
+                or self._question_owner(sid, words) != "person"
+                or not chief.holds_question(
+                    words, self._board_titles(),
+                    self._merge_card_stopped(sid, words))):
+            return 0.0
+        return now + chief.HOLD_SECONDS
+
+    def _queue_count_held(self, item_until: float, how: str,
+                          now: float) -> None:
+        try:
+            self.track_event("queue_hold_ended", {
+                "how": how, "seconds": chief.hold_band(
+                    now - (item_until - chief.HOLD_SECONDS))})
+        except Exception:
+            logger.debug("could not count an ended hold", exc_info=True)
+
+    def _queue_release(self, ident: str, how: str, now: float) -> bool:
+        """The one way out of a hold: the item enters the person's queue,
+        keeping its id and age, and is announced once. Looked up again at
+        this moment; False when it has gone, is already out, or he is
+        answering it."""
+        state = self._chief_state()
+        item = self._queue_item(ident)
+        if (item is None or not item.get("held_until")
+                or ident in self._queue_settling()):
+            return False
+        until = float(item["held_until"])
+        item["held_until"], item["held_by"] = 0.0, ""
+        self._queue_drop_line(state, item)
+        self._queue_bound(state, spare=ident)
+        self._queue_save()
+        self._notify_board()
+        self._queue_names_due()
+        self._queue_count_filed(item)
+        self._queue_count_held(until, how, now)
+        self._queue_notify(state, item, now)
+        if how != "passed_on":
+            self._chief_tell(chief.now_with_person_line(
+                str(item.get("who") or ""), str(item.get("question") or "")))
+            self._chief_nudge()
+        return True
+
+    def _queue_hold_ends(self, state: dict, item: dict, now: float,
+                         bob: str) -> str:
+        """Why this hold is over, or `""`."""
+        until = float(item["held_until"])
+        if not chief.held(item, now):
+            return "timeout"
+        sid, digest = item.get("session_id", ""), item.get("digest", "")
+        # Gathered for him (`carrying`) is not handed to him.
+        if (now - (until - chief.HOLD_SECONDS) >= chief.HOLD_HANDED_SECONDS
+                and digest not in (state.get("told") or {}).get(sid, ())
+                and (state.get("delivered") or {}).get(sid) != digest):
+            return "undelivered"
+        if bob:
+            return "chief_gone" if bob != item.get("held_by") else ""
+        since = self.__dict__.setdefault("_queue_chief_gone_at", now)
+        return ("chief_gone"
+                if now - since >= lead_route.CHIEF_GONE_SECONDS else "")
+
+    def _queue_holds_check(self, now: float) -> None:
+        """Release every hold that is over, then wait for the next."""
+        state = self._chief_state()
+        flagged = [a for a in state.get("open_asks") or []
+                   if a.get("held_until")]
+        bob = self._chief_session_id()
+        if bob or not flagged:
+            self.__dict__.pop("_queue_chief_gone_at", None)
+        for item in flagged:
+            how = self._queue_hold_ends(state, item, now, bob)
+            if how:
+                self._queue_release(item.get("id", ""), how, now)
+        self._queue_holds_arm(now)
+
+    def _queue_holds_arm(self, now: float) -> None:
+        """A clock of the holds' own, so a briefing pass stuck in an await
+        never keeps a question. Loop; without one there is nothing to arm."""
+        timer = self.__dict__.pop("_queue_hold_timer", None)
+        if timer is not None:
+            timer.cancel()
+        due: list = []
+        state = self._chief_state()
+        for item in state.get("open_asks") or []:
+            if (not item.get("held_until")
+                    or item.get("id") in self._queue_settling()):
+                continue
+            until = float(item["held_until"])
+            handed = until - chief.HOLD_SECONDS + chief.HOLD_HANDED_SECONDS
+            # His absence sends no event: look again within its grace.
+            gone = self.__dict__.get("_queue_chief_gone_at", now)
+            due += [until, gone + lead_route.CHIEF_GONE_SECONDS]
+            if handed > now:
+                due.append(handed)
+        if not due:
+            return
+        try:
+            loop = asyncio.get_running_loop()
+        except RuntimeError:
+            return
+        self.__dict__["_queue_hold_timer"] = loop.call_later(
+            max(1.0, min(due) - now), self._queue_holds_fire)
+
+    def _queue_holds_fire(self) -> None:
+        try:
+            self._queue_holds_check(time.time())
+        except Exception:
+            logger.warning("could not check the held questions",
+                           exc_info=True)
+
+    def _queue_note_settled(self, item: dict, message: str) -> None:
+        """He answered a held question: counted, and listed for today."""
+        now = time.time()
+        state = self._chief_state()
+        named = self._queue_named(item, self._card_finder())
+        answer = next((ln.strip() for ln in message.splitlines()
+                       if ln.strip()), "")
+        state["settled"] = chief.today_settled([
+            {"who": str(named.get("who") or ""),
+             "question": str(named.get("question") or ""),
+             "answer": answer[:200], "at": now},
+            *(state.get("settled") or [])], now)
+        self._queue_count_held(float(item["held_until"]), "settled", now)
+        self._queue_save()
+        self._notify_board()
+
+    def chief_queue_pass_on(self, session_id: str, quote: str) -> tuple:
+        """The Chief Agent passes a held question to the person, named by its
+        first words. `(ok, detail)`."""
+        if not self._is_chief_session(session_id):
+            return False, CHIEF_ONLY_REFUSAL
+        waiting = [a for a in self._chief_state().get("open_asks") or []
+                   if a.get("held_until")]
+        hit = chief.match_question(waiting, quote, self._queue_shown())
+        if hit is None:
+            if not waiting:
+                return False, "no question is waiting with you"
+            return False, ("say which by its first words; you have: " + "; "
+                           .join(f"\u201c{chief._clip(a.get('question'), 80)}"
+                                 "\u201d" for a in waiting))
+        if not self._queue_release(hit.get("id", ""), "passed_on",
+                                   time.time()):
+            return False, ANSWERING_REFUSAL
+        return True, "passed on"
+
+    def chief_held_snapshot(self) -> dict:
+        """What waits with him and what he settled today, for the quiet line
+        (`mission.chief_held`). No session id; fixed times only."""
+        state = self._chief_state()
+        now = time.time()
+        find = self._card_finder()
+        waiting = []
+        for stored in sorted((a for a in state.get("open_asks") or []
+                              if self._queue_with_him(a, now)),
+                             key=lambda a: float(a.get("at") or 0.0)):
+            a = self._queue_named(stored, find)
+            waiting.append({"id": str(a.get("id") or ""),
+                            "who": str(a.get("who") or ""),
+                            "question": str(a.get("question") or ""),
+                            "about": str(a.get("about") or ""),
+                            "at": float(a.get("at") or 0.0),
+                            "until": float(a.get("held_until") or 0.0)})
+        return {"waiting": waiting,
+                "settled": chief.today_settled(state.get("settled"), now)}
 
     def _queue_notify(self, state: dict, item: dict, now: float,
                       route_card: str = "") -> str:
@@ -4048,6 +4327,8 @@ class ChiefMixin:
         for a in before:
             if a not in keep:
                 state.setdefault("snoozed", {}).pop(a.get("id"), None)
+                # A held one's line he has not been sent asks nothing now.
+                self._queue_drop_line(state, a)
             if a not in keep and a.get("source") == "card":
                 state.setdefault("card_dismissed", set()).add(a.get("id"))
         state["open_asks"] = keep
@@ -4082,7 +4363,8 @@ class ChiefMixin:
                 if ask.get("lane") == "next":
                     self._queue_expire(ask, "retired")
                 continue
-            if source != "delegate" or not published:
+            if (source != "delegate" or not published
+                    or chief.held(ask, now)):
                 continue
             ident = ask.get("id", "")
             if self._chief_row(ask.get("session_id", ""))[0] is not None:
@@ -4146,11 +4428,17 @@ class ChiefMixin:
                         else "no open question starts with those words"))
                     continue
                 live.remove(hit)
+                until = (float(hit["held_until"])
+                         if chief.held(hit, time.time()) else 0.0)
                 if self._chief_ask_settle(ask_id=hit.get("id", "")):
                     self._queue_forget(state, hit)
                     self._chief_tell(chief.withdrawn_line(
                         who, hit.get("question", ""), why))
-                    self._queue_count_withdrawn("lead")
+                    if until:
+                        self._queue_count_held(until, "withdrawn",
+                                               time.time())
+                    else:
+                        self._queue_count_withdrawn("lead")
             for a in live:
                 a["turn"] = turn
             self._queue_save()
@@ -4256,9 +4544,11 @@ class ChiefMixin:
 
     def _queue_unreminded(self, state: dict) -> list:
         snoozed = state.get("snoozed") or {}
+        now = time.time()
         return [a for a in state.get("open_asks") or []
                 if a.get("lane") in ("blocking", "risky")
-                and a.get("id") not in snoozed and not a.get("reminded")]
+                and a.get("id") not in snoozed and not a.get("reminded")
+                and not self._queue_with_him(a, now)]
 
     def _queue_remind(self, state: dict, now: float) -> None:
         """Every awake Blocking or Risky item past `chief.QUEUE_REMIND_SECONDS`
@@ -4491,6 +4781,14 @@ class ChiefMixin:
                      if a.get("id") == ask_id), None)
         if item is None:
             return False, "that question is no longer waiting"
+        if item.get("id") in self._queue_settling():
+            return False, ANSWERING_REFUSAL
+        if chief.held(item, time.time()):
+            if choice != "wake":
+                return False, HELD_REFUSAL
+            if not self._queue_release(ask_id, "shown", time.time()):
+                return False, ANSWERING_REFUSAL
+            return True, "back"
         snoozed = state.setdefault("snoozed", {})
         if choice == "wake":
             if ask_id not in snoozed:
@@ -4879,7 +5177,9 @@ class ChiefMixin:
         awake items only."""
         state = self._chief_state()
         snoozed = state.get("snoozed") or {}
-        every = state.get("open_asks") or []
+        now = time.time()
+        every = [a for a in state.get("open_asks") or []
+                 if not self._queue_with_him(a, now)]
         awake = chief.queue_order(
             [a for a in every if a.get("id") not in snoozed])
         bulk = chief.group_bulk_ids(awake)
@@ -4920,15 +5220,20 @@ class ChiefMixin:
         state = self._chief_state()
         snoozed = state.get("snoozed") or {}
         find = self._card_finder()
+        now = time.time()
         return chief.queue_order(
             [self._queue_named(a, find) for a in state.get("open_asks") or []
-             if a.get("id") not in snoozed])
+             if a.get("id") not in snoozed
+             and not self._queue_with_him(a, now)])
 
     def chief_ask_dismiss(self, ask_id: str) -> tuple:
         """The panel's Dismiss, or an answer it typed itself. `(ok, detail)`."""
         ask_id = str(ask_id or "").strip()
         if not ask_id or len(ask_id) > 64:
             return False, "say which question"
+        item = self._queue_item(ask_id)
+        if item is not None and self._queue_with_him(item, time.time()):
+            return False, self._queue_refusal(item)
         if not self._chief_ask_settle(ask_id=ask_id):
             return False, "that question is no longer waiting"
         self._lead_route_item_dismissed(ask_id)
@@ -5068,6 +5373,13 @@ class ChiefMixin:
                 if unmarked:
                     self._queue_save()
                     self._notify_board()
+            # One still held goes to the person now: filing its words passes
+            # it on.
+            waiting = [a for a in same if a.get("held_until")]
+            for item in waiting:
+                if not self._queue_release(item.get("id", ""), "passed_on",
+                                           time.time()):
+                    return False, ANSWERING_REFUSAL
             # A routed question already in the queue is the person's now.
             if card_id and not ready:
                 if self._lead_card_route(card_id) and not same[0].get(
@@ -5075,6 +5387,8 @@ class ChiefMixin:
                     same[0]["card_id"] = card_id
                     self._queue_save()
                 self._lead_route_filed(card_id, same[0]["id"])
+            if waiting:
+                return True, waiting[0]["id"]
             return False, chief.ALREADY_OPEN_REFUSAL
         key = ""
         if ready:
@@ -5126,6 +5440,14 @@ class ChiefMixin:
         session_id = (await self._board_request_session_fresh(port) or "") if port else ""
         if not session_id:
             return {"ok": False, "detail": "Dark Army could not tell which session asked"}
+        quote = str(msg.get("pass_on") or "").strip()
+        if quote:
+            if not self._channel_proved(msg):
+                return {"ok": False, "detail":
+                        "Dark Army could not tell which session asked"}
+            ok, detail = self.chief_queue_pass_on(session_id,
+                                                  quote[:chief.QUOTE_CHARS])
+            return {"ok": ok, "detail": detail}
         # A ready item or a link needs the channel's secret: a port alone is
         # a number any session can list. A plain question does not, so an
         # older channel still running keeps filing.
@@ -5202,7 +5524,9 @@ class ChiefMixin:
                 return False, "answer one question or one group, not both"
             snoozed = state.get("snoozed") or {}
             asks = chief.queue_order([a for a in state.get("open_asks") or []
-                                      if a.get("id") not in snoozed])
+                                      if a.get("id") not in snoozed
+                                      and not self._queue_with_him(
+                                          a, time.time())])
             bulk = chief.group_bulk_ids(asks)
             members = [a for a in asks if a.get("id") in bulk
                        and chief._group_of(a) == group]
@@ -5228,6 +5552,8 @@ class ChiefMixin:
                          if a.get("id") == ask_id), None)
             if item is None:
                 return False, "that question is no longer waiting"
+            if self._queue_with_him(item, time.time()):
+                return False, self._queue_refusal(item)
             picks = self._queue_picks(item, parts)
             if isinstance(picks, str):
                 return False, picks
@@ -5245,6 +5571,8 @@ class ChiefMixin:
                      if a.get("id") == ask_id), None)
         if item is None:
             return False, "that question is no longer waiting"
+        if self._queue_with_him(item, time.time()):
+            return False, self._queue_refusal(item)
         return await self._queue_answer_item(item, option, text, surface,
                                              heard=heard)
 
@@ -5654,9 +5982,10 @@ class ChiefMixin:
                 "answered": not self._turn_parked_over(sid),
                 "typed": int((self.__dict__.get("_prompt_submits")
                               or {}).get(sid, 0))}
+            holds: dict = {}
             made, owner = self._chief_report_lines(
                 state, sid, d.get("target", "mission"), words,
-                d.get("label", ""))
+                d.get("label", ""), str(d.get("route") or ""), now, holds)
             wrap = None
             if d.get("landed") and not chief.asks(words):
                 # The merge was told already: the landing needs no turn of
@@ -5678,7 +6007,8 @@ class ChiefMixin:
                         state, sid, d.get("target", "mission"),
                         d.get("label", ""), words, now,
                         card_id=route.card_id if route else "",
-                        route_card=str(d.get("route") or ""))
+                        route_card=str(d.get("route") or ""),
+                        hold_until=holds.get(sid, 0.0))
                 self._chief_ask_carry(state, sid, words, "delegation")
             if d.get("route"):
                 self._lead_route_reported(d, sid, words, owner, item_id)
@@ -5768,11 +6098,15 @@ class ChiefMixin:
         return chief.settle_line(target, words, label, titles)
 
     def _chief_report_lines(self, state: dict, sid: str, target: str,
-                            words: str, label: str) -> tuple:
+                            words: str, label: str, route: str = "",
+                            now: float = 0.0, holds: Optional[dict] = None
+                            ) -> tuple:
         """`(lines, owner)`: the report and its question for Bob each on
         a line of its own. A reply Bob already has (`reported`) and a
         question already told for this tab (`told`) are held back. `owner`
-        is `""` for no new question, else whose it is (`_question_owner`)."""
+        is `""` for no new question, else whose it is (`_question_owner`). A
+        person's question that waits with him first puts its deadline in
+        `holds[sid]` (`_queue_hold_until`)."""
         b = chief.ask_block(words)
         report = words if b is None else words[:b.report_end]
         lines = []
@@ -5791,9 +6125,14 @@ class ChiefMixin:
             self._chief_repeat_dropped("question")
             return lines, ""
         owner = self._question_owner(sid, words)
+        until = (self._queue_hold_until(sid, target, words,
+                                        now or time.time(), route)
+                 if owner == "person" else 0.0)
+        if holds is not None:
+            holds[sid] = until
         lines.append(self._settle_line(target, words, label)
                      if owner == "chief"
-                     else chief.ask_line(target, words, label))
+                     else self._queue_ask_line(sid, target, words, label, until))
         return lines, owner
 
     def _chief_asks(self, state: dict, baseline: bool = False,
@@ -5840,8 +6179,10 @@ class ChiefMixin:
                     continue
                 state["asked"][sid] = words
                 if rec is not None and words:
+                    holds: dict = {}
                     made, owner = self._chief_report_lines(
-                        state, sid, target, words, entry["label"])
+                        state, sid, target, words, entry["label"],
+                        str(rec.get("route") or ""), now, holds)
                     if any(line.startswith("\u21a9") for line in made):
                         waits = self._report_waits(rec, sid, row, words)
                         if waits:
@@ -5857,7 +6198,8 @@ class ChiefMixin:
                         self._chief_ask_open(
                             state, sid, target, entry["label"], words,
                             now or time.time(),
-                            route_card=rec.get("route", ""))
+                            route_card=rec.get("route", ""),
+                            hold_until=holds.get(sid, 0.0))
                     if owner:
                         self._chief_ask_carry(state, sid, words, "follow_up")
                     continue
@@ -5884,9 +6226,12 @@ class ChiefMixin:
                     lines.append(self._settle_line(
                         target, words, entry["label"]))
                 else:
-                    lines.append(chief.ask_line(target, words, entry["label"]))
+                    at = now or time.time()
+                    until = self._queue_hold_until(sid, target, words, at)
+                    lines.append(self._queue_ask_line(
+                        sid, target, words, entry["label"], until))
                     self._chief_ask_open(state, sid, target, entry["label"],
-                                         words, now or time.time())
+                                         words, at, hold_until=until)
                 self._chief_ask_carry(
                     state, sid, words, "after_restart" if baseline else "direct")
         return lines
@@ -5921,6 +6266,12 @@ class ChiefMixin:
 
     async def _chief_pass(self, now: float) -> None:
         """One look. Pure bookkeeping until a push is due."""
+        try:
+            # First, and whether or not he is here.
+            self._queue_holds_check(now)
+        except Exception:
+            logger.warning("could not check the held questions",
+                           exc_info=True)
         state = self._chief_state()
         bob = self._chief_session_id()
         first = state["sid"] != bob or state["cards"] is None
@@ -6083,7 +6434,15 @@ class ChiefMixin:
             logger.debug("could not log a briefing", exc_info=True)
         # What had no room, and a line noted while the briefing was being
         # typed, stay for the next one.
-        late = state["lines"][len(batch):]
+        # By count, not place: a released hold takes its line out meanwhile.
+        unsent, late = list(batch), []
+        for line in state["lines"]:
+            if line in unsent:
+                unsent.remove(line)
+            else:
+                late.append(line)
+        # `left` may hold that line too.
+        left = [x for x in left if x not in unsent]
         state.update(lines=[], urgent=False, first_at=0.0, line_at={},
                      sent_at=now)
         self._chief_gather(state, left + late, now)
@@ -6196,6 +6555,11 @@ class ChiefMixin:
         happens (`_chief_nudge`: the agents snapshot, the board publish);
         a clock runs only while lines wait to go out or to be retried."""
         wake = self.__dict__["_chief_wake"] = asyncio.Event()
+        try:
+            self._queue_holds_arm(time.time())
+        except Exception:
+            logger.warning("could not arm the held questions",
+                           exc_info=True)
         while True:
             # Cleared before the pass: a wake raised while it runs is kept.
             wake.clear()

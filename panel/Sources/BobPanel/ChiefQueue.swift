@@ -296,6 +296,109 @@ enum ChiefQueueRules {
     }
 }
 
+/// The words of the quiet line about questions held with the Chief Agent.
+enum ChiefHeldRules {
+    static let showNowLabel = "Show it to me now"
+    static let settledTitle = "Settled today"
+
+    /// The one line, `""` when there is nothing to say.
+    static func line(waiting: Int, settled: Int) -> String {
+        if waiting == 1 { return "1 question is with the Chief Agent" }
+        if waiting > 1 { return "\(waiting) questions are with the Chief Agent" }
+        return settled > 0 ? "The Chief Agent settled \(settled) today" : ""
+    }
+
+    static func answerLine(_ answer: String) -> String {
+        answer.isEmpty ? "" : "He answered: \(answer)"
+    }
+}
+
+/// One quiet line under the queue that opens in place: who asks what, **Show
+/// it to me now**, and what he settled today. Information, never a call: no
+/// needs-you colour, no hand and no count anywhere else.
+struct ChiefHeldLine: View {
+    let held: ChiefHeld
+    /// Answers with the refusal's words, `""` when it landed.
+    let onShowNow: (String) async -> String
+
+    @State private var open = false
+    @State private var refusals: [String: String] = [:]
+
+    var body: some View {
+        let line = ChiefHeldRules.line(waiting: held.waiting.count,
+                                       settled: held.settled.count)
+        if !line.isEmpty {
+            VStack(alignment: .leading, spacing: 10) {
+                ChatCardButton { open.toggle() } label: {
+                    HStack(spacing: 8) {
+                        Image(systemName: "chevron.right")
+                            .lookFont(.fine, .semibold)
+                            .rotationEffect(.degrees(open ? 90 : 0))
+                            .accessibilityHidden(true)
+                        Text(line)
+                            .lookFont(.detail)
+                            .fixedSize(horizontal: false, vertical: true)
+                        Spacer(minLength: 0)
+                    }
+                    .foregroundStyle(Look.muted)
+                }
+                .accessibilityValue(open ? "shown" : "hidden")
+                if open { rows }
+            }
+            .padding(.horizontal, 14)
+            .padding(.vertical, 8)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .environment(\.lookWordsSelect, true)
+        }
+    }
+
+    @ViewBuilder
+    private var rows: some View {
+        ForEach(held.waiting) { ask in
+            LookCard {
+                VStack(alignment: .leading, spacing: 6) {
+                    words(ask.who, .fine, Look.muted)
+                    words(ask.question, .body, Look.text)
+                    LookVerbButton(verb: LookVerb(
+                        id: "show-\(ask.id)", title: ChiefHeldRules.showNowLabel, role: .plain,
+                        spoken: "\(ChiefHeldRules.showNowLabel), \(ask.who)'s question",
+                        action: { show(ask.id) }))
+                        .fixedSize()
+                    if let why = refusals[ask.id], !why.isEmpty {
+                        LookRefused(words: why, dismiss: { refusals[ask.id] = nil })
+                    }
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+            }
+        }
+        if !held.settled.isEmpty {
+            Text(ChiefHeldRules.settledTitle)
+                .lookFont(.detail, .semibold)
+                .foregroundStyle(Look.muted)
+                .accessibilityAddTraits(.isHeader)
+            ForEach(Array(held.settled.enumerated()), id: \.offset) { _, done in
+                VStack(alignment: .leading, spacing: 2) {
+                    words("\(done.who): \(done.question)", .detail, Look.text)
+                    let answer = ChiefHeldRules.answerLine(done.answer)
+                    if !answer.isEmpty { words(answer, .detail, Look.muted) }
+                }
+            }
+        }
+    }
+
+    private func words(_ text: String, _ style: LookType, _ ink: LookColor) -> some View {
+        LookReadWords(text)
+            .lookFont(style)
+            .foregroundStyle(ink)
+            .fixedSize(horizontal: false, vertical: true)
+    }
+
+    private func show(_ id: String) {
+        refusals[id] = nil
+        Task { @MainActor in refusals[id] = await onShowNow(id) }
+    }
+}
+
 /// The person's queue in the Chief Agent's column, drawn with the one
 /// question card (`AskCard`); every answer goes through `AskPresses`
 /// (`docs/answering-in-place.md`, *The queue*).

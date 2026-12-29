@@ -467,6 +467,14 @@ struct ChatCardPhoneView: View {
         }, after: bubble.id, in: chat)
     }
 
+    /// What the Chief Agent still has: such a card says so.
+    private var heldEntries: [CommChat.QueueEntry] {
+        CommChat.openEntries(client.snapshot.mission.chiefHeld.waiting.map { ask in
+            CommChat.QueueEntry(id: ask.id, who: ask.who, question: ask.question,
+                                options: [])
+        }, after: bubble.id, in: chat)
+    }
+
     private func questionBox(key: String, question: String, written: [CommChat.ShapeOption],
                              cut: Bool = false,
                              entry: CommChat.QueueEntry?, note: String) -> some View {
@@ -514,9 +522,12 @@ struct ChatCardPhoneView: View {
             }
             if raw {
                 rawText
-            } else if updatesOpen {
-                ForEach(Array(shape.rows.enumerated()), id: \.offset) { _, row in
-                    updateRow(row)
+            } else {
+                quietAsks
+                if updatesOpen {
+                    ForEach(Array(shape.rows.enumerated()), id: \.offset) { _, row in
+                        if !quietAsk(row) { updateRow(row) }
+                    }
                 }
             }
         }
@@ -548,6 +559,7 @@ struct ChatCardPhoneView: View {
                 ForEach(Array(shape.rows.enumerated()), id: \.offset) { index, row in
                     if row.needs { needsRow(row, index: index) }
                 }
+                quietAsks
                 if !line.isEmpty {
                     ChatPhoneButton { updatesOpen.toggle() } label: {
                         HStack(alignment: .firstTextBaseline, spacing: 6) {
@@ -564,11 +576,22 @@ struct ChatCardPhoneView: View {
                     .accessibilityLabel("\(line), \(updatesOpen ? "open" : "folded")")
                     if updatesOpen {
                         ForEach(Array(shape.rows.enumerated()), id: \.offset) { _, row in
-                            if !row.needs { updateRow(row) }
+                            if !row.needs && !quietAsk(row) { updateRow(row) }
                         }
                     }
                 }
             }
+        }
+    }
+
+    private func quietAsk(_ row: CommChat.ShapeRow) -> Bool {
+        CommChat.quietAsk(row, among: entries, held: heldEntries)
+    }
+
+    /// Questions that call nobody, drawn with their box and no alarm.
+    private var quietAsks: some View {
+        ForEach(Array(shape.rows.enumerated()), id: \.offset) { index, row in
+            if quietAsk(row) { needsRow(row, index: index) }
         }
     }
 
@@ -594,10 +617,10 @@ struct ChatCardPhoneView: View {
                 Image(systemName: CommChat.markSymbol(row.mark))
                     .accessibilityHidden(true)
                     .font(Theme.Text.meta.mono(.semibold))
-                    .foregroundStyle(ChatInk.needsYou)
+                    .foregroundStyle(row.needs ? ChatInk.needsYou : ChatInk.dim)
                 if !row.lead.isEmpty { ChatPhoneFace(lead: row.lead) }
                 Spacer(minLength: 0)
-                let tag = CommChat.markTag(row.mark)
+                let tag = row.needs ? CommChat.markTag(row.mark) : ""
                 if !tag.isEmpty { ChatPhoneTag(word: tag) }
             }
             cardList(CommChat.cardButtons(row.cards, cardId: row.cardId,
@@ -610,7 +633,8 @@ struct ChatCardPhoneView: View {
                     entry: CommChat.queueMatch(question: row.ask, who: row.who,
                                                prefix: true, among: entries),
                     note: CommChat.unmatchedLine(question: row.ask, who: row.who,
-                                                 prefix: true, among: entries))
+                                                 prefix: true, among: entries,
+                                                 held: heldEntries))
             } else if row.mark == "\u{21A9}" && !row.who.isEmpty {
                 answer(row, index: index)
             } else {
@@ -666,7 +690,8 @@ struct ChatCardPhoneView: View {
                         entry: CommChat.queueMatch(question: shape.question, who: shape.who,
                                                    prefix: false, among: entries),
                         note: CommChat.unmatchedLine(question: shape.question, who: shape.who,
-                                                     prefix: false, among: entries))
+                                                     prefix: false, among: entries,
+                                                     held: heldEntries))
                 }
             }
         }

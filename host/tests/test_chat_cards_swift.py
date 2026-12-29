@@ -157,8 +157,9 @@ out["match"] = [
 ]
 let copy = E(id: "e", who: "Lead Agents (Alpha)", question: "What next?", options: options)
 let bare = E(id: "d", who: "Lead Agents (Alpha)", question: "What next?", options: [])
-func said(_ q: String, _ list: [E]) -> String {
-    CommChat.unmatchedLine(question: q, who: mine.who, prefix: false, among: list)
+func said(_ q: String, _ list: [E], held: [E] = []) -> String {
+    CommChat.unmatchedLine(question: q, who: mine.who, prefix: false, among: list,
+                           held: held)
 }
 func asked(_ id: Int, _ shape: CommChat.Shape?) -> CommChat.Bubble {
     CommChat.Bubble(id: id, role: .agent, text: "t", shape: shape, ts: 0, lastSeq: id)
@@ -173,6 +174,7 @@ out["unmatched"] = [
     said("What next?", [parts]),
     said("What next?", []),
     said("Something else?", [mine]),
+    said("What next?", [], held: [bare]),
 ]
 out["written"] = briefing.rows[0].options.map(\.label)
 out["ownLine"] = (root["ownLine"] as! [[String]]).map { pair in
@@ -310,7 +312,8 @@ def test_only_the_latest_card_of_an_asker_has_buttons(ran):
 
 def test_a_waiting_question_without_buttons_says_so(ran):
     here, gone = "Answer this in the question queue", "Not waiting in your question queue."
-    assert ran["unmatched"] == [here, here, here, gone, gone]
+    assert ran["unmatched"] == [here, here, here, gone, gone,
+                                "With the Chief Agent"]
     assert ran["written"] == ["Finish off (recommended)", "Push this"]
 
 

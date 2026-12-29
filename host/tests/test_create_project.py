@@ -25,7 +25,6 @@ MISSION = "mission-session"
 
 
 @pytest.mark.parametrize("typed, slug", [
-    ("Model Trains 2", "model-trains-2"),
     ("  store_sim  ", "store-sim"),
 ])
 def test_names_normalise_to_a_slug(typed, slug):

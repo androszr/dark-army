@@ -7,7 +7,10 @@ final class ChiefAsksTests: XCTestCase {
     }
 
     func testAnAbsentKeyIsAnEmptyQueue() throws {
-        XCTAssertEqual(try section(#"{"available": true}"#).chiefAsks, [])
+        let none = try section(#"{"available": true}"#)
+        XCTAssertEqual(none.chiefAsks, [])
+        XCTAssertEqual(none.chiefHeld, ChiefHeld())
+        XCTAssertEqual(ChiefHeldRules.line(waiting: 0, settled: 0), "")
     }
 
     func testTheQueueDecodesAndAMalformedEntryIsSkipped() throws {
@@ -18,8 +21,21 @@ final class ChiefAsksTests: XCTestCase {
                "at": 5.0},
               {"id": "", "question": "no id"},
               "garbage",
-              {"id": "b2", "who": "Support Agents", "question": "Which?"}]}
+              {"id": "b2", "who": "Support Agents", "question": "Which?"}],
+             "chief_held": {
+              "waiting": [{"id": "h1", "who": "Lead Agents", "question": "Which folder?",
+                           "at": 1.0, "until": 2.0}, {"id": ""}, 7],
+              "settled": [{"who": "Lead Agents", "question": "Which?", "answer": "Docs"},
+                          "garbage"]}}
             """#)
+        XCTAssertEqual(s.chiefHeld.waiting.map(\.id), ["h1"])
+        XCTAssertEqual(s.chiefHeld.settled.map(\.answer), ["Docs"])
+        XCTAssertEqual(ChiefHeldRules.line(waiting: 1, settled: 1),
+                       "1 question is with the Chief Agent")
+        XCTAssertEqual(ChiefHeldRules.line(waiting: 2, settled: 0),
+                       "2 questions are with the Chief Agent")
+        XCTAssertEqual(ChiefHeldRules.line(waiting: 0, settled: 3),
+                       "The Chief Agent settled 3 today")
         XCTAssertEqual(s.chiefAsks.map(\.id), ["a1", "b2"])
         XCTAssertEqual(s.chiefAsks[0].options, [ChiefAsk.Option(label: "Yes", detail: "now")])
         XCTAssertEqual(s.chiefAsks[1].options, [])
@@ -90,5 +106,31 @@ final class ChiefAsksTests: XCTestCase {
         XCTAssertEqual(ChiefAsks.answer(ask, "Yes"),
                        "Answer to Lead Agents (main tab)'s question \"Ship it?\": Yes")
         XCTAssertEqual(PanelView.Tab.primary.last, .chief)
+    }
+
+    /// The quiet line about held questions opens in place, and Show it to me
+    /// now asks for that question and says why where it was refused.
+    @MainActor
+    func testTheHeldLineOpensAndShowsAQuestionNow() throws {
+        let held = try section(#"""
+            {"available": true, "chief_held": {
+              "waiting": [{"id": "h1", "who": "Lead Agents", "question": "Which folder?"}],
+              "settled": [{"who": "Support", "question": "Which name?", "answer": "Docs"}]}}
+            """#).chiefHeld
+        var asked: [String] = []
+        let window = DemoWindow(size: NSSize(width: 360, height: 500)) {
+            ChiefHeldLine(held: held, onShowNow: { asked.append($0); return "No longer open" })
+        }
+        XCTAssertTrue(window.comes { window.says("1 question is with the Chief Agent") })
+        XCTAssertFalse(window.says("Which folder?"))
+        XCTAssertTrue(window.press { $0.contains("1 question is with the Chief Agent") })
+        XCTAssertTrue(window.comes { window.says("Which folder?") })
+        XCTAssertTrue(window.says("Settled today"))
+        XCTAssertTrue(window.says("He answered: Docs"))
+        XCTAssertTrue(window.press { $0.hasPrefix("Show it to me now") })
+        XCTAssertTrue(window.comes { window.says("No longer open") })
+        XCTAssertEqual(asked, ["h1"])
+        window.close()
+        DemoWindow.stopAccessibility()
     }
 }
