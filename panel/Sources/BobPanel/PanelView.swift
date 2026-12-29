@@ -2352,9 +2352,9 @@ struct PanelView: View {
         }
     }
 
-    /// Every live hosted session as a Terminals tab. Lead Agents is not
-    /// already out of `liveRows` (`staysOffFleet` keeps a Lead row with
-    /// helpers for Fleet), so `TerminalTabs.entries` drops every Lead tab.
+    /// Every live hosted session as a Terminals tab. `liveRows` already holds
+    /// no Team agent; `TerminalTabs.entries` drops them itself as well,
+    /// because the iPhone hands that function raw rows.
     private var terminalEntries: [TerminalTabs.Entry] {
         TerminalTabs.entries(
             liveRows.filter { $0.agent.ownTerminal }.map { row in
@@ -3853,8 +3853,8 @@ struct PanelView: View {
                                   helper: note.userInfo?["helper"] as? String ?? "")
             } else if let tab = FleetMapPress.tab(of: sid, mission: client.snapshot.mission) {
                 // A standing agent opens in its own tab, a jump in the
-                // terminal view. Before the row branch: a Lead with helpers
-                // is a live row too, and would open its detail page.
+                // terminal view. Before the row branch: a Lead has an
+                // agent row too, and would open its detail page.
                 if note.userInfo?["terminal"] as? Bool == true {
                     MissionTabChoice.shared.flipped = ChiefPlacement.flippedForTerminal(
                         preference: client.context.settings.commChat)

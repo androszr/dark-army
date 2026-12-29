@@ -410,14 +410,32 @@ final class ProjectChipFactsTests: XCTestCase {
     }
 
     func testLiveCountsWaitersAndMarksWorkersLeavingMissionControlOut() {
+        func helped(_ sid: String, origin: String = "") -> Agent {
+            var a = agent(sid, "dark-army", origin: origin)
+            a.subagents = 1
+            return a
+        }
         var agents = Agents()
         agents.waiting = [agent("w1", "jar"), agent("w2", "jar"), agent("w3", "fit-app"),
-                          agent("m", "dark-army"), agent("o", "")]
-        agents.running = [agent("r1", "jar"), agent("t", "dark-army"),
-                          agent("x", "dark-army", origin: "mission")]
+                          helped("m"), agent("o", "")]
+        agents.running = [agent("r1", "jar"), helped("t"), helped("x", origin: "mission")]
         let live = ProjectChipFacts.live(agents, mission: "m", tabs: ["t"])
         XCTAssertEqual(live.waiting, ["jar": 2, "fit-app": 1])
         XCTAssertEqual(live.working, ["jar"])
+        // The same agents on the lists: no Team agent, helpers or not.
+        var snapshot = Snapshot()
+        snapshot.agents = agents
+        snapshot.mission = MissionSection(available: true, sessionId: "m")
+        snapshot.mission.tabs = [MissionTab(id: "t2", sessionId: "t", alive: true)]
+        XCTAssertEqual(Set(FleetView.rows(snapshot: snapshot).map(\.agent.sessionId)),
+                       ["w1", "w2", "w3", "o", "r1"])
+        let roster = FleetView.roster(snapshot: snapshot, asking: [])
+        let all = roster.values.flatMap { $0 }
+        XCTAssertEqual(all.filter { $0.sessionId == "m" || $0.sessionId == "t" }.count, 2)
+        XCTAssertEqual(Set((roster[.leads] ?? []).map(\.sessionId)).intersection(["m", "t"]),
+                       ["m", "t"])
+        let chosen = AgentsRules.filtered(roster, project: "dark-army", terminals: nil)
+        XCTAssertTrue(chosen.values.allSatisfy(\.isEmpty), "\(chosen)")
     }
 
     func testTheShownProjectPressedAgainOpensItsScreen() {
