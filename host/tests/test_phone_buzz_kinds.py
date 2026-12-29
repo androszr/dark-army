@@ -40,6 +40,10 @@ def _sounds_table() -> dict[str, str]:
 # --- one set, four ends ----------------------------------------------------------
 
 
+def test_the_policy_and_the_wire_agree():
+    assert alerts.KINDS == relay_client.PUSH_KINDS
+
+
 def test_the_face_is_the_roster_and_the_staff_at_every_end():
     """One slug list, copied because nothing imports another: the wire, the
     mailbox, and the extension that resolves the file: the roster, then the

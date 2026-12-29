@@ -202,6 +202,10 @@ def _bare():
     return obj
 
 
+def test_snapshot_before_the_first_read_is_unavailable():
+    assert _bare().vitals_snapshot() == {"available": False}
+
+
 def test_refresh_reads_once_per_interval_and_marks_the_first(monkeypatch):
     calls = []
 

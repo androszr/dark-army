@@ -374,6 +374,15 @@ def test_a_signal_must_hold_before_it_is_withdrawn():
     assert not engine.evaluate(healthy)["by_session"].get("s1")
 
 
+def test_a_single_slow_call_never_flaps_into_view():
+    engine = sg.SignalEngine(hold=2)
+    engine.evaluate(snapshot_with(current_tool="Read", idle_seconds=300))
+    engine.evaluate(snapshot_with(current_tool="Read", idle_seconds=1))
+    engine.evaluate(snapshot_with(current_tool="Read", idle_seconds=1))
+    assert engine.evaluate(
+        snapshot_with(current_tool="Read", idle_seconds=1))["by_session"] == {}
+
+
 def test_escalation_skips_the_wait():
     """A warning that became critical is news; queueing it defeats the point."""
     engine = sg.SignalEngine(hold=2)

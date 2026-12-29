@@ -1175,6 +1175,11 @@ def _cmp(row):
     return rh.compose(row, {"attempts": 1, "returns": 0}, None, DEFAULT_CUTS)
 
 
+def test_failed_calls_a_31_failure_row_composes_30_and_the_top_kind():
+    out = _cmp(_failing(31))
+    assert out["failed_calls"] == 30 and out["failed_kind"] == "shell_exit"
+
+
 def test_failed_calls_ties_follow_the_kind_order():
     assert rh.top_failure_kind({"other": 3, "blocked": 3}) == "blocked"
     assert rh.top_failure_kind({"shell_exit": 3, "tool_server": 3}) == "shell_exit"

@@ -145,6 +145,14 @@ def test_a_stamp_pointing_nowhere_is_not_a_repo(tmp_path, monkeypatch):
     assert dev_build.find_repo_root() is None
 
 
+def test_a_missing_stamp_is_not_an_error(tmp_path, monkeypatch):
+    _app, module = _make_bundle(tmp_path)
+    monkeypatch.setattr(dev_build, "__file__", str(module))
+    monkeypatch.delattr(sys, "frozen", raising=False)
+
+    assert dev_build.find_repo_root() is None
+
+
 def test_rebuild_gets_past_the_version_gate_without_reinstating_the_fallbacks(
         tmp_path, monkeypatch):
     """A checkout being worked on is untagged and dirty every ordinary day, and

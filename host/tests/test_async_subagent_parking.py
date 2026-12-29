@@ -148,6 +148,15 @@ def test_a_child_with_no_terminal_marker_is_still_read_by_its_mtime(tmp_path):
     assert subagent_watch.still_running(p, STOPPED_AT) is None
 
 
+def test_end_turn_releases_a_child_that_is_still_being_written(tmp_path):
+    """The markers can only ever let a card through *sooner*, which is the
+    safe direction. A file touched a minute after its hook would otherwise
+    read as running."""
+    p = _transcript(tmp_path, "s", "a", RUNNING + "\n" + FINISHED + "\n",
+                    wrote_after=60)
+    assert subagent_watch.still_running(p, STOPPED_AT) is None
+
+
 def test_a_child_the_person_interrupted_is_finished(tmp_path):
     """The other ending: 16 of the 411 subagent transcripts sampled end on a
     `user` record, 11 of them this. Such a child writes no `end_turn`."""

@@ -48,6 +48,12 @@ def _refine(store, card, sid="planner-1", state="live"):
 # --- the store ------------------------------------------------------------------
 
 
+def test_the_column_exists_and_defaults_empty(daemon):
+    _, store = daemon
+    card = _make(store)
+    assert store.get(card["id"])["no_work_note"] == ""
+
+
 def test_an_old_database_gains_the_column_with_its_default(tmp_path):
     path = tmp_path / "old.db"
     store = BoardStore(path)

@@ -1206,6 +1206,22 @@ def test_scout_start_opens_the_scout_skill_and_codex_is_told_where_it_is():
 
 
 @pytest.mark.asyncio
+async def test_attach_report_by_session_records_the_header(
+        daemon, tmp_path, monkeypatch):
+    d, store = daemon
+    root = tmp_path / "proj"
+    report = _write(root / "scout" / "2026-09-25-x" / "report.md",
+                    CHECKED_REPORT)
+    card = _scout_in_progress(store, root)
+    _quiet(d, monkeypatch)
+    attached, detail = await d.attach_report_by_session("sess-1", str(report))
+    assert attached is not None, detail
+    stored = store.get(card["id"])
+    assert stored["report_verdict"] == "X waits on a lock nobody releases."
+    assert stored["report_recommendation"] == "build"
+
+
+@pytest.mark.asyncio
 async def test_attach_report_by_session_prose_report_records_nothing(
         daemon, tmp_path, monkeypatch):
     d, store = daemon

@@ -43,6 +43,15 @@ def test_a_critical_signal_interrupts():
     assert "no activity" in out[0].body
 
 
+def test_blocked_on_a_human_interrupts_below_crit():
+    """Being blocked on you is the whole point of the app — nobody is coming
+    unless they are told."""
+    policy = AlertPolicy()
+    out = policy.evaluate(snap(waiting=[agent(signals=[WAITING])]), {}, now=100)
+    assert len(out) == 1
+    assert out[0].rule == "waiting"
+
+
 def test_a_card_carries_the_actual_question():
     policy = AlertPolicy()
     cards = {"s1": {"message": "Run the migration against prod?"}}
@@ -201,6 +210,13 @@ def test_a_prompt_interrupts_and_names_the_tool_and_the_command():
     assert out[0].rule == "permission"
     assert out[0].title == "Vex wants to run Bash"
     assert "rm -rf .build" in out[0].body
+
+
+def test_the_same_prompt_fires_exactly_once():
+    policy = AlertPolicy()
+    state = snap(waiting=[agent()])
+    assert len(policy.evaluate(state, {}, now=100, prompts={"s1": prompt()})) == 1
+    assert policy.evaluate(state, {}, now=160, prompts={"s1": prompt()}) == []
 
 
 def test_the_cooldown_does_not_swallow_a_prompt():
@@ -401,6 +417,13 @@ def test_an_empty_question_list_is_not_a_question():
     assert out[0].kind == "finished"
 
 
+def test_a_stop_card_with_nothing_standing_is_finished():
+    policy = AlertPolicy()
+    cards = {"s1": {"hook": "Stop", "message": "Waiting for input"}}
+    out = policy.evaluate(snap(waiting=[agent()]), cards, now=100)
+    assert out[0].kind == "finished"
+
+
 def test_a_tldr_summary_under_a_stop_card_is_finished():
     """A `bob-tldr` summary alone is a caption, not a question (22 Sep 2026,
     RC1 in the buzz research report): every turn may leave one, and reading
@@ -543,6 +566,12 @@ def test_a_real_error_is_attention_not_finished():
     assert out[0].kind == "attention"
 
 
+def test_a_critical_signal_is_attention():
+    policy = AlertPolicy()
+    out = policy.evaluate(snap(running=[agent(signals=[CRIT])]), {}, now=100)
+    assert out[0].kind == "attention"
+
+
 def test_the_waiting_signal_with_no_card_is_attention():
     policy = AlertPolicy()
     out = policy.evaluate(snap(waiting=[agent(signals=[WAITING])]), {}, now=100)
@@ -679,6 +708,14 @@ _HEADLINE = _wr.parse(_REPORT)["headline"]
 def reported(sid="s1", report=_REPORT, **kw):
     return dict(agent(sid=sid, **kw), last_report=report,
                 work_report=_wr.parse(report))
+
+
+def test_the_report_headline_stands_in_for_a_missing_summary():
+    policy = AlertPolicy()
+    cards = {"s1": {"hook": "Stop", "message": "Waiting for input"}}
+    out = policy.evaluate(snap(waiting=[reported(signals=[WAITING])]), cards, now=100)
+    assert [a.rule for a in out] == ["card"]
+    assert out[0].body == _HEADLINE
 
 
 def test_a_summary_still_outranks_the_report_headline():

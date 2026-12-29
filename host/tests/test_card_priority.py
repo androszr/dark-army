@@ -115,6 +115,13 @@ def test_clean_rejects_non_ascii_digits():
 # --- the shop -----------------------------------------------------------------
 
 
+def test_consider_asks_once_and_passes_for_ever_after():
+    shop = PriorityShop()
+    assert shop.consider("c1") == ASK
+    assert shop.consider("c1") == PASS
+    assert shop.consider("c1") == PASS
+
+
 def test_consider_passes_after_a_failure_too():
     """One attempt per card, ever — a miss is remembered exactly like a hit."""
     shop = PriorityShop()

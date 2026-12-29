@@ -1857,6 +1857,21 @@ def test_quit_releases_a_held_dictation_key(monkeypatch):
     assert posted == [(54, A._DICTATION_COMMAND, False)]
 
 
+def test_restart_releases_a_held_dictation_key(monkeypatch):
+    from dark_army_menubar import app as A
+    posted = []
+    monkeypatch.setattr(A, "post_dictation_key",
+                        lambda *a, **k: posted.append(a))
+    instance = _action_app()
+    instance._dictation_hold = {
+        "key_code": 54, "modifiers": A._DICTATION_COMMAND}
+    instance._release_dictation_if_down("restart")
+    assert posted == [(54, A._DICTATION_COMMAND, False)]
+    assert instance._dictation_hold is None
+    instance._release_dictation_if_down("restart")
+    assert posted == [(54, A._DICTATION_COMMAND, False)]
+
+
 def test_the_stored_session_timeout_reaches_the_daemon_at_startup():
     """The picker is gone; startup hands the stored value to the daemon."""
     import ast

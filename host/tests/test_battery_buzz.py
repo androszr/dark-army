@@ -42,6 +42,10 @@ def test_above_the_level_does_nothing():
     assert alerts.battery_buzz(_r(21), 20, False, None, 60.0) == (False, False, None)
 
 
+def test_at_the_level_fires_once():
+    assert alerts.battery_buzz(_r(20), 20, True, None, 60.0) == (True, False, 20)
+
+
 def test_the_same_reading_again_is_silent():
     assert alerts.battery_buzz(_r(20), 20, False, None, 60.0) == (False, False, None)
 
@@ -57,6 +61,15 @@ def test_a_discharge_after_ac_fires_again():
         fire, armed, at = alerts.battery_buzz(reading, 20, armed, None, 60.0, at)
         fires.append(fire)
     assert fires == [True, False, False, True]
+
+
+def test_hovering_at_the_line_costs_one_buzz():
+    armed, at = True, None
+    fires = []
+    for reading in (_r(20), _r(21), _r(20)):
+        fire, armed, at = alerts.battery_buzz(reading, 20, armed, None, 60.0, at)
+        fires.append(fire)
+    assert fires == [True, False, False]
 
 
 def test_the_success_criterion_sequence():

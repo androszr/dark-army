@@ -306,6 +306,13 @@ def test_the_verdict_pair_decodes_tolerantly():
     assert "decode(.reportRecommendation" not in card
 
 
+def test_the_report_section_draws_the_verdict_in_full():
+    section = _report_section()
+    assert section.count("ScoutVerdictLine.text(") == 1
+    assert "ScoutVerdictLine.spoken(" in section
+    assert ".lineLimit(" not in section
+
+
 def test_the_phone_carries_the_shared_verdict_rule_once():
     shared = _read(PHONE / "ScoutReports.swift")
     assert shared.count("enum ScoutVerdictLine") == 1

@@ -118,6 +118,18 @@ def test_notification_snapshot_title_fallbacks():
 # --- Debounced / coalesced notification chime -------------------------------
 
 @pytest.mark.asyncio
+async def test_new_card_chimes_once():
+    """A genuinely new card plays exactly one chime, after the debounce."""
+    daemon = BobDaemon()
+    with patch("dark_army_daemon.daemon._play_notification_sound") as play, \
+         patch("dark_army_daemon.daemon.NOTIFICATION_SOUND_DEBOUNCE_SECONDS", 0.02):
+        await daemon._handle_message({"event": "add", "session_id": "s1", "message": "hi"})
+        assert daemon._sound_task is not None
+        await daemon._sound_task
+    play.assert_called_once()
+
+
+@pytest.mark.asyncio
 async def test_re_added_card_does_not_rechime():
     """Stop then Notification for the same session is the same card visually —
     the second add must not re-arm the chime."""

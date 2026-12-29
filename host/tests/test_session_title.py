@@ -97,6 +97,13 @@ def test_an_essay_is_not_a_title_and_is_refused():
 # --- the shop --------------------------------------------------------------
 
 
+def test_a_session_is_asked_about_once_even_before_an_answer_lands():
+    shop = session_title.TitleShop()
+    assert shop.consider("s1", "fix the panel") == session_title.ASK
+    # The snapshot runs every few seconds and the helper takes ten of them.
+    assert shop.consider("s1", "fix the panel") == session_title.PASS
+
+
 def test_a_session_with_nothing_to_go_on_is_not_asked_about():
     shop = session_title.TitleShop()
     assert shop.consider("s1", "   ") == session_title.PASS

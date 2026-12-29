@@ -1533,6 +1533,27 @@ def test_live_subagents_follow_spawn_then_completed(tmp_path):
     assert grok_roster.live_subagent_ids(sid, cwd, tmp_path) == [implementer]
 
 
+def test_live_subagents_empty_when_everyone_finished(tmp_path):
+    directory, cwd, sid = _session_dir(tmp_path)
+    child = "01a00c78-2cc4-7683-8471-3c2e6225034f"
+    (directory / "chat_history.jsonl").write_text("\n".join([
+        _chat_line(f"Subagent started in background. subagent_id: {child} type: bc-planner"),
+        _chat_line(f"=== Task {child} === Status: completed"),
+    ]) + "\n")
+    assert grok_roster.live_subagent_ids(sid, cwd, tmp_path) == []
+
+
+def test_live_subagents_last_status_wins(tmp_path):
+    directory, cwd, sid = _session_dir(tmp_path)
+    child = "01a00c78-2cc4-7683-8471-3c2e6225034f"
+    (directory / "chat_history.jsonl").write_text("\n".join([
+        _chat_line(f"Subagent started in background. subagent_id: {child}"),
+        _chat_line(f"=== Task {child} === Status: running"),
+        _chat_line(f"=== Task {child} === Status: completed"),
+    ]) + "\n")
+    assert grok_roster.live_subagent_ids(sid, cwd, tmp_path) == []
+
+
 def test_live_subagents_wait_all_completed_drops_them(tmp_path):
     """Grok's parallel wait writes `--- Task <id> [completed] ---`, not
     `=== Task <id> === Status: completed`. The card stayed 'working' after
@@ -1573,6 +1594,18 @@ def test_live_subagents_wait_all_running_keeps_them(tmp_path):
         ),
     ]) + "\n")
     assert grok_roster.live_subagent_ids(sid, cwd, tmp_path) == [auditor]
+
+
+def test_live_subagents_wait_all_completion_needs_no_status_word(tmp_path):
+    """A wait_all completion has neither `subagent_id` nor `Status:` — the
+    line prefilter used to skip it entirely."""
+    directory, cwd, sid = _session_dir(tmp_path)
+    child = "01a00c78-2cc4-7683-8471-3c2e6225034f"
+    (directory / "chat_history.jsonl").write_text("\n".join([
+        _chat_line(f"Subagent started in background. subagent_id: {child}"),
+        _chat_line(f"--- Task {child} [completed] ---"),
+    ]) + "\n")
+    assert grok_roster.live_subagent_ids(sid, cwd, tmp_path) == []
 
 
 def test_a_quoted_source_subagent_id_is_not_a_live_child(tmp_path):

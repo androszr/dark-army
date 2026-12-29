@@ -117,6 +117,12 @@ def test_every_step_has_a_kind_and_every_kind_is_used():
     assert kinds == set(m["kinds"]) == {"script", "judgment", "review", "person"}
 
 
+def test_prose_and_map_agree():
+    """Success criterion: every branch in plan.md / implement.md is in the map
+    and the reverse."""
+    assert _drift(REPO) == (0, ["ok"])
+
+
 def test_a_new_arrow_branch_in_the_prose_fails_drift(tmp_path):
     root = _tree(tmp_path)
     ref = root / ".claude/skills/buildidea/references/implement.md"

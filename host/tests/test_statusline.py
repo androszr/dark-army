@@ -142,6 +142,16 @@ def test_install_preserves_unrelated_settings(sandbox):
     assert data["hooks"] == {"Stop": []}
 
 
+def test_install_chains_the_users_existing_statusline(sandbox):
+    """Only one statusLine can exist. Taking someone's away silently would be a
+    hostile install."""
+    sandbox["settings"].write_text(json.dumps(
+        {"statusLine": {"type": "command", "command": "~/.claude/mine.sh"}}
+    ))
+    statusline.install_statusline()
+    assert sandbox["chain"].read_text().strip() == "~/.claude/mine.sh"
+
+
 def test_reinstall_does_not_chain_us_to_ourselves(sandbox):
     sandbox["settings"].write_text(json.dumps(
         {"statusLine": {"type": "command", "command": "~/.claude/mine.sh"}}
@@ -281,6 +291,16 @@ def test_script_renders_model_context_and_cost(tmp_path):
     assert "ctx 75%" in result.stdout
     assert "$15.78" in result.stdout
     assert "waiting" not in result.stdout
+
+
+@pytest.mark.slow
+def test_script_surfaces_other_blocked_agents(tmp_path):
+    """The cross-agent signal: the session you are looking at tells you another
+    one is stuck."""
+    daemon = _FakeDaemon({"others_waiting": 2})
+    result = _run_script(tmp_path, REAL_PAYLOAD, daemon.port)
+    daemon.join()
+    assert "2 agents waiting" in result.stdout
 
 
 @pytest.mark.slow

@@ -67,6 +67,12 @@ def test_a_draft_is_a_draft():
     assert "please look" in reading.text
 
 
+def test_the_caret_moved_into_the_draft():
+    cols = 100
+    screen = _box(cols, [[_run("ple"), _run("a", INV), _run("se")]], 5)
+    assert draft.read(screen).state == draft.DRAFT
+
+
 def test_a_one_letter_draft_under_the_caret():
     cols = 100
     screen = _box(cols, [[_run("a", INV)]], 2)
@@ -114,6 +120,13 @@ def test_history_recall_labels_the_top_rule():
     cols = 46
     screen = _box(cols, [[_run("old words"), _run(" ", INV)]], 11,
                   label="History 104/104")
+    assert draft.read(screen).state == draft.DRAFT
+
+
+def test_a_large_paste_placeholder():
+    cols = 100
+    screen = _box(cols, [[_run("[Pasted text #1 +30 lines]"),
+                          _run(" ", INV)]], 28)
     assert draft.read(screen).state == draft.DRAFT
 
 
