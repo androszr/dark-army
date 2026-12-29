@@ -879,7 +879,14 @@ struct BoardView: View {
     }
 
     private func bringIntoView(_ id: String) {
-        spots.show(id, above: arrangement == .lines ? BoardCardView.lineHeight : 0)
+        let above = arrangement == .lines ? BoardCardView.lineHeight : 0
+        // A far Queue line has no spot until the new choice is drawn: once
+        // more on the next turn, never again.
+        if spots.frame(id) == nil {
+            DispatchQueue.main.async { [spots] in spots.show(id, above: above) }
+        } else {
+            spots.show(id, above: above)
+        }
     }
 
     /// The bar for several cards, above the Undo while a press is held.

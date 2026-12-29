@@ -243,14 +243,26 @@ final class BoardQueueRowTests: XCTestCase {
     @MainActor
     func testTilesOnOrOffIsOneCardPerLineAndItsTitleTakesTheFreeRoom() throws {
         for compact in [true, false] {
-            var cards = queue(3)
+            // `Next`, a long title, a mark and a card that waits.
+            var cards = queue(4)
             cards[1].title = String(repeating: "Count the demo marbles again ", count: 6)
             cards[1].priority = "97"
+            cards[2].decisionDue = true
+            cards[3].queueReady = false
+            cards[3].queueWait = String(repeating: "Waits for another card ", count: 6)
             let (window, _, frames, _, _) = mount(board(cards), compact: compact)
             defer { window.close() }
             let drawn = try cards.map { try XCTUnwrap(frames.values[$0.id]) }
             XCTAssertEqual(Set(drawn.map { Int($0.minX) }).count, 1)
-            XCTAssertEqual(Set(drawn.map { Int($0.minY) }).count, 3)
+            XCTAssertEqual(Set(drawn.map { Int($0.minY) }).count, 4)
+            // A far Queue keeps `count * lineHeight` of room, so each drawn
+            // line, and the four together, must be exactly that tall.
+            if compact {
+                XCTAssertEqual(drawn.map(\.height),
+                               Array(repeating: BoardCardView.lineHeight, count: 4))
+                XCTAssertEqual(drawn.reduce(drawn[0]) { $0.union($1) }.height,
+                               4 * BoardCardView.lineHeight)
+            }
             let title = try XCTUnwrap(frames.values["title:\(cards[1].id)"])
             XCTAssertGreaterThan(title.width, drawn[1].width * 0.6)
         }
