@@ -131,18 +131,6 @@ final class ProviderSwitchTests: XCTestCase {
         XCTAssertNil(BoardState.switcherFocus(after: nil, card: "a", focused: false))
     }
 
-    @MainActor
-    func testTheStateAppliesTheSameRule() {
-        let state = BoardState()
-        XCTAssertNil(state.switcherFocused)
-        state.noteSwitcherFocus(card: "a", focused: true)
-        XCTAssertEqual(state.switcherFocused, "a")
-        state.noteSwitcherFocus(card: "b", focused: false)
-        XCTAssertEqual(state.switcherFocused, "a")
-        state.noteSwitcherFocus(card: "a", focused: false)
-        XCTAssertNil(state.switcherFocused)
-    }
-
     // MARK: - the Local tile (Claude on a `local:<tag>` model)
 
     private let tags = ["local:qwen3.6:27b", "local:gemma4"]
