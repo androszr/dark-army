@@ -18,6 +18,7 @@ import pytest
 
 from tests.typing_seam import foreign_terminal
 from dark_army_daemon import board
+from dark_army_daemon import steering
 from dark_army_daemon import daemon as dm
 from dark_army_daemon.board import BoardStore
 from dark_army_daemon.daemon import BobDaemon
@@ -86,10 +87,20 @@ async def test_it_types_the_kill_line_and_the_text_at_the_cards_pid(
         daemon, monkeypatch):
     d, store = daemon
     card = _live(d, store)
-    sent = []
-    _arm_send(monkeypatch, sent)
+    sent, composed = [], []
+    from tests.typing_seam import foreign_terminal
+
+    async def _send(pid, tty, text, newline=True):
+        sent.append((pid, tty, text, newline))
+        # A person's words are never marked as Dark Army's own, so they are
+        # never cleared as if they were.
+        composed.append(steering.COMPOSED.get())
+        return LANDED
+
+    monkeypatch.setattr(foreign_terminal(monkeypatch), "send_text", _send)
     ok, detail = await d.message_card(card["id"], "also update the readme")
     assert (ok, detail) == (True, "sent")
+    assert composed == [False]
     # `tty=""` and `newline` left at its default, exactly as `wrap_up_session`
     # and `low_priority_session` call it.
     assert sent == [(4242, "", "\x15also update the readme", True)]

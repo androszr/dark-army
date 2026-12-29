@@ -763,7 +763,18 @@ class HandoffMixin:
         if sid in self._prompts_by_session() or self._pending_questions.get(sid):
             return untyped("the session is waiting on a person")
         if not await self._input_line_ready(sid):
-            return untyped(session_io.PTY_DRAFT_REFUSAL)
+            # A refused ask left `ASKED` would be composed and launched later,
+            # closing the tab with the draft in it: the episode waits instead.
+            # The pause supplies the quiet wait, the tries and the end.
+            policy = self._handoff_policy()
+            # A move before the limit rests again, no try spent (`unask`).
+            if (not policy.unask(sid) and policy.episode(sid) is ep
+                    and ep.state == account_handoff.ASKED):
+                if not policy.pause(sid, time.time(),
+                                    self._handoff_submits(sid)):
+                    if ep.state == account_handoff.GAVE_UP:
+                        self._handoff_log_failed(ep, ep.fail_reason, "asked")
+            return False, session_io.PTY_DRAFT_REFUSAL
         intent = await self._handoff_journal(ep, "ask", {"session_id": sid})
         try:
             self._chief_collect_before_move(sid)

@@ -275,7 +275,7 @@ So the rung asks one more thing: that the last state Dark Army saw was the **end
 
 ## Auto-compact
 
-`autocompact.py` decides, the daemon types. `ctx-full` fires at `signals.CTX_CRIT_PCT` — 85%, from 90% on 25 Sep 2026, the Strands Harness default (`docs/harness-token-policy.md`), which the clients' red context figure and the card's health line (`run_health.CTX_WORRY_PCT`) match, pinned by `test_signals.py`. A session whose `ctx-full` signal is up — or `ctx-runway` at `crit` — in a terminal Dark Army hosts gets `/compact` typed onto its **input line** (`session_io`'s pty write), and the signal is marked `handled`. **The channel cannot carry this**: Claude Code and Grok expand `/compact` on the input line. **Codex is excluded before reachability probing and policy consideration**, and delivery re-resolves the provider and refuses known Codex records/ids. **One attempt per episode**: after `SETTLE_SECONDS` (180s) the warning has gone or the session is handed back to the alert path; a send that matches no terminal re-arms at once (`note_failed`); an episode is popped after `CLEAR_SECONDS` (30s) of absence. Decided on the executor (`_decide_auto_compacts`), typed on the loop (`_flush_auto_compacts`) in a steering lane (`docs/steering-queue.md`). Preference `auto_compact`, default on; a session outside a terminal Dark Army hosts is never reachable (`session_io.can_send_text`, which asks `ptyhost.owns`), so it is left to the alert path.
+`autocompact.py` decides, the daemon types. `ctx-full` fires at `signals.CTX_CRIT_PCT` — 85%, from 90% on 25 Sep 2026, the Strands Harness default (`docs/harness-token-policy.md`), which the clients' red context figure and the card's health line (`run_health.CTX_WORRY_PCT`) match, pinned by `test_signals.py`. A session whose `ctx-full` signal is up — or `ctx-runway` at `crit` — in a terminal Dark Army hosts gets `/compact` typed onto its **input line** (`session_io`'s pty write), and the signal is marked `handled`. **The channel cannot carry this**: Claude Code and Grok expand `/compact` on the input line. **Codex is excluded before reachability probing and policy consideration**, and delivery re-resolves the provider and refuses known Codex records/ids. **One attempt per episode**: after `SETTLE_SECONDS` (180s) the warning has gone or the session is handed back to the alert path; a send that matches no terminal re-arms at once (`note_failed`); a person's unsent words in the box hold the command and it is tried again after `DRAFT_RETRY_SECONDS` (60s), the banner up meanwhile (`note_draft`); an episode is popped after `CLEAR_SECONDS` (30s) of absence. Decided on the executor (`_decide_auto_compacts`), typed on the loop (`_flush_auto_compacts`) in a steering lane (`docs/steering-queue.md`). Preference `auto_compact`, default on; a session outside a terminal Dark Army hosts is never reachable (`session_io.can_send_text`, which asks `ptyhost.owns`), so it is left to the alert path.
 
 ## Account handoff
 
@@ -325,7 +325,9 @@ nothing from the menu bar, spawns nothing, reads no file); the daemon half is
   (composed, to `target`'s account). A person typing, or the session running
   again before the bind, pauses it, and quiet re-arms it. An ask that could
   not be typed (the person's unsent words) returns it to resting, and unsent
-  words stop the spawn, bind and close. A tab resting two minutes is filed
+  words stop the spawn, bind and close. Any other move whose ask is refused for
+  unsent words is paused the same way a typing person pauses it (quiet, at most
+  `MAX_TRIES`), so no brief is composed past them. A tab resting two minutes is filed
   `finished` with `alive`, and counts as resting (read for this move alone:
   any other hand-off skips it and is forgotten there, and a "hand off now"
   press waits for the session to wake); a brief that asks something
@@ -562,7 +564,8 @@ type **one fixed line** into that card's session.
 - **The cap.** At most `WAKES_PER_HOUR` (3) wakes per target card per rolling
   hour. Past it the post is stored as told-only for that card and the pilot is
   told "<name> hit its wake limit".
-- **A busy card.** A card mid-turn (or behind a dialog) has its wake **held**,
+- **A busy card.** A card mid-turn (or behind a dialog, or with a person's
+  unsent words in its box, which spends no wake) has its wake **held**,
   one entry per target (a second post joins it). Each reconcile pass
   (`_flush_goal_thread_wakes`, after `_flush_goal_starts`) types it once the
   card has stopped and writes a note, "Woke X for Y's post". After

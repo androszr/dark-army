@@ -231,6 +231,15 @@ async def test_a_busy_card_is_held_and_woken_once_when_it_stops(w):
     await w.d._flush_goal_thread_wakes()
     assert w.sent == []                      # still working: kept
     w.cats["S-a"] = "waiting"
+
+    async def draft(*a, **k):
+        return False
+
+    w.d._input_line_ready = draft
+    await w.d._flush_goal_thread_wakes()
+    assert w.sent == [] and w.d._goal_thread_times() == {}
+    assert list(w.d._goal_thread_held_map()) == [w.a["id"]]
+    del w.d._input_line_ready
     await w.d._flush_goal_thread_wakes()
     assert [p for p, _ in w.sent] == [PIDS["S-a"]]
     assert w.d._goal_thread_held_map() == {}
@@ -254,6 +263,18 @@ async def test_a_held_wake_gives_up_after_thirty_minutes_with_a_note(w):
     outcomes = [f["detail"]["outcome"] for k, f in w.events
                 if k == "goal_thread_wake"]
     assert outcomes == ["gave_up"]
+
+    async def draft(*a, **k):
+        return False
+
+    w.cats["S-a"] = "waiting"
+    w.d._input_line_ready = draft
+    await _post(w, f"@{w.a8} again")
+    w.clock[0] += goal_thread.HELD_WAKE_SECONDS + 60
+    await w.d._flush_goal_thread_wakes()
+    assert w.sent == []
+    assert any("unsent words stayed in its terminal" in m["text"]
+               for m in _rows(w) if m["kind"] == "note")
 
 
 @pytest.mark.asyncio
