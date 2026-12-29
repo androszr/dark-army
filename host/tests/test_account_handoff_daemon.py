@@ -1593,8 +1593,9 @@ async def test_early_never_while_a_question_prompt_or_unread_reply_is_open(world
     await ticks()
     w.mp.setattr(w.d, "_prompts_by_session", lambda: {})
     w.d._chief_state()["delegations"]["old"] = {"target": "mission"}
-    w.d._handoff_policy().drop("old")
+    assert w.d._handoff_policy().episode("old") is not None
     await ticks()                             # a hand-off of the Chief's open
+    assert w.d._handoff_policy().episode("old") is None
     w.d._chief_state()["delegations"].clear()
     w.d._input_draft = lambda sid="", handle="": True     # words unsent
     await ticks()
@@ -1689,7 +1690,18 @@ async def test_early_switch_off_or_master_off_opens_nothing(world):
     ok, _words = await w.d.account_handoff_now()
     assert ok
     await _tick(w)
-    assert w.d._handoff_policy().episode("old").mode == "manual"
+    policy = w.d._handoff_policy()
+    assert policy.episode("old").mode == "manual"
+    # So does the hand-off switch's own move, once a working tab passes the
+    # person's limit: a busy one may never be quiet for two minutes.
+    policy._episodes.clear()
+    for on, mode in ((False, "approaching"), (True, "five_hour")):
+        w.d.account_handoff_enabled = on
+        _near(w)
+        await _tick(w)
+        _near(w, five=91.0)
+        await _tick(w, "running")
+        assert policy.episode("old").mode == mode
 
 
 @pytest.mark.asyncio

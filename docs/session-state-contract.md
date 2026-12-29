@@ -298,7 +298,10 @@ nothing from the menu bar, spawns nothing, reads no file); the daemon half is
   chooser are in `docs/launch-accounts.md`, *Before the limit*). An episode is
   `armed` and resting: nothing typed, no slot held, `owns` False. Each tick
   re-checks that the account still nears its limit and another still has the
-  room, and drops it silently when not. After `QUIET_SECONDS` at a turn
+  room, and that no Chief Agent hand-off was opened on the session meanwhile,
+  and drops it silently when not. With the hand-off switch on, a working
+  session past the person's own limits leaves this rest for the ordinary move,
+  which needs no quiet minutes. After `QUIET_SECONDS` at a turn
   boundary with nothing typed, and with the slot free, it is `asked`, and from
   there is aged from the ask; `launching` waits for the reply's turn to end.
   A limit card while it rests or is asked turns it into a `rate_limit` move

@@ -436,6 +436,20 @@ class HandoffMixin:
                         and account_handoff.limit_resume.is_limit_card(card)):
                     policy.release(sid)
                     ep = policy.episode(sid)
+                if (ep is not None and policy.enabled
+                        and category == "running"
+                        and ep.mode == account_handoff.APPROACHING
+                        and ep.state in (account_handoff.ARMED,
+                                         account_handoff.PAUSED)):
+                    if readings is None:
+                        readings = self.launch_account_readings(now)
+                    if account_handoff.trigger(readings.get(ep.from_id), card,
+                                               five, seven, now):
+                        # Past the person's own limits the hand-off switch's
+                        # move goes first: it needs no two quiet minutes,
+                        # which a busy Lead may never have.
+                        policy.drop(sid)
+                        ep = None
                 if ep is None and either and not policy.seen(sid):
                     if readings is None:
                         readings = self.launch_account_readings(now)
@@ -552,9 +566,11 @@ class HandoffMixin:
     def _handoff_still_early(self, ep, readings, five, seven, now,
                              policy) -> bool:
         """Whether a resting move before the limit still has its reason: the
-        source nearing it and an account with the room. Refreshes the target
-        the row names."""
+        source nearing it, an account with the room and no hand-off of the
+        Chief Agent's opened meanwhile. Refreshes the target the row names."""
         S = account_handoff
+        if self._chief_has_delegation(ep.sid):
+            return False
         marks = S.early_marks(five, seven)
         if not S.early_trigger(readings.get(ep.from_id), *marks, now):
             return False
