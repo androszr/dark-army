@@ -6731,6 +6731,8 @@ class BobDaemon(BoardVerbsMixin, CardSizeMixin, IssueVerbsMixin,
         terminal Dark Army started cannot be wrapped up, and says
         so rather than pretending. The panel only draws the button where
         `can_type` is true, so this refusal is the race, not the common case.
+        Unsent words of the person's in the box refuse it too, a press
+        included (`TERMINAL_DRAFT_REFUSAL`): nothing is typed or dropped.
 
         `/clear` is not undoable and it is not idempotent-shaped either — a
         second one clears whatever was said since. The confirm that guards it
@@ -6769,11 +6771,16 @@ class BobDaemon(BoardVerbsMixin, CardSizeMixin, IssueVerbsMixin,
             pid = self._roster_pid(session_id)
         if not pid:
             return False, "No PID on record for this session."
-        # Dark Army's own clear only, asked once: `still` runs again before
-        # the Enter, when `/clear` itself is in the box. A person's Wrap up
-        # press is theirs.
-        if still is not None and not await self._input_line_ready(session_id):
+        # A person's press and Dark Army's own clear alike: a draft is never
+        # typed over. Asked once, since `still` runs again before the Enter,
+        # when `/clear` itself is in the box. Clearing own words takes time,
+        # so the permission gate again.
+        # `press` is counted for a person's Wrap up alone.
+        if not await self._input_line_ready(
+                session_id, route="press" if still is None else "other"):
             return False, TERMINAL_DRAFT_REFUSAL
+        if session_id in self._prompts_by_session():
+            return False, PROMPT_BLOCKED_REFUSAL
 
         self._fast_wrote(session_id)
         with steering.composing():
@@ -7188,7 +7195,8 @@ class BobDaemon(BoardVerbsMixin, CardSizeMixin, IssueVerbsMixin,
         `wrap_up_session`'s sibling: `/low-priority` is typed onto the
         session's own input line — a slash
         command is expanded by the client, so the channel cannot carry it —
-        and only once that has landed is the card dropped. Four refusals, in
+        and only once that has landed is the card dropped. Unsent words in the
+        box refuse it, last (`TERMINAL_DRAFT_REFUSAL`). Before that, in
         this order: an open permission prompt (`sendText` ends in a newline a
         dialog reads as confirm), a provider that is not Claude (an unstamped
         session refuses too — it has no proven pid either), a current card
@@ -7226,6 +7234,10 @@ class BobDaemon(BoardVerbsMixin, CardSizeMixin, IssueVerbsMixin,
             pid = self._roster_pid(session_id)
         if not pid:
             return False, "No PID on record for this session."
+        if not await self._input_line_ready(session_id, route="press"):
+            return False, TERMINAL_DRAFT_REFUSAL
+        if session_id in self._prompts_by_session():
+            return False, PROMPT_BLOCKED_REFUSAL
 
         self._fast_wrote(session_id)
         result = await session_io.send_text(
@@ -14225,13 +14237,18 @@ class BobDaemon(BoardVerbsMixin, CardSizeMixin, IssueVerbsMixin,
 
     def _auto_compact_done(self, policy, sid: str, future) -> None:
         """A lane entry for `/compact` finished: a refusal, a failure or a
-        cancellation re-arms the banner, a landed send does not."""
+        cancellation re-arms the banner, a landed send does not. A draft
+        refusal typed nothing, so the episode tries again later."""
         try:
-            landed = (not future.cancelled() and future.exception() is None
-                      and bool(future.result()[0]))
+            outcome = (None if future.cancelled()
+                       or future.exception() is not None else future.result())
+            landed = bool(outcome and outcome[0])
+            drafted = bool(outcome) and outcome[1] == TERMINAL_DRAFT_REFUSAL
         except Exception:
-            landed = False
-        if not landed:
+            landed = drafted = False
+        if drafted:
+            policy.note_draft(sid, time.time())
+        elif not landed:
             policy.note_failed(sid)
 
     async def _auto_compact_now(self, sid: str, pid, provider) -> tuple:
@@ -19175,7 +19192,7 @@ class BobDaemon(BoardVerbsMixin, CardSizeMixin, IssueVerbsMixin,
         self._active_notifications.pop(sid, None)
         self._end_needs_you(sid, "ended")
         for held in ("_limit_card_at", "_limit_stops", "_turn_prompt",
-                     "_hand_typed", "_chief_answered"):
+                     "_hand_typed", "_chief_answered", "_goal_draft_held"):
             self.__dict__.get(held, {}).pop(sid, None)
         self._low_priority_sent.pop(sid, None)
         self.__dict__.get("_prompt_submits", {}).pop(sid, None)

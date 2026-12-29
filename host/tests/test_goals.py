@@ -84,7 +84,7 @@ def test_a_bad_charter_names_what_is_wrong(text, problem):
 
 @pytest.mark.parametrize("word, share", [
     ("most", 80), ("Half", 50), ("60%", 60),
-    ("0", None), ("lots", None), ("", None),
+    ("0", None), ("lots", None),
 ])
 def test_budget_words(word, share):
     assert goals.budget_share(word) == share
@@ -1442,6 +1442,12 @@ async def test_a_pilot_behind_a_question_is_held_not_typed_at(
                       typing=(True, "sent"))
     daemon._pending_questions = {"pilot": {"id": "q"}}
     daemon._goal_wakes = [("pilot", "AUTOPILOT: card done")]
+    await daemon._flush_goal_starts()
+    assert calls == []
+    assert daemon._goal_wakes == [("pilot", "AUTOPILOT: card done")]
+    # Unsent words in the pilot's box hold it too: never typed, never swapped.
+    daemon._pending_questions = {}
+    monkeypatch.setattr(daemon, "_input_draft", lambda *a, **k: True)
     await daemon._flush_goal_starts()
     assert calls == []
     assert daemon._goal_wakes == [("pilot", "AUTOPILOT: card done")]

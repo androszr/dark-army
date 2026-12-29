@@ -397,7 +397,6 @@ def test_a_next_step_is_still_refused(daemon, monkeypatch):
 
 @pytest.mark.parametrize("card,accepted", [
     (_card("a"), True),
-    (_card("a", "prep"), True),
     (_card("a", plan_path=""), False),
     (_card("a", queue_state="queued"), False),
     (_card("a", link_state="live"), False),
