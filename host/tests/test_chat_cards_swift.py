@@ -431,13 +431,13 @@ print(String(data: try! JSONSerialization.data(withJSONObject: out), encoding: .
 '''
 
 
-@pytest.fixture(scope="module", params=["panel", "phone"])
-def naming(request, tmp_path_factory):
-    folder = tmp_path_factory.mktemp(f"chat-names-{request.param}")
-    base = PANEL if request.param == "panel" else PHONE
+@pytest.fixture(scope="module")
+def naming(tmp_path_factory):
+    """The Mac's copy: the phone's is the same bytes, `test_the_pair_is_byte_equal`."""
+    folder = tmp_path_factory.mktemp("chat-names")
     exe = swift_build.build(
-        [], name=f"chat_names_{request.param}",
-        harness=(base / "CommChat.swift").read_text(encoding="utf-8") + NAMES_HARNESS,
+        [], name="chat_names",
+        harness=(PANEL / "CommChat.swift").read_text(encoding="utf-8") + NAMES_HARNESS,
         harness_name="main.swift", timeout=180, missing="skip", into=folder)
     out = subprocess.run([str(exe)], capture_output=True, text=True, timeout=30)
     assert out.returncode == 0, out.stderr
