@@ -10,13 +10,16 @@ event that ends it. Logs from a build with the `Needs-you ended` line read
 that line; older logs are rebuilt from the hook messages. How it ended:
 `finished` (the run had ended on a report), `self_resumed` (it carried on
 by itself), `machine_prompt` (a helper or task reported back), `own_prompt`
-(a line of Dark Army's own started a turn), `person` (a person typed or
+(a line of Dark Army's own started a turn), `peer_prompt` (another
+session's message did), `person` (a person typed or
 answered), `ended`, `dismissed`, `withdrawn` (Dark Army took
 its own card back), `parked`.
 
 "By cause" counts every wait the daemon logged with its cause: false is one
 that ended `self_resumed`, `machine_prompt`, `withdrawn` or `dismissed`, real
 one that ended `person`, the rest undecided.
+A reminder raised again with the same words (`Needs-you stands`) is counted
+on its own line and is never a stretch or a false alarm.
 
     python3 tools/needs_you_audit.py --days 8
 
@@ -54,10 +57,11 @@ ENDED = re.compile(r"^Needs-you ended for (\S+): (\w+) after (\d+)s"
 RAISED = re.compile(r"^Needs-you raised for (\S+): cause=(\w+) row=(\w+) "
                     r"roster=(\w+)")
 TOLD = re.compile(r"^Needs-you told for (\S+)")
+STANDS = re.compile(r"^Needs-you stands for (\S+)")
 
 RESUME_EVENTS = {"tool_use", "tool_done", "tool_failed", "subagent_start"}
 OUTCOMES = ("finished", "self_resumed", "machine_prompt", "own_prompt",
-            "person", "ended", "dismissed", "withdrawn", "parked")
+            "peer_prompt", "person", "ended", "dismissed", "withdrawn", "parked")
 FALSE_OUTCOMES = ("self_resumed", "machine_prompt", "withdrawn", "dismissed")
 
 
@@ -153,6 +157,13 @@ def stretches(lines, projects=None):
             close(sid, ts, outcome, m.group(4) or "")
             held.pop(sid, None)
             continue
+        m = STANDS.match(text)
+        if m:
+            # A reminder already announced: no alarm, so no stretch.
+            open_.pop(m.group(1), None)
+            carry.pop(m.group(1), None)
+            held.pop(m.group(1), None)
+            continue
         m = HOLDING.match(text)
         if m:
             held[m.group(2)] = ts
@@ -194,7 +205,8 @@ def stretches(lines, projects=None):
             if (not machine and projects
                     and not _typed_by_transcript(projects, sid, ts)):
                 machine = True
-            close(sid, ts, "machine_prompt" if machine else "person")
+            close(sid, ts, "machine_prompt" if machine
+                  else "peer_prompt" if "peer=1" in rest else "person")
     return out
 
 
@@ -307,6 +319,8 @@ def by_cause(lines, rows):
         out.append("  %-15s %6d %6d %6d %9d %10d" % (
             cause, len(sel), false, real, len(sel) - false - real,
             sum(1 for w in sel if w["told"] > 1)))
+    out.append("Needs-you stands: %d"
+               % sum(1 for _ts, text in lines if STANDS.match(text)))
     unrecorded = sum(1 for r in rows
                      if not r.get("cause") and r["outcome"] != "parked")
     if unrecorded:

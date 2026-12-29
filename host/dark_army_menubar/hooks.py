@@ -125,8 +125,9 @@ NOTIFY_SCRIPT = textwrap.dedent('''\
     daemon message, and forwards it through Dark Army's private hook socket.
     No external dependencies.
     """
-    # NOTIFY_SCRIPT_VERSION: 2026-12-28-own-prompts
+    # NOTIFY_SCRIPT_VERSION: 2026-12-29-peer-prompts
 
+    import hashlib
     import json
     import os
     import re
@@ -1512,6 +1513,122 @@ NOTIFY_SCRIPT = textwrap.dedent('''\
         return "clear" if any(s in _NOTHING_SENTENCES for s in said) else ""
 
 
+
+    # session_stats.staff_asks_outright and ask_mark, pinned the same way.
+    # A staff report often uses a question as a heading and answers it itself.
+    # Only a plain answer drops the question, and any doubt keeps it.
+    #: A `#` heading, or a bold span opening the line, that is one question.
+    _HEAD_QUESTION_RE = re.compile(
+        r"^[ \\t]{0,3}(?:#{1,6}[ \\t]{1,4}(?:\\d{1,3}[.)][ \\t]{1,3})?"
+        r"(?:\\*\\*)?(?P<h>[^.!?\\uff1f*\\n]{1,200}[?\\uff1f])(?:\\*\\*)?[ \\t]{0,8}$"
+        r"|(?:\\d{1,3}[.)][ \\t]{1,3})?\\*\\*(?:\\d{1,3}[.)][ \\t]{1,3})?"
+        r"(?P<b>[^.!?\\uff1f*\\n]{1,200}[?\\uff1f])\\*\\*)")
+    #: Words that address the person or offer something.
+    _HEAD_ASKS_RE = re.compile(
+        r"\\b(?:you|your|yours|i|me|my|mine|we|us|our|ours|let|shall|should|would"
+        r"|could|may|can|must|which|or|want|need|prefer|pick|choose|approve|confirm"
+        r"|ok|okay|ready|decide|decision|proceed|continue|go|ship|allow|accept"
+        r"|agree|alright|happy|fine|enough)\\b", re.I)
+    _ANSWER_OPENS_RE = re.compile(
+        r"^(?:yes|no|not|only|never|always|none|nothing|neither|both|all|very"
+        r"|rarely|hardly|almost|because)\\b", re.I)
+    #: No answer after all: unsure, or pending or conditional anywhere in it.
+    _ANSWER_DOUBT_RE = re.compile(
+        r"^(?:not\\s+(?:sure|certain|clear|yet|known|decided)|no\\s+(?:idea|clue"
+        r"|answer)|only\\s+(?:if|when|with)|all\\s+depends)\\b|\\b(?:unsure|not sure"
+        r"|unclear|depends|your|up to you|if you|let me know|until|unless|without|before"
+        r"|after|once|pending|await\\w*|wait(?:s|ed|ing)?|approv\\w*|permission"
+        r"|decision|decid\\w*|go[- ]ahead|sign(?:s|ed|ing)?[- ]off"
+        r"|sa(?:y|ys|id) so|a yes|on hold|holding|held|blocked"
+        r"|yet|my call|needs? (?:a|an|the|your))\\b", re.I)
+    _CHOICE_RE = re.compile(
+        r"\\b(?:or|either|which|choose|pick|options?|choices?|prefer\\w*|want\\w*"
+        r"|decide\\w*|one of)\\b", re.I)
+    _LIST_LINE_RE = re.compile(r"^[ \\t]{0,12}(?:[-*+]|\\d{1,3}[.)])[ \\t]|^[ \\t]{0,3}\\|")
+    _BLOCK_LINE_RE = re.compile(r"^[ \\t]{0,3}(?:#|>|\\*\\*|```|~~~)")
+    MAX_ANSWER_LINES = 40
+
+
+    def _answered(lines, at, rest) -> bool:
+        said = []
+        i = at + 1
+        first = rest.lstrip(" \\t\\u2014\\u2013:-")
+        if first:
+            said.append(first)
+        else:
+            while i < len(lines) and not lines[i].strip():
+                i += 1
+        while (i < len(lines) and lines[i].strip()
+               and not _LIST_LINE_RE.match(lines[i])):
+            # `**No.** It stays.` may open the answer's own paragraph; any other
+            # block ends it.
+            if _BLOCK_LINE_RE.match(lines[i]) and (
+                    said or not lines[i].startswith("**")
+                    or _HEAD_QUESTION_RE.match(lines[i])):
+                break
+            said.append(lines[i])
+            i += 1
+            if len(said) > MAX_ANSWER_LINES:
+                return False
+        if not said:
+            return False
+        answer = " ".join(" ".join(said).split()).replace("*", "").replace("_", "")
+        answer = answer.strip()
+        if (not _ANSWER_OPENS_RE.match(answer)
+                or _ANSWER_DOUBT_RE.search(answer)):
+            return False
+        end = answer.rstrip(" )\\"'`\\u201d")[-1:]
+        while i < len(lines) and not lines[i].strip():
+            i += 1
+        listed = i < len(lines) and bool(_LIST_LINE_RE.match(lines[i])
+                                         and not _HEAD_QUESTION_RE.match(lines[i]))
+        if listed:
+            return end == ":" and not _CHOICE_RE.search(answer)
+        return end in (".", "!")
+
+
+    def _drop_answered_headings(text) -> str:
+        lines = text.split("\\n")
+        fenced = False
+        drop = []
+        for i, line in enumerate(lines):
+            bare = line.lstrip()
+            if bare.startswith(("```", "~~~")):
+                fenced = not fenced
+                continue
+            if fenced:
+                continue
+            m = _HEAD_QUESTION_RE.match(line)
+            if m is None or _HEAD_ASKS_RE.search(m.group("h") or m.group("b")):
+                continue
+            rest = line[m.end():]
+            if _answered(lines, i, rest):
+                drop.append((i, rest))
+        for i, rest in drop:
+            lines[i] = rest
+        return "\\n".join(lines)
+
+
+    def _staff_asks_outright(text) -> bool:
+        if not isinstance(text, str):
+            return False
+        return _asks_outright(
+            _drop_answered_headings(_TO_CHIEF_RE.split(text, 1)[0]))
+
+
+    def _ask_mark(text) -> str:
+        if not isinstance(text, str):
+            return ""
+        text = _TO_CHIEF_RE.split(text, 1)[0]
+        if (_closing_kind(text) != "ask"
+                or _asks_outright(_ACTIONS_RE.sub("", _TLDR_RE.sub("", text)))):
+            return ""
+        words = "\\n".join(" ".join((found[-1] if found else "").split())
+                          for found in (_TLDR_RE.findall(text),
+                                        _ACTIONS_RE.findall(text)))
+        return hashlib.sha256(words.encode("utf-8", "replace")).hexdigest()[:16]
+
+
     def _on_stop(hook, seen):
         reason = _get(hook, "reason", default=None)
         if seen["event"] == "Stop" and reason in _STOP_TEARDOWN:
@@ -1525,10 +1642,13 @@ NOTIFY_SCRIPT = textwrap.dedent('''\
         if isinstance(last, str) and last:
             extra["quiet_report"] = _quiet_report(last)
             extra["asks_person"] = _asks_person(last)
-            extra["asks_outright"] = _asks_outright(last)
+            extra["asks_outright"] = _staff_asks_outright(last)
             closing = _closing_kind(last)
             if closing:
                 extra["closing"] = closing
+            mark = _ask_mark(last)
+            if mark:
+                extra["ask_mark"] = mark
         return _card(seen, "Stop", "Waiting for input", extra or None)
 
 
@@ -1562,6 +1682,11 @@ NOTIFY_SCRIPT = textwrap.dedent('''\
         "Another Claude session sent a message:\\n<agent-message ",
     )
 
+    # How another session's message opens: a peer's, not the person's.
+    _PEER_RE = re.compile(
+        r"(?:Another Claude session sent a message:\\s+)?"
+        r"<cross-session-message[\\s>]")
+
     # How a line Dark Army itself puts into a session opens. Nobody typed it.
     _OWN_PROMPTS = ("BRIEFING from Dark Army", "AUTOPILOT:", "ANALYTICS REVIEW ",
                     "Goal thread: ", "From Dark Army, for the card")
@@ -1582,6 +1707,8 @@ NOTIFY_SCRIPT = textwrap.dedent('''\
         prompt = _get(hook, "prompt")
         if isinstance(prompt, str) and prompt.lstrip().startswith(_MACHINE_PROMPTS):
             body["machine_prompt"] = True
+        elif isinstance(prompt, str) and _PEER_RE.match(prompt.lstrip()):
+            body["peer_prompt"] = True
         elif isinstance(prompt, str) and _is_own_prompt(prompt):
             body["own_prompt"] = True
         return _stamped(seen, body)
