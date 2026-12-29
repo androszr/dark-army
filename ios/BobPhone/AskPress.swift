@@ -40,6 +40,10 @@ final class AskPress: ObservableObject {
     /// A line under one ask or row, by `noteKey`: it belongs to the ask it
     /// was about, never to the next one from the same agent.
     @Published private(set) var notes: [String: String] = [:]
+    /// A parked question's note keeps its item's id as the card's question
+    /// changes, so each remembers the question it is shown under: by note
+    /// key, and by receipt id for the Mac's refusal.
+    private var shownUnder: [String: String] = [:]
     /// The answer a held id stands for, in its label's words.
     private var labels: [String: String] = [:]
     /// The rows the held Dismiss hides.
@@ -47,6 +51,13 @@ final class AskPress: ObservableObject {
     /// Rows just sent, hidden until the refreshed list drops them.
     @Published private var sent: Set<String> = []
     private var watching: [AnyCancellable] = []
+    /// The card whose screen opens with its answer box: set by *Something
+    /// else…*, read and cleared by that screen. Publishes nothing.
+    var answerRequest = ""
+    /// How long an answer the Mac has taken still reads as sent: the next
+    /// picture can still list the question.
+    static let settledFor: TimeInterval = 15
+    var clock: () -> Double = { Date().timeIntervalSince1970 }
 
     init(verdicts: VerdictHold? = nil, answers: VerdictHold? = nil,
          presses: LookPresses? = nil,
@@ -92,6 +103,9 @@ final class AskPress: ObservableObject {
     /// The ask an item stands for now: its request, else its question, else
     /// the item itself.
     func noteKey(_ item: PhoneInboxItem, snapshot: Snapshot) -> String {
+        // Before any reading by session: a card's session may ask something
+        // of its own.
+        if item.wire == .decision { return item.id }
         if !item.requestId.isEmpty { return "request:" + item.requestId }
         if let question = Self.question(session: item.sessionId, snapshot: snapshot) {
             return PressID.answer(session: item.sessionId, question: question.id)
@@ -100,7 +114,22 @@ final class AskPress: ObservableObject {
     }
 
     func note(_ item: PhoneInboxItem, snapshot: Snapshot) -> String? {
-        notes[noteKey(item, snapshot: snapshot)]
+        let key = noteKey(item, snapshot: snapshot)
+        if item.wire == .decision, shownUnder[key] != Self.parked(item, snapshot) {
+            return nil
+        }
+        return notes[key]
+    }
+
+    private static func parked(_ item: PhoneInboxItem, _ snapshot: Snapshot) -> String {
+        snapshot.board.cards.first { $0.id == item.cardId }?.decisionQuestion ?? ""
+    }
+
+    /// Writes a row's line, under the question the card asks now.
+    private func say(_ words: String?, _ item: PhoneInboxItem, client: PhoneClient) {
+        let key = noteKey(item, snapshot: client.snapshot)
+        if item.wire == .decision { shownUnder[key] = Self.parked(item, client.snapshot) }
+        notes[key] = words
     }
 
     /// The line a Needs you row or card carries below itself. A row says the
@@ -109,16 +138,28 @@ final class AskPress: ObservableObject {
     func rowNote(_ item: PhoneInboxItem, client: PhoneClient) -> String? {
         let row = Self.shape(item, snapshot: client.snapshot) == .row
         if row, let own = note(item, snapshot: client.snapshot) { return own }
-        guard let queued = client.queueNote(for: Self.scope(item)) else { return nil }
+        // A parked question's answer is scoped to its card; Stop, Close and
+        // Dismiss on the same row to its session.
+        let onCard = item.wire == .decision ? client.queueNote(for: item.cardId) : nil
+        guard let queued = onCard ?? client.queueNote(for: Self.scope(item))
+        else { return nil }
         let action = client.receipts.receipts.first { $0.id == queued.id }?.action ?? ""
         let answers = [PhoneActions.answerQuestion, PhoneActions.answerQuestions,
-                       PhoneActions.permissionVerdict]
+                       PhoneActions.permissionVerdict, PhoneActions.boardDecisionAnswer]
         return row || !answers.contains(action) ? queued.text : nil
+    }
+
+    /// The line `rowNote` drew has been read, under the scope it came from: a
+    /// parked answer's refusal is the card's, any other press's the session's.
+    func readNote(_ item: PhoneInboxItem, client: PhoneClient) {
+        let onCard = item.wire == .decision && client.queueNote(for: item.cardId) != nil
+        client.readQueueNote(for: onCard ? item.cardId : Self.scope(item))
     }
 
     // MARK: - what is drawn
 
     func state(_ item: PhoneInboxItem, client: PhoneClient) -> AskState {
+        if item.wire == .decision { return decisionState(item, client: client) }
         if item.wire == .permission {
             return permissionState(requestId: item.requestId,
                                    note: note(item, snapshot: client.snapshot) ?? "",
@@ -130,6 +171,52 @@ final class AskPress: ObservableObject {
         return answerState(session: item.sessionId, question: question,
                            note: note(item, snapshot: client.snapshot) ?? "",
                            client: client)
+    }
+
+    /// A parked question: the card screen's own hold, then the newest answer
+    /// written down for the question the card asks now.
+    private func decisionState(_ item: PhoneInboxItem,
+                               client: PhoneClient) -> AskState {
+        if let held = presses.current,
+           held.id == CardPress.id(.answer, card: item.cardId) {
+            return .held(words: held.words, since: held.since)
+        }
+        var note = self.note(item, snapshot: client.snapshot) ?? ""
+        guard let card = client.boardCard(id: item.cardId) else {
+            return .open(note: note)
+        }
+        let mine = client.receipts.receipts.filter {
+            $0.action == PhoneActions.boardDecisionAnswer && $0.fields["card_id"] == card.id
+        }
+        // A refusal is said under the first question it is seen with, the
+        // one that replaced it included, and not under the next. That is
+        // remembered only until a restart, so only a recent refusal goes to
+        // a question other than its own.
+        if let last = mine.max(by: { $0.createdAt < $1.createdAt }),
+           last.state == .refused || last.state == .stuck {
+            if shownUnder[last.id] == nil,
+               last.fields["expected_decision_question"] == card.decisionQuestion
+                || clock() - last.createdAt <= ReceiptLedger.refusedShown {
+                shownUnder[last.id] = card.decisionQuestion
+            }
+            if shownUnder[last.id] == card.decisionQuestion, !last.lastError.isEmpty {
+                note = last.lastError
+            }
+            return .open(note: note)
+        }
+        let receipt = mine
+            .filter { $0.fields["expected_decision_question"] == card.decisionQuestion }
+            .max { $0.createdAt < $1.createdAt }
+        let answer = receipt?.fields["answer"] ?? ""
+        let label = card.decisionChoices?.options.first { $0.answer == answer }?.label
+        let words = AskRules.heldAnswer(label: label ?? answer)
+        // Past the settling time the buttons come back, so the same question
+        // asked again is never stuck.
+        if let receipt, receipt.state == .done,
+           Date().timeIntervalSince1970 - receipt.acceptedAt < Self.settledFor {
+            return .sent(words: words, line: AskRules.sentWaiting)
+        }
+        return recorded(receipt, words: words, note: note)
     }
 
     /// The same by its session, for a screen with no inbox entry.
@@ -262,6 +349,46 @@ final class AskPress: ObservableObject {
         }
     }
 
+    /// One press on a parked question's choice, under the card screen's own
+    /// hold. `card` is the one the button was drawn from: its question is the
+    /// echo, and nothing is sent where the card asks something else by then.
+    func answerDecision(_ item: PhoneInboxItem, card: BoardCard, option: Int,
+                        client: PhoneClient) async {
+        guard let choices = card.decisionChoices,
+              choices.options.indices.contains(option) else { return }
+        let key = item.id, choice = choices.options[option]
+        guard await passes(client) else {
+            say(ReceiptLedger.faceNeededLine, item, client: client)
+            return
+        }
+        // Read again: the sheet may have stood while the Mac moved on.
+        guard Self.stillParked(card, client: client) else {
+            say(AskRules.answeredAlready, item, client: client)
+            return
+        }
+        notes[key] = nil
+        PhoneAnalytics.shared.cardVerbPressed(.answer, from: "needs_you",
+                                              state: .needsAnswer)
+        let fields = PhoneCardAck.decisionAnswerFields(card, answer: choice.answer)
+        presses.press(id: CardPress.id(.answer, card: card.id),
+                      words: AskRules.heldAnswer(label: choice.label)) {
+            [weak self, weak client] in
+            guard let self, let client else { return }
+            guard Self.stillParked(card, client: client) else {
+                self.say(AskRules.answeredAlready, item, client: client)
+                return
+            }
+            let result = client.enqueueHeld(action: PhoneActions.boardDecisionAnswer,
+                                            fields: fields, scope: card.id)
+            self.say(result.ok ? nil : result.detail, item, client: client)
+        }
+    }
+
+    private static func stillParked(_ drawn: BoardCard, client: PhoneClient) -> Bool {
+        guard let now = client.boardCard(id: drawn.id) else { return false }
+        return now.decisionDue && now.decisionQuestion == drawn.decisionQuestion
+    }
+
     /// Every answer of a walked dialog, held once and sent as one request.
     func answerAll(session: String, question: AgentQuestion, indexes: String,
                    count: Int, client: PhoneClient) async {
@@ -343,6 +470,13 @@ final class AskPress: ObservableObject {
 
     /// Undo on a held card: the press is dropped unsent.
     func undo(_ item: PhoneInboxItem, client: PhoneClient) {
+        if item.wire == .decision {
+            guard presses.current?.id == CardPress.id(.answer, card: item.cardId)
+            else { return }
+            presses.undo()
+            PhoneAnalytics.shared.undoPressed("answer")
+            return
+        }
         if item.wire == .permission {
             undoVerdict(requestId: item.requestId)
             return
@@ -376,8 +510,7 @@ final class AskPress: ObservableObject {
         guard !fresh.isEmpty else { return }
         guard await passes(client) else {
             for row in fresh {
-                notes[noteKey(row.item, snapshot: client.snapshot)] =
-                    ReceiptLedger.faceNeededLine
+                say(ReceiptLedger.faceNeededLine, row.item, client: client)
             }
             return
         }
@@ -403,7 +536,7 @@ final class AskPress: ObservableObject {
             if result.ok {
                 landed.insert(row.item.id)
             } else {
-                notes[noteKey(row.item, snapshot: client.snapshot)] = result.detail
+                say(result.detail, row.item, client: client)
             }
         }
         guard !landed.isEmpty else { return }

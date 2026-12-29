@@ -73,6 +73,38 @@ final class AskPressesTests: XCTestCase {
         XCTAssertEqual(presses.state(question.id), .open)
     }
 
+    func testAParkedDecisionSendsItsWordsWithItsQuestion() async throws {
+        let presses = try presses(seconds: 30)
+        func parked() -> Ask {
+            AskModel.asks([AskFixtures.parkedItem], in: desk.picture)[0]
+        }
+        desk.picture = try AskFixtures.parked()
+        presses.answer(parked(), option: 1, from: .band, byKey: false)
+        presses.flush()
+        try await pass(0.2)
+        XCTAssertEqual(desk.sent, [.decision(card: "c-store",
+                                             question: AskFixtures.parkedQuestion,
+                                             text: "Use files")])
+        XCTAssertEqual(desk.sent.map(\.verb), ["board_decision_answer"])
+        XCTAssertEqual(desk.tracked.first?["kind"] as? String, "decision")
+
+        let changed = try self.presses(seconds: 30)
+        desk.picture = try AskFixtures.parked()
+        let asked = parked()
+        changed.answer(asked, option: 0, from: .band, byKey: false)
+        desk.picture = try AskFixtures.parked(question: "Something newer?")
+        changed.flush()
+        try await pass(0.2)
+        XCTAssertEqual(desk.sent, [], "a changed question sends nothing")
+        XCTAssertEqual(changed.state(asked.id), .refused(AskRules.answeredAlready))
+
+        let risky = try self.presses(seconds: 30)
+        desk.picture = try AskFixtures.parked(risky: true)
+        risky.answer(parked(), words: "Neither, wait", from: .band)
+        try await pass(0.2)
+        XCTAssertEqual(desk.sent.count, 1, "asked already, so it goes with no wait")
+    }
+
     func testEachAskWaitsOnItsOwn() async throws {
         let presses = try presses()
         var queued = ChiefAsk(id: "a1", who: "Vex", question: "Ship it?")

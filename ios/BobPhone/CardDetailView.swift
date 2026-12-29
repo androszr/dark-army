@@ -696,7 +696,7 @@ struct PhoneCardDetailView: View {
             guard answersParked, let choices = drawn.decisionChoices else {
                 return .waiting(words: reading.short, more: menu)
             }
-            return .answers(choiceOptions(choices), chosen: nil, pick: { option in
+            return .answers(LookOption.choices(choices), chosen: nil, pick: { option in
                 pickChoice(option, of: drawn)
             }, writeOwn: { opened = .answer })
         case .openAgent:
@@ -780,17 +780,6 @@ struct PhoneCardDetailView: View {
             LookOption(id: String(index), label: label,
                        detail: question.detail(at: index),
                        recommended: label.localizedCaseInsensitiveContains("recommended"))
-        }
-    }
-
-    private func choiceOptions(_ choices: DecisionChoices) -> [LookOption] {
-        choices.options.enumerated().map { index, choice in
-            // Said in words, not only by the fill and the first place.
-            let why = index > 0 ? choice.detail
-                : choice.detail.isEmpty ? "Recommended."
-                : "Recommended. " + choice.detail
-            return LookOption(id: String(index), label: choice.label,
-                              detail: why, recommended: index == 0)
         }
     }
 
@@ -1785,6 +1774,7 @@ struct PhoneCardDetailView: View {
         .decryptSurface("CardDetailView")
         .onAppear { noteArrived(client.queueNote(for: card.id)) }
         .onAppear { settleChange() }
+        .onAppear { takeAnswerRequest() }
         .onChange(of: card.doneAt) { _, _ in settleChange() }
         .onChange(of: client.queueMark(for: card.id)) { _, mark in
             if mark == nil && pressed != .save { pressed = nil }
@@ -1857,6 +1847,14 @@ struct PhoneCardDetailView: View {
         // The branch against the main line, read when Work opens and again
         // only when a merge or a review moves the card.
         .task(id: changesFetchKey) { await loadChanges() }
+    }
+
+    /// *Something else…* on a row in Needs you: arrive with the answer box
+    /// open. The note is spent either way.
+    private func takeAnswerRequest() {
+        guard AskPress.shared.answerRequest == seed.id else { return }
+        AskPress.shared.answerRequest = ""
+        if answerOffered { opened = .answer }
     }
 
     private func returnToSummary() {

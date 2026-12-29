@@ -16,7 +16,9 @@ draw each entry as an `AskCard`.
 | `LeadFacts.swift` | the open Lead tabs, their names and projects |
 
 - **Answerable here:** a one-choice question Dark Army can type, a permission
-  it can answer, the named choices of an idle agent, an awake queued question.
+  it can answer, the named choices of an idle agent, an awake queued question,
+  a question parked on a card with two or more choices (nothing else open in
+  its session; *Read all of it* opens the card where words were left out).
   Several parts open the agent; what cannot be typed shows the daemon's note;
   everything else is one row with one button that opens it.
 - **Held, then sent.** Each ask keeps its own `LookPresses`: five seconds,

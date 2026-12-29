@@ -825,7 +825,9 @@ class Notifier:
                          text: str = "") -> None:
         """Called from the delegate. Runs on the main thread. `text` is the
         person's words and is never logged."""
-        if not info.get("session_id") or self._on_action is None:
+        # A held answer's Undo names no session where its card has none.
+        named = info.get("session_id") or info.get("held")
+        if not named or self._on_action is None:
             return
         try:
             self._on_action(action, info, text)

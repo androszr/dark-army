@@ -51,6 +51,13 @@ final class AskRulesTests: XCTestCase {
         permission.requestId = ""
         XCTAssertEqual(AskRules.shape(permission, question: nil, parts: 0, canType: false),
                        .row)
+        var parked = entry("d", since: 0, wire: .decision)
+        parked.choices = 3
+        XCTAssertEqual(AskRules.shape(parked, question: nil, parts: 0, canType: false),
+                       .pickOne)
+        parked.choices = 0
+        XCTAssertEqual(AskRules.shape(parked, question: nil, parts: 0, canType: false),
+                       .row)
     }
 
     func testPermissionWordsAndHeadline() {

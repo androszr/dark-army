@@ -41,7 +41,8 @@ final class DashboardPicturesTests: XCTestCase {
         Shot(name: "dashboard-held", held: true),
         Shot(name: "dashboard-offline", silent: true),
         Shot(name: "dashboard-slow", slow: true),
-        Shot(name: "needs-you", page: .needsYou),
+        // One agent waiting, so the parked question and every choice of it fit.
+        Shot(name: "needs-you", page: .needsYou, waiting: 1),
         Shot(name: "needs-you-held", page: .needsYou, held: true),
         Shot(name: "needs-you-dismissed", page: .needsYou, dismissed: true),
         Shot(name: "needs-you-menu", page: .needsYou, menu: true),
@@ -117,6 +118,14 @@ final class DashboardPicturesTests: XCTestCase {
         if shot.road {
             cards = #","cards":[{"id":"b0","title":"Built now","project":"pocket-weather","column_name":"in_progress","session_id":"vex"},{"id":"b1","title":"Built now","project":"pocket-weather","column_name":"in_progress","session_id":"mira"}]"#
         }
+        // A question parked on a card, with its choices.
+        let parks = ["dashboard-road-asks", "needs-you"].contains(shot.name)
+        if parks {
+            let parked = #"{"id":"d1","title":"Cache the forecast","project":"pocket-weather","column_name":"in_progress","decision_question":"Where should the forecast be cached? The widget reads it while the app is closed.","decision_choices":{"question":"Where should the forecast be cached?","more":true,"risky":false,"options":[{"label":"On the phone","detail":"Works offline.","answer":"On the phone"},{"label":"Only in memory","detail":"","answer":"Only in memory"}]}}"#
+            cards = cards.isEmpty ? #","cards":[\#(parked)]"#
+                : String(cards.dropLast()) + "," + parked + "]"
+        }
+        let writable = parks ? #","decision_answer_writable":true"# : ""
         let road = !shot.road ? "" : """
         "work_road": {"available": true, "projects": [{"project": "pocket-weather", "slow": "merge",
           "title": "Stuck at Review & merge",
@@ -143,7 +152,7 @@ final class DashboardPicturesTests: XCTestCase {
          "board": {"available": true,
                     "projects": [{"name": "inkwell", "root": "/sample/inkwell"},
                                  {"name": "pocket-weather", "root": "/sample/weather"},
-                                 {"name": "trailhead-api", "root": "/sample/trailhead"}]\(cards)\(speed)}}
+                                 {"name": "trailhead-api", "root": "/sample/trailhead"}]\(cards)\(speed)\(writable)}}
         """
         return try JSONDecoder().decode(Snapshot.self, from: Data(raw.utf8))
     }
