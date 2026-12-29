@@ -100,6 +100,7 @@ class SteeringMixin:
         `on_removed` is awaited if the entry is refused at its turn because
         its device was removed."""
         from_door = steering.take_from_door()
+        late = steering.take_late()
         lanes = self._steering_lanes()
         key = key or self._steer_lane_key(session_id)
         if lanes.running_key() == key:
@@ -117,7 +118,7 @@ class SteeringMixin:
             since = now - steering.STEER_RETENTION_SECONDS
             live = lanes.find_dedupe(caller.dedupe, since)
             if live is not None:
-                return await self._steer_wait(live.future)
+                return await self._steer_wait(live)
             seen = await self._steer_seen(lanes, caller.dedupe, now)
             if seen is not None:
                 return seen
@@ -125,18 +126,20 @@ class SteeringMixin:
             # a twin press may have taken its place while the store answered.
             live = lanes.find_dedupe(caller.dedupe, since)
             if live is not None:
-                return await self._steer_wait(live.future)
+                return await self._steer_wait(live)
         same = (lanes.find_replay_twin(key, kind, payload, caller.source, now)
                 if twin else None)
         if same is not None and same.future is not None:
-            return await self._steer_wait(same.future)
+            return await self._steer_wait(same)
         entry = steering.Entry(
             kind=kind, session_id=session_id, payload=dict(payload or {}),
             source=caller.source, dedupe=caller.dedupe, created_at=now,
             work=work, from_door=from_door, device=caller.device,
             resent=caller.resent,
-            on_removed=on_removed,
+            on_removed=on_removed, late=late,
             composed=steering.COMPOSED.get())
+        if late is not None:
+            late["attached"] = True
         # The place in the lane is taken now, before any store write, so
         # arrival order is the order of the calls.
         future = lanes.reserve(key, entry)
@@ -151,7 +154,7 @@ class SteeringMixin:
         lanes.release(entry)
         if placed is not None:
             placed.append(entry)
-        return await self._steer_wait(future)
+        return await self._steer_wait(entry)
 
     def _steer_nowait(self, kind: str, session_id: str, work, *,
                       key: Optional[str] = None):
@@ -182,13 +185,18 @@ class SteeringMixin:
 
         return self._steering_lanes().offer_raw(key, checked)
 
-    async def _steer_wait(self, future) -> tuple:
+    async def _steer_wait(self, entry) -> tuple:
         """Await an entry without owning it: a caller that gives up (the
-        client hung up, or the wait ran out) leaves the typing running."""
+        client hung up, or the wait ran out) leaves the typing running. One
+        told "queued" is watched, so a later refusal is said."""
         try:
             return await asyncio.wait_for(
-                asyncio.shield(future), steering.STEER_REPLY_WAIT_SECONDS)
+                asyncio.shield(entry.future),
+                steering.STEER_REPLY_WAIT_SECONDS)
         except asyncio.TimeoutError:
+            # Attached with nothing awaited since the wait ran out: a done
+            # callback on a finished future still fires.
+            self._answer_watch(entry)
             return True, steering.STEER_QUEUED_NOTE
 
     async def _steer_inline(self, kind, session_id, payload, work) -> tuple:
@@ -213,7 +221,7 @@ class SteeringMixin:
         if state == "queued":
             live = lanes.entry(str(row.get("id") or ""))
             if live is not None and live.future is not None:
-                return await self._steer_wait(live.future)
+                return await self._steer_wait(live)
             return True, steering.STEER_QUEUED_NOTE
         if state == "interrupted":
             return False, steering.STEER_INTERRUPTED_REFUSAL
@@ -237,6 +245,10 @@ class SteeringMixin:
                 # So a replay after a restart is still refused once that
                 # device is removed.
                 stored = {**stored, "device": entry.device}
+            if entry.late:
+                # So a restart can still tell whoever sent it. An older build
+                # ignores it, and `steer_resolve` blanks it with the words.
+                stored = {**stored, "late": entry.late}
             row = await self._board_call("steer_enqueue", {
                 "session_id": entry.session_id, "kind": entry.kind,
                 "source": entry.source, "dedupe": entry.dedupe,
@@ -641,7 +653,7 @@ class SteeringMixin:
             if can_resend:
                 # `device` too: a later Send again is the desk's own press.
                 kept = {k: v for k, v in payload.items()
-                        if k not in ("from_door", "device")}
+                        if k not in ("from_door", "device", "late")}
             stamp = time.time() if now is None else float(now)
             memory = self.__dict__.setdefault("_steer_undelivered", {})
             memory.setdefault(
@@ -782,6 +794,7 @@ class SteeringMixin:
         rows = await self._board_call("steer_queued") or []
         now = time.time()
         replays = []
+        answering = self._chief_state().setdefault("answering", set())
         for row in rows:
             if lanes.has(str(row.get("id") or "")):
                 continue
@@ -798,11 +811,17 @@ class SteeringMixin:
             elif verdict == "interrupted":
                 self._steer_note_row(row, "interrupted", "")
                 await self._steer_surface(row, "interrupted")
+                await self._answer_ended_at_start(
+                    row, steering.STEER_INTERRUPTED_REFUSAL)
                 await self._board_call(
                     "steer_resolve", ident, "interrupted", False,
                     steering.STEER_INTERRUPTED_REFUSAL)
                 rep["interrupted"] += 1
             elif verdict == "own":
+                # An answer whose keys had begun: listed, and its sender told.
+                self._steer_note_row(row, "interrupted", "")
+                await self._answer_ended_at_start(
+                    row, steering.STEER_INTERRUPTED_REFUSAL)
                 await self._board_call(
                     "steer_resolve", ident, "interrupted", False,
                     steering.STEER_INTERRUPTED_REFUSAL)
@@ -811,12 +830,23 @@ class SteeringMixin:
                 self._steer_note_row(row, "not_delivered",
                                      steering.RESTART_WHY)
                 await self._steer_surface(row, "not_delivered")
+                await self._answer_ended_at_start(
+                    row, steering.STEER_NOT_DELIVERED_WHY)
                 await self._board_call(
                     "steer_resolve", ident, "not_delivered", False,
                     steering.STEER_NOT_DELIVERED_WHY)
                 rep["dropped"] += 1
             else:
                 replays.append(row)
+                # Before the list's first pass: a question whose answer is
+                # still going out keeps its number.
+                late = (row.get("payload") or {}).get("late")
+                if isinstance(late, dict) and late.get("to") == "queue":
+                    item = late.get("item")
+                    if isinstance(item, dict) and item.get("id"):
+                        answering.add(item["id"])
+                        self._chief_state().setdefault(
+                            "answering_items", {})[item["id"]] = item
         by_lane: dict = {}
         for row in sorted(replays, key=lambda r: float(r["created_at"])):
             by_lane.setdefault(
@@ -825,24 +855,30 @@ class SteeringMixin:
             lanes.hold_until(
                 key, time.monotonic() + steering.STEER_REPLAY_SETTLE_SECONDS)
             for row in group:
-                entry = steering.Entry(
-                    kind=str(row["kind"]), session_id=str(row["session_id"]),
-                    payload=dict(row.get("payload") or {}),
-                    source=str(row.get("source") or "mac"),
-                    dedupe=str(row.get("dedupe") or ""),
-                    created_at=float(row["created_at"]),
-                    id=str(row["id"]), action_id=str(row.get("action_id") or ""),
-                    replayed=True, recorded=True,
-                    from_door=bool((row.get("payload") or {}).get(
-                        "from_door")),
-                    device=str((row.get("payload") or {}).get("device")
-                               or ""))
-                lanes.submit(key, entry, force=True)
+                entry = self._steer_entry_of(row)
+                entry.replayed = True
+                if lanes.submit(key, entry, force=True) is not None:
+                    self._answer_watch(entry)
                 rep["replayed"] += 1
         logger.info("steering: %d replayed, %d not delivered, %d interrupted, "
                     "%d finished", rep["replayed"], rep["dropped"],
                     rep["interrupted"], rep["finished"])
         return rep
+
+    @staticmethod
+    def _steer_entry_of(row: dict) -> steering.Entry:
+        """A stored row as the entry it was."""
+        payload = dict(row.get("payload") or {})
+        late = payload.get("late")
+        return steering.Entry(
+            kind=str(row["kind"]), session_id=str(row["session_id"]),
+            payload=payload, source=str(row.get("source") or "mac"),
+            dedupe=str(row.get("dedupe") or ""),
+            created_at=float(row["created_at"]),
+            id=str(row["id"]), action_id=str(row.get("action_id") or ""),
+            recorded=True, from_door=bool(payload.get("from_door")),
+            device=str(payload.get("device") or ""),
+            late=late if isinstance(late, dict) else None)
 
     async def _stop_steering(self) -> None:
         """Shutdown: the entry typing now gets a short grace to finish, then
@@ -855,3 +891,5 @@ class SteeringMixin:
             await lanes.stop(steering.STEER_SHUTDOWN_GRACE_SECONDS)
         except Exception:
             logger.warning("steering: stopping the lanes failed", exc_info=True)
+        # A Lead's act is memory only: told before the process ends.
+        await self._answer_endings_stop()

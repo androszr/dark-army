@@ -949,6 +949,11 @@ text, path, card id or title rides; the leg is gated like every buzz
 (`phone_push`, `remote_access`, a built connector) and adds nothing to
 `LAN_ACTIONS` / `REMOTE_ACTIONS`. Pinned by `test_route_push.py`.
 
+**A queued answer refused later buzzes the one phone that sent it**
+(`route_push.session_answer_not_arrived`): the same title and gates, and only
+`{title, badge, kind, session_id, need, work}` with one fixed `need`, never
+the question, the answer or the reason.
+
 **An answer that did not arrive buzzes too** (`route_push.answer_not_arrived`,
 28 Dec 2026), outside the three routes: `{title, badge, kind, card_id, work,
 need}` with a fixed title, `need` one of two fixed sentences and `work` the

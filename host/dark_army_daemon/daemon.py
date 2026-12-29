@@ -155,6 +155,7 @@ from .daemon_router import RouterModelMixin
 from .daemon_split import LocalSplitMixin
 from . import local_models
 from . import router_models
+from .daemon_answer_ending import AnswerEndingMixin
 from .daemon_steering import SteeringMixin
 from .daemon_maintenance import MaintenanceVerbsMixin
 from .daemon_magpie import MagpieMixin
@@ -1975,6 +1976,9 @@ class DaemonObserver(Protocol):
     # then forgotten — unlike every other callback here, which re-sends current
     # state, this one is an event. Optional.
     def on_alerts(self, alerts: list[dict]) -> None: ...
+    # An answer the person was told is queued was refused: one session id and
+    # the daemon's sentence. An event, like `on_alerts`. Optional.
+    def on_answer_lost(self, session_id: str, why: str) -> None: ...
     # Receives the Kanban board (BobDaemon._board_snapshot) whenever a card
     # changes or a reconcile moves one. Optional — default no-op, like
     # on_activity_change.
@@ -2211,7 +2215,7 @@ class BobDaemon(BoardVerbsMixin, CardSizeMixin, IssueVerbsMixin,
                 ReviewVerbsMixin,
                 MaintenanceVerbsMixin, DeployVerbsMixin,
                 AnalyticsReviewMixin, RepoEconomyMixin, RecoveryMixin,
-                SteeringMixin, FlagsMixin, HandoffMixin, ScoutAgentMixin,
+                SteeringMixin, AnswerEndingMixin, FlagsMixin, HandoffMixin, ScoutAgentMixin,
                 ScoutingVerbsMixin,
                 MergeTripMixin, MergeLanesMixin, GoalThreadMixin, LoopsMixin,
                 SettingAsksMixin, PilotLessonsMixin, LocalModelMixin, RouterModelMixin,
@@ -8025,8 +8029,8 @@ class BobDaemon(BoardVerbsMixin, CardSizeMixin, IssueVerbsMixin,
                         burst_outcome = "partial"
                         return False, (f"Answered {reached} of "
                                        f"{len(questions)} — the window "
-                                       "stopped answering; finish the rest "
-                                       "in the terminal.")
+                                       "stopped answering; "
+                                       f"{steering.BURST_REST_TAIL}")
                     sent_any = True
                     if offset == 0:
                         reached += 1
@@ -8052,7 +8056,7 @@ class BobDaemon(BoardVerbsMixin, CardSizeMixin, IssueVerbsMixin,
                     burst_reached, burst_outcome = reached, "partial"
                     return False, (f"All {len(questions)} answers were "
                                    "entered, but the confirmation was not "
-                                   "sent — confirm it in the terminal.")
+                                   f"sent — {steering.BURST_CONFIRM_TAIL}")
             burst_outcome, burst_reached = "typed", reached
         finally:
             self._answering.discard(session_id)
@@ -8291,6 +8295,9 @@ class BobDaemon(BoardVerbsMixin, CardSizeMixin, IssueVerbsMixin,
                     request_id, request, behavior, sid, path))
             if confirm is not None:
                 confirm["task"] = task
+            entry = steering.running_entry()
+            if entry is not None:
+                entry.confirm = task
             handed_on = True
             return True, ""
         finally:
@@ -8355,7 +8362,7 @@ class BobDaemon(BoardVerbsMixin, CardSizeMixin, IssueVerbsMixin,
             # (`docs/steering-queue.md`).
             confirm: dict = {}
             ok, detail = await self._steer(
-                "permission_key", sid, {},
+                "permission_key", sid, {"request_id": request_id},
                 work=lambda: self._grok_permission_key_now(
                     request_id, request, behavior, sid, handle, confirm))
             task = confirm.get("task")
@@ -16220,20 +16227,8 @@ class BobDaemon(BoardVerbsMixin, CardSizeMixin, IssueVerbsMixin,
         """The Chief Agent's hand-off, answer or notice never reached its
         tab: the record this send made is undone and he is told."""
         try:
-            state = self._chief_state()
-            older = self.__dict__.get("_typed_older", {}).pop(line.token, None)
-            made = state["delegations"].get(line.session_id)
-            if made and line.token and made.get("typed") == line.token:
-                if older is not None:
-                    # Its answer is still waited for, but it presses
-                    # nothing: a take-back or take since this send is never
-                    # undone.
-                    state["delegations"][line.session_id] = dict(
-                        older, revoked=True)
-                else:
-                    del state["delegations"][line.session_id]
+            self._chief_undo_send(line.token, line.session_id, line.route)
             if line.route:
-                self._lead_route_undelivered(line.route)
                 if line.delegate_kind != "answer":
                     return          # a routed question climbs; no note
             gist = " ".join((line.words or "").split())
@@ -16249,6 +16244,22 @@ class BobDaemon(BoardVerbsMixin, CardSizeMixin, IssueVerbsMixin,
         except Exception:
             logger.warning("could not tell the Chief Agent of a lost line",
                            exc_info=True)
+
+    def _chief_undo_send(self, token: str, session_id: str,
+                         route: str) -> None:
+        """Undo the record one send into a delegate's tab made."""
+        state = self._chief_state()
+        older = self.__dict__.get("_typed_older", {}).pop(token, None)
+        made = state["delegations"].get(session_id)
+        if made and token and made.get("typed") == token:
+            if older is not None:
+                # Its answer is still waited for, but it presses nothing: a
+                # take-back or take since this send is never undone.
+                state["delegations"][session_id] = dict(older, revoked=True)
+            else:
+                del state["delegations"][session_id]
+        if route:
+            self._lead_route_undelivered(route)
 
     def _line_not_sent(self, line, why: str) -> None:
         kind = line.kind if line.kind in steering.WORDS else "terminal_line"

@@ -7,17 +7,21 @@ from __future__ import annotations
 
 import asyncio
 import json
+import time
 from pathlib import Path
+from types import SimpleNamespace
 from unittest.mock import AsyncMock
 
 import pytest
 
-from dark_army_daemon import board_queue, channel_server, chief, paths
+from dark_army_daemon import (board_queue, channel_server, chief, paths,
+                              steering, lead_route as lr)
 from dark_army_daemon.api_server import ApiServer
 from tests.test_chief_agent import _pool, chief_checkout  # noqa: F401
 from tests.test_mission_control import (  # noqa: F401 — fixtures
     _close_all, _enrol, _real_spawn, checkout, daemon)
 from tests.test_mission_local import _ready
+from tests.test_steering_daemon import endings, held_lane
 
 REPO = Path(__file__).resolve().parents[2]
 ASK = ("Done. Question for the Chief Agent: Which folder?\n"
@@ -1036,6 +1040,17 @@ async def test_a_partly_refused_group_says_the_count_then_the_reason(
     assert detail.startswith("answered 1; ") and "no terminal" in detail
     assert [a["id"] for a in state["open_asks"]] == ["2"]
 
+    # One that waits is not counted as answered, and the reason still reads.
+    async def waits(sid, text):
+        return ((True, steering.STEER_QUEUED_NOTE) if sid == "l1"
+                else (False, "no terminal"))
+
+    monkeypatch.setattr(d, "reply_to_session", waits)
+    state["open_asks"] = [_ask_item("3", "l1"), _ask_item("4", "l2")]
+    state["delegations"].clear()
+    ok, detail = await d.chief_queue_answer(group="G", surface="phone")
+    assert ok and detail.startswith("answered 0; no terminal; 1 still waiting")
+
 
 # --- card codes become card names (`plans/2026-12-22-queue-names-cards.md`) --
 
@@ -1268,3 +1283,70 @@ async def test_a_question_is_gone_from_the_queue_while_it_is_being_routed(
     assert ok is False
     assert seen == [[]]
     assert len(d.chief_asks_snapshot()) == 1
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("case", ["chief", "lead", "withdrawn", "restart"])
+async def test_queued_ending_puts_the_question_back(daemon, monkeypatch,
+                                                    case):
+    d, store = daemon
+    monkeypatch.setattr(steering, "STEER_REPLY_WAIT_SECONDS", 0.01)
+    item = _ask_item("1", "l1" if case in ("lead", "withdrawn") else "bob")
+    if case in ("chief", "restart"):
+        item.update(source="chief", target="")
+    state = _leads(d, monkeypatch, item)
+    monkeypatch.setattr(d, "_delegate_free", lambda entry, **kw: True)
+    lost = []
+    d._observers.append(SimpleNamespace(
+        on_answer_lost=lambda sid, why: lost.append((sid, why))))
+
+    async def refused(sid, text):
+        return False, "The terminal said no."
+
+    monkeypatch.setattr(d, "_reply_to_session_now", refused)
+    d._session_states[item["session_id"]] = {"state": "idle", "last_event": 0,
+                                             "asked_since": False}
+    route = lr.Route(card_id="c1", session_id=item["session_id"],
+                     stage=lr.STAGE_PERSON, ask_id="1")
+    if case in ("chief", "lead"):
+        d._lead_routes["c1"] = route
+        monkeypatch.setattr(d, "_lead_route_person_only", lambda r: "")
+    d._agents_snapshot_cache = _rows(l1="quiet")
+    if case == "restart":
+        state["open_asks"] = []
+        store.steer_enqueue({
+            "session_id": "bob", "kind": "reply", "source": "mac",
+            "action_id": "", "created_at": time.time() - 500,
+            "payload": {"text": "x", "late": {
+                "to": "queue", "item": item, "position": 0, "until": None,
+                "surface": "mac", "pick": {"option": 1, "parts": 1}}}})
+        await d.recover_steering()
+    else:
+        gate, held = await held_lane(d, item["session_id"])
+        ok, detail = await d.chief_queue_answer(ask_id="1", option=1)
+        assert (ok, detail) == (True, steering.STEER_QUEUED_NOTE)
+        assert state["open_asks"] == [] and "1" in state["answering"]
+        if case == "withdrawn":
+            d._agents_snapshot_cache = _rows(
+                l1='Question withdrawn ("Which?"): settled.')
+            d._queue_withdrawals(state)
+        elif case in ("chief", "lead"):
+            assert route.stage != lr.STAGE_PERSON
+        gate.set()
+        await held
+    await endings(d)
+    assert "1" not in state["answering"]
+    if case == "withdrawn":
+        assert state["open_asks"] == [] and lost == []
+        return
+    assert [a["id"] for a in state["open_asks"]] == ["1"]
+    assert lost == [(item["session_id"],
+                     lost[0][1] if case == "restart" else
+                     "The terminal said no.")]
+    assert "l1" not in state["delegations"]
+    if case in ("chief", "lead"):
+        # One owner: the person, on the restored item.
+        assert (route.stage, route.ask_id) == (lr.STAGE_PERSON, "1")
+        assert not [e for e in d._chief_state()["lines"] if "c1" in e]
+    if case == "lead":
+        assert any("did not arrive" in n for n in state["held_notes"])

@@ -46,8 +46,8 @@ MAX_STEER_ROWS = 2000
 #: lifetime, imported so the two cannot drift.
 STEER_RETENTION_SECONDS = command_receipts.RECEIPT_SECONDS
 
-STEER_QUEUED_NOTE = ("Queued behind earlier input to this session — it will "
-                     "be typed in order.")
+STEER_QUEUED_NOTE = ("Waiting behind earlier input to this session. It is not "
+                     "typed yet; if it is refused, Dark Army says so.")
 STEER_FULL_REFUSAL = ("Too much is already waiting to be typed into that "
                       "session — wait a moment and try again.")
 STEER_INTERRUPTED_REFUSAL = ("Dark Army restarted while typing this — check "
@@ -55,6 +55,9 @@ STEER_INTERRUPTED_REFUSAL = ("Dark Army restarted while typing this — check "
 STEER_FAILED_REFUSAL = ("Dark Army could not type that — check the terminal "
                         "before sending it again.")
 STEER_SHUTDOWN_REFUSAL = "Dark Army is shutting down — nothing was typed."
+#: How the answer burst's own refusals end once a key has landed.
+BURST_REST_TAIL = "finish the rest in the terminal."
+BURST_CONFIRM_TAIL = "confirm it in the terminal."
 STEER_REMOVED_REFUSAL = ("The phone that sent this was removed — nothing was "
                          "typed.")
 STEER_RESTARTING_NOTE = (
@@ -272,6 +275,41 @@ def take_from_door() -> bool:
     return caller.from_door
 
 
+#: Who to tell if an answer that had to wait is refused (`daemon_answer_ending.py`):
+#: a one-slot box holding the record, or None outside a `telling` block.
+_LATE: contextvars.ContextVar = contextvars.ContextVar(
+    "dark_army_steering_late", default=None)
+
+
+@contextlib.contextmanager
+def telling(late: dict):
+    """The first entry made inside the block carries `late`. The box is
+    emptied on the way out, so a task started inside (which keeps a copy of
+    this context) cannot take it later."""
+    box = [late]
+    token = _LATE.set(box)
+    try:
+        yield late
+    finally:
+        box[0] = None
+        _LATE.reset(token)
+
+
+def pending_late() -> Optional[dict]:
+    """The record still waiting for its entry, or None."""
+    box = _LATE.get()
+    return box[0] if box is not None else None
+
+
+def take_late() -> Optional[dict]:
+    """Read the record and spend it, so it marks one entry only."""
+    box = _LATE.get()
+    if box is None:
+        return None
+    late, box[0] = box[0], None
+    return late
+
+
 def dedupe_digest(device_id, token) -> str:
     """The first 32 hex of SHA-256 over `device_id + NUL + token`, or `""`
     when either part is empty. The token itself is never kept."""
@@ -347,6 +385,13 @@ class Entry:
     device: str = ""
     #: A **Send again** of an older message. Memory only.
     resent: bool = False
+    #: Who to tell if this is refused after its caller heard "queued"
+    #: (`telling`), None for the person who sent it. Saved in the payload.
+    late: Optional[dict] = None
+    #: A watcher already waits for this entry's ending.
+    watched: bool = False
+    #: A Grok verdict's own confirmation, begun once the key is down.
+    confirm: Optional[asyncio.Task] = None
     #: Memory only: told when the entry is refused because its device was
     #: removed. That refusal runs neither `work` nor the body, so whoever
     #: marked something as on its way undoes it here: the caller may have

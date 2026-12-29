@@ -6,9 +6,11 @@ from pathlib import Path
 
 import pytest
 
-from dark_army_daemon import grok_events, grok_roster
+from dark_army_daemon import daemon as daemon_module
+from dark_army_daemon import grok_events, grok_roster, steering
 from dark_army_daemon.codex_rollouts import CodexRecord
 from dark_army_daemon.daemon import BobDaemon
+from tests.test_steering_daemon import endings, hearing, held_lane
 
 
 def _grok(monkeypatch, pending=True, detail=None):
@@ -119,6 +121,27 @@ def test_grok_hosted_answer_writes_only_the_once_digit(monkeypatch, behavior, di
     assert asyncio.run(daemon.answer_permission(rid, behavior)) == (True, "")
     assert fake.written == [digit]
     assert daemon._permission_snapshot() == []
+
+    # One that waited, was pressed and never recorded is said, not "landed".
+    monkeypatch.setattr(steering, "STEER_REPLY_WAIT_SECONDS", 0.01)
+    monkeypatch.setattr(daemon_module, "GROK_ANSWER_CONFIRM_SECONDS", 0.02)
+    monkeypatch.setattr(fake, "write", lambda handle, value: True)
+    pending[0] = True
+    _grok_ask(daemon)
+    rid = daemon._permission_snapshot()[0]["request_id"]
+    lost = hearing(daemon)
+
+    async def late():
+        gate, held = await held_lane(daemon, "grok-one")
+        assert await daemon.answer_permission(rid, behavior) == (
+            True, steering.STEER_QUEUED_NOTE)
+        gate.set()
+        await held
+        await endings(daemon)
+
+    asyncio.run(late())
+    assert [sid for sid, _why in lost] == ["grok-one"]
+    assert "has not recorded" in lost[0][1]
 
 
 def _codex(daemon, thread="one", **extra):
