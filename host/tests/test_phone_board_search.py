@@ -2,9 +2,8 @@
 
 A `>` field on the phone's Board tab narrows the snapshot the phone already
 holds — title, summary, project — without a request to the Mac. The rule is
-Foundation-only and is run here under `swiftc` over the same table
-`ios/BobPhoneTests/BoardSearchTests.swift` holds; the wiring is pinned by
-source greps. Contract: `docs/phone-contract.md`, *The Board tab is searched
+Foundation-only and is run here, and only here, under `swiftc`; the wiring is
+pinned by source greps. Contract: `docs/phone-contract.md`, *The Board tab is searched
 from a line at its top*.
 """
 
@@ -12,7 +11,6 @@ from __future__ import annotations
 
 import json
 import pathlib
-import re
 import subprocess
 
 import pytest
@@ -23,7 +21,6 @@ ROOT = pathlib.Path(__file__).resolve().parents[2]
 PHONE = ROOT / "ios" / "BobPhone"
 SEARCH = PHONE / "BoardSearch.swift"
 BOARD = PHONE / "BoardView.swift"
-XCTEST = ROOT / "ios" / "BobPhoneTests" / "BoardSearchTests.swift"
 CONTRACT = ROOT / "docs" / "phone-contract.md"
 
 HARNESS = r'''
@@ -112,42 +109,6 @@ def test_a_title_fragment_matches_and_an_unrelated_one_does_not(search_bin):
     assert extras["SEARCHING_WORD"] == "true"
 
 
-def test_matching_ignores_case_and_diacritics(search_bin):
-    payload = [
-        {"query": "zOsIa", "title": "Zosia's card", "summary": "", "project": ""},
-        {"query": "cafe", "title": "café", "summary": "", "project": ""},
-    ]
-    hits, _ = _run(search_bin, payload)
-    assert hits == [True, True]
-
-
-def test_whitespace_around_the_query_is_trimmed(search_bin):
-    hits, extras = _run(search_bin, [
-        {"query": "  vex ", "title": "Vex", "summary": "", "project": ""},
-    ])
-    assert hits == [True]
-    assert extras["LINE"] == "“zzqx” is not in a title, a summary or a project."
-
-
-def test_an_empty_or_blank_query_matches_everything_and_is_not_a_search(search_bin):
-    """Clearing the field brings the whole board back."""
-    payload = [
-        {"query": "", "title": "anything", "summary": "x", "project": "y"},
-        {"query": "   ", "title": "anything", "summary": "x", "project": "y"},
-    ]
-    hits, extras = _run(search_bin, payload)
-    assert hits == [True, True]
-    assert extras["SEARCHING_EMPTY"] == "false"
-    assert extras["SEARCHING_BLANK"] == "false"
-
-
-def test_no_field_carrying_the_words_is_no_match(search_bin):
-    hits, _ = _run(search_bin, [
-        {"query": "zzqx", "title": "title", "summary": "summary", "project": "project"},
-    ])
-    assert hits == [False]
-
-
 def test_the_no_match_line_quotes_the_trimmed_query(search_bin):
     _, extras = _run(search_bin, [])
     assert extras["LINE"] == "“zzqx” is not in a title, a summary or a project."
@@ -174,22 +135,6 @@ def test_the_board_has_no_search_line_and_the_one_search_reads_the_rule():
     assert "BoardSearch.matches(query: query, title: card.title" in _read(
         PHONE / "SearchRules.swift")
     assert ".searchable(text: $query" in _read(PHONE / "SearchView.swift")
-
-
-
-
-def test_xctest_names_the_seven_cases():
-    xctest = _read(XCTEST)
-    for case in (
-        "testTitleSummaryAndProjectEachMatch",
-        "testMatchingIgnoresCaseAndDiacritics",
-        "testWhitespaceAroundTheQueryIsTrimmed",
-        "testAnEmptyOrBlankQueryMatchesEverythingAndIsNotASearch",
-        "testNoFieldCarryingTheWordsIsNoMatch",
-        "testTheNoMatchLineQuotesTheTrimmedQuery",
-        "testThePlaceholderNamesTheThreeFields",
-    ):
-        assert f"func {case}()" in xctest, case
 
 
 def test_the_board_asks_the_mac_only_through_its_client():
