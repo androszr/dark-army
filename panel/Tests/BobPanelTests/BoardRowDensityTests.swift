@@ -189,7 +189,7 @@ final class BoardRowDensityTests: XCTestCase {
     /// Lines take less height than tiles, on the hosted board, with the
     /// Settings choice arriving the way it does: on the client's context.
     func testLinesTakeLessHeightThanTiles() {
-        let (client, state, window, host) = hostedBoard(cards: 24, columns: ["in_progress"])
+        let (client, state, window, host) = hostedBoard(cards: 24)
         defer { window.close() }
         settle(host, above: 24 * BoardCardView.lineHeight - 1)
         let lines = boardHeight(in: host)

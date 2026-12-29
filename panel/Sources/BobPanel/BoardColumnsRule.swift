@@ -6,7 +6,7 @@ import Foundation
 /// (`docs/panel-window-contract.md`, *The board shows columns or one stage*).
 enum BoardColumnsRule {
     /// The columns, left to right.
-    static let order = ["in_progress", "queue", "done", "backlog", "prep"]
+    static let order = ["prep", "backlog", "queue", "in_progress", "done"]
     /// What gives way when the room runs out, first to go first. In progress
     /// and Done never do.
     static let givesWay = ["prep", "backlog", "queue"]

@@ -90,7 +90,7 @@ final class BoardQueueRowTests: XCTestCase {
         }
     }
 
-    private let after = "row:done"
+    private let after = "row:in_progress"
 
     @MainActor
     func testTheNextLineIsTheLowestOfTheQueue() throws {

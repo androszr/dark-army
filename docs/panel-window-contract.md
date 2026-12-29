@@ -778,7 +778,7 @@ and drop, a context menu and VoiceOver actions; a drop from Backlog or Prep join
 
 ## The board shows columns or one stage
 
-`BoardColumnsRule` is the whole rule: the order (In progress, Queue, Done, Backlog, Prep), what stands open at a width, and the words of a drop. The columns
+`BoardColumnsRule` is the whole rule: the order (Prep, Backlog, Queue, In progress, Done), what stands open at a width, and the words of a drop. The columns
 take their width from the room, never from a card, so nothing scrolls sideways. An open column has at least 250 points (In progress, Done) or 220; a strip is
 44. As room runs out Prep becomes a strip, then Backlog, then Queue; below 672 points, or in a window under 1,000, the board shows **one stage** and a row of
 five choices. A strip made by the width and one the person folded are two states: only the fold is stored (`board_column_flips`; absent is every column open, an
