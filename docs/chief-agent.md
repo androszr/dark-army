@@ -1004,20 +1004,40 @@ into the terminal Dark Army hosts for him, the line Comm types into
 stays gathered for the next tick.
 
 **Four classes say how long a line may wait** (`chief.wake_class`, `chief.due_at`,
-22 Dec 2026). Everything gathered goes together when the earliest class is due.
+22 Dec 2026; `news` 28 Dec 2026). Everything gathered goes together when the
+earliest class is due.
 
 | Class | Marks | When it goes |
 |---|---|---|
-| `now` | `❓ ⏳ ⛔ ⧗ ⚠ ⏏ ⏩ ⏹ 💤`, a question taken back (`− … took back its question`), and any mark it does not know | the pass that sees it |
+| `now` | `❓ ⏳ ⛔ ⧗ ⚠ ⏏ ⏩ ⏹ 💤`, the restart offer (`⟳`), and any mark it does not know | the pass that sees it |
 | `soon` | `↩` (a Lead's answer) | at once when quiet, else `SOON_SECONDS` (120) after the last briefing, so answers that come close together are one |
-| `digest` | `⤴ ✓ 📄 ⇠` | `DIGEST_SECONDS` (600) after the last briefing |
+| `digest` | `📄 ⇠`, a finished card he has to hand on (`✓ Ready for Review & merge`, `✓` with `no Lead follows it`), and a failed repair (`⤴ … fix did not land`) | `DIGEST_SECONDS` (600) after the last briefing |
+| `news` | news that asks nothing: `⤴` (merged), any other `✓`, the rules line, the hour's reminder, a question taken back (`− … took back its question`), `⟳ Dark Army restarted at`, and a waiting report | `NEWS_SECONDS` (600) after it happened, whatever the last briefing |
 | `ride` | `＋ ▸ ⇄ − ⋯ 🔍 ✔ ⇢ ⏸` (of `−`, a removed card), and `↩ The person answered` | with the next briefing; alone only after `RIDE_SECONDS` (an hour) |
 
 One report takes a class its mark does not say: a Lead's answer to a merged
 card's `merged` milestone (`chief.Riding`, noted `landed` on the hand-off
 record) is `ride`, since the merge was told already. One that holds a closing
 question is untouched, so is the report of a Lead that still owed an answer to
-something else when the notice came, and every other milestone comes at once.
+something else when the notice came.
+
+**Which reports wait** (`chief.Waiting`, `_report_waits`, 28 Dec 2026). A
+report is `soon` unless recorded facts say it asks nothing; the words are read
+only for a closing block, which, like a routed question, means at once. So
+does a card it names that has a stopped merge, a stopped run, an open decision
+or a worrying run. Then it waits as `news`: where the Lead's helper is still
+out behind a parked turn (a parked command alone is doubt); where it answers a
+`finished`, `planned`, `cancelled` or `taken_back` milestone
+(`quiet` on the hand-off record, set only when nothing else was owed there, a
+real answer after a parked note included) and
+the card is moving (for `finished`: under review, in the merge line, merged or
+held; for `planned`: in progress or queued; a card off the board never); or
+where it is a later report after a real answer (`answered` on the follow-up
+record, never set by a parked turn). In a briefing a waiting report goes among
+the answers, after those of every Lead that has a real one, never ahead of its
+own Lead's earlier words. A turn that holds `confused` with `tool_snag` (a
+command just failed, `_turn_snagged`) is still running: nothing it has written
+is taken as a report or a withdrawal.
 
 A line with no stamp is due at once. Old progress is folded as the briefing is
 composed (`fold_progress`): of one card's `⋯ 🔍 ✔ ⤴` only the last stays, and
@@ -1029,7 +1049,9 @@ and is read off before a chat card parses the line.
 **The room** is `BRIEFING_CHARS` (1,900) characters, under the typed line's
 2,000, and at most `MAX_LINES` (24) lines (21 Dec 2026: 111 `−` lines made
 every briefing too long to type). The `now` lines take their room first; then
-come the `soon` answers, the `digest` lines and last the `ride` ones. The `now`
+come the `soon` answers (waiting reports among them), the `digest` lines, the
+`news` lines and last the `ride` ones. Room is all the class decides there:
+`digest` and `news` lines are read together, in the order gathered. The `now`
 lines share the room equally, a shorter one giving its rest back, each clipped
 to its share and never below `MIN_CLIPPED_LINE`. An answer goes whole, oldest
 first; one with no room stays gathered, unchanged, and goes with the next
@@ -1037,8 +1059,9 @@ briefing, `SOON_SECONDS` (120) after this one. A shorter later answer rides
 along where it fits, but never ahead of an older answer of the same Lead. Only
 the oldest answer is ever clipped, in two cases: no `now` line is shown and it
 does not fit even so, or it has already waited once at the front and takes the
-room left. A `now`, `soon` or `digest` line with no room is not lost: it stays
-gathered for the next briefing. A Lead's answer is quoted up to `ANSWER_CHARS`
+room left. A `now`, `soon`, `digest` or `news` line with no room is not lost: it
+stays gathered for the next briefing, and a `news` one is due `SOON_SECONDS`
+later, not another ten minutes. A Lead's answer is quoted up to `ANSWER_CHARS`
 (1,500). Only `ride` lines with no room are counted as "… and N more".
 
 **The head** carries the full rules (`ASK_RULE`, and `ABOUT_RULE` with a `❓`)
@@ -1054,13 +1077,16 @@ each he was not told of gets its `⛔` line. What he was told is `stops_told`
 in `chief-lines.json`, written once the briefing is delivered; with him
 closed, a stop that stands in the person's Needs you leaves it, so it is told
 to him on his return. A Lead's answer still held when his
-tab is cleared or closed is kept for his next conversation, and so is a `⇠`
-line (`_undelivered_answers`); the other gathered lines are dropped. An answer
-a briefing left is also saved in `chief-lines.json` (`notes`), so it outlives a
-restart of Dark Army; the file keeps the newest eight notes. Diary
+tab is cleared or closed is kept for his next conversation, and so are a
+waiting report, a `⇠` line and the three lines never made again (the hour's
+reminder, a restart that worked, a question taken back; `chief.is_said_once`,
+`_undelivered_answers`); the other gathered lines are dropped. An answer a briefing left, and every waiting report while it
+is gathered, is also saved in `chief-lines.json` (`notes`), so it outlives a
+restart of Dark Army and then goes with an answer's timing; the file keeps the
+newest eight notes, dropping waiting reports before any answer. Diary
 `chief_briefing_sent`, with `state` (`urgent` or `digest`), `count` (lines),
 `kept` (answers left for the next briefing) and `kind`, the class that made
-it due: `decision`, `answer`, `landed` or `progress`. This is the daemon's
+it due: `decision`, `answer`, `landed`, `news` or `progress`. This is the daemon's
 seventh place of acting on a session (`docs/context-host.md`).
 
 **Held lines say why** (`⧗`, 22 Dec 2026). The delivery task notes why it
@@ -1310,7 +1336,8 @@ carried once as a `↩`, and a `❓` where it closes on a question
 (`_chief_follow_up`, `state["follow_ups"]`, memory only; ended by a typed
 prompt, a gone row or a `/clear`, a new delegation,
 `DELEGATION_TTL_SECONDS`, `chief.MAX_LATER_REPORTS` or `_forget_session`,
-whose count restarts). A turn the person typed carries only a closing
+whose count restarts). A half-written report is never taken: after a failed
+command the row reads `sleeping` while the turn goes on (`tool_snag`). A turn the person typed carries only a closing
 question, as before.
 **A question reaches him once per tab** (`state["told"]`, `{session id:
 [chief.ask_digest]}`, at most `chief.MAX_TOLD_PER_TAB` a tab, persisted in
@@ -1483,7 +1510,7 @@ prompt keeps its name.
 - `chief_card_reviewed`.
 - `chief_card_done` (`manual_check`).
 - `chief_delegated` (`kind`).
-- `chief_report_carried` (`turn`: `first` / `later`) and `chief_ask_carried`
+- `chief_report_carried` (`turn`: `first` / `later`; `waits`) and `chief_ask_carried`
   (`via`: `delegation` / `direct` / `after_restart` / `follow_up`).
 - `chief_waits_changed` (`outcome`, `added`, `removed`).
 - `lead_job_started` (`how`, `why`, `named`, `cards`, `waited_minutes`) and
@@ -1494,7 +1521,8 @@ prompt keeps its name.
   (`count`).
 - `app_rebuild_ended` (`decided_by`, `outcome`, `reason`, `cards`,
   `wait_minutes`, `oldest_hours`).
-- `chief_briefing_sent` (`state`, `count`, `kept`).
+- `chief_briefing_sent` (`state`, `kind`, `count`, `kept`); `kind` `news` is a
+  briefing made due by waiting news alone.
 - `agent_wakes_counted` (`role`, `cause`, `count`, `calls`, `read_m`,
   `shortened`): once a day, what woke the Chief Agent and the Leads and what
   they read. `python3 tools/agent_wakes.py --day YYYY-MM-DD [--against …]`

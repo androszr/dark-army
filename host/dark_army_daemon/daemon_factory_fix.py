@@ -22,7 +22,7 @@ import os
 import secrets
 import time
 
-from . import (chief_rebuild, delivery, dispatch, factory_fix as ff,
+from . import (chief, chief_rebuild, delivery, dispatch, factory_fix as ff,
                factory_flow as flow, merges, work_record, worktrees)
 from .daemon_factory import carry_words
 from .daemon_fast_track import _git_line
@@ -822,8 +822,7 @@ class FactoryFixMixin:
         self._fix_ended(rec, "ended")
         self._fix_tell(f"{fid} ended without landing: {words}.")
         if rec["tried"]:
-            self._fix_chief(f"\u2934 The Delivery Lead's fix did not land: "
-                            f"{rec['title']}. {words}.")
+            self._fix_chief(f"{chief.FIX_FAILED_HEAD}{rec['title']}. {words}.")
 
     def _fix_withdraw(self, ask_id: str) -> None:
         """Take its question out of the person's queue: no answer to it can
