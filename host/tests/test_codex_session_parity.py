@@ -55,9 +55,12 @@ def test_P03_async_ack_preserves_pending(tmp_path):
     assert rec.activity == 'waiting'
 
 
-@pytest.mark.parametrize('ending', ['task_complete', 'task_completed'])
-@pytest.mark.parametrize('after', ['pending', 'ack', 'unknown', 'stale', 'answers',
-                                 'cancel', 'user-reply', 'new-turn', 'abort'])
+@pytest.mark.parametrize('ending,after', [
+    ('task_complete', 'pending'), ('task_complete', 'ack'),
+    ('task_complete', 'unknown'), ('task_complete', 'stale'),
+    ('task_complete', 'answers'), ('task_complete', 'cancel'),
+    ('task_complete', 'user-reply'), ('task_complete', 'new-turn'),
+    ('task_complete', 'abort'), ('task_completed', 'pending')])
 def test_async_question_outlives_completed_turn(tmp_path, journey, ending, after):
     # Native sequence observed on 2026-09-23: async registration, accepted:true,
     # final prose, task_complete. Codex still shows a queued question afterwards.

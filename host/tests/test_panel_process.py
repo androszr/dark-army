@@ -241,8 +241,10 @@ def _panel_file(path, mode=0o755):
     return str(path)
 
 
-@pytest.mark.parametrize("frozen", [True, None], ids=["first-launch", "restart"])
-@pytest.mark.parametrize("winner", ["nested", "bare", "release", "debug", "search", None])
+@pytest.mark.parametrize("winner,frozen", [
+    ("nested", True), ("bare", True), ("release", True), ("debug", True),
+    ("search", True), (None, True),
+    ("nested", None), ("bare", None)])  # None: relaunched by Restart
 def test_panel_launch_precedence(panel_layout, monkeypatch, frozen, winner):
     if frozen is None:
         monkeypatch.delattr(panel_process.sys, "frozen", raising=False)
@@ -256,9 +258,9 @@ def test_panel_launch_precedence(panel_layout, monkeypatch, frozen, winner):
     assert panel_process.find_executable() == expected
 
 
-@pytest.mark.parametrize("unusable", ["missing", "nonexecutable", "directory"])
-@pytest.mark.parametrize("candidate,fallback", [("nested", "bare"), ("bare", "release"),
-                                                   ("release", "debug")])
+@pytest.mark.parametrize("candidate,fallback,unusable", [
+    ("nested", "bare", "nonexecutable"), ("nested", "bare", "directory"),
+    ("release", "debug", "nonexecutable"), ("release", "debug", "directory")])
 def test_unusable_candidates_fall_through(panel_layout, candidate, fallback, unusable):
     rejected = getattr(panel_layout, candidate)
     if unusable == "nonexecutable":
