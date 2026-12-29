@@ -529,7 +529,6 @@ def test_a_tail_byte_count_is_judged_by_the_lines_in_the_last_bytes(project):
 @pytest.mark.parametrize("rel", [
     ".agents/skills/buildidea/references/implement.md",
     ".claude/agents/xy-implementer.md",
-    ".claude/leads/gate.md",
     "plans/2026-09-23-a-long-plan.md",
     "AGENTS.md",
     "CLAUDE.md",

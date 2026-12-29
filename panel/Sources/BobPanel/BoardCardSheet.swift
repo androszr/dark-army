@@ -98,6 +98,8 @@ struct BoardCardSheet: View {
     /// answered question) is drawn verbatim from `state.refusals`.
     @State private var decisionDraft = ""
     @State private var decisionSending = false
+    /// The question asked before a risky choice of that question is sent.
+    @State private var decisionAsk: LookAsk?
     /// SHA-256 of the plan text drawn above, computed once beside the read.
     /// It is what an Approve press echoes to the daemon, so the approval is
     /// of the wording actually on screen — the panel never approves a file it
@@ -4957,11 +4959,22 @@ struct BoardCardSheet: View {
                 Divider()
                 CardSectionTitle(live.decisionDue ? "DECISION NEEDED" : "DECISION",
                                  tint: live.decisionDue ? Theme.amber : Theme.dim)
-                Text(live.decisionQuestion)
-                    .font(.system(size: 12))
-                    .foregroundStyle(Theme.text)
-                    .textSelection(.enabled)
-                    .fixedSize(horizontal: false, vertical: true)
+                if live.decisionDue, let choices = live.decisionChoices {
+                    decisionWords(choices.question)
+                    if choices.more && choices.risky {
+                        // What would be lost is never left folded away.
+                        decisionWords(live.decisionQuestion)
+                    } else if choices.more {
+                        DisclosureGroup("Read all of it") {
+                            decisionWords(live.decisionQuestion)
+                        }
+                        .font(.system(size: 11))
+                        .foregroundStyle(Theme.dim)
+                    }
+                    decisionButtons(choices, of: live)
+                } else {
+                    decisionWords(live.decisionQuestion)
+                }
                 if live.decisionDue {
                     TextEditor(text: $decisionDraft)
                         .font(.system(size: 12))
@@ -5003,7 +5016,47 @@ struct BoardCardSheet: View {
                     }
                 }
             }
+            .lookAsk($decisionAsk)
         }
+    }
+
+    private func decisionWords(_ words: String) -> some View {
+        Text(words)
+            .font(.system(size: 12))
+            .foregroundStyle(Theme.text)
+            .textSelection(.enabled)
+            .fixedSize(horizontal: false, vertical: true)
+            .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    /// One button for each choice, the recommended one first. The press
+    /// answers the question these buttons were drawn under.
+    private func decisionButtons(_ choices: DecisionChoices,
+                                 of drawn: BoardCard) -> some View {
+        let options = choices.options.enumerated().map { index, choice in
+            LookOption(id: String(index), label: choice.label,
+                       detail: choice.detail, recommended: index == 0)
+        }
+        return VStack(spacing: 6) {
+            ForEach(Array(options.enumerated()), id: \.element.id) { index, option in
+                LookOptionButton(option: option,
+                                 look: LookOptionButton.look(of: option, in: options,
+                                                             chosen: nil),
+                                 number: index + 1, keyed: false) {
+                    choose(choices.options[index].answer, of: drawn,
+                           risky: choices.risky)
+                }
+            }
+        }
+    }
+
+    private func choose(_ words: String, of drawn: BoardCard, risky: Bool) {
+        let actions = BoardCardActions(state: state, client: client)
+        let act = { actions.answer(drawn, words: words) }
+        guard risky else { return act() }
+        decisionAsk = LookAsk(id: "risky-answer", title: "Send this answer?",
+                              detail: words, act: "Send", keep: "Not yet",
+                              perform: act)
     }
 
     private func resendDecision(_ live: BoardCard) {
@@ -5025,6 +5078,8 @@ struct BoardCardSheet: View {
         let id = live.id
         let question = live.decisionQuestion
         let answer = decisionDraft
+        // The typed words win over a choice still waiting out its Undo.
+        BoardCardActions(state: state, client: client).dropHeldAnswer(id)
         decisionSending = true
         Task { @MainActor in
             let result = await client.answerDecision(

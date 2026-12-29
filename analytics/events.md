@@ -67,8 +67,8 @@ anonymous `distinct_id`.
 | `card_plan_approved` | a person approves a plan | — | How long do plans wait for approval? | mapped |
 | `card_nothing_to_plan` | a planning run reports a Prep card needs no work | — | How often does a refinement find nothing to plan? | mapped |
 | `card_split` | a too-big card is split into stages, or the split is refused | `status`, `count`, `own_project` | How often are too-big plans really split? | mapped |
-| `card_decision_requested` | a card parks a one-way question | `status` | How often is a person's call needed? | mapped |
-| `card_decision_answered` | the person answers it | `duration_seconds` | Are decisions answered or left? | mapped |
+| `card_decision_requested` | a card parks a one-way question | `status`, `count` (choices read, 0 to 4) | How often is a person's call needed? | mapped |
+| `card_decision_answered` | the person answers it | `duration_seconds`, `outcome` (`recommended` / `other` / `own_words` / `none`) | Are decisions answered or left? | mapped |
 | `card_answer_delivered` | a send of a card's answer to its agent settles, or the agent had ended (daemon) | `outcome` (`arrived` / `working` / `unconfirmed` / `not_sent` / `ended` / `waiting`), `by` (`person` / `lead`), `again`, `seconds` (from send to turn, absent otherwise), `buzzed` (bool, the phone was told) | Do answers reach the agent, and is Send again used? | live |
 | `manual_check_flagged` | a run hands back a manual check | — | How much is left for people to check by hand? | mapped |
 | `manual_check_recorded` | a person records Passed or Failed | `status` | How often do manual checks fail? | mapped |

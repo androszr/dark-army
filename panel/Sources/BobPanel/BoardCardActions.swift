@@ -105,6 +105,8 @@ enum CardSend: Equatable {
     case reviewMerge(String)
     case reviewRun(String)
     case reviewed(String)
+    /// A choice of a card's parked question, with the question it answers.
+    case answer(String, words: String, question: String)
     case promote(String)
     case unqueue(String)
     case queueMove(String, beforeId: String)
@@ -245,6 +247,26 @@ struct BoardCardActions {
         case .done: return .done
         case .merge, .reviewMerge, .fix: return .merge
         default: return .other
+        }
+    }
+
+    /// A choice pressed on the card window: held with Undo, then sent with
+    /// the question it was drawn under, so a changed question refuses it.
+    func answer(_ card: BoardCard, words: String) {
+        let id = card.id
+        let question = card.decisionQuestion
+        hold(id, CardVerb.answer.rawValue, verb: .answer,
+             words: CardVerbWords.held(.answer), counts: .answer) {
+            let result = await send(.answer(id, words: words, question: question))
+            state.refusals[id] = result.ok ? "" : result.detail
+            await refresh()
+        }
+    }
+
+    /// A choice still held for this card is dropped unsent and uncounted.
+    func dropHeldAnswer(_ cardId: String) {
+        if presses.current?.id == Self.pressID(cardId, CardVerb.answer.rawValue) {
+            presses.discard()
         }
     }
 
@@ -921,6 +943,9 @@ struct BoardCardActions {
     private func send(_ write: CardSend) async -> ActionResult {
         if let transport { return await transport(write) }
         switch write {
+        case .answer(let id, let words, let question):
+            return await client.answerDecision(cardId: id, answer: words,
+                                               expectedQuestion: question)
         case .dispatch(let id, let skip, let own):
             return await client.boardDispatch(id, skipPlanGate: skip, ownTerminal: own)
         case .refine(let id): return await client.boardRefine(id)

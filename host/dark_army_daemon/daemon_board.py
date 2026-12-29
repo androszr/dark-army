@@ -57,6 +57,7 @@ from . import factory_fix
 from . import scout_agent as scout_mod
 from . import card_change_request
 from . import card_line_notes
+from . import decision_choices
 from . import decision_delivery
 from . import card_run_steps
 from . import card_size
@@ -1989,6 +1990,9 @@ class BoardVerbsMixin:
         # The one predicate the gate, the hold and the goal share, composed
         # once here; both clients draw it and never re-derive it.
         out["decision_due"] = self._lead_decision_due(out)
+        choices = self._decision_choices_view(out)
+        if choices:
+            out["decision_choices"] = choices
         # An answer the waiting agent has not had, in the daemon's words;
         # absent where there is nothing to say.
         if (decision_delivery.undelivered(out)
@@ -3900,6 +3904,38 @@ class BoardVerbsMixin:
             str(card.get("closed_by") or card.get("session_id") or ""))
         return True, "marked as checked"
 
+    def _decision_choices_view(self, card: dict) -> dict:
+        """The waiting question's choices as both clients draw them, `{}`
+        where it has none. Nothing is stored; the risky marks are read as a
+        copy, this running off the loop."""
+        if not card.get("decision_due"):
+            return {}
+        text = str(card.get("decision_question") or "")
+        read = decision_choices.read(text)
+        if not read:
+            return {}
+        marks = list((self.__dict__.get("_chief") or {}).get("risky_marks")
+                     or [])
+        return {
+            "question": read["question"], "more": read["more"],
+            "risky": (decision_choices.risky(text)
+                      or f"card:{card.get('id')}" in marks),
+            "options": [{**o, "answer": chief_mod.answer_words(read, n)}
+                        for n, o in enumerate(read["options"], 1)]}
+
+    @staticmethod
+    def _decision_outcome(question: str, answer: str) -> str:
+        """Which offered choice an answer was, as a word for the diary."""
+        read = decision_choices.read(question)
+        if not read:
+            return "none"
+        offered = [" ".join(chief_mod.answer_words(read, n).split())
+                   for n in range(1, len(read["options"]) + 1)]
+        said = " ".join(answer.split())
+        if said not in offered:
+            return "own_words"
+        return "recommended" if said == offered[0] else "other"
+
     async def flag_decision_by_session(self, session_id: str,
                                        question: str,
                                        mark: str = "") -> tuple:
@@ -3960,8 +3996,11 @@ class BoardVerbsMixin:
             else:
                 status = route_push.send(self, "needs").split(":")[0]
                 self._decision_buzzed[cid] = (fp, time.time())
+            read = decision_choices.read(
+                str(card.get("decision_question") or ""))
             self._log_card_event(card, "card_decision",
-                                 session_id=session_id, status=status)
+                                 session_id=session_id, status=status,
+                                 count=len(read.get("options") or []))
             await self._wake_surfaces()
         return card, detail
 
@@ -4006,7 +4045,9 @@ class BoardVerbsMixin:
         # Names the card only, never the question or the answer; the wait
         # is a number, absent where a restart lost the stamp.
         stamp = self._decision_buzzed.pop(card_id, None)
-        detail_extra = {}
+        detail_extra = {"outcome": self._decision_outcome(
+            str(card.get("decision_question") or ""),
+            str(card.get("decision_answer") or ""))}
         if stamp:
             detail_extra["duration_seconds"] = max(
                 0, round(time.time() - stamp[1]))

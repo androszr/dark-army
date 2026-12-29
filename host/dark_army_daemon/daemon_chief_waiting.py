@@ -495,7 +495,7 @@ class ChiefWaitingMixin:
                 out.append(f"{head}: not delivered, still in your queue: "
                            f"{detail}")
         if reply.left:
-            out.append("Left for you, they need your own words: "
+            out.append("Left for you, answer them one by one: "
                        + ", ".join(str(n) for n in reply.left) + ".")
         if risky:
             named = " \u00b7 ".join(

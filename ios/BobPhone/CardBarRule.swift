@@ -129,6 +129,8 @@ struct CardBarInputs {
     var canMessage = false
     var question = CardBarQuestion.none
     var parkedAnswer = false
+    /// That parked question came with choices, drawn as buttons.
+    var parkedChoices = false
     /// Passed / Failed are offered; else Mark as checked may be.
     var checkOutcome = false
     var markChecked = false
@@ -210,7 +212,7 @@ enum CardBarRule {
         case .openAgent: return .openAgent
         case .none: break
         }
-        if i.parkedAnswer { return .parked }
+        if i.parkedAnswer { return i.parkedChoices ? .answers : .parked }
         if i.checkOutcome { return .check(outcome: true) }
         if i.markChecked { return .check(outcome: false) }
         if i.doneOffered { return verb(.done, i) }

@@ -58,6 +58,7 @@ from datetime import datetime
 from typing import Optional
 
 from . import alerts as alerting
+from . import decision_choices
 from . import (background_watch, bearings, board_queue, cast, chat_names, chief, dispatch, identity,
                limit_resume, live_activity, merges, mission, paths, session_io)
 from . import (daemon_test_limits, decision_delivery, delivery, factory_fix, input_draft,
@@ -4289,10 +4290,18 @@ class ChiefMixin:
             # Lock Screen's stamp never moves on a Chief tick.
             seen_at = state.setdefault("card_seen_at", {}).setdefault(
                 ident, now)
+            # Choices are listed beside the words before them, so the list is
+            # not printed twice; a risky question keeps its whole text and a
+            # typed answer.
+            read = decision_choices.read(question)
+            if read and decision_choices.risky(question):
+                read = {}
             asks.append({
                 "id": ident, "session_id": "", "target": "", "who": title,
                 "question": chief._clip(question, chief.QUOTE_CHARS),
-                "full_question": question, "about": "", "options": [],
+                "full_question": question, "about": "",
+                "options": [dict(o) for o in read.get("options") or []],
+                "asked": chief._clip(read.get("lead"), chief.QUOTE_CHARS),
                 "at": seen_at, "lane": "blocking", "source": "card",
                 "group": "card:" + str(card.get("id") or ""),
                 "group_label": title, "expires_at": 0.0,
@@ -4330,7 +4339,15 @@ class ChiefMixin:
                 waiting_numbers.keep,
                 {a.get("id") for a in asks} | set(want)
                 | set(state.get("answering") or ()))
-        if self._queue_hold_risky() or pruned:
+        held_risky = self._queue_hold_risky()
+        # A card marked risky, now or before, is typed and never picked.
+        marks = state.get("risky_marks") or ()
+        for a in asks:
+            if a.get("asked") and (a.get("lane") == "risky"
+                                   or f"card:{a.get('card_id')}" in marks):
+                a["options"], a["asked"] = [], ""
+                changed = True
+        if held_risky or pruned:
             changed = True
             self._queue_save()
         seen = state.get("card_seen_at")
@@ -4772,6 +4789,7 @@ class ChiefMixin:
             about = f"{title}: {said(sentence)}" if sentence else title
             break
         return {**item, "question": said(item.get("question")),
+                "asked": said(item.get("asked") or ""),
                 "about": about, "options": choices(item.get("options")),
                 "questions": [
                     {**p, "question": said(p.get("question")),
@@ -4802,7 +4820,8 @@ class ChiefMixin:
             a = self._queue_named(stored, find)
             out.append({"id": str(a.get("id") or ""),
                         "who": str(a.get("who") or ""),
-                        "question": str(a.get("question") or ""),
+                        "question": str(a.get("asked")
+                                        or a.get("question") or ""),
                         "about": str(a.get("about") or ""),
                         "options": [dict(o) for o in a.get("options") or []],
                         "at": float(a.get("at") or 0.0),

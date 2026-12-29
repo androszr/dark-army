@@ -17,6 +17,15 @@ final class DecisionMarkTests: XCTestCase {
         XCTAssertEqual(row.decisionQuestion, "")
         XCTAssertEqual(row.decisionAnswer, "")
         XCTAssertFalse(row.decisionDue)
+        XCTAssertNil(row.decisionChoices)
+        // A damaged value is no choices, never a blank card.
+        let damaged = try card(
+            #"{"id":"a","title":"kept","decision_choices":{"options":7}}"#)
+        XCTAssertNil(damaged.decisionChoices)
+        XCTAssertEqual(damaged.title, "kept")
+        let one = try card(
+            #"{"id":"a","decision_choices":{"question":"q","options":[{"label":"x","answer":"x"}]}}"#)
+        XCTAssertNil(one.decisionChoices)
     }
 
     /// A question with no answer is due, even from a daemon that sends no
@@ -67,10 +76,48 @@ final class DecisionMarkTests: XCTestCase {
         XCTAssertFalse(present.decisionDue)
     }
 
-    /// The title is never rewritten to say a decision waits.
-    func testTheTitleIsUntouched() throws {
+    /// One press holds the choice's words for the Undo wait: taken back,
+    /// nothing is sent; let through, the words go with the question they
+    /// answer.
+    @MainActor
+    func testAChoiceIsHeldAndSendsItsWordsWithTheQuestion() async throws {
         let row = try card(
-            #"{"id":"a","title":"Rewrite the store","decision_question":"Keep it?"}"#)
-        XCTAssertEqual(row.title, "Rewrite the store")
+            #"{"id":"c","column_name":"in_progress","decision_question":"Which? (1) a (2) b","decision_choices":{"question":"Which?","risky":false,"options":[{"label":"Keep","detail":"","answer":"Keep"},{"label":"Drop","detail":"gone","answer":"Drop \u2014 gone"}]}}"#)
+        XCTAssertEqual(row.decisionChoices?.options.map(\.label), ["Keep", "Drop"])
+        let client = DaemonClient()
+        var board = Board()
+        board.cards = [row]
+        client.snapshot.board = board
+        var sent: [CardSend] = []
+        let presses = LookPresses(seconds: 60, count: { _ in })
+        let actions = BoardCardActions(
+            state: BoardState(), client: client, presses: presses,
+            transport: { write in
+                sent.append(write)
+                return ActionResult(ok: true, detail: "")
+            })
+        let words = try XCTUnwrap(row.decisionChoices?.options.last?.answer)
+
+        actions.answer(row, words: words)
+        XCTAssertEqual(presses.current?.id, "card:c:answer")
+        presses.undo()
+        presses.flush()
+        for _ in 0..<60 { await Task.yield() }
+        XCTAssertTrue(sent.isEmpty)
+
+        // A typed answer drops the held choice.
+        actions.answer(row, words: words)
+        actions.dropHeldAnswer("c")
+        XCTAssertNil(presses.current)
+        presses.flush()
+        for _ in 0..<60 { await Task.yield() }
+        XCTAssertTrue(sent.isEmpty)
+
+        actions.answer(row, words: words)
+        presses.flush()
+        for _ in 0..<60 { await Task.yield() }
+        try? await Task.sleep(nanoseconds: 30_000_000)
+        XCTAssertEqual(sent, [.answer("c", words: "Drop \u{2014} gone",
+                                      question: "Which? (1) a (2) b")])
     }
 }
