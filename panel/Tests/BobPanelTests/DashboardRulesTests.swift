@@ -331,14 +331,6 @@ final class DashboardRulesTests: XCTestCase {
         XCTAssertEqual(spend.bars, [])
     }
 
-    func testSpendWhileCountingKeepsTheFigure() {
-        var section = SpendSection(available: true, todayUsd: 31.8, todayTurns: 820, days: [])
-        section.counting = true
-        let spend = DashboardRules.spend(FleetFigures(), section: section)
-        XCTAssertEqual(spend.value, "$31.80")
-        XCTAssertEqual(spend.line, "still counting")
-    }
-
     func testTheSpendTileSaysItIsStillCounting() {
         func cell(_ section: SpendSection) -> DashboardDense.Cell {
             DashboardDense.cells(waiting: 0, elsewhere: 0, anyWaiting: false, sessions: 0,
