@@ -74,7 +74,10 @@ final class MessageFieldFocusTests: XCTestCase {
         let scene = try XCTUnwrap(UIApplication.shared.connectedScenes
             .compactMap { $0 as? UIWindowScene }.first)
         let window = UIWindow(windowScene: scene)
-        window.frame = CGRect(x: 0, y: 0, width: 393, height: 852)
+        // Never taller than the glass: on a shorter iPhone the page's foot would
+        // hang below the screen, where the keyboard cannot push it up.
+        window.frame = CGRect(x: 0, y: 0, width: 393,
+                              height: min(852, scene.screen.bounds.height))
         window.rootViewController = UIHostingController(rootView: NavigationStack {
             CommView(client: client, selected: true).toolbar(.hidden, for: .navigationBar)
         }.environmentObject(PhoneSheetRouter()))
