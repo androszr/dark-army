@@ -216,8 +216,16 @@ struct AskCard: View {
                     .foregroundStyle(Look.warning)
                     .fixedSize(horizontal: false, vertical: true)
                     .padding(.horizontal, 6)
+                    .onAppear { readParked() }
+                    .onChange(of: note) { _, _ in readParked() }
             }
         }
+    }
+
+    /// A parked answer's refusal is drawn here and nowhere else on this page:
+    /// drawn is read, so it ages off the queue list.
+    private func readParked() {
+        if item.wire == .decision { client.readQueueNote(for: item.cardId) }
     }
 
     private func pickOne(_ question: AgentQuestion, who: AskWho, place: String) -> some View {

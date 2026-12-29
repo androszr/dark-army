@@ -315,9 +315,9 @@ struct NeedsYouView: View {
                 line(note, ink: Look.warning)
                     // Drawn is read: the queued press's refusal ages off the
                     // QUEUE list as finished business.
-                    .onAppear { client.readQueueNote(for: scope(item)) }
+                    .onAppear { press.readNote(item, client: client) }
                     .onChange(of: note) { _, _ in
-                        client.readQueueNote(for: scope(item))
+                        press.readNote(item, client: client)
                     }
             }
         }

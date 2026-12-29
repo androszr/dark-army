@@ -672,6 +672,8 @@ final class AskPressTests: XCTestCase {
         XCTAssertEqual(press.state(asked, client: client), .open(note: "It changed."))
         XCTAssertNotNil(press.rowNote(try park("Something newer?", choices: 0), client: client),
                         "a row finds it by its card")
+        press.readNote(asked, client: client)
+        XCTAssertEqual(sent.first?.state, .refused, "drawn on the row is read")
         _ = try park("A third?")
         XCTAssertEqual(press.state(asked, client: client), .open(note: ""))
         // After a restart an old refusal is not carried to another question.

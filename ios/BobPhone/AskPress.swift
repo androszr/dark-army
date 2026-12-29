@@ -149,6 +149,13 @@ final class AskPress: ObservableObject {
         return row || !answers.contains(action) ? queued.text : nil
     }
 
+    /// The line `rowNote` drew has been read, under the scope it came from: a
+    /// parked answer's refusal is the card's, any other press's the session's.
+    func readNote(_ item: PhoneInboxItem, client: PhoneClient) {
+        let onCard = item.wire == .decision && client.queueNote(for: item.cardId) != nil
+        client.readQueueNote(for: onCard ? item.cardId : Self.scope(item))
+    }
+
     // MARK: - what is drawn
 
     func state(_ item: PhoneInboxItem, client: PhoneClient) -> AskState {
