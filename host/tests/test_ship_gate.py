@@ -3098,23 +3098,24 @@ def test_an_unowned_id_green_at_the_baseline_is_yours_every_time(run):
 # --- a commit that landed mid-run -------------------------------------------------
 
 FLAG_TEST = ("from pathlib import Path\n\n\ndef test_x():\n"
-             "    flag = Path(__file__).resolve().parents[2] / 'flag.txt'\n"
+             "    flag = Path(__file__).resolve().parents[2] / 'flags/flag.txt'\n"
              "    assert flag.read_text() == 'ok'\n")
 
 
 def _break_the_flag_mid_run(repo: Path, scratch: Path, *tests: str) -> tuple[str, str]:
-    """Commit tests that want `flag.txt` to read ok, take the baseline there,
+    """Commit tests that want `flags/flag.txt` to read ok, take the baseline there,
     then land a commit that breaks it. Returns (baseline7, head7)."""
     for name in tests:
         (repo / "host/tests" / name).write_text(FLAG_TEST, encoding="utf-8")
-    (repo / "flag.txt").write_text("ok", encoding="utf-8")
+    (repo / "flags").mkdir()
+    (repo / "flags/flag.txt").write_text("ok", encoding="utf-8")
     (repo / "docs").mkdir()
     (repo / "docs/context-host.md").write_text("old\n", encoding="utf-8")
     _git(repo, "add", "-A")
     _git(repo, "commit", "-qm", "green")
     base = _git(repo, "rev-parse", "HEAD")
     (scratch / "pre-ship-head.txt").write_text(base, encoding="utf-8")
-    (repo / "flag.txt").write_text("broken", encoding="utf-8")
+    (repo / "flags/flag.txt").write_text("broken", encoding="utf-8")
     _git(repo, "commit", "-qam", "landed")
     return base[:7], _git(repo, "rev-parse", "HEAD")[:7]
 
@@ -3149,7 +3150,7 @@ def test_clean_head_names_the_commit_that_landed_and_broke_it(run):
 def test_clean_head_in_doubt_stays_yours_and_says_why(run):
     repo, scratch = run
     (repo / "host/tests/test_needs.py").write_text(
-        FLAG_TEST.replace("flag.txt", "need.txt"), encoding="utf-8")
+        FLAG_TEST.replace("flags/flag.txt", "need.txt"), encoding="utf-8")
     (repo / "need.txt").write_text("no", encoding="utf-8")
     base, head = _break_the_flag_mid_run(repo, scratch, "test_landed.py")
     ident = "tests/test_landed.py::test_x"
@@ -3162,10 +3163,13 @@ def test_clean_head_in_doubt_stays_yours_and_says_why(run):
     assert (scratch / "clean-head/mine.txt").exists()
     delta = scratch / "ship-delta-paths.txt"
     before = delta.read_text(encoding="utf-8")
-    delta.write_text("flag.txt\n", encoding="utf-8")
+    said = f"{held} — a commit since this run's baseline touches flags/flag.txt in its delta: "
+    delta.write_text("flags/flag.txt\n", encoding="utf-8")
     touched = _gate(repo, scratch, "classify", ident)
-    assert touched.stdout.startswith(
-        f"{held} — a commit since this run's baseline touches flag.txt in its delta: "), touched.stdout
+    assert touched.stdout.startswith(said), touched.stdout
+    delta.write_text("flags/\n", encoding="utf-8")  # a new folder is one line of the delta
+    folder = _gate(repo, scratch, "classify", ident)
+    assert folder.stdout.startswith(said), folder.stdout
     assert not list(scratch.glob("clean-head-*.log"))
     delta.write_text(before, encoding="utf-8")
     _git(repo, "switch", "-qc", "card/abc")

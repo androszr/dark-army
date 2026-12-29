@@ -2521,9 +2521,14 @@ landed_commits() {
     fi
     git -C "$REPO" merge-base --is-ancestor "$base" "$head" 2>/dev/null || { echo diverged; return 1; }
     [ -s "$SCRATCH/ship-delta-paths.txt" ] || { echo no-delta; return 1; }
-    changed="$(git -C "$REPO" diff --name-only --no-renames "$base" "$head" 2>/dev/null)" \
+    changed="$(git -C "$REPO" -c core.quotePath=false diff --name-only --no-renames "$base" "$head" 2>/dev/null)" \
         || { echo diverged; return 1; }
-    path="$(printf '%s\n' "$changed" | grep -xF -f "$SCRATCH/ship-delta-paths.txt" | head -1)"
+    # A delta line ending in / is a whole new folder: anything under it counts.
+    path="$(printf '%s\n' "$changed" | awk '
+        NR == FNR { if (/\/$/) dirs[$0]; else files[$0]; next }
+        $0 in files { print; exit }
+        { for (d in dirs) if (index($0, d) == 1) { print; exit } }
+    ' "$SCRATCH/ship-delta-paths.txt" -)"
     [ -z "$path" ] || { echo "overlap:$path"; return 1; }
     count="$(git -C "$REPO" rev-list --count "$base..$head")"
     list="$(git -C "$REPO" rev-list --abbrev-commit --abbrev=7 --reverse "$base..$head" \
@@ -2773,7 +2778,8 @@ cmd_classify() {
         return 0
     fi
     read -r base7 head7 list <<< "$landed"
-    verdicts="$(clean_head_replay HEAD 2 "${held_ids[@]}")"
+    # The very commit landed_commits checked: HEAD may have moved on since.
+    verdicts="$(clean_head_replay "$head7" 2 "${held_ids[@]}")"
     local -a red=()
     for id in "${held_ids[@]}"; do
         grep -qxF -- "RED $id" <<< "$verdicts" && red+=("$id")
