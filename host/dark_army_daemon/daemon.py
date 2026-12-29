@@ -165,6 +165,7 @@ from .daemon_lead_permission import LeadPermissionMixin
 from .daemon_lead_fresh import TIMER_TOOLS, LeadFreshMixin
 from .daemon_rules import RulesMixin
 from .daemon_chief_cancel import ChiefCancelMixin
+from .daemon_chief_confirm import ChiefConfirmMixin
 from .daemon_chief_waiting import ChiefWaitingMixin
 from .daemon_chief_waits import ChiefWaitsMixin
 from .daemon_speed_up import SpeedUpMixin
@@ -2222,7 +2223,8 @@ class BobDaemon(BoardVerbsMixin, CardSizeMixin, IssueVerbsMixin,
                 MergeTripMixin, MergeLanesMixin, GoalThreadMixin, LoopsMixin,
                 SettingAsksMixin, PilotLessonsMixin, LocalModelMixin, RouterModelMixin,
                 LocalSplitMixin, MagpieMixin, InsightsMixin, ChiefMixin,
-                ChiefCancelMixin, ChiefWaitingMixin, LeadPermissionMixin,
+                ChiefCancelMixin, ChiefWaitingMixin, ChiefConfirmMixin,
+                LeadPermissionMixin,
                 LeadFreshMixin,
                 HandoffVerbsMixin, SpeedUpMixin, WorkMixin, LeadRouteMixin,
                 StandingRebuildMixin, RulesMixin, FastTrackMixin,

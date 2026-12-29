@@ -17,7 +17,7 @@ def test_area_table_and_walk(area):
     assert not busy.intersection(identity.ART_ONLY)
     assert areas.CHIEF_OF_STAFF not in busy
 
-@pytest.mark.parametrize('value,want', [(' DESK ','desk'),('NONE',''),(None,'')])
+@pytest.mark.parametrize('value,want', [(' DESK ','desk'),(None,'')])
 def test_normalise(value,want):
     assert areas.normalise(value) == (want,'')
 

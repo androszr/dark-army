@@ -241,14 +241,17 @@ class TestLimitsMixin:
             r["id"] == ask_id and r["stage"] == "asking"
             for r in self._limits())
 
-    def _limits_chat(self, item: dict, option: int, heard) -> bool:
-        """Whether this chat pick may answer a limit question: a line Dark
-        Army carried in itself, matched to this question, once."""
+    def _limits_chat(self, item: dict, option: int, picks, text: str,
+                     heard) -> bool:
+        """Whether this chat pick may answer a limit question: the exact pick
+        a line Dark Army carried in was allowed, option 1 or 2, spent here."""
+        ident = item.get("id")
         if not (isinstance(heard, chief_waiting.Heard) and heard.counts
-                and heard.ask_id and heard.ask_id == item.get("id")
-                and option in (1, 2) and self._limits_asking(heard.ask_id)):
+                and option in (1, 2) and not text and not picks
+                and heard.allowed.get(ident) == (option, "", ())
+                and self._limits_asking(ident)):
             return False
-        heard.counts = False
+        del heard.allowed[ident]
         return True
 
     async def _limits_unmerged(self) -> set | None:

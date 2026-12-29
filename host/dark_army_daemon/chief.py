@@ -29,7 +29,8 @@ from datetime import datetime
 from typing import NamedTuple, Optional
 from pathlib import Path
 
-from . import board_queue, channel_server, lead_fresh, lead_permission
+from . import (board_queue, channel_server, chief_confirm, lead_fresh,
+               lead_permission)
 from . import merges, mission, paths
 from . import typed_line
 from .board_queue import CLAIMING_LINK_STATES, in_open_projects
@@ -2581,13 +2582,16 @@ def lane_for(source: str, question: str = "", lane: str = "",
     return "risky" if _is_risky(question, titles) else "blocking"
 
 
-CHAT_RISKY_REFUSAL = ("a risky decision takes one code sent alone from Dark "
-                      "Army's own chat, or a press on the Mac or phone")
+CHAT_RISKY_REFUSAL = ("a risky decision needs your own answer from Dark "
+                      "Army's chat, or a press on the Mac or iPhone")
+#: What the list and `waiting_line` say while a confirming entry is open.
+PRESS_WAITS = ("A press waits on the Mac or iPhone: the first of your "
+               "questions there.")
 
 
 def chat_risky(item: dict) -> bool:
-    """Whether the chat (`/waiting`) may answer this item only by one code
-    the person sent alone: it wears the
+    """Whether the chat (`/waiting`) may answer this item at once only with
+    full proof of the person's own line: it wears the
     queue's risky lane, or its words or any part's would by `lane_for`'s own
     reading. Wider than the lane: a later part and a card's decision, which
     the queue files as blocking, are read too. No card titles are passed, so
@@ -2968,9 +2972,21 @@ def load_risky_marks(path) -> list:
     return [k[:96] for k in keys if isinstance(k, str) and k][-MAX_RISKY_MARKS:]
 
 
+def load_confirm(path):
+    """The file's `confirm` entry (`chief_confirm.py`); None for a missing,
+    damaged or older one."""
+    try:
+        raw = json.loads(Path(path).read_text(encoding="utf-8"))
+    except (OSError, ValueError, UnicodeError):
+        return None
+    return chief_confirm.clean(
+        raw.get("confirm") if isinstance(raw, dict) else None)
+
+
 def queue_payload(items, snoozed=None, ready_asked=None,
                   reminded_cards=None, risky_marks=None,
-                  notified=None, settled=None, group_presses=None) -> dict:
+                  notified=None, settled=None, group_presses=None,
+                  confirm=None) -> dict:
     """What is written: only `chief` and `delegate` items (a card's item is
     derived from the board again), and the `snoozed` map `{item id: epoch}`
     when it holds anything. `ready_asked`, `reminded_cards`, `risky_marks`,
@@ -2993,6 +3009,8 @@ def queue_payload(items, snoozed=None, ready_asked=None,
         out["settled"] = list(settled)[:MAX_SETTLED]
     if group_presses:
         out["group_presses"] = dict(group_presses)
+    if confirm:
+        out["confirm"] = confirm
     return out
 
 
@@ -3003,11 +3021,13 @@ def dump_queue(items, snoozed=None, ready_asked=None) -> str:
 
 def save_queue(path, items, snoozed=None, ready_asked=None,
                reminded_cards=None, risky_marks=None,
-               notified=None, settled=None, group_presses=None) -> None:
+               notified=None, settled=None, group_presses=None,
+               confirm=None) -> None:
     """Write the queue atomically, 0600. Raises `OSError`."""
     paths.atomic_write_json(
         path, queue_payload(items, snoozed, ready_asked, reminded_cards,
-                            risky_marks, notified, settled, group_presses))
+                            risky_marks, notified, settled, group_presses,
+                            confirm))
 
 
 def load_snoozes(path) -> dict:
@@ -3390,11 +3410,14 @@ def _open_asks_words(permissions: int, questions: int) -> str:
 
 
 def waiting_line(items, permissions: int = 0, questions: int = 0,
-                 chat: int = 0) -> str:
+                 chat: int = 0, press: bool = False) -> str:
     """How many decisions wait for the person, from the queue's awake items
     (`chief_queue_awake`), and what is open on screen
     (`BobDaemon.open_asks_for_person`), which only an app can answer; `chat`
     are questions written in a chat, answered there."""
+    if press:
+        line = waiting_line(items, permissions, questions, chat)
+        return f"{line} {PRESS_WAITS}"
     items = list(items or ())
     asks = _open_asks_words(permissions, questions)
     it = "it" if permissions + questions == 1 else "them"

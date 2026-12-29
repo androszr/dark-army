@@ -1876,16 +1876,16 @@ session alone, proved by the channel's secret.
 order and returns five (`chief_waiting.PAGE`) as text to print word for word:
 the number and the question, who asks, `about`, what it holds up (its card's
 `dependents_line`, else who waits), the link, every option whole beside its
-code (`- **47A** ...`, A marked recommended), and a last line saying what to
-type: `Type 47A or 47B. Or 47: and your own words.` Several parts take one
-letter each (`49AA`; each part's options are lettered `A`, `B`). A question
-filed without options says so and takes `47: words`; letters are never read
-out of its prose. `more` returns the next five of the same list; the end says
-how many are left, how many are snoozed and, naming ordinary ones only, how to
-answer several at once. Both are refused until the person has typed something
-after the last list. The list, with a digest of each stored question, options
-and parts and every text returned for it, is memory only: after a restart a
-reply is refused with "type /waiting again".
+code (`- **47A** ...`, A marked recommended), and a last line inviting plain
+words or the codes. A question filed without options asks for the answer in
+words; letters are never read out of its prose. `more` returns the next five of
+the same list; the end says how many are left, how many are snoozed, how to
+answer several at once (naming ordinary ones only) and, while a confirming
+entry is open, that a press waits. Both are refused until the person has typed
+something after the last list. The last ten lists (every printed page is one),
+each with its entries, a digest of each stored question, options and parts,
+every text returned for it, the record's anchor and when it was shown, are
+memory only.
 
 **The number lasts.** A question gets its number the first time it is listed
 and keeps it until it is answered, dismissed or withdrawn, whatever else
@@ -1901,92 +1901,114 @@ that rewrites the queue cannot start the count over; a damaged file does.
 
 **Whose words.** `answer` reads his whole transcript on the executor (up to
 256 MB), found by session id (`session_stats.resolve_transcript`), never by
-a path a hook claimed. The person's line is the newest prompt with
+a path a hook claimed. A person's line is a prompt with
 `origin.kind == "human"`, mid-turn `queued_command` included: not `isMeta`,
 not a sidechain, not one of Dark Army's own openings
 (`chief_waiting.DARK_ARMY_OPENINGS`; a briefing between list and reply
-changes nothing), and newer than the list. An unknown line counts as the
-person's, so the reading fails closed.
+changes nothing) and not a command (`/waiting`, `more`). An unknown line counts
+as the person's, so the reading fails closed. **Every line since the last one
+read is read**, each against the newest list shown before it. The newest may
+use any form; an older one counts only for what it states itself (the number
+with a letter, a word of the option or, for a question without options, words),
+and its risky picks always take the press. A later answer to a question wins,
+and a whole line of `wait`, `stop` or `never mind` takes back what came before.
 
-**Whether the chat can be believed.** An answer is refused unless the reply
-is written after the size the transcript had when the list was shown, the
-bytes before that are unchanged, and it is not dated ahead of the clock. A
-transcript that cannot be read, or is over the size limit, refuses. The
-refusal names two ways out: the queue, or reopening the Chief Agent's tab.
+**A late or crossed reply still counts.** With no list left (a restart), a
+number still open in `waiting-numbers.json` names its question and the pick
+takes the press; a line without a number gets the list printed again. A
+question whose digest changed is shown as it reads now and asked about once;
+one that is gone was answered elsewhere.
+
+**Whether the chat can be believed.** A record changed since the list, a reply
+dated ahead of the clock, a list he did not print as drawn: the pick takes the
+press. Only a transcript that cannot be read at all (or is over the size limit)
+refuses, naming the queue and reopening the Chief Agent's tab.
 
 **Risky ones.** `chief.chat_risky` marks an item that wears the queue's
 `risky` lane, or whose words or any part's would by `chief.lane_for`'s reading
 (so a later part, and a card's decision, which the queue files as `blocking`,
 count too). It reads the question's words and the filed lane, not option
 labels or a part's header, and takes no card titles, so a quoted name does not
-switch the reading off. The list heads such a question
-`**RISKY · 48.**` with `Send 48A or 48B alone, from Dark Army's own chat on
-the Mac or phone.` under it, both part of the proof that it was shown; one
-without options says `This one is answered on the Mac or phone.` and has no
-code. `chief_queue_answer` refuses such an item for `surface="chat"`, on the
-live item as the answer is applied (`chief.CHAT_RISKY_REFUSAL`), unless
-`_chief_waiting_spend` takes the person's own line (below). Own words,
-`all recommended`, a lone letter, several codes in one line and a `group`
-never answer it; the ordinary answers in the same reply still go through. The
-Mac and the phone still answer risky ones one by one; a marked item sits in
-the risky lane, outside the bulk press. A Delivery Agent's fix question is a
-risky one like any other, so a counted code on it is the person's press.
+switch the reading off. The list heads such a question `**RISKY · 48.**` with
+`Say your choice in your own words, or 48A or 48B. It may wait for one press on
+the Mac or iPhone.` under it, both part of the proof that it was shown. A
+risky answer is carried out at once only with full proof of the person's own
+line (below); any other clear one waits for one press. `chief_queue_answer`
+refuses such an item for `surface="chat"`, on the live item as the answer is
+applied (`chief.CHAT_RISKY_REFUSAL`), unless `_chief_waiting_spend` takes the
+exact pick that was proved. A Delivery Agent's fix question is a risky one
+like any other. It and a test limit are **closed**: only one of their options
+reaches them, never free words.
 
-**The proof of a risky code.** Only a line Dark Army carried into his chat
-itself, through a person's door (`steering.from_door`): the Mac's or the
-phone's chat box, a reply box or a banner. A reply box or banner reply counts
-only when it is typed into his terminal: on a tab with a channel that needs
-the typed-reply setting (`typed_reply`); by default it goes over the channel,
-which is never counted, so the chat box is the route. A line is timed when it
-reaches the Mac: one the phone held while it could not reach the Mac is dated
-at arrival. The lane notes it as it is typed (`_chief_waiting_heard`): a
-digest of the words, never the words, in memory only, the last twenty. A line
-sent again, replayed after a restart, or saying a choice an agent offered is
-noted and never counts, and a refused one stops counting. Keys typed in a
-terminal view, the Claude app, the paired bot and every line Dark Army or
-another agent writes leave no note. The whole line must be one code
-(`47A`; `47 A` and `47-A` are not), and the newest note of his session counts,
-has the same digest as the person's newest line in the transcript, was sent
-after the list was shown and at most ten minutes ago
-(`chief_waiting.HEARD_SECONDS`), and the transcript does not date the line more
-than 5 seconds before the send; another line noted while the answer is being
-read takes it away.
+**The proof of a risky answer** (`chief_waiting.missing_proof`, one word for
+what is missing). Only a line Dark Army carried into his chat itself, through a
+person's door (`steering.from_door`): the Mac's or the phone's chat box, a
+reply box or a banner. A reply box or banner reply counts only when it is typed
+into his terminal: on a tab with a channel that needs the typed-reply setting
+(`typed_reply`); by default it goes over the channel, which is never counted.
+A line is timed when it reaches the Mac: one the phone held while it could not
+reach the Mac is dated at arrival. The lane notes it as it is typed
+(`_chief_waiting_heard`): a digest of the words, never the words, in memory
+only, the last twenty. A line sent again, replayed after a restart, or saying a
+choice an agent offered is noted and never counts, and a refused one stops
+counting. Keys typed in a terminal view, the Claude app, the paired bot and
+every line Dark Army or another agent writes leave no note. The pick must be
+**stated** by the line itself (`unstated`: bulk words, `6 ok` and anything taken
+from a question asked back are not), the record unchanged and not dated ahead
+(`rewritten`), the newest note of his session the same words, sent after that
+list was shown and not dated after the line, which is never a note another line
+already used (`no_door`), and at most ten minutes from send to reading (`old`,
+`chief_waiting.HEARD_SECONDS`). One line may answer several risky questions,
+each once, and each exact pick is spent in the step the question leaves the
+queue.
 
-**The record is fixed at the send.** When a list is out and the line is one
-code, the same note starts an executor read of the transcript and keeps the
-size and digest of what stood there. The question, its RISKY lines, its reason
-and its options must stand in what he wrote inside those bytes, unchanged, and
-before the send, so nothing written afterwards proves what was shown. **No
-line of his own around it**: the message that shows it must be, character for
-character, a text Dark Army returned for this list
+**The record is fixed at the send.** While a list with a risky question is out,
+the same note starts an executor read of the transcript and keeps the size and
+digest of what stood there. The question, its RISKY lines, its reason and its
+options must stand in what he wrote inside those bytes, unchanged, and before
+the send (`not_shown`), so nothing written afterwards proves what was shown.
+**No line of his own around it**: the message that shows it must be, character
+for character, a text Dark Army returned for this list
 (`chief_waiting.shown_alone`), as one extra mark can hide a line or strike it
 out; only comments closed on their own line, such as a `bob-tldr` marker, may
-follow it. What he writes in another message is not read for this. **A code he
-suggested does not count**: a line he wrote in this chat since the question was
-filed, before this list or after it, holding that number with a letter, sends
-the question to the Mac or phone. Only a whole text Dark Army returned is
-exempt: an option line he quotes, or a list he printed changed, is his own. So
-does the code in the words of any question on the list, or shown since the
-filing, which an agent filed. The last 200 returned texts are kept in memory
-for this; after a restart an old one he printed may read as his own, which only
-refuses. A chat
-before this one is not read, so a question filed before this chat's first
-dated line is answered on the Mac or phone too (`older`). A letter attached, in brackets or after a dash, colon, dot, slash, comma or
-`=` counts in either case; after
-a space only capitals do (one per part), and a number inside a word, a hash or
-a version never does (`chief_waiting.named_code`). And the line must not equal any `bob-actions` choice he has written
-since the question was filed. `_chief_waiting_spend` then spends the note in
-the same step the question leaves the queue, so one line answers once and a
-refused delivery needs a new line. Anything else is asked again with the
-reason (`chief_waiting.ALONE_WHY`: `not_alone`, `no_door`, `not_shown`, `named`,
-`older`). Event:
-`risky_chat_reply_read`.
+follow it. **A code or an answer he suggested does not count** (`named`): a
+line he wrote in this chat since the question was filed holding that number with
+a letter, or the reply's words after its number (two words or more). Only a
+whole text Dark Army returned is exempt: an option line he quotes, or a list he
+printed changed, is his own. So does the code in the words of any question on
+the list, or shown since the filing, which an agent filed. The last 200
+returned texts are kept in memory for this. A chat before this one is not read,
+so a question filed before this chat's first dated line takes the press too
+(`older`). A letter attached, in brackets or after a dash, colon, dot, slash,
+comma or `=` counts in either case; after a space only capitals do (one per
+part), and a number inside a word, a hash or a version never does
+(`chief_waiting.named_code`). And the line must not equal any `bob-actions`
+choice he has written since the question was filed. Events:
+`risky_chat_reply_read`, and `limit_chat_reply_read` for a test limit
+(`docs/test-budget.md`, *Raising a limit*; `_limits_chat` takes the exact pick,
+option 1 or 2 only).
 
-**A test limit in the chat.** A question about test limits
-(`docs/test-budget.md`, *Raising a limit*) is a risky one and takes the same
-code and the same proof; `_limits_chat` spends it, so a third letter, several
-parts or a question no longer waiting stay refused. Event:
-`limit_chat_reply_read`.
+### The confirming entry
+
+A clear risky answer without that proof, a card's question answered with `all`
+or `both`, and any pick on a changed, restarted or misprinted list wait in one
+entry (`chief_confirm.py`, `daemon_chief_confirm.py`): `state["confirm"]`, at
+most 8 members of ids, digests and choices, in `chief-queue.json`'s additive
+`confirm` key and never in `open_asks`, so no sweep, withdrawal,
+`answers_question` or agent verb reaches it. It is first in
+`chief_asks_snapshot()`, from `Dark Army`, its words composed from the live
+questions ("Do what you typed in the chat?" then each choice and question), with
+**Yes, do this** and **No, leave them open**. It has no number, `/waiting` never
+lists it and only says a press waits. Its id is a digest of the members and when
+it opened, so any change makes an old press miss. Yes does each member through
+`_queue_answer_item` after checking it is open, not held with him and unchanged;
+a refused one stays listed. No and the Mac's Dismiss drop the entry and leave
+the questions; a snooze, typed words and the chat are refused. A repeat of one
+of the last 20 presses returns the same words. A member leaves when its
+question is answered, gone or changed, or when the person takes it back or
+says something unclear about it. A full entry takes no more: the reply names
+what it does not cover. One banner and buzz when the entry
+opens. Event: `waiting_confirm_settled`.
 
 **A mark is not lost while the question is open.** `chief.hold_risky` is the
 one place: run on every queue save, on every card sweep and before the chat is
@@ -2027,32 +2049,57 @@ board before a restart, pressing the app's buttons), so the chat adds no way
 that works without the person. It adds one that needs their hand: he could
 print something misleading, so that they type a risky code meaning something
 else, and hide it by rewriting his own record. The mark in the proof, the
-record fixed at the send and the refusal of a code he suggested narrow it; a
-confirming press would close it and is a follow-up card.
+record fixed at the send and the refusal of a code he suggested narrow it, and
+for a risky question without that proof the confirming press, whose words he
+never writes, closes it.
 
-**Reading it.** The whole line must be codes: `47A 49B` (any case; spaces,
-commas or "and"), `49AB` for several parts, `47 A` and `47-A` as 47A, `47-1`
-as 47A only for a one-part question whose options hold no digit, `47: A` as
-47A, `47: own words` to the end of its line, a bare letter when one ordinary
-question was listed, or `all recommended` (option 1 of every question shown
-that has options, is not risky and is not a card's question; a card's and an
-optionless one are named as left, a risky one by its code). Anything else, a
-number twice, a number not on the list or a missing option answers nothing and
-names the codes that work, never repeating the person's words. A question
-counts only if what he wrote between the list and the reply holds its numbered
-question line, who asks and about what, what it holds up, its link and every
-option line, whole and in order (white space and Markdown aside). An HTML
-comment is not drawn, so what stands in one, or after one never closed, was not
-shown, and a line that holds part of one, or words behind a code fence, does
-not count (`chief_waiting._seen_lines`). A line is used once, by its transcript id, marked before the
-first delivery.
+**Reading it** (`chief_reply.py`, fixed rules; no model decides what was
+meant). Every word of a line with numbers has to belong to one question: words both
+before the first number and between numbers, a part ending in `to`, `for`,
+`on`, `not`, `but`, `unless`, `or` and the like before the next number, or a
+bare number with words inside an `N:` answer leave the whole line unread, and
+words one question could not take leave the later ones unread. A later line
+with no number that denies or cannot be read and answers nothing of its own
+turns the picks not yet done back into a question; held answers stay, and
+courtesy changes nothing. Only the exact whole-line takeback clears both. An
+`N:` answer ends at a later number whose option the following words name. No
+risky pick counts at once from a reply with anything left over or a character
+the reader does not account for (another script, a symbol, a strike-through,
+something unseen): it takes the press. So does a reply holding a `?`, or one
+that names two or more questions and says `one`, `pick`, `choose` or `just`.
+A denial that leaves a waiting press alone says it still waits. Own words are kept as they are drawn: nothing unseen, a
+double quote as `'`; over the answer limit they are refused, not held. A number
+names a question when its letters are attached (`6A`) or it
+opens a clause (line start, after `, ; . :`, or `and`, `both`, `to`, `for`,
+`question`), so `release 2` is no question. Words name an option when every word
+is in its label or detail or is filler; a lone yes or no fits only an option
+that begins that way; `recommend`, `reco` and `suggest` mean option 1, or the
+one whose label says recommended. Letters and words must agree: `6A no`, `6A
+but only tomorrow`, `5A 5B` and any `?` ask back. When no option fits, an
+ordinary question named by number takes the words; a risky one asks back unless
+`N:` was typed; a closed one always asks back. A question without options takes
+the words after its number verbatim. `all`, `both` and `every` cover each
+question shown (`both` needs exactly two, listed or fitting); a question without
+options takes "as you recommend" then only if it says "recommend". A card's
+question in such a reply takes the press. With no number, the one question
+listed or the one whose option fits; else *which*. Dark Army's own instructions
+typed back are never an answer. One unclear part never voids the clear ones.
+
+**Asking back.** One short question for the whole reply, choices in words. The
+next line alone may fill it: `both`, `all` or numbers for *which*, `yes` or a
+letter for *choice*. If that is unclear too, the question stays open and one
+press on the Mac or iPhone answers it.
+
+**After every reply** one plain line per question says what was taken and what
+was done (`47. ...: “Yes, raise it”. Done.`), or what one press will do.
 
 **Delivering.** Each pick in turn: the item must still be open ("already
-answered elsewhere, nothing was done") and match its digest of question, options, parts and lane ("this question
-changed, type /waiting again"), then goes through `chief_queue_answer(...,
-surface="chat")`, the one writer and routing point, so no typing site is
-added. A refusal is reported as still in the queue. The channel waits
-`CANCEL_CALL_TIMEOUT`; with no reply it says to show the list again.
+answered elsewhere, nothing was done") and match its digest of question,
+options, parts and lane, then goes through `chief_queue_answer(...,
+surface="chat")`, the one writer and routing point, so no typing site is added.
+A refusal is reported as still in the queue. A card's words go to
+`answer_card_decision` unchanged. The channel waits `CANCEL_CALL_TIMEOUT`; with
+no reply it says to show the list again.
 
 **The number.** `chief.waiting_line(chief_queue_awake())` ("3 decisions wait
 for you: 2 merges, 1 design. Type /waiting to answer."; `ready` names the
