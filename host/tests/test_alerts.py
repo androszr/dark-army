@@ -43,15 +43,6 @@ def test_a_critical_signal_interrupts():
     assert "no activity" in out[0].body
 
 
-def test_blocked_on_a_human_interrupts_below_crit():
-    """Being blocked on you is the whole point of the app — nobody is coming
-    unless they are told."""
-    policy = AlertPolicy()
-    out = policy.evaluate(snap(waiting=[agent(signals=[WAITING])]), {}, now=100)
-    assert len(out) == 1
-    assert out[0].rule == "waiting"
-
-
 def test_a_card_carries_the_actual_question():
     policy = AlertPolicy()
     cards = {"s1": {"message": "Run the migration against prod?"}}

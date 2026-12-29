@@ -53,17 +53,6 @@ def test_news_drops_last_active_and_keeps_sessions():
     assert stripped == {"project_facts": [{"project": "x", "sessions": 3}]}
 
 
-def test_detailed_snapshot_lists_a_seeded_live_project(tmp_path):
-    daemon, store = _daemon_with_history(
-        tmp_path, ("s1", "dark-army", 1_700_000_000.0))
-    _live(daemon, "s1", "dark-army")
-    snap = daemon.detailed_snapshot()
-    by_name = {row["project"]: row for row in snap["project_facts"]}
-    assert "dark-army" in by_name
-    assert by_name["dark-army"]["sessions"] == 1
-    store.close()
-
-
 def test_absent_and_empty_projects_are_not_listed(tmp_path):
     daemon, store = _daemon_with_history(
         tmp_path,

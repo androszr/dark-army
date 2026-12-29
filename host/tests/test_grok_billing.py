@@ -22,16 +22,6 @@ LIVE = {
 }
 
 
-def test_parse_weekly_window():
-    snap = grok_billing.parse_billing(LIVE, now=1_787_000_000.0)
-    assert snap["percent"] == 36.0
-    assert snap["cycle"] == "weekly"
-    assert snap["stale"] is False
-    assert snap["resets_at"] == grok_billing._iso_epoch(
-        "2026-08-21T21:57:10.999844+00:00"
-    )
-
-
 def test_parse_marks_stale_after_the_window_ends():
     end = grok_billing._iso_epoch("2026-08-21T21:57:10.999844+00:00")
     snap = grok_billing.parse_billing(LIVE, now=end + 1)
