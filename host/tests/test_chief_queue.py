@@ -364,12 +364,13 @@ async def test_a_blocking_item_never_answers_itself_and_is_reminded_once(
     d._agents_snapshot_cache = _rows(l1=ASK, l2=ASK + " ")
     d.push_channel_event.reset_mock()
     await d._chief_pass(late)
+    await d._chief_pass(late + chief.NEWS_SECONDS)
     assert len(d.chief_asks_snapshot()) == 2           # age settles nothing
     pushed = " ".join(c.args[1] for c in d.push_channel_event.await_args_list)
     assert pushed.count("\u23f3 Still waiting on the person") == 1
     assert "2 items" in pushed
     d.push_channel_event.reset_mock()
-    await d._chief_pass(late + 60)
+    await d._chief_pass(late + chief.NEWS_SECONDS + 60)
     pushed = " ".join(c.args[1] for c in d.push_channel_event.await_args_list)
     assert "Still waiting" not in pushed
 

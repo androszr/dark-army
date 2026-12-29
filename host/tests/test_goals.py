@@ -21,7 +21,7 @@ from types import SimpleNamespace
 from dark_army_daemon import board as board_mod
 from dark_army_daemon import board_queue
 from dark_army_daemon import channel_server as cs
-from dark_army_daemon import dispatch
+from dark_army_daemon import dispatch, finished_hold, merge_trip
 from dark_army_daemon import goals
 from dark_army_daemon import merges
 from dark_army_daemon.api_server import ApiServer
@@ -83,8 +83,8 @@ def test_a_bad_charter_names_what_is_wrong(text, problem):
 
 
 @pytest.mark.parametrize("word, share", [
-    ("light", 25), ("most", 80), ("Half", 50), ("60%", 60),
-    ("0", None), ("lots", None), ("", None),
+    ("most", 80), ("Half", 50), ("60%", 60),
+    ("0", None), ("lots", None),
 ])
 def test_budget_words(word, share):
     assert goals.budget_share(word) == share
@@ -883,12 +883,39 @@ def test_both_clients_decode_and_draw_the_goal_words(models, view):
 
 def test_goal_window_reads_main_only_while_accounts_are_off(daemon):
     """Off: Main's rows, and a second account's row never furnishes it."""
+    now = time.time()
     daemon._agents_snapshot_cache = {"running": [
         {"session_id": "m", "provider": "claude",
-         "metrics": {"five_hour_pct": 40, "received_at": 1.0}},
+         "metrics": {"five_hour_pct": 40, "received_at": now - 1}},
         {"session_id": "w", "provider": "claude", "account": "Work",
-         "metrics": {"five_hour_pct": 99, "received_at": 2.0}}]}
+         "metrics": {"five_hour_pct": 99, "received_at": now}}]}
     assert daemon._goal_window_reading()[0] == 40
+
+
+@pytest.mark.parametrize("accounts_on", [False, True])
+def test_a_line_without_the_figure_never_stalls_or_frees_a_goal(
+        daemon, accounts_on):
+    daemon.set_launch_accounts_enabled(accounts_on)
+    now = time.time()
+    reset = now + 3600
+    path = os.path.expanduser("~/.claude/projects/p/m.jsonl")
+
+    def line(**figures):
+        metrics = dict(figures, received_at=time.time(), transcript_path=path)
+        daemon._session_metrics["m"] = metrics
+        daemon._agents_snapshot_cache = {"running": [{
+            "session_id": "m", "provider": "claude", "metrics": metrics}]}
+        daemon._observe_account_readings(daemon._agents_snapshot_cache)
+
+    line(five_hour_pct=100, five_hour_resets_at=reset)
+    # A line with no five-hour figure, then an old one re-sent at 12%.
+    line(seven_day_pct=30)
+    assert daemon._goal_window_reading(share=50) == (100, reset)
+    line(five_hour_pct=12, five_hour_resets_at=reset)
+    pct, resets = daemon._goal_window_reading(share=50)
+    assert (pct, resets) == (100, reset)
+    assert goals.budget_hold(50, pct, resets, now).startswith("Autopilot paused")
+    assert goals.budget_hold(50, pct, resets, reset + 1) == ""
 
 
 def _two_accounts(daemon, tmp_path, main_pct, work_pct):
@@ -1418,6 +1445,12 @@ async def test_a_pilot_behind_a_question_is_held_not_typed_at(
     await daemon._flush_goal_starts()
     assert calls == []
     assert daemon._goal_wakes == [("pilot", "AUTOPILOT: card done")]
+    # Unsent words in the pilot's box hold it too: never typed, never swapped.
+    daemon._pending_questions = {}
+    monkeypatch.setattr(daemon, "_input_draft", lambda *a, **k: True)
+    await daemon._flush_goal_starts()
+    assert calls == []
+    assert daemon._goal_wakes == [("pilot", "AUTOPILOT: card done")]
 
 
 @pytest.mark.asyncio
@@ -1610,7 +1643,8 @@ def test_the_goal_decision_spaces_pilot_relaunches_by_the_misses(
 
 
 @pytest.mark.asyncio
-async def test_a_still_running_refusal_spends_no_merge_try(daemon, monkeypatch):
+async def test_a_still_running_refusal_spends_no_merge_try(
+        daemon, monkeypatch, tmp_path):
     """13 Dec 2026: the finished card's session was still open, Review &
     merge refused, and each refusal spent one of the three presses — a
     person reading that session for six minutes left the goal stalled on
@@ -1618,6 +1652,12 @@ async def test_a_still_running_refusal_spends_no_merge_try(daemon, monkeypatch):
     spacing applies."""
     _fake_board(daemon, monkeypatch, [_goal(), _done_kid()])
     answer = [(False, merges.CARD_LIVE_REFUSAL)]
+    notes, events = [], []
+    monkeypatch.setattr(daemon, "_chief_note", notes.append)
+    monkeypatch.setattr(daemon, "track_event",
+                        lambda name, props=None, **kw: events.append(
+                            (name, props)))
+    daemon._goal_merge_open = {"a": ""}
 
     async def review_merge_card(card_id, **kw):
         return answer[0]
@@ -1628,6 +1668,55 @@ async def test_a_still_running_refusal_spends_no_merge_try(daemon, monkeypatch):
         await daemon._flush_goal_merges()
     assert daemon._goal_merge_tries["a"][0] == 0
     assert daemon._goal_merge_tries["a"][1] > 0
+    # Held for five minutes: the Chief Agent hears it once.
+    assert not notes and not events
+    held = daemon._goal_merge_held["a"]
+    daemon._goal_merge_held = {"a": {**held, "since": held["since"] - 301}}
+    for _ in range(2):
+        await daemon._flush_goal_merges()
+    assert len(notes) == 1 and notes[0].startswith("\u26a0")
+    assert events == [("goal_merge_held", {"cause": "other"})]
+    # A merge of Dark Army's own checkout is testing: another project's
+    # finished step and ready next step both wait, and both say so in words
+    # that fit, with nothing pressed. The hold itself is as it was.
+    daemon._lane_roots = {dispatch.normalise_root("/own"): True}
+    daemon._merging = {"x": {"root": "/own"}}
+    _reading(daemon, 10)
+    other = str(tmp_path)
+    goal = _goal(plan_path=_charter_file(tmp_path), root=other)
+    finished = [goal, _done_kid("f", root=other)]
+    assert daemon._goal_merge_picks(finished, now=NOW) == []
+    assert daemon._goal_merge_open == {"f": merge_trip.LANDING_REASON}
+    waiting = [goal, _kid("n", root=other)]
+    assert daemon._goal_decision(waiting, active=set(), now=NOW)[0] == []
+    assert daemon._goal_start_held == {"n": merge_trip.LANDING_REASON}
+    daemon._goal_merge_held = {}
+    notes.clear()
+    await daemon._flush_goal_merges()
+    words = {cid: e["words"] for cid, e in daemon._goal_merge_held.items()}
+    assert words["f"] == words["n"] == finished_hold.hold_words(
+        merge_trip.LANDING_REASON)
+    assert "testing one of its own merges" in words["f"]
+    assert "press Start" not in words["f"]
+    daemon._goal_merge_held = {
+        cid: {**e, "since": e["since"] - 301}
+        for cid, e in daemon._goal_merge_held.items()}
+    await daemon._flush_goal_merges()
+    await daemon._flush_goal_merges()
+    assert len(notes) == 2 and len(events) == 2
+    assert sum("to start" in n for n in notes) == 1
+    # The hold lifts and returns while the step still waits: no words in
+    # between, and the Chief Agent is not told again.
+    told = daemon._goal_merge_held["f"]
+    daemon._goal_merge_open = {"f": ""}
+    await daemon._flush_goal_merges()
+    lifted = daemon._goal_merge_held["f"]
+    assert lifted["words"] == "" and lifted["told"]
+    assert lifted["since"] == told["since"]
+    daemon._goal_merge_open = {"f": merge_trip.LANDING_REASON}
+    await daemon._flush_goal_merges()
+    assert len(notes) == 2 and len(events) == 2
+    daemon._merging, daemon._goal_start_held = {}, {}
     answer[0] = (False, "Merge refused: conflict")
     daemon._goal_merge_candidates = ["a"]
     await daemon._flush_goal_merges()

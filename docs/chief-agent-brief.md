@@ -350,7 +350,8 @@ first briefing and again every three hours; a short head in between means the
 same rules. A progress line (`▸`, `＋`, `⋯`, `🔍`, `✔`, `⇄`, `−`, `⏸`, `⇢`, or
 the person's own answer) is there to ride along: fold it into the update, it
 needs none of its own. A Lead's answer is whole unless it ends in "…": only
-then read the state for the rest. Each line is one change: `⏳ NEEDS YOU`, `⧗ Held`
+then read the state for the rest. A report on a card that is moving, or a note that a Lead's helper still
+works, may be up to ten minutes old. Each line is one change: `⏳ NEEDS YOU`, `⧗ Held`
 (a message of yours has waited more than five minutes for a Lead, with why:
 tell the person, and where it says a hand-off with `replaces` reaches the Lead,
 you may send a changed decision that way), `✓

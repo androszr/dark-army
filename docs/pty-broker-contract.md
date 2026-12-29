@@ -583,12 +583,20 @@ line about a held message says which.
 lock and holds back its Enter if a key got in between. The kill-line routes
 (typed reply, Dark Army's own `/clear`, auto-compact, limit resume, the
 account hand-off's ask, the analytics review) ask `_input_line_ready` before
-their journal intent. A line retyped after a reload waits up to
+their journal intent. So do the autopilot and goal-thread wakes (`wake`), a
+card message and a Lead's (`card`), and a Wrap up or Low priority press
+(`press`). A wake waits (the pilot's tab is never swapped over a draft, and
+after `GOAL_DRAFT_NOTE_SECONDS` the goal's thread says so once); a message or
+a press is refused and, if it had waited in line, listed as not delivered. A
+dropped Lead line is cleared whole by `_clear_own_words`. A refused
+auto-compact tries again after `DRAFT_RETRY_SECONDS`, and a refused hand-off
+ask pauses its move. A line retyped after a reload waits up to
 `TYPED_LINE_RETYPE_HOLD_SECONDS` (600) for an empty box.
 
 *Ctrl-U removes one drawn row, not the draft* (2,000 characters on 100
 columns took 22 presses). The kill-line in front of a slash command therefore
-never made a draft safe: it submitted the rest of it with the command. Still
-open: Dark Army's lines into a card's own terminal and a person's own Wrap up
-or Low priority press start with one Ctrl-U. Pinned by `test_input_draft.py`
-and `test_draft_keeps_apart.py`.
+never made a draft safe: it submitted the rest of it with the command. So
+every sender asks first, and one Ctrl-U meets only a stray character, or a box
+that cannot be read (typed as before). Pinned by `test_input_draft.py`,
+`test_draft_keeps_apart.py` and the sender sweep in
+`test_steering_routes.py`.

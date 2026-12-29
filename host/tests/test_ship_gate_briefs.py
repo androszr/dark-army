@@ -99,7 +99,7 @@ def test_the_briefs_name_the_helper_and_the_three_classes():
     for path in (IMPLEMENTER, VERIFIER):
         text = _flat(path)
         assert "gate.sh classify" in text, path
-        for word in ("PRE-EXISTING", "IN-FLIGHT", "YOURS"):
+        for word in ("PRE-EXISTING", "IN-FLIGHT", "YOURS", "red at clean HEAD"):
             assert word in text, (path, word)
     implementer = _flat(IMPLEMENTER)
     assert "gate.sh run" in implementer and "Never write a ledger row by hand" in implementer

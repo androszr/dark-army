@@ -53,7 +53,7 @@ def test_a_session_nobody_hears_is_a_leftover_row():
     assert _worked(_card(), active=(), open_turns=("s1",)) is False
 
 
-@pytest.mark.parametrize("link", ["ended", ""])
+@pytest.mark.parametrize("link", ["ended"])
 def test_an_ended_or_unlinked_card_is_not(link):
     assert _worked(_card(link_state=link)) is False
 

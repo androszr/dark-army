@@ -23,18 +23,20 @@ import Foundation
 /// the primary again once the turn is over. Foundation only, column ids as the daemon's plain strings,
 /// so the phone compiles the same block with no panel column type in reach.
 enum CardActionWeight {
-    enum Verb: String { case refine, start, startHere, done, reviewMerge, fix, answer, delete }
+    enum Verb: String { case refine, start, startHere, done, reviewMerge, fix, answer, delete, mergeNext }
 
     /// The one verb a column outlines. `nil` for done (unless the card
     /// offers Review & merge) and any id the daemon does not speak.
     /// Done: Fix where a merge stands stopped and no Fix helper is at work
-    /// (the next step), else Review & merge where offered.
+    /// (the next step), else Review & merge where offered, else Do next where
+    /// the Mac offers a waiting card that.
     static func primary(column: String, kind: String = "",
                         reviewMergeOffered: Bool = false,
                         fixOffered: Bool = false,
                         answerOffered: Bool = false,
                         deleteOffered: Bool = false,
-                        working: Bool = false) -> Verb? {
+                        working: Bool = false,
+                        mergeNextOffered: Bool = false) -> Verb? {
         switch column {
         case "prep":
             if deleteOffered { return .delete }
@@ -46,7 +48,8 @@ enum CardActionWeight {
             return working ? nil : .done
         case "done":
             if fixOffered { return .fix }
-            return reviewMergeOffered ? .reviewMerge : nil
+            if reviewMergeOffered { return .reviewMerge }
+            return mergeNextOffered ? .mergeNext : nil
         default: return nil
         }
     }
@@ -56,10 +59,12 @@ enum CardActionWeight {
                           fixOffered: Bool = false,
                           answerOffered: Bool = false,
                           deleteOffered: Bool = false,
-                          working: Bool = false) -> Bool {
+                          working: Bool = false,
+                          mergeNextOffered: Bool = false) -> Bool {
         primary(column: column, kind: kind, reviewMergeOffered: reviewMergeOffered,
                 fixOffered: fixOffered, answerOffered: answerOffered,
-                deleteOffered: deleteOffered, working: working) == verb
+                deleteOffered: deleteOffered, working: working,
+                mergeNextOffered: mergeNextOffered) == verb
     }
 
     /// Whether the daemon says this card's assistant has stopped, which is
@@ -80,6 +85,7 @@ enum CardActionWeight {
         case .reviewMerge: return "arrow.triangle.merge"
         case .fix: return "wrench.and.screwdriver"
         case .delete: return "trash"
+        case .mergeNext: return "arrow.up.to.line"
         }
     }
 }

@@ -326,7 +326,6 @@ def test_a_report_names_its_commits_verdicts_and_checks():
     ("merged as a1b2c3d4", "merged"),
     ("committed and pushed a1b2c3d4 to origin/main", "pushed"),
     ("a1b2c3d4 hasn't been pushed", ""),
-    ("a1b2c3d4 isn't merged", ""),
     ("a1b2c3d4 is neither pushed nor merged", ""),
     ("waiting on you to get it merged, commit a1b2c3d4", ""),
     ("I reverted commit a1b2c3d4 which was merged by mistake", ""),

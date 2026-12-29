@@ -13,7 +13,8 @@ and lives in `account_handoff.py`; this module is where it meets the daemon:
 This is one of the daemon's eight places that acts on a session
 (`docs/session-state-contract.md`, *Account handoff*). It starts no card and
 moves no column: it continues a session a person already started, under its
-own switch, and re-runs `account_handoff.launch_guard` plus
+own switch (the Chief Agent's and Lead Agents' move before their limit has a
+second one), and re-runs `account_handoff.launch_guard` plus
 `dispatch.adhoc_guard` under `_dispatch_lock`.
 
 Nothing here reaches `daemon` at import time.
@@ -172,13 +173,26 @@ class HandoffMixin:
         # A person's press is its own consent: a switch to the local model
         # does not wait on the account switches.
         if ep.mode != "local" and not (
-                self.account_handoff_enabled and self.launch_accounts_enabled):
+                self.launch_accounts_enabled and account_handoff.switch_on(
+                    ep.early_ok, ep.mode,
+                    handoff=self.account_handoff_enabled,
+                    early=self.account_early_move_enabled)):
             return "switched_off"
         if policy.episode(ep.sid) is not ep:
             return "switched_off"
         if (ep.sid in self._prompts_by_session()
                 or (self._pending_questions or {}).get(ep.sid)):
             return "prompt_open"
+        # A move before the limit never closes a session that is working
+        # again (a background watch counts as working).
+        if (ep.mode == account_handoff.APPROACHING
+                and self._reconciled_categories().get(ep.sid) == "running"):
+            return "turn_running"
+        # Nor one with the person's words unsent in its box: closing the
+        # terminal would lose them.
+        if (ep.mode == account_handoff.APPROACHING
+                and self._input_draft(ep.sid)):
+            return "person_typed"
         allowed = ep.asked_submits + (1 if ep.asked_at is not None else 0)
         if self._handoff_submits(ep.sid) > allowed:
             return "person_typed"
@@ -275,6 +289,29 @@ class HandoffMixin:
             return "adhoc", f"adhoc:{sid}", None
         return "", "", None
 
+    def _handoff_tab_entry(self, kind: str, lineage: str) -> dict:
+        return next((e for e in self._mission_extras()
+                     if kind == "mission_tab"
+                     and f"tab:{e.get('id')}" == lineage), {})
+
+    def _handoff_is_chief(self, kind: str, lineage: str) -> bool:
+        return bool(self._handoff_tab_entry(kind, lineage).get("chief"))
+
+    def _handoff_role(self, kind: str, lineage: str) -> str:
+        """`chief`, `lead`, `lead_tab`, `delivery`, `scout` or `""`. Only
+        `account_handoff.EARLY_ROLES` move before their limit."""
+        if kind == "mission":
+            return "lead"
+        if kind != "mission_tab":
+            return ""
+        if self._handoff_is_chief(kind, lineage):
+            return "chief"
+        entry = self._handoff_tab_entry(kind, lineage)
+        for mark in ("delivery", "scout"):
+            if entry.get(mark):
+                return mark
+        return "lead_tab"
+
     # --- a person's switch to the local model -------------------------------
 
     def _switch_local_facts(self, sid: str, stub: Optional[dict] = None) -> tuple:
@@ -357,8 +394,11 @@ class HandoffMixin:
         policy = self._handoff_policy()
         policy.enabled = bool(self.account_handoff_enabled
                               and self.launch_accounts_enabled)
+        policy.early_enabled = bool(self.account_early_move_enabled
+                                    and self.launch_accounts_enabled)
+        either = policy.enabled or policy.early_enabled
         took = self._handoff_took()
-        if not policy.enabled and not took and not policy._episodes:
+        if not either and not took and not policy._episodes:
             return
         now = time.time()
         five = float(self.launch_account_five_hour_percent)
@@ -367,10 +407,16 @@ class HandoffMixin:
         queue = self._handoff_queue_list()
         live: set = set()
         for category, entries in snapshot.items():
-            if category in ("finished", "abandoned"):
+            if category == "abandoned":
                 continue
             for entry in entries:
                 sid = entry.get("session_id") or ""
+                # A live session resting two minutes is filed under finished
+                # with `alive`; a tombstone is not. Read for a move before
+                # the limit alone (below).
+                if (category == "finished"
+                        and entry.get("alive") is not True):
+                    continue
                 if (not sid or (entry.get("provider") or "claude") != "claude"
                         or entry.get("kind") == "background"
                         # A session on the local model uses none of any
@@ -380,15 +426,46 @@ class HandoffMixin:
                         or entry.get("router_model")
                         or self._session_provider(sid) not in (None, "", "claude")):
                     continue
+                if (category == "finished"
+                        and not self._handoff_reads_resting(sid, policy)):
+                    continue
                 live.add(sid)
                 card = self._active_notifications.get(sid)
                 ep = policy.episode(sid)
-                if (ep is None and policy.enabled and not policy.seen(sid)):
+                if (ep is not None and card
+                        and account_handoff.limit_resume.is_limit_card(card)):
+                    policy.release(sid)
+                    ep = policy.episode(sid)
+                if (ep is not None and policy.enabled
+                        and category == "running"
+                        and ep.mode == account_handoff.APPROACHING
+                        and ep.state in (account_handoff.ARMED,
+                                         account_handoff.PAUSED)):
+                    if readings is None:
+                        readings = self.launch_account_readings(now)
+                    if account_handoff.trigger(readings.get(ep.from_id), card,
+                                               five, seven, now):
+                        # Past the person's own limits the hand-off switch's
+                        # move goes first: it needs no two quiet minutes,
+                        # which a busy Lead may never have.
+                        policy.drop(sid)
+                        ep = None
+                if ep is None and either and not policy.seen(sid):
                     if readings is None:
                         readings = self.launch_account_readings(now)
                     ep = self._handoff_open(
                         sid, entry, category, card, readings, five, seven,
                         now, policy)
+                elif (ep is not None and policy.early_enabled
+                        and ep.mode == account_handoff.APPROACHING
+                        and ep.state in (account_handoff.ARMED,
+                                         account_handoff.PAUSED)):
+                    if readings is None:
+                        readings = self.launch_account_readings(now)
+                    if not self._handoff_still_early(
+                            ep, readings, five, seven, now, policy):
+                        policy.drop(sid)
+                        continue
                 if ep is not None:
                     before = ep.state
                     if self._handoff_snapshot_done(ep):
@@ -409,7 +486,7 @@ class HandoffMixin:
                     entry["handoff_line"] = self._handoff_row_line(ep)
                 elif took.get(sid):
                     entry["handoff_line"] = took[sid]
-        policy.forget(live)
+        policy.forget(live, now)
         declined = self._handoff_declined_logged()
         declined.intersection_update(
             {key for key in declined if key[0] in live})
@@ -428,11 +505,15 @@ class HandoffMixin:
         if ep.state in (S.DONE, S.BOUND):
             return ""
         if ep.state == S.ARMED:
-            return S.line("waiting", to_label=ep.to_label)
+            return S.line("quiet" if ep.mode == S.APPROACHING else "waiting",
+                          to_label=ep.to_label)
         if ep.state == S.ASKED:
             return S.line("asking", to_label=ep.to_label)
         if ep.state == S.PAUSED:
-            return S.line("busy" if ep.retry_at else "paused",
+            working = (ep.mode == S.APPROACHING
+                       and ep.paused_for == "turn_running")
+            return S.line("busy" if ep.retry_at
+                          else "working" if working else "paused",
                           to_label=ep.to_label)
         phase = ep.phase or ("starting" if ep.own_brief else "composing")
         return S.line(phase, to_label=ep.to_label, local=local, router=router)
@@ -446,44 +527,114 @@ class HandoffMixin:
             path = str((self._session_states.get(sid) or {}).get(
                 "transcript_path") or "")
             closing = ss.closing_words(path) if path else ""
+        # `finished` here is a live, resting session (the decide pass skips
+        # tombstones).
+        rested = category in ("sleeping", "finished")
+        # A brief that asks something files a staff row under waiting; the
+        # turn that wrote it has ended all the same.
+        if (ep.state == S.ASKED and ep.mode == S.APPROACHING
+                and category == "waiting" and S.extract_brief(closing)):
+            rested = True
         return S.Facts(
             prompt_open=sid in self._prompts_by_session(),
             question_open=question,
             other_card=bool(card) and not limit_card,
             limit_card=limit_card,
-            idle=(category == "sleeping" and not card and not question
+            idle=(rested and not card and not question
                   and not (self._session_states.get(sid) or {}).get(
                       "with_who")),
             submits=self._handoff_submits(sid),
             closing_words=closing)
 
+    def _handoff_reads_resting(self, sid: str, policy) -> bool:
+        """Whether a resting live row is read at all: the Chief Agent's or a
+        Lead's, under the early switch, for a move before the limit that is
+        open or may open. Every other move leaves it unread, so it is
+        forgotten there; so does a "hand off now" press, which waits for the
+        session to wake."""
+        if not policy.early_enabled:
+            return False
+        ep = policy.episode(sid)
+        if ep is None:
+            if sid in self._handoff_manual_set():
+                return False
+        elif ep.mode != account_handoff.APPROACHING:
+            return False
+        kind, lineage, _card = self._handoff_kind_of(sid)
+        return self._handoff_role(kind, lineage) in account_handoff.EARLY_ROLES
+
+    def _handoff_still_early(self, ep, readings, five, seven, now,
+                             policy) -> bool:
+        """Whether a resting move before the limit still has its reason: the
+        source nearing it, an account with the room and no hand-off of the
+        Chief Agent's opened meanwhile. Refreshes the target the row names."""
+        S = account_handoff
+        if self._chief_has_delegation(ep.sid):
+            return False
+        marks = S.early_marks(five, seven)
+        if not S.early_trigger(readings.get(ep.from_id), *marks, now):
+            return False
+        account, margin = self._handoff_roomiest(
+            ep.from_id, ep.lineage, readings, marks, now, policy)
+        if account is None:
+            return False
+        ep.to_id = str(account.get("id") or "")
+        ep.to_label = str(account.get("label") or launch_accounts.MAIN_LABEL)
+        ep.margin = margin
+        return True
+
+    def _handoff_roomiest(self, source, lineage, readings, marks, now,
+                          policy) -> tuple:
+        return account_handoff.roomiest(
+            source, self._launch_accounts_ready(readings), readings,
+            choice=self.launch_account_choice, five_mark=marks[0],
+            seven_mark=marks[1], avoid=policy.left_avoid(lineage, now),
+            now=now)
+
     def _handoff_open(self, sid, entry, category, card, readings, five, seven,
                       now, policy):
         """A new episode when this session is on an account at its limit (or
-        a person asked for it by hand) and another account has room."""
+        a person asked for it by hand) and another account has room, or when
+        the Chief Agent's or a Lead Agents account is nearing its limit and
+        another has much more."""
         S = account_handoff
         acct = self._session_account(sid)
         if acct == launch_accounts.OTHER_ID:
             return None
-        manual = sid in self._handoff_manual_set()
+        manual = policy.enabled and sid in self._handoff_manual_set()
         trig = S.trigger(readings.get(acct), card, five, seven, now)
         if trig and trig != "rate_limit" and category != "running":
             # A threshold is for work in progress; an idle row waits.
             trig = ""
-        if not trig and not manual:
+        marks = S.early_marks(five, seven)
+        near = (S.early_trigger(readings.get(acct), *marks, now)
+                if policy.early_enabled else "")
+        if not trig and not manual and not near:
             return None
-        mode = trig or "manual"
+        kind, lineage, _card = self._handoff_kind_of(sid)
+        role_early = self._handoff_role(kind, lineage) in S.EARLY_ROLES
+        if trig and not S.switch_on(role_early, trig, handoff=policy.enabled,
+                                    early=policy.early_enabled):
+            trig = ""
+        margin = 0
         ready = self._launch_accounts_ready(readings)
-        account, _why = S.target(
-            acct, ready, readings, choice=self.launch_account_choice,
-            five=five, seven=seven, trigger=mode, now=now)
+        if trig or manual:
+            mode = trig or "manual"
+            account, _why = S.target(
+                acct, ready, readings, choice=self.launch_account_choice,
+                five=five, seven=seven, trigger=mode, now=now)
+        elif (near and role_early
+                and not self._chief_has_delegation(sid)):
+            mode = S.APPROACHING
+            account, margin = self._handoff_roomiest(
+                acct, lineage, readings, marks, now, policy)
+        else:
+            return None
         if account is None:
             if trig == "rate_limit":
                 self._handoff_log_declined(
-                    sid, "no_room", self._handoff_kind_of(sid)[0], acct,
-                    readings, ready)
+                    sid, "no_room", kind, acct, readings, ready)
             return None
-        kind, lineage, _card = self._handoff_kind_of(sid)
         handle = self._pty.for_session(sid) or ""
         term = self._pty.get(handle) if handle else None
         ok, _reason = S.launch_guard(
@@ -497,20 +648,23 @@ class HandoffMixin:
                 self._handoff_log_declined(sid, _reason, kind, acct)
             return None
         self._handoff_manual_set().discard(sid)
-        window = 0.0
         read = readings.get(acct) or {}
-        for key in ("five_hour_pct", "seven_day_pct"):
-            if mode == ("five_hour" if key == "five_hour_pct" else "seven_day"):
-                window = read.get(key)
+        window = near if mode == S.APPROACHING else mode
+        pct = (read.get(f"{window}_pct")
+               if window in ("five_hour", "seven_day") else None)
         ep = S.Episode(
             sid=sid, kind=kind, mode=mode, lineage=lineage,
             to_id=str(account.get("id") or ""),
             to_label=str(account.get("label") or launch_accounts.MAIN_LABEL),
             from_id=acct,
             from_label=(self._account_label(acct) or launch_accounts.MAIN_LABEL),
-            pct=window if isinstance(window, (int, float)) else None,
+            pct=pct if isinstance(pct, (int, float)) else None,
             opened_at=now, handle=handle, pid=int(term.pid or 0),
-            episode_id=secrets.token_hex(6), started_at=now)
+            episode_id=secrets.token_hex(6), started_at=now,
+            early_ok=role_early,
+            window=near if mode == S.APPROACHING else "", margin=margin,
+            from_reset_at=float(launch_accounts._num(
+                read.get("five_hour_resets_at")) or 0.0))
         return policy.open(ep, self._handoff_submits(sid))
 
     def _handoff_declined_logged(self) -> set:
@@ -568,7 +722,7 @@ class HandoffMixin:
                 future = self._steer_nowait(
                     "account_handoff", sid,
                     lambda sid=sid, ep=ep: self._handoff_ask_now(sid, ep))
-                if future is None:
+                if future is None and not policy.unask(sid):
                     policy.fail(sid, "timed_out")
                     self._handoff_log_failed(ep, "timed_out", "asked")
                 continue
@@ -580,11 +734,17 @@ class HandoffMixin:
         """The one line asking the old session for its brief, typed in its
         steering lane at its turn. Re-checks that no permission prompt or
         question owns the input line (`sendText` ends in a newline a dialog
-        would read as confirm), journals before the keys."""
+        would read as confirm), journals before the keys. A move before the
+        limit whose ask was not typed rests again: composing a brief for it
+        later would close a terminal holding the person's unsent words."""
+        def untyped(words: str) -> tuple:
+            self._handoff_policy().unask(sid)
+            return False, words
+
         st = self._session_states.get(sid) or {}
         pid = self._ensure_session_pid(sid, st) or self._roster_pid(sid)
         if not pid:
-            return False, "no terminal to type into"
+            return untyped("no terminal to type into")
         reason, _card = await self._handoff_card_check(ep)
         if reason:
             # A refused ask alone would be composed and launched later, so the
@@ -601,8 +761,19 @@ class HandoffMixin:
             return False, ("the card is already finished"
                            if reason == "card_done" else "the card moved")
         if sid in self._prompts_by_session() or self._pending_questions.get(sid):
-            return False, "the session is waiting on a person"
+            return untyped("the session is waiting on a person")
         if not await self._input_line_ready(sid):
+            # A refused ask left `ASKED` would be composed and launched later,
+            # closing the tab with the draft in it: the episode waits instead.
+            # The pause supplies the quiet wait, the tries and the end.
+            policy = self._handoff_policy()
+            # A move before the limit rests again, no try spent (`unask`).
+            if (not policy.unask(sid) and policy.episode(sid) is ep
+                    and ep.state == account_handoff.ASKED):
+                if not policy.pause(sid, time.time(),
+                                    self._handoff_submits(sid)):
+                    if ep.state == account_handoff.GAVE_UP:
+                        self._handoff_log_failed(ep, ep.fail_reason, "asked")
             return False, session_io.PTY_DRAFT_REFUSAL
         intent = await self._handoff_journal(ep, "ask", {"session_id": sid})
         try:
@@ -623,7 +794,7 @@ class HandoffMixin:
             logger.info("Hand-off: asked %s for a brief", sid[:12])
             return True, ""
         logger.info("Hand-off: the ask to %s did not land", sid[:12])
-        return False, "did not land"
+        return untyped("did not land")
 
     async def _handoff_run(self, ep) -> None:
         """One episode's launch, bind and close, to its end."""
@@ -644,7 +815,7 @@ class HandoffMixin:
             self._handoff_took()[ep.new_sid] = S.line(
                 "took_over", from_label=ep.from_label,
                 trigger=("local" if ep.mode == "local" else ep.mode),
-                pct=ep.pct, to_label=ep.to_label,
+                pct=ep.pct, to_label=ep.to_label, window=ep.window,
                 local=(ep.mode == "local"),
                 router=(ep.mode == "local" and str(ep.to_id or "").startswith(
                     dispatch.ROUTER_PREFIX)))
@@ -662,12 +833,15 @@ class HandoffMixin:
                         "status": "own_brief" if ep.own_brief else "composed_brief",
                         "duration_seconds": int(duration),
                         "tries": ep.tries}))
-        elif (reason == "person_typed" and ep.state == S.LAUNCHING
-              and ep.mode != "local"
+                if ep.mode == S.APPROACHING:
+                    self._handoff_log_early(ep, "moved")
+        elif (reason in ("person_typed", "turn_running")
+              and ep.state == S.LAUNCHING and ep.mode != "local"
               and policy.pause(ep.sid, time.time(),
-                               self._handoff_submits(ep.sid))):
-            # Before the bind a person typing is "not now": the new pane is
-            # already closed, so wait for quiet and try again.
+                               self._handoff_submits(ep.sid), reason=reason)):
+            # Before the bind a person typing, or the agent working again, is
+            # "not now": the new pane is already closed, so wait for quiet and
+            # try again.
             logger.info("Hand-off of %s paused: try %d of %d",
                         ep.sid[:12], ep.tries, S.MAX_TRIES)
         elif (reason == "launch_refused" and ep.refusal
@@ -728,6 +902,18 @@ class HandoffMixin:
             detail=self._handoff_detail(ep, {
                 "kind": ep.kind, "mode": ep.mode, "reason": reason,
                 "tries": ep.tries, "step": step}))
+        if ep.mode == account_handoff.APPROACHING:
+            self._handoff_log_early(ep, "failed", reason)
+
+    def _handoff_log_early(self, ep, outcome: str, reason: str = "") -> None:
+        """The one `session_moved_early` line: how a move before the limit
+        ended."""
+        self._log_event(
+            "session_moved_early", session_id=ep.sid,
+            detail={"kind": self._handoff_role(ep.kind, ep.lineage),
+                    "outcome": outcome, "window": ep.window,
+                    "margin": int(ep.margin), "tries": ep.tries,
+                    **({"reason": reason} if reason else {})})
 
     async def _handoff_execute(self, ep) -> tuple:
         """`(ok, reason)`. Rebind first, close second: closed first, the
@@ -878,19 +1064,29 @@ class HandoffMixin:
                 brief_path=brief_path, local_tag=ep.to_label, router=router)
         else:
             readings = self.launch_account_readings(now)
-            ready = self._launch_accounts_ready(readings)
-            account, _why = S.target(
-                ep.from_id, ready, readings, choice=self.launch_account_choice,
-                five=float(self.launch_account_five_hour_percent),
-                seven=float(self.launch_account_seven_day_percent),
-                trigger=ep.mode, now=now)
+            five = float(self.launch_account_five_hour_percent)
+            seven = float(self.launch_account_seven_day_percent)
+            early = ep.mode == S.APPROACHING
+            if early:
+                marks = S.early_marks(five, seven)
+                if not S.early_trigger(readings.get(ep.from_id), *marks, now):
+                    return False, "not_needed", None
+                account, margin = self._handoff_roomiest(
+                    ep.from_id, ep.lineage, readings, marks, now, policy)
+                if account is not None:
+                    ep.margin = margin
+            else:
+                account, _why = S.target(
+                    ep.from_id, self._launch_accounts_ready(readings),
+                    readings, choice=self.launch_account_choice,
+                    five=five, seven=seven, trigger=ep.mode, now=now)
             if account is None:
                 return False, "no_room", None
             ep.to_id = str(account.get("id") or "")
             ep.to_label = str(account.get("label") or launch_accounts.MAIN_LABEL)
             prompt = S.handoff_prompt(
                 brief, from_label=ep.from_label, to_label=ep.to_label,
-                brief_path=brief_path)
+                brief_path=brief_path, early=early)
         if str((card or {}).get("kind") or "") == goals.KIND_GOAL:
             # A pilot's successor opens on its charter, as START opened the
             # first one, so the autopilot skill loads before the brief.
@@ -935,10 +1131,8 @@ class HandoffMixin:
             return refusal
         # The Chief Agent's tab is continued as himself: his brief and grant, not Lead
         # Agents' (`chief.py`).
-        entry = next((e for e in self._mission_extras()
-                      if ep.kind == "mission_tab"
-                      and f"tab:{e.get('id')}" == ep.lineage), {})
-        is_chief = bool(entry.get("chief"))
+        entry = self._handoff_tab_entry(ep.kind, ep.lineage)
+        is_chief = self._handoff_is_chief(ep.kind, ep.lineage)
         is_delivery = bool(entry.get("delivery"))
         is_scout = bool(entry.get("scout"))
         ok, detail, spawned = await self._spawn_mission_terminal(
@@ -1231,6 +1425,8 @@ class HandoffMixin:
             if term is None or term.exited:
                 continue
             kind, _lineage, _card = self._handoff_kind_of(sid)
+            # A press outranks a move before the limit that has not begun.
+            policy.drop(sid)
             if not kind or policy.seen(sid):
                 continue
             hosted += 1

@@ -68,6 +68,9 @@ SETTLE_SECONDS = 180.0
 #: One quiet tick is a statusline gap, not success; thirty seconds is well over
 #: one round trip and still short enough that a later refill is a new episode.
 CLEAR_SECONDS = 30.0
+#: After a draft in the box held the command, how long before it is tried
+#: again.
+DRAFT_RETRY_SECONDS = 60.0
 
 #: What the row says while Dark Army is dealing with it — replacing the rule's own
 #: advice tail, which is addressed to a person who no longer has to do anything.
@@ -122,7 +125,7 @@ class AutoCompactPolicy:
     enabled: bool = True
     settle_seconds: float = SETTLE_SECONDS
     clear_seconds: float = CLEAR_SECONDS
-    #: session_id -> {sent_at, sent_pct, failed, cleared_at}
+    #: session_id -> {sent_at, sent_pct, failed, cleared_at, retry_at?}
     _state: dict[str, dict] = field(default_factory=dict)
 
     def consider(self, session_id: str, signals: Iterable[dict],
@@ -167,6 +170,13 @@ class AutoCompactPolicy:
 
         if state["failed"]:
             return PASS
+        retry_at = state.get("retry_at")
+        if retry_at:
+            # Nothing was typed: the banner stays up until the wait is over.
+            if now < retry_at or not reachable:
+                return PASS
+            state.update(retry_at=None, sent_at=now, sent_pct=ctx_pct)
+            return SEND
         if now - state["sent_at"] < self.settle_seconds:
             return HOLD
 
@@ -194,6 +204,13 @@ class AutoCompactPolicy:
         if state is not None:
             state["failed"] = True
 
+    def note_draft(self, session_id: str, now: float) -> None:
+        """A person's unsent words held the command: nothing was typed, so the
+        episode is not over. Try again after `DRAFT_RETRY_SECONDS`."""
+        state = self._state.get(session_id)
+        if state is not None and not state["failed"]:
+            state["retry_at"] = now + DRAFT_RETRY_SECONDS
+
     def forget(self, live: Iterable[str]) -> None:
         """Drop sessions that are no longer anywhere — the same leak every other
         per-session map in this codebase has already had to fix."""
@@ -205,9 +222,10 @@ class AutoCompactPolicy:
         """Is a compact in flight for this session? Read by the tests and by
         anything that wants to say so without re-deciding."""
         state = self._state.get(session_id)
-        return bool(state and not state["failed"])
+        return bool(state and not state["failed"]
+                    and not state.get("retry_at"))
 
 
 __all__ = ["AutoCompactPolicy", "COMMAND", "COMPACT_RULES", "HANDLED_TEXT",
-           "SETTLE_SECONDS", "CLEAR_SECONDS", "SEND", "HOLD", "PASS",
+           "SETTLE_SECONDS", "CLEAR_SECONDS", "DRAFT_RETRY_SECONDS", "SEND", "HOLD", "PASS",
            "command_for", "qualifies", "mark"]

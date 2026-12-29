@@ -103,8 +103,8 @@ it writes only scratch and that one git-ignored link.
    If `HEAD` is a `card/` or `batch/` branch and `git rev-parse
    --show-toplevel` sits inside a `.worktrees/` folder, Dark Army made this
    worktree for the card: this run owns that branch and commits there once, at
-   Phase 7 — never to `main`, never a push. An earlier run's commits or edits
-   may already be there; the baseline holds them.
+   Phase 7 — never to `main`, never a push. An earlier run's commits and edits
+   there are this card's work.
 2. **Snapshot the tree as a baseline patch, not as a path list.** This tree is
    habitually dirty, often in `daemon.py`, `app.py` and `Models.swift`, which are
    the centre of gravity of almost any change. Do not ask whether to proceed.
@@ -113,6 +113,8 @@ it writes only scratch and that one git-ignored link.
    ```bash
    SCRATCH="$SCRATCH" bash .claude/skills/buildidea/gate.sh snapshot
    ```
+
+   Implement: add `--plan <plan path>`; heed `INHERITED:`/`UNSURE:`.
 
    That writes `pre-ship.patch`, `pre-ship-staged.patch`, `pre-ship-status.txt`
    and `pre-ship-head.txt`. The patches are **text-only**: `*.vsix`, images
@@ -124,7 +126,7 @@ it writes only scratch and that one git-ignored link.
    the main checkout's test environment and says so in one line. Git ignores the
    link and nothing existing is replaced; it refuses in one line when that
    environment holds an editable install of the main checkout, or the folder's
-   ignore rules would not hide the link. Step 4 is therefore asked after it.
+   ignore rules would not hide the link.
 
    A **path** list cannot express "this file, but only those hunks", so a plan
    that touches an already-dirty file — the normal case — would put the
@@ -134,7 +136,6 @@ it writes only scratch and that one git-ignored link.
    dirty at baseline and **not** in the plan's `## Files to change` are entirely
    out of scope; files dirty at baseline **and** in the plan are in scope only
    for hunks absent from the baseline patch.*
-   Also capture the tracked and untracked file bytes required by **Review delta**.
 3. Confirm `CLAUDE.md` exists — it is the agents' ground truth. If not, stop.
 4. Run `bash .claude/skills/buildidea/gate.sh venv` (`SCRATCH` set): the gates'
    venv, borrowed from main in a card worktree. Exit 2: none; offer
@@ -151,7 +152,7 @@ it writes only scratch and that one git-ignored link.
    card worktree use `gate.sh gitnexus <command>`.
 
 **Point every reviewer at the delta identity, never a branch range.** On
-`main` there is no `main...HEAD`; on a card branch nothing is committed until
+`main` there is no `main...HEAD`; on a card branch this run commits nothing until
 Phase 7. Omitting this makes them silently review nothing.
 
 ## The handoff packet
@@ -209,7 +210,7 @@ unchanged by any of this.
 
 Capture tracked working-tree bytes, index changes and untracked file bytes before
 implementation, alongside status and the baseline patches. Pass these baseline
-artifacts to every reviewer. Compare the final tree with that captured baseline,
+artifacts to every reviewer. Compare the final tree with that captured baseline (`pre-ship-head.txt`, not `HEAD`),
 including newly staged changes and newly created files/content. Existing dirty
 hunks are the user's work; they are not this run's delta. If attribution cannot
 be separated confidently, state the uncertainty and review conservatively.

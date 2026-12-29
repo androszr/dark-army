@@ -310,6 +310,13 @@ _CONDITION_RE = re.compile(
     r"(?m:(?:^|[.!?:;(])[ \t>*-]*)if (?!you\b|so\b)"
     r"(?![^.!?\n,;]{0,300}?\b(?:person|agrees?|agreed|approv\w*|ok(?:ay)?|fine|"
     r"right|good|yes)\b)[^.!?\n,;]*", re.I)
+#: That condition with what it leads to: a sentence that only says what would
+#: need the person if something went wrong holds nothing for them. A
+#: semicolon, a dash or a "but" ends it: what follows is a fact of its own.
+_CONSEQUENCE_RE = re.compile(
+    "(" + _CONDITION_RE.pattern + r")((?:(?!,? (?:but|however)\b)"
+    r"[^.!?\n;\u2014\u2013])*)", re.I)
+_PAREN_IF_RE = re.compile(r"\([ \t>*-]*if ", re.I)
 #: A report's own line repeating what the person asked for.
 _ASKED_LINE_RE = re.compile(r"(?m)^[ \t>*-]*\*\*Asked:\*\*.*$")
 _CODE_TOKEN_RE = re.compile(r"`([^`\s]+)`")
@@ -591,6 +598,18 @@ def person_match(words) -> Match:
     return _asked(_cleaned(words), (_QUESTION_MARK_RE, _PERSON_ASKED_RE))
 
 
+def _drop_condition(hit) -> str:
+    """What is left of one condition and what follows it. An "if anything"
+    is an idiom and a bracketed "if" ends at its bracket: what comes after
+    either states a fact and is still read."""
+    condition, after = hit.group(1), hit.group(2)
+    if re.search(r"\bif anything\s*$", condition, re.I):
+        return ". " + after
+    if _PAREN_IF_RE.search(condition) and ")" in hit.group():
+        return ". " + hit.group().split(")", 1)[1]
+    return ". "
+
+
 def closing_match(words) -> Match:
     """What in an ended turn's closing words leaves something open."""
     if not isinstance(words, str) or not words.strip():
@@ -603,7 +622,7 @@ def closing_match(words) -> Match:
                           _MORE_ASKED_RE))
     if asked.rule:
         return asked
-    tail = _CONDITION_RE.sub(". ", _WAKES_RE.sub("", text))
+    tail = _CONSEQUENCE_RE.sub(_drop_condition, _WAKES_RE.sub("", text))
     tail = tail[-CLOSING_TAIL_CHARS:]
     held = next((m for m in _NOTHING_OPEN_RE.finditer(tail)
                  if _takes_back(tail, m.end())), None)
@@ -641,6 +660,114 @@ def asks_person(words) -> bool:
     return bool(person_match(words).rule)
 
 
+_FENCE_RE = re.compile(r"(?ms)^[ \t]*```.*?^[ \t]*```[ \t]*$")
+#: Words too common to tie one question to another.
+_COMMON_WORDS = frozenset(
+    "about after also another answer because been before being both card "
+    "could does each from have here into just made make more most need needs "
+    "okay only other over please question same should some such than that "
+    "their them then there they this those under very want were what when "
+    "where which will with would your yours".split())
+
+
+def _distinctive(text) -> set:
+    return {w for w in re.findall(r"[a-z0-9]+", str(text).lower())
+            if (len(w) >= 4 or any(c.isdigit() for c in w))
+            and not w.isdigit() and w not in _COMMON_WORDS}
+
+
+#: After the question, a summary may only say where to answer it.
+_WHERE_TO_ANSWER_RE = re.compile(
+    r"\s*(?:(?:answer|reply|choose|pick)(?: it)? on [^.!?,;:]{0,60}?card\.?\s*)?",
+    re.I)
+#: A second thing asked, joined onto the question or onto an option.
+_JOINED_ASK_RE = re.compile(
+    r"(?:\b(?:and|plus|then|also|but|or)\b|[,;:(\u2014\u2013])\s*"
+    r"(?:(?:also|please|you|then|to|i|we|an?)\s+)*"
+    r"(?:approv\w*|confirm\w*|decide|pick|choose|say|tell|reply|answer|allow|"
+    r"ok(?:ay)?|check|review|sign|press|let|give|send|set|name|need\w*|"
+    r"permission|should|shall|may|can|could|do|does|is|are|will|would|"
+    r"whether|which|what|who|how|where|when|your)\b", re.I)
+
+
+#: A second thing named after the question, with no verb of its own.
+_ADDED_RE = re.compile(r"\b(?:and|plus|along with|as well as)\b(.*)", re.I | re.S)
+#: An option's own label ("A:", "Yes,"), which joins nothing on.
+_OPTION_LABEL_RE = re.compile(
+    r"^\s*(?:[a-z]|\d{1,2}|yes|no|ok(?:ay)?)(?:\s*\([^)]*\))?"
+    r"\s*[:,.)\u2014\u2013-]\s+", re.I)
+
+
+def _asks_more(part: str, question: str) -> bool:
+    """Whether `part` of a summary or an option holds more than `question`:
+    another ask joined on, or a word about money, deleting, publishing or
+    security that the question never used."""
+    if "?" in part or re.search(r"[.!;]\s", part) or _JOINED_ASK_RE.search(part):
+        return True
+    added = _ADDED_RE.search(part)
+    if added and _distinctive(added.group(1)) - _distinctive(question):
+        return True
+    known = question.lower()
+    return any(hit.group().lower() not in known
+               for pattern in (_PERSONS_RE, _MORE_PERSONS_RE, _SECURITY_RE)
+               for hit in pattern.finditer(part))
+
+
+def step_asked(words, steps, own=()):
+    """The one `(card id, title, question)` whose parked question a pilot's
+    closing `words` only repeat, else `None`. `steps` are the goal's steps
+    with a pending decision, `own` the goal card's. The card is named by its
+    quoted or bold title or its short id (the goal's own needs no name when it
+    is alone), the summary is that one question and shares three words with
+    it, and nothing else in the summary, the options or the message asks or
+    holds anything."""
+    if not isinstance(words, str):
+        return None
+    text = words.replace("\u201c", '"').replace("\u201d", '"')
+    cards = list(steps) + list(own)
+    named = []
+    for card in cards:
+        cid, title, _question = card
+        marks = [f'"{title}"', f"**{title}**"] if title else []
+        if len(cid) >= 8:
+            marks.append(cid[:8])
+        found = [m for m in marks if m in text]
+        if found:
+            named.append((card, found))
+    if not named and not steps and len(own) == 1:
+        named = [(own[0], [])]
+    if len(named) != 1:
+        return None
+    card, marks = named[0]
+    question = card[2].replace("\u201c", '"').replace("\u201d", '"')
+    summary = " ".join(session_stats._TLDR_RE.findall(text))
+    asked, mark, after = summary.partition("?")
+    options = [_OPTION_LABEL_RE.sub("", o.strip())
+               for line in session_stats._ACTIONS_RE.findall(text)
+               for o in line.split("|")]
+    # One question, and nothing beside it in the summary or the options.
+    if (not mark or not _WHERE_TO_ANSWER_RE.fullmatch(after)
+            or any(_asks_more(part, question) for part in [asked, *options])
+            or len(_distinctive(summary) & _distinctive(question)) < 3):
+        return None
+    if any("?" in block for block in _FENCE_RE.findall(text)):
+        return None
+    rest = _FENCE_RE.sub(" ", session_stats._ACTIONS_RE.sub(
+        " ", session_stats._TLDR_RE.sub(" ", text))).replace(question, " ")
+    drop = []
+    for sentence in _sentences(rest):
+        line = sentence.group()
+        if any(m in line for m in marks):
+            for mark in marks:
+                line = line.replace(mark, " ")
+            if "?" in line:
+                return None
+            drop.append(sentence.span())
+    for start, end in reversed(drop):
+        rest = rest[:start] + " " + rest[end:]
+    return None if closing_match(rest).rule else card
+
+
 def question_open(closing, facts: dict, parked: bool = False) -> str:
     """`""` only when it can be told that nothing is open on a stopped agent,
     else why a Lead's words are refused. `closing` is the standing stop's
@@ -654,6 +781,9 @@ def question_open(closing, facts: dict, parked: bool = False) -> str:
         return "failed"
     if not isinstance(closing, str) or not closing.strip():
         return "unreadable"
+    # What it asked was a step's question, answered on that card since.
+    if facts.get("answered"):
+        return ""
     if (asks_person if parked else closing_asks)(closing):
         return "question_open"
     if facts.get("open_ask") is not False:

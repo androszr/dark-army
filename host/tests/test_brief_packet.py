@@ -347,18 +347,19 @@ def test_a_whole_touched_or_guard_run_is_counted(command):
     "bash .claude/skills/buildidea/gate.sh run pytest-targeted 1 -- .venv/bin/pytest -q tests/test_byte_table.py",
     # named tests only, through variables
     "T=tests/test_lan_access.py\n.venv/bin/pytest -q $T::test_one $T::test_two",
-    'P="env PYTHONDONTWRITEBYTECODE=1 .venv/bin/pytest -q"\n$P tests/test_lan_access.py::test_one',
     "A=$(bash .claude/skills/buildidea/gate.sh touched | sed -n 's/^argv: //p'); echo \"$A\" > t.argv",
-    "PY=.venv/bin/python; $PY -m pytest -q tests/test_lan_access.py",
 ])
 def test_reading_or_a_covering_file_is_not_counted(command):
     assert pt.suite_runs([command]) == 0
 
 
 def test_a_whole_suite_run_stops_case_two_in_both_arms(mini, stub, tmp_path):
-    # Naming pytest, or asking its version, starts no suite.
-    assert pt.suite_runs(["grep -n pytest host/conftest.py",
-                          "cd host && .venv/bin/pytest --version"]) == 0
+    # Naming pytest, asking its version or running one file starts no suite.
+    assert pt.suite_runs([
+        "grep -n pytest host/conftest.py", "cd host && .venv/bin/pytest --version",
+        "PY=.venv/bin/python; $PY -m pytest -q tests/test_lan_access.py",
+        'P="env PYTHONDONTWRITEBYTECODE=1 .venv/bin/pytest -q"\n'
+        "$P tests/test_lan_access.py::test_one"]) == 0
     stub[1](cost=0.1, command="cd host && .venv/bin/pytest -q")
     rc, results = _run(mini, stub, tmp_path, "--reps", "2")
     assert rc == 0

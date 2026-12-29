@@ -73,6 +73,7 @@ class _Stub:
         self.rows = rows if rows is not None else {
             "running": [{"session_id": SESSION_ID, "pid": os.getpid()}],
         }
+        #: A list is answered one state per read, the last one for good.
         self.raw_state = raw_state
         self.actions = []               # actions seen, in order
         self.session_ids = []           # session_id on each action, in order
@@ -95,6 +96,8 @@ class _Stub:
                 stub.gets += 1
                 body = (stub.raw_state if stub.raw_state is not None
                         else json.dumps({"agents": stub.rows}).encode())
+                if isinstance(body, list):
+                    body = body[min(stub.gets, len(body)) - 1]
                 self.send_response(200)
                 self.send_header("Content-Type", "application/json")
                 self.send_header("Content-Length", str(len(body)))
@@ -125,7 +128,8 @@ class _Stub:
 
 
 def _run(script, home, port=None, extra_env=None, args=()):
-    env = dict(os.environ, HOME=str(home))
+    # No wait by default: an unknown session would otherwise take a minute.
+    env = dict(os.environ, HOME=str(home), DARK_ARMY_CLOSE_OUT_WAIT="0")
     # A live provider identity would divert legacy cases from the pid walk.
     # A leaked shim guard would skip the hand-off. Clear before test overrides.
     for name in ("GROK_SESSION_ID", "CODEX_THREAD_ID", "CODEX_SESSION_ID",
@@ -532,11 +536,14 @@ def test_codex_requires_one_published_match(script, home, duplicate):
                             "cwd": os.getcwd(), "can_close": True}]
         expected = "close-out: this Codex session is not in Dark Army's snapshot; left open."
     stub = _Stub({}, rows)
+    # A missing row is looked for again inside the wait; duplicates end at once.
+    env = {"CODEX_THREAD_ID": CODEX_ID, "DARK_ARMY_CLOSE_OUT_WAIT": "1"}
     try:
-        result = _run(script, home, stub.port, {"CODEX_THREAD_ID": CODEX_ID}, args=CLOSE)
+        result = _run(script, home, stub.port, env, args=CLOSE)
     finally:
         stub.close()
     _assert_codex(result, stub, expected)
+    assert stub.gets == (1 if duplicate else 2)
 
 
 def test_codex_ignores_malformed_rows_and_non_list_buckets(script, home):

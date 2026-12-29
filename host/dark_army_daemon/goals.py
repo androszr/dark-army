@@ -191,8 +191,8 @@ def read_charter(path: str, root: str = "") -> dict:
 
 
 def window_reading(metrics: Optional[Mapping]) -> tuple:
-    """`(pct, resets_at)` from `limits.pick_live`'s payload; `(None, None)`
-    for a missing reading."""
+    """`(pct, resets_at)` from an account's reading
+    (`launch_accounts.reading`); `(None, None)` for a missing one."""
     metrics = metrics or {}
     pct = metrics.get("five_hour_pct")
     reset = metrics.get("five_hour_resets_at")

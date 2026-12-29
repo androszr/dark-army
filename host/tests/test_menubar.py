@@ -1204,9 +1204,9 @@ def test_live_statusline_metrics_is_empty_when_nothing_reported():
     assert daemon.live_statusline_metrics() == []
 
 
-def test_pick_live_takes_the_freshest_of_those_payloads():
-    """Newest, not highest: a session parked on a prompt keeps its last payload,
-    and a max across those re-elects a percentage from a window that has reset."""
+def test_pick_live_takes_the_freshest_of_payloads_with_no_reset():
+    """With no reset the received time is the only clock, so the newer line
+    wins; with one, the later window does (`test_limits.py`)."""
     from dark_army_daemon import limits
 
     picked = limits.pick_live([
@@ -4305,3 +4305,32 @@ def test_the_delivery_leads_switch_is_off_until_pressed_saved_and_fed(monkeypatc
     assert saved == {"factory_fixes": True}
     assert app._daemon.factory_fixes_enabled is True
     assert A.preferences.DEFAULTS["factory_fixes"] is False
+
+
+# --- the early move switch (plans/2026-12-28-early-account-move-chief-lead) ---
+
+
+def test_the_early_move_switch_is_on_unless_turned_off():
+    from dark_army_menubar import preferences as P
+    assert P.DEFAULTS["account_early_move_enabled"] is True
+    def clean(result):
+        P._clean_launch_accounts(result)
+        return result["account_early_move_enabled"]
+
+    assert clean({}) is True
+    assert clean({"account_early_move_enabled": False}) is False
+    assert clean({"account_early_move_enabled": "no"}) is True
+
+
+def test_the_early_move_switch_is_stored_fed_and_desk_only(monkeypatch):
+    from dark_army_menubar import app as A
+    saved, fed = [], []
+    monkeypatch.setattr(A, "save_preferences", lambda updates: saved.append(updates))
+    daemon = _DialDaemon()
+    daemon.set_account_early_move_enabled = fed.append
+    instance = _action_app(_daemon=daemon, _account_error="", _account_note="")
+    _dispatch(instance, "set_account_early_move_enabled", False)
+    _dispatch(instance, "set_account_early_move_enabled", "yes")
+    assert saved == [{"account_early_move_enabled": False}] and fed == [False]
+    assert instance._account_error
+    assert "account_early_move_enabled" not in A.BobCompanionApp.PREFERENCE_REQUESTS

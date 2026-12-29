@@ -16,6 +16,7 @@ from unittest.mock import AsyncMock
 import pytest
 
 from dark_army_daemon import chief, input_draft, ptyhost, session_io
+from dark_army_daemon import typed_line
 from dark_army_daemon import daemon as dm
 from dark_army_daemon.daemon import BobDaemon
 from dark_army_daemon.ptyhost import PtyHost
@@ -201,21 +202,42 @@ def _typing_stub(monkeypatch):
     return sent
 
 
+ROWS = "a longer draft\nthat the person\nhas not sent"
+
+
+def _goal_cards(store, sid: str = "l1") -> tuple:
+    """A running goal and one card of it, both held by `sid`."""
+    goal, _ = store.create({"title": "Goal: x", "project": "bob",
+                            "root": "/tmp", "prompt": "go", "tool": "claude",
+                            "kind": "goal", "column_name": "in_progress"})
+    kid, _ = store.create({"title": "a step", "project": "bob",
+                           "root": "/tmp", "prompt": "go", "tool": "claude",
+                           "goal_id": goal["id"],
+                           "column_name": "in_progress"})
+    for card in (goal, kid):
+        store.update(card["id"], {"session_id": sid, "link_state": "live"})
+    return goal, kid
+
+
 @pytest.mark.asyncio
 @pytest.mark.parametrize("route", [
     "typed_reply", "wrap_up", "autocompact", "limit_resume", "handoff_ask",
-    "analytics_review"])
+    "analytics_review", "goal_wake", "goal_thread_wake", "card_message",
+    "lead_message", "persons_wrap_up", "low_priority"])
 async def test_the_kill_line_routes_write_nothing(daemon, monkeypatch, route):
     d, pty = _lead(daemon, monkeypatch, {"main": "l1"}, {"l1": "sleeping"})
-    pty.type_draft("l1", DRAFT)
+    _goal, kid = _goal_cards(daemon[1])
+    pty.type_draft("l1", ROWS)
     sent = _typing_stub(monkeypatch)
     intents = _journal(d, monkeypatch)
     monkeypatch.setattr(d, "_ensure_session_pid", lambda *a: 4242)
     monkeypatch.setattr(d, "_roster_pid", lambda *a: 4242)
-    monkeypatch.setattr(dm.limit_resume, "is_limit_card", lambda card: True,
-                        raising=False) if hasattr(dm, "limit_resume") else \
-        monkeypatch.setattr(
-            "dark_army_daemon.limit_resume.is_limit_card", lambda card: True)
+    monkeypatch.setattr("dark_army_daemon.limit_resume.is_limit_card",
+                        lambda card: True)
+    if route == "low_priority":
+        monkeypatch.setattr(d, "_session_provider", lambda sid: "claude")
+        d._active_notifications["l1"] = {"hook": "StopFailure",
+                                         "error_kind": "rate_limit"}
     if route == "typed_reply":
         result = await d._reply_by_typing("l1", "hello")
     elif route == "wrap_up":
@@ -226,21 +248,127 @@ async def test_the_kill_line_routes_write_nothing(daemon, monkeypatch, route):
         result = await d._limit_resume_now("l1", 4242)
     elif route == "handoff_ask":
         result = await d._handoff_ask_now("l1", SimpleNamespace(kind="adhoc"))
-    else:
+    elif route == "analytics_review":
         result = await d._analytics_review_now("l1", "review")
+    elif route == "goal_wake":
+        result = await d._goal_wake_now("l1", "AUTOPILOT: go")
+    elif route == "goal_thread_wake":
+        result = await d._goal_thread_wake_now(kid["id"], "l1", "wake")
+    elif route == "card_message":
+        result = await d._message_card_now(kid["id"], "hello")
+    elif route == "lead_message":
+        result = (await d._lead_line_now("l1", "a Lead's words"))[:2]
+    elif route == "persons_wrap_up":
+        result = await d._wrap_up_session_now("l1")
+    else:
+        result = await d._low_priority_session_now("l1")
     assert result == (False, dm.TERMINAL_DRAFT_REFUSAL)
     assert sent == [] and pty.writes == [] and intents == []
+    assert pty.boxes["l1"] == ROWS
+    assert d._goal_thread_times() == {}, "a wake was spent on a draft"
 
 
 @pytest.mark.asyncio
-async def test_a_persons_own_wrap_up_is_unchanged(daemon, monkeypatch):
+async def test_autopilot_waits_over_a_draft_then_sends_one_wake(
+        daemon, monkeypatch):
     d, pty = _lead(daemon, monkeypatch, {"main": "l1"}, {"l1": "sleeping"})
-    pty.type_draft("l1", DRAFT)
-    sent = _typing_stub(monkeypatch)
+    goal, _kid = _goal_cards(daemon[1])
+    pty.type_draft("l1", ROWS)
+
+    async def send_text(pid, tty, text, newline=True, **kw):
+        pty.write("h-l1", text[0])
+        pty.write("h-l1", text[1:])
+        pty.write("h-l1", "\r")
+        return {"sent": True}
+
+    closed: list = []
+
+    async def close(sid, **kw):
+        closed.append(sid)
+        return True, ""
+
+    monkeypatch.setattr(session_io, "send_text", send_text)
+    monkeypatch.setattr(d, "push_channel_event", AsyncMock(return_value=False))
+    monkeypatch.setattr(d, "close_session_terminal", close)
     monkeypatch.setattr(d, "_roster_pid", lambda *a: 4242)
-    monkeypatch.setattr(d, "dismiss_notification", AsyncMock())
-    ok, _ = await d._wrap_up_session_now("l1")
-    assert ok and sent
+    monkeypatch.setattr(d, "_ensure_session_pid", lambda *a: 4242)
+    notes = lambda: [m["text"] for m in daemon[1].messages(goal["id"])]
+    published: list = []
+
+    async def publish():
+        published.append(len(notes()))
+
+    monkeypatch.setattr(d, "_publish_board", publish)
+    d._goal_wakes = [("l1", "AUTOPILOT: a card finished")]
+    await d._flush_goal_starts()
+    assert await d._swap_unreachable_pilot("l1") == "busy"
+    assert not closed and not pty.writes and notes() == []
+    d.GOAL_DRAFT_NOTE_SECONDS = 0.0
+    await d._flush_goal_starts()
+    await d._flush_goal_starts()
+    assert len(notes()) == 1 and "Autopilot is waiting" in notes()[0]
+    assert published == [1], "the note's card was not published"
+    assert pty.boxes["l1"] == ROWS and not closed
+    pty.type_draft("l1", "")
+    await d._flush_goal_starts()
+    await d._flush_goal_starts()
+    assert pty.submitted == [("l1", "AUTOPILOT: a card finished")]
+    assert d._goal_wakes == []
+    # Dark Army's own words that will not clear hold a wake too: said once.
+    monkeypatch.setattr(d, "_own_words_in_box", lambda *a, **k: True)
+    monkeypatch.setattr(d, "_input_line_ready", AsyncMock(return_value=False))
+    d._goal_wakes = [("l1", "AUTOPILOT: another")]
+    await d._flush_goal_starts()
+    await d._flush_goal_starts()
+    assert len(notes()) == 2 and not closed
+    assert d._goal_wakes == [("l1", "AUTOPILOT: another")]
+
+
+@pytest.mark.asyncio
+async def test_a_dropped_lead_line_is_cleared_whole(daemon, monkeypatch):
+    d, pty = _lead(daemon, monkeypatch, {"main": "l1"})
+    words = "a Lead's long line\nthat wraps\nover rows"
+    refused: list = []
+
+    async def send_text(pid, tty, text, newline=True, still_clear=None):
+        line = session_io.note_typed("h-l1", text[1:])
+        if line is not None:
+            typed_line.RECORDS["h-l1"] = line
+        pty.type_draft("l1", text[1:])
+        refused.append("changed")
+        assert not still_clear()
+        return {"sent": False, "typedNotSent": True}
+
+    monkeypatch.setattr(session_io, "send_text", send_text)
+    monkeypatch.setattr(d, "_roster_pid", lambda *a: 4242)
+    monkeypatch.setattr(d, "_ensure_session_pid", lambda *a: 4242)
+    monkeypatch.setattr(d, "_answer_hint_on", lambda *a: False)
+    _fast(monkeypatch)
+    _ok, _detail, why, left, _where = await d._lead_line_now(
+        "l1", words, lambda: refused[0] if refused else "")
+    assert why == "changed" and left is False
+    assert pty.boxes["l1"] == "" and pty.submitted == []
+
+
+@pytest.mark.asyncio
+async def test_a_late_refused_press_is_listed_and_a_wake_is_not(
+        daemon, monkeypatch):
+    d, _pty = _lead(daemon, monkeypatch, {"main": "l1"})
+    refused = (False, session_io.PTY_DRAFT_REFUSAL)
+    for name in ("_message_card_now", "_wrap_up_session_now",
+                 "_low_priority_session_now"):
+        monkeypatch.setattr(d, name, AsyncMock(return_value=refused))
+
+    async def wake():
+        return refused
+
+    await d._steer("card_message", "l1", {"card_id": "c", "text": "from Lead"})
+    await d._steer("wrap_up", "l1", {})
+    await d._steer("low_priority", "l1", {})
+    await d._steer("goal_wake", "l1", {}, work=wake)
+    await d._steer("wrap_up", "l1", {}, work=wake)
+    listed = [u.kind for u in d._steer_undelivered["l1"]]
+    assert listed == ["card_message", "wrap_up", "low_priority"]
 
 
 # --- hand-offs are held, then typed once -------------------------------------

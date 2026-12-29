@@ -85,9 +85,27 @@ def test_ordinary_prose_and_relative_paths_are_untouched():
             "Authorization: Basic <credentials> and retry\n"
             "docker run -u 1000:1000\nsort -u names\ngit add -u\n"
             "curl -u $USER:$PASS -dump --user-agent x\n"
-            "curl -u <user>:<password> ")
+            "curl -u <user>:<password> \n"
+            "mytoken: a, notasecret: b, primaryKey: c, sortKey=d, "
+            "pass: 12, passed=3")
     out, n = _r(text)
     assert out == text and n == 0
+
+
+def test_joined_up_names_lose_their_values():
+    text = ('clientSecret: a1 accessToken=b2 privateKey: c3\n'
+            'secretAccessKey: d4 {"dbPassword": "e5"}\n'
+            'githubApiKey=f6 accessTokens: g7 pwd=h8\n'
+            'awsSecretAccessKey=i9 ClientSecret: j1 AWSSecretKey=k2 '
+            'oauth2Token: l3')
+    assert _r(text) == (
+        'clientSecret: [secret removed] accessToken=[secret removed] '
+        'privateKey: [secret removed]\n'
+        'secretAccessKey: [secret removed] {"dbPassword": [secret removed]}\n'
+        'githubApiKey=[secret removed] accessTokens: [secret removed] '
+        'pwd=[secret removed]\n'
+        'awsSecretAccessKey=[secret removed] ClientSecret: [secret removed] '
+        'AWSSecretKey=[secret removed] oauth2Token: [secret removed]', 12)
 
 
 def test_a_curl_command_loses_only_its_credentials():
@@ -180,12 +198,16 @@ def test_a_long_dashed_run_redacts_in_linear_time():
     start = time.monotonic()
     out, n = _r("a-" * 4000 + " token=x " + "a-" * 4000
                 + " Basic " + "A" * 20000 + " basic" * 4000
-                + " curl -" + "v" * 20000 + " curl -u $A" * 4000)
+                + " curl -" + "v" * 20000 + " curl -u $A" * 4000
+                + " token_" * 4000 + "token_" * 4000 + "aToken_" * 4000
+                + " " + "aB" * 20000 + " " + "A" * 20000)
     assert time.monotonic() - start < 0.25 and n == 1
 
 
 def test_a_placeholder_value_is_not_counted_again():
     assert _r("token=[secret removed]") == ("token=[secret removed]", 0)
+    assert _r("{token: [secret removed]}, x") == ("{token: [secret removed]}, x", 0)
+    assert _r("token=[secret removed]hunter2") == ("token=[secret removed]", 1)
 
 
 def test_paths_after_a_slash_scheme_or_in_other_prefixes_are_removed():

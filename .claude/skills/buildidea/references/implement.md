@@ -15,7 +15,7 @@ The steps and branches below, and in the Phase 0 and failure rows of `references
 *Implement mode only.* In plan mode the skill ended at Phase 5b, and the card
 is picked up by pressing Start on the board. If you are here from `/buildidea
 implement <plan path>`, read that plan now. Take the Phase 0 baseline snapshot now if this
-session did not already (`SCRATCH="$SCRATCH" bash .claude/skills/buildidea/gate.sh snapshot`).
+session did not already (`SCRATCH="$SCRATCH" bash .claude/skills/buildidea/gate.sh snapshot --plan <plan path>`).
 The card and its plan are the whole package
 (`docs/context-board.md`, *A complete Prep card is the handoff*); never ask
 for the chat that prepared them.
@@ -400,7 +400,7 @@ or do (mirror the plan's `## What this does` register), then report:
 - plan path and verifier verdicts; never rewrite the accepted acceptance criteria
 - the lane (`Lane: fast|full`, with the line count) and which phases it skipped
 - the `PRE-EXISTING:` and `IN-FLIGHT:` ids with the helper's line for each;
-  an in-flight id names the other run's file, and it is that run's to fix
+  an in-flight id names the other run's file or commit, theirs to fix
 - files changed (`git diff --stat`), without the Phase 0 out-of-scope paths
   so the number means something
 - the implementer's `TESTS ADDED:` line (`docs/test-budget.md`)

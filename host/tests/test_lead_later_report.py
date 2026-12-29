@@ -17,9 +17,10 @@ ASK = (LATER + "\n\nQuestion for the Chief Agent: Push this?\n"
        "1. Push now \u2014 ships it\n2) Hold - wait for CI")
 
 
-def _words(d, words, bucket="sleeping"):
+def _words(d, words, bucket="sleeping", helpers=0):
     d._agents_snapshot_cache = {bucket: [
-        {"session_id": "l1", "last_text": words, "name": "x"}]}
+        {"session_id": "l1", "last_text": words, "name": "x",
+         "subagents": helpers}]}
 
 
 def _lead(d, monkeypatch, *, handed=True):
@@ -55,6 +56,24 @@ def test_later_report_is_carried(daemon, monkeypatch):
     lines = _later(d, state, LATER)
     assert len(lines) == 1
     assert lines[0].startswith("\u21a9") and "Ready to attach" in lines[0]
+    # Only a command runs behind a parked turn: nothing waits.
+    assert chief.wake_class(_first[0]) == "soon"
+    assert chief.wake_class(lines[0]) == "soon"
+    # A helper is still out: the note waits, the real answer does not, and
+    # what comes after it does.
+    state["follow_ups"].clear()
+    state["delegations"]["l1"] = {
+        "target": "mission", "at": 300.0, "seen_working": False,
+        "before": "", "label": "Alpha", "submits": 0}
+    d._session_states["l1"] = {"state": "working", "turn_parked_at": 301.0}
+    _words(d, "My helper is working on it.", "running", helpers=1)
+    note = d._chief_answers(state, 310.0)
+    assert [chief.wake_class(x) for x in note] == ["news"]
+    d._session_states["l1"] = {"state": "idle"}
+    real = _later(d, state, "Here is the answer.", now=320.0)
+    assert [chief.wake_class(x) for x in real] == ["soon"]
+    after = _later(d, state, "Also tidied up.", now=330.0)
+    assert [chief.wake_class(x) for x in after] == ["news"]
 
 
 def test_later_report_once(daemon, monkeypatch):
@@ -147,8 +166,8 @@ def test_counts(daemon, monkeypatch):
     d, _ = daemon
     state, events, _first = _lead(d, monkeypatch)
     _later(d, state, LATER)
-    assert ("chief_report_carried", {"turn": "first"}) in events
-    assert ("chief_report_carried", {"turn": "later"}) in events
+    assert ("chief_report_carried", {"turn": "first", "waits": False}) in events
+    assert ("chief_report_carried", {"turn": "later", "waits": False}) in events
 
 
 def test_open_prompt_is_not_a_report(daemon, monkeypatch):
@@ -159,3 +178,19 @@ def test_open_prompt_is_not_a_report(daemon, monkeypatch):
     assert _later(d, state, LATER) == []
     stopped.clear()
     assert len(_later(d, state, LATER, now=201.0)) == 1
+    # A failed command is not the end of the turn: no line, the hand-off
+    # stays open, and the same words once it has ended are the whole answer.
+    state["follow_ups"].clear()
+    state["delegations"]["l1"] = {
+        "target": "mission", "at": 300.0, "seen_working": False,
+        "before": "", "label": "Alpha", "submits": 0}
+    d._session_states["l1"] = {"state": "confused", "tool_snag": True}
+    half = "I'm checking once more."
+    _words(d, half)
+    assert d._chief_answers(state, 310.0) == []
+    assert d._chief_asks(state, now=310.0) == []
+    assert "l1" in state["delegations"]
+    d._session_states["l1"] = {"state": "idle"}
+    assert len(d._chief_answers(state, 320.0)) == 1
+    assert d._chief_answers(state, 321.0) == []
+    assert d._chief_asks(state, now=321.0) == []

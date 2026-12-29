@@ -136,6 +136,11 @@ final class BoardTileFactsTests: XCTestCase {
         XCTAssertFalse(view(finished(place: 2)).spoken.contains("priority"))
         XCTAssertEqual(view(finished(place: 0)).stateWords(),
                        "In review \u{00B7} Papercut badges, mirroring, and face")
+        var lined = finished(place: 2)
+        lined.mergeSpot = MergeSpot(state: "line", place: 2, why: "waits for the restart")
+        XCTAssertEqual(view(lined).stateWords(),
+                       "2nd in line \u{00B7} waits for the restart"
+                       + " \u{00B7} Papercut badges, mirroring, and face")
         for width in [CGFloat(420), 700, 1000] {
             let places = try (0...4).map { try drawn(view(finished(place: $0)), width: width) }
             XCTAssertEqual(try drawn(view(finished(place: 1)), width: width), places[1])

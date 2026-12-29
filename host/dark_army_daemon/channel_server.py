@@ -1811,7 +1811,9 @@ HANDOFF_TOOL = {
         "Live, deleting nothing) both take root and persons_word; "
         "delete_done also needs expected_count and expected_token, and a "
         "call without the true ones is refused with them. order_merges "
-        "takes card_ids: the cards waiting to merge, first to last; an "
+        "takes card_ids: the cards waiting to merge, first to last, and "
+        "optionally reasons beside them; finished cards may be placed before "
+        "anyone presses, and placing presses nothing. An "
         "empty list clears the hand order in every project. Never answers a "
         "permission prompt, merges by hand or kills the pty broker."
     ),
@@ -1852,8 +1854,13 @@ HANDOFF_TOOL = {
             "on": {"type": "boolean"},
             "card_ids": {"type": "array", "maxItems": 50,
                          "items": {"type": "string", "maxLength": 64},
-                         "description": "For order_merges: the cards "
-                                        "waiting to merge, first to last."},
+                         "description": "For order_merges: the finished "
+                                        "cards, first to merge first."},
+            "reasons": {"type": "array", "maxItems": 50,
+                        "items": {"type": "string", "maxLength": 80},
+                        "description": "For order_merges: why each card_ids "
+                                       "card waits, a few words, in the same "
+                                       "order (\"waits for the restart\")."},
             "expected_count": {"type": "integer", "minimum": 1,
                                "description": "For delete_done: how many "
                                               "finished cards."},
@@ -3704,6 +3711,13 @@ class ChannelServer:
         if isinstance(ids, list) and len(ids) <= 50 and all(
                 isinstance(i, str) and len(i) <= 64 for i in ids):
             passed["card_ids"] = ids
+        reasons = args.get("reasons")
+        # Never dropped: the daemon clips each line and refuses in words.
+        if isinstance(reasons, list):
+            passed["reasons"] = [r[:500] if isinstance(r, str) else r
+                                 for r in reasons[:51]]
+        elif reasons is not None:
+            passed["reasons"] = str(reasons)[:500]
         picks = args.get("picks")
         if isinstance(picks, list) and len(picks) <= 4:
             passed["picks"] = [

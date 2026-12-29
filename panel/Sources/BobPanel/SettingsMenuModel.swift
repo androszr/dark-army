@@ -387,6 +387,7 @@ enum SettingsMenuModel {
         "set_model_router",
         "set_launch_accounts_enabled",
         "set_account_handoff_enabled",
+        "set_account_early_move_enabled",
         "set_maintenance",
         "set_maintenance_docs",
         "set_maintenance_sweep",

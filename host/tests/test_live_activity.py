@@ -1448,6 +1448,7 @@ def test_is_up_is_working_or_attention_and_a_missing_key_is_zero():
     assert live_activity.is_up({"working": 1}) is True
     assert live_activity.is_up({"attention": 1}) is True
     assert live_activity.is_up({"idle": 3}) is False
+    assert live_activity.is_up({"subagents": 3}) is False  # helpers alone
     assert live_activity.is_up({}) is False
     assert live_activity.is_up(None) is False
 
@@ -1494,6 +1495,16 @@ def test_same_and_figures_only_on_two_fleet_states():
     assert live_activity.figures_only_change(base, dime) is True
     assert live_activity.figures_only_change(base, dict(base, working=2)) is False
     assert live_activity.figures_only_change(base, base) is False
+    # Helpers alone are a figure: the sum moves and the noted sessions do not.
+    note = live_activity.SESSIONS_KEY
+    noted = dict(base, **{note: 1})
+    helped = dict(noted, working=3)
+    assert live_activity.figures_only_change(helped, noted) is True
+    assert live_activity.figures_only_change(
+        dict(helped, **{note: 2}), noted) is False
+    assert live_activity.figures_only_change(helped, base) is False
+    assert live_activity.figures_only_change(dict(base, working=3), noted) is False
+    assert live_activity.same(noted, dict(noted, **{note: 2})) is True
 
 
 def test_state_publishes_fleet_figures_from_the_same_rows_and_a_still_picture_is_no_news():
@@ -1642,6 +1653,66 @@ async def test_a_figures_only_change_waits_and_a_count_does_not(monkeypatch):
 
 
 @pytest.mark.asyncio
+async def test_helpers_are_in_the_number_and_never_cost_a_push_each(monkeypatch):
+    from dark_army_daemon import daemon as daemon_mod
+    from dark_army_menubar.app import BobCompanionApp
+    clock = [1_000.0]
+    monkeypatch.setattr(daemon_mod.time, "monotonic", lambda: clock[0])
+    d = _glued(monkeypatch, _running())
+    _as_shape(d, monkeypatch, 2)
+    counts = {"working": 3, "idle": 0, "attention": 0, "subagents": 0}
+    d._activity_counts = lambda: dict(counts)
+    sends = d._relay_connector.pushed
+
+    async def move(seconds=0.0, **changed):
+        clock[0] += seconds
+        counts.update(changed)
+        _push(d)
+        await _settle()
+        return len(sends)
+
+    def strip():
+        return int(BobCompanionApp._compose_strip(
+            counts["working"], 0, 0, counts["subagents"])[0][1])
+
+    assert await move() == 1
+    assert sends[-1][1]["working"] == 3
+    # Ten helper changes inside 50 seconds send nothing; one send follows.
+    held = [await move(5, subagents=n % 4 + 1) for n in range(10)]
+    assert held == [1] * 10
+    assert await move(10) == 2
+    assert sends[-1][1]["working"] == strip() == 5
+    # A session starting is sent at once, helpers included.
+    assert await move(1, working=4) == 3
+    assert sends[-1][1]["working"] == strip() == 6
+
+    # Refused: moving helpers make no new try inside the minute, one after.
+    d._relay_connector.answer = "refused"
+    assert await move(61, subagents=3) == 4
+    assert await move(1, subagents=4) == 4
+    assert await move(58, subagents=5) == 4
+    d._relay_connector.answer = "unreachable"
+    assert await move(1) == 5
+    # Unreachable: one try after thirty seconds.
+    assert await move(29, subagents=6) == 5
+    d._relay_connector.answer = "landed"
+    assert await move(1) == 6
+
+    # A slow send in flight: still one send while helpers move, and the full
+    # number goes a minute after it lands.
+    gate = asyncio.get_running_loop().create_future()
+    d._relay_connector.gate = gate
+    assert await move(61, subagents=1) == 7
+    assert await move(1, subagents=2) == 7
+    gate.set_result(None)
+    await _settle()
+    d._relay_connector.gate = None
+    assert await move(59, subagents=3) == 7
+    assert await move(1) == 8
+    assert sends[-1][1]["working"] == strip() == 7
+
+
+@pytest.mark.asyncio
 async def test_forget_live_activity_clears_the_figures_stamp(monkeypatch):
     d = _glued(monkeypatch, _running(cost=1.0))
     _as_shape(d, monkeypatch, 2, working=1)
@@ -1694,7 +1765,8 @@ async def test_a_fleet_body_posts_the_thirteen_keys_and_never_a_title(tmp_path):
     body = {"event": "update", **_state(), "title": "Vex needs you",
             "working": 1, "needs_you": 0, "standing_by": 2,
             "cost_usd": 1.234, "tokens_k": 45,
-            "cost_usd_hour": 4.216, "tokens_k_hour": 1100}
+            "cost_usd_hour": 4.216, "tokens_k_hour": 1100,
+            live_activity.SESSIONS_KEY: 1}
     assert await conn.push_activity("dev-1", body) is True
     posted = calls[0][2]
     # `run_id` rides only when there is one, and this body has none.
@@ -1778,6 +1850,13 @@ def test_phone_fleet_state_restates_the_waiting_face():
     assert "snapshot.agents.waiting.first(" in face
     assert 'kind: "attention"' in face
     assert "nickname: agent.nickname," in face
+    # The number beside the face is the Mac's `fleet_state` sum, on both
+    # clients.
+    assert "state.working = snapshot.counts.workingWithHelpers" in fleet
+    root = Path(__file__).resolve().parents[2]
+    total = "var workingWithHelpers: Int { max(0, working) + max(0, subagents) }"
+    assert total in (root / "ios/BobPhone/Models.swift").read_text()
+    assert total in (root / "panel/Sources/BobPanel/Models.swift").read_text()
 
 
 def test_fleet_state_carries_the_per_hour_rates_only_when_said():

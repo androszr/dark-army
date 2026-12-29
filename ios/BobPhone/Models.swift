@@ -4362,6 +4362,45 @@ extension DecisionChoices {
     }
 }
 
+/// A finished card's one status on the way into main, as the Mac publishes it
+/// (`merge_spot`). Every key is tolerant; a state this build does not know
+/// reads as none.
+struct MergeSpot: Decodable, Equatable {
+    var state = ""
+    var place = 0
+    var step = ""
+    var since = 0.0
+    var why = ""
+    /// The one press the Mac offers: `next`, `review_merge` or "".
+    var action = ""
+
+    static let states: Set<String> = ["merging", "reviewing", "line", "held"]
+
+    init(state: String = "", place: Int = 0, step: String = "", since: Double = 0,
+         why: String = "", action: String = "") {
+        self.state = state
+        self.place = place
+        self.step = step
+        self.since = since
+        self.why = why
+        self.action = action
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case state, place, step, since, why, action
+    }
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        state = (try? c.decodeIfPresent(String.self, forKey: .state)) ?? ""
+        place = (try? c.decodeIfPresent(Int.self, forKey: .place)) ?? 0
+        step = (try? c.decodeIfPresent(String.self, forKey: .step)) ?? ""
+        since = (try? c.decodeIfPresent(Double.self, forKey: .since)) ?? 0
+        why = (try? c.decodeIfPresent(String.self, forKey: .why)) ?? ""
+        action = (try? c.decodeIfPresent(String.self, forKey: .action)) ?? ""
+    }
+}
+
 struct BoardCard: Decodable, Identifiable, Equatable {
     var outcomeRevision = 0
     /// How many messages the card's thread holds (`thread_count` on the
@@ -4486,6 +4525,11 @@ struct BoardCard: Decodable, Identifiable, Equatable {
     var reviewVerdict = ""
     /// What a STOP on the test limits alone waits for; `""` otherwise.
     var limitsStop = ""
+    /// The card's status on the way into main (`merge_spot`); nil where it is
+    /// ready, stopped or merged, and from an older Mac.
+    var mergeSpot: MergeSpot? = nil
+    /// The Lead following this card (`lead_label`); "" where nobody does.
+    var leadLabel = ""
     var reviewRunning = false
     /// The Mac's one fact for MERGE, Fix and Run review (`merge_offered`);
     /// absent from an older Mac is false.
@@ -4798,6 +4842,8 @@ struct BoardCard: Decodable, Identifiable, Equatable {
         case worktreePrepare = "worktree_prepare"
         case mergeState = "merge_state"
         case mergeLine = "merge_line"
+        case mergeSpot = "merge_spot"
+        case leadLabel = "lead_label"
         case reviewVerdict = "review_verdict"
         case limitsStop = "limits_stop"
         case reviewRunning = "review_running"
@@ -4890,6 +4936,8 @@ struct BoardCard: Decodable, Identifiable, Equatable {
         worktreePrepare = c.maybe(.worktreePrepare)
         mergeState = c.value(.mergeState, "")
         mergeLine = c.value(.mergeLine, "")
+        mergeSpot = c.maybe(.mergeSpot)
+        leadLabel = c.value(.leadLabel, "")
         reviewVerdict = c.value(.reviewVerdict, "")
         limitsStop = c.value(.limitsStop, "")
         reviewRunning = c.value(.reviewRunning, false)

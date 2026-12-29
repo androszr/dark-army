@@ -8,7 +8,7 @@ import json
 import time
 
 from dark_army_daemon import autopilot_view as av
-from dark_army_daemon import event_log
+from dark_army_daemon import event_log, finished_hold, merge_trip
 
 NOW = 1_800_000_000.0
 CHARTER = """# Goal: Trains
@@ -210,11 +210,26 @@ def test_trouble_from_cards_and_long_waits():
     ats = [t["at"] for t in d["trouble"]]
     assert ats == sorted(ats, reverse=True)
     assert all(t["when_words"] for t in d["trouble"])
-
-
-def test_a_short_wait_is_no_trouble():
-    d = detail([kid(1, done_at=NOW - 600, updated_at=NOW - 540)])
-    assert d["trouble"] == []
+    # A short wait is no trouble, until Dark Army can say what holds it.
+    short = [kid(1, done_at=NOW - 600, updated_at=NOW - 540),
+             kid(2, merge_state="", done_at=NOW - 360, updated_at=NOW - 360)]
+    assert detail(short)["trouble"] == []
+    held = detail(short, merge_waits={"k2": {
+        "since": NOW - 360, "words": "its agent is asking you a question"}})
+    assert [t["words"] for t in held["trouble"]] == [
+        "#2 Card 2 has waited 6 min for its merge: "
+        "its agent is asking you a question"]
+    # A project hold, on the finished step and on the ready next step.
+    hold = {"since": NOW - 360, "words": finished_hold.hold_words(
+        merge_trip.LANDING_REASON)}
+    both = detail([short[1], kid(3, column_name="backlog", merge_state="",
+                                 done_at=None)],
+                  merge_waits={"k2": hold, "k3": hold})["trouble"]
+    said = sorted(t["words"] for t in both)
+    assert said[0].startswith("#1 Card 2 has waited 6 min for its merge: "
+                              "Dark Army is testing one of its own merges")
+    assert said[1].startswith("#2 Card 3 has waited 6 min to start: "
+                              "Dark Army is testing one of its own merges")
 
 
 def test_trouble_from_the_diary():

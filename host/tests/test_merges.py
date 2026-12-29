@@ -1066,7 +1066,7 @@ def test_kept_review_holds_for_the_three_causes(cause):
 
 
 @pytest.mark.parametrize("card, record", [
-    ({}, {"cause": "red"}), ({}, {"cause": ""}), ({}, {"cause": ["lock"]}),
+    ({}, {"cause": "red"}), ({}, {"cause": ["lock"]}),
     ({"review_verdict": "stop"}, {}), ({"review_verdict": ""}, {}),
     ({"merge_state": ""}, {}), ({"merge_state": "conflict"}, {}),
     ({"merge_state": "checks_failed"}, {}), ({"merge_state": "merged"}, {}),

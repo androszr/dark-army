@@ -112,6 +112,7 @@ from . import scout_report
 from . import scouting
 from . import session_io
 from . import steering
+from . import input_draft
 from . import subprocess_env
 from . import taste_canvas
 from . import trust_marks
@@ -1091,6 +1092,17 @@ class BoardVerbsMixin:
                     row["queue_kept"] = True
                     seen_ids.add(cid)
                     cards.append(row)
+            # A finished card whose merge status moves rides every frame
+            # too, or a looked-at one stands still on its step.
+            for cid in self._merge_kept_ids():
+                if cid in seen_ids:
+                    continue
+                row = self._board.get(cid)
+                if row and row.get("column_name") == "done" \
+                        and row.get("merge_state") != "merged":
+                    row["queue_kept"] = True
+                    seen_ids.add(cid)
+                    cards.append(row)
             for row in self._board.done_since(
                     time.time() - self.BOARD_DONE_WINDOW,
                     self.BOARD_DONE_LIMIT):
@@ -1185,6 +1197,8 @@ class BoardVerbsMixin:
             # never changed in place.
             starting = frozenset(getattr(self, "_worktree_preparing", None)
                                  or ())
+            # The placed cards, read once for the frame.
+            merge_frame: dict = {}
             cards = [self._decorate_card_for_snapshot(
                 self._trim_card_for_snapshot(c), by_id, active,
                 running_by_project, running_ids, run_heads, mid_turn,
@@ -1193,7 +1207,8 @@ class BoardVerbsMixin:
                 dep_by_id=dep_by_id, dependents=dependents,
                 batch_sizes=batch_sizes, dep_running_ids=dep_running,
                 estimate_pool=estimate_pool, issue_heads=issue_heads,
-                open_turns=open_turns, starting=starting)
+                open_turns=open_turns, starting=starting,
+                merge_frame=merge_frame)
                 for c in cards]
             for card in cards:
                 card["thread_count"] = int(
@@ -1855,7 +1870,8 @@ class BoardVerbsMixin:
                                     estimate_pool=None,
                                     issue_heads: Optional[dict] = None,
                                     open_turns: Optional[set] = None,
-                                    starting: Optional[frozenset] = None
+                                    starting: Optional[frozenset] = None,
+                                    merge_frame: Optional[dict] = None
                                     ) -> dict:
         """Derived fields the board draws: nickname, closer, queue words.
 
@@ -1971,7 +1987,7 @@ class BoardVerbsMixin:
         # Review and merge (`docs/card-worktrees.md`): the four keys, where
         # non-empty, composed here and drawn verbatim by both clients.
         reviewed_tip = str(out.get("review_tip") or "")
-        self._decorate_merge(out)
+        self._decorate_merge(out, merge_frame)
         # Lead Agents asked for this card to be started. Published only
         # while the ask is fresh and the card could still take a Start —
         # a card already started, starting or finished shows no ask, so the
@@ -2631,6 +2647,7 @@ class BoardVerbsMixin:
         share_cards = (self._board.cards()
                        if any(r.get("worktree_path") for r in rows) else None)
         cards = []
+        merge_frame: dict = {}
         for row in rows:
             card = self._decorate_card_for_snapshot(
                 self._trim_card_for_snapshot(row), by_id, active,
@@ -2639,7 +2656,7 @@ class BoardVerbsMixin:
                 run_counts=run_counts, run_ledger=run_ledger,
                 dep_by_id=dep_by_id, dependents=dependents,
                 dep_running_ids=dep_running, worktree_cards=share_cards,
-                issue_heads=issue_heads)
+                issue_heads=issue_heads, merge_frame=merge_frame)
             card["thread_count"] = int(
                 thread_counts.get(card.get("id") or "", 0))
             card["run_step_count"] = int(
@@ -2744,10 +2761,16 @@ class BoardVerbsMixin:
         compose = getattr(self, "_compose_card_leads", None)
         if compose is not None:
             self._card_leads = compose()
+        chief_open = getattr(self, "_chief_session_id", None)
+        if chief_open is not None:
+            self._merge_chief_open = bool(chief_open())
         told = getattr(self, "_compose_leads_told", None)
         if told is not None:
             self._card_leads_told = told()
         await loop.run_in_executor(None, self._refresh_board_state)
+        settle = getattr(self, "_lead_settle_answered", None)
+        if settle is not None:
+            settle()
         forget = getattr(self, "_chief_forget_stops", None)
         if forget is not None:
             forget()
@@ -8487,7 +8510,8 @@ class BoardVerbsMixin:
         await self._publish_board()
         return True, "taken out of the queue"
 
-    async def move_queued_card(self, card_id: str, before_id: str) -> tuple:
+    async def move_queued_card(self, card_id: str, before_id: str,
+                               by: str = "mac") -> tuple:
         """Reorder a card already in its project's queue. `(ok, detail)`.
 
         A verb of its own for `unqueue_card`'s reason: `queue_rank` is
@@ -8502,6 +8526,10 @@ class BoardVerbsMixin:
         """
         if self._board is None:
             return False, "the board is not open"
+        current = await self._board_call("get", card_id)
+        if (current or {}).get("column_name") == "done":
+            # Do next: a finished card's place in the merge line.
+            return await self.merge_card_next(card_id, before_id, by=by)
         card, detail = await self._board_call(
             "move_queued", card_id, before_id)
         if card is None:
@@ -9632,12 +9660,14 @@ class BoardVerbsMixin:
         Dark Army itself started for this card, while that card's link is live".
         Neither surface passes a session id.
 
-        Eight refusals, in the order the code runs them, each its own sentence
+        Nine refusals, in the order the code runs them, each its own sentence
         because a person turned down needs to know which one it was: an empty
         box, a message that would run as a command, a message of more than one
         line, a message over `MAX_REPLY_CHARS`, nothing working the card, an
         assistant Dark Army cannot type at, a permission prompt already on that
-        terminal, and a *question* already on that terminal.
+        terminal, a *question* already on that terminal, and unsent words of the
+        person's in that terminal's input box (`TERMINAL_DRAFT_REFUSAL`): the
+        message is refused, never held, and nothing of the draft is touched.
 
         Four of them are not tidiness. `send_text` appends a newline, so an
         embedded one submits the head of the message at a prompt that has
@@ -9785,6 +9815,10 @@ class BoardVerbsMixin:
                         or self._questions.get(sid)
                         or self._pending_questions.get(sid))
 
+        # Never into a person's draft. Clearing Dark Army's own words takes
+        # time, so the judge and the dialogs are asked after it.
+        if not await self._input_line_ready(sid, route="card"):
+            return False, _D.TERMINAL_DRAFT_REFUSAL, "", False, ""
         if not still_clear():
             if dropped:
                 return False, lead_route.refusal_words(dropped[0]), dropped[0], False, ""
@@ -9793,8 +9827,9 @@ class BoardVerbsMixin:
                        else _D.CARD_MESSAGE_QUESTION_REFUSAL)
             return False, refusal, "question_open", False, ""
         self._lead_own_typed(sid)
-        result = await session_io.send_text(
-            pid, "", _D.INPUT_LINE_CLEAR + typed, still_clear=still_clear)
+        with steering.composing():
+            result = await session_io.send_text(
+                pid, "", _D.INPUT_LINE_CLEAR + typed, still_clear=still_clear)
         sent = bool(result and result.get("sent"))
         if not sent:
             self._lead_own_untyped(sid)
@@ -9804,9 +9839,16 @@ class BoardVerbsMixin:
                     and not self._answer_hint_on(
                         self._pty_handle_for(sid) or "")):
                 # No dialog owns the line: take the unsent words off it.
-                cleared = await session_io.send_text(
-                    pid, "", _D.INPUT_LINE_CLEAR, newline=False)
-                left = not (cleared and cleared.get("sent"))
+                # One Ctrl-U removes one drawn row, so where the box can be
+                # read, the read-back clear takes them all.
+                handle = self._draft_handle(sid)
+                if (handle and self._read_input_box(handle).state
+                        == input_draft.DRAFT):
+                    left = not await self._clear_own_words(handle, sid)
+                else:
+                    cleared = await session_io.send_text(
+                        pid, "", _D.INPUT_LINE_CLEAR, newline=False)
+                    left = not (cleared and cleared.get("sent"))
             return False, lead_route.refusal_words(dropped[0]), dropped[0], left, ""
         if not sent:
             return (False, _D._typed_nothing_refusal(result)
@@ -9906,6 +9948,14 @@ class BoardVerbsMixin:
                             or self._questions.get(sid)
                             or self._pending_questions.get(sid))
 
+            # Refused, never held, over a person's draft. These words stay
+            # unmarked (not composed): Dark Army never clears them.
+            if not await self._input_line_ready(sid, route="card"):
+                return False, _D.TERMINAL_DRAFT_REFUSAL
+            if sid in self._prompts_by_session():
+                return False, _D.PROMPT_BLOCKED_REFUSAL
+            if self._questions.get(sid) or self._pending_questions.get(sid):
+                return False, _D.CARD_MESSAGE_QUESTION_REFUSAL
             self._lead_person_words(sid)
             result = await session_io.send_text(
                 pid, "", _D.INPUT_LINE_CLEAR + typed, still_clear=still_clear)
@@ -14761,7 +14811,8 @@ class BoardVerbsMixin:
             goal, kids, events, charter_text, progress_text, now,
             merging_ids=merging, reviewing_ids=reviewing,
             permission_ids=permission, loop_readings=readings,
-            quiet_ids=quiet)
+            quiet_ids=quiet,
+            merge_waits=dict(self.__dict__.get("_goal_merge_held") or {}))
         return {"supported": True, "available": True, "reason": "",
                 "detail": detail}
 
@@ -15579,7 +15630,8 @@ class BoardVerbsMixin:
 
         With "Use more than one Claude account" off this is Main's, from the
         live Claude rows (`limits.claude_payloads` filters Grok and every
-        other account out), exactly as before. On, it is the account
+        other account out) and the remembered reading
+        (`launch_accounts.reading`). On, it is the account
         `_launch_account_for("claude", ceiling=share, unknown_holds=True)`
         chooses — the one `_flush_goal_starts` then launches on with the same
         ceiling — so the gate and the launch judge one account, at one share
@@ -15594,8 +15646,9 @@ class BoardVerbsMixin:
             self._agents_snapshot_cache or {})
         rows = [agent for group in snapshot.values() if isinstance(group, list)
                 for agent in group]
-        return goals.window_reading(limits.pick_live(
-            limits.claude_payloads(rows, account="")))
+        return goals.window_reading(launch_accounts.reading(
+            launch_accounts.MAIN_ID, limits.claude_payloads(rows, account=""),
+            self._account_ledger, time.time()))
 
     @staticmethod
     def _goal_share(goal: dict) -> int:
@@ -15675,6 +15728,8 @@ class BoardVerbsMixin:
         held_seen: dict = {}
         lapse_new: list = []
         lapse_seen = set(getattr(self, "_loop_lapse_seen", None) or ())
+        #: card id -> the hold's words: a goal's ready next step it keeps back.
+        start_held: dict = {}
         seen = dict(getattr(self, "_goal_seen", None) or {})
         try:
             running_goals = [c for c in cards if goals.goal_running(c)]
@@ -15784,9 +15839,15 @@ class BoardVerbsMixin:
                 # A project whose merges keep stopping starts nothing by
                 # itself: no start, no relaunch, no nudge. The wakes above
                 # still go, so the pilot hears a card stopped.
-                if self._auto_start_hold(goal_root, cards):
-                    continue
+                hold = self._auto_start_hold(goal_root, cards)
                 by_id = {str(c.get("id") or ""): c for c in cards}
+                if hold:
+                    step = self._goal_held_step(
+                        kids, routed, goal_root, attempts, now, by_id,
+                        active, preparing)
+                    if step:
+                        start_held[step] = hold
+                    continue
                 if routed:
                     self._decide_route_walk(
                         goal, kids, cards, by_id, pilot, active, preparing,
@@ -15798,16 +15859,7 @@ class BoardVerbsMixin:
                 # waiting in the queue, or waiting for the person's MERGE
                 # keeps the next one back: one at a time, each on top of the
                 # last.
-                busy = any(
-                    str(k.get("column_name") or "") == "in_progress"
-                    or str(k.get("queue_state") or "") == "queued"
-                    # Being split before its start (`docs/card-size.md`):
-                    # the goal's own flush takes it out of the queue.
-                    or self._split_running(k)
-                    or str(k.get("id") or "") in preparing
-                    or board_queue.run_active(k, active)
-                    or goals.awaiting_merge(k)
-                    for k in kids)
+                busy = self._goal_kids_busy(kids, active, preparing)
                 if busy:
                     continue
                 ready = [k for k in kids
@@ -15837,6 +15889,7 @@ class BoardVerbsMixin:
             self._goal_pilot_nudges = []
             return [], []
         self._goal_seen = seen
+        self._goal_start_held = start_held
         self._goal_merge_held_seen = held_seen
         self._goal_transitions = transitions
         self._remember_wake_meta(meta)
@@ -15935,6 +15988,54 @@ class BoardVerbsMixin:
                              kid, by_id, None, active or set(),
                              fetch=False)))
 
+    def _goal_kids_busy(self, kids: list, active, preparing: set) -> bool:
+        """An unrouted goal's one-at-a-time rung."""
+        return any(
+            str(k.get("column_name") or "") == "in_progress"
+            or str(k.get("queue_state") or "") == "queued"
+            # Being split before its start (`docs/card-size.md`): the
+            # goal's own flush takes it out of the queue.
+            or self._split_running(k)
+            or str(k.get("id") or "") in preparing
+            or board_queue.run_active(k, active)
+            or goals.awaiting_merge(k)
+            for k in kids)
+
+    def _route_holding(self, kids: list, active, preparing: set) -> bool:
+        """A routed goal's one-at-a-time rung (`_decide_route_walk`)."""
+        for k in kids:
+            if goals.route_replaced(k):
+                continue
+            parked = board_queue.decision_pending(k)
+            in_progress = str(k.get("column_name") or "") == "in_progress"
+            if (str(k.get("queue_state") or "") == "queued"
+                    or self._split_running(k)
+                    or str(k.get("id") or "") in preparing
+                    or (in_progress
+                        and str(k.get("link_state") or "") in (
+                            "dispatching", "live") and not parked)
+                    or (board_queue.run_active(k, active) and not parked)
+                    or (goals.awaiting_merge(k)
+                        and not self._goal_merge_left_to_person(k))):
+                return True
+        return False
+
+    def _goal_held_step(self, kids: list, routed: bool, goal_root: str,
+                        attempts: dict, now: float, by_id: dict, active,
+                        preparing: set) -> str:
+        """The next step a goal would start but for a project hold, or `""`:
+        the walks' own filters, for the telling only. Starts nothing."""
+        holding = self._route_holding if routed else self._goal_kids_busy
+        if holding(kids, active, preparing):
+            return ""
+        ready = [k for k in kids if self._goal_start_eligible(
+            k, goal_root, attempts, now, by_id, active, cooldown=False)]
+        if routed:
+            ready.sort(key=lambda k: (goals.route_place(k)
+                                      if goals.route_place(k) is not None
+                                      else 10 ** 9))
+        return str(ready[0]["id"]) if ready else ""
+
     def _decide_route_walk(self, goal: dict, kids: list, cards: list,
                            by_id: dict, pilot: str, active, preparing: set,
                            attempts: dict, now: float, starts: list,
@@ -15954,21 +16055,8 @@ class BoardVerbsMixin:
         start, the pilot hears once that the route is exhausted."""
         gid = str(goal.get("id") or "")
         goal_root = str(goal.get("root") or "")
-        for k in kids:
-            if goals.route_replaced(k):
-                continue
-            parked = board_queue.decision_pending(k)
-            in_progress = str(k.get("column_name") or "") == "in_progress"
-            if (str(k.get("queue_state") or "") == "queued"
-                    or self._split_running(k)
-                    or str(k.get("id") or "") in preparing
-                    or (in_progress
-                        and str(k.get("link_state") or "") in (
-                            "dispatching", "live") and not parked)
-                    or (board_queue.run_active(k, active) and not parked)
-                    or (goals.awaiting_merge(k)
-                        and not self._goal_merge_left_to_person(k))):
-                return
+        if self._route_holding(kids, active, preparing):
+            return
         eligible = [k for k in kids if self._goal_start_eligible(
             k, goal_root, attempts, now, by_id, active, cooldown=False)]
         ready = [k for k in eligible
@@ -16043,8 +16131,14 @@ class BoardVerbsMixin:
         presses nothing."""
         now = time.time() if now is None else now
         if not (self.board_dispatch_enabled and self.board_autostart_enabled):
+            self._goal_merge_open = {}
             return []
         tries = getattr(self, "_goal_merge_tries", None) or {}
+        #: card id -> the project hold's words, `""` for none: every step
+        #: still waiting to be pressed (`_settle_merge_waits`).
+        open_steps: dict = {}
+        # A press under way has its try counted already: still open.
+        pressing = getattr(self, "_goal_merge_pressing", None) or ()
         seen = dict(getattr(self, "_goal_merge_ships", None) or {})
         picks: list = []
         try:
@@ -16076,16 +16170,17 @@ class BoardVerbsMixin:
                     # branch whose project is already conflicting. The
                     # person's own presses stay open.
                     if (goals.auto_merge_ready(kid)
-                            and not self._auto_start_hold(
-                                kid.get("root"), cards)
                             and not self._goal_merge_busy(kid_id)
-                            and count < cap
-                            and now - last > self.GOAL_RETRY_SECONDS):
-                        picks.append(kid_id)
+                            and count - (kid_id in pressing) < cap):
+                        hold = self._auto_start_hold(kid.get("root"), cards)
+                        open_steps[kid_id] = hold
+                        if not hold and now - last > self.GOAL_RETRY_SECONDS:
+                            picks.append(kid_id)
         except Exception:
             logger.warning("autopilot merge decision failed", exc_info=True)
             return []
         self._goal_merge_ships = seen
+        self._goal_merge_open = open_steps
         return picks
 
     @staticmethod
@@ -16138,6 +16233,7 @@ class BoardVerbsMixin:
         `merge_card` pinned to the reviewed tip instead."""
         picks, self._goal_merge_candidates = (
             list(getattr(self, "_goal_merge_candidates", []) or []), [])
+        await self._settle_merge_waits(time.time())
         if not picks:
             return
         tries = dict(getattr(self, "_goal_merge_tries", None) or {})
@@ -16202,6 +16298,8 @@ class BoardVerbsMixin:
                                       - self.GOAL_RETRY_SECONDS
                                       + self.GOAL_MERGE_WAIT_SECONDS)
                     self._goal_merge_tries = tries
+                    if detail in self._FINISHED_GOING_REFUSALS:
+                        await self._note_merge_wait(card, time.time())
                 elif ok:
                     self._log_card_event(card, "autopilot_merge_started",
                                          one_way=bool(one_way))
@@ -16536,7 +16634,8 @@ class BoardVerbsMixin:
     async def _type_goal_wake(self, session_id: str, line: str) -> str:
         """Type an autopilot line into a stopped pilot's own terminal, in its
         steering lane behind anything already waiting there. `"typed"`,
-        `"busy"` (the pilot is mid-turn or a dialog owns its input line) or
+        `"busy"` (the pilot is mid-turn, a dialog owns its input line, or a
+        person's unsent words sit in its box) or
         `""` (no running goal, a Codex pilot, nothing to type at, or the
         typing refused). Never raises.
 
@@ -16550,7 +16649,14 @@ class BoardVerbsMixin:
                          if str(c.get("kind") or "") == goals.KIND_GOAL
                          and goals.goal_running(c)), None)
             if goal is None:
+                self._goal_draft_since().pop(session_id, None)
                 return ""
+            drafted = self._input_draft(session_id)
+            if not drafted and not self._own_words_in_box(
+                    self._draft_handle(session_id)):
+                # The box is clear: a later draft can be told again. Dark
+                # Army's own words that would not clear still hold the wake.
+                self._goal_draft_since().pop(session_id, None)
             if (self._reconciled_categories().get(session_id)
                     not in ("waiting", "sleeping")
                     or session_id in self._prompts_by_session()
@@ -16564,10 +16670,22 @@ class BoardVerbsMixin:
             text = " ".join(text.split()).lstrip("/ ")[:self.MAX_REPLY_CHARS]
             if not text:
                 return ""
+            if drafted:
+                self._note_draft_held(session_id, route="wake")
+                await self._goal_draft_waits(session_id, goal)
+                return "busy"
             ok, detail = await self._steer(
                 "goal_wake", session_id, {},
                 work=lambda: self._goal_wake_now(session_id, text))
+            if not ok and detail == _D.TERMINAL_DRAFT_REFUSAL:
+                await self._goal_draft_waits(session_id, goal)
+                return "busy"
+            if not ok and detail == _D.TERMINAL_WINDOW_REFUSAL:
+                # Claude Code's own window over the box: try again later,
+                # never swap the pilot for it.
+                return "busy"
             if ok:
+                self._goal_draft_since().pop(session_id, None)
                 logger.info("autopilot: woke the pilot %s of goal %s in its "
                             "terminal", session_id[:8], str(goal["id"])[:8])
                 return "typed"
@@ -16578,6 +16696,34 @@ class BoardVerbsMixin:
             logger.warning("autopilot could not type a wake into the pilot %s",
                            session_id[:8], exc_info=True)
             return ""
+
+    #: How long a draft may hold a wake before the goal's thread says so.
+    GOAL_DRAFT_NOTE_SECONDS = 300.0
+
+    def _goal_draft_since(self) -> dict:
+        """`{session_id: {"since", "told"}}` for pilots whose draft holds a
+        wake. Memory only."""
+        return self.__dict__.setdefault("_goal_draft_held", {})
+
+    async def _goal_draft_waits(self, session_id: str, goal: dict) -> None:
+        """A wake is held for unsent words in the pilot's box: logged once per
+        hold, and after `GOAL_DRAFT_NOTE_SECONDS` said once on the goal."""
+        held = self._goal_draft_since()
+        record = held.get(session_id)
+        if record is None:
+            record = held[session_id] = {"since": time.monotonic(),
+                                         "told": False}
+            logger.info("autopilot: a wake waits for the draft in the pilot "
+                        "%s's terminal", session_id[:8])
+        if (not record["told"] and time.monotonic() - record["since"]
+                >= self.GOAL_DRAFT_NOTE_SECONDS):
+            record["told"] = True
+            await self._goal_thread_note(
+                str(goal["id"]),
+                "Autopilot is waiting: there are unsent words in the pilot's "
+                "terminal. Send or clear them and it carries on.")
+            # The goal card's thread count moved: both clients are told.
+            await self._publish_board()
 
     async def _goal_wake_now(self, session_id: str, text: str) -> tuple:
         """`_type_goal_wake`'s typing, at its turn in the lane: the dialog
@@ -16599,9 +16745,14 @@ class BoardVerbsMixin:
             pid = self._roster_pid(session_id)
         if not pid:
             return False, _D.CARD_MESSAGE_NO_PID_REFUSAL
+        if not await self._input_line_ready(session_id, route="wake"):
+            return False, _D.TERMINAL_DRAFT_REFUSAL
+        if not clear():
+            return False, _D.PROMPT_BLOCKED_REFUSAL
         self._lead_own_typed(session_id)
-        result = await session_io.send_text(
-            pid, "", _D.INPUT_LINE_CLEAR + text, still_clear=clear)
+        with steering.composing():
+            result = await session_io.send_text(
+                pid, "", _D.INPUT_LINE_CLEAR + text, still_clear=clear)
         if not (result and result.get("sent")):
             self._lead_own_untyped(session_id)
             return False, (_D._typed_nothing_refusal(result)
@@ -16624,7 +16775,9 @@ class BoardVerbsMixin:
                 return ""
             if (self._reconciled_categories().get(session_id)
                     not in ("waiting", "sleeping")
-                    or session_id in self._prompts_by_session()):
+                    or session_id in self._prompts_by_session()
+                    # Closing the tab would lose the person's unsent words.
+                    or self._input_draft(session_id)):
                 return "busy"
             gid = str(goal["id"])
             ok, detail = await self.close_session_terminal(
@@ -22328,12 +22481,13 @@ class BoardVerbsMixin:
         except (TypeError, ValueError):
             return 0.0
 
-    def _review_merge_line(self, root: str = "", joining: str = "") -> list:
+    def _review_merge_line(self, root: str = "", joining: str = "",
+                           hand: Optional[dict] = None) -> list:
         """The card ids waiting their turn for Review & merge, in
         `merge_order`'s order. With `root`, that project's line only; an entry
         from before `root` was recorded is counted in every line until the
         next pass fills it in. `joining` is a card not yet in the line, placed
-        as a press arriving now."""
+        as a press arriving now; `hand` asks under another hand order."""
         waiting = getattr(self, "_card_press_waiting", None) or {}
         now = time.time()
         rows = []
@@ -22345,12 +22499,12 @@ class BoardVerbsMixin:
             where = str(entry.get("root") or "")
             if root and where and where != root:
                 continue
-            rows.append(self._line_row(str(cid), entry, root))
+            rows.append(self._line_row(str(cid), entry, root, hand=hand))
         if joining and all(row.id != joining for row in rows):
             round_ = (getattr(self, "_review_merge_rounds", None)
                       or {}).get(joining)
             rows.append(self._line_row(joining, {"round": round_}, root,
-                                       since=now))
+                                       since=now, hand=hand))
         return merge_order.order(rows, now)
 
     async def _review_merge_turn_taken(self, card_id: str, root: str) -> bool:
@@ -22419,6 +22573,9 @@ class BoardVerbsMixin:
             since = self._press_since(held)
         else:
             since = 0.0 if int(round_ or 0) > 0 else time.time()
+        self._merge_hold_reasons = {
+            k: v for k, v in (getattr(self, "_merge_hold_reasons", None)
+                              or {}).items() if k != card_id}
         waiting[card_id] = {"verb": "review_merge", "tip": "",
                             "since": since, "why": "queued",
                             "round": int(round_ or 0),
@@ -22460,10 +22617,12 @@ class BoardVerbsMixin:
     def _finished_card_sessions_sync(self, card) -> list:
         """The live sessions holding this Done card that have **finished**:
         the card's own session and any live session in its folder, every
-        one of them in the sleeping or finished bucket. **Executor.** `[]`
-        when there is none, or when any of them is still working or waiting
-        on a person, or a launch is under way — the press then refuses as
-        before. Read off the cached agents snapshot; the close re-checks."""
+        one of them in the sleeping or finished bucket, or the card's own
+        with nothing open on it (`_own_agent_open_sync`: flagged, or its
+        Stop lost). **Executor.** `[]` when there is none, or when any of
+        them is still working or waiting on a person, or a launch is under
+        way — the press then refuses as before. Read off the cached agents
+        snapshot; the close re-checks."""
         if not isinstance(card, dict) \
                 or str(card.get("column_name") or "") != "done" \
                 or str(card.get("link_state") or "") == "dispatching":
@@ -22496,7 +22655,9 @@ class BoardVerbsMixin:
                     where == base or where.startswith(base + os.sep)))
                 if sid != own and not inside:
                     continue
-                if bucket not in ("sleeping", "finished"):
+                if bucket not in ("sleeping", "finished") and (
+                        sid != own
+                        or self._own_agent_open_sync(card, row, bucket)):
                     return []
                 if sid not in found:
                     found.append(sid)
@@ -22573,7 +22734,10 @@ class BoardVerbsMixin:
             await self._publish_board()
             return True, merges.CLOSING_FINISHED_NOTE
         for sid in sids:
-            ok, detail = await self.close_session_terminal(sid)
+            result = await self._close_finished_agent(card, sid)
+            if result is None:
+                return None
+            ok, detail = result
             if not ok:
                 return False, detail
         waiting = dict(getattr(self, "_card_press_waiting", None) or {})
@@ -22592,6 +22756,10 @@ class BoardVerbsMixin:
             left = {root: tuple(i for i in ids if i != card_id)
                     for root, ids in hand.items()}
             self._merge_hand_order = {r: ids for r, ids in left.items() if ids}
+        reasons = getattr(self, "_merge_hold_reasons", None) or {}
+        if card_id in reasons:
+            self._merge_hold_reasons = {
+                k: v for k, v in reasons.items() if k != card_id}
         waiting = getattr(self, "_card_press_waiting", None) or {}
         if card_id in waiting:
             self._card_press_waiting = {
@@ -22666,6 +22834,8 @@ class BoardVerbsMixin:
         self._standing_hold_sync()
         if self._restart_hold() in HELD:
             return
+        if getattr(self, "_merge_hand_order", None) and self._board is not None:
+            await self._merge_order_tidy()
         waiting = getattr(self, "_card_press_waiting", None) or {}
         if not waiting or self._board is None:
             return
@@ -23299,6 +23469,9 @@ class BoardVerbsMixin:
             "hand_order": {
                 root: list(ids) for root, ids in (getattr(
                     self, "_merge_hand_order", None) or {}).items()},
+            # And why a placed card waits; an older build ignores the key.
+            "hand_reasons": dict(getattr(self, "_merge_hold_reasons", None)
+                                 or {}),
             # SHIPs whose merge is under way, and what each press remembers.
             "landing": dict(getattr(self, "_review_merge_landing", None)
                             or {}),
@@ -23424,6 +23597,12 @@ class BoardVerbsMixin:
                    if isinstance(ids, list) and ids
                    and all(isinstance(i, str) for i in ids)},
                 **(getattr(self, "_merge_hand_order", None) or {})}
+        words = raw.get("hand_reasons")
+        if isinstance(words, dict):
+            self._merge_hold_reasons = {
+                **{str(cid): merges.public_text(w, 80)
+                   for cid, w in words.items() if isinstance(w, str) and w},
+                **(getattr(self, "_merge_hold_reasons", None) or {})}
         # A landing cut in the middle is done again from the beginning.
         landing = raw.get("landing")
         if isinstance(landing, dict):
@@ -23472,6 +23651,20 @@ class BoardVerbsMixin:
             for cid in ids if isinstance(ids, list) else ():
                 if isinstance(cid, str) and cid:
                     self._note_cut_short(cid, landed)
+        # A wait is timed from now: the minutes Dark Army was down are
+        # nobody's. A press's `since` is its place in the line and stays.
+        self._card_press_waiting = {
+            cid: ({**entry, "held_since": now}
+                  if "held_since" in entry or entry.get("why") != "queued"
+                  else entry)
+            for cid, entry in
+            (getattr(self, "_card_press_waiting", None) or {}).items()}
+        self._review_merge_pending = {
+            cid: {**entry,
+                  **({} if entry.get("lanes") else {"since": now}),
+                  **({"held_since": now} if "held_since" in entry else {})}
+            for cid, entry in
+            (getattr(self, "_review_merge_pending", None) or {}).items()}
         if restored:
             logger.info("review+merge: took back %d in-flight piece(s) "
                         "after a restart", restored)
@@ -23852,6 +24045,12 @@ class BoardVerbsMixin:
         if line:
             # The numbers on the waiting cards follow the order.
             parts.append("o:" + ",".join(line))
+        parts += sorted(
+            f"mo:{root}:{','.join(ids)}" for root, ids in
+            (getattr(self, "_merge_hand_order", None) or {}).items())
+        parts += sorted(
+            f"mr:{k}:{v}" for k, v in
+            (getattr(self, "_merge_hold_reasons", None) or {}).items())
         parts += sorted(f"r:{k}:{v.get('room_until')}" for k, v in
                         (getattr(self, "_card_press_waiting", None)
                          or {}).items() if (v or {}).get("room"))
@@ -24065,7 +24264,26 @@ class BoardVerbsMixin:
             note += merges.KEPT_REVIEW_SUFFIX
         return note
 
-    def _decorate_merge(self, out: dict) -> None:
+    def _merge_kept_ids(self) -> list:
+        """The cards whose merge status moves: under way, pressed, placed or
+        followed by a Lead. Those in Done ride every frame."""
+        ids: list = []
+        for attr in ("_merging", "_review_merge_pending",
+                     "_card_press_waiting", "_card_leads"):
+            ids += list(getattr(self, attr, None) or {})
+        ids += [cid for cid, entry in
+                list((getattr(self, "_consults", None) or {}).items())
+                if (entry or {}).get("purpose") in ("review", "review_merge")]
+        for row in (getattr(self, "_merge_hand_order", None) or {}).values():
+            ids += row
+        for head, batch in (getattr(self, "_review_batches", None)
+                            or {}).items():
+            if head in ids:
+                ids += batch["cards"]
+        return list(dict.fromkeys(ids))
+
+    def _decorate_merge(self, out: dict,
+                        frame: Optional[dict] = None) -> None:
         """Publish the card's four review-and-merge keys where non-empty and
         take the stored bookkeeping off the copy: `merge_state` (with
         `merging` while the task runs), `merge_line`, `review_verdict` and
@@ -24184,6 +24402,16 @@ class BoardVerbsMixin:
                     out["merge_fix_session_id"] = fixer
                 out["merge_offered"] = False
                 out["review_merge_offered"] = False
+        # A finished card's one status on the way into main (`merge_spot`).
+        spot = None
+        if str(out.get("column_name") or "") == "done" \
+                and str(out.get("worktree_branch") or ""):
+            try:
+                spot = self._merge_spot(out, frame)
+            except Exception:
+                logger.debug("merge_spot could not be composed", exc_info=True)
+        if spot:
+            out["merge_spot"] = spot
 
     # -- Remembering the branch of a card finished before this existed --
 
@@ -25907,6 +26135,11 @@ class BoardVerbsMixin:
     def set_account_handoff_enabled(self, on) -> None:
         """The hand-off switch (`account_handoff.py`). Off by default."""
         self.account_handoff_enabled = on is True
+
+    def set_account_early_move_enabled(self, on) -> None:
+        """The person's switch for moving the Chief Agent and Lead Agents
+        before their account's limit. On unless turned off."""
+        self.account_early_move_enabled = on is not False
 
     def set_launch_account_choice(self, choice) -> None:
         """"Sessions start on": `auto`, `main` or an account id."""
