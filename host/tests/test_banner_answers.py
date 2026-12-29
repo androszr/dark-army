@@ -787,6 +787,24 @@ def test_a_reply_is_the_persons_own_words(rig, result, noted):
         [(("s1", "neither\r"),)] if noted else [])
 
 
+def test_queued_ending_is_not_called_sent(rig):
+    rig.daemon.answer_question.return_value = (True,
+                                               steering.STEER_QUEUED_NOTE)
+    rig.press("answer", rig.ask(), "1")
+    removed = list(rig.center.removed)
+    rig.wait(5)
+    assert rig.events[-1][1]["outcome"] == "queued"
+    assert rig.posted("bob.failed") == []
+    assert "bob.failed:s1" not in rig.center.removed[len(removed):]
+    rig.app.on_answer_lost("s1", "The terminal said no.")
+    (notice,) = rig.posted("bob.failed")
+    assert notice.title == "Your answer did not arrive"
+    assert "The terminal said no." in notice.body
+    rig.app._settings["notification_banners"] = False
+    rig.app.on_answer_lost("s1", "again")
+    assert len(rig.posted("bob.failed")) == 1
+
+
 def test_undo_sends_nothing(rig):
     rig.press("answer", rig.ask(), "1")
     undo_ident, undo = rig.center.added[-1]

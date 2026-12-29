@@ -16,7 +16,7 @@ from dark_army_daemon import api_server as api_mod
 from dark_army_daemon import daemon as dm
 from dark_army_daemon import daemon_steering, session_io, steering
 from dark_army_daemon.api_server import ApiServer, _Request
-from tests.test_steering_daemon import World
+from tests.test_steering_daemon import World, endings
 from tests.test_steering_recovery import _age, _rows
 
 STOPPED = {"s1": "waiting"}
@@ -124,8 +124,17 @@ async def test_the_sender_still_waiting_is_told(world, monkeypatch):
     release, first, second = await _two_waiting(world, monkeypatch)
     await world.d.cancel_waiting_message("s1", _items(world)[1]["message_id"])
     assert await second == (False, steering.STEER_CANCELLED)
+    # One already answered "queued" and then taken back tells nobody.
+    lost = []
+    world.d._observers.append(SimpleNamespace(
+        on_answer_lost=lambda sid, why: lost.append(sid)))
+    monkeypatch.setattr(steering, "STEER_REPLY_WAIT_SECONDS", 0.01)
+    assert await _say(world, "third") == (True, steering.STEER_QUEUED_NOTE)
+    await world.d.cancel_waiting_message("s1", _items(world)[1]["message_id"])
     release.set()
     await first
+    await endings(world.d)
+    assert lost == []
 
 
 @pytest.mark.asyncio

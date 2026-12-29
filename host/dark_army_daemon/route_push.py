@@ -61,6 +61,37 @@ ANSWER_NEED = "Open the card and press Send again"
 ANSWER_NEED_WINDOW = "Close the window in its terminal, then press Send again"
 
 
+#: The same buzz for an answer no card holds: it names the session only.
+SESSION_ANSWER_NEED = "Open it to see what is waiting"
+
+
+def session_answer_not_arrived(daemon, session_id: str, device: str) -> str:
+    """Buzz the one phone that sent an answer which was refused after a wait,
+    behind `answer_not_arrived`'s gates. Fixed words, the session id and the
+    work's name: never the question, the answer or the reason."""
+    if not getattr(daemon, "phone_push_enabled", True):
+        return "push_off"
+    if not getattr(daemon, "remote_access_enabled", False):
+        return "remote_off"
+    connector = getattr(daemon, "_relay_connector", None)
+    if connector is None:
+        return "no_connector"
+    try:
+        loop = asyncio.get_running_loop()
+    except RuntimeError:
+        return "no_loop"
+    if device not in relay.channel_ids() or relay.push_token(device) is None:
+        return "no_devices"
+    body = {"title": ANSWER_TITLE, "badge": daemon._needs_you_count(),
+            "kind": "attention", "session_id": str(session_id),
+            "need": SESSION_ANSWER_NEED}
+    work = str(daemon._compose_push_work([{"session_id": session_id}]) or "")
+    if work:
+        body["work"] = work
+    loop.create_task(connector.push_alert(device, body))
+    return "sent:1"
+
+
 def answer_not_arrived(daemon, card: dict, window: bool) -> str:
     """Buzz every token-holding phone once for `card`, behind `send`'s gates
     and answering with its words. A receipt, where the decision diary can

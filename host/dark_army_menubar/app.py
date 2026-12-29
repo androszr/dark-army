@@ -1611,6 +1611,15 @@ class BobCompanionApp(rumps.App, DaemonObserver):
             return
         callAfter(self._post_alerts, alerts)
 
+    def on_answer_lost(self, session_id: str, why: str) -> None:
+        """An answer that waited was refused. Arrives on the daemon's loop."""
+        callAfter(self._post_answer_lost, session_id, why)
+
+    def _post_answer_lost(self, session_id: str, why: str) -> None:
+        if self._settings["notification_banners"]:
+            self._notifier.post_failed(
+                session_id, banner_answers.ending(False, why)[1])
+
     def _post_settings_shrink_notice(self, finding) -> bool:
         """Main thread. One banner for a launch that found the settings cut
         down, then the memory so the next launch in that state stays quiet.
@@ -1931,10 +1940,13 @@ class BobCompanionApp(rumps.App, DaemonObserver):
         self._held_timer_sync()
 
     def _answer_ended(self, answer, outcome: str, sentence: str) -> None:
-        """The one place an answer is over. Every ending but "sent" and
-        "undone" posts one notification. Safe off the main thread: the
-        notification centre and analytics both are."""
+        """The one place an answer is over. Every ending but "sent", "undone"
+        and "queued" (not typed yet: `on_answer_lost` speaks if it is refused)
+        posts one notification. Safe off the main thread: the notification
+        centre and analytics both are."""
         self._track_answer(answer.kind, outcome, answer.own_words)
+        if outcome == "queued":
+            return
         if outcome == "sent":
             self._notifier.remove(notifier.failed_ident(answer.session_id))
         elif outcome != "undone":

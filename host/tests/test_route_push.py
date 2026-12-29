@@ -125,3 +125,21 @@ async def test_push_alert_joins_only_a_listed_route(connector):  # noqa: F811
         assert await conn.push_alert("dev-1", dict(base, route=route))
     sent = [posted.get("route") for posted in calls]
     assert sent == ["scouting", "worktrees", None, None, None, None]
+
+
+def test_queued_ending_buzz_is_a_closed_set(monkeypatch):
+    d = _daemon(_compose_push_work=lambda pending: "The card")
+    monkeypatch.setattr(relay, "channel_ids", lambda: ["d1", "d2"])
+    monkeypatch.setattr(relay, "push_token", lambda did: "tok")
+
+    async def go():
+        word = route_push.session_answer_not_arrived(d, "sid-1", "d2")
+        await asyncio.sleep(0)
+        await asyncio.sleep(0)
+        return word
+
+    assert asyncio.run(go()) == "sent:1"
+    assert d._relay_connector.calls == [("d2", {
+        "title": "Your answer did not arrive", "badge": 2,
+        "kind": "attention", "session_id": "sid-1", "work": "The card",
+        "need": "Open it to see what is waiting"})]

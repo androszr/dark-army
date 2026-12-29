@@ -551,6 +551,8 @@ async def send(daemon, answer: Answer) -> tuple:
 
 def ending(ok, detail) -> tuple:
     """`(outcome, sentence)` for what the daemon answered."""
+    if ok and detail == steering.STEER_QUEUED_NOTE:
+        return "queued", ""           # not typed yet: not called sent
     if ok:
         return "sent", ""
     sentence = plain(detail, 300)

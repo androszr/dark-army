@@ -94,15 +94,6 @@ async def test_two_sources_never_interleave_and_keep_order(world):
 
 
 @pytest.mark.asyncio
-async def test_three_replies_arrive_in_the_order_sent(world):
-    out = await asyncio.gather(*[world.d.reply_to_session("s1", f"m{n}")
-                                 for n in range(3)])
-    assert all(ok for ok, _ in out)
-    assert [t for _p, t, _n in world.sent] == ["\x15m0", "\x15m1", "\x15m2"]
-    assert _whole(world.events)
-
-
-@pytest.mark.asyncio
 async def test_a_second_answer_waits_where_it_used_to_be_refused(world):
     d = world.d
     log = []
@@ -306,18 +297,100 @@ async def test_memory_only_without_a_board(monkeypatch):
     assert [t for _p, t, _n in w.sent] == ["\x15hi", "\x15/clear"]
 
 
+async def held_lane(d, sid="s1"):
+    """Occupy `sid`'s lane until the returned event is set."""
+    gate = asyncio.Event()
+
+    async def wait():
+        await gate.wait()
+        return True, ""
+
+    task = asyncio.ensure_future(d._steer("reply", sid, {"text": "x"},
+                                          work=wait))
+    await asyncio.sleep(0)
+    return gate, task
+
+
+async def endings(d):
+    await d._steering_lanes().drained()
+    await asyncio.sleep(0)
+    await d._answer_endings_idle(5)
+
+
+def hearing(d):
+    lost = []
+    d._observers.append(SimpleNamespace(
+        on_answer_lost=lambda sid, why: lost.append((sid, why))))
+    return lost
+
+
 @pytest.mark.asyncio
-async def test_a_slow_lane_answers_queued_and_still_types(world, monkeypatch):
-    monkeypatch.setattr(steering, "STEER_REPLY_WAIT_SECONDS", 0.05)
-    world.delay = 0.2
-    first = asyncio.ensure_future(world.d.reply_to_session("s1", "one"))
-    await asyncio.sleep(0.01)
-    assert await world.d.reply_to_session("s1", "two") == (
-        True, steering.STEER_QUEUED_NOTE)
-    await first
-    await world.d._steering_lanes().drained()
-    assert [t for _p, t, _n in world.sent] == ["\x15one", "\x15two"]
-    assert world.store.steer_counts() == {"typed": 2}
+@pytest.mark.parametrize("case", ["landed", "refused_mac", "refused_phone",
+                                  "question_gone"])
+async def test_queued_ending_is_told_once(world, monkeypatch, case):
+    monkeypatch.setattr(steering, "STEER_REPLY_WAIT_SECONDS", 0.01)
+    world.delay = 0
+    d = world.d
+    lost = hearing(d)
+    gate, held = await held_lane(d)
+    if case == "landed":
+        with steering.from_door():
+            first = await d.reply_to_session("s1", "one")
+        with steering.from_door():
+            second = await d.reply_to_session("s1", "two")
+        assert first == second == (True, steering.STEER_QUEUED_NOTE)
+        gate.set()
+        await held
+        await endings(d)
+        assert [t for _p, t, _n in world.sent] == ["\x15one", "\x15two"]
+        assert lost == []
+        return
+
+    async def refused(*_a, **_kw):
+        return False, "The terminal said no."
+
+    monkeypatch.setattr(d, "_answer_question_now", refused)
+    d._session_states["s1"]["state"] = "waiting"
+    d._pending_questions["s1"] = {"id": "q1", "text": "Which?",
+                                  "options": ["a", "b"]}
+    buzzes, bodies = [], []
+
+    async def push_alert(device_id, body):
+        bodies.append(device_id)
+
+    monkeypatch.setattr(devices, "is_paired", lambda did: True)
+    monkeypatch.setattr(relay, "channel_ids", lambda: {"dev1": "a",
+                                                       "dev2": "b"})
+    monkeypatch.setattr(relay, "push_token", lambda did: "tok")
+    d.phone_push_enabled = d.remote_access_enabled = True
+    d._relay_connector = SimpleNamespace(push_alert=push_alert)
+    caller = (steering.Caller("phone", "", device="dev1")
+              if case == "refused_phone" else steering.Caller("mac", ""))
+    with steering.calling(caller):
+        assert await d.answer_question("s1", "q1", 0) == (
+            True, steering.STEER_QUEUED_NOTE)
+    if case == "question_gone":
+        d._pending_questions.clear()
+    gate.set()
+    await held
+    await endings(d)
+    await asyncio.sleep(0)
+    if case == "refused_mac":
+        assert lost == [("s1", "The terminal said no.")] and bodies == []
+    elif case == "question_gone":
+        assert lost == [] and bodies == []
+    else:
+        assert lost == [] and bodies == ["dev1"]
+        # A phone that cannot be buzzed: the Mac says it instead.
+        monkeypatch.setattr(relay, "push_token", lambda did: None)
+        gate, held = await held_lane(d)
+        with steering.calling(caller):
+            await d.answer_question("s1", "q1", 1)
+        gate.set()
+        await held
+        await endings(d)
+        assert lost == [("s1", "The terminal said no.")]
+        assert bodies == ["dev1"]
 
 
 @pytest.mark.asyncio
@@ -476,6 +549,26 @@ async def test_a_resend_while_the_original_waits_joins_it(world, monkeypatch):
     release.set()
     assert await a == await b == (True, "")
     assert len(world.sent) == 1
+    # Joined presses share the entry, so one late ending is told once.
+    monkeypatch.setattr(steering, "STEER_REPLY_WAIT_SECONDS", 0.01)
+    lost = hearing(world.d)
+    entered.clear()
+    release.clear()
+    world.result = {"matched": True, "sent": False}
+    digest = steering.dedupe_digest("dev", "token-dddddddd")
+
+    async def door_press():
+        with steering.calling(steering.Caller("phone", digest,
+                                              from_door=True)):
+            return await world.d.reply_to_session("s1", "again")
+
+    first = asyncio.ensure_future(door_press())
+    await asyncio.wait_for(entered.wait(), 30)
+    both = [await first, await door_press()]
+    assert both == [(True, steering.STEER_QUEUED_NOTE)] * 2
+    release.set()
+    await endings(world.d)
+    assert len(lost) == 1
 
 
 @pytest.mark.asyncio

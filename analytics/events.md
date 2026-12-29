@@ -71,6 +71,7 @@ anonymous `distinct_id`.
 | `card_decision_requested` | a card parks a one-way question | `status`, `count` (choices read, 0 to 4) | How often is a person's call needed? | mapped |
 | `card_decision_answered` | the person answers it | `duration_seconds`, `outcome` (`recommended` / `other` / `own_words` / `none`) | Are decisions answered or left? | mapped |
 | `card_answer_delivered` | a send of a card's answer to its agent settles, or the agent had ended (daemon) | `outcome` (`arrived` / `working` / `unconfirmed` / `not_sent` / `ended` / `waiting`), `by` (`person` / `lead`), `again`, `seconds` (from send to turn, absent otherwise), `buzzed` (bool, the phone was told) | Do answers reach the agent, and is Send again used? | live |
+| `answer_ended_late` | a caller was told its answer is queued and the answer's real ending is in (daemon) | `outcome` (landed / refused / moot), `sender` (mac / phone / list / lead / chief), `told` (notice / buzz / put_back / chat / none), `restart` (bool) | How often does an answer that had to wait end up refused, and is its sender told? | live |
 | `manual_check_flagged` | a run hands back a manual check | — | How much is left for people to check by hand? | mapped |
 | `manual_check_recorded` | a person records Passed or Failed | `status` | How often do manual checks fail? | mapped |
 | `card_work_recorded` | a run's work record is collected | `files`, `added`, `removed`, `delegations`, `research`, `risk`, `procedure`, `procedure_missed` | How big is a typical card's change, and did its run keep the procedure? | mapped |
@@ -257,7 +258,7 @@ The failures above are `card_start_failed`, `card_merge_blocked`,
 
 | Event | When it fires | Properties | Question it answers | Status |
 |---|---|---|---|---|
-| `outside_answer_ended` | an answer given from a notification is over: sent, undone, or lost (daemon, from the menu-bar app) | `kind` (permission / question / offer), `outcome` (sent / undone / stale / refused / failed), `own_words` (bool) | Are asks answered from a notification, and how often is such an answer taken back or lost? | live |
+| `outside_answer_ended` | an answer given from a notification is over: sent, undone, or lost (daemon, from the menu-bar app) | `kind` (permission / question / offer), `outcome` (sent / undone / stale / refused / failed / queued), `own_words` (bool) | Are asks answered from a notification, and how often is such an answer taken back or lost? | live |
 | `away_outage_raised` | the away link has failed for five minutes and the panel's line appears (daemon) | `reason` (`no_answer` / `refused` / `error` / `no_pass` / `unconfigured` / `bad_address`), `notice` (bool: the notice was handed to the menu-bar app, which may still drop it: banners off or not authorized) | Does the away link still break unseen, and why? | live |
 | `away_outage_cleared` | that line goes, on recovery or Away access off (daemon) | `reason`, `duration_seconds` | For how long is the away link broken? | live |
 | `relay_address_refused` | a stored relay address that could never work is ignored, once per process and lane (daemon) | `lane` (`mailbox` / `socket`), `where` (`load` / `save`), `kept` (`last_good` / `none`) | Is anything still writing bad addresses? | live |

@@ -28,6 +28,40 @@ on its own lane runs it inline (`running_key`), so there is no self-deadlock.
 The note reaches the Mac panel as a plain success (it drops a 200's detail);
 the agent detail lists them (see the section on the agent detail, below).
 
+**The real ending.** `STEER_QUEUED_NOTE` says the words wait and are not typed
+yet. A caller told so leaves a watcher on the entry
+(`daemon_answer_ending.py`; joined presses share the entry, so one ending is
+told once). Cancelled, a row the next launch will judge and a line still held
+for a draft say nothing. Otherwise a refusal is told to whoever sent it, and
+nothing is sent again by itself:
+
+- **The person** (`answer`, `permission_key`, or a `reply` through a person's
+  door): told only while the question is still the open one (the prompt still
+  unanswered, the session still held). The phone that sent it is buzzed
+  (`route_push.session_answer_not_arrived`); any other press, or a phone that
+  cannot be buzzed, gets the Mac's "Your answer did not arrive"
+  (`on_answer_lost`, behind the notification switch).
+- **The question list** (`Entry.late` `to: queue`): the question goes back with
+  its number and the person is told as above. One taken back meanwhile is
+  neither put back nor told, also when its asker withdraws it while the answer
+  is in flight. A routed question has one owner: the route is linked to the
+  restored item (the person) and does not climb, and a Chief Agent who was told
+  "the person answered" is told it did not arrive. A line leaving a Lead's
+  queue undoes its hand-off record and the Chief Agent gets the note of an
+  immediate refusal.
+- **A Lead or the Chief Agent** (`to: lead`, `message`, `answer`, `pick`): the
+  card note and a line in its chat (the Chief Agent: his next briefing), also
+  for a reply that said the answer did not reach the agent (that sentence
+  alone). Words that may be in the terminal (interrupted, a partial burst, a
+  part-taken line) "may only partly have landed", never "not typed". The
+  judge's `_lead_words_dropped` marks the act `told`, so it is said once.
+
+A note to the Chief Agent is held (`held_notes`), so the first look after a
+launch keeps it. A Grok Allow or Deny ends when Grok records it
+(`Entry.confirm`), not when the key is pressed. In `chief_queue_answer` a
+group with one waiting and one refused answers `answered N; <reason>; ...`,
+the waiting one not counted: an older iPhone reads that shape.
+
 ## Kinds
 
 | Kind | Durable | Replayed after a restart | Journal |
@@ -116,6 +150,19 @@ dropped. A negative age is stale. A replay re-runs its verb's guards, and a
 replayed `card_ask` re-checks a live Claude channel and refuses otherwise: it
 **never** consults, so recovery is never a launcher. It is idempotent. A
 replayed entry from a device removed since is not typed (*The table*).
+
+`late` rides the payload beside `from_door` (an older build ignores it,
+`steer_resolve` blanks it), so a restart still tells the sender: `not_delivered`,
+`interrupted` and `own` rows are told before they are resolved (an `own` answer
+is also listed as "may only partly have landed"), and a replayed entry is
+watched from the start. A listed question whose answer is replayed keeps its
+number. The person's notice is held, at most 60 s, until the roster has been
+read and, for a phone, the relay connector exists (both start after recovery);
+what was never read is not taken as gone. A card kind already carries the
+queue's own note, so no second one is written. A Lead's channel is not back
+yet then: the card note is written at once
+and its line is tried every 5 s for 60 s. Shutdown waits up to 1 s for tellings
+under way, so a Lead's memory-only act is told before the process ends.
 
 ## The phone's mark and the Mac twin
 
