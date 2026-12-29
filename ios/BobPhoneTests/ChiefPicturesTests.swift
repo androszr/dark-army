@@ -41,6 +41,8 @@ final class ChiefPicturesTests: XCTestCase {
         var parts = false
         var sending = false
         var scrolledUp = false
+        /// Every queued question put off until later.
+        var snoozed = false
         /// Two messages on their way out: one going, one refused.
         var outgoing = false
     }
@@ -73,6 +75,9 @@ final class ChiefPicturesTests: XCTestCase {
         Scene(name: "questions-parts", screen: .questions, items: 1, parts: true),
         Scene(name: "questions-sending", screen: .questions, items: 2, sending: true),
         Scene(name: "questions-empty", screen: .questions),
+        Scene(name: "queue-snoozed", screen: .questions, items: 1, snoozed: true),
+        Scene(name: "queue-his-question", screen: .questions, ask: "question", items: 2),
+        Scene(name: "queue-offline", screen: .questions, silent: true, items: 2),
         Scene(name: "ask-question", talk: ["reply"], ask: "question"),
         Scene(name: "ask-permission", talk: ["reply"], ask: "permission"),
         Scene(name: "card-question", talk: ["question"], items: 1),
@@ -101,7 +106,7 @@ final class ChiefPicturesTests: XCTestCase {
         guard let outPath = env["DARK_ARMY_LOOK_OUT"], !outPath.isEmpty else {
             throw XCTSkip("Set DARK_ARMY_LOOK_OUT to draw the chats.")
         }
-        XCTAssertEqual(Self.scenes.count, 38)
+        XCTAssertEqual(Self.scenes.count, 41)
         let variant = env["DARK_ARMY_LOOK_VARIANT"] ?? "glass"
         let out = URL(fileURLWithPath: outPath, isDirectory: true)
         try FileManager.default.createDirectory(at: out, withIntermediateDirectories: true)
@@ -139,6 +144,7 @@ final class ChiefPicturesTests: XCTestCase {
                 "options": [["label": "The new one (Recommended)", "detail": "Faster"],
                             ["label": "The old one", "detail": "Known"]],
             ]
+            if scene.snoozed { item["snoozed_until"] = now + 3600 }
             if scene.parts {
                 item["questions"] = [
                     ["header": "Name", "question": "What is it called?",
@@ -305,7 +311,9 @@ final class ChiefPicturesTests: XCTestCase {
 
     private func view(_ scene: Scene, _ client: PhoneClient) -> AnyView {
         switch scene.screen {
-        case .chief:
+        case .chief, .questions:
+            // The Queue side is the real tab, asked for before it stands.
+            if scene.screen == .questions { PhoneRouter.shared.openQuestions() }
             return AnyView(NavigationStack {
                 CommView(client: client, selected: true, chief: true)
                     .modifier(PhoneTopBar(tab: .chief, answersSignals: true, client: client,
@@ -316,10 +324,6 @@ final class ChiefPicturesTests: XCTestCase {
         case .lead, .noLead:
             return AnyView(NavigationStack {
                 CommView(client: client, selected: true).toolbar(.hidden, for: .navigationBar)
-            })
-        case .questions:
-            return AnyView(NavigationStack {
-                ChiefQuestionsPage(client: client, page: .chief)
             })
         case .working:
             return AnyView(WorkingSheet(client: client, session: chief, openHelper: { _ in })
@@ -369,6 +373,7 @@ final class ChiefPicturesTests: XCTestCase {
         window.rootViewController = UIHostingController(rootView: AnyView(content))
         window.makeKeyAndVisible()
         defer {
+            _ = PhoneRouter.shared.takeQueue()
             window.endEditing(true)
             window.isHidden = true
             window.rootViewController = nil

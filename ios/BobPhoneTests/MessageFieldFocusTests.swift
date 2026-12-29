@@ -19,6 +19,7 @@ final class MessageFieldFocusTests: XCTestCase {
         ChatChrome.shared.fieldOwner = ""
         ChatChrome.shared.jumpLabel = ""
         ChatChrome.shared.standIn = ""
+        _ = PhoneRouter.shared.takeQueue()
         try await super.tearDown()
     }
 
@@ -81,6 +82,169 @@ final class MessageFieldFocusTests: XCTestCase {
         windows.append(window)
         pause(1.5)
         return (client, window)
+    }
+
+    // MARK: - the Chief Agent's Queue | Chat switch, in his real tab
+
+    private func chiefSnapshot(asks: [[String: Any]] = [],
+                               heAsks: Bool = false) throws -> Snapshot {
+        let now = Date().timeIntervalSince1970
+        var chief: [String: Any] = ["session_id": "chief-s", "nickname": "Chief"]
+        if heAsks {
+            chief["questions"] = [["id": "his-1", "text": "Ship it today?",
+                                   "options": ["Yes", "No"]]]
+        }
+        let raw: [String: Any] = [
+            "generated_at": now,
+            "mission": ["available": true, "chief_asks": asks,
+                        "tabs": [["id": "chief-t", "chief": true, "alive": true,
+                                  "session_id": "chief-s"]]],
+            "agents": [heAsks ? "waiting" : "sleeping": [chief]],
+        ]
+        return try JSONDecoder().decode(
+            Snapshot.self, from: JSONSerialization.data(withJSONObject: raw))
+    }
+
+    private func ask(_ id: String, snoozedUntil: Double = 0) -> [String: Any] {
+        ["id": id, "who": "Cipher", "question": "Which search do we keep?", "lane": "blocking",
+         "snoozed_until": snoozedUntil,
+         "options": [["label": "The new one"], ["label": "The old one"]]]
+    }
+
+    /// The invisible marks the page hangs on the things a test looks for.
+    private func marks(_ view: UIView) -> [ChatFrameMarkView] {
+        var out: [ChatFrameMarkView] = []
+        if let mark = view as? ChatFrameMarkView { out.append(mark) }
+        for sub in view.subviews { out += marks(sub) }
+        return out
+    }
+
+    private func has(_ kind: String, in window: UIWindow) -> Bool {
+        marks(window).contains { $0.kind == kind }
+    }
+
+    private func fields(_ view: UIView) -> [String] {
+        var out: [String] = []
+        if let field = view as? UITextField { out.append(field.text ?? "") }
+        for sub in view.subviews { out += fields(sub) }
+        return out
+    }
+
+    func testTheQueueSwitchIsAlwaysThereAndASwitchLosesNothing() throws {
+        let client = PhoneClient()
+        client.standForTests(record: PairingRecord(token: "switch-test", host: "10.255.0.8",
+                                                   port: 19875, deviceId: "d"))
+        client.snapshot = try chiefSnapshot()
+        client.status = .live
+        client.clock.lastHeard = Date()
+        client.chatDrafts.clear(ChatDrafts.chiefKey)
+        let now = Date().timeIntervalSince1970
+        client.conversationCache.apply(
+            ConversationPage(available: true, provider: "claude", key: "1", reset: true,
+                             turns: (0..<30).map {
+                                 ConversationTurn(seq: $0, kind: $0 % 2 == 0 ? "user" : "agent",
+                                                  ts: now, text: "M\($0). The search again.")
+                             },
+                             nextSeq: 30, total: 30),
+            session: "chief-s")
+        let scene = try XCTUnwrap(UIApplication.shared.connectedScenes
+            .compactMap { $0 as? UIWindowScene }.first)
+        let window = UIWindow(windowScene: scene)
+        window.frame = CGRect(x: 0, y: 0, width: 393, height: 852)
+        window.rootViewController = UIHostingController(rootView: NavigationStack {
+            CommView(client: client, selected: true, chief: true)
+                .modifier(PhoneTopBar(tab: .chief, answersSignals: true, client: client,
+                                      outbox: OutboxStore(), pairing: PairingStore(),
+                                      onForget: {}, onMask: {}))
+                .toolbar(.hidden, for: .navigationBar)
+        }.environmentObject(PhoneSheetRouter()).environmentObject(PhoneProjectChoice()))
+        window.makeKeyAndVisible()
+        windows.append(window)
+
+        // The switch and its number: at zero, all put off, and a silent Mac.
+        pause(0.5) { has("panes Queue \u{00B7} 0", in: window) }
+        XCTAssertTrue(has("panes Queue \u{00B7} 0", in: window), "no questions")
+        client.snapshot = try chiefSnapshot(
+            asks: [ask("later", snoozedUntil: Date().timeIntervalSince1970 + 3600)])
+        pause(0.2) { has("panes Queue \u{00B7} 0 \u{00B7} 1 snoozed", in: window) }
+        XCTAssertTrue(has("panes Queue \u{00B7} 0 \u{00B7} 1 snoozed", in: window), "all snoozed")
+        client.status = .unreachable
+        client.clock.lastHeard = Date().addingTimeInterval(-720)
+        pause(0.2)
+        XCTAssertTrue(has("panes Queue \u{00B7} 0 \u{00B7} 1 snoozed", in: window), "a silent Mac")
+
+        // To the queue, with half a message in the field and the caret in it.
+        client.status = .live
+        client.clock.lastHeard = Date()
+        client.snapshot = try chiefSnapshot(asks: [ask("q0"), ask("q1")])
+        client.chatDrafts.setText("half a message", for: ChatDrafts.chiefKey)
+        pause(0.2) { has("panes Queue \u{00B7} 2", in: window) }
+        XCTAssertTrue(has("panes Queue \u{00B7} 2", in: window))
+        XCTAssertFalse(has("queue", in: window), "the tab opens on the chat")
+        let text = try XCTUnwrap(find(CyberTextView.self, in: window))
+        let probe = try XCTUnwrap(find(ChatPlaceProbe.View.self, in: window))
+        var above: UIView? = probe
+        while let next = above, !(next is UIScrollView) { above = next.superview }
+        let scroll = try XCTUnwrap(above as? UIScrollView)
+        _ = text.becomeFirstResponder()
+        pause(0.3) { ChatChrome.shared.fieldOwner == "chief" }
+        PhoneRouter.shared.openQuestions()
+        pause(0.2) { has("queue", in: window) && !text.isFirstResponder }
+        XCTAssertTrue(has("queue", in: window))
+        XCTAssertFalse(text.isFirstResponder)
+        XCTAssertEqual(client.chatDrafts.text(ChatDrafts.chiefKey), "half a message")
+        XCTAssertFalse(has("his-ask", in: window))
+        ChatChrome.shared.standIn = "other:q0:my own words"
+        pause(0.2) { fields(window).contains("my own words") }
+        XCTAssertTrue(fields(window).contains("my own words"))
+
+        // Back: the same field and chat, where they stood.
+        ChatChrome.shared.standIn = "chat"
+        pause(0.2) { !has("queue", in: window) }
+        XCTAssertFalse(has("queue", in: window))
+        XCTAssertTrue(find(CyberTextView.self, in: window) === text)
+        XCTAssertTrue(find(ChatPlaceProbe.View.self, in: window) === probe)
+        XCTAssertEqual(text.text, "half a message")
+
+        // A reader part way up stands there after a look at the queue. No
+        // caret this time, so nothing but the switch can move the chat.
+        pause(0.3)
+        probe.keeper?.touchedInTest = true
+        scroll.setContentOffset(CGPoint(x: 0, y: 120), animated: false)
+        pause(0.2)
+        probe.keeper?.touchedInTest = false
+        let offset = scroll.contentOffset.y
+        PhoneRouter.shared.openQuestions()
+        pause(0.2) { has("queue", in: window) }
+        ChatChrome.shared.standIn = "chat"
+        pause(0.3) { !has("queue", in: window) }
+        XCTAssertEqual(scroll.contentOffset.y, offset, accuracy: 1)
+
+        // His own question: one line on the Queue side, and the typed words.
+        client.snapshot = try chiefSnapshot(asks: [ask("q0"), ask("q1")], heAsks: true)
+        PhoneRouter.shared.openQuestions()
+        pause(0.2) { has("his-ask", in: window) }
+        XCTAssertEqual(marks(window).filter { $0.kind == "his-ask" }.count, 1)
+        XCTAssertTrue(has("queue", in: window))
+        XCTAssertTrue(fields(window).contains("my own words"), "typed words outlive a look")
+        // A question that is gone takes its words with it.
+        client.snapshot = try chiefSnapshot(asks: [ask("q1")])
+        pause(0.2) { !fields(window).contains("my own words") }
+        client.snapshot = try chiefSnapshot(asks: [ask("q0"), ask("q1")])
+        pause(0.2)
+        XCTAssertFalse(fields(window).contains("my own words"))
+
+        // A talk link while he is off waits for him; going to the queue
+        // meanwhile ends it, so the microphone never opens under the queue.
+        client.snapshot = try JSONDecoder().decode(Snapshot.self, from: Data(
+            #"{"generated_at": 1, "mission": {"available": true}}"#.utf8))
+        PhoneRouter.shared.open(try XCTUnwrap(URL(string: "bobphone://chief?talk=1")))
+        pause(0.3) { !has("queue", in: window) }
+        XCTAssertFalse(has("queue", in: window), "a talk link shows the chat")
+        PhoneRouter.shared.openQuestions()
+        pause(0.3) { has("queue", in: window) }
+        XCTAssertFalse(PhoneRouter.shared.takeTalk())
+        _ = PhoneRouter.shared.take()
     }
 
     func testARefusedMessageBroughtBackByEditSurvivesEveryShapeAndSend() throws {
@@ -266,9 +430,11 @@ final class MessageFieldFocusTests: XCTestCase {
         field.box.room = 250
         field.settle()
         XCTAssertEqual(height(), 4 * pitch, accuracy: 2, "a short screen")
+        field.close()
+        try checkAFingersScrollSettlesWhereItLeftNotAtTheCaret()
     }
 
-    func testAFingersScrollSettlesWhereItLeftNotAtTheCaret() throws {
+    private func checkAFingersScrollSettlesWhereItLeftNotAtTheCaret() throws {
         let field = try MessageFieldHarness(width: 393)
         defer { field.close() }
         field.drafts.setText(String(repeating: "one more line of words\n", count: 20),

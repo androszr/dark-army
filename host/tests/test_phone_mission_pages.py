@@ -208,7 +208,9 @@ def test_the_pager_pages_by_tab_id():
     assert "ForEach(pageIds, id: \\.self)" in code
     assert "guard pinned else { return MissionPages.ids(extra: extraIds) }" in code
     assert "missionPage(id).tag(id)" in code
-    assert code.count("selected: selected && id == terminalTab") == 1
+    # The showing page's alone, and never one hidden under the Chief's queue.
+    assert code.count("selected: chatShown && id == terminalTab") == 1
+    assert "private var chatShown: Bool { selected && (!chief || pane == .chat) }" in code
     assert "CommChatView(client: client, session: pageSession(id)" in code
     # No custom paging gesture: the pager's own scroll yields to the inner
     # scrollers (the pills, the chat).
@@ -222,7 +224,7 @@ def test_the_pager_keeps_one_typing_field_outside_the_pages():
     assert _code((PHONE / "MessageField.swift").read_text()).count("CyberTextField(") == 1
     page = _between(code, "private func missionPage(", "private var dock")
     assert "MessageField(" not in page and "refusal" not in page
-    body = _between(code, "var body: some View", ".background(ChatInk.bg)")
+    body = _between(code, "private var chatPage", ".background(ChatInk.bg)")
     assert body.index("TabView(selection: $terminalTab)") < body.index("dock")
 
 

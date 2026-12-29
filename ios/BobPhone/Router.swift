@@ -128,6 +128,7 @@ final class PhoneRouter: ObservableObject {
         // Screen control and the widget): his chat opens listening.
         if url.host == "chief", items?.first(where: { $0.name == "talk" })?.value == "1" {
             pendingTalk = Date()
+            pendingQueue = nil
             switch FleetLinks.entry(of: url) {
             case .control: talkEntry = "control"
             case .widget: talkEntry = "widget"
@@ -139,6 +140,7 @@ final class PhoneRouter: ObservableObject {
         // queued questions): his tab shows the Queue side.
         if url.host == "chief", items?.first(where: { $0.name == "pane" })?.value == "queue" {
             pendingQueue = Date()
+            pendingTalk = nil
             queueSignal += 1
         }
         // The Terminals page is a filter on Agents now, not a Menu page.
@@ -217,8 +219,8 @@ final class PhoneRouter: ObservableObject {
     @Published private(set) var queueSignal = 0
     private var pendingQueue: Date?
 
-    /// The line under the Chief Agent's chat opens his Questions page, the
-    /// way a queue link does.
+    /// The bar's label and the line under the Chief Agent's chat show his
+    /// Queue side, the way a queue link does.
     func openQuestions() {
         pendingQueue = Date()
         queueSignal += 1

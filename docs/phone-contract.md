@@ -1665,7 +1665,8 @@ Each asks its one question on a sheet (`lookAsk`); only the yes ends or closes.
 told by `ChatChrome`): face, name, state, how many need the person (the Chief
 Agent's chat only), the jump's words while scrolled up, and ⌄ *Close keyboard*.
 It is one VoiceOver element with named actions. At full height one line of who
-spoke last stands over the field.
+spoke last stands over the field. On the Chief Agent's tab the Queue | Chat
+switch stays while typing, below the accessibility text sizes.
 
 **What asks the person stands in the field's place** (`MessageAsk`,
 `ChatPageRules.ask`): a permission first, else the open question. One pick-one
@@ -2895,8 +2896,8 @@ count alone; a count of 0 or an unknown one draws nothing. The line is one
 `lineLimit(1)` at a lower layout priority than the freshness text, so the card
 stays inside the 160pt ceiling. VoiceOver reads "N questions queued" and the
 kind. The line is its own link (`FleetLinks.chiefQueueURL`,
-`bobphone://chief?pane=queue`): pressing it opens the Chief Agent's tab with
-**Questions** pushed over it (`PhoneRouter.takeQueue`); the
+`bobphone://chief?pane=queue`): pressing it opens the Chief Agent's tab on
+its Queue side (`PhoneRouter.takeQueue`); the
 rest of the card still opens the waiting agent. The words of the question, the
 asker's name, the options and every id
 never ride: the wire is closed (`live_activity.queue_fields` reads `lane`,
@@ -3162,16 +3163,36 @@ phone or the Mac. A saved `voice.speakReplies` is ignored.
 ## The Chief Agent tab's question queue (21 Dec 2026)
 
 A question still held with the Chief Agent (`mission.chief_held`, lossy, empty
-from an older Mac) is not in this queue: the Questions page shows one quiet
+from an older Mac) is not in this queue: the Queue side shows one quiet
 line under its sections, and his chat shows the same line above the message
-field while one waits, which opens Questions. No count, badge or label moves.
+field while one waits, which opens the Queue side. No count, badge or label moves.
 **Show it to me now** is `chief_queue_snooze` with `choice: wake`.
 
-The Chief Agent tab is his chat. While questions wait, the bar's label counts
-them (*3 need you*; a Mac not answering still keeps the label first,
-`PillRule.chief`) and opens **Questions** (`ChiefQuestionsPage`, screen
-`chief_questions`), as the queue link does; a talk link leaves it. Questions is
-the person's question
+The Chief Agent tab has two sides under his name, and a **Queue | Chat**
+switch (`LookSegments`) over them, on the lead tab of no other page. It opens
+on Chat, keeps the side left while another tab shows, and starts on Chat again
+after a lock or a fresh start. The words and counts are `ChiefPaneRules`
+(Foundation only, one table: `test_phone_message_field.py`, case `label`):
+*Queue · 3*, *Queue · 0*, *Queue · 2 · 1 snoozed*, and *Queue* alone before the
+first picture; the awake number is coral only while it waits and its side is
+not the chosen one. It stands at zero, all snoozed, with a silent Mac, while he
+is off and in a helper's pane; it goes only at full height and with the message
+field's caret at the accessibility text sizes (`ChatPageRules.showsSwitch`).
+
+**Switching loses nothing**: the chat stays mounted and hidden under the queue
+(no polling, no touches, nothing for VoiceOver), so its place, the half-written
+message and his open ask are there on return, and the queue's picks, typed
+words and pending presses live on `ChiefQueueDesk`, owned by the tab. Going to
+Queue drops the field's caret and stops dictation. While he himself asks a
+question or a permission, the Queue side says so in one line under the switch
+that opens Chat (`ChatPageRules.hisLine`); it is answered in the chat alone.
+With no picture yet the empty queue says *Connecting to your Mac*.
+
+While questions wait, the bar's label counts them (*3 need you*; a Mac not
+answering still keeps the label first, `PillRule.chief`) and pressing it shows
+the Queue side (`ChiefQueueSide`, screen `chief_questions`), as the queue link
+does; a talk link shows Chat. The newer of those two links wins. The Queue side
+is the person's question
 queue (`docs/chief-agent.md`, *The question queue*): `MissionSection.chiefAsks`
 (`mission.chief_asks`, lossy decode, `[]` from an older Mac) drawn by
 `ChiefQueueView` in the Mac's order, in the same three lanes (BLOCKING, RISKY,
@@ -3183,8 +3204,8 @@ ids `queue:answer:<id>` and `queue:group:<key>`; a second answer sends the
 first; Face ID at the tap when away) and then written down synchronously
 (`enqueueHeld`); a chat card and this page cannot both answer one question
 (`ChiefQueueSend.inPlay(id:)`), and while a group's *Answer all* is held its
-questions' options wait for its Undo. *Answer all* stands in the bar when exactly one
-group allows it. A last row, *N other things need you*, opens Needs you.
+questions' options wait for its Undo. *Answer all* stands above its group.
+A last row, *N other things need you*, opens Needs you.
 **One question never holds another** (22 Dec 2026): every answer, snooze,
 bring back and answer-all is **queued, not awaited** (`client.enqueue`, *A
 press is queued, not awaited*), at home and away. A question is its own scope
@@ -3822,7 +3843,7 @@ rides a sealed kind*; `docs/analytics.md`).
   overlays (`composer`, `needs_you`, `profile`, `usage`, `quick_decisions`,
   `manual_check`) push and pop on appear / disappear. The screen is the top sheet, else the overlay, else the
   menu section, else the tab (`PhoneAnalyticsRules.derive`; `PhoneScreen`'s raw
-  values equal `PHONE_SCREENS`; the Questions page is `chief_questions`). The
+  values equal `PHONE_SCREENS`; the Queue side is `chief_questions`). The
   leads' chat reports `comm`, the word its tab used; the Agents tab, and the
   Fleet section kept off the Menu's grid, report `fleet`; and the Chief Agent
   tab reports `chief`. `.inactive` / `.background` close the open

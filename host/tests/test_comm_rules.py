@@ -619,14 +619,18 @@ def test_the_fix_it_chip_is_delegated_never_done_by_the_chief():
 
 def test_a_question_taken_to_his_chat_lands_where_the_chat_is():
     """Mac: Answer in chat shows the chat, not the terminal it was left on.
-    Phone: a talk link leaves the queue, whose page has no stop button."""
+    Phone: a talk link leaves the queue, whose side has no stop button."""
     mac = _code((REPO / "panel/Sources/BobPanel/PanelView.swift").read_text())
     opener = mac.split("private func openChiefConversation(", 1)[1].split("private func ", 1)[0]
     assert opener.index("flippedForChat(") < opener.index("pressSupport(")
     phone = _code((REPO / "ios/BobPhone/CommView.swift").read_text())
     arm = phone.split("private func armTalkIfAsked()", 1)[1].split("private func ", 1)[0]
     assert arm.index("takeTalk()") < arm.index(".start(")
-    # The queue is a page pushed from the tab's bar; a talk link pops it.
+    # A start that outlasted a switch to the queue is stopped.
+    assert "pane == .queue" in arm.split(".start(", 1)[1]
+    # The queue is a side of the tab; a talk link shows the chat first.
+    heard = phone.split(".onChange(of: router.talkSignal)", 1)[1].split(".onChange(", 1)[0]
+    assert heard.index("pane = .chat") < heard.index("armTalkIfAsked()")
     bar = _code((REPO / "ios/BobPhone/PhoneTopBar.swift").read_text())
     talk = bar.split(".onChange(of: router.talkSignal)", 1)[1].split(".onChange(", 1)[0]
-    assert "showingQuestions = false" in talk
+    assert "showingNeedsYou = false" in talk

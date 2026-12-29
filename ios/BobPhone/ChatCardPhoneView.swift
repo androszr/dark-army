@@ -974,7 +974,7 @@ struct ChatPhoneQuestionBox: View {
         let detail = first ? CommChat.optionLabel(option.detail) : option.detail
         let kind = self.kind
         return ChatPhoneButton {
-            // The Questions page holds this one: it is not answered twice.
+            // The Queue side holds this one: it is not answered twice.
             guard !ChiefQueueSend.inPlay(id: entry.id, groupKey: records.groups[entry.id] ?? "",
                                          held: LookPresses.shared.current?.id,
                                          receipts: records.receipts,
