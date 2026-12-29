@@ -16611,8 +16611,10 @@ class BoardVerbsMixin:
                 self._goal_draft_since().pop(session_id, None)
                 return ""
             drafted = self._input_draft(session_id)
-            if not drafted:
-                # The box is clear: a later draft can be told again.
+            if not drafted and not self._own_words_in_box(
+                    self._draft_handle(session_id)):
+                # The box is clear: a later draft can be told again. Dark
+                # Army's own words that would not clear still hold the wake.
                 self._goal_draft_since().pop(session_id, None)
             if (self._reconciled_categories().get(session_id)
                     not in ("waiting", "sleeping")

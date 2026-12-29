@@ -314,6 +314,14 @@ async def test_autopilot_waits_over_a_draft_then_sends_one_wake(
     await d._flush_goal_starts()
     assert pty.submitted == [("l1", "AUTOPILOT: a card finished")]
     assert d._goal_wakes == []
+    # Dark Army's own words that will not clear hold a wake too: said once.
+    monkeypatch.setattr(d, "_own_words_in_box", lambda *a, **k: True)
+    monkeypatch.setattr(d, "_input_line_ready", AsyncMock(return_value=False))
+    d._goal_wakes = [("l1", "AUTOPILOT: another")]
+    await d._flush_goal_starts()
+    await d._flush_goal_starts()
+    assert len(notes()) == 2 and not closed
+    assert d._goal_wakes == [("l1", "AUTOPILOT: another")]
 
 
 @pytest.mark.asyncio
