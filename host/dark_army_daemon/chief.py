@@ -3293,6 +3293,7 @@ def compose(lines: list, limit: int = BRIEFING_CHARS,
     shown = sorted(shown + answers, key=_rank)
     left += kept
     counted = 0
+    first = len(shown)
     for line in rest:
         landed = wake_class(line) in ("digest", "news")
         if len(shown) >= MAX_LINES or len(line) + 1 > room:
@@ -3307,6 +3308,11 @@ def compose(lines: list, limit: int = BRIEFING_CHARS,
             line = _clip_counted(line, max(1, room - 1))
         shown.append(line)
         room -= len(line) + 1
+    # The class says who gets room first, not the order he reads: landed work
+    # and news stand together as they were gathered, then the progress.
+    place = {line: i for i, line in enumerate(ordered)}
+    shown[first:] = sorted(shown[first:], key=lambda x: (
+        wake_class(x) == "ride", place.get(x, 0)))
     if counted:
         shown.append(f"\u2026 and {counted} more")
     oldest = reports[:1]

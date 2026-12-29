@@ -1050,7 +1050,8 @@ and is read off before a chat card parses the line.
 2,000, and at most `MAX_LINES` (24) lines (21 Dec 2026: 111 `−` lines made
 every briefing too long to type). The `now` lines take their room first; then
 come the `soon` answers (waiting reports among them), the `digest` lines, the
-`news` lines and last the `ride` ones. The `now`
+`news` lines and last the `ride` ones. Room is all the class decides there:
+`digest` and `news` lines are read together, in the order gathered. The `now`
 lines share the room equally, a shorter one giving its rest back, each clipped
 to its share and never below `MIN_CLIPPED_LINE`. An answer goes whole, oldest
 first; one with no room stays gathered, unchanged, and goes with the next
