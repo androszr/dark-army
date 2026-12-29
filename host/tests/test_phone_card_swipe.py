@@ -121,7 +121,8 @@ def _code(text: str) -> str:
 def rule_bin(tmp_path_factory):
     folder = tmp_path_factory.mktemp("phone-card-swipe")
     sources = [str(PHONE / name) for name in SOURCES] + [
-        str(ROW_RULE), str(RULE), str(WEIGHT)]
+        str(ROW_RULE), str(RULE), str(WEIGHT),
+        str(PHONE / "CardStateRule.swift"), str(PHONE / "CardCheckRule.swift")]
     return swift_build.build(sources, name="phone-card-swipe", harness=HARNESS,
                              harness_name="swipe_main.swift", timeout=240,
                              missing="fail", into=folder)

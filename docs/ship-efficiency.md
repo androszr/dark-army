@@ -1118,6 +1118,10 @@ What changed, and what it measured:
   error line, else nothing (the failure reader both helpers share,
   `docs/agent-pack.md`), so two different failures no longer compare equal.
   `host/tests/test_ship_gate.py` runs it on a throwaway repository.
+- **The snapshot knows a restart (28 Dec 2026).** `snapshot --plan` calls
+  `inherited.py`: in a card's own folder the baseline is the trunk commit, and
+  in a shared one only files an earlier run recorded and nobody changed are the
+  card's (`docs/card-worktrees.md`, *A card started again*).
 - **Three failure classes.** `YOURS` (the delta touches the test or its
   module, or a tree the test greps *and* the id is green at the baseline,
   or the id is green at the baseline),
@@ -1125,8 +1129,11 @@ What changed, and what it measured:
   `IN-FLIGHT` (a candidate dirty now, clean at this run's baseline, and
   absent from the delta — including `ios/BobPhone/`, `docs/`, or the agent trees
   `.claude/agents/`, `.codex/agents/`, `.grok/agents/` for tests that read
-  them). Two cards building in one
-  tree stop sorting each other's red tests. An unbuildable baseline still
+  them; or a test green at baseline and red at clean HEAD, broken by a commit
+  landed since). Two cards building in one
+  tree stop sorting each other's red tests. **28 Dec 2026** added the
+  clean-HEAD case: on 13 Dec `683edf0` landed on main mid-run and its red pins
+  were called `YOURS (green at baseline)`. An unbuildable baseline still
   classifies those dirty sources as `IN-FLIGHT`, not `YOURS`.
 - **The full suite runs once per clean run when the tree is unchanged** — the
   implementer's, which the verifier's own `gate.sh reuse` re-proves — and

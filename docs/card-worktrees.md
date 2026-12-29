@@ -187,6 +187,33 @@ the baseline are the worktree's and the record says what changed on the
 card's own branch; `_consider_work_record` reads `worktree_path` before
 `root`.
 
+## A card started again
+
+A run that stopped halfway leaves work in its folder. `gate.sh snapshot
+--plan <plan>` (`.claude/skills/buildidea/inherited.py`) counts it as the
+card's, so the checks, the reviews and the commit see it.
+
+- **A card's own folder** (directly under `.worktrees/`, on a `card/` branch,
+  not a batch): everything past the trunk is the card's, committed or not. The
+  baseline is the merge-base with `origin/HEAD` or local `main`, whichever has
+  fewer commits up to `HEAD`, with empty patches. A card sent back with words
+  is reviewed again with its first pass, unless that was already merged.
+- **A shared folder** (the main checkout, or a batch, which says so with
+  `--shared`): the run notes the files it changed, with fingerprints, in
+  `<plan>.run.json` beside the plan, at each dispatch and gate. A file is the
+  card's only if that record names it, its bytes match and `HEAD` holds what it
+  held then. Anything else named by the record or the plan and dirty is said as
+  `UNSURE:`, stays outside the delta and is never staged. With no record the
+  snapshot is the ordinary one. `baseline --remove` only prunes: it drops
+  files no longer dirty and deletes the record with the last one, never adding
+  a file or taking a new fingerprint. An already-empty record stays: it is
+  the proof that a run happened.
+
+A second snapshot in one run changes nothing. What was inherited is listed in
+`pre-ship-inherited.txt`; tests-first answers `inherited` for it, since no test
+can be shown to have failed before product files that were already there.
+Two people's edits inside one file are not told apart.
+
 ## The copy-on-write copies
 
 A card's folder is made from the base commit, so the project's installed
@@ -747,7 +774,10 @@ by `baseline_prepare` before its `worktree add` and by `baseline --remove`
 after the remove. `baseline --remove` names `$SCRATCH/baseline` to
 `git worktree remove --force` (its own tree, patched dirty by design) only
 when `git worktree list --porcelain` registers that path and the folder
-exists; a registration whose folder is gone goes through the prune.
+exists; a registration whose folder is gone goes through the prune. It also
+removes `$SCRATCH/clean-head` (the tree `classify` cuts unpatched, at `HEAD`
+or the run's baseline commit),
+under the same guard.
 `close-out.sh` runs it whenever `SCRATCH` is set, not only while the folder
 exists. Neither half ever removes a folder, and the daemon's "no `--force`,
 anywhere" rule in `worktrees.py` is untouched.
@@ -1553,6 +1583,25 @@ link still `live` only because its session left inside `BOARD_SESSION_GRACE`
 (`_card_link_gone_sync`: no live own session, none in the folder, no launch)
 waits the same way with nothing to close.
 
+The card's own session is closed too when it is flagged as waiting, or its
+Stop was lost while Dark Army was down (still `working`, nothing heard since
+the start, `claude agents` says idle after `LOST_STOP_SECONDS`), and nothing
+is open on it (`finished_hold.why_open`): no permission prompt, question or
+dialog (a `waiting` hook state, with or without a prompt row), undecided
+decision, helper, failed turn or words asking the person, a Claude hook state,
+and quiet for `QUIET_SECONDS`. `_close_finished_agent` looks again on the loop
+before the close: a terminal Dark Army hosts whose input box reads empty, and
+no key press or queued line. A Terminal.app or own-window session is left open
+and its step reported. A restart also gives a
+waiting press (not one still `queued`) and a pending SHIP their whole waiting
+time again. A goal's finished step held for `HELD_SECONDS` says why on its
+Autopilot page and once to the Chief Agent; the words go when it moves (a
+project hold that lifts takes them too, keeping the step's clock). A
+goal's ready next step kept back by `_auto_start_hold` is said the same way.
+There the hold's reason is worded for a merge (`finished_hold.hold_words`);
+the hold and a queued card's words are untouched. All of it is memory only,
+so a restart counts the five minutes again.
+
 **Two unrelated cards side by side, in Dark Army's own checkout** (23 Dec
 2026, `daemon_merge_lanes.py`). Where the project is that checkout **and** its
 merge check is the landing text unedited (`_side_by_side_sync`), the line below
@@ -1596,10 +1645,42 @@ other pair of that project for that long, and the pair it ran out on waits
 twice as long each time (up to `SLOW_WAIT_MAX_SECONDS`), so the other pairs
 get asked (the landing's own check still asks); the other answers are kept while the two tips and the main
 line stand. Every doubt still means related, held as *Who may start* says.
-*By hand*: a Lead on a hand-off names the waiting cards of one project first to
-last (`dark_army_handoff_action`, `order_merges`); an empty list clears every
-project's hand order. A card that starts, leaves Done or is taken out loses its
-place. The order is `hand_order` in `review-merge.json` and starts nothing.
+*By hand*: a Lead on a hand-off places one project's finished cards first to
+last (`dark_army_handoff_action`, `order_merges`), pressed or not: a card
+nobody pressed takes a place when it is in Done, has a branch and is neither
+merged, stopped nor under way, with an optional reason of up to 80 characters
+(`reasons`, through `merges.public_text`). Placed cards nobody pressed and not
+named keep their places behind the named ones; unnamed pressed cards go back
+to the rule; an empty list clears every project's order and reasons. A card
+that starts, leaves Done or is taken out loses its place, and a placed one
+that no longer qualifies is dropped by the next look
+(`_merge_order_tidy`). The order is `hand_order`, the reasons `hand_reasons`,
+both in `review-merge.json`; an order starts nothing.
+*The shown line* (`_merge_shown_line`): the pressed cards in their order, then
+the placed ones nobody pressed that can take a place (`_merge_eligible`: the
+same rule for the order, the line and the card's status: no hand check open,
+and Review & merge could be offered, another card's running merge aside). A held card holds nobody back:
+`_review_merge_line` alone decides who starts.
+*One status per finished card* (`merge_spot` on the board, `_merge_spot`;
+absent on a ready, stopped or merged card and off Done): `state` is `merging`
+(a merge runs, or an approved one waits to land; `step` names the running
+check, `merges.check_step`), `reviewing`, `line` (pressed, waiting; `why`) or
+`held` (not pressed, offered, placed by hand or followed by a Lead; `place` 0
+when it has none; `why` is the Lead's reason while it follows the card).
+`action` is `next` where Do next would really make the card the next one (for a
+held card only while the Chief Agent is open, so its Lead can be told),
+`review_merge` for a placed card no Lead follows any more, else `""`. Done
+cards under way, pressed, placed or followed ride every frame, so each step
+shows on a card already looked at.
+*Do next*: `board_queue_move` with `before_id` `"first"` on a Done card
+(`merge_card_next`) puts it first in the hand order, presses nothing and never
+touches a card under way. For a held card the Lead is told once (the
+`merge_first` milestone), so it is refused for the paired bot, with a hand
+check open, for a running goal's card (until its goal will not press it
+again), and where no Lead can be told. The
+milestone is sent only while the card still waits for its press; a STOP, a
+stopped merge, a press or leaving Done drops it. A card only being reviewed
+keeps its place.
 *Who lands next*: the first SHIP in that order, and with it every other one
 that fits (*The merge train* below); one whose
 terminal will not close holds

@@ -439,14 +439,17 @@ SETTLE_WORDS = "asks you to settle, not the person"
 
 #: The briefing's pacing (`wake_class`, `due_at`): what needs somebody goes on
 #: the pass that sees it, a Lead's answer at most `SOON_SECONDS` after the
-#: last briefing, landed work `DIGEST_SECONDS` after it, and progress rides
-#: along with the next briefing, going alone only after `RIDE_SECONDS`.
+#: last briefing, work that hands him something `DIGEST_SECONDS` after it,
+#: news that asks nothing waits for company at most `NEWS_SECONDS` from when
+#: it happened, and progress rides along with the next briefing, going alone
+#: only after `RIDE_SECONDS`.
 TICK_SECONDS = 30
 #: After an agents snapshot wakes the briefer early (`_chief_nudge`), how
 #: long it lets a burst of snapshots settle before its one look.
 WAKE_SETTLE_SECONDS = 2
 SOON_SECONDS = 120
 DIGEST_SECONDS = 600
+NEWS_SECONDS = 600
 RIDE_SECONDS = 3600
 #: How often the full rules are said again to the same session.
 RULE_REPEAT_SECONDS = 3 * 3600
@@ -468,6 +471,12 @@ _SOON_MARK = "\u21a9"
 #: quiet, so it is not a rank mark and waits with landed work.
 LET_GO_MARK = "\u21e0"
 _DIGEST_MARKS = ("\u2934", "\u2713", "\U0001f4c4", LET_GO_MARK)
+#: A repair that failed: it opens with the merge mark, but is not one.
+FIX_FAILED_HEAD = "\u2934 The Delivery Lead's fix did not land: "
+#: The head of `chief_rebuild.restarted_line`: a restart that worked.
+RESTARTED_HEAD = "\u27f3 Dark Army restarted at "
+#: The head of the hour's reminder (`queue_remind_line`): he has had it.
+QUEUE_REMIND_HEAD = "\u23f3 Still waiting on the person after an hour: "
 _RIDE_MARKS = ("\uff0b", "\u25b8", "\u21c4", "\u2212", "\u22ef",
                "\U0001f50d", "\u2714", "\u21e2", "\u23f8")
 #: A removed card rides; the other `\u2212` line, a question taken back, does
@@ -540,7 +549,8 @@ CHIEF_ANSWER_SECONDS = 600
 #: The kinds of milestone handed to the coordinating tab.
 COORDINATION_KINDS = ("decision", "planned",
                       "finished", "stopped", "merged", "merge_stopped",
-                      "limits_stopped", "cancelled", "taken_back")
+                      "limits_stopped", "cancelled", "taken_back",
+                      "merge_first")
 #: The kinds that add no `⇢` line: Bob already gets `⤴` and `⛔`.
 #: `cancelled` adds none either: the verb's own answer told him.
 SILENT_COORDINATION_KINDS = ("merged", "merge_stopped", "limits_stopped",
@@ -583,6 +593,9 @@ _COORDINATION_WHAT = {
                   "start, merge or push it"),
     "taken_back": ("the Chief Agent took it back from this tab. Stop working "
                    "on it; never start, merge or push it"),
+    "merge_first": ("the person wants this card next (Do next): press Review "
+                    "& merge (dark_army_review_merge) as soon as what held it "
+                    "is over \u2014 {ask}"),
 }
 
 
@@ -686,6 +699,7 @@ def coordination_line(kind: str, title: str, label: str = "") -> str:
     what = {"decision": "is answering its parked question",
             "planned": "is taking it on now its plan is attached",
             "finished": "is taking it on to Review & merge",
+            "merge_first": "is to merge it next",
             "stopped": "is looking into its stopped run"}.get(
                 kind, "has it")
     return (f"\u21e2 {who_of('mission', label)} {what}: "
@@ -2662,8 +2676,8 @@ def queue_remind_line(items: list) -> str:
     """The one line for every Blocking or Risky item past the hour: how many,
     who and what, clipped to `QUEUE_REMIND_CHARS`."""
     count = len(items)
-    head = ("\u23f3 Still waiting on the person after an hour: "
-            f"{count} item{'' if count == 1 else 's'}: ")
+    head = (QUEUE_REMIND_HEAD
+            + f"{count} item{'' if count == 1 else 's'}: ")
     each = "; ".join(
         f"{_one_line(i.get('who'), 40)}: {_one_line(i.get('question'), 90)}"
         for i in items)
@@ -2949,28 +2963,70 @@ class Riding(str):
         return self
 
 
+class Waiting(str):
+    """A Lead's report that asks nothing of him: it waits for company
+    (`news`, at most `NEWS_SECONDS`)."""
+
+    def __str__(self) -> str:        # `compose` passes lines through `str`
+        return self
+
+
+def milestone_kind(text) -> str:
+    """The `_COORDINATION_WHAT` key a typed milestone line carries, `""` for
+    any other text."""
+    text = str(text or "")
+    if not text.startswith(_MILESTONE_HEAD):
+        return ""
+    head = text.split(_BRIEF_LEAD, 1)[0]
+    for kind, what in _COORDINATION_WHAT.items():
+        start, ask, _ = what.partition("{ask}")
+        if (f"): {start}" if ask else f"): {what}.") in head:
+            return kind
+    return ""
+
+
 def is_merged_milestone(text) -> bool:
     """Whether a typed line is a coordinated card's `merged` milestone."""
-    text = str(text or "")
-    return (text.startswith(_MILESTONE_HEAD)
-            and f"): {_COORDINATION_WHAT['merged']}."
-            in text.split(_BRIEF_LEAD, 1)[0])
+    return milestone_kind(text) == "merged"
+
+
+def is_said_once(line) -> bool:
+    """A line that waits for company and is never made again: the hour's
+    reminder, a restart that worked and a question taken back."""
+    text = str(line)
+    if text.startswith("\u2212 "):
+        return (not text.startswith(_REMOVED_HEAD)
+                and _WITHDRAWN_WORDS in text)
+    return text.startswith((QUEUE_REMIND_HEAD, RESTARTED_HEAD))
+
+
+def _only_informs(text: str) -> bool:
+    """Whether a line of Dark Army's own asks nothing of him, by the constant
+    or head its builder uses."""
+    mark = text.split(" ", 1)[0]
+    if mark == "\u2934":
+        return not text.startswith(FIX_FAILED_HEAD)
+    if mark == "\u2713":
+        # A finished card he has to hand on is work for him.
+        return not (text.startswith(READY_HEAD) or UNFOLLOWED_WORDS in text)
+    return split_times(text)[0] == RULES_LINE or is_said_once(text)
 
 
 def wake_class(line) -> str:
-    """`now`, `soon`, `digest` or `ride`: how long a line may wait, by the
-    mark it opens with. Anything unknown is `now`. Pure."""
+    """`now`, `soon`, `digest`, `news` or `ride`: how long a line may wait,
+    by the mark it opens with. Anything unknown is `now`. Pure."""
     if isinstance(line, Riding):
         return "ride"
+    if isinstance(line, Waiting):
+        return "news"
     text = str(line)
     mark = text.split(" ", 1)[0]
     if mark == _SOON_MARK:
         return "ride" if text.startswith(_PERSON_ANSWERED_HEAD) else "soon"
+    if _only_informs(text):
+        return "news"
     if mark in _DIGEST_MARKS:
         return "digest"
-    if (text.startswith("\u2212 ") and not text.startswith(_REMOVED_HEAD)
-            and _WITHDRAWN_WORDS in text):
-        return "now"
     if mark in _RIDE_MARKS:
         return "ride"
     return "now"
@@ -2986,6 +3042,8 @@ def due_at(line_at: dict, sent_at: float) -> Optional[float]:
             due.append(max(at, sent_at + SOON_SECONDS))
         elif cls == "digest":
             due.append(max(at, sent_at + DIGEST_SECONDS))
+        elif cls == "news":
+            due.append(at + NEWS_SECONDS)
         elif cls == "ride":
             due.append(at + RIDE_SECONDS)
         else:
@@ -2996,7 +3054,7 @@ def due_at(line_at: dict, sent_at: float) -> Optional[float]:
 def fold_progress(lines: list) -> list:
     """Old steps of one card dropped: of its waiting, reviewing, SHIP and
     merged lines only the last stays, and of the idle-Lead lines only the
-    newest. Only `ride` and `digest` lines are ever dropped. Pure."""
+    newest. Only `ride`, `digest` and `news` lines are ever dropped. Pure."""
     last: dict = {}
     keys = []
     for i, raw in enumerate(lines):
@@ -3031,25 +3089,26 @@ def split_times(line) -> tuple:
 
 def fold_equal(lines: list) -> list:
     """One line per exact words, where the last of them was, ` (N times)`
-    when said more than once. Folding again adds up. A `Riding` line stays
-    one and never mixes with a plain line. Pure."""
+    when said more than once. Folding again adds up. A `Riding` or `Waiting`
+    line stays one and never mixes with another kind. Pure."""
     keys = []
     counts: dict = {}
     last: dict = {}
     for i, raw in enumerate(lines):
         base, n = split_times(raw)
-        key = (isinstance(raw, Riding), base)
+        kind = next((c for c in (Riding, Waiting) if isinstance(raw, c)), str)
+        key = (kind, base)
         keys.append(key)
         counts[key] = counts.get(key, 0) + n
         last[key] = i
     out = []
     for i, raw in enumerate(lines):
-        riding, base = key = keys[i]
+        kind, base = key = keys[i]
         if last[key] != i:
             continue
         total = counts[key]
         line = f"{base} ({total} times)" if total > 1 else base
-        out.append(Riding(line) if riding else line)
+        out.append(kind(line))
     return out
 
 
@@ -3118,6 +3177,21 @@ def _whole_answers(lines: list, room: int, cap: int, alone: bool,
     return shown, left, room
 
 
+def answer_order(lines: list) -> list:
+    """The Leads' reports as a briefing takes them: the answers, then the
+    waiting reports of Leads with no answer here. A waiting report of a Lead
+    that has one keeps its place among that Lead's words. Pure."""
+    def lead(line) -> str:
+        return str(line).partition(" answered: ")[0]
+
+    real = {lead(x) for x in lines if wake_class(x) == "soon"}
+    first = [x for x in lines
+             if wake_class(x) == "soon"
+             or (isinstance(x, Waiting) and lead(x) in real)]
+    return first + [x for x in lines
+                    if isinstance(x, Waiting) and lead(x) not in real]
+
+
 def _chars_of(answer: str, shown: list) -> int:
     """How much of `answer` is among `shown`, whole or clipped; 0 when left.
     No later answer of its Lead is shown without it (`_whole_answers`)."""
@@ -3184,8 +3258,9 @@ def compose(lines: list, limit: int = BRIEFING_CHARS,
     Never longer than `limit` (a briefing refused for its length is never
     delivered): old progress is folded, the `now` lines take their room first,
     Lead answers go whole, oldest first (`_whole_answers`; `waited` is the
-    oldest answer a briefing already left), then what landed and last
-    the progress. Where the short head shows more of the oldest answer than
+    oldest answer a briefing already left), a waiting report among them after
+    every other Lead's answer (`answer_order`), then what landed, then the
+    news that waited and last the progress. Where the short head shows more of the oldest answer than
     the full rules would, the short head is said. A `now`, answer or landed
     line with no room is in `left`; progress with none is counted as "… and N
     more". `rules` False says the head's short form. `waiting` is `waiting_line`'s sentence, put in the
@@ -3202,21 +3277,25 @@ def compose(lines: list, limit: int = BRIEFING_CHARS,
     if waiting:
         words += f' Open your update with this line, word for word: "{waiting}"'
     head = f"{BRIEFING_HEAD} from Dark Army \u2014 {words}"
-    by_class: dict = {"now": [], "soon": [], "digest": [], "ride": []}
+    by_class: dict = {"now": [], "soon": [], "digest": [], "news": [],
+                      "ride": []}
     for line in ordered:
         by_class[wake_class(line)].append(line)
-    rest = by_class["digest"] + by_class["ride"]
+    reports = answer_order(ordered)
+    rest = [x for x in by_class["digest"] + by_class["news"]
+            if not isinstance(x, Waiting)] + by_class["ride"]
     # Room for the lines: the header, and a counted tail should one be needed.
     tail = sum(split_times(x)[1] for x in rest)
     room = limit - len(head) - len(f"\n\u2026 and {tail} more")
     shown, left, room = _shares(by_class["now"], room)
     answers, kept, room = _whole_answers(
-        by_class["soon"], room, MAX_LINES - len(shown), not shown, waited)
+        reports, room, MAX_LINES - len(shown), not shown, waited)
     shown = sorted(shown + answers, key=_rank)
     left += kept
     counted = 0
+    first = len(shown)
     for line in rest:
-        landed = wake_class(line) == "digest"
+        landed = wake_class(line) in ("digest", "news")
         if len(shown) >= MAX_LINES or len(line) + 1 > room:
             # A landed line alone too long for any briefing is clipped, never
             # left to be tried for good.
@@ -3229,9 +3308,14 @@ def compose(lines: list, limit: int = BRIEFING_CHARS,
             line = _clip_counted(line, max(1, room - 1))
         shown.append(line)
         room -= len(line) + 1
+    # The class says who gets room first, not the order he reads: landed work
+    # and news stand together as they were gathered, then the progress.
+    place = {line: i for i, line in enumerate(ordered)}
+    shown[first:] = sorted(shown[first:], key=lambda x: (
+        wake_class(x) == "ride", place.get(x, 0)))
     if counted:
         shown.append(f"\u2026 and {counted} more")
-    oldest = by_class["soon"][:1]
+    oldest = reports[:1]
     if rules and oldest and oldest[0] not in shown:
         # One level only: the second pass has `rules` False.
         short = compose(lines, limit, False, waiting, waited)
@@ -3253,7 +3337,7 @@ def render(lines: list, limit: int = BRIEFING_CHARS,
 HELD_EXCERPT_CHARS = 80
 #: What a coordination record keeps across a restart, all but `at` text.
 _COORD_TEXT_KEYS = ("tab", "label", "brief", "column", "q_sig", "d_sig",
-                    "stop_sig", "merge_sig", "terminal")
+                    "stop_sig", "merge_sig", "terminal", "merge_first")
 #: The most "already carried to the Chief" digests kept, oldest dropped.
 MAX_DELIVERED_ASKS = 64
 #: Questions remembered as told per tab (`told` in `chief-lines.json`), and
@@ -3421,10 +3505,14 @@ def _clean_coordinated(raw):
     return {c: out[c] for c in newest[-MAX_COORDINATED * MAX_LEAD_AGENTS:]}
 
 
+#: The most saved notes kept in `chief-lines.json`.
+MAX_SAVED_NOTES = 8
+
+
 def _clean_notes(raw) -> list:
     """The saved not-delivered notes: strings, the newest eight."""
     return [n[:2000] for n in (raw if isinstance(raw, list) else [])
-            if isinstance(n, str) and n.strip()][-8:]
+            if isinstance(n, str) and n.strip()][-MAX_SAVED_NOTES:]
 
 
 #: The most stopped cards remembered as told (`stops_told`), oldest dropped.
@@ -3650,6 +3738,21 @@ def idle_lead_line(due: list, prep: list, queued: int) -> str:
         if len(line) <= 600:
             break
     return _clip(line, 600)
+
+
+def merge_held_line(title, project, card_id: str, minutes: int,
+                    words: str, *, start: bool = False) -> str:
+    """The briefing line for a finished autopilot step that cannot merge, or
+    with `start` a goal's ready next step that cannot start. One line, at most
+    400 characters; no session or tab id."""
+    what = (f"A goal's next step has waited {int(minutes)} min to start"
+            if start else
+            f"A finished step has waited {int(minutes)} min for its merge")
+    return _one_line(
+        f"\u26a0 {what}: "
+        f"\u201c{_one_line(title, 80)}\u201d "
+        f"({_one_line(project, 40)}) [{card_id}] \u2014 {words}. "
+        "Dark Army keeps trying.", 400)
 
 
 def held_slot_line(due: list, details: dict) -> str:

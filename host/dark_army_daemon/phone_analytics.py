@@ -142,7 +142,7 @@ PHONE_EVENTS: dict = {
                        "done", "reviewMerge", "merge", "fix", "passed",
                        "failed", "markChecked", "markRead", "promote", "answer",
                        "reviewRun", "takeOut", "moveUp", "moveDown", "startUnplanned",
-                       "startChanged", "remove", "pause"}),
+                       "startChanged", "remove", "pause", "mergeNext"}),
         "from": frozenset({"bar", "menu", "refused", "plan_page", "decide"}),
         "state": frozenset({"idea", "planning", "planned", "nothingToDo", "waitsForCard",
                        "inLine", "starting", "building", "checking", "unattended",
@@ -156,7 +156,7 @@ PHONE_EVENTS: dict = {
                        "done", "reviewMerge", "merge", "fix", "passed",
                        "failed", "markChecked", "markRead", "promote", "answer",
                        "reviewRun", "access_alert", "takeOut", "moveUp", "moveDown", "startUnplanned",
-                       "startChanged", "remove", "pause", "follow_up", "plan_ideas",
+                       "startChanged", "remove", "pause", "mergeNext", "follow_up", "plan_ideas",
                        "hide_project", "merge_all", "merge_batch", "caught_up",
                        "start_batch", "plan_batch", "start_epic", "hide",
                        "low_priority", "new_terminal", "other"})},
@@ -179,7 +179,7 @@ PHONE_EVENTS: dict = {
     "phone_board_card_swiped": {
         "stage": _STAGES, "side": frozenset({"next", "rest"}),
         "verb": frozenset({"refine", "start", "startUnplanned", "done", "answer",
-                           "reviewMerge", "fix", "sooner", "take_out", "remove",
+                           "reviewMerge", "fix", "mergeNext", "sooner", "take_out", "remove",
                            "clear"})},
     # A chip tap on the Board or the Dashboard changed the project; `scope`,
     # never a name. `scrolled` is the Board's alone.

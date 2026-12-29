@@ -440,19 +440,19 @@ class ReviewBatchMixin:
             sids = await loop.run_in_executor(
                 None, self._finished_card_sessions_sync, card)
             if sids:
-                closing.append((str(card["id"]), sids))
+                closing.append((card, sids))
             elif await loop.run_in_executor(
                     None, self._card_link_gone_sync, card):
                 going.add(str(card["id"]))
             else:
                 return set(), str(card["id"]), refusal
-        for cid, sids in closing:
+        for card, sids in closing:
             closed = True
             for sid in sids:
-                ok, _detail = await self.close_session_terminal(sid)
-                closed = closed and ok
+                result = await self._close_finished_agent(card, sid)
+                closed = closed and bool(result and result[0])
             if closed:
-                going.add(cid)
+                going.add(str(card["id"]))
         return going, "", ""
 
     # -- the start: combine and one reviewer --

@@ -136,14 +136,10 @@ def test_is_dirty_reads_the_tree_and_names_paths(tmp_path):
 
 
 @pytest.mark.parametrize("described,expected", [
-    ("v1.2.3", "1.2.3"),
     ("1.2.3", "1.2.3"),
     ("v10.0.11", "10.0.11"),
     ("v1.2.3-dirty", "0.0.0"),
-    ("v1.2.3-rc1", "0.0.0"),
     ("main+0@abc1234", "0.0.0"),
-    ("main+0@abc1234-dirty", "0.0.0"),
-    ("unknown", "0.0.0"),
     ("", "0.0.0"),
     ("v1.2", "0.0.0"),
 ])

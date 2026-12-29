@@ -185,6 +185,7 @@ from .daemon_pilot_lessons import PilotLessonsMixin
 from .daemon_fast_track import FastTrackMixin
 from .daemon_factory import FactoryMixin
 from .daemon_factory_fix import FactoryFixMixin
+from .daemon_finished_hold import FinishedHoldMixin
 from .daemon_test_limits import TestLimitsMixin
 from .daemon_goal_thread import GoalThreadMixin
 from .daemon_setting_asks import SettingAsksMixin
@@ -566,10 +567,10 @@ TERMINAL_TOO_LONG_REFUSAL = "That is too long for one line of terminal input."
 #: two Comm messages to Lead Agents each picked "Finish off").
 TERMINAL_QUESTION_REFUSAL = ("That session is asking you a question — answer it "
                              "first; nothing was typed.")
-#: The phone may not type a control character: two Ctrl-Cs quit the CLI,
-#: Escape cancels a turn and an arrow-key sequence recalls history —
-#: `message_card`'s own test (`ord(c) < 32 or ord(c) == 127`), for its
-#: reason, and the third thing a terminal can do that a channel cannot.
+#: The phone may not type a control character other than a tab or a line
+#: break: two Ctrl-Cs quit the CLI, Escape cancels a turn and an arrow-key
+#: sequence recalls history, the third thing a terminal can do that a channel
+#: cannot.
 TERMINAL_CONTROL_REFUSAL = ("Control characters are not typed from the phone — "
                             "Ctrl-C, Escape and the arrow keys belong in front "
                             "of the machine.")
@@ -1517,6 +1518,8 @@ SCRATCH_UNAVAILABLE_REFUSAL = "Temporary-folder cleanup is not available on this
 SCRATCH_BUSY_REFUSAL = "Already freeing space — wait for it to finish."
 SCRATCH_UNCHECKED_REFUSAL = ("Could not check which programs are using these folders, "
                              "so nothing was removed.")
+SCRATCH_STOPPED_REFUSAL = ("Stopped part way: could not check again which programs "
+                           "are using the other folders, so they stay.")
 
 #: The board's daily copy (`backups.py`, `docs/backups.md`). The first look
 #: waits ten minutes, so it never meets the store's own start-up work and a
@@ -2220,7 +2223,7 @@ class BobDaemon(BoardVerbsMixin, CardSizeMixin, IssueVerbsMixin,
                 FactoryMixin, FactoryFixMixin, TestLimitsMixin,
                 ChiefWaitsMixin, BrokerStopMixin, ReviewLimitsMixin,
                 ReviewBatchMixin, WorkRoadMixin, MachineDeskMixin,
-                MergeTrainMixin):
+                MergeTrainMixin, FinishedHoldMixin):
     def __init__(
         self,
         observer: Optional["DaemonObserver"] = None,
@@ -2439,7 +2442,8 @@ class BobDaemon(BoardVerbsMixin, CardSizeMixin, IssueVerbsMixin,
             resolve=lambda sid: self._claude_transcript(sid),
             records=lambda sids, index: self._claude_transcripts(sids, index),
             needs_record=lambda sid: self._scratch_needs_record(sid),
-            running=lambda: self._scratch_running_sessions())
+            running=lambda: self._scratch_running_sessions(),
+            unlisted=lambda: self._scratch_unlisted_sessions())
         self._scratch_executor = None
         self._scratch_task: Optional[asyncio.Task] = None
         self._maintenance_task: Optional[asyncio.Task] = None
@@ -2685,6 +2689,9 @@ class BobDaemon(BoardVerbsMixin, CardSizeMixin, IssueVerbsMixin,
         for entry in self._session_states.values():
             entry["last_event_monotonic"] = restarted
             entry.setdefault("ask_note", "")
+        #: A restored session still stamped with this has not been heard from
+        #: since the start (`_lost_stop`).
+        self._restored_at = restarted
         # After the prune, so a question whose session did not survive it
         # goes with the session.
         self._restore_pending_questions(load_pending_questions(self._sessions_path))
@@ -3065,6 +3072,7 @@ class BobDaemon(BoardVerbsMixin, CardSizeMixin, IssueVerbsMixin,
         self.launch_account_five_hour_percent: int = 90
         self.launch_account_seven_day_percent: int = 97
         self.account_handoff_enabled: bool = False
+        self.account_early_move_enabled: bool = True
         # `UserPromptSubmit`s seen per session, stepped on the loop; memory
         # only. A helper's hand-back or a task notification is not counted
         # (`machine_prompt`, the hook handler's word). The hand-off reads it to tell a person typing from its own ask.
@@ -13734,8 +13742,8 @@ class BobDaemon(BoardVerbsMixin, CardSizeMixin, IssueVerbsMixin,
         except Exception:
             logger.warning("could not decide account hand-offs", exc_info=True)
         self._decide_limit_resumes(out)
-        # Which account each live Claude row came from, remembered
-        # (`launch_accounts.py`); nothing at all while no account is set up.
+        # Which account each live Claude row came from, and its latest
+        # reading, remembered (`launch_accounts.py`); Main's too.
         try:
             self._observe_account_readings(out)
         except Exception:
@@ -14514,9 +14522,9 @@ class BobDaemon(BoardVerbsMixin, CardSizeMixin, IssueVerbsMixin,
 
     def launch_account_readings(self, now: Optional[float] = None) -> dict:
         """`{id: reading + seen_at}` for Main and every registered account:
-        the newest live payload, else the ledger's remembered reading
-        (`launch_accounts.reading`), plus `seen_at` from the ledger or a live
-        session now. In-memory dicts only — read from the menu bar's limits
+        per window the best of the live payloads and the ledger's remembered
+        reading (`launch_accounts.reading`), plus `seen_at` from the ledger or a
+        live session now. In-memory dicts only — read from the menu bar's limits
         worker and from the loop at every launch, as
         `live_statusline_metrics` is."""
         from . import launch_accounts
@@ -14542,12 +14550,10 @@ class BobDaemon(BoardVerbsMixin, CardSizeMixin, IssueVerbsMixin,
         On the snapshot executor beside `_decide_limit_resumes`: `seen_at` is
         set the first time any live Claude row comes from an account (the
         credential-free sign its folder is signed in), and the reading is
-        replaced when a whole percent or a reset moved. Written only then.
-        Off and empty, it does nothing at all — not even the load."""
+        merged window by window. Main's is kept with no extra account too.
+        Written only when a whole percent or a reset moved."""
         from . import launch_accounts
         from . import limits as limits_mod
-        if not self.launch_accounts:
-            return
         if self._account_ledger is None:
             self._account_ledger = launch_accounts.load()
         ledger = self._account_ledger
@@ -14848,7 +14854,8 @@ class BobDaemon(BoardVerbsMixin, CardSizeMixin, IssueVerbsMixin,
         for sid, entry in held.items():
             if sid in self._session_states or not self._hosted_and_running(sid):
                 continue
-            entry["last_event_monotonic"] = now_mono
+            entry["last_event_monotonic"] = (
+                getattr(self, "_restored_at", None) or now_mono)
             entry.setdefault("ask_note", "")
             self._session_states[sid] = entry
             back.append(sid)
@@ -15377,8 +15384,8 @@ class BobDaemon(BoardVerbsMixin, CardSizeMixin, IssueVerbsMixin,
         is `TERMINAL_PROMPT_REFUSAL` on both doors (the same set `can_close`
         reads — the dialog reads Enter as "confirm the highlighted
         choice"); from the phone, an empty line is `TERMINAL_EMPTY_REFUSAL`
-        and a control character is `TERMINAL_CONTROL_REFUSAL`. The desk
-        still types a bare Enter.
+        and a control character other than a tab or a line break is
+        `TERMINAL_CONTROL_REFUSAL`. The desk still types a bare Enter.
         """
         handle = self._pty_handle_for(session_id)
         if handle is None:
@@ -16221,10 +16228,12 @@ class BobDaemon(BoardVerbsMixin, CardSizeMixin, IssueVerbsMixin,
         if from_phone:
             if not text.strip():
                 return False, TERMINAL_EMPTY_REFUSAL
-            # Every C0 byte and DEL but the paste's own line breaks: `\x03`
-            # twice quits the CLI, `\x1b` cancels a turn, `\x1b[A` recalls
-            # history. `message_card`'s test, for its reason.
-            if any((ord(c) < 32 and c != "\n") or ord(c) == 127 for c in text):
+            # Every C0 byte and DEL but the paste's own line breaks and the
+            # tab: `\x03` twice quits the CLI, `\x1b` cancels a turn, `\x1b[A`
+            # recalls history. A tab is never typed as a tab key outside a
+            # paste (`typed_line.spell_tabs`), so it is only a space.
+            if any((ord(c) < 32 and c not in "\n\t") or ord(c) == 127
+                   for c in text):
                 return False, TERMINAL_CONTROL_REFUSAL
         # The words as they were asked for, unfenced: what a retype after a
         # reload sends again (`_typed_line_fate`).
@@ -17157,7 +17166,11 @@ class BobDaemon(BoardVerbsMixin, CardSizeMixin, IssueVerbsMixin,
                     None, self._reconcile_board, snapshot)
                 # A Lead added, closed or renamed writes no card, so the
                 # names are compared with the ones last sent.
-                if changed or self._compose_card_leads() != self._card_leads:
+                # So is the Chief Agent closing while cards are placed:
+                # Do next needs him.
+                if changed or self._compose_card_leads() != self._card_leads \
+                        or (self._merge_hand_order and bool(
+                            self._chief_session_id()) != self._merge_chief_open):
                     await self._publish_board()
             except Exception:
                 # **Warning, not debug.** Everything that keeps the board honest
@@ -19285,6 +19298,15 @@ class BobDaemon(BoardVerbsMixin, CardSizeMixin, IssueVerbsMixin,
             [session_registry.SESSIONS_DIR,
              *BobDaemon._account_dirs(self, "sessions")])
 
+    def _scratch_unlisted_sessions(self) -> Optional[frozenset]:
+        """The running Claude sessions no account's list shows, or None when
+        one cannot be placed. Called on the scratch worker. The processes are
+        read before the lists, so a session that starts in between is in one."""
+        processes = scratch_sweep.claude_processes(dispatch._SUBCOMMANDS["claude"])
+        return scratch_sweep.unlisted_sessions(
+            processes, self._scratch_running_sessions().entries,
+            _still_our_process)
+
     async def _scratch_live_ids_async(self) -> frozenset:
         return self._scratch_live_ids()
 
@@ -19405,7 +19427,15 @@ class BobDaemon(BoardVerbsMixin, CardSizeMixin, IssueVerbsMixin,
         freed = sum(int(b) for _, _, b in removed)
         extra = {"freed_bytes": freed, "freed_count": len(removed), "report": figures}
         if unchecked:
-            return False, SCRATCH_UNCHECKED_REFUSAL, extra
+            outcome = "stopped" if removed else "unchecked"
+        else:
+            outcome = "freed" if removed else "nothing"
+        self.analytics().track("scratch_freed", {
+            "outcome": outcome, "freed_count": len(removed),
+            "freed_mb": freed // 1_000_000})
+        if unchecked:
+            return (False, SCRATCH_STOPPED_REFUSAL if removed
+                    else SCRATCH_UNCHECKED_REFUSAL, extra)
         logger.info("Scratch: a person freed %.1f MB from %d folders",
                     freed / (1024 * 1024), len(removed))
         return True, "", extra

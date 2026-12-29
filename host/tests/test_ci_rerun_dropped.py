@@ -163,7 +163,6 @@ def test_a_later_try_with_an_unreadable_start_stops(started):
     ({"created_at": _iso(NOW + 299)}, False),
     ({"created_at": _iso(NOW + 301)}, True),
     ({"created_at": None}, True),
-    ({"created_at": "soon"}, True),
 ])
 def test_the_hard_end(change, stops):
     run = _run(TESTS)

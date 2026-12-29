@@ -10,6 +10,7 @@ struct CardOffers: Equatable {
     var refine = false
     var done = false
     var reviewMerge = false
+    var mergeNext = false
     var merge = false
     var fix = false
     var reviewRun = false
@@ -30,7 +31,9 @@ struct CardOffers: Equatable {
         startHere = start && !board.ownTerminalEnabled
         refine = !onItsWay && RowSelection.tickable(.prep, card: card, chrome: board)
         self.done = column == .inProgress && !onItsWay
+        mergeNext = done && CardStateRule.offersMergeNext(card)
         reviewMerge = !onItsWay && !merging && board.dispatchEnabled
+            && CardStateRule.offersReviewMerge(card)
             && CardMerge.reviewMergeOffered(column: card.column, branch: card.worktreeBranch,
                                             running: card.reviewMergeRunning,
                                             daemonOffers: card.reviewMergeOffered)
@@ -61,11 +64,14 @@ enum CardMainVerb {
         // Not known to have stopped counts as worked on.
         guard let verb = CardActionWeight.primary(
             column: card.column, kind: card.kind,
-            reviewMergeOffered: CardMerge.reviewMergeOffered(
-                column: card.column, branch: card.worktreeBranch,
-                running: card.reviewMergeRunning, daemonOffers: card.reviewMergeOffered),
+            reviewMergeOffered: CardStateRule.offersReviewMerge(card)
+                && CardMerge.reviewMergeOffered(
+                    column: card.column, branch: card.worktreeBranch,
+                    running: card.reviewMergeRunning,
+                    daemonOffers: card.reviewMergeOffered),
             fixOffered: offers.fix, answerOffered: card.decisionDue,
-            deleteOffered: card.noWorkDue, working: card.beingWorked != false)
+            deleteOffered: card.noWorkDue, working: card.beingWorked != false,
+            mergeNextOffered: CardStateRule.offersMergeNext(card))
         else { return nil }
         switch verb {
         case .answer, .delete: return verb
@@ -74,6 +80,7 @@ enum CardMainVerb {
         case .done: return offers.done ? verb : nil
         case .reviewMerge: return offers.reviewMerge ? verb : nil
         case .fix: return offers.fix ? verb : nil
+        case .mergeNext: return offers.mergeNext ? verb : nil
         }
     }
 
@@ -86,6 +93,7 @@ enum CardMainVerb {
         case .done: return .done
         case .reviewMerge: return .reviewMerge
         case .fix: return .fix
+        case .mergeNext: return .mergeNext
         case .answer: return .answer
         case .delete: return .remove
         }
@@ -188,7 +196,7 @@ struct BoardCardActions {
     static let sendable: Set<CardVerb> = [
         .start, .startHere, .refine, .done, .reviewMerge, .merge, .fix, .markRead,
         .promote, .answer, .reviewRun, .takeOut, .moveUp, .moveDown,
-        .startUnplanned, .startChanged, .remove]
+        .startUnplanned, .startChanged, .remove, .mergeNext]
 
     private var board: Board { client.snapshot.board }
 
@@ -244,6 +252,7 @@ struct BoardCardActions {
         case .refine: return .plan
         case .done: return .done
         case .merge, .reviewMerge, .fix: return .merge
+        case .mergeNext: return .move
         default: return .other
         }
     }
@@ -338,6 +347,10 @@ struct BoardCardActions {
         case .fix:
             count(.fix, card, via: via)
             await verbSend(card, .fix(id), verb: verb, daemon: "board_merge_fix")
+        case .mergeNext:
+            count(.mergeNext, card, via: via)
+            await plainSend(id, .queueMove(id, beforeId: "first"), verb: verb,
+                            daemon: "board_queue_move")
         case .reviewRun:
             count(.reviewRun, card, via: via)
             await verbSend(card, .reviewRun(id), verb: verb, daemon: "board_review_run")

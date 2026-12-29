@@ -592,13 +592,13 @@ async def test_the_briefing_pushes_only_into_his_session(daemon, monkeypatch):
     # Nothing new: nothing more.
     await d._chief_pass(sent + 10)
     assert len(pushed) == 1
-    # A finished card: held for ten minutes after the last briefing.
+    # A finished card waits for company, at most ten minutes.
     d._board_state = {"cards": [_card("a", "done"), _card("b", "backlog")]}
     d._chief_state()["cards"] = chief.card_marks(d._board_state["cards"])
     d._board_state = {"cards": [_card("a", "done"), _card("b", "done")]}
     await d._chief_pass(sent + 20)
     assert len(pushed) == 1
-    await d._chief_pass(sent + chief.DIGEST_SECONDS)
+    await d._chief_pass(sent + 20 + chief.NEWS_SECONDS)
     assert len(pushed) == 2 and "Done: " in pushed[1][1]
 
 

@@ -1204,6 +1204,8 @@ class BobCompanionApp(rumps.App, DaemonObserver):
             "launch_account_seven_day_percent": _account_threshold(
                 prefs.get("launch_account_seven_day_percent"), "seven"),
             "account_handoff_enabled": prefs.get("account_handoff_enabled") is True,
+            "account_early_move_enabled":
+                prefs.get("account_early_move_enabled") is not False,
             # Empty dict means no shortcut recorded. A recorded triple is
             # {key_code, modifiers, label}; anything else is treated as none.
             "dictation_shortcut": (
@@ -1436,6 +1438,8 @@ class BobCompanionApp(rumps.App, DaemonObserver):
             self._settings.get("launch_account_seven_day_percent", 97))
         self._daemon.set_account_handoff_enabled(
             self._settings.get("account_handoff_enabled", False))
+        self._daemon.set_account_early_move_enabled(
+            self._settings.get("account_early_move_enabled", True))
         self._daemon.board_close_terminal_enabled = bool(
             self._settings.get("board_close_terminal", True))
         # The stored timeout is the one value the daemon reads, handed over
@@ -1967,7 +1971,7 @@ class BobCompanionApp(rumps.App, DaemonObserver):
         """Re-read the account's limit windows, off the main thread.
 
         The percentages come from the statusline payloads the tracked sessions
-        already report (`limits.pick_live` picks the freshest), so this costs no
+        already report (`limits.pick_live` picks per window), so this costs no
         network and no credential — but `limits.snapshot` also parses
         ``~/.claude.json``, which is a six-figure JSON file, and that must not
         happen on the thread drawing the menu bar twenty times a second.
@@ -4688,6 +4692,20 @@ class BobCompanionApp(rumps.App, DaemonObserver):
             self._daemon.set_account_handoff_enabled(on)
         logger.info("Hand off running sessions: %s", "on" if on else "off")
 
+    def _set_account_early_move_enabled(self, on) -> None:
+        """Move the Chief Agent and Lead Agents before their account's limit:
+        stored and fed to the daemon. AppKit thread."""
+        if not isinstance(on, bool):
+            self._account_refuse("That is not a switch setting")
+            return
+        self._account_error = ""
+        self._settings["account_early_move_enabled"] = on
+        save_preferences(updates={"account_early_move_enabled": on})
+        if self._daemon:
+            self._daemon.set_account_early_move_enabled(on)
+        logger.info("Move the Chief Agent and Lead Agents early: %s",
+                    "on" if on else "off")
+
     def _account_handoff_now(self) -> None:
         """"Hand off running sessions now". Crosses to the daemon's loop with
         `run_coroutine_threadsafe` and a done-callback that hops back with
@@ -5061,6 +5079,8 @@ class BobCompanionApp(rumps.App, DaemonObserver):
         "open_account_login":         lambda app, v: app._open_account_login(v),
         "set_account_thresholds":     lambda app, v: app._set_account_thresholds(v),
         "set_account_handoff_enabled": lambda app, v: app._set_account_handoff_enabled(v),
+        "set_account_early_move_enabled":
+            lambda app, v: app._set_account_early_move_enabled(v),
         "account_handoff_now":        lambda app, _v: app._account_handoff_now(),
         # Settings ▸ Advanced ▸ the last-good copy, put back. Local-only by
         # construction: the panel's stdout pipe, on no ApiServer action list.

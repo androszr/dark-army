@@ -172,7 +172,7 @@ def offer_line(titles, count: int) -> str:
 
 def restarted_line(at: float, titles, count: int) -> str:
     clock = time.strftime("%H:%M", time.localtime(at))
-    return (f"\u27f3 Dark Army restarted at {clock}. New: "
+    return (f"{chief.RESTARTED_HEAD}{clock}. New: "
             f"{_named(titles, count)}. Tell the person in one line.")
 
 

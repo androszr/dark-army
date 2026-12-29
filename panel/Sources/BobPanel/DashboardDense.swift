@@ -112,8 +112,15 @@ enum DashboardDense {
 
     /// The finished cards offered Review & merge, in the board's order.
     static func reviewQueue(_ cards: [BoardCard]) -> [BoardCard] {
-        let offered = Set(ReviewMergeAll.ids(cards))
-        return cards.filter { offered.contains($0.id) }
+        cards.filter(offersMerge)
+    }
+
+    /// Review & merge as the board offers it, a card in line included: only
+    /// Merge all leaves those out (`ReviewMergeAll.ids`).
+    static func offersMerge(_ card: BoardCard) -> Bool {
+        CardMerge.reviewMergeOffered(column: card.column, branch: card.worktreeBranch,
+                                     running: card.reviewMergeRunning,
+                                     daemonOffers: card.reviewMergeOffered)
     }
 
     static func underWay(_ cards: [BoardCard]) -> [BoardCard] {
@@ -154,7 +161,7 @@ enum DashboardDense {
                      dispatchEnabled: Bool = true) -> CardActionWeight.Verb? {
         let verb = CardActionWeight.primary(
             column: card.column, kind: card.kind,
-            reviewMergeOffered: !ReviewMergeAll.ids([card]).isEmpty,
+            reviewMergeOffered: offersMerge(card),
             answerOffered: card.decisionDue,
             working: card.beingWorked ?? false)
         if verb == .start || verb == .startHere, !canStart(card, dispatchEnabled: dispatchEnabled) {

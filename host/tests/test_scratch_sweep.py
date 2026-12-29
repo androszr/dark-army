@@ -18,10 +18,15 @@ import time
 import uuid
 from pathlib import Path
 
+import psutil
 import pytest
 
 from dark_army_daemon import scratch_sweep as sw
 from dark_army_daemon.scratch_sweep import Roots, ScratchSweeper
+
+#: The real process look, for the one test that needs it: every other daemon
+#: here reads an empty table.
+_REAL_CLAUDE_PROCESSES = getattr(sw, "claude_processes", None)
 
 NOW = time.time()
 MIN = 60
@@ -34,13 +39,15 @@ def _sid() -> str:
 
 @pytest.fixture(autouse=True)
 def _no_real_session_list(monkeypatch, tmp_path):
-    """A real daemon here reads the running-session lists and searches the
-    transcripts: never the real ones."""
+    """A real daemon here reads the running-session lists, searches the
+    transcripts and looks at the process table: never the real ones."""
     from dark_army_daemon import session_registry, session_stats
     monkeypatch.setattr(session_stats, "CLAUDE_PROJECTS_DIR",
                         tmp_path / "default" / "projects")
     monkeypatch.setattr(session_registry, "SESSIONS_DIR",
                         tmp_path / "default" / "sessions")
+    monkeypatch.setattr(sw, "claude_processes",
+                        lambda commands=frozenset(): {}, raising=False)
 
 
 @pytest.fixture
@@ -1579,3 +1586,68 @@ def test_an_indexed_search_sees_what_changed(tmp_path, monkeypatch, change):
     found, complete = index.search(wanted, [projects])
     assert complete
     assert [p for paths in found.values() for p in paths] == [str(expected)]
+
+
+class _Proc:
+    """One row of a stand-in process table."""
+
+    def __init__(self, pid, argv, account="", name="node"):
+        self.pid = pid
+        self._argv = argv            # None: the arguments are refused
+        self._env = {"CLAUDE_CONFIG_DIR": account} if account else {}
+        self._name = name
+
+    def uids(self):
+        return type("Uids", (), {"real": os.getuid()})()
+
+    def name(self):
+        return self._name
+
+    def cmdline(self):
+        if self._argv is None:
+            raise psutil.AccessDenied(self.pid)
+        return self._argv
+
+    def environ(self):
+        return self._env
+
+
+def _listed(folder: Path, sid: str, pid: int) -> None:
+    folder.mkdir(parents=True, exist_ok=True)
+    (folder / ("%d.json" % pid)).write_text(
+        json.dumps({"sessionId": sid, "pid": pid}))
+
+
+def test_a_running_session_no_list_shows_is_found_or_keeps_everything(
+        monkeypatch, tmp_path):
+    """A Claude session under an account Dark Army does not know is found
+    through its own folder; one that cannot be placed answers None."""
+    from dark_army_daemon import daemon as daemon_mod
+    monkeypatch.setattr(sw, "claude_processes", _REAL_CLAUDE_PROCESSES)
+    monkeypatch.setattr(daemon_mod, "_still_our_process",
+                        lambda pid, provider=None: True)
+    mine, other = _sid(), _sid()
+    account = tmp_path / "other-account"
+    _listed(tmp_path / "default" / "sessions", mine, 101)
+    _listed(account / "sessions", other, 102)
+    table = [
+        _Proc(101, ["/u/.local/bin/claude"], name="claude"),
+        _Proc(102, ["node", "/u/bin/claude", "--resume"], str(account)),
+        _Proc(103, ["claude", "agents", "--json"], name="claude"),
+        _Proc(104, ["rg", "-n", "x", "/u/.local/bin/claude"], name="rg"),
+        _Proc(105, None, name="login"),
+        _Proc(109, ["claude", "daemon", "run"], name="claude"),
+        _Proc(110, ["/u/bin/claude", "--bg-pty-host", "x"], name="claude"),
+    ]
+    monkeypatch.setattr(sw.psutil, "process_iter", lambda: iter(table))
+    look = daemon_mod.BobDaemon()._scratch._unlisted
+    assert look() == frozenset({other})
+    # A crashed session's file under a pid since reused hides nothing.
+    _listed(tmp_path / "default" / "sessions", _sid(), 102)
+    assert look() == frozenset({other})
+    table.append(_Proc(106, ["claude"], name="claude"))   # no account folder
+    assert look() is None
+    table[-1] = _Proc(107, None, name="claude")           # cannot be read
+    assert look() is None
+    table[-1] = _Proc(108, [], name="claude")             # no arguments
+    assert look() is None
