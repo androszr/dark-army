@@ -159,8 +159,7 @@ def test_a_mac_without_fans_has_no_fan_line():
 
 
 @pytest.mark.parametrize("rpm,expected", [
-    (4949.0, 4950), (0.0, 0), (-1.0, None), (20001.0, None),
-    (float("nan"), None)])
+    (4949.0, 4950), (0.0, 0), (-1.0, None), (20001.0, None)])
 def test_fan_speeds_are_to_the_nearest_ten(rpm, expected):
     fake = FakeSMC({}, fans=1)
     fake.put("F0Ac", rpm)

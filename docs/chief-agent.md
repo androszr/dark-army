@@ -1546,7 +1546,9 @@ prompt keeps its name.
   answered his question in own words, and the daemon's
   `question_answered_own_words` (`door`, `outcome`, `chars_bucket`) counts every
   own-words answer, never the words.
-- `queue_item_filed` (`source`, `lane`, `parts`, `ready`),
+- `queue_hold_ended` (`how`, `seconds`): how a wait with him ended.
+- `queue_item_filed` (`source`, `lane`, `parts`, `ready`; a held one at its
+  release),
   `queue_item_notified` (`source`, `outcome`: `raised`, `muted`, `quiet` or
   `repeat`), `queue_item_withdrawn` (`reason`), `queue_item_reminded` (`count`),
   `queue_item_answered`
@@ -1564,7 +1566,8 @@ One list of everything waiting on the person
 (`plans/2026-12-21-chief-question-queue.md`), answered on the Mac or the phone
 when it suits them. `_chief_state()["open_asks"]` holds it; the daemon's
 `chief_asks_snapshot()` is the one wire form, and neither client sorts or
-re-derives a lane. The phone's Lock Screen card carries a closed summary of it
+re-derives a lane. A Lead's ordinary question is kept in the same list but
+left out of that form while it waits with him (*Held with him first*). The phone's Lock Screen card carries a closed summary of it
 (count, the first blocking item's asker kind and age, never its words):
 `docs/phone-contract.md`, *The queue's line on the Lock Screen card*, and
 `docs/transport-contract.md`, *The Lock Screen card says how many questions
@@ -1575,8 +1578,9 @@ wait*.
 (below). `delegate`: a
 Lead's or Support's closing `Question for the Chief Agent:` block
 (`chief.ask_block`, `chief.parse_ask`: the question and at most four numbered
-options), queued wherever `chief.ask_line` is emitted, never in the baseline
-pass; one entry per asking session and question (only the same question from
+options), queued wherever `chief.ask_line` is emitted, the baseline pass
+included (a first run with no `chief-lines.json` records the current ones as
+told and queues none); one entry per asking session and question (only the same question from
 the same session replaces its entry, keeping its id and age), at most
 `chief.MAX_OPEN_ASKS` (40): past it the oldest leaves with one line to him and
 a `queue_item_withdrawn` (`overflow`), never silently.
@@ -1584,7 +1588,13 @@ a `queue_item_withdrawn` (`overflow`), never silently.
 Done), except while its route is with a Lead or the Chief Agent, or a linked
 item is open; a coordinated card with no route is left to its tab only for
 `LEAD_ANSWER_SECONDS`; derived from the board by `_queue_cards_sweep` every
-pass, whether or not he is open, and never written to the file.
+pass, whether or not he is open, and never written to the file. Where
+`decision_choices.read` finds choices and the text is not
+`decision_choices.risky` (nor the item marked risky), the
+item carries them as its options and the list shows the words before them;
+the stored question, its id and its risky marks are the whole text's. A risky
+one keeps no options and a typed answer. A card's question is never part of a
+bulk press.
 
 **An option keeps its words** (`chief.OPTION_CHARS` = 400, name and
 explanation together). `chief.clean_option` is the one cleaner, used by the
@@ -1628,6 +1638,42 @@ shared goes back to the plain code. Both briefs tell the
 Lead and him to name a card by its title, and never to put a full start queue
 or a card order to the person as a question: the Lead sends him one plain
 line, and he says it in one line of his update.
+
+**Held with him first** (28 Dec 2026,
+`plans/2026-12-28-questions-chief-first.md`). A Lead's question that is the
+person's (`question_owner`) waits with him before it reaches them when
+`chief.holds_question` allows it: `lane_for` says `blocking`, nothing
+anywhere in its block spends, deletes or publishes (the whole block is read,
+never only the options the queue keeps), it is not about a stopped merge
+(read in the question alone), it is not from a hand-off made for a card's own question, he
+is alive, and it is not Scout's. It is added to `open_asks` and saved, with
+`held_until` (filing plus `chief.HOLD_SECONDS`, 180) and `held_by` (his
+session, never on the wire), and calls nobody: `chief.held(item, now)`, a test
+of time, keeps it out of the queue's wire form, Bearings, the Lock Screen
+card, `/waiting`, reminders, the overflow bound and the `gone` mark, and the
+person's verbs refuse its id. An item whose answer he is typing counts the
+same after its deadline passes (`_queue_with_him`). A release, an answer or a
+withdrawal takes back his line while it still waits to be sent. Words the queue
+once marked risky (`risky_marks`) are never held. The load's bound keeps every held item.
+A repeat keeps its deadline. His line opens
+`❓ Yours until 21:04 · <who> asks …` (`HELD_RULE` in the briefing's head).
+**One way out** (`_queue_release`): `passed_on` (`dark_army_queue_ask` with
+`pass_on`, its first words, or filing its words; a route that makes it the
+person's too), `shown` (the person's **Show it to me now**,
+`chief_queue_snooze` with `wake`), `timeout`, `undelivered` (his briefing has
+not reached him after `HOLD_HANDED_SECONDS`, 60; gathered is not handed) and
+`chief_gone` (away 30 s, or his session id changed). It keeps its id and age,
+counts `queue_item_filed`, is announced once, and unless he passed it on he
+hears `❓ Now with the person: …`. A clock of its own
+(`loop.call_later`, armed at filing and by the briefer, checked at the top of
+`_chief_pass`) releases it even if a pass is stuck. His
+`answers_question` ends it as `settled` and lists it for today (ten, newest
+first, kept in the queue file's `settled`); while he types that answer
+(`settling`, memory) no release or press takes it. The asker's withdrawal
+ends it as `withdrawn`. All of it is on the wire as `mission.chief_held`
+(`{waiting: [{id, who, question, about, at, until}], settled: [{who,
+question, answer, at}]}`), which both apps draw as one quiet line. An older
+build ignores the added keys and shows a held item in the queue.
 
 **Lanes** (`chief.lane_for`, the daemon decides). A card is `blocking`; a
 delegate's question is `risky` when it asks to spend, delete or publish
@@ -1798,7 +1844,8 @@ queued card decision shows once, in the queue. Only chat and dismiss are
 **The phone.** The Chief Agent tab's **Questions** page draws the
 same list, with Snooze, the Snoozed group and the several-part Send (`ChiefQueueView`; `docs/phone-contract.md`).
 
-**A Lead's question and the briefing.** A question goes in `state["carrying"]`
+**A Lead's question and the briefing.** A held line is the same line with its
+mark first (class `now`). A question goes in `state["carrying"]`
 when gathered and into `state["delivered"]` (`{session id: digest}`,
 `chief.ask_digest`, in `chief-lines.json`) only once `_chief_deliver` returned
 True (and then in `state["told"]`); the baseline after a restart carries one not delivered
@@ -1817,7 +1864,8 @@ him call `dark_army_waiting` with `action` `show`, `more` or `answer`.
 (`daemon_chief_waiting.py`, the pure half in `chief_waiting.py`) serves his
 session alone, proved by the channel's secret.
 
-**The list.** `show` lists the awake items of `chief_asks_snapshot()` in its
+**The list.** A question held with him is not listed (*Held with him first*).
+`show` lists the awake items of `chief_asks_snapshot()` in its
 order and returns five (`chief_waiting.PAGE`) as text to print word for word:
 the number and the question, who asks, `about`, what it holds up (its card's
 `dependents_line`, else who waits), the link, every option whole beside its
@@ -1980,7 +2028,8 @@ commas or "and"), `49AB` for several parts, `47 A` and `47-A` as 47A, `47-1`
 as 47A only for a one-part question whose options hold no digit, `47: A` as
 47A, `47: own words` to the end of its line, a bare letter when one ordinary
 question was listed, or `all recommended` (option 1 of every question shown
-that has options and is not risky; the rest are named). Anything else, a
+that has options, is not risky and is not a card's question; a card's and an
+optionless one are named as left, a risky one by its code). Anything else, a
 number twice, a number not on the list or a missing option answers nothing and
 names the codes that work, never repeating the person's words. A question
 counts only if what he wrote between the list and the reply holds its numbered

@@ -283,7 +283,7 @@ Run review, Take out, Move up, Move down and a typed message.
 **The bar** (`CardBarRule.face`), first match: the text box the person opened;
 Undo; a refusal with its way out; the queue's word; "Removing"; Approve the
 plan (tab Plan); the message field (tab Work); the session's answers, or
-Answer, which opens the agent; the parked question's box; Passed and Failed…
+Answer, which opens the agent; the parked question's choices, or its box; Passed and Failed…
 or Mark as checked; Mark as done; the message field or the state's words while
 work is running; the place in line with Take out; `CardSections.nextAction`'s
 verb; the state's short words. The menu holds every other verb, Remove… last,
@@ -3113,6 +3113,12 @@ phone or the Mac. A saved `voice.speakReplies` is ignored.
 
 ## The Chief Agent tab's question queue (21 Dec 2026)
 
+A question still held with the Chief Agent (`mission.chief_held`, lossy, empty
+from an older Mac) is not in this queue: the Questions page shows one quiet
+line under its sections, and his chat shows the same line above the message
+field while one waits, which opens Questions. No count, badge or label moves.
+**Show it to me now** is `chief_queue_snooze` with `choice: wake`.
+
 The Chief Agent tab is his chat. While questions wait, the bar's label counts
 them (*3 need you*; a Mac not answering still keeps the label first,
 `PillRule.chief`) and opens **Questions** (`ChiefQuestionsPage`, screen
@@ -3695,13 +3701,31 @@ on its card. The tile wears an amber `DECISION NEEDED` line above the title
 (the title is never rewritten), the line tag `DECISION` and the spoken part
 "decision needed", and the pipeline list the same line; all three read
 `decision_due`, composed once by the Mac and decoded tolerantly (absent keys
-mean no decision). The card screen shows the question in large type under its
-state and the text box in the bar, sent through the queue as
+mean no decision). The card screen shows the question under its state (large
+type, or as ordinary text past 200 characters) and the text box in the bar,
+sent through the queue as
 `board_decision_answer` with `expected_decision_question`, so a late replay
 against a replaced question is refused, not misapplied. The box is **absent**
 unless the board says `decision_answer_writable`; once answered the card
 reads "You answered: …". Answering starts nothing;
 the bot paired on the phone link is refused the verb.
+
+**A question with choices is answered with one press.** Where the Mac sends
+`decision_choices` (tolerant: absent, unreadable or under two choices means
+the text box above), the screen draws its short `question`, folds the whole
+text under **Read all of it** where `more` (drawn open where also `risky`),
+and the bar holds one button per
+choice, the recommended one first, filled and marked "Recommended.", then
+**Something else…**, which
+opens the box. The phone draws what it is sent and never parses the text. A
+press sends the choice's `answer` with the question of the card the buttons
+were drawn from, by the typed answer's path: held five seconds with Undo, Face
+ID first when away, refused if the question changed. A `risky` one asks "Send
+this answer?" (Send / Not yet) first. **One rule for which question is
+answered** (`answersParked`): a session's own question or a permission comes
+first in the bar, the draft and the send. The page draws the session's
+question first too; a permission has no words there, so the parked question
+stays on the page while the bar opens the agent.
 
 **An answer that did not arrive says so.** Under "You answered" the card
 screen draws `decision_undelivered`, the Mac's sentence, verbatim, with **Send

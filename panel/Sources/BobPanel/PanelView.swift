@@ -3367,6 +3367,10 @@ struct PanelView: View {
                         MissionTabChoice.shared.flipped = ChiefPlacement.flippedForTerminal(
                             preference: client.context.settings.commChat)
                     })
+            },
+            onShowNow: { id in
+                let result = await client.chiefQueueSnooze(id: id, choice: "wake")
+                return result.ok ? "" : result.detail
             })
     }
 

@@ -1253,6 +1253,9 @@ class LeadRouteMixin:
                               raise_now: bool = True) -> None:
         """One red row, one buzz: the card rises here, through `_raise_card`
         as ever. A still-working session gets it at its next stop."""
+        # A question still held with the Chief Agent is the person's now.
+        if ask_id:
+            self._queue_release(ask_id, "passed_on", time.time())
         if route.stage == lr.STAGE_PERSON:
             return
         self._lead_route_withdraw(route)

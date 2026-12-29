@@ -875,6 +875,78 @@ struct ChiefQueueOptionLossy: Decodable {
     init(from decoder: Decoder) throws { option = try? ChiefQueueItem.Option(from: decoder) }
 }
 
+/// The questions held with the Chief Agent first and the ones he settled
+/// today (`BobDaemon.chief_held_snapshot`). The daemon decides who holds a
+/// question and until when; nothing here runs a clock on it. A malformed
+/// entry is skipped, never the section.
+struct ChiefHeld: Decodable, Equatable {
+    struct Waiting: Decodable, Equatable, Identifiable {
+        var id = ""
+        var who = ""
+        var question = ""
+        var about = ""
+        var at: Double = 0
+        var until: Double = 0
+
+        enum CodingKeys: String, CodingKey { case id, who, question, about, at, until }
+
+        init(from decoder: Decoder) throws {
+            let c = try decoder.container(keyedBy: CodingKeys.self)
+            id = c.value(.id, "")
+            who = c.value(.who, "")
+            question = c.value(.question, "")
+            about = c.value(.about, "")
+            at = c.value(.at, 0)
+            until = c.value(.until, 0)
+            guard !id.isEmpty, !question.isEmpty else {
+                throw DecodingError.dataCorrupted(.init(codingPath: decoder.codingPath,
+                                                        debugDescription: "an empty held ask"))
+            }
+        }
+    }
+
+    struct Settled: Decodable, Equatable {
+        var who = ""
+        var question = ""
+        var answer = ""
+        var at: Double = 0
+
+        enum CodingKeys: String, CodingKey { case who, question, answer, at }
+
+        init(from decoder: Decoder) throws {
+            let c = try decoder.container(keyedBy: CodingKeys.self)
+            who = c.value(.who, "")
+            question = c.value(.question, "")
+            answer = c.value(.answer, "")
+            at = c.value(.at, 0)
+            guard !question.isEmpty else {
+                throw DecodingError.dataCorrupted(.init(codingPath: decoder.codingPath,
+                                                        debugDescription: "an empty settled ask"))
+            }
+        }
+    }
+
+    private struct Lossy<Entry: Decodable>: Decodable {
+        let entry: Entry?
+        init(from decoder: Decoder) throws { entry = try? Entry(from: decoder) }
+    }
+
+    var waiting: [Waiting] = []
+    var settled: [Settled] = []
+
+    enum CodingKeys: String, CodingKey { case waiting, settled }
+
+    init() {}
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        let held: [Lossy<Waiting>] = c.value(.waiting, [])
+        waiting = held.compactMap(\.entry)
+        let done: [Lossy<Settled>] = c.value(.settled, [])
+        settled = done.compactMap(\.entry)
+    }
+}
+
 /// The `mission` section of the state (`BobDaemon.mission_snapshot`):
 /// whether Lead Agents — the Mac's one standing lead agent — is
 /// alive, which session it is and where it lives. `available` is
@@ -899,6 +971,9 @@ struct MissionSection: Decodable, Equatable {
     /// The person's question queue (`ChiefQueueItem`), in the Mac's order: `[]`
     /// from an older Mac, and a malformed entry is skipped, never the section.
     var chiefAsks: [ChiefQueueItem] = []
+    /// What still waits with the Chief Agent and what he settled today
+    /// (`chief_held`); empty from an older Mac.
+    var chiefHeld = ChiefHeld()
     /// What a Snooze may be, as the Mac sent it; `[]` from an older Mac, and
     /// then no Snooze control is drawn.
     var chiefQueueSnoozeChoices: [ChiefQueueSnoozeChoice] = []
@@ -906,6 +981,7 @@ struct MissionSection: Decodable, Equatable {
     enum CodingKeys: String, CodingKey {
         case available, alive, exited, root, name, tabs
         case chiefAsks = "chief_asks"
+        case chiefHeld = "chief_held"
         case chiefQueueSnoozeChoices = "chief_queue_snooze_choices"
         case localOffer = "local_offer"
         case sessionId = "session_id"
@@ -938,6 +1014,8 @@ struct MissionSection: Decodable, Equatable {
         mainName = c.value(.mainName, "")
         let asks: [ChiefQueueItemLossy] = c.value(.chiefAsks, [])
         chiefAsks = asks.compactMap(\.item)
+        chiefHeld = (try? c.decodeIfPresent(ChiefHeld.self, forKey: .chiefHeld))
+            ?? ChiefHeld()
         let choices: [ChiefQueueSnoozeChoiceLossy] = c.value(.chiefQueueSnoozeChoices, [])
         chiefQueueSnoozeChoices = choices.compactMap(\.choice)
         localOffer = (try? c.decodeIfPresent(MissionLocalOffer.self,
@@ -4314,6 +4392,54 @@ enum PrepareClock {
     }
 }
 
+/// One choice of a parked question: what the button says, and `answer`, the
+/// words a press sends (the Mac composes them).
+struct DecisionChoice: Equatable, Decodable {
+    var label = ""
+    var detail = ""
+    var answer = ""
+}
+
+extension DecisionChoice {
+    private enum Keys: String, CodingKey { case label, detail, answer }
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: Keys.self)
+        label = c.value(.label, "")
+        detail = c.value(.detail, "")
+        answer = c.value(.answer, "")
+    }
+}
+
+/// The choices of a card's parked question (`decision_choices`), read by the
+/// Mac and drawn as sent: the short question, whether it leaves words out,
+/// whether a press should ask once more, and the choices, recommended first.
+struct DecisionChoices: Equatable, Decodable {
+    var question = ""
+    var more = false
+    var risky = false
+    var options: [DecisionChoice] = []
+}
+
+extension DecisionChoices {
+    private enum Keys: String, CodingKey { case question, more, risky, options }
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: Keys.self)
+        question = c.value(.question, "")
+        more = c.value(.more, false)
+        // Unreadable counts as risky: asking once more costs one press.
+        risky = c.value(.risky, true)
+        options = c.value(.options, [DecisionChoice]())
+            .filter { !$0.label.isEmpty && !$0.answer.isEmpty }
+    }
+
+    /// Nothing to draw with fewer than two choices or no question.
+    var readable: DecisionChoices? {
+        question.isEmpty || options.count < 2 ? nil : self
+    }
+}
+
 /// A finished card's one status on the way into main, as the Mac publishes it
 /// (`merge_spot`). Every key is tolerant; a state this build does not know
 /// reads as none.
@@ -4526,6 +4652,9 @@ struct BoardCard: Decodable, Identifiable, Equatable {
     var decisionQuestion = ""
     var decisionAnswer = ""
     var decisionDue = false
+    /// The waiting question's choices (`decision_choices`); nil where it has
+    /// none, the value is unreadable or the Mac is older.
+    var decisionChoices: DecisionChoices? = nil
     /// The Mac's sentence saying the answer did not reach the agent
     /// (`decision_undelivered`), drawn verbatim. Empty when there is nothing
     /// to say, and from an older Mac.
@@ -4782,6 +4911,7 @@ struct BoardCard: Decodable, Identifiable, Equatable {
         case decisionQuestion = "decision_question"
         case decisionAnswer = "decision_answer"
         case decisionDue = "decision_due"
+        case decisionChoices = "decision_choices"
         case decisionUndelivered = "decision_undelivered"
         case noWorkNote = "no_work_note"
         case changeRequest = "change_request"
@@ -4901,6 +5031,7 @@ struct BoardCard: Decodable, Identifiable, Equatable {
         decisionAnswer = c.value(.decisionAnswer, "")
         decisionDue = !decisionQuestion.isEmpty && decisionAnswer.isEmpty
             && (c.maybe(.decisionDue) ?? true)
+        decisionChoices = (c.maybe(.decisionChoices) as DecisionChoices?)?.readable
         decisionUndelivered = c.value(.decisionUndelivered, "")
         noWorkNote = c.value(.noWorkNote, "")
         changeRequest = c.value(.changeRequest, "")

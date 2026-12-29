@@ -23,6 +23,8 @@ struct CommRowFacts: Equatable {
     var dictation = false
     /// The person's question queue: a chat card's buttons are its options.
     var asks: [ChiefAsk] = []
+    /// What the Chief Agent still has: a chat card says so.
+    var held: [ChiefHeld.Waiting] = []
 
     /// A row carrying only what the chat draws: the working folder, the
     /// helpers, the dialog and whether a line may be typed. A field the pane
@@ -50,6 +52,7 @@ struct CommRowFacts: Equatable {
         self.visible = visible
         self.dictation = dictation
         asks = snapshot.mission.chiefAsks
+        held = snapshot.mission.chiefHeld.waiting
     }
 }
 

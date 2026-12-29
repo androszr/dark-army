@@ -288,6 +288,24 @@ SHORT_HEAD = ("tell the person what changed, needs-you first; your brief's "
 SHORT_ABOUT = (" A \u2753 is already in their queue: say what it was about, "
                "never ask it again.")
 
+#: How long a Lead's ordinary question waits with him before it reaches the
+#: person (`docs/chief-agent.md`, *Held with him first*), and how long one he
+#: was never handed waits.
+HOLD_SECONDS = 180
+HOLD_HANDED_SECONDS = 60
+#: The held line's opening, after its mark, and the reader of it.
+HELD_HEAD = "Yours until "
+HELD_HEAD_RE = re.compile("^" + HELD_HEAD + r"\d\d:\d\d \u00b7 ")
+#: Said in place of `ABOUT_RULE` for a held question: it is with him alone.
+HELD_RULE = (
+    "A \u2753 marked \"Yours until\" is with you, not in the person's queue: "
+    "answer its Lead with dark_army_delegate and answers_question, or pass it "
+    "on now with dark_army_queue_ask and pass_on (or file its words). "
+    "Deleting, spending, publishing or changing what they asked for is "
+    "theirs.")
+SHORT_HELD = (" A \u2753 marked \"Yours until\" is yours: answer its Lead, "
+              "or pass_on.")
+
 #: The fixed first sentence of every opening prompt he has ever been sent;
 #: his row's name skips any turn that starts with it (`_chief_row_name`).
 OPENING_INTRO = "Introduce yourself as Bob, the Chief Agent, in one line"
@@ -1650,7 +1668,13 @@ def _quoted_block(text: str, b) -> str:
     return text[b.start:b.after] + text[b.after:b.end].lstrip("*_")
 
 
-def ask_line(target: str, words: str, label: str = "") -> str:
+def clock_words(at: float, tz=None) -> str:
+    """The local time of day, as `HH:MM`."""
+    return datetime.fromtimestamp(at, tz).strftime("%H:%M")
+
+
+def ask_line(target: str, words: str, label: str = "",
+             until: float = 0.0, tz=None) -> str:
     """A delegate the person spoke to directly ends on a question: carried to
     Bob, who alone asks the person. The quote starts at the marker, after one
     sentence of what the work was about (`gist`), so his question can say it."""
@@ -1660,7 +1684,8 @@ def ask_line(target: str, words: str, label: str = "") -> str:
     if b:
         text = _quoted_block(text, b)
     web = FROM_THE_WEB if target == "scout" else ""
-    head = f"\u2753 {who_of(target, label)}{web} asks"
+    mine = f"{HELD_HEAD}{clock_words(until, tz)} \u00b7 " if until else ""
+    head = f"\u2753 {mine}{who_of(target, label)}{web} asks"
     if about:
         head += f" (about: {about})"
     return f"{head}: {_one_line(text, QUOTE_CHARS)}"
@@ -2135,6 +2160,71 @@ def settle_line(target: str, words: str, label: str = "",
     return f"{head}: {_one_line(text, QUOTE_CHARS)}{answer}"
 
 
+def holds_question(words, titles=(), stopped: bool = False) -> bool:
+    """Whether a closing question of the person's waits with the Chief Agent
+    first: one that only blocks (`lane_for`), with nothing anywhere in its
+    block that spends, deletes or publishes, and not about a merge that
+    stopped. The whole block is read, never only the words `parse_ask` keeps,
+    so a bullet, a fifth option or a second line cannot slip past. Pure."""
+    text = str(words or "")
+    question = parse_ask(text)["question"]
+    if not question:
+        return False
+    titles = list(titles or ())
+    if lane_for("delegate", question, titles=titles) != "blocking":
+        return False
+    b = ask_block(text)
+    block = _DENIAL_RE.sub(" ", _drop_titles(text[b.after:b.end], titles))
+    block = _NOT_THE_ACT_RE.sub(" ", block)
+    if not _GOES_OUT_RE.search(block):
+        block = _RELEASE_NAME_RE.sub(" ", block)
+    if any(rx.search(block) for rx in (
+            _RISKY_RE, _RISKY_PASSIVE_RE, _PERSONS_RE)):
+        return False
+    asked = _drop_titles(_DENIAL_RE.sub(" ", question), titles)
+    return not (_MERGE_WORD_RE.search(asked)
+                and (stopped or _MERGE_STOP_RE.search(asked)))
+
+
+def held(item, now: float) -> bool:
+    """Whether the item waits with the Chief Agent, not with the person. A
+    test of time: past its deadline, or after a clock jump, it shows with no
+    code running."""
+    try:
+        left = float(item.get("held_until") or 0.0) - now
+    except (AttributeError, TypeError, ValueError):
+        return False
+    return 0 < left <= HOLD_SECONDS
+
+
+def now_with_person_line(who: str, question: str) -> str:
+    """Said when a hold ends without his passing it on. Not `ask_line`'s
+    shape: it is not a new question."""
+    return (f"\u2753 Now with the person: {_one_line(who, 60)} asked "
+            f"\"{_one_line(question, 200)}\"")
+
+
+def hold_band(seconds: float) -> str:
+    """How long a hold lasted, as the analytics band."""
+    for top in (30, 60, 120, 180):
+        if seconds < top:
+            return f"under_{top}"
+    return "over"
+
+
+#: The most settled holds remembered for the day.
+MAX_SETTLED = 10
+
+
+def today_settled(entries, now: float) -> list:
+    """Today's (local) settled holds, newest first, at most `MAX_SETTLED`."""
+    today = datetime.fromtimestamp(now).date()
+    out = [e for e in entries or ()
+           if datetime.fromtimestamp(e["at"]).date() == today]
+    out.sort(key=lambda e: e["at"], reverse=True)
+    return out[:MAX_SETTLED]
+
+
 #: The queue of questions waiting on the person (`state["open_asks"]`).
 #: Filed items kept at once; the oldest past it leaves with a line.
 MAX_OPEN_ASKS = 40
@@ -2598,10 +2688,10 @@ def queue_order(items) -> list:
 def group_bulk_ids(items) -> set:
     """The ids that may be answered together with option 1: every item of a
     group of two or more, each with at least one option, never in the
-    `risky` lane."""
+    `risky` lane and never a card's question, which is answered by itself."""
     groups: dict = {}
     for i in items:
-        if isinstance(i, dict):
+        if isinstance(i, dict) and i.get("source") != "card":
             groups.setdefault((i.get("lane"), _group_of(i)), []).append(i)
     out = set()
     for (lane, _g), members in groups.items():
@@ -2690,7 +2780,8 @@ def queue_remind_line(items: list) -> str:
 _KEEP_KEYS = ("id", "session_id", "target", "who", "question", "about",
               "options", "at", "lane", "source", "group", "group_label",
               "expires_at", "card_id", "reminded", "questions", "digest",
-              "turn", "gone", "woke_at", "ready", "link", "ready_key")
+              "turn", "gone", "woke_at", "ready", "link", "ready_key",
+              "held_until", "held_by")
 
 
 def _clean_queue_item(raw):
@@ -2722,6 +2813,10 @@ def _clean_queue_item(raw):
         expires = float(raw.get("expires_at") or 0.0)
     except (TypeError, ValueError):
         expires = 0.0
+    try:
+        held_until = float(raw.get("held_until") or 0.0)
+    except (TypeError, ValueError):
+        held_until = 0.0
     ready = raw.get("ready")
     try:
         woke = float(raw.get("woke_at") or 0.0)
@@ -2744,7 +2839,9 @@ def _clean_queue_item(raw):
             "gone": raw.get("gone") is True, "woke_at": woke,
             "ready": ready if ready in READY_KINDS else "",
             "link": clean_link(raw.get("link")) or "",
-            "ready_key": str(raw.get("ready_key") or "")[:600]}
+            "ready_key": str(raw.get("ready_key") or "")[:600],
+            "held_until": held_until,
+            "held_by": str(raw.get("held_by") or "")[:80]}
 
 
 def load_queue(path) -> list:
@@ -2758,7 +2855,35 @@ def load_queue(path) -> list:
     if not isinstance(raw, dict) or not isinstance(raw.get("items"), list):
         return []
     out = [i for i in (_clean_queue_item(r) for r in raw["items"]) if i]
-    return out[-(MAX_OPEN_ASKS + 4):]
+    # A held item is outside the bound (`_queue_bound`), here too.
+    keep = {id(i) for i in
+            [i for i in out if not i.get("held_until")][-(MAX_OPEN_ASKS + 4):]}
+    return [i for i in out if i.get("held_until") or id(i) in keep]
+
+
+def load_settled(path) -> list:
+    """What he settled, from the file's `settled` list; `[]` for a missing,
+    damaged or older file, a bad entry skipped."""
+    try:
+        raw = json.loads(Path(path).read_text(encoding="utf-8"))
+    except (OSError, ValueError, UnicodeError):
+        return []
+    rows = raw.get("settled") if isinstance(raw, dict) else None
+    if not isinstance(rows, list):
+        return []
+    out = []
+    for r in rows:
+        if not isinstance(r, dict):
+            continue
+        at = r.get("at")
+        if isinstance(at, bool) or not isinstance(at, (int, float)) \
+                or not 0 < at < 4e9:
+            continue
+        out.append({"who": str(r.get("who") or "")[:80],
+                    "question": str(r.get("question") or "")[:QUOTE_CHARS],
+                    "answer": str(r.get("answer") or "")[:200],
+                    "at": float(at)})
+    return out[:MAX_SETTLED]
 
 
 def load_ready_asked(path) -> list:
@@ -2802,11 +2927,11 @@ def load_risky_marks(path) -> list:
 
 def queue_payload(items, snoozed=None, ready_asked=None,
                   reminded_cards=None, risky_marks=None,
-                  notified=None) -> dict:
+                  notified=None, settled=None) -> dict:
     """What is written: only `chief` and `delegate` items (a card's item is
     derived from the board again), and the `snoozed` map `{item id: epoch}`
-    when it holds anything. `ready_asked`, `reminded_cards`, `risky_marks`
-    and `notified` likewise. Every
+    when it holds anything. `ready_asked`, `reminded_cards`, `risky_marks`,
+    `notified` and `settled` likewise. Every
     added key is additive; `version` stays 1."""
     kept = [{k: i.get(k) for k in _KEEP_KEYS} for i in items
             if isinstance(i, dict) and i.get("source") in ("chief", "delegate")]
@@ -2821,6 +2946,8 @@ def queue_payload(items, snoozed=None, ready_asked=None,
         out["risky_marks"] = list(risky_marks)[-MAX_RISKY_MARKS:]
     if notified:
         out["notified"] = {str(k): float(v) for k, v in notified.items()}
+    if settled:
+        out["settled"] = list(settled)[:MAX_SETTLED]
     return out
 
 
@@ -2831,11 +2958,11 @@ def dump_queue(items, snoozed=None, ready_asked=None) -> str:
 
 def save_queue(path, items, snoozed=None, ready_asked=None,
                reminded_cards=None, risky_marks=None,
-               notified=None) -> None:
+               notified=None, settled=None) -> None:
     """Write the queue atomically, 0600. Raises `OSError`."""
     paths.atomic_write_json(
         path, queue_payload(items, snoozed, ready_asked, reminded_cards,
-                            risky_marks, notified))
+                            risky_marks, notified, settled))
 
 
 def load_snoozes(path) -> dict:
@@ -3269,13 +3396,17 @@ def compose(lines: list, limit: int = BRIEFING_CHARS,
     head (both apps' folds count the lines below it)."""
     ordered = sorted(fold_equal(fold_progress([str(x) for x in lines])),
                      key=_rank)
-    asked = any(line.startswith("\u2753") for line in ordered)
+    marked = [line[2:] for line in ordered if line.startswith("\u2753 ")]
+    mine = any(HELD_HEAD_RE.match(line) for line in marked)
+    asked = any(not HELD_HEAD_RE.match(line) for line in marked)
     if rules:
         words = ("tell the person what changed, formatted for reading, "
                  "needs-you first. " + ASK_RULE + " " + MERGE_RULE
+                 + ((" " + HELD_RULE) if mine else "")
                  + ((" " + ABOUT_RULE) if asked else ""))
     else:
-        words = SHORT_HEAD + (SHORT_ABOUT if asked else "")
+        words = (SHORT_HEAD + (SHORT_HELD if mine else "")
+                 + (SHORT_ABOUT if asked else ""))
     if waiting:
         words += f' Open your update with this line, word for word: "{waiting}"'
     head = f"{BRIEFING_HEAD} from Dark Army \u2014 {words}"

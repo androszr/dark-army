@@ -356,7 +356,11 @@ once per question id. Pinned by `test_chief_voice.py` (`-k dock`) and
 to him at launch, so his dock shows only permissions. A decision he needs from
 the person is filed in the question queue with `dark_army_queue_ask`; he asks
 no "what next" (`docs/chief-agent.md`, *The question queue*). Lead tabs' docks
-are unchanged.
+are unchanged. A Lead's question still held with him (`mission.chief_held`) has
+no buttons yet: its card says **With the Chief Agent**
+(`CommChat.unmatchedLine(held:)`), and a briefing row for it asks nothing of
+the person: no `NEEDS YOU` count, yet it still draws the question box while it
+is held or in the queue (`CommChat.quietAsk`), and buttons once released.
 
 ## Talk in the Chief Agent's chat (21 Dec 2026)
 

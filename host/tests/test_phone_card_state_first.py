@@ -276,6 +276,7 @@ check(face { $0.question = .pickOne(1) } == .answers, "one answer")
 check(face { $0.question = .pickOne(4) } == .answers, "four answers")
 check(face { $0.question = .openAgent } == .openAgent, "five, parts or a permission")
 check(face { $0.parkedAnswer = true } == .parked, "parked question")
+check(face { $0.parkedAnswer = true; $0.parkedChoices = true } == .answers, "parked choices")
 check(face { $0.opened = .failed; $0.held = true } == .write(.failed), "the box first")
 check(face { $0.held = true; $0.refused = true } == .holding, "held before refused")
 check(face { $0.refused = true; $0.mark = "QUEUED" } == .refused, "refused before queued")
@@ -460,8 +461,11 @@ def test_the_reader_says_a_refused_approval():
 def test_typed_words_are_cleared_when_the_question_changes():
     view = _phone("CardDetailView.swift")
     change = _between(view, ".onChange(of: answerSubject)", "\n        }")
-    for line in ('ownWords = ""', 'decisionDraft = ""', "if opened == .answer { opened = nil }"):
+    for line in ('ownWords = ""', "if opened == .answer { opened = nil }"):
         assert line in change
+    # A parked answer's words go only when its own question changes.
+    parked = _between(view, ".onChange(of: card.decisionQuestion)", "\n        }")
+    assert 'decisionDraft = ""' in parked
 
 
 def test_every_held_write_reads_its_answer():

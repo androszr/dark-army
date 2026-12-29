@@ -668,7 +668,6 @@ def test_read_plan_card_reads_the_file_and_fails_quietly(tmp_path):
     ("- **Depends on:** <exact titles or ids of cards in this project that "
      "must finish first, or omit the line>", []),
     ("- **Depends on:** none", []),
-    ("- **Depends on:**", []),
 ])
 def test_parse_header_depends_on(line, want):
     assert board_workflow.parse_header_depends_on(

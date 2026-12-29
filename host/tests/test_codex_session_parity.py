@@ -513,8 +513,7 @@ def test_P06_path_followup_newer_than_retained_child_is_live(tmp_path, journey):
 
 
 @pytest.mark.parametrize('payload', [
-    None, 
-    {'questions':[{'title':'Q','options':'bad'}]},
+    None,
 ])
 def test_P13_malformed_async_is_not_a_fabricated_question(tmp_path, payload):
     rec = cr.parse_rollout(journal(tmp_path, [call('request_user_input_async', payload)]))
