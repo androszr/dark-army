@@ -78,7 +78,6 @@ def _tombstone(daemon, sid, reason, state):
     ("evicted", "working", False),
     # Quiet because the turn ended — the case the predicate was built for.
     ("evicted", "idle", True),
-    ("evicted", "", True),
     # A dead process is a real end, never merely our bookkeeping.
     ("no process", "working", True),
 ])

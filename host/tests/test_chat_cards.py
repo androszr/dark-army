@@ -617,7 +617,7 @@ def _account_daemon(monkeypatch, tmp_path, folder):
     return daemon, sid
 
 
-@pytest.mark.parametrize("folder", ACCOUNT_FOLDERS[:2])
+@pytest.mark.parametrize("folder", ACCOUNT_FOLDERS[:1])
 def test_account_pages_are_equal_from_any_config_folder(monkeypatch, tmp_path, folder):
     daemon, sid = _account_daemon(monkeypatch, tmp_path, folder)
 

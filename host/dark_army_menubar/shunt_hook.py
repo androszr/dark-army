@@ -19,7 +19,8 @@ print one of those files by sweeping up Dark Army's own folder, whole or
 from above. Anything it cannot parse is an allow. It never opens a protected
 file. No external dependencies.
 """
-# SHUNT_SCRIPT_VERSION: 2026-12-25-own-folder
+# SHUNT_SCRIPT_VERSION: 2026-12-29-browser-box
+# boxed-browser: this guard only reads the words of a typed command.
 
 import fnmatch
 import json
@@ -1761,6 +1762,71 @@ def key_refusal(payload):
     return None
 
 
+# --- a browser in a home-made box ---------------------------------------------
+
+# A browser program, as a path or by name. Bounded on purpose: these run over
+# a whole command.
+_BROWSER_PROGRAM = re.compile(
+    r"(?:Chrom|Edge|Brave)[^/\n]{0,80}\.app/Contents/MacOS/|\bchrome-headless-shell\b")
+# `sandbox-exec` as a command of its own: at the start of a line or after a
+# separator or quote, past the words that only run what follows.
+_OWN_BOX = re.compile(
+    r"""(?:^|[;&|(`'"\n])[ \t]*"""
+    r"(?:(?:nohup|env|time|nice|exec|command|sudo|do|then|else|elif|if|while|until|!"
+    r"|g?timeout(?:[ \t]+-[^\s;&|]+)*(?:[ \t]+[\d.]+[smhd]?)?)[ \t]+"
+    r"|[A-Za-z_]\w*=[^\s;&|]*[ \t]+)*"
+    r"""(?:[^\s;&|'"]{0,200}/)?sandbox-exec(?=[\s'"]|$)""")
+# `cd` reads nothing and starts nothing, so it keeps a reading command reading.
+READING_COMMANDS = ("grep", "rg", "git", "sed", "cat", "head", "tail", "ls", "cd")
+BOX_REASON = (
+    "A browser in a home-made box crashes at start and opens a crash window on "
+    "the person's screen. In Dark Army's checkout use `python3 -I "
+    "host/dark_army_daemon/boxed_browser.py run --profile <file> -- <browser> "
+    "<args>`: it asks first and tries once. Elsewhere run the browser without "
+    "the box, or report that you could not.")
+
+
+def _only_reads(text):
+    """Every simple command is a reading one and there is no heredoc."""
+    if _HEREDOC.search(text):
+        return False
+    for command in _lex(text):
+        if command.subs:
+            return False
+        words = [w.value for w in command.words]
+        while words and _ASSIGNMENT.match(words[0]):
+            words.pop(0)
+        if words and os.path.basename(words[0]) not in READING_COMMANDS:
+            return False
+    return True
+
+
+def box_refusal(payload):
+    """The reason to refuse a shell command that puts a browser in a box, or
+    None. A pointer to the safe way, not a wall: it reads the typed command
+    alone, never a script on disk."""
+    if not isinstance(payload, dict):
+        return None
+    event = _first(payload, "hook_event_name", "hookEventName")
+    if event not in (None, "PreToolUse", "pre_tool_use"):
+        return None
+    if _first(payload, "tool_name", "toolName") not in SHELL_TOOLS:
+        return None
+    tool_input = _first(payload, "tool_input", "toolInput")
+    if not isinstance(tool_input, dict):
+        return None
+    text = _shell_text(_first(tool_input, "command", "cmd"))
+    if "sandbox-exec" not in text and "sandbox_init" not in text:
+        return None
+    if len(text) > MAX_COMMAND_CHARS or not _BROWSER_PROGRAM.search(text):
+        return None
+    if "boxed_browser.py" in text and not _OWN_BOX.search(text):
+        return None
+    if _only_reads(text):
+        return None
+    return BOX_REASON
+
+
 def _deny(path, lines, scope, threshold):
     _write_deny(REASON.format(lines=lines, scope=scope, threshold=threshold,
                               path=path))
@@ -1814,6 +1880,11 @@ def main():
         refusal = key_refusal(payload)
     except Exception:
         refusal = None      # fail open, and still run the size guard
+    if refusal is None:
+        try:
+            refusal = box_refusal(payload)
+        except Exception:
+            refusal = None
     try:
         if refusal is not None:
             _write_deny(refusal)
