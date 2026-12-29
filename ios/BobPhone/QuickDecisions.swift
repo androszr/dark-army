@@ -66,7 +66,8 @@ enum QuickDecisions {
                     reviewMerge: CardMerge.reviewMergeOffered(
                         column: card.column, branch: card.worktreeBranch,
                         running: card.reviewMergeRunning || card.reviewRunning,
-                        daemonOffers: card.reviewMergeOffered),
+                        daemonOffers: card.reviewMergeOffered)
+                        && CardStateRule.offersReviewMerge(card),
                     fix: CardMerge.fixOffered(mergeState: card.mergeState,
                                               daemonOffers: card.mergeOffered,
                                               fixRunning: card.mergeFixRunning))

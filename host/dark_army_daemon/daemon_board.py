@@ -1090,6 +1090,17 @@ class BoardVerbsMixin:
                     row["queue_kept"] = True
                     seen_ids.add(cid)
                     cards.append(row)
+            # A finished card whose merge status moves rides every frame
+            # too, or a looked-at one stands still on its step.
+            for cid in self._merge_kept_ids():
+                if cid in seen_ids:
+                    continue
+                row = self._board.get(cid)
+                if row and row.get("column_name") == "done" \
+                        and row.get("merge_state") != "merged":
+                    row["queue_kept"] = True
+                    seen_ids.add(cid)
+                    cards.append(row)
             for row in self._board.done_since(
                     time.time() - self.BOARD_DONE_WINDOW,
                     self.BOARD_DONE_LIMIT):
@@ -1184,6 +1195,8 @@ class BoardVerbsMixin:
             # never changed in place.
             starting = frozenset(getattr(self, "_worktree_preparing", None)
                                  or ())
+            # The placed cards, read once for the frame.
+            merge_frame: dict = {}
             cards = [self._decorate_card_for_snapshot(
                 self._trim_card_for_snapshot(c), by_id, active,
                 running_by_project, running_ids, run_heads, mid_turn,
@@ -1192,7 +1205,8 @@ class BoardVerbsMixin:
                 dep_by_id=dep_by_id, dependents=dependents,
                 batch_sizes=batch_sizes, dep_running_ids=dep_running,
                 estimate_pool=estimate_pool, issue_heads=issue_heads,
-                open_turns=open_turns, starting=starting)
+                open_turns=open_turns, starting=starting,
+                merge_frame=merge_frame)
                 for c in cards]
             for card in cards:
                 card["thread_count"] = int(
@@ -1854,7 +1868,8 @@ class BoardVerbsMixin:
                                     estimate_pool=None,
                                     issue_heads: Optional[dict] = None,
                                     open_turns: Optional[set] = None,
-                                    starting: Optional[frozenset] = None
+                                    starting: Optional[frozenset] = None,
+                                    merge_frame: Optional[dict] = None
                                     ) -> dict:
         """Derived fields the board draws: nickname, closer, queue words.
 
@@ -1970,7 +1985,7 @@ class BoardVerbsMixin:
         # Review and merge (`docs/card-worktrees.md`): the four keys, where
         # non-empty, composed here and drawn verbatim by both clients.
         reviewed_tip = str(out.get("review_tip") or "")
-        self._decorate_merge(out)
+        self._decorate_merge(out, merge_frame)
         # Lead Agents asked for this card to be started. Published only
         # while the ask is fresh and the card could still take a Start —
         # a card already started, starting or finished shows no ask, so the
@@ -2627,6 +2642,7 @@ class BoardVerbsMixin:
         share_cards = (self._board.cards()
                        if any(r.get("worktree_path") for r in rows) else None)
         cards = []
+        merge_frame: dict = {}
         for row in rows:
             card = self._decorate_card_for_snapshot(
                 self._trim_card_for_snapshot(row), by_id, active,
@@ -2635,7 +2651,7 @@ class BoardVerbsMixin:
                 run_counts=run_counts, run_ledger=run_ledger,
                 dep_by_id=dep_by_id, dependents=dependents,
                 dep_running_ids=dep_running, worktree_cards=share_cards,
-                issue_heads=issue_heads)
+                issue_heads=issue_heads, merge_frame=merge_frame)
             card["thread_count"] = int(
                 thread_counts.get(card.get("id") or "", 0))
             card["run_step_count"] = int(
@@ -2740,6 +2756,9 @@ class BoardVerbsMixin:
         compose = getattr(self, "_compose_card_leads", None)
         if compose is not None:
             self._card_leads = compose()
+        chief_open = getattr(self, "_chief_session_id", None)
+        if chief_open is not None:
+            self._merge_chief_open = bool(chief_open())
         told = getattr(self, "_compose_leads_told", None)
         if told is not None:
             self._card_leads_told = told()
@@ -8446,7 +8465,8 @@ class BoardVerbsMixin:
         await self._publish_board()
         return True, "taken out of the queue"
 
-    async def move_queued_card(self, card_id: str, before_id: str) -> tuple:
+    async def move_queued_card(self, card_id: str, before_id: str,
+                               by: str = "mac") -> tuple:
         """Reorder a card already in its project's queue. `(ok, detail)`.
 
         A verb of its own for `unqueue_card`'s reason: `queue_rank` is
@@ -8461,6 +8481,10 @@ class BoardVerbsMixin:
         """
         if self._board is None:
             return False, "the board is not open"
+        current = await self._board_call("get", card_id)
+        if (current or {}).get("column_name") == "done":
+            # Do next: a finished card's place in the merge line.
+            return await self.merge_card_next(card_id, before_id, by=by)
         card, detail = await self._board_call(
             "move_queued", card_id, before_id)
         if card is None:
@@ -22287,12 +22311,13 @@ class BoardVerbsMixin:
         except (TypeError, ValueError):
             return 0.0
 
-    def _review_merge_line(self, root: str = "", joining: str = "") -> list:
+    def _review_merge_line(self, root: str = "", joining: str = "",
+                           hand: Optional[dict] = None) -> list:
         """The card ids waiting their turn for Review & merge, in
         `merge_order`'s order. With `root`, that project's line only; an entry
         from before `root` was recorded is counted in every line until the
         next pass fills it in. `joining` is a card not yet in the line, placed
-        as a press arriving now."""
+        as a press arriving now; `hand` asks under another hand order."""
         waiting = getattr(self, "_card_press_waiting", None) or {}
         now = time.time()
         rows = []
@@ -22304,12 +22329,12 @@ class BoardVerbsMixin:
             where = str(entry.get("root") or "")
             if root and where and where != root:
                 continue
-            rows.append(self._line_row(str(cid), entry, root))
+            rows.append(self._line_row(str(cid), entry, root, hand=hand))
         if joining and all(row.id != joining for row in rows):
             round_ = (getattr(self, "_review_merge_rounds", None)
                       or {}).get(joining)
             rows.append(self._line_row(joining, {"round": round_}, root,
-                                       since=now))
+                                       since=now, hand=hand))
         return merge_order.order(rows, now)
 
     async def _review_merge_turn_taken(self, card_id: str, root: str) -> bool:
@@ -22378,6 +22403,9 @@ class BoardVerbsMixin:
             since = self._press_since(held)
         else:
             since = 0.0 if int(round_ or 0) > 0 else time.time()
+        self._merge_hold_reasons = {
+            k: v for k, v in (getattr(self, "_merge_hold_reasons", None)
+                              or {}).items() if k != card_id}
         waiting[card_id] = {"verb": "review_merge", "tip": "",
                             "since": since, "why": "queued",
                             "round": int(round_ or 0),
@@ -22551,6 +22579,10 @@ class BoardVerbsMixin:
             left = {root: tuple(i for i in ids if i != card_id)
                     for root, ids in hand.items()}
             self._merge_hand_order = {r: ids for r, ids in left.items() if ids}
+        reasons = getattr(self, "_merge_hold_reasons", None) or {}
+        if card_id in reasons:
+            self._merge_hold_reasons = {
+                k: v for k, v in reasons.items() if k != card_id}
         waiting = getattr(self, "_card_press_waiting", None) or {}
         if card_id in waiting:
             self._card_press_waiting = {
@@ -22625,6 +22657,8 @@ class BoardVerbsMixin:
         self._standing_hold_sync()
         if self._restart_hold() in HELD:
             return
+        if getattr(self, "_merge_hand_order", None) and self._board is not None:
+            await self._merge_order_tidy()
         waiting = getattr(self, "_card_press_waiting", None) or {}
         if not waiting or self._board is None:
             return
@@ -23258,6 +23292,9 @@ class BoardVerbsMixin:
             "hand_order": {
                 root: list(ids) for root, ids in (getattr(
                     self, "_merge_hand_order", None) or {}).items()},
+            # And why a placed card waits; an older build ignores the key.
+            "hand_reasons": dict(getattr(self, "_merge_hold_reasons", None)
+                                 or {}),
             # SHIPs whose merge is under way, and what each press remembers.
             "landing": dict(getattr(self, "_review_merge_landing", None)
                             or {}),
@@ -23383,6 +23420,12 @@ class BoardVerbsMixin:
                    if isinstance(ids, list) and ids
                    and all(isinstance(i, str) for i in ids)},
                 **(getattr(self, "_merge_hand_order", None) or {})}
+        words = raw.get("hand_reasons")
+        if isinstance(words, dict):
+            self._merge_hold_reasons = {
+                **{str(cid): merges.public_text(w, 80)
+                   for cid, w in words.items() if isinstance(w, str) and w},
+                **(getattr(self, "_merge_hold_reasons", None) or {})}
         # A landing cut in the middle is done again from the beginning.
         landing = raw.get("landing")
         if isinstance(landing, dict):
@@ -23811,6 +23854,12 @@ class BoardVerbsMixin:
         if line:
             # The numbers on the waiting cards follow the order.
             parts.append("o:" + ",".join(line))
+        parts += sorted(
+            f"mo:{root}:{','.join(ids)}" for root, ids in
+            (getattr(self, "_merge_hand_order", None) or {}).items())
+        parts += sorted(
+            f"mr:{k}:{v}" for k, v in
+            (getattr(self, "_merge_hold_reasons", None) or {}).items())
         parts += sorted(f"r:{k}:{v.get('room_until')}" for k, v in
                         (getattr(self, "_card_press_waiting", None)
                          or {}).items() if (v or {}).get("room"))
@@ -24024,7 +24073,26 @@ class BoardVerbsMixin:
             note += merges.KEPT_REVIEW_SUFFIX
         return note
 
-    def _decorate_merge(self, out: dict) -> None:
+    def _merge_kept_ids(self) -> list:
+        """The cards whose merge status moves: under way, pressed, placed or
+        followed by a Lead. Those in Done ride every frame."""
+        ids: list = []
+        for attr in ("_merging", "_review_merge_pending",
+                     "_card_press_waiting", "_card_leads"):
+            ids += list(getattr(self, attr, None) or {})
+        ids += [cid for cid, entry in
+                list((getattr(self, "_consults", None) or {}).items())
+                if (entry or {}).get("purpose") in ("review", "review_merge")]
+        for row in (getattr(self, "_merge_hand_order", None) or {}).values():
+            ids += row
+        for head, batch in (getattr(self, "_review_batches", None)
+                            or {}).items():
+            if head in ids:
+                ids += batch["cards"]
+        return list(dict.fromkeys(ids))
+
+    def _decorate_merge(self, out: dict,
+                        frame: Optional[dict] = None) -> None:
         """Publish the card's four review-and-merge keys where non-empty and
         take the stored bookkeeping off the copy: `merge_state` (with
         `merging` while the task runs), `merge_line`, `review_verdict` and
@@ -24143,6 +24211,16 @@ class BoardVerbsMixin:
                     out["merge_fix_session_id"] = fixer
                 out["merge_offered"] = False
                 out["review_merge_offered"] = False
+        # A finished card's one status on the way into main (`merge_spot`).
+        spot = None
+        if str(out.get("column_name") or "") == "done" \
+                and str(out.get("worktree_branch") or ""):
+            try:
+                spot = self._merge_spot(out, frame)
+            except Exception:
+                logger.debug("merge_spot could not be composed", exc_info=True)
+        if spot:
+            out["merge_spot"] = spot
 
     # -- Remembering the branch of a card finished before this existed --
 

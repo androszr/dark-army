@@ -161,6 +161,10 @@ struct BoardCardView: View {
             if !detail.isEmpty { parts.append(detail) }
         } else {
             parts.append(reading.short)
+            // A merge's state says its check, reason and who has it.
+            if card.mergeSpot != nil && !reading.detail.isEmpty {
+                parts.append(reading.detail)
+            }
         }
         if !reading.timeLeft.isEmpty { parts.append(reading.timeLeft) }
         if !facts.epicName.isEmpty { parts.append(facts.epicName) }

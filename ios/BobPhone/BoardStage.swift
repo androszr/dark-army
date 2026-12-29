@@ -65,8 +65,14 @@ enum BoardStageRule {
     /// (`BoardEpics.sections`); a card of it that waits is still listed
     /// first. Queue is never sorted: its order is the Mac's places alone.
     static func sections(_ stage: BoardStage, cards: [BoardEpics.Member],
-                         waiting: Set<String>, epics: Set<String>) -> Sections {
+                         waiting: Set<String>, epics: Set<String>,
+                         bands: [Group] = []) -> Sections {
         let ids = cards.map(\.id)
+        // Done stands in its bands (`CardStateRule.doneOrder`), each a group,
+        // so `steady` holds it under a finger.
+        if stage == .done && !bands.isEmpty {
+            return Sections(waiting: [], groups: bands, rest: [])
+        }
         if stage == .queue {
             return Sections(waiting: [], groups: [], rest: ids)
         }
@@ -161,6 +167,7 @@ enum BoardStageRule {
             case .start?: return .start
             case .reviewMerge?: return .reviewMerge
             case .fix?: return .fix
+            case .mergeNext?: return .mergeNext
             case .finish?, nil: return nil
             }
         }
@@ -328,10 +335,17 @@ enum BoardStageRule {
     }
 
     /// The thin line's one fact, "" for none.
-    static func fact(_ stage: BoardStage, count: Int, mergeable: Int) -> String {
+    static func fact(_ stage: BoardStage, count: Int, mergeable: Int,
+                     needsYou: Int = 0, inLine: Int = 0) -> String {
         switch stage {
         case .backlog: return count > 0 ? "\(count) planned" : ""
-        case .done: return mergeable > 0 ? "\(mergeable) ready to merge" : ""
+        case .done:
+            if needsYou > 0 || inLine > 0 {
+                return [needsYou > 0 ? "\(needsYou) need\(needsYou == 1 ? "s" : "") you" : "",
+                        inLine > 0 ? "\(inLine) in line" : ""]
+                    .filter { !$0.isEmpty }.joined(separator: ", ")
+            }
+            return mergeable > 0 ? "\(mergeable) ready to merge" : ""
         default: return ""
         }
     }
