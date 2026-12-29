@@ -288,6 +288,9 @@ or Mark as checked; Mark as done; the message field or the state's words while
 work is running; the place in line with Take out; `CardSections.nextAction`'s
 verb; the state's short words. The menu holds every other verb, Remove… last,
 and is one list in the bar and the top bar; the Edit page draws none.
+The answers take at most 420 points, and on a short screen only what is left
+under the state and a three-line question (`LookBarScroll`); the rest scroll
+inside the bar, so it never opens over the question it answers.
 
 **Ask for a change** stands under the state panel on a finished card's
 Summary (`PhoneCardLayout.asksForChange`), against a Mac that keeps the words,
