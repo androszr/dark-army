@@ -16,9 +16,11 @@ import asyncio
 import contextlib
 import contextvars
 import hashlib
+import json
 import logging
 import secrets
 import time
+import weakref
 from collections import deque
 from dataclasses import dataclass, field, replace
 from typing import Awaitable, Callable, Optional
@@ -217,13 +219,16 @@ class Caller:
     first entry made from them spends it. `bot` says the verified sender is
     the paired bot, whose words are never a person's own. `device` is the
     paired device a sealed press came from, `""` at the desk. `resent` says
-    the words are a **Send again** of an older message."""
+    the words are a **Send again** of an older message. `task` is the task
+    that opened the press (`calling`); read the caller through `pressing`."""
     source: str = "mac"
     dedupe: str = ""
     from_door: bool = False
     bot: bool = False
     device: str = ""
     resent: bool = False
+    task: Optional[weakref.ref] = field(default=None, compare=False,
+                                        repr=False)
 
 
 CALLER: contextvars.ContextVar = contextvars.ContextVar(
@@ -249,7 +254,10 @@ def composing(value: bool = True):
 
 @contextlib.contextmanager
 def calling(caller: Caller):
-    """Tag every steering verb awaited inside the block with `caller`."""
+    """Tag every steering verb awaited inside the block with `caller`, in
+    this task alone (`pressing`)."""
+    task = _current_task()
+    caller = replace(caller, task=weakref.ref(task) if task else None)
     token = CALLER.set(caller)
     try:
         yield caller
@@ -257,19 +265,44 @@ def calling(caller: Caller):
         CALLER.reset(token)
 
 
+def _current_task() -> Optional[asyncio.Task]:
+    try:
+        return asyncio.current_task()
+    except RuntimeError:          # no running loop
+        return None
+
+
+def pressing() -> Caller:
+    """Who is pressing **here**: the caller of the enclosing `calling()` when
+    this is the task that opened it, else a plain `Caller()`. A task copies
+    the context it was made in, so work a press leaves running (a Lead's
+    line, a merge round) would otherwise keep that press's mark and device
+    for life. A child task that must speak for the press opens its own
+    `calling()`."""
+    caller = CALLER.get()
+    ref = caller.task
+    task = _current_task()
+    if ref is None:               # opened outside any task
+        return caller if task is None else Caller()
+    mine = ref()                  # None once that task is collected
+    return caller if mine is not None and mine is task else Caller()
+
+
 @contextlib.contextmanager
 def from_door():
     """Mark the words handed on inside the block as a person's own, keeping
-    who is pressing. The paired bot's are left unmarked."""
-    pressing = CALLER.get()
-    with calling(replace(pressing, from_door=not pressing.bot)) as caller:
+    who is pressing. The paired bot's are left unmarked. Open it in the
+    press's own task, never a child: a child reads nobody pressing, not even
+    the bot."""
+    here = pressing()
+    with calling(replace(here, from_door=not here.bot)) as caller:
         yield caller
 
 
 def take_from_door() -> bool:
     """Read the person's-own-words mark and spend it, so nothing started
     later in this context (a task, a timer) can inherit it."""
-    caller = CALLER.get()
+    caller = pressing()
     if caller.from_door:
         CALLER.set(replace(caller, from_door=False))
     return caller.from_door
@@ -318,6 +351,21 @@ def dedupe_digest(device_id, token) -> str:
     if not device or not mark:
         return ""
     return hashlib.sha256((device + "\0" + mark).encode("utf-8")).hexdigest()[:32]
+
+
+def entry_mark(mark: str, kind: str, session_id: str, payload) -> str:
+    """One entry's own mark: the press's mark with what it says and to whom,
+    so a press that types several things does not take its second for a
+    repeat of its first. The recipient is the card where there is one (its
+    session may change), else the session. `""` for a press with no mark."""
+    if not mark:
+        return ""
+    said = dict(payload or {})
+    said.pop("lead", None)
+    blob = json.dumps(
+        [mark, kind, str(said.get("card_id") or session_id), said],
+        sort_keys=True, default=str)
+    return hashlib.sha256(blob.encode("utf-8")).hexdigest()[:32]
 
 
 def is_fresh(created_at, now) -> bool:
@@ -783,9 +831,9 @@ class Lanes:
             elif self.run is None:
                 answer = (False, STEER_FAILED_REFUSAL)
             else:
-                # The body runs as its own press: the worker task keeps the
-                # context of whichever press started it, so a phone entry
-                # queued behind a Mac one (or replayed) would read "mac".
+                # The body runs as its own press: the worker task is not the
+                # task that pressed, so `pressing` reads nobody in it until
+                # this says who the entry is from.
                 with calling(Caller(entry.source or "mac", entry.dedupe,
                                     device=entry.device)):
                     answer = await self.run(entry)

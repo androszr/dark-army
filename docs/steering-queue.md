@@ -130,8 +130,14 @@ caller may already have been told "queued". Whoever marked something as on its
 way passes `_steer(on_removed=)`: a card's answer goes to `not_sent` with
 **Send again**, and a review run's Continue goes back to `picks`.
 
-`Lanes._run_one` runs each body under its own entry's `source`: the worker
-keeps the context of the press that started it.
+**A press counts only in its own task** (`steering.pressing`). A task copies
+the context it was made in, so work a press leaves running (a Lead's line, a
+merge round) reads as nobody: no mark, no device, no `from_door`. A child task
+that must speak for the press opens its own `calling()`. `Lanes._run_one` runs
+each body under its own entry's caller, and an answer waiting in a Lead's line
+keeps the device that sent it (`device` in `chief-lines.json`, on no
+snapshot), so removing that iPhone drops that answer alone; a hand-off or a
+milestone carries none.
 
 ## Restart
 
@@ -169,9 +175,26 @@ under way, so a Lead's memory-only act is told before the process ends.
 `ApiServer._sealed_run` tags the call `Caller("phone", dedupe_digest(device,
 token))` with the device's id beside it; the loopback door tags nothing
 (`mac`). The home terminal stream's keys are tagged the same way. The digest (32 hex of SHA-256,
-never the token) is kept on the row, so a resend after a restart returns the
-recorded answer (or the interrupted refusal, or joins the entry still queued)
-and types nothing more. The lanes are asked first (`find_dedupe`), and again
+never the token) is the **press's** mark. One press may type several things (a
+group answer), so what a row keeps is the **entry's** mark
+(`steering.entry_mark`): 32 hex over the press's mark, the kind, the recipient
+(the card where there is one, else the session) and the words, `lead` left
+out. A repeat that says the same to the same recipient returns the recorded
+answer (or the interrupted refusal, or joins the entry still queued) and types
+nothing more; other words, or another recipient, are typed. So a repeat of a
+group press cut short by a restart types only what was never written down,
+and a member that was refused returns its recorded refusal (a new press sends
+it). The words must depend on the request alone. Each group member's mark is
+also narrowed by the question's id, so two answered in the same words are both
+typed.
+
+A group needs two members, but a repeat of an iPhone group press answers what
+is left of the questions it first found, a lone one too
+(`group_presses` in `chief-queue.json`, kept for the retention above, on no
+snapshot). A question that joined since is not among them: the iPhone's own
+check before a resend (`queueGroupGrew`) counts only `group_bulk` questions,
+so it does not see a lone newcomer. A Mac press and a new press keep the rule
+of two. The lanes are asked first (`find_dedupe`), and again
 with nothing awaited before the place is taken, so a twin press arriving
 while the first is still being written down joins it rather than typing
 twice. A Mac press that repeats what Dark Army is already
@@ -184,6 +207,9 @@ both typed.
 A v33 build opening a v34 file logs the newer-build line, reads every card, never
 stamps the version down and ignores the table. Its queued rows are judged by
 freshness on the next v34 launch, so they are dropped and said, never typed late.
+A build from before the entry mark does not know the new marks, so a press
+repeated across a downgrade can be typed twice, as one repeated across the
+first update can.
 
 ## What the agent detail shows
 

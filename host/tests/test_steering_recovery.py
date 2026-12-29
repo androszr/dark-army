@@ -19,6 +19,10 @@ def _rows(w, **kw):
         "payload": {"text": "hello"}, "action_id": "", **kw})
 
 
+def _mark(digest):
+    return steering.entry_mark(digest, "reply", "s1", {"text": "hello"})
+
+
 def _age(seconds):
     return time.time() - seconds
 
@@ -273,7 +277,7 @@ async def test_a_phone_resend_after_restart_is_deduped(relaunch):
     digest = steering.dedupe_digest("dev", "token-cccccccc")
 
     def seed(dead):
-        row = _rows(dead, created_at=_age(5), source="phone", dedupe=digest)
+        row = _rows(dead, created_at=_age(5), source="phone", dedupe=_mark(digest))
         dead.store.steer_resolve(row["id"], "typed", True, "")
 
     w = relaunch(seed)
@@ -287,7 +291,7 @@ async def test_a_phone_resend_after_restart_is_deduped(relaunch):
 async def test_a_phone_resend_while_the_replay_waits_joins_it(relaunch, monkeypatch):
     digest = steering.dedupe_digest("dev", "token-dddddddd")
     w = relaunch(lambda dead: _rows(dead, created_at=_age(5), source="phone",
-                                    dedupe=digest))
+                                    dedupe=_mark(digest)))
     monkeypatch.setattr(steering, "STEER_REPLAY_SETTLE_SECONDS", 0.2)
     await w.d.recover_steering()
     with steering.calling(steering.Caller("phone", digest)):
@@ -300,7 +304,7 @@ async def test_a_phone_resend_while_the_replay_waits_joins_it(relaunch, monkeypa
 async def test_a_phone_resend_of_a_dropped_message_is_not_typed_late(relaunch):
     digest = steering.dedupe_digest("dev", "token-eeeeeeee")
     w = relaunch(lambda dead: _rows(dead, created_at=_age(500), source="phone",
-                                    dedupe=digest))
+                                    dedupe=_mark(digest)))
     await _recover(w)
     with steering.calling(steering.Caller("phone", digest)):
         ok, detail = await w.d.reply_to_session("s1", "hello")
