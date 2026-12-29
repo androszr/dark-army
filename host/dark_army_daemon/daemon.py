@@ -185,6 +185,7 @@ from .daemon_pilot_lessons import PilotLessonsMixin
 from .daemon_fast_track import FastTrackMixin
 from .daemon_factory import FactoryMixin
 from .daemon_factory_fix import FactoryFixMixin
+from .daemon_finished_hold import FinishedHoldMixin
 from .daemon_test_limits import TestLimitsMixin
 from .daemon_goal_thread import GoalThreadMixin
 from .daemon_setting_asks import SettingAsksMixin
@@ -2219,7 +2220,7 @@ class BobDaemon(BoardVerbsMixin, CardSizeMixin, IssueVerbsMixin,
                 FactoryMixin, FactoryFixMixin, TestLimitsMixin,
                 ChiefWaitsMixin, BrokerStopMixin, ReviewLimitsMixin,
                 ReviewBatchMixin, WorkRoadMixin, MachineDeskMixin,
-                MergeTrainMixin):
+                MergeTrainMixin, FinishedHoldMixin):
     def __init__(
         self,
         observer: Optional["DaemonObserver"] = None,
@@ -2684,6 +2685,9 @@ class BobDaemon(BoardVerbsMixin, CardSizeMixin, IssueVerbsMixin,
         for entry in self._session_states.values():
             entry["last_event_monotonic"] = restarted
             entry.setdefault("ask_note", "")
+        #: A restored session still stamped with this has not been heard from
+        #: since the start (`_lost_stop`).
+        self._restored_at = restarted
         # After the prune, so a question whose session did not survive it
         # goes with the session.
         self._restore_pending_questions(load_pending_questions(self._sessions_path))
@@ -14848,7 +14852,8 @@ class BobDaemon(BoardVerbsMixin, CardSizeMixin, IssueVerbsMixin,
         for sid, entry in held.items():
             if sid in self._session_states or not self._hosted_and_running(sid):
                 continue
-            entry["last_event_monotonic"] = now_mono
+            entry["last_event_monotonic"] = (
+                getattr(self, "_restored_at", None) or now_mono)
             entry.setdefault("ask_note", "")
             self._session_states[sid] = entry
             back.append(sid)
