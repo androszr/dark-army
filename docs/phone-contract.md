@@ -3717,7 +3717,9 @@ were drawn from, by the typed answer's path: held five seconds with Undo, Face
 ID first when away, refused if the question changed. A `risky` one asks "Send
 this answer?" (Send / Not yet) first. **One rule for which question is
 answered** (`answersParked`): a session's own question or a permission comes
-first on the page, the bar, the draft and the send.
+first in the bar, the draft and the send. The page draws the session's
+question first too; a permission has no words there, so the parked question
+stays on the page while the bar opens the agent.
 
 **An answer that did not arrive says so.** Under "You answered" the card
 screen draws `decision_undelivered`, the Mac's sentence, verbatim, with **Send

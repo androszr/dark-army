@@ -509,8 +509,7 @@ struct PhoneCardDetailView: View {
     }
 
     /// The parked question is the one being answered: a session's own
-    /// question or a permission comes first, on the page, the bar and the
-    /// text box alike.
+    /// question or a permission comes first in the bar and the text box.
     var answersParked: Bool { answerOffered && sessionQuestion == nil }
 
     /// Whether this card's assistant can be typed at from here. Every term is
