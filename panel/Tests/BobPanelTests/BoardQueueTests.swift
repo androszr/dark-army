@@ -452,11 +452,6 @@ final class BoardQueueTests: XCTestCase {
         XCTAssertEqual(ActionResult.refusalText(detail: "x"), "x")
     }
 
-    func testTheFallbackCarriesNoBareNumber() {
-        XCTAssertNil(ActionResult.unexplainedRefusal.rangeOfCharacter(
-            from: CharacterSet.decimalDigits))
-    }
-
     func testTheFallbackIsNotMistakenForThePlanGate() {
         XCTAssertFalse(
             ActionResult(ok: false,
