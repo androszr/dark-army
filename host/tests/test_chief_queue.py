@@ -1054,7 +1054,7 @@ async def test_a_group_cut_short_by_a_restart_types_the_rest_once(
             break
         await asyncio.sleep(0.01)
     assert _sids(typed) == ["l1"]
-    await d._steering_lanes().stop()
+    await d._steering_lanes().stop(0)       # the held one never finishes
     await asyncio.gather(press, held)
     await d._chief_saves_done()
 
