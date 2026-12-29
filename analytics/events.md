@@ -92,6 +92,8 @@ anonymous `distinct_id`.
 | `branch_merge_all_started` | a person presses Review & merge all on a project's unmerged branches (diary `branch_merge_all`) | `count` | Do people clear a pile of loose branches in one press, and how big is the pile? | mapped |
 | `autopilot_merge_started` | a running goal presses Review & merge itself | — | How much merging does autopilot do? | mapped |
 | `autopilot_merge_refused` | autopilot's merge is refused | `reason` | Why does autopilot stall on merges? | mapped |
+| `finished_agent_closed` | Dark Army closes a finished card's agent that was flagged as waiting, or whose last signal was lost in a restart (daemon) | `state` (`flagged` / `lost_stop`) | How often would a finished step still have been stuck? | live |
+| `goal_merge_held` | a finished autopilot step has waited five minutes to merge, once per step per run of Dark Army (daemon) | `cause` (`prompt` / `question` / `decision` / `helper` / `failed` / `asked` / `settling` / `working` / `unknown` / `typing` / `other_agent` / `starting` / `project_held` / `other`) | What holds the finished steps that wait? | live |
 | `autopilot_pilot_swapped` | a goal's pilot session is replaced | — | How often does a pilot need relaunching? | mapped |
 | `autopilot_card_superseded` | autopilot closes an older card a goal's merged card replaced | — | How many old cards does a goal tidy away by itself? | mapped |
 | `deploy_closed_itself` | Dark Army closes a finished deploy's terminal unasked (daemon) | `outcome` (`clean` / `check_failed` / `check_waiting`) | How often does a deploy's terminal close by itself, how often after a red check, and how often while GitHub still has no machine for its checks? | live |

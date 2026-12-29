@@ -3652,6 +3652,21 @@ def idle_lead_line(due: list, prep: list, queued: int) -> str:
     return _clip(line, 600)
 
 
+def merge_held_line(title, project, card_id: str, minutes: int,
+                    words: str, *, start: bool = False) -> str:
+    """The briefing line for a finished autopilot step that cannot merge, or
+    with `start` a goal's ready next step that cannot start. One line, at most
+    400 characters; no session or tab id."""
+    what = (f"A goal's next step has waited {int(minutes)} min to start"
+            if start else
+            f"A finished step has waited {int(minutes)} min for its merge")
+    return _one_line(
+        f"\u26a0 {what}: "
+        f"\u201c{_one_line(title, 80)}\u201d "
+        f"({_one_line(project, 40)}) [{card_id}] \u2014 {words}. "
+        "Dark Army keeps trying.", 400)
+
+
 def held_slot_line(due: list, details: dict) -> str:
     """The briefing line for card runs that hold a run place with no work.
     `details[key]` is `{title, project, card_id, who, reason, queued, limit,

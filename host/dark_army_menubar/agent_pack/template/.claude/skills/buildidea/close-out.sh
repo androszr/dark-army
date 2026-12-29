@@ -139,19 +139,14 @@ token=$(cat "$token_file")
 # from another session leaves the API door shut for several seconds, and a
 # planning run that finishes inside that window used to strand its tab (19 Dec
 # 2026: two magpie plans closed out at 21:08:51, the door reopened at 21:08:57).
-# So a failed read is retried every two seconds until the wait runs out
+# Its first answer afterwards can also not know this session yet: no agent
+# rows, or a restored row with no pid (28 Dec 2026, a goal's step sat open for
+# 35 minutes). So a miss — no answer, no parent pid published, or no row for
+# this Codex session — is tried again every two seconds until the wait runs out
 # (DARK_ARMY_CLOSE_OUT_WAIT seconds, 60 by default; the tests shorten it).
+# Anything else ends at once, and one close request follows at the most.
 wait_left="${DARK_ARMY_CLOSE_OUT_WAIT:-60}"
 case "$wait_left" in ''|*[!0-9]*) wait_left=60 ;; esac
-while :; do
-  state=$(curl -sf --max-time 5 "http://127.0.0.1:$port/api/state") && break
-  if [ "$wait_left" -le 0 ]; then
-    echo "close-out: Dark Army's daemon is not answering; nothing closed."
-    exit 0
-  fi
-  sleep 2
-  wait_left=$((wait_left - 2))
-done
 
 # Grok exports GROK_SESSION_ID as the same id Dark Army records. Its tools run
 # under `grok agent leader`, whose parent is PID 1, so the TUI that owns
@@ -196,16 +191,27 @@ else:
   esac
 fi
 
-# Walk up: this shell -> claude -> the terminal's shell -> VS Code. The session
-# is whichever ancestor Dark Army is publishing a pid for. Bounded, because an
-# unbounded parent walk on a machine with a weird process tree is a hang.
-# A Grok tool parents up to PID 1, so for Grok this finds nothing.
-if [ -z "$sid" ]; then
-  pid=$$
-  for _ in 1 2 3 4 5 6 7 8; do
-    pid=$(ps -o ppid= -p "$pid" 2>/dev/null | tr -d ' ')
-    [ -n "$pid" ] && [ "$pid" != "1" ] || break
-    sid=$(printf '%s' "$state" | PID="$pid" python3 -c '
+env_sid="$sid"
+missing_codex="close-out: this Codex session is not in Dark Army's snapshot; left open."
+
+while :; do
+  sid="$env_sid"
+  miss=""
+  if ! state=$(curl -sf --max-time 5 "http://127.0.0.1:$port/api/state"); then
+    miss="close-out: Dark Army's daemon is not answering; nothing closed."
+  else
+    # Walk up: this shell -> claude -> the terminal's shell -> VS Code. The
+    # session is whichever ancestor Dark Army is publishing a pid for. Bounded,
+    # because an unbounded parent walk on a machine with a weird process tree
+    # is a hang. A Grok tool parents up to PID 1, so for Grok this finds
+    # nothing. A snapshot the walk cannot read ends it: no second try.
+    unread=""
+    if [ -z "$sid" ]; then
+      pid=$$
+      for _ in 1 2 3 4 5 6 7 8; do
+        pid=$(ps -o ppid= -p "$pid" 2>/dev/null | tr -d ' ')
+        [ -n "$pid" ] && [ "$pid" != "1" ] || break
+        sid=$(printf '%s' "$state" | PID="$pid" python3 -c '
 import json, os, sys
 pid = os.environ["PID"]
 state = json.load(sys.stdin)
@@ -216,17 +222,17 @@ for rows in (state.get("agents") or {}).values():
         if isinstance(row, dict) and str(row.get("pid")) == pid:
             print(row.get("session_id") or "")
             raise SystemExit
-')
-    [ -n "$sid" ] && break
-  done
-fi
-[ -n "$sid" ] || sid="$grok_sid"
+') || { unread=yes; break; }
+        [ -n "$sid" ] && break
+      done
+    fi
+    [ -n "$sid" ] || sid="$grok_sid"
 
-# This also protects a Codex target found through legacy ancestry (or Grok's
-# env slot): identification is not permission, and duplicates are ambiguous.
-case "$sid" in
-  codex:*)
-    if ! codex_gate=$(printf '%s' "$state" | SID="$sid" python3 -c '
+    # This also protects a Codex target found through legacy ancestry (or Grok's
+    # env slot): identification is not permission, and duplicates are ambiguous.
+    case "$sid" in
+      codex:*)
+        if ! codex_gate=$(printf '%s' "$state" | SID="$sid" python3 -c '
 import json, os, sys
 try:
     state = json.load(sys.stdin)
@@ -246,23 +252,38 @@ elif len(matches) != 1:
 else:
     print("permit")
 ' 2>/dev/null); then
-      echo "close-out: could not verify Codex close permission; left open."
-      exit 0
-    fi
-    # Only successful parsing plus an explicit permit may reach the POST.
-    # Empty output can mean a crashed parser, never permission to close.
-    case "$codex_gate" in
-      permit) ;;
-      close-out:*) printf '%s\n' "$codex_gate"; exit 0 ;;
-      *) echo "close-out: could not verify Codex close permission; left open."; exit 0 ;;
+          echo "close-out: could not verify Codex close permission; left open."
+          exit 0
+        fi
+        # Only successful parsing plus an explicit permit may reach the POST.
+        # Empty output can mean a crashed parser, never permission to close.
+        case "$codex_gate" in
+          permit) ;;
+          "$missing_codex")
+            # Only the id from the environment can be missing for a moment.
+            [ -n "$env_sid" ] || { printf '%s\n' "$codex_gate"; exit 0; }
+            miss="$codex_gate" ;;
+          close-out:*) printf '%s\n' "$codex_gate"; exit 0 ;;
+          *) echo "close-out: could not verify Codex close permission; left open."; exit 0 ;;
+        esac
+        ;;
     esac
-    ;;
-esac
 
-if [ -z "$sid" ]; then
-  echo "close-out: could not work out which session this is; nothing closed."
-  exit 0
-fi
+    if [ -z "$sid" ]; then
+      miss="close-out: could not work out which session this is; nothing closed."
+      [ -z "$unread" ] || { echo "$miss"; exit 0; }
+    fi
+  fi
+
+  [ -n "$miss" ] || break
+  if [ "$wait_left" -le 0 ]; then
+    echo "$miss"
+    exit 0
+  fi
+  pause=$((wait_left < 2 ? wait_left : 2))
+  sleep "$pause"
+  wait_left=$((wait_left - pause))
+done
 
 # A planning run closes itself only when Dark Army's board says it is one: a
 # card names this session as its plan writer. Decided off the daemon's own

@@ -1553,6 +1553,25 @@ link still `live` only because its session left inside `BOARD_SESSION_GRACE`
 (`_card_link_gone_sync`: no live own session, none in the folder, no launch)
 waits the same way with nothing to close.
 
+The card's own session is closed too when it is flagged as waiting, or its
+Stop was lost while Dark Army was down (still `working`, nothing heard since
+the start, `claude agents` says idle after `LOST_STOP_SECONDS`), and nothing
+is open on it (`finished_hold.why_open`): no permission prompt, question or
+dialog (a `waiting` hook state, with or without a prompt row), undecided
+decision, helper, failed turn or words asking the person, a Claude hook state,
+and quiet for `QUIET_SECONDS`. `_close_finished_agent` looks again on the loop
+before the close: a terminal Dark Army hosts whose input box reads empty, and
+no key press or queued line. A Terminal.app or own-window session is left open
+and its step reported. A restart also gives a
+waiting press (not one still `queued`) and a pending SHIP their whole waiting
+time again. A goal's finished step held for `HELD_SECONDS` says why on its
+Autopilot page and once to the Chief Agent; the words go when it moves (a
+project hold that lifts takes them too, keeping the step's clock). A
+goal's ready next step kept back by `_auto_start_hold` is said the same way.
+There the hold's reason is worded for a merge (`finished_hold.hold_words`);
+the hold and a queued card's words are untouched. All of it is memory only,
+so a restart counts the five minutes again.
+
 **Two unrelated cards side by side, in Dark Army's own checkout** (23 Dec
 2026, `daemon_merge_lanes.py`). Where the project is that checkout **and** its
 merge check is the landing text unedited (`_side_by_side_sync`), the line below

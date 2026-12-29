@@ -17,11 +17,12 @@ from pathlib import Path
 
 import pytest
 
-from dark_army_daemon import dispatch, merges
+from dark_army_daemon import dispatch, input_draft, merges
 from tests.test_merge_card import (  # noqa: F401  (fixtures and helpers)
-    _done_card, _git, _settle, _stub_spawn, _template_repo, daemon, repo)
+    _done_card, _git, _make, _settle, _stub_spawn, _template_repo, daemon, repo)
 from tests.test_review_merge import (  # noqa: F401  (fixtures and helpers)
     _armed, _gone, _open_check_card, _ship_round, _sitting, _snap, _stub_close)
+from tests.test_review_merge_restart import _forget
 
 TOOL = Path(__file__).resolve().parents[2] / "tools" / "suite_lock.py"
 
@@ -29,15 +30,14 @@ TOOL = Path(__file__).resolve().parents[2] / "tools" / "suite_lock.py"
 # -- The card's own assistant finished but still sits in its terminal --
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("bucket", ["sleeping", "finished"])
 async def test_review_merge_closes_a_finished_assistant_then_starts(
-        daemon, repo, monkeypatch, bucket):
+        daemon, repo, monkeypatch):
     d, store = daemon
     opened: list = []
     _stub_spawn(d, monkeypatch, repo, opened)
     closed = _stub_close(d, monkeypatch)
     card = await _done_card(d, store, repo)
-    _sitting(d, store, card, bucket)
+    _sitting(d, store, card)
     ok, detail = await d.review_merge_card(card["id"])
     assert (ok, detail) == (True, merges.CLOSING_FINISHED_NOTE)
     assert closed == ["own-1"] and opened == []
@@ -63,21 +63,60 @@ async def test_review_merge_closes_a_finished_assistant_then_starts(
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("bucket", ["running", "waiting"])
 async def test_a_working_assistant_is_never_closed(
-        daemon, repo, monkeypatch, bucket):
+        daemon, repo, monkeypatch):
     d, store = daemon
     opened: list = []
     _stub_spawn(d, monkeypatch, repo, opened)
     closed = _stub_close(d, monkeypatch)
     card = await _done_card(d, store, repo)
-    _sitting(d, store, card, bucket)
+    _sitting(d, store, card, "running")
     assert await d.review_merge_card(card["id"]) \
         == (False, merges.CARD_LIVE_REFUSAL)
     assert await d.merge_card(card["id"]) \
         == (False, merges.CARD_LIVE_REFUSAL)
     assert closed == [] and opened == []
     assert not d._card_press_waiting
+
+
+@pytest.mark.asyncio
+async def test_a_flagged_finished_step_is_reviewed_after_a_restart(
+        daemon, repo, monkeypatch):
+    """28 Dec 2026: Dark Army restarted as a step finished; its agent came
+    back flagged as waiting and the goal's merge never began."""
+    d, store = daemon
+    d.board_dispatch_enabled = d.board_autostart_enabled = True
+    opened: list = []
+    _stub_spawn(d, monkeypatch, repo, opened)
+    closed = _stub_close(d, monkeypatch)
+    goal = _make(store, repo, title="Goal: x", kind="goal",
+                 column_name="in_progress")
+    card = await _done_card(d, store, repo, goal_id=goal["id"])
+    _sitting(d, store, card, "waiting")
+    d._agents_snapshot_cache["waiting"][0]["waiting_reason"] = "turn"
+    d._session_states["own-1"] = {
+        "state": "idle", "provider": "claude",
+        "last_event_monotonic": time.monotonic() - 60}
+    # Its hosted terminal, the input box empty.
+    monkeypatch.setattr(d, "_draft_handle", lambda sid, handle="": "h1")
+    monkeypatch.setattr(d, "_read_input_box",
+                        lambda h: input_draft.Reading(input_draft.EMPTY))
+    await d._save_review_merge_state()
+    _forget(d)
+    d._restore_review_merge_state()
+
+    async def goal_pass():
+        d._goal_merge_candidates = d._goal_merge_picks(store.cards())
+        await d._flush_goal_merges()
+
+    await goal_pass()
+    assert closed == ["own-1"] and opened == []
+    await goal_pass()
+    assert closed == ["own-1"]
+    _gone(d, store, card)
+    await d._flush_card_press_waiting()
+    assert len(opened) == 1
+    assert d._consults[card["id"]]["purpose"] == "review_merge"
 
 
 @pytest.mark.asyncio

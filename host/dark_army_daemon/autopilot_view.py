@@ -23,7 +23,7 @@ import time
 from datetime import datetime
 from typing import Iterable, Mapping, Optional
 
-from . import board, board_queue, dispatch, goals, loops, merges
+from . import board, board_queue, dispatch, finished_hold, goals, loops, merges
 
 #: The most goals the list shows, and the most rows each detail list shows.
 MAX_GOALS = 50
@@ -358,7 +358,8 @@ def goal_detail(goal: Mapping, children: Iterable[Mapping],
                 reviewing_ids: Iterable[str] = (),
                 permission_ids: Iterable[str] = (),
                 quiet_ids=frozenset(),
-                loop_readings: Optional[Iterable[Mapping]] = None) -> dict:
+                loop_readings: Optional[Iterable[Mapping]] = None,
+                merge_waits: Optional[Mapping] = None) -> dict:
     """The whole detail of one goal. Every list is capped; a damaged or
     absent charter, progress file or rubric leaves its part empty and no
     other. For a standing loop (`Keeps:` in its charter) `loop_readings` is
@@ -449,7 +450,8 @@ def goal_detail(goal: Mapping, children: Iterable[Mapping],
                        quiet_ids)
     if loop_block:
         _loop_needs(goal, charter, needs, now, loop_lapsed)
-    trouble = _trouble(goal, kids, rows, chips, events or (), now)
+    trouble = _trouble(goal, kids, rows, chips, events or (), now,
+                       merge_waits or {})
     return {
         "header": header,
         "loop": loop_block,
@@ -773,7 +775,7 @@ def _needs_you(goal, kids, rows, chips, permission_ids, state,
     return out
 
 
-def _trouble(goal, kids, rows, chips, events, now) -> list:
+def _trouble(goal, kids, rows, chips, events, now, merge_waits) -> list:
     out = []
     by_id = {r["card_id"]: r for r in rows}
     ids = {str(goal.get("id") or "")} | set(by_id)
@@ -809,9 +811,26 @@ def _trouble(goal, kids, rows, chips, events, now) -> list:
             elif str(kid.get("column_name") or "") == "done" \
                     and str(kid.get("worktree_branch") or ""):
                 wait = now - done_at
-                if wait > LONG_WAIT_SECONDS:
+                held = merge_waits.get(kid_id) or {}
+                since = _num(held.get("since"))
+                if since is not None and held.get("words") \
+                        and now - since >= finished_hold.HELD_SECONDS:
+                    # A short title, so the reason survives the line's clip.
+                    name = scrub(label, 50)
+                    add(done_at, f"{name} has waited {_span(wait)} for its "
+                        f"merge: {held.get('words') or ''}", kid_id,
+                        int(wait // 60))
+                elif wait > LONG_WAIT_SECONDS:
                     add(done_at, f"{label} has waited {_span(wait)} for its "
                         "merge so far", kid_id, int(wait // 60))
+        elif str(kid.get("column_name") or "") == "backlog":
+            # The goal's ready next step, kept back by a project hold.
+            held = merge_waits.get(kid_id) or {}
+            since = _num(held.get("since"))
+            if since is not None and now - since >= finished_hold.HELD_SECONDS:
+                add(since, f"{scrub(label, 50)} has waited "
+                    f"{_span(now - since)} to start: {held.get('words') or ''}",
+                    kid_id, int((now - since) // 60))
     for event in events:
         if not isinstance(event, Mapping):
             continue
