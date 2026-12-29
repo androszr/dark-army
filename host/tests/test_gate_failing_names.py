@@ -220,12 +220,11 @@ CAREFUL = {
 }
 
 
-#: From here on, a test that names no kit row reads the shared reader alone;
-#: `test_failure_reader_matches_the_local_helper` holds the kit's copy equal.
 @pytest.mark.parametrize("case", CAREFUL)
-def test_a_careful_error_line(gate, case):
+@pytest.mark.parametrize("helper", [LOCAL_GATE, KIT_GATE], ids=["local", "kit"])
+def test_a_careful_error_line(gate, helper, case):
     log, expected = CAREFUL[case]
-    gate(LOCAL_GATE, "lint", log)
+    gate(helper, "lint", log)
     assert gate.rows()[0]["failing_ids"] == expected
 
 
@@ -239,8 +238,9 @@ Test case 'JarSuite/pours()' failed on 'iPhone' (0.001 seconds)
 """
 
 
-def test_swift_testing_lines_name_one_test_each(gate):
-    gate(LOCAL_GATE, "swift", SWIFT_TESTING)
+@pytest.mark.parametrize("helper", [LOCAL_GATE, KIT_GATE], ids=["local", "kit"])
+def test_swift_testing_lines_name_one_test_each(gate, helper):
+    gate(helper, "swift", SWIFT_TESTING)
     assert gate.rows()[0]["failing_ids"] == [
         "holds()", "many(x:)", '"a shown name"', "JarSuite/pours()"]
 
@@ -268,15 +268,17 @@ def test_the_projects_own_pattern_still_works(gate, helper):
 
 
 @pytest.mark.parametrize("mark", ["\u00d7", "\u2715", "\u2718"])
-def test_an_unbracketed_duration_is_no_part_of_the_name(gate, mark):
-    assert gate(LOCAL_GATE, "web", f"   {mark} adds numbers 5ms\n").returncode == 1
-    second = gate(LOCAL_GATE, "web", f"   {mark} adds numbers 125ms\n")
+@pytest.mark.parametrize("helper", [LOCAL_GATE, KIT_GATE], ids=["local", "kit"])
+def test_an_unbracketed_duration_is_no_part_of_the_name(gate, helper, mark):
+    assert gate(helper, "web", f"   {mark} adds numbers 5ms\n").returncode == 1
+    second = gate(helper, "web", f"   {mark} adds numbers 125ms\n")
     assert second.returncode == 4, second.stdout
     assert [row["failing_ids"] for row in gate.rows()] == [["adds numbers"]] * 2
 
 
-def test_a_pattern_without_a_group_names_the_whole_line(gate):
-    gate(LOCAL_GATE, "smoke", "BROKEN jar-lid\n\u2716 lid stays shut (1.5ms)\n",
+@pytest.mark.parametrize("helper", [LOCAL_GATE, KIT_GATE], ids=["local", "kit"])
+def test_a_pattern_without_a_group_names_the_whole_line(gate, helper):
+    gate(helper, "smoke", "BROKEN jar-lid\n\u2716 lid stays shut (1.5ms)\n",
          env={"SHIP_FAIL_REGEX": r"^BROKEN \S+"})
     assert gate.rows()[0]["failing_ids"] == ["BROKEN jar-lid", "lid stays shut"]
 
@@ -285,9 +287,10 @@ def test_a_pattern_without_a_group_names_the_whole_line(gate):
 MARKS = {"times": "\u00d7", "cross": "\u2715", "heavy": "\u2718"}
 
 
-def test_a_time_that_is_part_of_the_name_stays(gate):
+@pytest.mark.parametrize("helper", [LOCAL_GATE, KIT_GATE], ids=["local", "kit"])
+def test_a_time_that_is_part_of_the_name_stays(gate, helper):
     def red(rest: str):
-        return gate(LOCAL_GATE, "web", "".join(
+        return gate(helper, "web", "".join(
             f"  {mark} {word} {rest}\n" for word, mark in MARKS.items()))
 
     assert red("retries after 1s (3 ms)").returncode == 1
@@ -304,19 +307,21 @@ def test_a_time_that_is_part_of_the_name_stays(gate):
     assert len(first) == len(again) == len(bare) == len(MARKS)
 
 
-def test_a_constant_match_does_not_make_two_tests_equal(gate):
+@pytest.mark.parametrize("helper", [LOCAL_GATE, KIT_GATE], ids=["local", "kit"])
+def test_a_constant_match_does_not_make_two_tests_equal(gate, helper):
     env = {"SHIP_FAIL_REGEX": r"^--- FAIL"}
-    assert gate(LOCAL_GATE, "go", "--- FAIL: TestA (0.00s)\n", env=env).returncode == 1
-    second = gate(LOCAL_GATE, "go", "--- FAIL: TestB (0.00s)\n", env=env)
+    assert gate(helper, "go", "--- FAIL: TestA (0.00s)\n", env=env).returncode == 1
+    second = gate(helper, "go", "--- FAIL: TestB (0.00s)\n", env=env)
     assert second.returncode == 1, second.stdout
-    third = gate(LOCAL_GATE, "go", "--- FAIL: TestB (1.25s)\n", env=env)
+    third = gate(helper, "go", "--- FAIL: TestB (1.25s)\n", env=env)
     assert third.returncode == 4, third.stdout
     assert [row["failing_ids"] for row in gate.rows()] == [
         ["--- FAIL: TestA"], ["--- FAIL: TestB"], ["--- FAIL: TestB"]]
 
 
-def test_a_huge_line_is_cut_short(gate):
-    gate(LOCAL_GATE, "swift", "/a.swift:1:2: error: " + "x" * 5000 + "\n")
+@pytest.mark.parametrize("helper", [LOCAL_GATE, KIT_GATE], ids=["local", "kit"])
+def test_a_huge_line_is_cut_short(gate, helper):
+    gate(helper, "swift", "/a.swift:1:2: error: " + "x" * 5000 + "\n")
     (ident,) = gate.rows()[0]["failing_ids"]
     assert len(ident) == 500 and ident.startswith("/a.swift:1:2: error: x")
 
