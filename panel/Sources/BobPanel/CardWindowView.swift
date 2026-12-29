@@ -225,6 +225,11 @@ struct CardWindowView: View {
         .task(id: timelineFetchKey) { await loadTimeline() }
         .onAppear { model.onKey = { key in self.press(key) } }
         .onChange(of: model.focusQuestion) { answerFocused = true }
+        // Answered or taken back elsewhere: "Send this answer?" was about a
+        // question that is gone.
+        .onChange(of: live?.decisionDue == true ? live?.decisionQuestion : nil) {
+            decisionAsk = nil
+        }
     }
 
     @ViewBuilder

@@ -291,8 +291,18 @@ struct BoardCardActions {
         hold(id, CardVerb.answer.rawValue, verb: .answer,
              words: CardVerbWords.held(.answer), counts: .answer) {
             let result = await send(.answer(id, words: words, question: question))
-            record(id, result, press: .answer)
+            noteAnswer(id, result)
             await refresh()
+        }
+    }
+
+    /// What became of an answer, a choice or typed words: one that landed
+    /// takes an earlier answer's refusal away, another verb's stays.
+    func noteAnswer(_ id: String, _ result: ActionResult) {
+        if !result.ok {
+            state.refuse(id, result.detail, press: .answer)
+        } else if state.refusedVerbs[id] == nil || state.refusedVerbs[id] == .answer {
+            putAway(id)
         }
     }
 

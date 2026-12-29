@@ -286,6 +286,7 @@ extension CardWindowView {
                         }
                     }
                 }
+                .lookAsk($decisionAsk)
             } else if !live.decisionAnswer.isEmpty {
                 CardPart("Decision") {
                     CardLine(live.decisionQuestion, ink: Look.text, style: .body)
@@ -319,7 +320,6 @@ extension CardWindowView {
                 .reportsKeyboardFocus()
             }
         }
-        .lookAsk($decisionAsk)
     }
 
     private func choose(_ words: String, of drawn: BoardCard, risky: Bool) {
@@ -915,12 +915,8 @@ extension CardWindowView {
             let result = await client.answerDecision(
                 cardId: id, answer: answer, expectedQuestion: question)
             decisionSending = false
-            if result.ok {
-                model.answer = ""
-                state.clearRefusal(id)
-            } else {
-                state.refuse(id, result.detail)
-            }
+            if result.ok { model.answer = "" }
+            actions.noteAnswer(id, result)
             await client.refresh()
         }
     }
