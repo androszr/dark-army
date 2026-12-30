@@ -493,8 +493,8 @@ refining caret, then `batchPlanningLine`; the unplanned note is the line under t
 ## The Agents page
 
 The sidebar's **Agents** (`WindowPlace.sessions`, `RailLayout.LeftPane.agents`, `AgentsPage`) lists every session of the projects the sidebar shows: Autopilot,
-Active, Recently finished, Abandoned, an empty group left out (`AgentsPageRules.groups`). The rows come from `FleetFold`, so Lead Agents' and the Chief Agent's
-own sessions stay out by its one rule. Live rows stand in start order and never move; the records stand newest first. Only Abandoned starts rolled up. A row
+Active, Recently finished, Abandoned, an empty group left out (`AgentsPageRules.groups`). The rows come from `FleetFold`, so the Chief, Lead, Support, Delivery
+and Scout Agents' own sessions stay out by its one rule, helpers or not. Live rows stand in start order and never move; the records stand newest first. Only Abandoned starts rolled up. A row
 names its project where the list mixes several. The sidebar's number is the live sessions listed. A press opens the agent over the page and Back returns to it,
 with that row in view (`WindowNav.lastAgent`); with an agent open the arrows walk the page's rows. A row's `⌗` and `↗` never change the project filter, which
 would take the other projects' rows off the list. A row the daemon marks `can_reopen` has **Open in terminal** beside it, and a refusal is said under that row.
