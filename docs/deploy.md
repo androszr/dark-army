@@ -105,7 +105,29 @@ pass `safe_name` (a remote named like an option or a shell word in
 `.git/config` is refused). A set remote must be **one of the project's own git remotes**,
 by name or by URL (credentials and a trailing `.git` ignored). Anything else
 is `UNKNOWN_REMOTE_REFUSAL`, in words, with the URL redacted. Dark Army never
-adds a remote to a project's git config. Every published URL goes through
+adds a remote to a project's git config.
+
+**Published from a separate copy.** When the setting is a GitHub page
+(`deploys.page_name`: `https://github.com/<owner>/<repo>` or
+`git@github.com:<owner>/<repo>`, one trailing `/` or `.git` dropped, nothing
+else) and the folder has **no remote at all**, the project is refused with
+`SEPARATE_PAGE_REFUSAL`, which advises neither a repository nor
+`git remote add`. The entry carries `page: "<owner>/<repo>"` (no other entry
+has the key), which the Map draws
+(`docs/fleet-map-contract.md`). Like a project with no remote, it stays out of
+the Deploy section until a card has been merged. When `remote -v` failed, such
+a project is refused with `REMOTES_UNREAD_REFUSAL` instead: no page, and it is
+not kept out of the section.
+
+**An address alone opens nothing.** When the setting matched a remote by its
+address (it is not the remote's name) and the branch's upstream is not on that
+remote, Deploy also needs `refs/remotes/<remote>/<branch>` to be an ancestor of
+HEAD (`deploys.argv_holds_remote`); a missing ref or a failed command is
+refused with `ADDRESS_ONLY_REFUSAL`, and the entry carries `address_only: true`
+so the Map says so in its own words. It is asked only of a project otherwise
+offered, and again by the fresh reading at the press. A plain push would only
+be turned away in these cases, except into an empty repository; there, type the
+remote's name. Every published URL goes through
 `redact_url`: a scheme URL loses everything up to the last `@` before its
 path (an unencoded `@` in a password included) and its query and fragment;
 an scp-style `user@host:path` keeps its user only when it is `git`. The

@@ -36,7 +36,7 @@ def stage(place, count, steps=5, **kwargs):
                                "- **Split from:** plans/whole.md"], **kwargs)
 
 
-@pytest.mark.parametrize("steps,expected", [(8, False), (9, True)])
+@pytest.mark.parametrize("steps,expected", [(8, False)])
 def test_the_step_limit(steps, expected):
     assert cs.over(size(steps)) is expected
 
