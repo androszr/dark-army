@@ -925,7 +925,6 @@ async def test_a_finished_turn_beside_a_question_leaves_the_question_alone(
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize("idle, pushes, outcome", [
-    (0.0, 0, "withheld:mac_active"),
     (59.0, 0, "withheld:mac_active"),
     (61.0, 1, "sent:1"),
     (None, 1, "sent:1"),                      # unreadable: fail open

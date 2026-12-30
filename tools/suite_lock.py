@@ -16,7 +16,11 @@ turn: first come, first served, by a ticket in ``<lock>.queue/``, though a
 later run of another kind passes a waiter that may not start yet. The kernel
 locks decide who runs; a ticket only decides who may ask for one. Choosing and
 locking happen under ``<lock>.turn``. The kernel releases a flock when its
-holder dies, so a killed run never strands the queue.
+holder dies, so a killed run never strands the queue. A waiter that has not had
+``<lock>.turn`` for ``TURN_HELD`` seconds (a program paused while it looks)
+looks without it, and then takes both places at once, so it runs alone and
+nothing can start beside it. The paused program is only passed over, never
+stopped or removed.
 
 ``--front`` is the merge check's alone (``tools/landing_check.py``): its ticket
 goes first, except that straight after another front run it stands behind the
@@ -146,6 +150,14 @@ CARD_FOLDER = re.compile(r"^(.*/\.worktrees/[^/]+)")
 ORDINARY_TICKET = re.compile(r"^\d{20}-\d+$")
 #: A ticket not touched for this long belongs to a suspended waiter.
 STALE_TICKET = 60.0
+#: A waiter kept from the turn lock this long looks without it.
+TURN_HELD = STALE_TICKET
+#: How long `record()` waits for the turn lock before it appends without it.
+RECORD_WAIT = 2.0
+#: Why a run waits when it may only take a place alone, and what it says instead
+#: once the turn lock has been held for `TURN_HELD`.
+ALONE = "this run goes alone"
+HELD_UP = "another program has held up the line for over a minute, so runs go one at a time"
 
 #: The second place and the short lock that choosing is done under.
 SECOND = ".2"
@@ -179,8 +191,9 @@ ROOM_SETTLE = 60
 WHY_AGAIN = 10.0
 
 #: A run's turn: seconds waited, the descriptor holding its place, which place
-#: (1 or 2) and how long the room guard alone held it.
-Turn = collections.namedtuple("Turn", "waited fd place room_s")
+#: (1 or 2), how long the room guard alone held it, and `also`, the second
+#: place's descriptor when a run that passed the turn lock holds both.
+Turn = collections.namedtuple("Turn", "waited fd place room_s also", defaults=(None,))
 
 CHECK_EVERY = 10.0
 #: How often the run's own programs are noted between two looks.
@@ -309,9 +322,24 @@ def _try_lock(fd: int) -> bool:
     return True
 
 
+def _in_use(fd: int) -> bool:
+    """Whether somebody holds the exclusive lock, asked without taking one, so
+    a program paused in the middle of asking holds nothing."""
+    try:
+        asked = struct.pack("qqihh", 0, 0, 0, fcntl.F_RDLCK, 0)
+        got = fcntl.fcntl(fd, fcntl.F_GETLK, asked)
+        return struct.unpack("qqihh", got)[3] != fcntl.F_UNLCK
+    except (OSError, struct.error):
+        pass
+    try:
+        fcntl.flock(fd, fcntl.LOCK_SH | fcntl.LOCK_NB)
+    except OSError:
+        return True
+    return False
+
+
 def going_places(path: Path) -> "Dict[int, dict]":
-    """The places in use, each with its holder line. A place is in use when a
-    shared lock on it cannot be had."""
+    """The places in use, each with its holder line."""
     going: Dict[int, dict] = {}
     for place, name in ((1, str(path)), (2, str(path) + SECOND)):
         try:
@@ -319,9 +347,7 @@ def going_places(path: Path) -> "Dict[int, dict]":
         except OSError:
             continue
         try:
-            try:
-                fcntl.flock(fd, fcntl.LOCK_SH | fcntl.LOCK_NB)
-            except OSError:
+            if _in_use(fd):
                 going[place] = holder(fd)
         finally:
             os.close(fd)
@@ -432,7 +458,7 @@ def turn(mine: str, ahead: "List[str]", going: "Dict[int, str]", both: bool,
                 return None, "Settings allows one at a time"
             other = next(iter(going.values()))
             if not kind:
-                return None, "this run goes alone"
+                return None, ALONE
             if not other:
                 return None, "the run going goes alone"
             if kind == other:
@@ -789,17 +815,22 @@ def next_step(joined: int, now: float) -> str:
 
 
 def _look(path: Path, lock_fd: int, second: "Optional[int]", ticket: "Optional[Ticket]",
-          kind: str, label: str, front: bool, short: bool, writable: bool):
-    """One look, under the turn lock: the live tickets first and the places
-    second, so a run that has just taken a place and dropped its ticket is seen.
-    Returns (place taken or None, its descriptor, why not, the places going,
-    waiters ahead, whether the room guard alone held it)."""
+          kind: str, label: str, front: bool, short: bool, writable: bool,
+          turned: bool = True):
+    """One look: the live tickets first and the places second, so a run that has
+    just taken a place and dropped its ticket is seen. `turned` says the turn
+    lock is held; without it the first place is only kept together with the
+    second. Returns (place taken or None, its descriptor, why not, the places
+    going, waiters ahead, whether the room guard alone held it, the second
+    place's descriptor when both are held)."""
     before: "List[str]" = []
     if ticket is not None:
         ticket.touch()
         ticket.place(lock_fd)
         before = ticket.before()
     going = going_places(path)
+    if 1 in going and going.get(2) == {}:
+        del going[2]  # one run holding both places wrote its line in the first
     newest = max([_began(info) for info in going.values()] or [0.0])
     guard: "List[Optional[str]]" = []
 
@@ -814,13 +845,19 @@ def _look(path: Path, lock_fd: int, second: "Optional[int]", ticket: "Optional[T
 
     if not front and merge_holds(path, going):
         return (None, None, "a merge is being tested, so this run starts after it",
-                going, len(before), False)
+                going, len(before), False, None)
     place, why = decide(before)
     if place is None:
-        return None, None, why, going, len(before), bool(why) and why in guard
+        return None, None, why, going, len(before), bool(why) and why in guard, None
     target = lock_fd if place == 1 else second
     if target is None or not _try_lock(target):
-        return None, None, why, going, len(before), False
+        return None, None, why, going, len(before), False, None
+    also = None
+    if not turned and place == 1 and second is not None:
+        if not _try_lock(second):
+            fcntl.flock(target, fcntl.LOCK_UN)
+            return None, None, why, going, len(before), False, None
+        also = second
     if ticket is not None and (ticket.front or ticket.short):
         # A short run may have ended between the look and the lock: the holder
         # line is now the one that counts.
@@ -828,14 +865,22 @@ def _look(path: Path, lock_fd: int, second: "Optional[int]", ticket: "Optional[T
         now_before = ticket.before()
         if now_before != before and decide(now_before)[0] != place:
             fcntl.flock(target, fcntl.LOCK_UN)
-            return None, None, "the run ahead starts first", going, len(now_before), False
+            if also is not None:
+                fcntl.flock(also, fcntl.LOCK_UN)
+            return (None, None, "the run ahead starts first", going, len(now_before), False,
+                    None)
     if writable:
         write_holder(target, label, front, short, kind)
+        if also is not None:
+            try:
+                os.ftruncate(also, 0)  # one run, listed once, in the first place
+            except OSError:
+                pass
         if front or short:
             note_start(path, "front" if front else "short")
         elif ticket is not None and not any(ORDINARY_TICKET.match(n) for n in before):
             note_start(path, "turn")  # the oldest ordinary waiter has had its turn
-    return place, target, "", going, len(before), False
+    return place, target, "", going, len(before), False, also
 
 
 def acquire(fd: int, path: Path, timeout: float, label: str, front: bool = False,
@@ -844,7 +889,7 @@ def acquire(fd: int, path: Path, timeout: float, label: str, front: bool = False
             mark: "Optional[dict]" = None) -> "Optional[Turn]":
     """Wait for this run's turn. Returns it (the holder line written), or None
     on timeout; raises `_Left` when a signal tells the waiter to go. The
-    caller closes the turn's descriptor and `fd`. `joined` is the old place an
+    caller closes the turn's descriptors (`fd` and `also`) and `fd`. `joined` is the old place an
     ordinary run takes back; `mark` is told when its ticket was made."""
     started = time.monotonic()
     began = time.time_ns()
@@ -853,6 +898,7 @@ def acquire(fd: int, path: Path, timeout: float, label: str, front: bool = False
     ticket: Optional[Ticket] = None
     second = turnstile = None
     taken: "Optional[int]" = None
+    also: "Optional[int]" = None
     if writable:
         second = _open_side(str(path) + SECOND)
         turnstile = _open_side(str(path) + TURN)
@@ -883,22 +929,39 @@ def acquire(fd: int, path: Path, timeout: float, label: str, front: bool = False
         going: "Dict[int, dict]" = {}
         ahead, held, looked = 0, False, False
         room_s, last = 0.0, started
+        blocked: "Optional[float]" = None  # first failed try since it last had the lock
+        passing = False
         while True:
             now = time.monotonic()
             if held:
                 room_s += now - last
             last = now
-            if turnstile is None or _try_lock(turnstile):
+            turned = turnstile is not None and _try_lock(turnstile)
+            if turned or turnstile is None:
+                blocked = None
+            elif blocked is None:
+                blocked = now
+            held_up = blocked is not None and now - blocked >= TURN_HELD
+            if blocked is not None and not held_up:
+                if ticket is not None:
+                    ticket.touch()  # still waiting, so nobody passes it over
+            else:
+                if held_up and not passing:
+                    passing = True
+                    print("suite lock: %s" % HELD_UP, file=sys.stderr, flush=True)
                 try:
-                    place, target, why, going, ahead, held = _look(
-                        path, fd, second, ticket, kind, label, front, short, writable)
+                    place, target, why, going, ahead, held, also = _look(
+                        path, fd, second, ticket, "" if held_up else kind, label, front,
+                        short, writable, turned)
                 finally:
-                    if turnstile is not None:
+                    if turned:
                         fcntl.flock(turnstile, fcntl.LOCK_UN)
+                if held_up and why == ALONE:
+                    why = HELD_UP
                 looked = True
                 if place is not None:
                     taken = target
-                    return Turn(time.monotonic() - started, target, place, room_s)
+                    return Turn(time.monotonic() - started, target, place, room_s, also)
             earliest = min(going.values(), key=_began) if going else holder(fd)
             again = announced is not None
             if looked and (not again or now - announced >= REPEAT_EVERY
@@ -926,7 +989,7 @@ def acquire(fd: int, path: Path, timeout: float, label: str, front: bool = False
             ticket.remove()
         if turnstile is not None:
             os.close(turnstile)
-        if second is not None and second != taken:
+        if second is not None and second not in (taken, also):
             os.close(second)
         for signum, handler in previous.items():
             signal.signal(signum, handler)
@@ -1577,7 +1640,7 @@ def record(lock: Path, row: dict, trim: bool = False) -> None:
     alone = False
     try:
         if turnstile is not None:
-            deadline = time.monotonic() + 2.0
+            deadline = time.monotonic() + RECORD_WAIT
             alone = _try_lock(turnstile)
             while not alone and time.monotonic() < deadline:
                 time.sleep(0.05)
@@ -2053,15 +2116,21 @@ def main(argv: Optional[List[str]] = None) -> int:
             return EXIT_REFUSED
         folder = run_folder(command)
         began = time.monotonic()
+        said = line()
+        if mine.also is not None:
+            said["no_turn"] = True  # it passed a held turn lock and ran alone
         code = take_turn(command, os.getpid(), label, args, path, at, waited, True, build,
-                         folder, mine.place, mine.room_s, line(), asked)
+                         folder, mine.place, mine.room_s, said, asked)
         if away is not None:
             code = _ran_here(away, code, time.monotonic() - began)
         return code
     finally:
         # The places first: the next run does not wait for the clearing.
-        if mine is not None and mine.fd != fd:
-            os.close(mine.fd)
+        if mine is not None:
+            if mine.also is not None:
+                os.close(mine.also)
+            if mine.fd != fd:
+                os.close(mine.fd)
         os.close(fd)
         if folder is not None:
             folder.remove()

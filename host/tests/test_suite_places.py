@@ -497,3 +497,171 @@ def test_merge_tested_a_front_run_beside_an_ordinary_one_as_before(lock, runs):
     assert _started(runs.marks) == ["o", "f"]
     runs.let_go("o")
     _finish(first)
+
+
+# --- a program paused while it holds the turn lock ------------------------------
+
+HELD_UP = "another program has held up the line for over a minute, so runs go one at a time"
+
+#: Passes a held turn lock at once, with short sleeps. `PAUSE` stops the run
+#: itself inside its first look, after the line and the places were read and
+#: before a place is taken: the turn lock is held, every time.
+PASSING = """import importlib.util, os, signal, sys, time
+spec = importlib.util.spec_from_file_location("suite_lock_driven", %r)
+tool = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(tool)
+tool.room = lambda *a: None
+tool.TURN_HELD = 0
+tool.RECORD_WAIT = 0.05
+sleep = time.sleep
+time.sleep = lambda seconds: sleep(min(seconds, 0.05))
+%s
+sys.exit(tool.main(sys.argv[1:]))
+"""
+PAUSE = """real, seen = tool.both_places, []
+def both_places(lock):
+    if not seen:
+        seen.append(True)
+        os.kill(os.getpid(), signal.SIGSTOP)
+    return real(lock)
+tool.both_places = both_places"""
+
+
+def _free(path: str) -> bool:
+    fd = os.open(path, os.O_RDWR | os.O_CREAT, 0o600)
+    try:
+        fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except OSError:
+        return False
+    else:
+        return True
+    finally:
+        os.close(fd)
+
+
+def _stopped(proc) -> bool:
+    state = subprocess.run(["/bin/ps", "-o", "state=", "-p", str(proc.pid)],
+                           capture_output=True, text=True, timeout=30).stdout
+    return state.strip().startswith("T")
+
+
+def test_a_waiter_paused_with_the_turn_lock_is_passed_and_runs_once_later(lock, runs, tmp_path):
+    plain, pausing = tmp_path / "passing.py", tmp_path / "pausing.py"
+    plain.write_text(PASSING % (str(TOOL), ""))
+    pausing.write_text(PASSING % (str(TOOL), PAUSE))
+    # The front run here slows nobody else's programs on this Mac.
+    (lock.parent / "preferences.json").write_text(json.dumps({"quiet_merges": False}))
+
+    paused = runs("r", "host", 0.2, tool_path=pausing)
+    _until(lambda: _stopped(paused))
+    assert not _free(str(lock) + ".turn")
+    assert _free(str(lock)) and _free(str(lock) + ".2")
+    [ticket] = _tickets(lock)
+    old = time.time() - 120
+    os.utime(Path(str(lock) + ".queue") / ticket, (old, old))
+
+    front = runs("f", "host", 0.2, "--front", tool_path=plain)
+    _finish(front)
+    other = runs("o", "host", None, tool_path=plain)
+    _until(lambda: _started(runs.marks) == ["f", "o"])
+    assert not _free(str(lock) + ".2")
+
+    paused.send_signal(signal.SIGCONT)
+    _until(lambda: "waiting for" in paused.said())
+    assert _started(runs.marks) == ["f", "o"]
+    runs.let_go("o")
+    _finish(other, paused)
+
+    assert _started(runs.marks) == ["f", "o", "r"]
+    assert _most_at_once(runs.marks) == 1
+    rows = {row["label"]: row.get("no_turn") for row in _rows(lock)}
+    assert rows == {"f": True, "o": True, "r": None}
+
+
+@pytest.fixture
+def held(lock, monkeypatch):
+    """The turn lock held by the test itself, which to a waiter is a paused
+    program. `open` hands out descriptors, all closed afterwards."""
+    monkeypatch.setattr(tool, "room", lambda *a: None)
+    opened = []
+
+    def open_(suffix: str = "", locked: bool = False) -> int:
+        fd = os.open(str(lock) + suffix, os.O_RDWR | os.O_CREAT, 0o600)
+        opened.append(fd)
+        if locked:
+            fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        return fd
+
+    open_.turn = open_(".turn", locked=True)
+    yield open_
+    for fd in opened:
+        os.close(fd)
+
+
+def test_a_briefly_busy_turn_lock_is_only_waited_for(lock, held, monkeypatch, capsys):
+    assert tool.TURN_HELD == tool.STALE_TICKET
+    looks, touched = [], []
+    real = tool._look
+    monkeypatch.setattr(tool, "_look", lambda *a: looks.append(a) or real(*a))
+    monkeypatch.setattr(tool.Ticket, "touch", lambda self: touched.append(self.name))
+    fd = held()
+    assert tool.acquire(fd, lock, 0.0, "a", kind="host") is None
+    assert not looks and touched
+    assert HELD_UP not in capsys.readouterr().err
+    fcntl.flock(held.turn, fcntl.LOCK_UN)
+    mine = tool.acquire(fd, lock, 0.0, "a", kind="host")
+    assert mine.place == 2 and mine.also is None
+    try:
+        assert tool.holder(mine.fd)["kind"] == "host"
+        assert _free(str(lock))
+    finally:
+        os.close(mine.fd)
+
+
+@pytest.mark.parametrize("front", [False, True], ids=["ordinary", "front"])
+def test_past_a_held_turn_lock_a_run_takes_both_places(lock, held, monkeypatch, capsys, front):
+    monkeypatch.setattr(tool, "TURN_HELD", 0)
+    fd = held()
+    mine = tool.acquire(fd, lock, 0.0, "a", front, kind="host")
+    assert mine.place == 1 and mine.fd == fd and mine.also is not None
+    try:
+        assert not _free(str(lock)) and not _free(str(lock) + ".2")
+        assert tool.holder(fd)["kind"] == ""
+        assert Path(str(lock) + ".2").read_text() == ""
+        assert HELD_UP in capsys.readouterr().err
+        assert tool.acquire(held(), lock, 0.0, "b", kind="panel") is None
+    finally:
+        os.close(mine.also)
+
+
+@pytest.mark.parametrize("taken", ["", ".2"], ids=["first-in-use", "second-in-use"])
+def test_past_a_held_turn_lock_a_place_in_use_is_waited_for(lock, held, monkeypatch,
+                                                            capsys, taken):
+    monkeypatch.setattr(tool, "TURN_HELD", 0)
+    busy = held(taken, locked=True)
+    assert tool.acquire(held(), lock, 0.0, "a", kind="host") is None
+    assert ": %s — " % HELD_UP in capsys.readouterr().err
+    fcntl.flock(busy, fcntl.LOCK_UN)
+    assert _free(str(lock)) and _free(str(lock) + ".2")
+
+
+def test_past_a_held_turn_lock_a_second_place_lost_gives_back_the_first(lock, held,
+                                                                        monkeypatch):
+    monkeypatch.setattr(tool, "TURN_HELD", 0)
+    other = held(".2")
+
+    def taken_meanwhile(_lock):
+        fcntl.flock(other, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        return True
+
+    monkeypatch.setattr(tool, "both_places", taken_meanwhile)
+    fd = held()
+    assert tool.acquire(fd, lock, 0.0, "a", True, kind="host") is None
+    assert _free(str(lock))
+    assert os.fstat(fd).st_size == 0 and not Path(str(lock) + ".last").exists()
+
+    def no_lock(*_args):
+        raise AssertionError("the probe took a lock")
+
+    monkeypatch.setattr(tool.fcntl, "flock", no_lock)
+    assert list(tool.going_places(lock)) == [2]
