@@ -123,6 +123,11 @@ def _program(words: list) -> list:
     return words[i:]
 
 
+#: The public names of `_segments` and `_program`, for `project_pace`.
+segments = _segments
+program = _program
+
+
 def _gitnexus_verb(words: list) -> str:
     """The GitNexus subcommand a simple command runs, or `""`."""
     words = _program(words)
