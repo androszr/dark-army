@@ -875,17 +875,6 @@ struct CommChatView: View {
         doors.chat = { all }
     }
 
-    /// The whole run of the agent's replies the bubble at `index` belongs to:
-    /// from its first reply to the last, joined as `CommChat.runMarkdown` joins them.
-    static func runMarkdown(_ bubbles: [CommChat.Bubble], containing index: Int) -> String {
-        guard bubbles.indices.contains(index), bubbles[index].role == .agent else {
-            return bubbles.indices.contains(index) ? bubbles[index].text : ""
-        }
-        var last = index
-        while bubbles.indices.contains(last + 1), bubbles[last + 1].role == .agent { last += 1 }
-        return CommChat.runMarkdown(bubbles, endingAt: last)
-    }
-
     /// Draws `CommChat.shownPerPress` more of the history, keeping the
     /// reader's place: the bubble that was on top stays on top, the earlier
     /// ones above it.
@@ -1519,7 +1508,14 @@ final class ChatReading {
     func runs(_ session: String, _ held: CachedConversation?) -> [Int: String] {
         read(session, held)
         if let runs = heldRuns { return runs }
-        let all = bubbles(session, held)
+        let out = Self.wholeRuns(bubbles(session, held))
+        heldRuns = out
+        return out
+    }
+
+    /// From a run's first reply to its last, joined as `CommChat.runMarkdown`
+    /// joins them; the person's words have none.
+    nonisolated static func wholeRuns(_ all: [CommChat.Bubble]) -> [Int: String] {
         var out: [Int: String] = [:]
         var first = 0
         while first < all.count {
@@ -1531,7 +1527,6 @@ final class ChatReading {
             }
             first = last + 1
         }
-        heldRuns = out
         return out
     }
 
@@ -2547,6 +2542,11 @@ struct CommPhoneArrival: ViewModifier {
 
     private var elapsed: Double { arrived.map { Date().timeIntervalSince($0) } ?? .infinity }
 
+    private func fadeIn() {
+        guard arrived != nil, !shown else { return }
+        Motion.animate(.easeOut(duration: CommChat.fadeIn), reduced: reduceMotion) { shown = true }
+    }
+
     func body(content: Content) -> some View {
         content
             .opacity(arrived == nil || shown || elapsed >= CommChat.fadeIn ? 1 : 0)
@@ -2560,11 +2560,11 @@ struct CommPhoneArrival: ViewModifier {
                         .accessibilityHidden(true)
                 }
             }
-            .onAppear {
-                guard arrived != nil, !shown else { return }
-                Motion.animate(.easeOut(duration: CommChat.fadeIn), reduced: reduceMotion) { shown = true }
-            }
-            .task(id: edged) {
+            .onAppear { fadeIn() }
+            // Noted as new only after it was drawn: nothing draws the row
+            // again by itself, so the fade and the edge start from here.
+            .onChange(of: arrived) { _, _ in fadeIn() }
+            .task(id: edged ? arrived : nil) {
                 guard edged, arrived != nil else { return }
                 let wait = CommChat.edgeHold - elapsed
                 if wait > 0 { try? await Task.sleep(nanoseconds: UInt64(wait * 1_000_000_000)) }

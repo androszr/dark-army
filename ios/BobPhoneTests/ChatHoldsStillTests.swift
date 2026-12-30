@@ -587,6 +587,62 @@ final class ChatHoldsStillTests: XCTestCase {
         }
     }
 
+    /// How much of row `id` is drawn: its words' light pixels, and the green
+    /// ones of the edge at its left.
+    private func ink(_ id: Int, _ chat: Chat) throws -> (words: Int, edge: Int) {
+        let mark = try XCTUnwrap(all(ChatPlaceMarkView.self, in: chat.view)
+            .first { $0.id == id && $0.window != nil })
+        let row = mark.convert(mark.bounds, to: nil).insetBy(dx: -8, dy: 0)
+        let format = UIGraphicsImageRendererFormat()
+        format.scale = 1
+        let image = UIGraphicsImageRenderer(size: row.size, format: format).image { _ in
+            chat.window.drawHierarchy(
+                in: chat.window.bounds.offsetBy(dx: -row.minX, dy: -row.minY),
+                afterScreenUpdates: false)
+        }
+        let picture = try XCTUnwrap(image.cgImage)
+        let wide = picture.width, high = picture.height
+        var bytes = [UInt8](repeating: 0, count: wide * high * 4)
+        let context = try XCTUnwrap(CGContext(
+            data: &bytes, width: wide, height: high, bitsPerComponent: 8, bytesPerRow: wide * 4,
+            space: CGColorSpaceCreateDeviceRGB(),
+            bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue))
+        context.draw(picture, in: CGRect(x: 0, y: 0, width: wide, height: high))
+        var words = 0, edge = 0
+        for at in stride(from: 0, to: bytes.count, by: 4) {
+            let red = Int(bytes[at]), green = Int(bytes[at + 1])
+            if red > 150, green > 150 { words += 1 }
+            if (at / 4) % wide < 8, green > red + 60 { edge += 1 }
+        }
+        return (words, edge)
+    }
+
+    /// The chat can note a reply as new only after its row is drawn: the held
+    /// turns are at their limit, so one in is one out. The row is not drawn
+    /// again by itself, so the fade and the green edge must still finish.
+    func testAReplyNotedLateIsNotLeftBlank() throws {
+        let chat = try open()
+        turn(0.5)
+        func give(_ list: [ConversationTurn], total: Int) {
+            chat.client.conversationCache.apply(
+                ConversationPage(available: true, provider: "claude", key: "1", reset: true,
+                                 turns: list, nextSeq: (list.last?.seq ?? -1) + 1, total: total),
+                session: session)
+            settle(chat.view)
+        }
+        let list = Array(plus(turns(45), 1).dropFirst())
+        give(turns(45), total: 46)
+        give(list, total: 47)
+        XCTAssertGreaterThan(try ink(45, chat).words, 50, "the reply was never drawn")
+        give(list, total: 46)
+        turn(0.4)
+        let noted = try ink(45, chat)
+        XCTAssertGreaterThan(noted.words, 50, "the reply went blank")
+        XCTAssertGreaterThan(noted.edge, 10, "the reply was not noted as new")
+        turn(CommChat.edgeHold + CommChat.edgeFade + 0.4)
+        XCTAssertEqual(try ink(45, chat).edge, 0, "the green edge stayed")
+    }
+
     // MARK: - Follows
 
     func testAtTheBottomTenMessagesAreFollowed() throws {
