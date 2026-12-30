@@ -889,8 +889,9 @@ def acquire(fd: int, path: Path, timeout: float, label: str, front: bool = False
             mark: "Optional[dict]" = None) -> "Optional[Turn]":
     """Wait for this run's turn. Returns it (the holder line written), or None
     on timeout; raises `_Left` when a signal tells the waiter to go. The
-    caller closes the turn's descriptors (`fd` and `also`) and `fd`. `joined` is the old place an
-    ordinary run takes back; `mark` is told when its ticket was made."""
+    caller closes the turn's descriptors (its `fd` and `also`) and `fd`.
+    `joined` is the old place an ordinary run takes back; `mark` is told when
+    its ticket was made."""
     started = time.monotonic()
     began = time.time_ns()
     deadline = started + timeout

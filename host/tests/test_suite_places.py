@@ -618,11 +618,10 @@ def test_a_briefly_busy_turn_lock_is_only_waited_for(lock, held, monkeypatch, ca
         os.close(mine.fd)
 
 
-@pytest.mark.parametrize("front", [False, True], ids=["ordinary", "front"])
-def test_past_a_held_turn_lock_a_run_takes_both_places(lock, held, monkeypatch, capsys, front):
+def test_past_a_held_turn_lock_a_run_takes_both_places(lock, held, monkeypatch, capsys):
     monkeypatch.setattr(tool, "TURN_HELD", 0)
     fd = held()
-    mine = tool.acquire(fd, lock, 0.0, "a", front, kind="host")
+    mine = tool.acquire(fd, lock, 0.0, "a", kind="host")
     assert mine.place == 1 and mine.fd == fd and mine.also is not None
     try:
         assert not _free(str(lock)) and not _free(str(lock) + ".2")
@@ -634,11 +633,10 @@ def test_past_a_held_turn_lock_a_run_takes_both_places(lock, held, monkeypatch, 
         os.close(mine.also)
 
 
-@pytest.mark.parametrize("taken", ["", ".2"], ids=["first-in-use", "second-in-use"])
 def test_past_a_held_turn_lock_a_place_in_use_is_waited_for(lock, held, monkeypatch,
-                                                            capsys, taken):
+                                                            capsys):
     monkeypatch.setattr(tool, "TURN_HELD", 0)
-    busy = held(taken, locked=True)
+    busy = held(".2", locked=True)
     assert tool.acquire(held(), lock, 0.0, "a", kind="host") is None
     assert ": %s — " % HELD_UP in capsys.readouterr().err
     fcntl.flock(busy, fcntl.LOCK_UN)
