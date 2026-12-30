@@ -19,6 +19,7 @@ def test_is_fresh_at_the_edges(age, fresh):
 
 
 def test_is_fresh_refuses_a_garbled_stamp():
+    assert steering.is_fresh(1000.0, 1000.0) is True     # the near edge
     assert steering.is_fresh(None, 5) is False
     assert steering.is_fresh("x", 5) is False
 

@@ -1263,8 +1263,10 @@ enum SettingsMenuModel {
         "Small chores Dark Army runs by itself at night: a docs check and a "
         + "survey of leftover work folders. Each opens a read-only session, "
         + "writes a report you can read in Reports, and may suggest one card "
-        + "in Prep. It never starts work, merges or pushes. Nothing runs "
-        + "while \"Dark Army may start sessions\" is off or the five-hour "
+        + "in Prep. The full test run opens no session: it runs every test and "
+        + "files a card only when one fails. Nothing here starts work, merges "
+        + "or pushes, or runs while \"Dark Army may start sessions\" is off. "
+        + "The chores that open a session also wait while the five-hour "
         + "window is busier than a light share."
 
     /// The start hours the night window offers (00 to 06).
@@ -1299,8 +1301,8 @@ enum SettingsMenuModel {
             toggle("Run maintenance at night",
                    action: "set_maintenance", isOn: s.maintenanceEnabled,
                    tooltip: "Off until you turn it on. On, each switched-on "
-                       + "chore below opens one session inside the night "
-                       + "window, at most once a day."))
+                       + "chore below runs inside the night window, at most "
+                       + "once a day."))
         let chores: [(id: String, title: String, action: String, isOn: Bool)] = [
             ("docs", "Docs check", "set_maintenance_docs", s.maintenanceDocs),
             ("sweep", "Leftover folders", "set_maintenance_sweep", s.maintenanceSweep),

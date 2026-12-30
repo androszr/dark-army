@@ -2082,7 +2082,7 @@ def test_parse_idea_reads_heading_labels_without_colons():
 
 
 @pytest.mark.parametrize("head", [
-    "TITLE: **`Foo`**",
+    "`TITLE:` **`Foo`**",
     "__TITLE:__ _Foo_",
 ])
 def test_parse_idea_strips_matched_decoration_off_the_title(head):

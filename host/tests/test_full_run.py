@@ -241,6 +241,15 @@ async def test_a_red_night_files_one_card_and_the_same_red_files_no_second(
         night(3, long[::-1])
         await d._maintenance_tick()
         cut = [c["prompt"] for c in d._store.cards()]
+        # Green at the second try: a card that calls nothing failed, once.
+        for days in (3.2, 3.4):
+            with record.open("a") as handle:
+                handle.write(json.dumps({
+                    **row, "at": row["at"] + days * 86400, "status": "green",
+                    "red": [], "flaky": ["tests/test_f.py::test_g"],
+                    "suites": {k: {"status": "green"} for k in fr.GROUPS}}) + "\n")
+            await d._maintenance_tick()
+        chance = [c for c in d._store.cards() if c["prompt"] not in cut]
 
         async def refuses(fields):
             return None, "not this card"
@@ -252,13 +261,15 @@ async def test_a_red_night_files_one_card_and_the_same_red_files_no_second(
     finally:
         d._store.close()
     assert passed and len(cut) == 2
+    assert [c["title"] for c in chance] == ["Tests that fail by chance"]
+    assert "did not pass" not in chance[0]["prompt"]
     assert max(map(len, cut)) <= board.MAX_PROMPT_CHARS
     assert any(" more\n" in p for p in cut)
     assert [(c["column_name"], c["title"]) for c in cards] == [
         ("prep", "Full test run failed")]
     assert "- tests/test_x.py::test_y" in cards[0]["prompt"]
     assert "- Merge two" in cards[0]["prompt"]
-    assert [e for e, _ in sent] == ["full_run_ended"] * 5
+    assert [e for e, _ in sent] == ["full_run_ended"] * 7
     assert sent[0][1] == {"status": "red", "red_tests": 1,
                           "merges_since_green": 2, "minutes": 31}
     line = next(c["line"] for c in d.maintenance_snapshot()["chores"]

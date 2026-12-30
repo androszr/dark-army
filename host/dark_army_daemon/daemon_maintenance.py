@@ -52,6 +52,7 @@ from . import subprocess_env
 logger = logging.getLogger("dark-army.maintenance")
 
 FULL_RUN_CARD_TITLE = "Full test run failed"
+FULL_RUN_CHANCE_TITLE = "Tests that fail by chance"
 MAINTENANCE_NO_FULL_RUN_REFUSAL = (
     "Dark Army's checkout has no full run script")
 MAINTENANCE_FULL_RUN_FAILED = "Dark Army could not start the full run"
@@ -438,9 +439,13 @@ class MaintenanceVerbsMixin:
         held = "".join(
             str(c.get("prompt") or "") + "\n" for c in cards
             if c.get("column_name") != "done"
-            and str(c.get("title") or "").startswith(FULL_RUN_CARD_TITLE))
-        parts = [f"The full test run on {str(row.get('commit'))[:12]} did not "
-                 "pass."]
+            and str(c.get("title") or "").startswith(
+                (FULL_RUN_CARD_TITLE, FULL_RUN_CHANCE_TITLE)))
+        commit = str(row.get("commit"))[:12]
+        # A night with nothing red is never called a failed one.
+        parts = [f"The full test run on {commit} did not pass." if names else
+                 f"In the full test run on {commit} a test failed, and passed "
+                 "when run again."]
         room = board.MAX_PROMPT_CHARS - 200
         written: list = []
 
@@ -475,8 +480,10 @@ class MaintenanceVerbsMixin:
                 None, enrollment.enrolled_label, root)
         known = await loop.run_in_executor(None, self._known_project_roots)
         card, detail = await self.create_card({
-            "title": FULL_RUN_CARD_TITLE,
-            "summary": "A test on the main line failed in the night run",
+            "title": FULL_RUN_CARD_TITLE if names else FULL_RUN_CHANCE_TITLE,
+            "summary": "A test on the main line failed in the night run"
+                       if names else "A test on the main line fails now and "
+                       "then with nothing broken",
             "prompt": "\n".join(parts) + "\n",
             "project": label, "root": root if root in known else "",
             "column_name": "prep"})

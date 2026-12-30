@@ -230,9 +230,10 @@ the newest 200): `at`, `why` (`night` / `release`), `commit`, `status`
 **What the daemon does with it** (`_full_run_refresh`, every tick, switch on
 or off): the chore's line is the newest whole run (*Last full run … — passed*),
 each new row is counted once (`full_run_ended`), and a red or flaky night
-files **one Prep card**, `Full test run failed`, naming the tests and the
+files **one Prep card**, `Full test run failed` (`Tests that fail by chance`
+when nothing was red), naming the tests and the
 merges since the last green run, cut to the board's prompt limit (*and N
-more*). No card while an open one of that title holds every name this one would
+more*). No card while an open one of either title holds every name this one would
 write. A card the board refuses is logged and the row is passed.
 
 **A release asks it** (`full_run.py green --commit <sha>`, the releasing
