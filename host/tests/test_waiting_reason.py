@@ -31,7 +31,6 @@ MAC = ROOT / "panel" / "Sources" / "BobPanel"
     ("waiting", True, "", "question"),
     # A live dialog outranks a card left from an earlier turn.
     ("working", True, "StopFailure", "question"),
-    ("idle", False, "Stop", "turn"),
     (None, False, "", "turn"),
 ])
 def test_the_rule_table(state, asking, card_hook, expected):

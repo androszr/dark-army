@@ -52,6 +52,8 @@ enum BoardCardMenu {
         var chrome = BoardChrome(Board())
         /// The card's project's epics other than its own.
         var epics: [BoardEpic] = []
+        /// Epics are drawn on the board; hidden, the list offers none.
+        var showsEpics = true
         /// The card's own epic in its order.
         var epicOrder: [String] = []
         /// The card's project's line (`BoardQueueRow.line`).
@@ -272,7 +274,7 @@ enum BoardCardMenu {
     /// is a person's placement: the daemon pins the card.
     private static func epic(card: BoardCard, facts: Facts,
                              column: BoardColumn) -> [Entry] {
-        guard BoardEpics.groups(column.rawValue) else { return [] }
+        guard facts.showsEpics, BoardEpics.groups(column.rawValue) else { return [] }
         var children: [Entry] = []
         if !facts.epics.isEmpty {
             var into = Entry(id: "epicInto", title: "Move to epic")

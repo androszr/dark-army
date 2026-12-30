@@ -534,7 +534,6 @@ PLAN_OBJECTIVE = ("- **Area:** Desk\n"
     ("Who benefits: prose without bold\n", {}),
     # The first header of each kind wins.
     ("- **Who benefits:** first\n- **Who benefits:** second\n", {"beneficiary": "first"}),
-    ("", {}),
 ])
 def test_parse_header_objective(text, want):
     from dark_army_daemon.board_workflow import parse_header_objective

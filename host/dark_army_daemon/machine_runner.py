@@ -17,6 +17,7 @@ import hashlib
 import json
 import os
 import re
+import secrets
 import select
 import shlex
 import shutil
@@ -29,9 +30,11 @@ import time
 from pathlib import Path
 
 if __package__:
-    from . import machine_link, machine_watch
+    from . import machine_link, machine_projects, machine_wall, machine_watch
 else:
     import machine_link
+    import machine_projects
+    import machine_wall
     import machine_watch
 
 SILENT = 30.0
@@ -68,6 +71,7 @@ _PERCENT = re.compile(r"\[ *(\d{1,3})%\]")
 _CLASS = re.compile(r"^[A-Za-z_]\w*(?:/[A-Za-z_]\w*){0,2}$", re.ASCII)
 _PHONE = re.compile(r"^iPhone[A-Za-z0-9 ().-]{0,40}$")
 _RUNTIME = re.compile(r"^com\.apple\.CoreSimulator\.SimRuntime\.iOS-[0-9-]{1,10}$")
+_SUM = re.compile(r"^[0-9a-f]{64}$")
 _UDID = re.compile(r"[0-9A-F-]{36}")
 _XCODE = re.compile(r"^[0-9A-Za-z]{1,12}$")
 _RED = (re.compile(r"^panel tests: (?:failed|no result): (\S+)$"),
@@ -308,6 +312,49 @@ def end_strays(mark: str) -> None:
                 pass
 
 
+def node_major(path: str) -> int:
+    found = re.match(r"v(\d+)\.", machine_watch.said(path, "--version"))
+    return int(found.group(1)) if found else 0
+
+
+def probe(needs: dict, base: Path, box: Path) -> tuple:
+    """`(found, wall)`: every thing a project's run needs here with the word for
+    what is wrong with it, "" when nothing is, never the first alone; and the
+    wall that was just tried in `box`, None when it does not hold. No probe's
+    text comes from a project."""
+    node, chrome = find("node"), needs.get("chrome") is True
+    found = [("node", "" if node and not machine_wall.hidden(node)
+              and node_major(node) >= needs["node"] else "no_node")]
+    if chrome:
+        # Refused whether or not it is installed: never ask for an install first.
+        found.append(("chrome", "chrome_walled" if not machine_wall.CHROME_SERVICES_PROVEN
+                      else "" if os.path.isfile(machine_wall.CHROME) else "no_chrome"))
+    try:
+        wall = machine_wall.build(box, chrome)
+        machine_wall.check(wall, base.resolve(), base / "repo.git/HEAD",
+                           Path(os.path.expanduser("~")))
+    except (machine_wall.WallError, OSError):
+        wall = None
+    found.append(("wall", "" if wall else "no_wall"))
+    found += [
+        ("screen", "" if machine_watch.on_screen() else "signed_out"),
+        ("power", machine_link.power_says(*machine_watch.power(), machine_watch.lid_closed(),
+                                          machine_watch.stays_awake())),
+        ("heat", "hot" if machine_watch.thermal() in ("hot", "critical") else ""),
+        ("disk", "" if (machine_watch.disk_gb() or 0) >= RUN_GB else "disk")]
+    return found, wall
+
+
+def clear_chrome() -> None:
+    """Chrome's own temporary and cache names in the test login's folders: the
+    only places outside its own that a walled run can write."""
+    for folder in machine_wall.chrome_folders():
+        with contextlib.suppress(OSError):
+            for name in os.listdir(folder):
+                if name.startswith(("com.google.Chrome", ".com.google.Chrome")):
+                    machine_watch.remove(Path(folder).resolve(), name)
+
+
 def clear(folder: Path) -> None:
     end_strays("/runs/%s/" % folder.name)
     machine_watch.remove(folder.parents[1].resolve(), "runs", folder.name)
@@ -459,11 +506,16 @@ def ready(head: dict) -> None:
     if machine_watch.thermal() in ("hot", "critical"):
         raise Stop("hot")
     if not going:
-        for _look in range(2):
-            before = machine_watch.ticks()
-            time.sleep(LOOK)
-            if (machine_watch.busy(before, machine_watch.ticks()) or 0) > 50:
-                raise Stop("busy")
+        quiet()
+
+
+def quiet() -> None:
+    """Somebody else's work on that Mac is not slowed by ours."""
+    for _look in range(2):
+        before = machine_watch.ticks()
+        time.sleep(LOOK)
+        if (machine_watch.busy(before, machine_watch.ticks()) or 0) > 50:
+            raise Stop("busy")
 
 
 def receive(ear: Ear, folder: Path, ref: str) -> None:
@@ -518,6 +570,9 @@ def testing(tree: Path, folder: Path, head: dict) -> tuple:
     """The command there is, where, and its small clean environment. A name that
     changes what a test sees does not belong here: `DARK_ARMY_ANALYTICS` is
     left out, for no test reads the file that holds a real key."""
+    if head["kind"] == "project":
+        return (["/usr/bin/caffeinate", "-i", "/usr/bin/nice", "-n", "10",
+                 *machine_wall.walled(head["argv"], head["wall"])], tree, head["env"])
     env = tool_env(TMPDIR=str(home().resolve() / "tmp") + "/",
                    DARK_ARMY_SUITE_LOCK=str(folder / "line" / "suite.lock"),
                    DARK_ARMY_SWIFT_TEST_CACHE=str(folder / "swift-cache"),
@@ -556,6 +611,8 @@ class Run:
         self.red, self.unrun, self.top = 0, [], False
         self.strange, self.open, self.uncompiled = False, 0, False
         self.ran: set = set()  # what began: an iPhone test, or the panel's tool
+        self.said: list = []  # a project's result lines
+        self.asked = len(head.get("names") or ())
         self.proc = subprocess.Popen(argv, cwd=str(cwd), env=env,
                                      stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
                                      stderr=subprocess.STDOUT, start_new_session=True,
@@ -566,6 +623,11 @@ class Run:
     def read(self) -> None:
         for raw in iter(lambda: self.proc.stdout.readline(1 << 16), b""):
             line = raw.decode("utf-8", "replace").rstrip()
+            if self.kind == "project":
+                if line.startswith(("ok ", "FAILED ", "NOT PLAYED ")) and len(self.said) < 500:
+                    self.said.append(line[:300])
+                    self.percent = min(100, 100 * len(self.said) // max(1, self.asked))
+                continue
             if self.kind != "host":
                 self.swift(line)
                 continue
@@ -669,7 +731,170 @@ def all_asked(going: Run, tree: Path, head: dict) -> bool:
     return all(any(name == a or name.startswith(a + "/") for name in going.ran) for a in asked)
 
 
+def receive_packages(ear: Ear, folder: Path, base: Path, total: str) -> None:
+    """The tar of the packages that follows the bundle, unpacked into a folder
+    named by its checksum, which the project's code never sees."""
+    line = ear.line()
+    while line == b".":
+        line = ear.line()
+    size = json.loads(line).get("packages")
+    if type(size) is not int or not 0 < size <= MOST_BYTES:
+        raise Stop("unclear")
+    path = folder / "in.tar"
+    ear.into(path, size)
+    packages = machine_watch.real_folder(base, "packages")
+    spare = packages / (".new-" + folder.name)
+    spare.mkdir(mode=0o700)
+    machine_projects.unpack(path, spare, total)
+    machine_watch.remove(base, "packages", total)
+    os.replace(str(spare), str(packages / total))
+    path.unlink()
+
+
+def _real_file(tree: Path, name: str) -> Path:
+    """`tree/name`, a file of the checked-out tree with no link on the way."""
+    path = tree / name
+    if os.path.realpath(str(path)) != os.path.join(os.path.realpath(str(tree)), name) \
+            or not path.is_file():
+        raise Stop("unclear")
+    return path
+
+
+def _prepared(tree: Path, box: Path, base: Path, head: dict, tag: str) -> None:
+    """The declaration of the checked-out tree, its packages beside it, and the
+    command and environment of the walled run, put into `head`."""
+    with open(_real_file(tree, machine_projects.FILE), "rb") as handle:
+        text = handle.read(machine_projects.MOST_BYTES + 1).decode("utf-8")
+    found = machine_projects.declared(text, head["run"])
+    if found["needs"] != head["needs"] or head["variant"] not in found["variants"] \
+            or set(head["names"]) & set(found["here"]) \
+            or bool(found["packages"]) != bool(head["packages"]):
+        raise Stop("unclear")
+    _real_file(tree, found["command"][1])
+    if head["packages"]:
+        kept, clone = base / "packages" / head["packages"], tree / "node_modules"
+        if os.path.lexists(str(clone)) or kept.is_symlink() or not kept.is_dir():
+            raise Stop("unclear")
+        os.utime(str(kept))  # used now
+        subprocess.run(["/bin/cp", "-cR", str(kept), str(clone)], env=tool_env(),
+                       stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+                       stderr=subprocess.DEVNULL, check=True, timeout=300)
+        if machine_projects.checksum(clone) != head["packages"]:
+            machine_watch.remove(base, "packages", head["packages"])
+            raise Stop("unclear")
+    # Git runs outside the wall: it must never read what the project could write.
+    machine_watch.remove(box, "tree", ".git")
+    own = {name: box / name for name in ("home", "tmp", "line")}
+    own.update((name, box / ("folder-%d" % at)) for at, name in enumerate(found["folders"]))
+    for path in own.values():
+        path.mkdir(mode=0o700, exist_ok=True)
+    env = tool_env(HOME=str(own["home"]), CFFIXED_USER_HOME=str(own["home"]),
+                   TMPDIR=str(own["tmp"]) + "/", DARK_ARMY_RUN_TAG=tag,
+                   DARK_ARMY_SUITE_LOCK=str(own["line"] / "suite.lock"),
+                   **{name: str(own[name]) for name in found["folders"]})
+    if head["needs"].get("chrome"):
+        machine_wall.chrome_script(box / "chrome")
+        env["CHROME_PATH"] = str(box / "chrome")
+    jobs = max(1, min(4, (os.cpu_count() or 1) // 3))
+    argv = machine_projects.command(found, head["variant"], jobs, head["names"])
+    head.update(env=env, argv=[find("node"), *argv[1:]])
+
+
+def _run_folder(base: Path, name: str) -> tuple:
+    """A new run folder with its held lock, and inside it `box`: all the wall
+    opens, so the lock itself is out of a project's reach."""
+    machine_watch.real_folder(base, "runs")
+    folder = base / "runs" / name
+    folder.mkdir(mode=0o700)
+    lock = _locked(folder / "lock")
+    (folder / "box").mkdir(mode=0o700)
+    return folder, folder / "box", lock
+
+
+def look(head: dict, ear: Ear) -> None:
+    """What a project would need here: no project, and only our own checks."""
+    base = home().resolve()
+    folder, box, lock = _run_folder(base, secrets.token_hex(8))
+    try:
+        found, _wall = probe(head["needs"], base, box)
+        say(looked=found,
+            secrets=machine_wall.possible_secrets(os.path.expanduser("~")))
+    finally:
+        clear(folder)
+        if lock is not None:
+            os.close(lock)
+
+
+def run_project(head: dict, ear: Ear) -> None:
+    """One run of another project's checks, behind the wall."""
+    base = home().resolve()
+    if not machine_watch.plain_repo(base):
+        raise Stop("not_ready")
+    machine_watch.real_folder(base, "runs")
+    if sweep():
+        raise Stop("busy")
+    folder, box, lock = _run_folder(base, head["id"])
+    tree, tag, going = box / "tree", secrets.token_hex(16), None
+    chrome = head["needs"].get("chrome") is True
+    try:
+        if chrome:
+            clear_chrome()
+        found, wall = probe(head["needs"], base, box)
+        missing = [word for _thing, word in found if word]
+        if missing:
+            stop = Stop(missing[0])
+            stop.missing = missing
+            raise stop
+        quiet()
+        seen = set(git("rev-list", "--all").split())
+        kept = base / "packages" / head["packages"]
+        have = bool(head["packages"]) and kept.is_dir() and not kept.is_symlink()
+        say(ready=True, have=next((c for c in head["known"] if c in seen), ""), packages=have)
+        receive(ear, folder, "refs/runs/" + head["id"])
+        if head["packages"] and not have:
+            receive_packages(ear, folder, base, head["packages"])
+        git("worktree", "add", "-q", "--detach", str(tree), head["commit"], umask=OPEN)
+        ids = git("--git-dir", str(tree / ".git"), "rev-parse", "HEAD", "HEAD^{tree}").split()
+        if ids != [head["commit"], head["tree"]] or tree_of(tree) != head["tree"]:
+            raise Stop("unclear")
+        keep(head["commit"])
+        head["wall"] = wall
+        _prepared(tree, box, base, head, tag)
+        began, cut = time.monotonic(), []
+
+        def lost() -> None:
+            cut.append(True)
+            if going is not None:
+                going.end("lost")
+        threading.Thread(target=ear.listen, args=(lost,), daemon=True).start()
+        going = Run(tree, folder, head)
+        if cut:
+            going.end("lost")
+        follow(going, head["until"], None)
+        code = going.proc.returncode
+        # From here nothing in the run's folder is read or run, only deleted.
+        said = machine_projects.answer(going.said, head["names"], head["variant"], code)
+        if said is None:
+            raise Stop("unclear")
+        say(done=True, code=code, seconds=int(time.monotonic() - began), ids=ids, **said)
+    finally:
+        if going is not None:
+            going.end()
+        machine_wall.end_strays("/runs/%s/" % head["id"], tag)
+        clear(folder)
+        if chrome:
+            clear_chrome()
+        with contextlib.suppress(Stop, OSError, subprocess.SubprocessError):
+            if machine_watch.plain_repo(base):
+                git("update-ref", "-d", "refs/runs/" + head["id"])
+        if lock is not None:
+            os.close(lock)
+
+
 def run(head: dict, ear: Ear) -> None:
+    if head["kind"] == "project":
+        run_project(head, ear)
+        return
     ready(head)
     machine_watch.real_folder(home().resolve(), "tmp")
     seen = set(git("rev-list", "--all").split())
@@ -838,8 +1063,11 @@ def prepare(head: dict, ear: Ear) -> None:
 
 
 def valid(head) -> bool:
-    if not isinstance(head, dict) or head.get("do") not in ("check", "prepare", "run"):
+    if not isinstance(head, dict) \
+            or head.get("do") not in ("check", "prepare", "run", "look"):
         return False
+    if head["do"] == "look":
+        return machine_projects.valid_needs(head.get("needs")) and "node" in head["needs"]
     if head["do"] != "run":
         return True
     known, asleep = head.get("known"), head.get("asleep")
@@ -850,7 +1078,21 @@ def valid(head) -> bool:
         and all(_ASLEEP.fullmatch(str(n)) for n in asleep)
         and type(head.get("workers")) is int and 2 <= head["workers"] <= 12
         and type(head.get("most")) is int and 1 <= head["most"] <= 4
-        and isinstance(head.get("digest"), bool) and _valid_swift(head))
+        and isinstance(head.get("digest"), bool)
+        and (_valid_project(head) if head.get("kind") == "project" else _valid_swift(head)))
+
+
+def _valid_project(head: dict) -> bool:
+    names, needs = head.get("names"), head.get("needs")
+    return bool(
+        head.get("project") in machine_projects.SWITCHED_ON and head["most"] == 1
+        and machine_projects.NAME.fullmatch(str(head.get("run")))
+        and machine_projects.VARIANT.fullmatch(str(head.get("variant")))
+        and isinstance(names, list) and 1 <= len(names) <= machine_projects.MOST_NAMES
+        and all(isinstance(n, str) and machine_projects.NAME.fullmatch(n) for n in names)
+        and len(set(names)) == len(names)
+        and (head.get("packages") == "" or _SUM.fullmatch(str(head.get("packages"))))
+        and machine_projects.valid_needs(needs) and "node" in needs)
 
 
 def _valid_swift(head: dict) -> bool:
@@ -886,18 +1128,18 @@ def main() -> None:
             if there is None:
                 raise Stop("busy")
             try:
-                (prepare if head["do"] == "prepare" else run)(head, ear)
+                {"prepare": prepare, "look": look}.get(head["do"], run)(head, ear)
             finally:
                 os.close(there)
                 with contextlib.suppress(OSError):
                     machine_watch.clear_up(False)
     except Stop as stop:
-        why = str(stop)
+        why, missing = str(stop), getattr(stop, "missing", [])
     except (OSError, ValueError, subprocess.SubprocessError):
-        why = "unclear"
+        why, missing = "unclear", []
     else:
         return
     try:
-        say(no=why)
+        say(no=why, **({"missing": missing} if missing else {}))
     except OSError:  # nobody hears it
         sys.exit(1)

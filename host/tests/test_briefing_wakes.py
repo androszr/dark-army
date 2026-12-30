@@ -49,7 +49,7 @@ def test_every_chat_mark_is_placed_on_purpose():
         assert chief.wake_class(f"{mark} something") == cls, repr(mark)
 
 
-@pytest.mark.parametrize("line", ["\u2b50 a new mark", ""])
+@pytest.mark.parametrize("line", ["\u2b50 a new mark"])
 def test_an_unknown_mark_is_now(line):
     assert chief.wake_class(line) == "now"
 

@@ -104,12 +104,13 @@ extension DaemonClient {
         var maintenanceSweep = true
         /// Crew check: off even under the master switch (it spends more).
         var maintenanceCrew = false
+        var maintenanceFullTests = false
         /// Whether Dark Army may start a session from a board card at all. The one
         /// switch here that removes a capability rather than changing what an
         /// existing one does — with it off, Start is absent from every card.
         var boardDispatch = true
         var boardAutostart = true
-        /// Group cards into epics automatically; "Regroup now" works either way.
+        /// Group new cards into epics automatically; "Regroup now" works either way.
         var boardEpics = true
         /// How many agents may work at once in one project. The menu ticks
         /// this row; the daemon clamps what it is told, so a stored figure
@@ -189,6 +190,9 @@ extension DaemonClient {
         /// On by default and when the key is absent (an older menu bar
         /// never sends it); the key is never renamed.
         var boardCompact = false
+        /// Whether Prep and Backlog are drawn in epic boxes
+        /// (`board_show_epics`). On by default and when the key is absent.
+        var boardShowEpics = true
         /// Whether the phone's Magpie tile works (`magpie_enabled`). On by
         /// default and when the key is absent; the key is never renamed.
         var magpieEnabled = true
@@ -342,6 +346,7 @@ extension DaemonClient {
             if let v = raw["maintenance_docs"] as? Bool { maintenanceDocs = v }
             if let v = raw["maintenance_sweep"] as? Bool { maintenanceSweep = v }
             if let v = raw["maintenance_crew"] as? Bool { maintenanceCrew = v }
+            if let v = raw["maintenance_full_tests"] as? Bool { maintenanceFullTests = v }
             if let v = raw["board_dispatch"] as? Bool { boardDispatch = v }
             if let v = raw["board_autostart"] as? Bool { boardAutostart = v }
             if let v = raw["board_epics"] as? Bool { boardEpics = v }
@@ -367,6 +372,7 @@ extension DaemonClient {
             if let v = raw["analytics_review_enabled"] as? Bool { analyticsReviewEnabled = v }
             if let v = raw["comm_chat"] as? Bool { commChat = v }
             if let v = raw["board_compact"] as? Bool { boardCompact = v }
+            if let v = raw["board_show_epics"] as? Bool { boardShowEpics = v }
             if let v = raw["magpie_enabled"] as? Bool { magpieEnabled = v }
             if let v = raw["magpie_installed"] as? Bool { magpieInstalled = v }
             if let v = raw["board_close_terminal"] as? Bool { boardCloseTerminal = v }

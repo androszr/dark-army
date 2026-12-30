@@ -30,7 +30,7 @@ final class AgentAskViewTests: XCTestCase {
         return snap
     }
 
-    func testStepsNeedAPickAndSendOneGroupPerPart() {
+    func testStepsNeedAPickAndSendOneGroupPerPart() throws {
         let parts = [question("One?", ["A", "B"]), question("Two?", ["C", "D", "E"], multi: true)]
         var steps = AskSteps()
         steps.next(parts)
@@ -51,6 +51,35 @@ final class AgentAskViewTests: XCTestCase {
         XCTAssertNil(steps.answer(parts), "an emptied part sends nothing")
         // One part that takes several answers is sent from its own page.
         XCTAssertFalse(AskSteps.reviews([parts[1]]))
+
+        // The marks outlive the Send (Undo, a refusal) until it is taken.
+        _ = NSApplication.shared
+        NSApp.setActivationPolicy(.prohibited)
+        let snap = picture {
+            $0.canType = true
+            $0.questions = parts
+        }
+        let ask = try XCTUnwrap(AskModel.ask(session: "s-1", in: snap))
+        let marks = AskSteps(at: 2, picks: [0: [1], 1: [0]])
+        AskStepsKept.byProof[ask.proof] = marks
+        let presses = AskPresses(seconds: 30,
+                                 send: { _ in ActionResult(ok: true, detail: "") },
+                                 snapshot: { snap }, track: { _, _ in }, countUndo: { _ in })
+        let window = DemoWindow(size: NSSize(width: 500, height: 500)) {
+            AgentAskView(ask: ask, from: .agent, parts: parts, keyboard: false,
+                         presses: presses)
+        }
+        defer { window.window.close(); DemoWindow.stopAccessibility() }
+        var send: AnyObject?
+        XCTAssertTrue(window.comes {
+            send = window.elements().first { ($0.accessibilityLabel?() ?? nil) == "Send" }
+            return send != nil
+        }, "no Send on the read-back")
+        _ = send?.accessibilityPerformPress?()
+        XCTAssertEqual(presses.held.count, 1)
+        XCTAssertEqual(AskStepsKept.byProof[ask.proof], marks, "cleared while only held")
+        presses.flush()
+        XCTAssertTrue(PumpWait.until { AskStepsKept.byProof[ask.proof] == nil })
     }
 
     /// The view is handed this session's question and no other's.

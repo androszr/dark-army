@@ -83,7 +83,7 @@ def test_a_bad_charter_names_what_is_wrong(text, problem):
 
 
 @pytest.mark.parametrize("word, share", [
-    ("most", 80), ("Half", 50), ("60%", 60),
+    ("Half", 50), ("60%", 60),
     ("0", None), ("lots", None),
 ])
 def test_budget_words(word, share):

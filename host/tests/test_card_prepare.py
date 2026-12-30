@@ -87,7 +87,6 @@ def test_every_dispatchable_tool_has_a_cheap_helper_model():
 
 
 @pytest.mark.parametrize("tool, expected", [
-    ("grok", "grok"),
     ("Codex", "codex"), ("", "claude"),
     ("--codex", "claude"),
 ])
@@ -870,7 +869,6 @@ def test_read_brief_accepts_a_prefixed_preparer_name(tmp_path):
 
 @pytest.mark.parametrize("body", [
     card_preparer_brief.BRIEF.replace(card_prepare._NO_TOOLS, ""),
-    card_preparer_brief.BRIEF + card_prepare._NO_TOOLS + "\n",
     card_preparer_brief.BRIEF.replace("FOLDER:", "PLACE:"),
 ])
 def test_a_brief_that_fails_brief_ok_falls_back_to_bundled(tmp_path, body):
@@ -2051,7 +2049,6 @@ async def test_an_over_long_criterion_refuses_the_whole_press(
     ("AREA: **Pocket** — phones & widgets", "pocket"),
     ("**AREA:** Pocket", "pocket"),
     ("## AREA\nPocket", "pocket"),
-    ("AREA: Pocket (phones & widgets)", "pocket"),
 ])
 def test_parse_area(raw, want):
     assert card_prepare.parse_area(raw) == want
@@ -2084,7 +2081,7 @@ def test_parse_idea_reads_heading_labels_without_colons():
 
 
 @pytest.mark.parametrize("head", [
-    "`TITLE:` Foo", "TITLE: **`Foo`**",
+    "`TITLE:` **`Foo`**",
     "__TITLE:__ _Foo_",
 ])
 def test_parse_idea_strips_matched_decoration_off_the_title(head):

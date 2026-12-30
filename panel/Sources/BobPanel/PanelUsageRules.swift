@@ -30,6 +30,8 @@ enum PanelScreen: String {
     case scouting = "scouting"
     case agents = "agents"
     case testMachines = "test_machines"
+    /// The Chief Agent's page on its Queue side.
+    case chiefQueue = "chief_queue"
     case other = "other"
 }
 
@@ -39,6 +41,8 @@ enum PanelRail: String {
     case agents = "agents"
     case map = "map"
     case hidden = "hidden"
+    /// The Chief Agent's column on its Queue side.
+    case chiefQueue = "chief_queue"
 }
 
 /// How a view was reached.
@@ -160,6 +164,14 @@ enum SettingsVia: String {
     case palette = "palette"
 }
 
+/// Where a setting was changed from.
+enum SettingPlace: String {
+    case settings = "settings"
+    case viewMenu = "view_menu"
+    /// A proposed setting applied from Needs you.
+    case needsYou = "needs_you"
+}
+
 enum SettingControl: String {
     case toggle = "toggle"
     case pick = "pick"
@@ -219,7 +231,8 @@ enum PanelUsageRules {
     static func screen(dashboardOpen: Bool, pane: RailLayout.LeftPane,
                        detailTab: DetailTab, terminalsMission: Bool,
                        terminalsGit: Bool, library: PanelScreen = .reports,
-                       scout: Bool = false, lessons: Bool = false) -> PanelScreen {
+                       scout: Bool = false, lessons: Bool = false,
+                       chiefQueue: Bool = false) -> PanelScreen {
         if dashboardOpen { return .dashboard }
         switch pane {
         case .board: return .board
@@ -236,7 +249,7 @@ enum PanelUsageRules {
         case .agents: return .agents
         case .testMachines: return .testMachines
         case .terminals:
-            if terminalsMission { return scout ? .scouting : .comm }
+            if terminalsMission { return chiefQueue ? .chiefQueue : scout ? .scouting : .comm }
             if terminalsGit { return .terminalsGit }
             return .terminals
         }
@@ -245,8 +258,9 @@ enum PanelUsageRules {
     /// The rail: the panel's `Tab` raw value ("Inbox", "Agents", "Map"), or
     /// hidden. A tucked page keeps the rail on whatever it showed; the caller
     /// passes that tab.
-    static func rail(tab: String, hidden: Bool) -> PanelRail {
+    static func rail(tab: String, hidden: Bool, chiefQueue: Bool = false) -> PanelRail {
         if hidden { return .hidden }
+        if chiefQueue { return .chiefQueue }
         switch tab {
         case "Inbox": return .inbox
         case "Map": return .map

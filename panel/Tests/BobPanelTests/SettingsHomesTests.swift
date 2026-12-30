@@ -39,7 +39,7 @@ final class SettingsHomesTests: XCTestCase {
             "General/Look", "General/Notifications", "General/Chats and terminals",
             "General/Voice", "General/Privacy",
             "Board/Starting", "Board/While agents work", "Board/Finishing",
-            "Board/How the board looks",
+            "Board/How the board looks", "Board/Epics",
             "Accounts/Which account", "Accounts/Your accounts",
             "Models/", "Models/Local models", "Models/Model router",
             "Projects/",

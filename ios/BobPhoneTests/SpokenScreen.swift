@@ -1,4 +1,4 @@
-import Darwin
+import Foundation
 
 /// SwiftUI draws its accessibility tree only when something on the phone asks
 /// for it, and on a new simulator (CI's, or `simulator-own`'s) nothing does,
@@ -7,6 +7,16 @@ import Darwin
 enum SpokenScreen {
     private static func symbol(_ name: String) -> UnsafeMutableRawPointer? {
         dlopen("/usr/lib/libAccessibility.dylib", RTLD_NOW).flatMap { dlsym($0, name) }
+    }
+
+    /// Short turns of the run loop until `done` holds, ten seconds at most.
+    /// It asserts nothing: the test's own assertion follows.
+    @MainActor
+    static func wait(until done: () -> Bool) {
+        let deadline = Date().addingTimeInterval(10)
+        while !done(), Date() < deadline {
+            RunLoop.main.run(until: Date().addingTimeInterval(0.05))
+        }
     }
 
     /// Sets the switch and answers what it was; nil when the phone has none.

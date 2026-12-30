@@ -93,6 +93,8 @@ final class AskPresses: ObservableObject {
     /// was only pressed, taken back or refused is never here.
     @Published private var sent: [Ask.Key: String] = [:]
     @Published private var visible: [Place: Int] = [:]
+    /// Single cards on screen whose place is not.
+    @Published private var cards: [Ask.Key: Int] = [:]
     private var stamp = 0
 
     /// Told once for each press that is over, with its `Pressed.stamp`.
@@ -348,6 +350,7 @@ final class AskPresses: ObservableObject {
         guard let slot = slots[key] else { return }
         let current = stands(slot, in: snapshot())
         guard let current, current.proof == slot.ask.proof else {
+            AskStepsKept.byProof[slot.ask.proof] = nil
             var why = AskRules.answeredAlready
             if case .queueGroup = slot.wire { why = ChiefQueueRules.listChanged }
             slots[key]?.gone = true
@@ -373,7 +376,10 @@ final class AskPresses: ObservableObject {
             guard let self else { return }
             if report { self.report(slot, outcome: result.ok ? "sent" : "refused") }
             let why = result.detail.isEmpty ? Self.noReason : result.detail
-            if result.ok { self.record(slot, detail: result.detail) }
+            if result.ok {
+                AskStepsKept.byProof[slot.ask.proof] = nil
+                self.record(slot, detail: result.detail)
+            }
             self.onEnd?(key, slot.stamp, result.ok ? .sent : .refused(why))
             // Dropped or pressed again meanwhile: that press owns the card.
             guard self.slots[key]?.stamp == slot.stamp else { return }
@@ -634,9 +640,16 @@ final class AskPresses: ObservableObject {
         visible[place] = max(0, (visible[place] ?? 0) + (on ? 1 : -1))
     }
 
-    /// The newest held answer whose place is not on screen.
+    /// One ask's own card came or went.
+    func showing(_ key: Ask.Key, _ on: Bool) {
+        cards[key] = max(0, (cards[key] ?? 0) + (on ? 1 : -1))
+    }
+
+    /// The newest held answer whose place and own card are both off screen.
     var awayHeld: (key: Ask.Key, words: String, since: Date)? {
-        held.last { (visible[slots[$0.key]?.from ?? .band] ?? 0) == 0 }
+        held.last {
+            (visible[slots[$0.key]?.from ?? .band] ?? 0) == 0 && (cards[$0.key] ?? 0) == 0
+        }
     }
 
     /// ⌘Z takes back the newest held press, an ask's or the window's.

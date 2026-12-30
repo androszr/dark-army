@@ -4,8 +4,9 @@ import SwiftUI
 /// queue of questions delegates put to him (`mission.chief_asks`); his own
 /// question to the person — a question card, a dialog, a turn that ends on a
 /// question — lives in his session row instead (`agents.waiting`). It stands
-/// first in his column, above the queue, and is asked once there
-/// (`MissionChatPane.showsAskDock`); his own page asks it in the chat's dock.
+/// above the column's Queue | Chat switch, and is asked once there
+/// (`MissionChatPane.showsAskDock`); his own page asks it in the chat's dock,
+/// or first on the Queue side.
 enum ChiefOwnQuestionRules {
     /// His session's waiting row, when one of the Chief tabs is waiting.
     static func row(waiting: [Agent], chiefIds: Set<String>) -> Agent? {
@@ -58,12 +59,16 @@ struct ChiefOwnQuestion: View {
     @ObservedObject var client: DaemonClient
     let onOpen: () -> Void
     @ObservedObject var presses: AskPresses = .shared
+    @ObservedObject var desk: ChiefQueueDesk = .shared
 
     var body: some View {
         if let agent = ChiefOwnQuestionRules.row(in: client.snapshot) {
             Group {
                 if let ask = ChiefOwnQuestionRules.ask(in: client.snapshot) {
-                    AskCard(ask: ask, from: .queue, open: { _ in onOpen() }, presses: presses)
+                    AskCard(ask: ask, from: .queue, open: { _ in onOpen() },
+                            draft: Binding(get: { desk.words[ask.proof] ?? "" },
+                                           set: { desk.words[ask.proof] = $0 }),
+                            presses: presses)
                         .id(ask.proof)
                 } else {
                     LookCard(needsYou: true) {
@@ -85,5 +90,79 @@ struct ChiefOwnQuestion: View {
             .padding(.horizontal, 12)
             .padding(.top, 12)
         }
+    }
+}
+
+/// His question, and each answer of his that its question did not wait for,
+/// wherever either side of the switch shows. With `room` it takes at most that
+/// much height and scrolls within itself past it, so the switch stays in the
+/// window.
+struct ChiefQuestionSlot: View {
+    @ObservedObject var client: DaemonClient
+    let shows: Bool
+    let onOpen: () -> Void
+    var room: CGFloat?
+    @ObservedObject var presses: AskPresses = .shared
+
+    @State private var tall: CGFloat = 0
+
+    private var own: Ask? { ChiefOwnQuestionRules.ask(in: client.snapshot) }
+
+    /// Answers given to his own question that is no longer the one asked.
+    private var leftBehind: [Ask] {
+        let now = own.map { [$0.id] } ?? []
+        return presses.kept(besides: Set(now), inQueue: true).filter {
+            if case .queue = $0.id { return false } else { return true }
+        }
+    }
+
+    var body: some View {
+        let left = leftBehind
+        if shows || !left.isEmpty {
+            if let room {
+                ScrollView(.vertical) {
+                    cards(left)
+                        .onGeometryChange(for: CGFloat.self) { $0.size.height }
+                            action: { tall = $0 }
+                }
+                .scrollBounceBehavior(.basedOnSize)
+                .frame(height: min(tall, room))
+            } else {
+                cards(left)
+            }
+        }
+    }
+
+    private func cards(_ left: [Ask]) -> some View {
+        VStack(spacing: 0) {
+            if shows {
+                ChiefOwnQuestion(client: client, onOpen: onOpen, presses: presses)
+                    .modifier(AskOnScreen(key: own?.id, presses: presses))
+            }
+            ForEach(left) { ask in
+                AskCard(ask: ask, from: .queue, live: false, presses: presses)
+                    .padding(.horizontal, 12)
+                    .padding(.top, 12)
+                    .modifier(AskOnScreen(key: ask.id, presses: presses))
+            }
+        }
+        .padding(.bottom, 6)
+    }
+}
+
+/// Says that one ask's own card is on screen, so its Undo stands there and
+/// not in the window's toast as well (`AskPresses.awayHeld`).
+private struct AskOnScreen: ViewModifier {
+    let key: Ask.Key?
+    let presses: AskPresses
+
+    func body(content: Content) -> some View {
+        content
+            .onAppear { if let key { presses.showing(key, true) } }
+            .onDisappear { if let key { presses.showing(key, false) } }
+            .onChange(of: key) { old, new in
+                if let old { presses.showing(old, false) }
+                if let new { presses.showing(new, true) }
+            }
     }
 }

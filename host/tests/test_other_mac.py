@@ -198,7 +198,26 @@ def _rows(folder, name="suite-runs.jsonl") -> list:
 # --- a run that ends there -------------------------------------------------------
 
 
-def test_there_a_green_run_of_the_exact_copy_ends_there(ground, away, capfd):
+def _a_project_run_over_the_same_wire(game, capfd) -> None:
+    """Another project's checks, sent and played behind the wall: only a clear
+    pass counts, the packages go once, and nothing of the run stays."""
+    om, tool, folder, mod, _main, _card, first, home, _mine = game
+    om.link.change_state(folder, ID, lambda s: s.update(projects={first: {"proved": True}}))
+    there = home / ".dark-army-tests"
+    capfd.readouterr()
+    assert mod.main(tool, ["--run", "plays", "--variant", "1280x720", "--",
+                           "smoke", "bad-one", "look", "skip"]) == 0
+    assert json.loads(capfd.readouterr().out.splitlines()[-1]) == {
+        "v": 1, "passed": ["smoke"], "failed": ["bad-one"], "left": ["skip", "look"], "why": ""}
+    assert len(list((there / "packages").iterdir())) == 1
+    assert not list((there / "runs").iterdir()) and not (home / ".model-trains").exists()
+    listed = subprocess.run(["/bin/ps", "-axo", "command="], capture_output=True, text=True)
+    assert "/bin/sleep 30" not in listed.stdout.splitlines()  # the child it left behind
+    row = _rows(folder, "test-machine-runs.jsonl")[-1]
+    assert (row["kind"], row["result"], row["passed"]) == ("project", "failed", 1)
+
+
+def test_there_a_green_run_of_the_exact_copy_ends_there(ground, away, capfd, request):
     root, home, _sources = ground
     om, tool, folder, says = away
     says("green", "red")  # it must not run here
@@ -222,6 +241,11 @@ def test_there_a_green_run_of_the_exact_copy_ends_there(ground, away, capfd):
     assert not (folder / "l.queue").exists()
     assert om.link.read_slots(folder / "l", ID) == []
     assert list((home / ".dark-army-tests/runs").iterdir()) == []
+    if "DARK_ARMY_FAULT_BOX" not in os.environ:  # sandbox-exec cannot nest
+        game = request.getfixturevalue("game")
+        # Under load the stand-in's clear-up outlasts the wait before it is killed.
+        request.getfixturevalue("monkeypatch").setattr(om, "GRACE", 60.0)
+        _a_project_run_over_the_same_wire(game, capfd)
 
 
 def test_cleared_told_to_stop_in_the_middle_leaves_nothing_there(ground, away, monkeypatch):
@@ -907,3 +931,322 @@ def test_matching_the_shadow_tests_the_commit_and_reads_the_verdict(ground, away
     assert [r["compared"] for r in _rows(folder, "test-machine-runs.jsonl")[-2:]] == [
         "matched", "wrong_yes"]
     assert not (folder / "suite-runs.jsonl").exists()  # it is no run of the line's
+
+
+# --- another project's own checks --------------------------------------------------------
+
+PLAYS = {"needs": {"node": 24, "chrome": True}, "packages": "pnpm",
+         "command": ["node", "scripts/play.mjs", "{variant}", "{jobs}", "{names}"],
+         "variants": ["1280x720"], "folders": ["STAND_IN_PLACES"], "results": "ok-failed",
+         "trial": ["smoke", "rides"], "here": ["look"]}
+#: What stands for `node` there is `/bin/sh`: this is its program. It says what
+#: it was told by a play's name, and leaves a child behind that outlives it.
+PLAYER = r"""variant=$1; shift 2; code=0
+for n in "$@"; do
+  case $n in
+    bad*) echo "FAILED $n at $variant (1 s)"; code=1 ;;
+    skip*) echo "NOT PLAYED $n at $variant (waited 1 s)"; [ $code = 1 ] || code=75 ;;
+    *) echo "ok     $n at $variant (1 s)" ;;
+  esac
+done
+/bin/sleep 30 >/dev/null 2>&1 &
+[ -e .git ] && echo "ok     git-was-left at $variant (1 s)"
+[ -r node_modules/x/index.js ] || code=1
+exit $code
+"""
+SEALED = pytest.mark.skipif("DARK_ARMY_FAULT_BOX" in os.environ,
+                            reason="already in a seal: sandbox-exec cannot nest")
+
+
+def _declaration(**more) -> str:
+    return json.dumps({"version": 1, "runs": {"plays": {**PLAYS, **more}}})
+
+
+@pytest.fixture(scope="module")
+def project(tmp_path_factory):
+    """`(main checkout, card folder, first commit)` of a small second project."""
+    main = tmp_path_factory.mktemp("proj") / "game"
+    for name, text in (("dark-army-tests.json", _declaration()), ("scripts/play.mjs", PLAYER),
+                       (".gitignore", "node_modules\n.worktrees\n"), ("pnpm-lock.yaml", "v: 1\n")):
+        (main / name).parent.mkdir(parents=True, exist_ok=True)
+        (main / name).write_text(text)
+    _git(main.parent, "init", "-q", "-b", "main", str(main))
+    _git(main, "add", "-A")
+    _git(main, "commit", "-q", "-m", "one")
+    card = main / ".worktrees/card-89abcdef"
+    _git(main, "worktree", "add", "-q", "-b", "card/x", str(card))
+    for folder in (main, card):
+        pack = folder / "node_modules/.pnpm/x@1/node_modules/x"
+        pack.mkdir(parents=True)
+        (pack / "index.js").write_text("1\n")
+        (folder / "node_modules/.pnpm/lock.yaml").write_text("v: 1\n")
+        (folder / "node_modules/x").symlink_to(".pnpm/x@1/node_modules/x")
+    return main, card, _git(main, "rev-list", "--max-parents=0", "main")
+
+
+@pytest.fixture
+def game(ground, away, project, tmp_path, monkeypatch):
+    """`away` with the project switched on, on both sides, and a stand-in Mac
+    whose Node is `/bin/sh` and whose Chrome is a file."""
+    _root, home, sources = ground
+    om, tool, folder, _says = away
+    main, card, first = project
+    mine = tmp_path / "sources"
+    shutil.copytree(sources, mine)
+    for name, text in (
+            ("machine_projects", "\nSWITCHED_ON = frozenset((%r,))\n" % first),
+            ("machine_wall", "\nCHROME = os.path.expanduser('~/chrome')\n"
+             "CHROME_SERVICES_PROVEN = True\n"
+             "listening_ports = lambda: []\n"  # no real `lsof`
+             "chrome_folders = lambda: [os.path.expanduser('~/T')]\n"),
+            ("machine_watch", "\nlid_closed = lambda: False\n"),
+            ("machine_runner", "\nfind = lambda tool: '/bin/sh'\nnode_major = lambda path: 24\n")):
+        with open(mine / (name + ".py"), "a") as handle:
+            handle.write(text)
+    (home / "chrome").write_text("")
+    for name in ("T", ".ssh"):
+        (home / name).mkdir(exist_ok=True)
+    (home / ".ssh/authorized_keys").write_text("a public key\n")  # as on any such Mac
+    monkeypatch.setattr(om, "SOURCES", mine)
+    monkeypatch.setattr(om.rules, "SWITCHED_ON", frozenset((first,)))
+    monkeypatch.setenv("BOB_COMPANION_ORIGIN", "card-start|89abcdef")
+    monkeypatch.chdir(card)
+    return om, tool, folder, om.projects(), main, card, first, home, mine
+
+
+@pytest.mark.parametrize("change", [
+    {}, {"needs": {"node": 24, "xcode": True}}, {"surprise": 1}, {"version": 2},
+    {"command": ["node", "scripts/play.mjs", "a; rm"]}, {"command": ["node", "../play.mjs"]},
+    {"folders": ["DYLD_INSERT"]}, {"here": ["x" * 20000]}],
+    ids=["good", "need", "key", "version", "shell", "dots", "dyld", "long"])
+def test_project_declaration_is_read_strictly(change):
+    from dark_army_daemon import machine_projects as rules
+    body = dict(PLAYS, **{k: v for k, v in change.items() if k != "version"})
+    text = json.dumps({"version": change.get("version", 1), "runs": {"plays": body}})
+    if not change:
+        assert rules.declared(text, "plays")["needs"] == {"node": 24, "chrome": True}
+        return
+    with pytest.raises(rules.Refused):
+        rules.declared(text, "plays")
+
+
+@pytest.mark.parametrize("case, why", [
+    ("build", ""), ("review", "off"), ("main folder", "off"),
+    ("changed", "test_tools_changed"), ("unproved", "kind_off")])
+def test_project_who_may_go(game, monkeypatch, case, why):
+    om, tool, folder, mod, main, card, first, _home, _mine = game
+    om.link.change_state(folder, ID, lambda s: s.update(
+        {} if case == "unproved" else {"projects": {first: {"proved": True}}}))
+    if case == "review":
+        monkeypatch.setenv("BOB_COMPANION_ORIGIN", "card-review-merge|x")
+    if case == "changed":
+        monkeypatch.setattr(mod, "_declaration_bytes", lambda _path: b"{}")
+
+    def asks():
+        return mod.may_go(tool, folder, str(main if case == "main folder" else card),
+                          "plays", "1280x720", ["smoke", "look", "rides"])
+    if why:
+        with pytest.raises(om.Nothing, match=why):
+            asks()
+    else:
+        got = asks()
+        assert (got["send"], got["left"]) == (["smoke", "rides"], ["look"])
+    assert mod._recorded("chrome_walled") == "not_ready"
+
+
+@pytest.mark.parametrize("lines, code, want", [
+    (["ok     a at v (1 s)", "ok     b at v (2 s)"], 0, (["a", "b"], [], [])),
+    (["ok     a at v (1 s)", "FAILED b at v (2 s)", "--- b at v, all of it in x"], 1,
+     (["a"], ["b"], [])),
+    (["ok     a at v (1 s)", "NOT PLAYED b at v (not started)"], 75, (["a"], [], ["b"])),
+    (["ok     a at v (1 s)", "ok     b at v (1 s)", "ok     b at v (1 s)"], 0, None),
+    (["ok     a at v (1 s)"], 0, None),
+    (["ok     a at v", "ok     b at v", "ok     other at v"], 0, None),
+    (["ok     a at v (1 s)", "FAILED b at v (2 s)"], 0, None)],
+    ids=["all", "red", "unplayed", "doubled", "missing", "stranger", "code"])
+def test_project_answer_counts_only_a_clear_line_each(lines, code, want):
+    from dark_army_daemon import machine_projects as rules
+    got = rules.answer(lines, ["a", "b"], "v", code)
+    assert got == (None if want is None else dict(zip(("passed", "failed", "left"), want)))
+
+
+@pytest.mark.parametrize("spoil", ["lock", "link", "checksum"])
+def test_project_packages_that_are_not_the_locked_ones_stay_here(tmp_path, spoil):
+    from dark_army_daemon import machine_projects as rules
+    packed, out = tmp_path / "nm", tmp_path / "p.tar"
+    (packed / ".pnpm").mkdir(parents=True)
+    (packed / ".pnpm/lock.yaml").write_text("v: 1\n")
+    (tmp_path / "pnpm-lock.yaml").write_text("v: 2\n" if spoil == "lock" else "v: 1\n")
+    if spoil == "link":
+        (packed / "out").symlink_to("../pnpm-lock.yaml")
+    with pytest.raises(rules.Refused):
+        rules.locked(packed, (tmp_path / "pnpm-lock.yaml").read_bytes())
+        total = rules.checksum(packed)
+        rules.pack(packed, out)
+        (tmp_path / "new").mkdir()
+        rules.unpack(out, tmp_path / "new", total.replace(total[0], "0" if total[0] != "0" else "1"))
+
+
+def test_project_trial_proves_it_and_a_lost_wall_takes_the_proof(game, monkeypatch, capfd):
+    om, tool, folder, mod, main, card, first, _home, _mine = game
+    proved = lambda: om.link.project_of(om.link.read_state(folder).get(ID, {}), first)["proved"]
+    sent: list = []
+    talk = type("T", (), {"send": lambda self, data: sent.append(data)})()
+
+    def there(machine, state, folder_, copy, asleep, check, exists, tell, told, head, more,
+              reader):
+        more(talk, {"packages": True})  # it holds them already: not sent again
+        assert not sent
+        return reader({"done": True, "ids": [copy.commit, copy.tree], "code": 0, "seconds": 9,
+                       "passed": head["names"], "failed": [], "left": []})
+    monkeypatch.setattr(om, "test_there", there)
+    assert mod.trial(tool, folder, folder / "l", ID, main, []) == 0 and proved()
+    # The setup sheet's trial is the Python tests': a project's is not marked so.
+    assert not _rows(folder, "test-machine-runs.jsonl")[-1].get("trial")
+    helper = folder / "test-machines/elsewhere"
+    assert helper.stat().st_mode & 0o777 == 0o700 and 'other_mac.py project "$@"' in helper.read_text()
+
+    # A machine that rests is not asked for a project either.
+    om.link.rest(folder, ID, "lost")
+    capfd.readouterr()
+    assert mod.main(tool, ["--run", "plays", "--variant", "1280x720", "--", "smoke"]) == 0
+    assert json.loads(capfd.readouterr().out.splitlines()[-1])["why"] == "resting"
+    om.link.change_state(folder, ID, lambda s: s.update(rest_until=0.0))
+
+    def refused(*_args):
+        raise om.Nothing("no_wall")
+    monkeypatch.setattr(om, "test_there", refused)
+    capfd.readouterr()
+    assert mod.main(tool, ["--run", "plays", "--variant", "1280x720", "--", "smoke"]) == 0
+    got = capfd.readouterr()
+    assert json.loads(got.out.splitlines()[-1])["why"] == "no_wall" and "wall" in got.err
+    assert not proved()
+    om.link.change_state(folder, ID, lambda s: s.update(projects={first: {"proved": True}}))
+    assert mod.trial(tool, folder, folder / "l", ID, main, []) == 1 and not proved()
+    om.link.change_state(folder, ID, lambda s: s.update(projects={first: {"proved": True}}))
+    assert mod.off(folder) == 0 and not helper.exists() and not proved()
+
+
+@SEALED
+def test_project_wall_that_cannot_be_put_up_is_said_before_anything_starts(tmp_path, monkeypatch):
+    from dark_army_daemon import machine_runner, machine_wall
+    monkeypatch.setattr(machine_wall, "SANDBOX", "/nonexistent")
+    monkeypatch.setattr(machine_wall, "listening_ports", lambda: [])
+    (tmp_path / "box").mkdir()
+    # Chrome is refused before anyone asks whether it is installed.
+    monkeypatch.setattr(machine_wall, "CHROME", "/nonexistent")
+    found, wall = machine_runner.probe({"node": 1, "chrome": True}, tmp_path, tmp_path / "box")
+    assert wall is None and ("wall", "no_wall") in found
+    assert ("chrome", "chrome_walled") in found
+
+
+def _listing_that_failed_is_not_an_empty_one(machine_wall, monkeypatch) -> None:
+    def lsof(*_args, **_kwargs):
+        return subprocess.CompletedProcess([], 1, "", said)
+    with monkeypatch.context() as patched:
+        patched.setattr(machine_wall.subprocess, "run", lsof)
+        said = "lsof: WARNING: can't stat() a disk\n      Output may be incomplete.\n"
+        assert machine_wall.listening_ports() == []
+        said = "lsof: illegal option\n"
+        with pytest.raises(machine_wall.WallError):
+            machine_wall.listening_ports()
+
+
+def test_project_look_names_every_missing_thing_and_sends_no_project(
+        game, tmp_path, monkeypatch, capfd):
+    om, _tool, folder, mod, main, _card, _first, home, mine = game
+    _chrome_is_started_muted_whatever_the_project_asks(tmp_path)
+    (home / "chrome").unlink()
+    (home / ".netrc").write_text("never opened")
+    (home / ".netrc").chmod(0o000)
+    with open(mine / "machine_runner.py", "a") as handle:
+        handle.write("\nnode_major = lambda path: 20\n")
+    (home / ".dark-army-tests/packages").mkdir(exist_ok=True)
+    sent = []
+    real = om.Talk.send
+    monkeypatch.setattr(om.Talk, "send", lambda self, data: (sent.append(data), real(self, data)))
+    assert mod.look(folder, ID, main) == 1
+    out = capfd.readouterr().out
+    (home / ".netrc").unlink()
+    assert "missing: it has no Google Chrome. Install it" in out
+    assert "missing: it has no new enough Node" in out and ".netrc" in out
+    assert not any(isinstance(d, Path) for d in sent) and len(sent) == 2
+
+
+def _chrome_is_started_muted_whatever_the_project_asks(tmp_path) -> None:
+    from dark_army_daemon import machine_wall
+    script = tmp_path / "chrome"
+    machine_wall.chrome_script(script, "/bin/echo")
+    said = subprocess.run([str(script), "--headless", "--autoplay-policy=none"],
+                          capture_output=True, text=True, check=True).stdout.split()
+    assert said.index("--mute-audio") < said.index("--headless")
+    assert "--no-sandbox" in said and "--use-mock-keychain" in said
+
+
+def _sealed(tmp_path):
+    from dark_army_daemon import machine_wall
+    box, outside, home = tmp_path / "box", tmp_path / "beside", tmp_path / "home"
+    for folder in (box, outside, home / ".ssh"):
+        folder.mkdir(parents=True)
+    (home / ".ssh/authorized_keys").write_text("a public key\n")
+    (outside / "HEAD").write_text("ref\n")
+    wall = machine_wall.build(box, ports=[])
+    return machine_wall, wall, outside, home
+
+
+@SEALED
+def test_project_wall_refuses_every_way_out(tmp_path, monkeypatch):
+    machine_wall, wall, outside, home = _sealed(tmp_path)
+    _listing_that_failed_is_not_an_empty_one(machine_wall, monkeypatch)
+    assert machine_wall._NO_CHROME in wall.text
+    assert machine_wall._NO_CHROME not in machine_wall.build(wall.box, chrome=True, ports=[]).text
+    machine_wall.check(wall, outside, outside / "HEAD", home)
+    # With the bootstrap port left in place, a loaded job can be started.
+    with monkeypatch.context() as patched:
+        patched.setattr(machine_wall, "_LAUNCH",
+                        "import os, sys; os.execv(sys.argv[1], sys.argv[1:])")
+        with pytest.raises(machine_wall.WallError, match="kickstart"):
+            machine_wall.check(wall, outside, outside / "HEAD", home)
+    # And with the registered ports left in place, through one of them.
+    launch = machine_wall._LAUNCH.replace("(ctypes.c_uint32 * 3)(0, 0, 0), 3", "None, 99")
+    launch = launch.replace('sys.exit("the registered ports stayed")', "pass")
+    assert launch != machine_wall._LAUNCH
+    with monkeypatch.context() as patched:
+        patched.setattr(machine_wall, "_LAUNCH", launch)
+        with pytest.raises(machine_wall.WallError, match="registered"):
+            machine_wall.check(wall, outside, outside / "HEAD", home)
+    label = "dev.darkarmy.walltest.%d" % os.getpid()
+    script = ('cat "$1/HEAD" && exit 1; echo x > "$1/new" && exit 2; mv "$1/HEAD" "$1/H" && exit 3;'
+              ' ln "$1/HEAD" link && exit 4; kill -0 %d && exit 5;'
+              ' /usr/bin/nc -z -G 1 192.0.2.1 80 && exit 6;'
+              ' /bin/launchctl submit -l %s -- /usr/bin/true && exit 7; echo ran > inside'
+              % (os.getpid(), label))
+    try:
+        done = subprocess.run(machine_wall.walled(["/bin/sh", "-c", script, "-", str(outside)], wall),
+                              cwd=str(wall.box), capture_output=True, text=True, timeout=30)
+        assert done.returncode == 0, (done.returncode, done.stderr)
+    finally:
+        subprocess.run(["/bin/launchctl", "remove", label], capture_output=True)
+    assert sorted(p.name for p in outside.iterdir()) == ["HEAD"]
+
+
+@SEALED
+def test_project_wall_each_line_taken_out_is_noticed(tmp_path):
+    from concurrent.futures import ThreadPoolExecutor
+    machine_wall, wall, outside, home = _sealed(tmp_path)
+    lines = wall.text.splitlines()
+    denies = [i for i, line in enumerate(lines) if line.startswith("(deny ")]
+    assert {"(deny iokit-open*)", "(deny hid-control)"} <= set(lines)
+    assert len(denies) >= 18
+    machine_wall.check(wall, outside, outside / "HEAD", home)  # whole, it holds
+
+    def noticed(at):
+        weak = wall._replace(text="\n".join(lines[:at] + lines[at + 1:]) + "\n")
+        try:
+            machine_wall.check(weak, outside, outside / "HEAD", home)
+        except machine_wall.WallError:
+            return True
+        return False
+    with ThreadPoolExecutor(8) as pool:
+        missed = [lines[at] for at, seen in zip(denies, pool.map(noticed, denies)) if not seen]
+    assert not missed

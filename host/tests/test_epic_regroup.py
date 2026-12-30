@@ -287,6 +287,12 @@ async def test_the_snapshot_carries_epics_and_the_regroup_status(
     by = {c["id"]: c for c in state["cards"]}
     assert by[a["id"]]["epic_id"] == state["epics"][0]["id"]
     assert by[a["id"]]["epic_rank"] == "1"
+    # Hiding epics is a view: the flag goes out, the epics still do.
+    assert state["show_epics"] is True
+    d.board_show_epics = False
+    hidden = d._build_board_state()
+    assert hidden["show_epics"] is False
+    assert hidden["epics"] == state["epics"]
 
 
 @pytest.mark.asyncio
