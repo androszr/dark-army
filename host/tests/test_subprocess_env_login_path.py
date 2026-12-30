@@ -95,7 +95,7 @@ def test_the_app_and_the_broker_adopt_it_first_thing():
     import inspect
     from dark_army_daemon import pty_broker
     from dark_army_menubar import app
-    for main in (pty_broker.main, app.main):
+    for main in (pty_broker.main, app._launch):
         body = inspect.getsource(main)
         assert "subprocess_env.adopt_login_path()" in body
         first_lines = "\n".join(body.splitlines()[:8])

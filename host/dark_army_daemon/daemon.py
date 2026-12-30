@@ -2711,8 +2711,17 @@ class BobDaemon(BoardVerbsMixin, CardSizeMixin, IssueVerbsMixin,
         # card still owes it an answer (`_readmit_owed_sessions`).
         self._quiet_owed_at_restart: dict[str, dict] = {}
         for sid, entry in loaded_states.items():
-            if (self._waiting_on_human(sid, entry)
-                    or entry.get("last_event", saved_at_most) >= saved_at_most):
+            try:
+                stays = (self._waiting_on_human(sid, entry)
+                         or entry.get("last_event", saved_at_most)
+                         >= saved_at_most)
+            except Exception:
+                # One bad saved row never stops the start; the running sweep
+                # judges it again.
+                logger.exception("Could not judge saved session %s; keeping it",
+                                 sid[:12])
+                stays = True
+            if stays:
                 self._session_states[sid] = entry
             else:
                 self._quiet_owed_at_restart[sid] = entry

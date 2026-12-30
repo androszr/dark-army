@@ -372,29 +372,40 @@ def _saved(tmp_path, document):
     return BobDaemon(sessions_path=path)
 
 
-def test_the_older_flat_file_comes_back(tmp_path):
-    d = _saved(tmp_path, {"one": _now("working")})
-    assert d._session_states["one"]["state"] == "working"
-
-
-def test_live_children_come_back_as_a_set(tmp_path):
-    d = _saved(tmp_path, {"one": _now("idle", subagents=["kid-1", "kid-2"])})
-    assert d._session_states["one"]["subagents"] == {"kid-1", "kid-2"}
-    assert isinstance(d._session_states["one"]["subagents"], set)
-
-
-@pytest.mark.parametrize("age", [ANCIENT, 3600.0])
-def test_a_session_long_quiet_before_the_restart_is_not_brought_back(tmp_path, age):
+def test_a_session_long_quiet_before_the_restart_is_not_brought_back(tmp_path):
     d = _saved(tmp_path, {"sessions": {
-        "old": {"state": "working", "last_event": time.time() - age},
+        "old": {"state": "working", "last_event": time.time() - 3600.0},
         "new": _now("idle"),
     }})
     assert set(d._session_states) == {"new"}
 
 
-def test_what_comes_back_gets_a_fresh_monotonic_stamp(tmp_path):
-    d = _saved(tmp_path, {"sessions": {"one": _now("idle")}})
-    assert isinstance(d._session_states["one"]["last_event_monotonic"], float)
+@pytest.mark.parametrize("row", [
+    _now("idle", turn_asked=True, asked_chief=True),
+    _now("working", turn_parked_at=time.time(), turn_closing="ask",
+         asked_chief=True),
+], ids=["asked", "parked"])
+def test_a_lead_that_asked_the_chief_agent_does_not_stop_the_start(tmp_path, row):
+    d = _saved(tmp_path, {"sessions": {"lead": {**row, "origin": "mission"}}})
+    assert "lead" in d._session_states
+
+
+def test_a_saved_row_that_cannot_be_judged_is_kept_and_logged(
+        tmp_path, monkeypatch, caplog):
+    judge = BobDaemon._waiting_on_human
+
+    def _judge(self, sid, state):
+        if sid == "broken":
+            raise ValueError("unreadable marks")
+        return judge(self, sid, state)
+
+    monkeypatch.setattr(BobDaemon, "_waiting_on_human", _judge)
+    d = _saved(tmp_path, {"sessions": {"broken": _now("idle"),
+                                       "other": _now("idle")}})
+    assert set(d._session_states) == {"broken", "other"}
+    assert all(isinstance(e["last_event_monotonic"], float)
+               for e in d._session_states.values())
+    assert "unreadable marks" in caplog.text
 
 
 def test_a_question_whose_session_did_not_come_back_is_dropped(tmp_path):

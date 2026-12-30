@@ -159,3 +159,16 @@ def test_startup_report_is_deferred_until_there_is_a_handler(log_dir, caplog):
         logsetup.report_startup(logging.getLogger("test"))
     assert "Archived" in caplog.text
     assert not logsetup._startup_report, "drained, so a restart does not repeat it"
+
+
+def test_an_error_that_ends_the_launch_is_written_down(monkeypatch, caplog):
+    from dark_army_menubar import app
+
+    def _launch():
+        raise RuntimeError("no saved list")
+
+    monkeypatch.setattr(app, "_launch", _launch)
+    with pytest.raises(RuntimeError):
+        app.main()
+    assert "Dark Army stopped on an error" in caplog.text
+    assert "no saved list" in caplog.text

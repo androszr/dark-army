@@ -11074,7 +11074,8 @@ class BoardVerbsMixin:
     def _mission_extras(self) -> list:
         """The record's extra tabs, each `{id, handle, root, opened_at}` —
         a list of dicts whatever the file said."""
-        raw = (self._mission or {}).get("extras")
+        # Not loaded yet while the start judges what was saved: nobody is there.
+        raw = (getattr(self, "_mission", None) or {}).get("extras")
         if not isinstance(raw, list):
             return []
         return [dict(e) for e in raw
