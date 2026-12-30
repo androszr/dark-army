@@ -206,6 +206,7 @@ struct CostsPage: View {
                 onHistory()
             }
             .buttonStyle(LookButtonStyle(role: .quiet))
+            .clickable()
         }
     }
 
@@ -241,10 +242,12 @@ struct CostsPage: View {
         HStack(spacing: 4) {
             Button("All roles") { state.back(toRoles: true) }
                 .buttonStyle(LookButtonStyle(role: .plain, size: .small))
+                .clickable()
             Text("/").foregroundStyle(Look.muted).accessibilityHidden(true)
             if let item {
                 Button(CostRules.roleName(role)) { state.back(toRoles: false) }
                     .buttonStyle(LookButtonStyle(role: .plain, size: .small))
+                    .clickable()
                 Text("/").foregroundStyle(Look.muted).accessibilityHidden(true)
                 Text(item.title).lineLimit(1).foregroundStyle(Look.text)
             } else {
@@ -303,6 +306,7 @@ struct CostsPage: View {
                 onOpenCard(item.cardId)
             }
             .buttonStyle(LookButtonStyle(role: .outlined))
+            .clickable()
         }
     }
 
@@ -351,6 +355,7 @@ struct CostsPage: View {
         if let press {
             Button(action: press) { drawn }
                 .buttonStyle(.plain)
+                .clickable()
                 .accessibilityLabel(spoken)
         } else {
             drawn

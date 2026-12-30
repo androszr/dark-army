@@ -327,7 +327,7 @@ private struct CostRow: View {
 
     var body: some View {
         if let press {
-            Button(action: press) { drawn }
+            DecryptButton(action: press) { drawn }
                 .buttonStyle(.plain)
                 .accessibilityLabel(spoken)
         } else {
