@@ -34,6 +34,9 @@ HOST_KINDS = ("cards", "merges")
 #: The Mac app's tests and the iPhone's. Each proves itself alone, and has the
 #: machine to itself while it runs.
 SWIFT_KINDS = ("panel", "phone")
+#: A row or a slot may also say another project's own checks, which has no
+#: switch of its own (`project_of`).
+ROW_KINDS = KINDS + ("project",)
 WHENS = ("free", "busy", "night")
 STEPS = ("address", "trust", "checks", "prepare", "trial", "done")
 RESULTS = ("passed", "failed", "nothing")
@@ -266,6 +269,17 @@ def state_of(rows: dict, machine_id: str) -> dict:
     return out
 
 
+def project_of(state: dict, key: str) -> dict:
+    """What this machine has shown for the project whose first commit is `key`:
+    missing reads as not proved."""
+    rows = state.get("projects")
+    raw = rows.get(key) if isinstance(rows, dict) else None
+    raw = raw if isinstance(raw, dict) else {}
+    until = raw.get("rest_until")
+    return {"proved": raw.get("proved") is True, "times": _numbers(raw.get("times"))[-5:],
+            "rest_until": float(until) if type(until) in (int, float) else 0.0}
+
+
 def times_of(state: dict, kind: str) -> list:
     """The seconds of the last passed runs of this kind of tests there."""
     return state.get("swift_times", {}).get(kind, []) if kind in SWIFT_KINDS \
@@ -357,7 +371,7 @@ def read_rows(folder: Path) -> list:
         out.append({
             "at": row["at"],
             "machine": row["machine"] if valid_id(row.get("machine")) else "",
-            "kind": row["kind"] if row.get("kind") in KINDS else "cards",
+            "kind": row["kind"] if row.get("kind") in ROW_KINDS else "cards",
             "card": _card(row.get("card")), "commit": _commit(row.get("commit")),
             "seconds": _whole(row.get("seconds"), 0, 10 ** 6, 0),
             "result": row["result"] if row.get("result") in RESULTS else "nothing",
@@ -458,7 +472,7 @@ def read_slots(lock: Path, machine_id: str, prepares: bool = False) -> list:
             continue
         since, percent = line.get("since"), line.get("percent")
         out.append({
-            "kind": line["kind"] if line.get("kind") in KINDS else "cards",
+            "kind": line["kind"] if line.get("kind") in ROW_KINDS else "cards",
             "card": _card(line.get("card")),
             "since": since if type(since) in (int, float) else 0,
             "percent": percent if type(percent) is int and 0 <= percent <= 100 else None,

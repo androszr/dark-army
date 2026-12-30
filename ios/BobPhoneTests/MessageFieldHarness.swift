@@ -57,9 +57,14 @@ final class MessageFieldHarness {
         window.rootViewController = nil
     }
 
-    func settle(_ seconds: TimeInterval = 0.4) {
+    /// A turn of `seconds`, then on until `done` holds (`SpokenScreen.wait`).
+    func settle(_ seconds: TimeInterval = 0.4, until done: () -> Bool = { true }) {
         window.layoutIfNeeded()
         RunLoop.main.run(until: Date().addingTimeInterval(seconds))
+        SpokenScreen.wait {
+            window.layoutIfNeeded()
+            return done()
+        }
     }
 
     var textView: CyberTextView? {

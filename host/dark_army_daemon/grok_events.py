@@ -184,6 +184,49 @@ def permission_request_detail(path: str) -> dict:
     return {}
 
 
+#: The tail of ``updates.jsonl`` read for an open call. The longest single
+#: line measured there was 127 KB.
+UPDATES_TAIL_BYTES = 262144
+
+
+def open_call_command(path: str, tool_name: str) -> str:
+    """The command of the one call of ``tool_name`` still open in the newest
+    prompt of a session's ``updates.jsonl``, exactly as Grok wrote it, or "".
+
+    ``permission_requested`` names no call, so two open ones, none, or a tail
+    that cannot be read all say nothing. A call an interrupted turn left open
+    belongs to an older ``promptId`` and does not count."""
+    chunk = _permission_tail(path, UPDATES_TAIL_BYTES)
+    if chunk is None or not tool_name:
+        return ""
+    newest = ""
+    calls: dict = {}
+    ended = set()
+    for raw in chunk.split(b"\n"):
+        try:
+            params = json.loads(raw)["params"]
+            meta = params.get("_meta") or {}
+            newest = meta.get("promptId") or newest
+            update = params["update"]
+            kind = update.get("sessionUpdate")
+            if kind == "tool_call":
+                if update["_meta"]["x.ai/tool"]["name"] == tool_name:
+                    calls[update["toolCallId"]] = (
+                        meta.get("promptId"), update.get("rawInput"))
+            elif (kind == "tool_call_update"
+                    and update.get("status") in ("completed", "failed")):
+                ended.add(update["toolCallId"])
+        except (ValueError, KeyError, TypeError, AttributeError,
+                RecursionError):
+            continue
+    found = [given for call_id, (prompt, given) in calls.items()
+             if prompt == newest and call_id not in ended]
+    if len(found) != 1 or not isinstance(found[0], dict):
+        return ""
+    command = found[0].get("command")
+    return command if isinstance(command, str) else ""
+
+
 def permission_request_mark(path: str) -> str:
     """A fingerprint of the newest unresolved ``permission_requested`` line,
     or "" when there is none. Two hooks about one dialog read one mark."""

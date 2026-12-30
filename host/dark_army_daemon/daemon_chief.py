@@ -1204,6 +1204,7 @@ class ChiefMixin:
         # Read before the message is typed: the reply turn is then the one
         # prompt after it (+1), a Lead's own background check-in a later one.
         submits = int((self.__dict__.get("_prompt_submits") or {}).get(sid, 0))
+        peers = self._peers(sid)
         state = self._chief_state()
         sending = state.setdefault("sending", set())
         sending.add(sid)
@@ -1311,7 +1312,7 @@ class ChiefMixin:
                 # A milestone is not what the card was taken on.
                 brief = (handed.get(sid) or {}).get("text", brief)
             handed.pop(sid, None)
-            handed[sid] = {"text": brief, "submits": submits}
+            handed[sid] = {"text": brief, "submits": submits, "peers": peers}
             while len(handed) > chief.MAX_DELIVERED_ASKS:
                 handed.pop(next(iter(handed)))
             try:
@@ -1330,7 +1331,8 @@ class ChiefMixin:
             # (`_permission_typed`), and gives no hand-off: only the count of
             # Dark Army's lines moves.
             handed = self._chief_state().setdefault("handed", {})
-            mark = handed.setdefault(sid, {"text": "", "submits": submits - 1})
+            mark = handed.setdefault(
+                sid, {"text": "", "submits": submits - 1, "peers": peers})
             if mark.get("submits") is not None:
                 mark["submits"] += 1
         try:
@@ -1376,6 +1378,7 @@ class ChiefMixin:
         later = state.setdefault("follow_ups", {}).pop(old_sid, None)
         if later is not None:
             later["typed"] = 1          # the opening prompt, and no other
+            later["peers"] = 0
             state["follow_ups"][new_sid] = later
             changed = True
         for line in state.setdefault("queued", {}).values():
@@ -5959,9 +5962,11 @@ class ChiefMixin:
         since, `chief.MAX_LATER_REPORTS` carried, or its row gone."""
         records = state.setdefault("follow_ups", {})
         rec = records.get(sid)
-        if rec is None:
+        # Held, not spent, while another session's message runs the turn.
+        if rec is None or sid in self.__dict__.get("_peer_turn", ()):
             return None
-        typed = int((self.__dict__.get("_prompt_submits") or {}).get(sid, 0))
+        typed = self._unpeered(sid, int(
+            (self.__dict__.get("_prompt_submits") or {}).get(sid, 0)), rec)
         if (now - rec["at"] > chief.DELEGATION_TTL_SECONDS
                 or typed > rec["typed"]
                 or rec["count"] >= chief.MAX_LATER_REPORTS
@@ -6135,7 +6140,9 @@ class ChiefMixin:
                 # A parked turn's note is not the answer yet.
                 "answered": not self._turn_parked_over(sid),
                 "typed": int((self.__dict__.get("_prompt_submits")
-                              or {}).get(sid, 0))}
+                              or {}).get(sid, 0)),
+                "peers": int(self.__dict__.get("_peer_submits", {})
+                             .get(sid, 0))}
             holds: dict = {}
             made, owner = self._chief_report_lines(
                 state, sid, d.get("target", "mission"), words,
@@ -6509,8 +6516,13 @@ class ChiefMixin:
             cid = str(card.get("id") or "")
             if card.get("queue_kept") and cid in cards:
                 before.setdefault(cid, cards[cid])
+        # A reminder he was told of is, to him, still the same wait.
+        reminders = self.__dict__.get("_reminders") or {}
+        quiet = {sid: mark for sid, mark in wait.items()
+                 if (reminders.get(sid) or {}).get("told") == bob
+                 and self._wait_cause(sid) == "asked"}
         lines, _ = chief.diff(before, cards,
-                              {**state["wait"], **routed}, wait,
+                              {**state["wait"], **routed, **quiet}, wait,
                               followed=self._compose_card_leads(),
                               asks_before=asks_before,
                               asks_now=state["wait_asks"])
@@ -6529,11 +6541,15 @@ class ChiefMixin:
         notes, state["held_notes"] = state.get("held_notes") or [], []
         lines += notes + reread
         # The waits this look found, for the log line once he is told.
-        state.setdefault("told_wait", set()).update(
+        fresh = [
             sid for sid in wait
-            if sid not in state["wait"]
+            if (sid not in state["wait"] and sid not in quiet)
             or ((asks_before or {}).get(sid) and state["wait_asks"].get(sid)
-                and asks_before[sid] != state["wait_asks"][sid]))
+                and asks_before[sid] != state["wait_asks"][sid])]
+        state.setdefault("told_wait", set()).update(fresh)
+        for sid in fresh:
+            if sid in reminders and self._wait_cause(sid) == "asked":
+                reminders[sid]["pending"] = True
         state["cards"], state["wait"] = cards, wait
         self._chief_gather(state, lines, now)
         self._chief_save_waiting(state)
@@ -6556,6 +6572,8 @@ class ChiefMixin:
             logger.info("the Chief Agent could not be briefed (%s)", bob[:8])
             return
         for sid in sorted(state.pop("told_wait", ())):
+            if (reminders.get(sid) or {}).pop("pending", False):
+                reminders[sid]["told"] = bob
             if sid in wait:
                 # `tools/needs_you_audit.py` counts these.
                 logger.info("Needs-you told for %s", sid[:12])

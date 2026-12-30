@@ -89,6 +89,9 @@ RETIRE_ROWS = 500
 #: Protected tests that went because their feature did: id -> the reason.
 #: An id is `tests/test_x.py::name` or `<swift path>::Class.test`.
 PROTECTED_RETIRED: dict = {
+    "tests/test_comm_rules.py::test_mission_control_shows_on_fleet_only_with_live_helpers":
+        "the helpers exception went: test_the_mac_table_keeps_mission_control_out_of_the_"
+        "project_lists, same file, and PanelRedrawSpeedTests hold that no Team agent is listed",
     "panel/Tests/BobPanelTests/AnswerLayoutTests.swift::"
     "AnswerLayoutTests.testCannotTypeNoteWording":
         "the pane that said it is gone: AskModelTests.testWhatCannotBeAnsweredHere holds the "
@@ -207,6 +210,13 @@ PROTECTED_RETIRED: dict = {
     "tests/test_phone_terminal.py::test_the_stream_is_asked_of_the_home_channel_and_a_403_forgets_the_pairing":
         "a plain 403 no longer forgets a pairing; the same test, renamed to "
         "..._and_only_a_goodbye_forgets_the_pairing, pins the stricter rule",
+    "tests/test_permission_prompts_providers.py::test_grok_second_ask_replaces_first":
+        "said twice: test_permission_text_swap.py::test_grok_takes_a_new_request_s_words "
+        "holds that the second request's words replace the first row",
+    "tests/test_permission_prompts_providers.py::"
+    "test_grok_detail_fallback_carries_a_command_when_present":
+        "said twice: test_permission_text_swap.py::test_grok_s_own_record_is_shown_before_the_message "
+        "holds that the log's command is the one shown",
 }
 #: A test whose name or file says it guards access, a secret, a locked door or
 #: destruction is never payment, listed in `guard_tier.py` or not.

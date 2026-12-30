@@ -334,7 +334,8 @@ class RulesMixin:
         self._permission_move(tab, handle, new_handle, new_sid)
         # Only the opening prompt is Dark Army's own, whether or not its hook
         # has landed yet: the count it is measured from is zero.
-        state.setdefault("handed", {})[new_sid] = {"text": "", "submits": 0}
+        state.setdefault("handed", {})[new_sid] = {
+            "text": "", "submits": 0, "peers": 0}
         self.__dict__.setdefault("_rules_opening", {})[new_sid] = (
             time.time() + chief.DELIVERY_WAIT_SECONDS)
         identities = self.__dict__.get("_identities")

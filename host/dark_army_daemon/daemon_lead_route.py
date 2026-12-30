@@ -962,6 +962,7 @@ class LeadRouteMixin:
         if state is None:
             return
         self._lead_person_words(session_id)
+        self._end_reminder(session_id)
         state["asked_since"] = False
         self._lead_note_started(session_id, "person")
         self._persist_sessions()

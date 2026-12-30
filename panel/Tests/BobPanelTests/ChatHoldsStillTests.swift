@@ -508,11 +508,12 @@ final class ChatHoldsStillTests: XCTestCase {
         }
     }
 
-    /// The column on the dashboard: a question joining his queue above the
-    /// chat moves the chat's own scroll, never the column's.
+    /// The column on the dashboard: his own question arriving above the
+    /// switch moves the chat's own scroll, never the words.
     func testAQueuedQuestionAboveTheColumnsChatLeavesTheWordsWhereTheyAre() throws {
         MissionTabChoice.shared.selected = "chief"
         MissionTabChoice.shared.flipped = false
+        MissionTabChoice.shared.chiefSide = .chat
         defer { MissionTabChoice.shared.selected = "" }
         let client = DaemonClient()
         client.context.settings.commChat = true
@@ -522,12 +523,11 @@ final class ChatHoldsStillTests: XCTestCase {
         let session = self.session
         let column = ChiefColumn<AnyView, AnyView, AnyView>(
             client: client, missionShown: false,
-            hasOwnQuestion: false, onOpenChief: {},
-            asks: { AnyView(QueueStandIn(above: above)) },
+            hasOwnQuestion: true, onOpenChief: {},
+            asks: { AnyView(Color.clear) },
             chat: { AnyView(MissionChatPane(session: session, client: client, status: "ready",
                                             name: "Holds", canSend: true, chips: false)) },
             agents: { _, _ in AnyView(Color.clear.frame(height: 100)) })
-        above.height = 40
         let (host, window) = mount(column, width: 400, height: 900)
         XCTAssertTrue(PumpWait.until {
             host.layoutSubtreeIfNeeded()
@@ -535,18 +535,19 @@ final class ChatHoldsStillTests: XCTestCase {
         }, "the column never drew the chat")
         settle(host, 25)
         let scroll = chatScroll(in: host)!
-        let outer = scroll.enclosingScrollView
-        let outerAt = outer?.contentView.bounds.origin.y
         let chat = Chat(client: client, host: host, above: above, scroll: scroll, window: window)
         scrollUp(chat)
-        assertHolds(chat, "a queued question") { above.height = 130 }
-        XCTAssertEqual(outer?.contentView.bounds.origin.y, outerAt,
-                       "the column's own scroll moved")
-    }
-
-    private struct QueueStandIn: View {
-        @ObservedObject var above: Above
-        var body: some View { Color.clear.frame(height: above.height) }
+        assertHolds(chat, "his own question") {
+            var mine = Agent.stub(sessionId: "s-own")
+            mine.askNote = "Shall the station be green?"
+            var picture = client.snapshot
+            picture.mission.tabs = [MissionTab(id: "chief", sessionId: "s-own",
+                                               alive: true, chief: true)]
+            picture.agents.waiting = [mine]
+            picture.generatedAt += 1
+            client.snapshot = picture
+        }
+        XCTAssertTrue(chatScroll(in: host) === scroll, "the chat was rebuilt")
     }
 
     /// The field growing to its last line, made large and small again, and
@@ -652,7 +653,6 @@ final class ChatHoldsStillTests: XCTestCase {
         for lazy in [false, true] {
             ChatStackKind.lazyForTests = lazy
             let chat = open(400)
-            var took: [Double] = []
             for far in [true, false] {
                 for key in [false, true] {
                     if far {
@@ -668,12 +668,17 @@ final class ChatHoldsStillTests: XCTestCase {
                     }
                     let what = "lazy \(lazy), far \(far), key \(key)"
                     XCTAssertTrue(ChatNewest.shared.can, what)
-                    let began = Date()
                     if key {
                         ChatNewest.shared.press()
                     } else {
                         ChatNewest.shared.target?.press(via: "button")
                     }
+                    // As near the end from the first message as from nearby:
+                    // the glide is short because of where it starts, on any
+                    // machine at any speed.
+                    XCTAssertLessThanOrEqual(gap(chat.scroll),
+                                             chat.scroll.contentView.bounds.height,
+                                             "\(what): the glide starts too far up")
                     var blank = 0
                     let there = PumpWait.until(timeout: 5, step: 0.004) {
                         let seen = chat.scroll.contentView.bounds
@@ -683,16 +688,12 @@ final class ChatHoldsStillTests: XCTestCase {
                         if !words { blank += 1 }
                         return self.gap(chat.scroll) <= 1
                     }
-                    took.append(Date().timeIntervalSince(began))
                     XCTAssertTrue(there, "\(what): \(gap(chat.scroll)) pt short of the end")
                     XCTAssertEqual(blank, 0, "\(what): a frame with no words")
                     settle(chat.host, 30)
                     XCTAssertLessThanOrEqual(gap(chat.scroll), 1, "\(what): it did not stay")
                 }
             }
-            print("JUMP lazy \(lazy): \(took)")
-            let far = min(took[0], took[1]), near = min(took[2], took[3])
-            XCTAssertLessThan(far, near + 0.5, "slower from far up than from near")
         }
     }
 

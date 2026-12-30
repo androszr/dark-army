@@ -2400,9 +2400,7 @@ struct Agent: Decodable, Identifiable {
         return "+\(subagents) sub"
     }
 
-    /// The live helpers this row has spawned, never negative: what Fleet's
-    /// `CommRules.staysOffFleet` reads to keep Lead Agents' row on the
-    /// list while its helpers run.
+    /// The live helpers this row has spawned, never negative.
     var liveHelpers: Int { max(0, subagents) }
 }
 
@@ -3061,6 +3059,9 @@ struct Board: Decodable {
     /// **false**: an older Mac sends neither, so no heading is drawn.
     var epics: [BoardEpic] = []
     var startEpicSupported = false
+    /// Whether the Mac's board is drawn with epic boxes, and this one with it.
+    /// Absent means **true**: an older Mac always shows them.
+    var showEpics = true
     /// Whether this Mac carries `rebuild_app` on its away door too. Absent
     /// means **false**: an older Mac 404s the verb from away, so Rebuild &
     /// restart draws dim away from home rather than offering a refused press.
@@ -3298,6 +3299,7 @@ struct Board: Decodable {
         case startBatchSupported = "start_batch_supported"
         case epics
         case startEpicSupported = "start_epic_supported"
+        case showEpics = "show_epics"
         case rebuildAwaySupported = "rebuild_away_supported"
         case conversationSupported = "conversation_supported"
         case subagentConversationSupported = "subagent_conversation_supported"
@@ -3403,6 +3405,7 @@ struct Board: Decodable {
         promoteSupported = c.value(.promoteSupported, false)
         refineBatchSupported = c.value(.refineBatchSupported, false)
         startBatchSupported = c.value(.startBatchSupported, false)
+        showEpics = c.value(.showEpics, true)
         let epicBoxes: [BoardEpic.Box] = c.value(.epics, [])
         epics = epicBoxes.compactMap { $0.epic }
         startEpicSupported = c.value(.startEpicSupported, false)

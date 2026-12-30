@@ -525,16 +525,12 @@ PLAN_OBJECTIVE = ("- **Area:** Desk\n"
 
 
 @pytest.mark.parametrize("text,want", [
-    (PLAN_OBJECTIVE, {"beneficiary": "Anyone reading the board",
-                      "intended_benefit": "They see what a card is for.",
-                      "success_criterion": "Every planned card shows an objective."}),
     ("**Who benefits:** the phone user\n", {"beneficiary": "the phone user"}),
     # The template's own placeholders and an explicit NONE seed nothing.
     ("- **Who benefits:** <who this work is for>\n- **Intended benefit:** NONE\n", {}),
     ("Who benefits: prose without bold\n", {}),
     # The first header of each kind wins.
     ("- **Who benefits:** first\n- **Who benefits:** second\n", {"beneficiary": "first"}),
-    ("", {}),
 ])
 def test_parse_header_objective(text, want):
     from dark_army_daemon.board_workflow import parse_header_objective

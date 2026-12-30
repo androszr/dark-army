@@ -27,6 +27,12 @@ It says which check is running in the words `merges.CheckProgress` reads.
 The phone's suite also takes its simulator's own lock, once it has its turn
 (`docs/machine-load.md`, *One simulator at a time*).
 
+The nightly and release run (`DARK_ARMY_CHECK_SCOPE=full`,
+`tools/full_run.py`, `docs/maintenance-runs.md`) runs all three suites whole on
+whatever `HEAD` is: nothing asleep or carried, no test budget, at the back of
+the queue, with a second try of its own (`second_try`). It writes what each
+suite came to into `DARK_ARMY_FULL_RESULT`.
+
 Every suite stands at the front of the queue (`--front`), and waiting is
 timed apart from testing: `WAIT_SECONDS` of the one and `TEST_SECONDS` of the
 other for the whole check. Tests still running at the testing limit are red.
@@ -80,6 +86,12 @@ EXIT_STUCK = 76
 #: time on a turn.
 WAIT_SECONDS = 3000
 TEST_SECONDS = 2400
+#: The two budgets of a full run, which waits at the back of the queue.
+FULL_WAIT_SECONDS = 4 * 3600
+FULL_TEST_SECONDS = 5400
+#: A test red by chance this often in a week is named for a card by a full run.
+FULL_CARD_AT = 2
+ALL_GATES = ("host_tests", "panel_tests", "phone_tests")
 #: A run is on an overloaded Mac past this many waiting programs per core.
 OVERLOAD_PER_CORE = 2.0
 LOAD_EVERY = 5.0
@@ -398,13 +410,14 @@ def wait_budget(env) -> int:
 
 
 def queued(root: Path, label: str, command: list,
-           left: "tuple[float, float]") -> list:
+           left: "tuple[float, float]", front: bool = True) -> list:
     """`command` at the front of the test queue, at normal priority: a merge
     check is what the other runs step back for. `left` is the check's
-    `(waiting, testing)` seconds still to spend."""
+    `(waiting, testing)` seconds still to spend. A full run is not `front`."""
     waiting, testing = left
     limit = min(suite_lock.run_limit_for(command), testing)
-    argv = [sys.executable, str(root / "tools/suite_lock.py"), "--front",
+    argv = [sys.executable, str(root / "tools/suite_lock.py"),
+            *(["--front"] if front else []),
             "--timeout", str(max(1, ceil(waiting))),
             "--run-limit", str(max(1, ceil(limit)))]
     if label:
@@ -591,6 +604,134 @@ def second_chance(key: str, root: Path, proof: "Proof | None", again,
         if weeks.get(name, 0) >= RERUN_CARD_AT:
             print("merge check: needs its own card: %s" % name, flush=True)
     return True
+
+
+def second_try(key: str, proof: "Proof | None", again, flaky: list) -> bool:
+    """A full run's own second try: there is no card to blame and nobody
+    waiting, so a few named failures are run again whatever the load, and all
+    must pass. What keeps needing it is added to `flaky`."""
+    names = failed_tests(key, proof) if proof else None
+    if names is None:
+        return False
+    if len(names) > RERUN_MOST or not again(names):
+        return False
+    weeks = write_down(names, proof.load)
+    for name in names:
+        print("merge check: passed on rerun: %s" % name, flush=True)
+        if weeks.get(name, 0) >= FULL_CARD_AT:
+            print("merge check: needs its own card: %s" % name, flush=True)
+            flaky.append(name)
+    return True
+
+
+#: The relay doors' own `node --test` suites, part of the host suite's job.
+RELAYS = ("relay", "relay-ws")
+
+
+def relay_tests(root: Path, main_root: str, env: dict, runner) -> "tuple[str, list]":
+    """`(status, red)` of the relay doors in a full run. `relay-ws` borrows the
+    main checkout's modules for the run; without them or `node` nothing is
+    proved."""
+    status, red = "green", []
+    node = shutil.which("node", path=env.get("PATH"))
+    for name in RELAYS:
+        folder = root / name
+        files = sorted(str(p) for p in (folder / "tests").glob("*.test.mjs"))
+        if not files:
+            continue
+        link = folder / "node_modules"
+        borrowed = None
+        if (folder / "package.json").is_file() and not link.exists():
+            borrowed = Path(main_root or str(root)) / name / "node_modules"
+        if node is None or (borrowed is not None and not borrowed.is_dir()):
+            print("merge check: %s not run: no node or no node_modules" % name,
+                  flush=True)
+            status = status if status == "red" else "not_proved"
+            continue
+        print("merge check: %s node tests" % name, flush=True)
+        if borrowed is not None:
+            link.symlink_to(borrowed)
+        try:
+            code = runner(["/usr/bin/perl", "-e",
+                           "alarm shift; exec @ARGV or exit 1",
+                           str(RERUN_SECONDS), node, "--test", *files],
+                          folder, env)[0]
+        finally:
+            if borrowed is not None:
+                link.unlink()
+        if code != 0:
+            status = "red"
+            red.append("%s node tests" % name)
+            print("merge check: %s node tests failed (exit %d)" % (name, code),
+                  flush=True)
+    return status, red
+
+
+def full_check(root: Path, main_root: str, env, child: dict, runner) -> int:
+    """Every suite whole, for the night and a release (`tools/full_run.py`)."""
+    result = str(env.get("DARK_ARMY_FULL_RESULT") or "")
+    asked = str(env.get("DARK_ARMY_FULL_SUITES") or "").split()
+    keys = [k for k in ALL_GATES if not asked or k in asked]
+    for name in ("DARK_ARMY_FULL_RESULT", "DARK_ARMY_FULL_SUITES",
+                 "DARK_ARMY_TOOLING_ASLEEP"):
+        child.pop(name, None)
+    try:
+        # The host run's own budget look compares the commit with itself.
+        child["DARK_ARMY_BUDGET_BASE"] = _git_out(root, "rev-parse", "HEAD")
+    except (OSError, subprocess.SubprocessError):
+        pass
+    suites: dict = {}
+    flaky: list = []
+    waited = tested = 0.0
+    print("merge check: %d gate(s) to check" % len(keys))
+    for key in keys:
+        print("merge check: %s" % key, flush=True)
+
+        def left() -> tuple:
+            return FULL_WAIT_SECONDS - waited, FULL_TEST_SECONDS - tested
+
+        def again(names: list, key=key) -> bool:
+            nonlocal waited, tested
+            for _ in range(RERUN_TIMES if key == "host_tests" else 1):
+                if min(left()) <= 0:
+                    return False
+                code, _ended, waiting, testing, *_proof = check(
+                    key, root, main_root, child, runner, left(),
+                    names=names, front=False)
+                waited += waiting
+                tested += testing
+                if code != 0:
+                    return False
+            return True
+
+        code, ended, waiting, testing, *proof = check(
+            key, root, main_root, child, runner, left(), front=False)
+        waited += waiting
+        tested += testing
+        status, red = "green", []
+        if code != 0:
+            too_long = ended and code == EXIT_STUCK and tested >= FULL_TEST_SECONDS
+            if not proof:  # nothing ran: no venv, no iPhone
+                status = "not_proved"
+            elif ended and not too_long and code in (EXIT_TIMEOUT, EXIT_STUCK):
+                status = "not_proved"
+            elif ended or not second_try(key, proof[0] if proof else None,
+                                         again, flaky):
+                status = "red"
+                red = (failed_tests(key, proof[0]) or []) if not ended else []
+                print("merge check: %s failed (exit %d)" % (key, code), flush=True)
+        if key == "host_tests":
+            relays, broken = relay_tests(root, main_root, child, runner)
+            if relays == "red" or (relays != "green" and status == "green"):
+                status = relays
+            red = red + broken
+        suites[key] = {"status": status, "seconds": round(testing), "red": red}
+    if result:
+        Path(result).write_text(json.dumps({"suites": suites, "flaky": flaky}),
+                                encoding="utf-8")
+    states = {s["status"] for s in suites.values()}
+    return EXIT_RED if "red" in states \
+        else EXIT_TIMEOUT if "not_proved" in states else 0
 
 
 def write_down(names: list, load: float) -> dict:
@@ -793,9 +934,11 @@ def iphone(env: dict, root: "Path | None" = None) -> str:
 
 def check(key: str, root: Path, main_root: str, env: dict,
           runner, left: "tuple[float, float]", fast: bool = False,
-          names: "list | None" = None, args: "list | None" = None) -> tuple:
+          names: "list | None" = None, args: "list | None" = None,
+          front: bool = True) -> tuple:
     """One gate: `run`'s answer. With `names`, those tests alone; with `args`,
     the host's tests by those arguments."""
+    back = {} if front else {"front": False}
     if key == "ruff":
         venv = venv_of(root, main_root)
         if venv is None or not (venv / "bin/ruff").is_file():
@@ -816,19 +959,19 @@ def check(key: str, root: Path, main_root: str, env: dict,
             else touched_args(root) if fast \
             else ["-q", "-n", "8", "-p", "no:cacheprovider"]
         return runner(queued(root, "", [str(venv / "bin/pytest"), *args],
-                             left), root / "host", env)
+                             left, **back), root / "host", env)
     if key == "panel_tests" and names:
         kinds = list(dict.fromkeys(
             n.split("/", 1)[0].rsplit(".", 1)[-1] for n in names))
         return runner(queued(root, "", [
             "sh", "-c", "for n in %s; do python3 ../tools/panel_tests.py --only "
             '"$@" || exit 1; done' % " ".join(map(str, range(RERUN_TIMES))),
-            "sh", *kinds], left),
+            "sh", *kinds], left, **back),
             root / "panel", env)
     if key == "panel_tests":
         return runner(queued(root, "", [
             "sh", "-c", "swift build --build-tests && python3 ../tools/panel_tests.py"
-        ], left), root / "panel", env)
+        ], left, **back), root / "panel", env)
     name = iphone(env, root)
     if not name:
         print("merge check: no iPhone simulator is available")
@@ -848,7 +991,7 @@ def check(key: str, root: Path, main_root: str, env: dict,
             "platform=iOS Simulator,name=" + name,
             "-skipPackagePluginValidation", "-derivedDataPath", build,
             *shape,
-        ]), left), root / "ios", env)
+        ]), left, **back), root / "ios", env)
         if answer[0] != 0 and len(answer) > 4:
             answer[4].phone = phone_failures(build)
         return answer
@@ -993,6 +1136,8 @@ def main(root: "Path | None" = None, env=None, runner=run) -> int:
     child = environment(env)
     fast = env.get("DARK_ARMY_CHECK_SCOPE") == "fast"
     child.pop("DARK_ARMY_CHECK_SCOPE", None)
+    if env.get("DARK_ARMY_CHECK_SCOPE") == "full":
+        return full_check(root, main_root, env, child, runner)
     base = lands_on(env)
     train = base != "HEAD^1"
     keys = fast_gates(root) if fast else gates(root, base)

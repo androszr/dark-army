@@ -5122,7 +5122,11 @@ class ApiServer:
         "set_account_handoff",
         # Scheduled maintenance's master switch and one chore's, handed to
         # the menu-bar app like the two dials above. The start hour is not
-        # here: it stays at the desk, see docs/maintenance-runs.md.
+        # here: it stays at the desk, see docs/maintenance-runs.md. The chore
+        # ids include `full_tests`, which runs every test on the Mac: it is
+        # off by default, needs the master switch and dispatch, starts once a
+        # window day with a constant argv and no text from the wire, and the
+        # phone can already switch chores that start paid sessions.
         "set_maintenance", "set_maintenance_chore",
         # Saying "also update the readme" to the assistant already working a
         # card, from the sofa. At home this is the obvious half: the reach is
@@ -5469,7 +5473,11 @@ class ApiServer:
         "set_account_handoff",
         # Scheduled maintenance's master switch and one chore's, handed to
         # the menu-bar app like the two dials above. The start hour is not
-        # here: it stays at the desk, see docs/maintenance-runs.md.
+        # here: it stays at the desk, see docs/maintenance-runs.md. The chore
+        # ids include `full_tests`, which runs every test on the Mac: it is
+        # off by default, needs the master switch and dispatch, starts once a
+        # window day with a constant argv and no text from the wire, and the
+        # phone can already switch chores that start paid sessions.
         "set_maintenance", "set_maintenance_chore",
         # Away as well as at home, and its own decision rather than a copy of
         # the line above. The reach is already licensed — `reply` and

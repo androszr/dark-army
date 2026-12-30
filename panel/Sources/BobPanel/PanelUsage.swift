@@ -85,14 +85,19 @@ final class PanelUsage {
     private var terminalsMission = false
     private var terminalsGit = false
     private var scout = false
+    private var chiefQueuePage = false
+    private var chiefQueueRail = false
     private var railTab = "Agents"
     private var railHidden = false
 
     /// `PanelView`'s view of what is on show changed.
     func navigation(dashboardOpen: Bool, pane: RailLayout.LeftPane,
                     terminalsMission: Bool, terminalsGit: Bool,
-                    railTab: String, railHidden: Bool, scout: Bool = false) {
+                    railTab: String, railHidden: Bool, scout: Bool = false,
+                    chiefQueuePage: Bool = false, chiefQueueRail: Bool = false) {
         self.scout = scout
+        self.chiefQueuePage = chiefQueuePage
+        self.chiefQueueRail = chiefQueueRail
         self.dashboardOpen = dashboardOpen
         self.pane = pane
         self.terminalsMission = terminalsMission
@@ -127,8 +132,10 @@ final class PanelUsage {
         show(screen: PanelUsageRules.screen(
                 dashboardOpen: dashboardOpen, pane: pane,
                 detailTab: detailTabShown, terminalsMission: terminalsMission,
-                terminalsGit: terminalsGit, library: library, lessons: lessons),
-             rail: PanelUsageRules.rail(tab: railTab, hidden: railHidden))
+                terminalsGit: terminalsGit, library: library, lessons: lessons,
+                chiefQueue: chiefQueuePage),
+             rail: PanelUsageRules.rail(tab: railTab, hidden: railHidden,
+                                        chiefQueue: chiefQueueRail))
     }
 
     /// The pair on show changed (or was first drawn). Emits the pair being
@@ -413,10 +420,12 @@ final class PanelUsage {
     }
 
     /// A Settings control was used. A pick's or action's value is never read.
-    func settingChanged(_ action: String?, control: SettingControl, on: Bool? = nil) {
+    func settingChanged(_ action: String?, control: SettingControl, on: Bool? = nil,
+                        from place: SettingPlace = .settings) {
         var props: [String: Any] = [
             "setting": PanelUsageRules.identifier(action) ?? "other",
             "control": control.rawValue,
+            "where": place.rawValue,
         ]
         if control == .toggle, let on { props["on"] = on }
         track("setting_changed", props)

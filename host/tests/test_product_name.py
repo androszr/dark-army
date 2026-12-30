@@ -736,6 +736,7 @@ EXPECTED_PREFERENCE_KEYS = {
     "always_dark",
     "comm_chat",
     "board_compact",
+    "board_show_epics",
     "magpie_enabled",
     "session_timeout", "board_source",
     "session_title",
@@ -798,6 +799,7 @@ EXPECTED_PREFERENCE_KEYS = {
     "maintenance_docs",
     "maintenance_sweep",
     "maintenance_crew",
+    "maintenance_full_tests",
     "mission_local_enabled",
     "mission_local_model",
 }

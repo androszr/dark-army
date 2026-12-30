@@ -10,7 +10,7 @@ the executable and gives the same refusal if it disappears after a snapshot.
 |---|---|---|---|
 | Claude Code | Its own configured mode | A trusted `PermissionRequest` hook shows the tool and command | Allow or Deny once through the hook, on panel or phone |
 | Codex 0.155.1+ | Its own configured approval preset | A trusted `PermissionRequest` hook shows the tool and command | Pending a recorded concurrent-dialog check; until then the row says to answer in its Codex terminal |
-| Grok 1.0.116 | Auto-review: Grok approves routine work itself and asks for the rest | A `permission_prompt` notification plus an open `permission_requested` event shows the ask | A hosted terminal can be answered with the once-only digit, after Dark Army checks the live screen and event log |
+| Grok 1.0.116 and 1.0.122 | Auto-review: Grok approves routine work itself and asks for the rest | A `permission_prompt` notification plus an open `permission_requested` event raises the ask; the command shown is Grok's own record of the call | A hosted terminal can be answered with the once-only digit, only when the command in the dialog on the screen is exactly the command shown |
 
 Dark Army never grants an always-allow rule, edits a permission policy, or
 answers an ask raised inside a helper agent. A helper ask says **Raised inside
@@ -18,6 +18,31 @@ a helper agent — answer it in the terminal.** An ask in a terminal Dark Army
 did not open says **Answer this in its terminal — Dark Army did not open that
 terminal.** A missing or changed Grok dialog is refused with a reason and
 left for the person at the terminal.
+
+## What Allow and Deny check in a Grok terminal
+
+**A digit is written only when the command in the dialog is, letter for
+letter, the one on the row.** The row's command comes from Grok's permission
+line, else from the one call of that tool still open in the newest turn of the
+session's `updates.jsonl`; words from a hook message are shown where Grok
+recorded none, and never answer. The screen side is
+`prompt_dialogs.grok_command`: only the block of `┃` rows that ends at the
+allow row is read.
+
+No key is pressed, and the row or the press says why, when:
+
+- Dark Army cannot tell which command it is (none recorded, or two open calls);
+- the request is not a shell command (a file edit, a connected tool);
+- the command is longer than the 300 characters Dark Army shows, or holds a
+  line break or another character that does not print, or ends in a blank;
+- the dialog hides part of it (`… Ctrl+F to expand`);
+- the dialog takes more than one row. Grok marks a wrapped row `┆` and a new
+  line `│`, but Dark Army does not yet rebuild either;
+- the one row reaches the last usable column (the screen's width less 11) or
+  ends in a backslash;
+- the dialog shows another command, or is not the 1.0.116 layout.
+
+The request stays open. A new Grok version needs a new recording.
 
 ## Codex's one-time trust step
 
@@ -55,11 +80,12 @@ layer, not the fix: the file key is the session token and opens no desk verb.
 
 ## Recording a live ask
 
-The exact Grok option labels and Codex hook payload must be recorded from a
-live default-mode dialog before treating fixture-based tests as evidence of
-key delivery. The planned live recorder takes `--tool grok` or
-`--tool codex`; the Codex hold test is
-`tools/permission_hold_livefire.py --tool codex`. Their recorded output
-belongs under `host/tests/fixtures/permission_dialogs/` and the Codex
+The exact Grok dialog and Codex hook payload must be recorded from a live
+default-mode dialog before treating fixture-based tests as evidence of key
+delivery. `tools/permission_dialog_record.py --tool grok` records Grok's, in
+an empty folder, with harmless commands it never allows to run; it starts short
+sessions on the person's own account. The Codex hold test is
+`tools/permission_hold_livefire.py --tool codex`. Recorded screens belong
+under `host/tests/fixtures/permission_dialogs/`, the Codex record on the
 verification page above. A synthetic test can check the parser's refusal
 rules, but cannot prove that the installed CLI currently draws those labels.

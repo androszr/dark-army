@@ -47,6 +47,13 @@ final class AgentPressesTests: XCTestCase {
         try? await Task.sleep(nanoseconds: 600_000_000)
     }
 
+    /// Waits for the send that is due, however slow the machine.
+    private func until(_ met: () -> Bool) async {
+        for _ in 0..<200 where !met() {
+            try? await Task.sleep(nanoseconds: 50_000_000)
+        }
+    }
+
     func testUndoSendsNothing() async throws {
         let agent = presses()
         let ask = await agent.press(.hide, session: session, name: "Vex", client: try client())
@@ -63,6 +70,7 @@ final class AgentPressesTests: XCTestCase {
         _ = await agent.press(.hide, session: session, name: "Vex", client: client)
         _ = await agent.press(.hide, session: session, name: "Vex", client: client)
         await settle()
+        await until { !self.sent.isEmpty }
         XCTAssertEqual(sent.count, 1)
         XCTAssertEqual(sent.first?.held, true)
         XCTAssertEqual(sent.first?.verb.action, PhoneActions.hideSession)
@@ -99,6 +107,7 @@ final class AgentPressesTests: XCTestCase {
         XCTAssertTrue(sent.isEmpty)
         ask.perform()
         await settle()
+        await until { !self.sent.isEmpty }
         XCTAssertEqual(sent.map(\.verb), [.close])
     }
 

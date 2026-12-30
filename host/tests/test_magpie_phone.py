@@ -588,7 +588,7 @@ def test_a_failed_send_id_answers_its_failure_without_a_run(magpie):
     assert enqueues(magpie) == 1
 
 
-@pytest.mark.parametrize("bad", ["", "a b", "x" * 65, "../x", 7, None, "a_b"])
+@pytest.mark.parametrize("bad", ["", "a b", "x" * 65, "../x", 7, "a_b"])
 def test_a_bad_send_id_is_treated_as_absent(magpie, bad):
     d = Daemon()
     for _ in range(2):

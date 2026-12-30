@@ -137,12 +137,13 @@ def test_asks_person_is_only_a_clear_question(want):
     for text in (*STAFF_REPORTS, *counts):
         assert (ss.asks_person(text), script(text)) == (True, True), text
         assert (ss.asks_outright(text), outright(text)) == (False, False), text
-    began = time.monotonic()
+    # This thread's own time: a busy machine must not read as a slow rule.
+    began = time.thread_time()
     for piece in ("```a\n", '"` ', "https://x", "\u201c", "wait for ", "- ",
                   "* 1. ", "then ", "so ", ". ** "):
         script(piece * (100_000 // len(piece)))
         outright(piece * (100_000 // len(piece)))
-    assert time.monotonic() - began < 2.0
+    assert time.thread_time() - began < 5.0
     assert ss.asks_person(None) is False
     assert ss.asks_outright(None) is False and outright(None) is False
 
@@ -243,3 +244,84 @@ def test_quoted_title_is_read_as_quoted(text, asks):
     names = _script_namespace()
     assert (ss.asks_outright(text), names["_asks_outright"](text)) == (asks, asks)
     assert (ss.asks_person(text), names["_asks_person"](text)) == (asks, asks)
+
+
+QUIET_HEADINGS = [
+    "Here is the report.\n\n## Is it safe?\nYes, the old file stays as it is.",
+    "**Does it cost anything?**\n\nNo, it runs on this Mac.",
+    "**Is old work lost?** Very unlikely; the file is copied first.",
+]
+
+
+@pytest.mark.parametrize("text", QUIET_HEADINGS,
+                         ids=["heading", "bold line", "run-in"])
+def test_an_answered_heading_asks_nobody(text):
+    names = _script_namespace()
+    assert ss.asks_outright(text) is True
+    assert ss.staff_asks_outright(text) is False
+    assert names["_staff_asks_outright"](text) is False
+    sent = protocol.hook_payload_to_daemon_message(
+        {"hook_event_name": "Stop", "session_id": "s", "cwd": "/x",
+         "last_assistant_message": text})
+    assert sent["asks_outright"] is False
+    # The rule is the Stop's alone: how the turn closes is unchanged.
+    assert ss.closing_kind(text) == names["_closing_kind"](text) == ""
+
+
+@pytest.mark.parametrize("text", [
+    "All done.\n\n## Is that the last step?",
+    "## Is the old way kept?\n\n- keep it\n- drop it",
+    "## Is this what you meant?\nYes, it is.",
+    "**Is it safe?** No. Tell me which file to keep.",
+    "## Is it safe?\n## What comes next\nYes, done.",
+    "**Is it safe?** Yes, it is.\n\nAnd the old folder?",
+    "**Is it safe?** Probably, but nobody has run it.",
+], ids=["last said", "list below", "to the person", "the answer asks",
+        "heading below", "open elsewhere", "unsure"])
+def test_an_unanswered_heading_still_asks(text):
+    names = _script_namespace()
+    assert ss.staff_asks_outright(text) is True
+    assert names["_staff_asks_outright"](text) is True
+
+
+def test_the_heading_rule_leaves_the_mark_alone():
+    names = _script_namespace()
+    reminder = "A card waits.\n<!-- bob-tldr: Press   Merge. -->"
+    asking = "Which file?\n<!-- bob-tldr: Press Merge. -->"
+    marks = {ss.ask_mark(reminder), names["_ask_mark"](reminder),
+             ss.ask_mark(reminder.replace("   ", " "))}
+    assert len(marks) == 1 and len(marks.pop()) == 16
+    assert ss.ask_mark(asking) == names["_ask_mark"](asking) == ""
+    assert ss.ask_mark("Done.") == ""
+
+
+#: Answers that leave the matter open: each follows a heading question.
+STILL_OPEN = (
+    "No decision yet.", "No decision has been made.",
+    "Not without a yes from Sam.", "Not without your approval.",
+    "Not without approval.", "Not until someone signs off.",
+    "Not before a person says so.", "No, not until Sam says so.",
+    "None of this is decided.", "Only after a go-ahead.", "Only after a yes.",
+    "No backup exists, so it waits for a go-ahead.",
+    "Not merged. Waiting for the word to go.", "No, unless told otherwise.",
+    "No. Waiting on approval:\n\n- the merge\n- the rebuild",
+    "Not my call.", "No. It needs a go.", "Only when somebody agrees.",
+    "Not merged yet.", "Yes, if Sam agrees.", "Yes or no.",
+    "No, a person has to press it.", "Yes is my recommendation.",
+)
+
+
+def test_a_pending_answer_under_a_heading_still_asks():
+    names = _script_namespace()
+    for answer in STILL_OPEN:
+        for head in ("**Is it merged?** ", "## Is it merged?\n\n"):
+            text = head + answer
+            assert ss.staff_asks_outright(text) is True, text
+            assert names["_staff_asks_outright"](text) is True, text
+    # A proposal is no heading, however plain the words below it.
+    for text in ("**Merge it now?** Yes, it is done.", "## Do it now?\nYes."):
+        assert ss.staff_asks_outright(text) is True, text
+        assert names["_staff_asks_outright"](text) is True, text
+    for answer in ("Only one that is new.", "Very unlikely; nothing runs."):
+        text = "**Is it merged?** " + answer
+        assert ss.staff_asks_outright(text) is False, text

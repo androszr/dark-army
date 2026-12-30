@@ -424,8 +424,8 @@ struct AgentsColumn: View {
     var width: CGFloat
     /// The column lies over the page: rows, whatever is saved.
     var overlay = false
-    /// The middle draws his chat and not his terminal (for the count).
-    var middleShowsChat = true
+    /// What the middle draws of him (for the count).
+    var middle = ChiefPlacement.Middle.chat
     let onOpen: (AgentTile) -> Void
     /// By session id.
     let onShowCard: (String) -> Void
@@ -717,7 +717,7 @@ struct AgentsColumn: View {
             min(50, sections.first { $0.group == group }?.tiles.count ?? 0)
         }
         PanelAnalytics.track("chief_team_shown", [
-            "middle": middleShowsChat ? "chat" : "terminal",
+            "middle": middle == .queue ? "queue" : middle == .chat ? "chat" : "terminal",
             "waiting": LeadTabs.anyWaiting(snapshot: snapshot),
             "needs_you": count(.needsYou), "on_cards": count(.cards),
             "others": count(.others), "idle": count(.idle)])

@@ -24,7 +24,20 @@ final class ProjectPickerTests: XCTestCase {
             selected: selected, query: query)
     }
 
-    func testActiveRowsPutTheOneWaitingOnYouFirstThenTheBusiest() {
+    @MainActor
+    func testActiveRowsPutTheOneWaitingOnYouFirstThenTheBusiest() throws {
+        // A Lead's work marks no project: only the card agent's does.
+        let snapshot = try JSONDecoder().decode(Snapshot.self, from: Data(#"""
+        {"board": {"projects": [{"name": "dark-army", "root": "/c/dark-army"},
+                                {"name": "model-trains", "root": "/c/model-trains"}]},
+         "mission": {"available": true, "session_id": "lead"},
+         "agents": {"running": [{"session_id": "lead", "project": "dark-army", "subagents": 1},
+                                {"session_id": "c", "project": "model-trains",
+                                 "origin_by": "card-start"}]}}
+        """#.utf8))
+        let shown = ProjectPickerView.groups(snapshot: snapshot, selected: [], query: "")
+        XCTAssertEqual(shown.active.map(\.name), ["model-trains"])
+
         let g = groups()
         XCTAssertEqual(g.active.map(\.name), ["model-trains", "dark-army", "bob-public-staging"])
         XCTAssertEqual(g.active.first?.needsYou, 1)

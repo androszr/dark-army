@@ -81,6 +81,9 @@ enum Runner {
         check("epic waiting listed", s.waiting == ["e2"])
         check("epic counted", s.groups == [R.Group(epic: "E", ids: ["e1", "e2"])])
         check("unknown epic is none", s.rest == ["a", "b", "u"])
+        let hidden = R.sections(.prep, cards: cards, waiting: ["e2"], epics: [])
+        check("epics hidden flat", hidden.groups.isEmpty && hidden.waiting == ["e2"]
+              && hidden.rest == ["a", "e1", "b", "u"])
         let flat = R.sections(.active, cards: cards, waiting: ["b"], epics: ["E"])
         check("active flat", flat.groups.isEmpty && flat.waiting == ["b"]
               && flat.rest == ["a", "e1", "e2", "u"])
