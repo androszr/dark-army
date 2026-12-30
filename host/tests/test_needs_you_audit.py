@@ -157,3 +157,21 @@ def test_the_waits_are_counted_by_cause_and_an_old_log_has_none():
     # The roster's word is shown beside a question and a stuck run.
     assert "question        busy     person" in out
     assert "stuck_command   idle     self_resumed" in out
+
+
+def test_a_peers_message_and_a_reminder_standing_are_counted():
+    lines = [
+        _hook(0, "add", "Stop", "aaaaaaaa-111", rest=" msg=Waiting for input"),
+        _hook(9, "dismiss", "UserPromptSubmit", "aaaaaaaa-111", rest=" peer=1"),
+        _hook(20, "add", "Stop", "bbbbbbbb-222", rest=" msg=Waiting for input"),
+        _line(23, "Needs-you stands for bbbbbbbb-222"),
+        _hook(60, "dismiss", "UserPromptSubmit", "bbbbbbbb-222",
+              rest=" machine=1"),
+    ]
+    rows = _rows(lines)
+    assert [(r["sid"], r["outcome"]) for r in rows] == [
+        ("aaaaaaaa-111", "peer_prompt")]
+    assert "peer_prompt" not in audit.FALSE_OUTCOMES
+    parsed = [(audit._epoch(m.group(1)), m.group(2))
+              for m in map(audit.LINE.match, lines)]
+    assert "Needs-you stands: 1" in audit.by_cause(parsed, rows)

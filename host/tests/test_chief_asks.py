@@ -154,14 +154,15 @@ async def test_the_dismiss_action_is_loopback_only():
     assert "chief_ask_dismiss" not in ApiServer.REMOTE_ACTIONS
 
 
-@pytest.mark.parametrize("kind", chief.COORDINATION_KINDS)
-def test_a_milestone_line_always_fits_the_terminal(kind):
-    text = chief.coordination_text(kind, "T" * 200, "abcd1234",
-                                   ask="q" * 1000, brief="b" * 1000)
-    assert len(text) <= chief.DELIVERY_CHARS
-    assert "End with a one-line report" in text
-    short = chief.coordination_text(kind, "T", "abcd1234", ask="q", brief="b" * 40)
-    assert short.endswith("\u201c" + "b" * 40 + "\u201d")
+def test_a_milestone_line_always_fits_the_terminal():
+    for kind in chief.COORDINATION_KINDS:
+        text = chief.coordination_text(kind, "T" * 200, "abcd1234",
+                                       ask="q" * 1000, brief="b" * 1000)
+        assert len(text) <= chief.DELIVERY_CHARS, kind
+        assert "End with a one-line report" in text, kind
+        short = chief.coordination_text(kind, "T", "abcd1234", ask="q",
+                                        brief="b" * 40)
+        assert short.endswith("\u201c" + "b" * 40 + "\u201d"), kind
 
 
 @pytest.mark.asyncio

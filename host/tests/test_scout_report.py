@@ -98,9 +98,9 @@ def test_a_report_with_no_title_has_no_block():
 # --- check ------------------------------------------------------------------
 
 
-@pytest.mark.parametrize("key", scout_report.REQUIRED_KEYS)
-def test_each_required_key_removed_yields_exactly_its_line(key):
-    assert scout_report.check(_report(drop=(key,))) == [f"missing {key}"]
+def test_each_required_key_removed_yields_exactly_its_line():
+    for key in scout_report.REQUIRED_KEYS:
+        assert scout_report.check(_report(drop=(key,))) == [f"missing {key}"], key
 
 
 def test_follow_up_is_optional():
