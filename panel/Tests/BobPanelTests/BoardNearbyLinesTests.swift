@@ -160,6 +160,26 @@ final class BoardNearbyLinesTests: XCTestCase {
         XCTAssertNotNil(BoardQueueCell.drawnPlaces[queued(1)],
                         "the asked queued line was never drawn")
         #endif
+        try assertKeysReachTheFarQueue()
+    }
+
+    /// The arrows step from the first card straight to the far Queue: its
+    /// line has no place until it is drawn, and the board still goes there.
+    private func assertKeysReachTheFarQueue() throws {
+        let (state, window, host) = hosted()
+        defer { window.close() }
+        settle(host)
+        let clip = try XCTUnwrap(boardScroller(in: host)).contentView
+        XCTAssertEqual(clip.bounds.minY, 0)
+        state.pick.choose(String(format: "%032x", 1))
+        XCTAssertTrue(PumpWait.quiet(host: host, hold: 0.2) { [Int(clip.bounds.minY)] })
+        state.keyPresses.send(.move(.right))
+        if state.pick.chosen != queued(24) { state.keyPresses.send(.move(.left)) }
+        XCTAssertEqual(state.pick.chosen, queued(24))
+        XCTAssertTrue(PumpWait.until {
+            host.layoutSubtreeIfNeeded()
+            return clip.bounds.minY > 0
+        }, "the chosen queued line was left out of sight")
     }
 
     private func assertAsked(_ id: String) throws {

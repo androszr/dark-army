@@ -292,8 +292,8 @@ struct BoardQueueRow: View {
 /// One project's queued lines, built only within a screen of the view
 /// (`BoardVisible.near`, the other columns' rule); until then an empty space
 /// of exactly their height. Once near they stay: leaving again made ten
-/// scroll steps dearer (2840 against 2283 million instructions) and a fold
-/// too (1457 against 545).
+/// scroll steps dearer (2,845 against 2,283 million instructions) and a fold
+/// too (1,457 against 545).
 private struct QueueLinesNear<Content: View>: View {
     /// Nil where a refusal makes a line taller, so it is drawn and measured.
     let height: CGFloat?
