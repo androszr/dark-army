@@ -188,18 +188,18 @@ struct BoardPageFrame<Content: View, Bottom: View>: View {
     let screen: String
     /// The choosing page closes with Cancel, not Back.
     var cancels = false
+    /// A long page builds its column as it is scrolled.
+    var lazy = false
     @ViewBuilder var content: () -> Content
     @ViewBuilder var bottom: () -> Bottom
     @Environment(\.dismiss) private var dismiss
 
     var body: some View {
         ScrollView {
-            VStack(alignment: .leading, spacing: Look.Size.gap) {
-                content()
-            }
-            .padding(.horizontal, Look.Size.edge)
-            .padding(.vertical, 8)
-            .frame(maxWidth: .infinity, alignment: .leading)
+            column
+                .padding(.horizontal, Look.Size.edge)
+                .padding(.vertical, 8)
+                .frame(maxWidth: .infinity, alignment: .leading)
         }
         .background(Look.canvas)
         .lookBars(top: {
@@ -230,6 +230,57 @@ struct BoardPageFrame<Content: View, Bottom: View>: View {
         .onAppear { PhoneAnalytics.shared.pushOverlay(screen) }
         .onDisappear { PhoneAnalytics.shared.popOverlay(screen) }
     }
+
+    @ViewBuilder
+    private var column: some View {
+        if lazy {
+            LazyVStack(alignment: .leading, spacing: Look.Size.gap) { content() }
+        } else {
+            VStack(alignment: .leading, spacing: Look.Size.gap) { content() }
+        }
+    }
+}
+
+/// Everything one row of the choosing page draws from. A new fact goes here,
+/// never beside it: the row is redrawn only when this changes.
+struct BoardSelectRowFacts: Equatable {
+    var card: BoardCard
+    var reading: CardStateReading
+    var stage: BoardStage
+    var tick: PhoneRowSelection.Tick
+    var why: String
+    var leaving: Bool
+}
+
+/// One card of the choosing page. `toggle` is left out of `==`: it works on
+/// the ticks as they are when pressed, so an older one is still right.
+struct BoardSelectRow: View, Equatable {
+    let facts: BoardSelectRowFacts
+    let toggle: () -> Void
+
+    static func == (a: BoardSelectRow, b: BoardSelectRow) -> Bool {
+        a.facts == b.facts
+    }
+
+    var body: some View {
+        BoardSelectView.countRow()
+        let card = facts.card
+        let tick = facts.tick
+        return DecryptButton(action: toggle) {
+            BoardTile(facts: BoardTileFacts(
+                card: card, reading: facts.reading, stage: facts.stage,
+                note: facts.why, leaving: facts.leaving, tick: tick))
+                .lookQuiet(tick == .barred, dark: 0.55)
+        }
+        .buttonStyle(.plain)
+        .disabled(tick == .barred || facts.leaving)
+        .accessibilityLabel([card.title.isEmpty ? "untitled" : card.title,
+                             card.scoreSpoken].filter { !$0.isEmpty }
+                                .joined(separator: ", "))
+        .accessibilityValue(tick == .ticked ? "chosen"
+                            : (tick == .open ? "not chosen" : "cannot be chosen"))
+        .accessibilityHint(facts.why)
+    }
 }
 
 /// Several cards of one stage, chosen: plan them together in Prep, start them
@@ -250,6 +301,11 @@ struct BoardSelectView: View {
     @State private var pendingTool: String?
     @Environment(\.dismiss) private var dismiss
 
+    /// Counted for the tests: rows built, and walks of the board.
+    static private(set) var rowsBuilt = 0
+    static private(set) var walks = 0
+    static func countRow() { rowsBuilt += 1 }
+
     init(client: PhoneClient, stage: BoardStage, project: String,
          selection: Binding<[String]>, only: Set<String>? = nil) {
         self.only = only
@@ -263,7 +319,8 @@ struct BoardSelectView: View {
     private var column: String { stage.column }
 
     private var cards: [BoardCard] {
-        board.shownCards(in: column).filter {
+        BoardSelectView.walks += 1
+        return board.shownCards(in: column).filter {
             BoardProjects.matches(project: $0.project, active: project)
                 && only?.contains($0.id) != false
         }
@@ -281,11 +338,17 @@ struct BoardSelectView: View {
     }
 
     var body: some View {
-        BoardPageFrame(title: "\(ids.count) chosen", screen: "board_select",
-                       cancels: true) {
-            ForEach(PhoneRowSelection.listed(
-                column, cards: cards, selected: selection,
-                dispatchEnabled: board.dispatchEnabled)) { card in row(card) }
+        // Asked of the whole board once a pass, never once a row.
+        let chosen = self.chosen
+        let ids = chosen.map(\.id)
+        let listed = PhoneRowSelection.listed(
+            column, cards: cards, selected: selection,
+            dispatchEnabled: board.dispatchEnabled)
+        let main = mainVerb(ids)
+        let tools = toolVerbs(chosen)
+        return BoardPageFrame(title: "\(ids.count) chosen", screen: "board_select",
+                              cancels: true, lazy: true) {
+            ForEach(listed) { card in row(card, given: chosen) }
             if !note.isEmpty {
                 Text(note).lookFont(.fine).foregroundStyle(Look.warning)
             }
@@ -314,7 +377,7 @@ struct BoardSelectView: View {
         .onAppear { prune() }
     }
 
-    private var main: LookVerb? {
+    private func mainVerb(_ ids: [String]) -> LookVerb? {
         guard ids.count >= (stage == .done ? 1 : PhoneRowSelection.minimum) else {
             return nil
         }
@@ -325,7 +388,7 @@ struct BoardSelectView: View {
     }
 
     /// The assistant for every chosen card, behind the three dots.
-    private var tools: [LookVerb] {
+    private func toolVerbs(_ chosen: [BoardCard]) -> [LookVerb] {
         guard stage != .done, !selection.isEmpty else { return [] }
         let shared = pendingTool ?? PhoneRowSelection.sharedTool(chosen)
         return board.tools.filter { board.isInstalled($0) }.map { tool in
@@ -335,7 +398,7 @@ struct BoardSelectView: View {
         }
     }
 
-    private func row(_ card: BoardCard) -> some View {
+    private func row(_ card: BoardCard, given chosen: [BoardCard]) -> some View {
         let tick: PhoneRowSelection.Tick = selection.contains(card.id) ? .ticked
             : (PhoneRowSelection.admits(column, card: card, given: chosen,
                                         dispatchEnabled: board.dispatchEnabled)
@@ -344,26 +407,18 @@ struct BoardSelectView: View {
             ? PhoneRowSelection.barredReason(column, card: card, given: chosen,
                                              dispatchEnabled: board.dispatchEnabled)
             : ""
-        return DecryptButton {
-            if let index = selection.firstIndex(of: card.id) {
-                selection.remove(at: index)
+        let ticks = $selection
+        let id = card.id
+        return BoardSelectRow(facts: BoardSelectRowFacts(
+            card: card, reading: client.boardReading(card), stage: stage,
+            tick: tick, why: why, leaving: client.cardLeaving(card.id))) {
+            if let index = ticks.wrappedValue.firstIndex(of: id) {
+                ticks.wrappedValue.remove(at: index)
             } else if tick == .open {
-                selection.append(card.id)
+                ticks.wrappedValue.append(id)
             }
-        } label: {
-            BoardTile(facts: BoardTileFacts(
-                card: card, reading: client.boardReading(card), stage: stage,
-                note: why, leaving: client.cardLeaving(card.id), tick: tick))
-                .lookQuiet(tick == .barred, dark: 0.55)
         }
-        .buttonStyle(.plain)
-        .disabled(tick == .barred || client.cardLeaving(card.id))
-        .accessibilityLabel([card.title.isEmpty ? "untitled" : card.title,
-                             card.scoreSpoken].filter { !$0.isEmpty }
-                                .joined(separator: ", "))
-        .accessibilityValue(tick == .ticked ? "chosen"
-                            : (tick == .open ? "not chosen" : "cannot be chosen"))
-        .accessibilityHint(why)
+        .equatable()
     }
 
     private func press() {
