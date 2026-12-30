@@ -106,20 +106,17 @@ def test_picks_only_what_a_card_started(rows, kwargs, expected):
     assert _picked(rows, **kwargs) == expected
 
 
-def test_picks_the_start_time_with_each_pid():
-    table, folder_of = _table(*SESSION)
-    assert quiet.pick(table, folder_of, None, set(), None)[14] == "s14"
-
-
 class Box:
     """A made-up Mac for the keeper: a table, folders and what was done to pids."""
 
     def __init__(self, lock: Path, rows, **kwargs):
         self.slowed, self.restored = [], []
+        self.words: dict = {}
         self.set(rows)
         self.keeper = quiet.Keeper(
             lock, tool, owner=kwargs.pop("owner", 999999), spare_folder=None, within=None,
             read=lambda: self.table, folder_of=lambda pid: self.folders(pid),
+            argv_of=lambda pid: self.words.get(pid),
             slow_one=lambda pid, start: self.slowed.append(pid),
             restore_one=lambda pid: self.restored.append(pid),
             birth=lambda pid: (self.table[pid][0], self.table[pid][1])
@@ -159,6 +156,82 @@ def test_picks_the_old_copys_run_is_spared_by_its_holder_line(tmp_path, monkeypa
     box.keeper.step()
     box.keeper.step()
     assert box.slowed == []
+
+
+# -- the plays -----------------------------------------------------------------------
+
+TRAINS = "/p/model-trains/.worktrees/card-12345678"
+NEIGHBOUR = "/p/model-trains/.worktrees/card-9abcdef0"
+
+#: One slowed shell with a build, then everything a play starts below it and
+#: the look-alikes that stay slowed. (pid, ppid, program, folder), and words.
+BUILD = [(10, 1, "claude", TRAINS), (13, 10, "zsh", TRAINS), (14, 13, "node", TRAINS)]
+PLAY = [(21, 20, "node", TRAINS), (22, 21, "/opt/bin/node", TRAINS),
+        (23, 22, "Google Chrome", TRAINS), (24, 23, "Google Chrome Helper", "/"),
+        (25, 13, "node", TRAINS), (26, 20, "node scripts/play/run.mjs fumble", TRAINS),
+        (27, 26, "Google Chrome", TRAINS)]
+ALIKE = [(20, 13, "node", TRAINS), (30, 13, "node", TRAINS), (31, 13, "node", TRAINS),
+         (32, 13, "node", "/p/other/.worktrees/card-12345678"), (33, 13, "node", TRAINS),
+         (34, 13, "zsh", TRAINS), (35, 13, "node scripts/play/run.mjs start", TRAINS)]
+WORDS = {14: ["node", "scripts/build.mjs"],
+         20: ["node", "/x/bin/pnpm", "play", "all"],
+         21: ["node", "scripts/play/run.mjs", "all"],
+         22: ["/opt/bin/node", TRAINS + "/scripts/play/run.mjs", "fumble"],
+         25: ["node", "scripts/look/speed.mjs"],
+         30: ["node", "/x/bin/vitest", "run", "scripts/look/marks.test.mjs"],
+         31: ["node", "scripts/play/run.mjs", "start"],
+         32: ["node", "scripts/play/run.mjs", "all"],
+         34: ["/bin/zsh", "-c", "node scripts/play/run.mjs all"],
+         # A title written over the words (`pnpm play`): what follows is leftovers.
+         26: ["node scripts/play/run.mjs fumble", "USER=me", ""],
+         35: ["node scripts/play/run.mjs start", "", ""]}
+
+
+def test_plays_keep_full_speed_while_the_rest_steps_back(tmp_path):
+    lock = tmp_path / "l"
+    box = Box(lock, BUILD)
+    box.words.update(WORDS)
+    box.keeper.step()
+    box.keeper.step()
+    assert sorted(box.slowed) == [13, 14]
+
+    # Born below the slowed shell, so born slow: exactly the plays' trees are freed.
+    box.set(BUILD + PLAY + ALIKE)
+    box.keeper.step()
+    assert sorted(box.restored) == [21, 22, 23, 24, 25, 26, 27]
+    stays = [13, 14] + [row[0] for row in ALIKE]
+    assert quiet.slowed_of(quiet.read_record(lock)) == {pid: "s%d" % pid for pid in stays}
+    box.keeper.step()
+    assert sorted(box.restored) == [21, 22, 23, 24, 25, 26, 27]
+
+    # A shell becomes the play under the same pid and start time.
+    becomes = [(40, 13, "zsh", TRAINS)]
+    box.set(BUILD + PLAY + ALIKE + becomes)
+    box.keeper.step()
+    assert 40 in quiet.slowed_of(quiet.read_record(lock))
+    box.words[40] = ["node", "scripts/play/run.mjs", "cheer"]
+    box.set(BUILD + PLAY + ALIKE + [(40, 13, "node", TRAINS)])
+    box.restored.clear()
+    box.keeper.step()
+    assert 40 in box.restored and 40 not in quiet.slowed_of(quiet.read_record(lock))
+
+    # The play has gone and left its browser to launchd, in the card and elsewhere.
+    box.set(BUILD + [(23, 1, "Google Chrome", TRAINS),
+                     (24, 1, "Google Chrome Helper", "/private/tmp")])
+    box.slowed.clear()
+    box.keeper.step()
+    box.keeper.step()
+    assert box.slowed == []
+    assert sorted(quiet.slowed_of(quiet.read_record(lock))) == [13, 14]
+
+    # With `within`, a new play outside it is not touched.
+    box.keeper.within = TRAINS
+    box.words[50] = ["node", "scripts/play/run.mjs", "all"]
+    box.set(BUILD + [(50, 13, "node", NEIGHBOUR)])
+    box.restored.clear()
+    box.keeper.step()
+    box.keeper.step()
+    assert 50 not in box.restored and 50 not in box.slowed
 
 
 # -- the limits ----------------------------------------------------------------------
@@ -420,7 +493,7 @@ class World:
     def __init__(self, tmp_path: Path):
         self.tmp = tmp_path
         self.lock = tmp_path / "l"
-        self.card = tmp_path / ".worktrees" / "card-12345678"
+        self.card = tmp_path / "model-trains" / ".worktrees" / "card-12345678"
         self.card.mkdir(parents=True)
         self.started = []
 
@@ -486,7 +559,20 @@ def _slow(pid: int) -> bool:
 
 
 def test_merge_quiet_slows_and_then_gives_full_speed_back(world):
-    shell = world.assistant()
+    # Two stand-in plays, each with a spinning child as its browser, started on a
+    # signal: one as `node <script>`, one with that line written over its name.
+    play = world.card / "scripts" / "play" / "run.mjs"
+    play.parent.mkdir(parents=True)
+    pidfiles = [world.tmp / "cheer.pids", world.tmp / "fumble.pids"]
+    body = ("/bin/sh -c 'while :; do :; done' &\necho $$ $! > %s/$1.pids\n"
+            "while :; do :; done\n" % world.tmp)
+    play.write_text(body)
+    (world.tmp / "renamed.sh").write_text(body)
+    (world.tmp / "plain.sh").write_text("exec -a node /bin/bash scripts/play/run.mjs cheer\n")
+    (world.tmp / "titled.sh").write_text(
+        "exec -a 'node scripts/play/run.mjs fumble' /bin/bash %s/renamed.sh fumble\n" % world.tmp)
+    shell = world.assistant("trap '/bin/bash %s/plain.sh & /bin/bash %s/titled.sh &' USR1; "
+                            "while :; do :; done" % (world.tmp, world.tmp))
     assert not _slow(shell)
     front = world.front()
     _until(lambda: _slow(shell))
@@ -496,6 +582,12 @@ def test_merge_quiet_slows_and_then_gives_full_speed_back(world):
     for pid in quiet.slowed_of(record):
         folder = quiet.folder_of(pid)
         assert folder is None or folder == within or folder.startswith(within + "/")
+    os.kill(shell, signal.SIGUSR1)
+    _until(lambda: all(f.exists() and len(f.read_text().split()) == 2 for f in pidfiles))
+    pids = [int(word) for f in pidfiles for word in f.read_text().split()]
+    # Born slow below the slowed shell, and freed while the shell stays slow.
+    _until(lambda: not any(_slow(pid) for pid in pids))
+    assert _slow(shell) and front.poll() is None
     world.finish()
     assert front.wait(timeout=30) == 7
     _until(lambda: not _slow(shell))

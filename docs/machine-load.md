@@ -473,6 +473,43 @@ a run of an older copy of this tool while it holds a place (it would count the
 slowed time against itself). Simulator apps are started by `launchd` and are not
 slowed; their `xcodebuild` is.
 
+**Who keeps full speed: plays that already hold themselves back.** Model
+Trains' check plays start fewer of themselves while a merge is tested, so
+slowing them too made them pay twice (27 to 28 Dec 2026: 34 of 136 passed plays
+in runs slowed at some point took 1.7 times their usual time or more, 0 of 51 in
+runs never slowed). The list is closed and short (`SELF_LIMITED`): `node`
+running, as its second word,
+`…/model-trains/.worktrees/<folder>/scripts/play/run.mjs` or
+`…/scripts/look/<name>.mjs`. **Only a command that takes one of the places it
+halves itself may be on it.** Only the play's own tree is left alone (the play,
+its browser, everything below); the shell and `pnpm` above it and the build or
+unit test beside it are slowed. A play started below work already slowed is born
+slow, so it is given full speed back at the next look (5 s, a little more on a
+loaded Mac). Its helpers whose parent has gone are remembered for the rest of
+the hold. `run.mjs start` (a hand-driven session, which takes no place) is
+slowed, and so is a leftover browser of a play Dark Army never saw. Words that
+cannot be read mean slowed. The words are read from the kernel at every look
+(`KERN_PROCARGS2`), never kept per pid: a shell becomes the play under the same
+pid and start time.
+
+`pnpm play` writes `node scripts/play/run.mjs <words>` over its own name
+(`process.title`, Model Trains' `scripts/elsewhere/ask.mjs`), so the program's
+name and first word are that whole line and what follows is leftovers. Such a
+line starting `node ` is split on spaces and judged by the same rules. The
+script is relative there, so a card folder with a space changes nothing; a title
+cut short, or naming a script by a path with a space, is slowed.
+
+**Watching it.** Before this landed, the last ten merges read (30 Dec 2026,
+`python3 tools/suite_line_report.py --merges 10 --since 2026-12-30T05:16:00`):
+`with the quiet: 10 merges, testing 8.0 min median, 2 with a red run`. After
+ten more merges, run it again with `--since` the landing time. Up to 3 min more
+in the median is accepted; past that, go back.
+
+**Going back.** Revert the merge of the card "Check plays keep full speed while
+Dark Army tests a merge". The next merge check already runs the old rule, with
+no rebuild. `quiet_merges: false` is **not** the way back: it stops slowing
+everybody.
+
 **The experiments** (27 Dec 2026, throwaway programs only, load 25 to 68).
 
 | Question | Answer |
@@ -538,7 +575,7 @@ key is renamed.
 
 | Card | Does | Does not |
 |---|---|---|
-| this one (7f2b6435) | slows what running cards of any project have going; owns the signal's shape | count or limit plays; touch model-trains |
+| this one (7f2b6435) | slows what running cards of any project have going, Model Trains' plays apart (*Who keeps full speed*); owns the signal's shape | count or limit plays; touch model-trains |
 | model-trains 943b32d3 | how many plays run: six, three while the signal stands (`front === true`, a live pid, `began` or `since` at most 3600 s old) | slow anything; change Dark Army |
 
 ## Sharing the long files
