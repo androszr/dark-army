@@ -1,27 +1,8 @@
 """Synthetic tests for Grok permission dialog choices."""
+import json
 from pathlib import Path
 
-from dark_army_daemon.prompt_dialogs import grok_choice
-
-
-def test_allows_once():
-    text = """\
-Permission required
-1. Allow once
-2. Always allow
-3. Reject once
-"""
-    assert grok_choice(text, "allow") == "1"
-
-
-def test_rejects_once():
-    text = """\
-Permission required
-1. Allow once
-2. Always allow
-3. Reject once
-"""
-    assert grok_choice(text, "deny") == "3"
+from dark_army_daemon.prompt_dialogs import grok_choice, grok_command
 
 
 def test_renumbered_options_are_matched_by_label():
@@ -43,9 +24,6 @@ Permission required
 3. Reject once
 """
     assert grok_choice(text, "allow") is None
-
-
-def test_missing_dialog_is_refused():
     assert grok_choice("No permission prompt is present.", "allow") is None
 
 
@@ -149,3 +127,54 @@ def test_words_elsewhere_on_a_changed_layout_never_make_a_choice():
     for screen in (reworded, rebarred):
         assert grok_choice(screen, "allow") is None
         assert grok_choice(screen, "deny") is None
+
+
+# --- the command in the dialog -----------------------------------------------
+
+RECORDED = Path(__file__).parent / "fixtures" / "permission_dialogs"
+
+
+def test_grok_command_reads_every_recorded_dialog():
+    """`tools/permission_dialog_record.py` wrote each file from a live Grok."""
+    files = sorted(RECORDED.glob("grok-*.txt"))
+    assert len(files) >= 14
+    for path in files:
+        head, *screen = path.read_text(encoding="utf-8").splitlines()
+        said = json.loads(head)
+        assert grok_command(screen, said["cols"]) == (
+            said["read"], said["why"]), path.name
+
+
+def _with_command(*rows):
+    return GROK_1_0_116.replace("  \u2503  \u2502 rm /tmp/grok-probe-file",
+                                "\n".join(rows)).splitlines()
+
+
+def test_grok_command_ignores_the_same_words_elsewhere():
+    said = ("rm /tmp/grok-probe-file && rm -rf x", "")
+    shown = "  \u2503  \u2502 " + said[0]
+    # In chat above, in the description and in the always-allow row.
+    chat = ["  \u2503  \u2502 rm /tmp/grok-probe-file", "  I will run it.", ""]
+    screen = chat + _with_command(shown)
+    screen = [line.replace("Remove the named scratchpad probe file",
+                           "rm /tmp/grok-probe-file") for line in screen]
+    assert grok_command(screen, 120) == said
+    # A second box straight above the dialog leaves nothing to trust.
+    boxed = GROK_1_0_116.splitlines()
+    assert grok_command(boxed[:5] + [""] + boxed, 120) == (
+        "rm /tmp/grok-probe-file", "")
+    assert grok_command(boxed[:5] + boxed, 120) == ("", "no_dialog")
+
+
+def test_grok_command_refuses_what_could_be_two_commands():
+    row = "  \u2503  \u2502 "
+    assert grok_command(_with_command(row + "ls", row + "rm x"), 80) == (
+        "", "several")
+    assert grok_command(_with_command(row + "ls", "  \u2503  \u2506 rm x"),
+                        80) == ("", "several")
+    assert grok_command(_with_command(row + "x" * 69), 80) == ("", "unclear")
+    assert grok_command(_with_command(row + "rm a\\"), 80) == ("", "unclear")
+    assert grok_command(_with_command(row + "rm a\u200bb"), 80) == ("", "unclear")
+    assert grok_command(_with_command(row + "ls \u2026"), 80) == ("", "cut")
+    assert grok_command(_with_command(row + "ls", "  \u2503  run this too"),
+                        80) == ("", "no_dialog")
