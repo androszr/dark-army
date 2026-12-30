@@ -1095,7 +1095,10 @@ read (`AskCards.swift`, `AskRules.swift`, `AskPress.swift`).
   failed the headline is "Your Mac is slow to answer" and the card says the
   answer is taking longer than usual. Needs you says the same with the same
   card, on the list and on the empty page, and a silent Mac is never "All
-  clear". Both pages count what they draw
+  clear". Needs you learns what time alone changes (the silence, a taken
+  answer's buttons, an old refusal) from a 5 s watch behind its list, never
+  from a clock around it (`docs/machine-load.md`, *Rules that keep Dark Army
+  quick*). Both pages count what they draw
   (`AskPress.waitingCount`): an entry a Dismiss hides is not counted.
 - **A held notification** (Catch up) whose ask is a permission or a single
   question draws that card at once, its buttons off and "Getting the

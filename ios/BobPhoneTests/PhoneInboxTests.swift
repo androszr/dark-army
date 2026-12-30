@@ -499,9 +499,13 @@ final class PhoneInboxTests: XCTestCase {
         XCTAssertTrue(transport.actions.isEmpty)
     }
 
+    /// The largest text draws, and the open page stays cheap. A clock around
+    /// its list once locked SwiftUI's layout for seconds on every answer from
+    /// the Mac, which no count of view bodies sees: the work itself is counted.
     func testMixedListRendersAtAccessibilityXXXL() throws {
-        let snap = try snapshot("""
+        let json = """
         {
+          "generated_at": 100, "state_digest": "d1",
           "agents": {"waiting": [
             {"session_id":"p1","nickname":"Perm","project":"P"}
           ]},
@@ -513,9 +517,21 @@ final class PhoneInboxTests: XCTestCase {
              "manual_steps":"a long check that must wrap on a small phone"}
           ]}
         }
-        """)
+        """
+        let record = PairingRecord(token: "needs-you-fixture", host: "10.0.0.2",
+                                   hosts: ["10.0.0.2"], port: 19875,
+                                   deviceId: "dev", relayKey: "", relayURL: "",
+                                   sendCtr: 0, recvCtr: 0, homeKey: "",
+                                   homeSendCtr: 0, homeRecvCtr: 0)
         let client = PhoneClient()
-        client.snapshot = snap
+        XCTAssertEqual(client.applyStateForTests(Data(json.utf8), record: record,
+                                                 route: .lan), .applied)
+        let automation = SpokenScreen.set(true)
+        defer {
+            VerdictHold.shared.undo(requestId: "pr")
+            client.receipts.forget()
+            if let automation { SpokenScreen.set(automation) }
+        }
         let router = PhoneSheetRouter()
         let view = NeedsYouView(client: client)
             .environmentObject(router)
@@ -533,6 +549,110 @@ final class PhoneInboxTests: XCTestCase {
         XCTAssertGreaterThan(host.view.bounds.height, 0)
         XCTAssertEqual(client.snapshot.decisionItems.count, 2)
         XCTAssertTrue(router.stack.isEmpty)
+
+        // One answer from the Mac that changes nothing, plain and then with
+        // the permission held behind Undo.
+        Self.letItGoQuiet()
+        try assertCheapAnswer("plain", client: client, record: record, host: host)
+        VerdictHold.shared.hold(requestId: "pr", behavior: "allow") {}
+        Self.letItGoQuiet()
+        try assertCheapAnswer("held behind Undo", client: client,
+                              record: record, host: host)
+        VerdictHold.shared.undo(requestId: "pr")
+
+        // The notice about a silent Mac comes and goes by itself.
+        func notice() -> Bool { Self.shows("Trying", in: window) }
+        XCTAssertFalse(notice())
+        client.status = .unreachable
+        SpokenScreen.wait { notice() }
+        XCTAssertTrue(notice(), "the silent notice did not appear")
+        client.status = .live
+        SpokenScreen.wait { !notice() }
+        XCTAssertFalse(notice(), "the silent notice did not leave")
+    }
+
+    /// Whether a drawn element says `words`. A list keeps the cell of a row
+    /// it removed, hidden, so a hidden view and what it holds do not count.
+    private static func shows(_ words: String, in element: Any, depth: Int = 0) -> Bool {
+        guard depth < 40, let object = element as? NSObject else { return false }
+        let view = object as? UIView
+        if let view, view.isHidden || view.alpha == 0 { return false }
+        if object.accessibilityLabel?.contains(words) == true { return true }
+        if let children = object.accessibilityElements, !children.isEmpty {
+            return children.contains { shows(words, in: $0, depth: depth + 1) }
+        }
+        return view?.subviews.contains { shows(words, in: $0, depth: depth + 1) } ?? false
+    }
+
+    /// A first draw goes on working off the main thread, and the counter is
+    /// the whole process's: waits for that to end, so an answer is read alone.
+    /// Ends well inside the five seconds a verdict is held.
+    private static func letItGoQuiet() {
+        let deadline = Date().addingTimeInterval(3)
+        var before = instructions()
+        repeat {
+            RunLoop.main.run(until: Date().addingTimeInterval(0.25))
+            let after = instructions()
+            if after - before < 100_000_000 { return }
+            before = after
+        } while Date() < deadline
+    }
+
+    private static let unchangedAnswer =
+        Data(#"{"unchanged": true, "state_digest": "d1", "generated_at": 101}"#.utf8)
+
+    private func assertCheapAnswer(_ name: String, client: PhoneClient,
+                                   record: PairingRecord,
+                                   host: UIViewController,
+                                   line: UInt = #line) throws {
+        let body = Self.unchangedAnswer
+        // Asked before the first reading: the check behind it runs a long
+        // loop once, which is not the answer's work.
+        let counts = Self.countsInstructions
+        let instructions = Self.instructions()
+        let time = Self.threadTime()
+        XCTAssertEqual(client.applyStateForTests(body, record: record, route: .lan),
+                       .unchanged, line: line)
+        host.view.layoutIfNeeded()
+        // The redraw an answer asks for can start well after a tenth of a
+        // second; half a second holds all of it.
+        RunLoop.main.run(until: Date().addingTimeInterval(0.5))
+        if counts {
+            let million = (Self.instructions() - instructions) / 1_000_000
+            print("needs-you \(name): \(million) million instructions")
+            XCTAssertLessThan(million, 2_000, "\(name): million instructions", line: line)
+        } else {
+            // A machine that does not count them: this thread's own time.
+            let milliseconds = Self.threadTime() - time
+            print("needs-you \(name): \(Int(milliseconds)) ms of the main thread")
+            XCTAssertLessThan(milliseconds, 1_500, "\(name): ms", line: line)
+        }
+    }
+
+    /// The process's retired instructions (`ri_instructions` of
+    /// `proc_pid_rusage`, flavor 4), or 0 where they are not counted.
+    private static func instructions() -> UInt64 {
+        typealias Usage = @convention(c) (Int32, Int32, UnsafeMutableRawPointer) -> Int32
+        // RTLD_DEFAULT: the simulator's SDK does not declare the call.
+        guard let found = dlsym(UnsafeMutableRawPointer(bitPattern: -2),
+                                "proc_pid_rusage") else { return 0 }
+        let usage = unsafeBitCast(found, to: Usage.self)
+        var words = [UInt64](repeating: 0, count: 64)
+        let read = words.withUnsafeMutableBytes { usage(getpid(), 4, $0.baseAddress!) }
+        // Two words of uuid, then `ri_instructions` is the thirtieth.
+        return read == 0 ? words[31] : 0
+    }
+
+    /// Checked over a known loop: a counter that stays at 0 decides nothing.
+    private static let countsInstructions: Bool = {
+        let before = instructions()
+        var sum = 0
+        for step in 0..<1_000_000 { sum &+= step }
+        return withExtendedLifetime(sum) { instructions() > before }
+    }()
+
+    private static func threadTime() -> Double {
+        Double(clock_gettime_nsec_np(CLOCK_THREAD_CPUTIME_ID)) / 1_000_000
     }
 
     // MARK: - routing helper
