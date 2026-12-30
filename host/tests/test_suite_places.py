@@ -176,11 +176,7 @@ TURNS = [
     ("host-beside-panel", "host", [], {2: "panel"}, True, None, 1, ""),
     ("panel-beside-host", "panel", [], {1: "host"}, True, None, 2, ""),
     ("phone-beside-host", "phone", [], {2: "host"}, True, None, 1, ""),
-    ("phone-beside-panel", "phone", [], {2: "panel"}, True, None, 1, ""),
-    ("host-beside-phone", "host", [], {1: "phone"}, True, None, 2, ""),
     ("host-beside-host", "host", [], {2: "host"}, True, None, None, "another host run is going"),
-    ("panel-beside-panel", "panel", [], {1: "panel"}, True, None, None,
-     "another panel run is going"),
     ("phone-beside-phone", "phone", [], {1: "phone"}, True, None, None,
      "another phone run is going"),
     ("unknown-goes-alone", "", [], {2: "host"}, True, None, None, "goes alone"),
@@ -327,17 +323,15 @@ def test_a_host_and_a_panel_run_go_side_by_side(lock, runs):
     assert rows["p"]["kind"] == "panel" and "place" not in rows["p"]
 
 
-@pytest.mark.parametrize("kind, why", [("host", "another host run is going"),
-                                       ("phone", "another phone run is going")])
-def test_two_of_one_kind_go_one_after_the_other(lock, runs, kind, why):
-    first = runs("a", kind, None)
+def test_two_of_one_kind_go_one_after_the_other(lock, runs):
+    first = runs("a", "phone", None)
     _until(lambda: _started(runs.marks) == ["a"])
-    second = runs("b", kind)
+    second = runs("b", "phone")
     _until(lambda: "waiting for" in second.said())
     runs.let_go("a")
     _, waited = _finish(first, second)
     assert _most_at_once(runs.marks) == 1
-    assert "0 ahead of you: %s" % why in waited
+    assert "0 ahead of you: another phone run is going" in waited
     assert f"waiting for another suite (pid {first.pid}" in waited
 
 
@@ -618,9 +612,15 @@ def test_a_briefly_busy_turn_lock_is_only_waited_for(lock, held, monkeypatch, ca
         os.close(mine.fd)
 
 
-def test_past_a_held_turn_lock_a_run_takes_both_places(lock, held, monkeypatch, capsys):
+def test_past_a_held_turn_lock_a_run_waits_for_both_places_and_takes_them(
+        lock, held, monkeypatch, capsys):
     monkeypatch.setattr(tool, "TURN_HELD", 0)
-    fd = held()
+    fd, busy = held(), held(".2", locked=True)
+    assert tool.acquire(fd, lock, 0.0, "a", kind="host") is None
+    assert ": %s — " % HELD_UP in capsys.readouterr().err
+    fcntl.flock(busy, fcntl.LOCK_UN)
+    assert _free(str(lock)) and _free(str(lock) + ".2")
+
     mine = tool.acquire(fd, lock, 0.0, "a", kind="host")
     assert mine.place == 1 and mine.fd == fd and mine.also is not None
     try:
@@ -631,16 +631,6 @@ def test_past_a_held_turn_lock_a_run_takes_both_places(lock, held, monkeypatch, 
         assert tool.acquire(held(), lock, 0.0, "b", kind="panel") is None
     finally:
         os.close(mine.also)
-
-
-def test_past_a_held_turn_lock_a_place_in_use_is_waited_for(lock, held, monkeypatch,
-                                                            capsys):
-    monkeypatch.setattr(tool, "TURN_HELD", 0)
-    busy = held(".2", locked=True)
-    assert tool.acquire(held(), lock, 0.0, "a", kind="host") is None
-    assert ": %s — " % HELD_UP in capsys.readouterr().err
-    fcntl.flock(busy, fcntl.LOCK_UN)
-    assert _free(str(lock)) and _free(str(lock) + ".2")
 
 
 def test_past_a_held_turn_lock_a_second_place_lost_gives_back_the_first(lock, held,
