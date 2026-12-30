@@ -172,7 +172,8 @@ PLAY = [(21, 20, "node", TRAINS), (22, 21, "/opt/bin/node", TRAINS),
         (27, 26, "Google Chrome", TRAINS)]
 ALIKE = [(20, 13, "node", TRAINS), (30, 13, "node", TRAINS), (31, 13, "node", TRAINS),
          (32, 13, "node", "/p/other/.worktrees/card-12345678"), (33, 13, "node", TRAINS),
-         (34, 13, "zsh", TRAINS), (35, 13, "node scripts/play/run.mjs start", TRAINS)]
+         (34, 13, "zsh", TRAINS), (35, 13, "node scripts/play/run.mjs start", TRAINS),
+         (36, 13, "node", TRAINS)]
 WORDS = {14: ["node", "scripts/build.mjs"],
          20: ["node", "/x/bin/pnpm", "play", "all"],
          21: ["node", "scripts/play/run.mjs", "all"],
@@ -181,6 +182,7 @@ WORDS = {14: ["node", "scripts/build.mjs"],
          30: ["node", "/x/bin/vitest", "run", "scripts/look/marks.test.mjs"],
          31: ["node", "scripts/play/run.mjs", "start"],
          32: ["node", "scripts/play/run.mjs", "all"],
+         36: ["node", "scripts/look/screen.mjs"],  # takes no place
          34: ["/bin/zsh", "-c", "node scripts/play/run.mjs all"],
          # A title written over the words (`pnpm play`): what follows is leftovers.
          26: ["node scripts/play/run.mjs fumble", "USER=me", ""],

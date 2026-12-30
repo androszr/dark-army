@@ -489,8 +489,9 @@ in runs slowed at some point took 1.7 times their usual time or more, 0 of 51 in
 runs never slowed). The list is closed and short (`SELF_LIMITED`): `node`
 running, as its second word,
 `…/model-trains/.worktrees/<folder>/scripts/play/run.mjs` or
-`…/scripts/look/<name>.mjs`. **Only a command that takes one of the places it
-halves itself may be on it.** Only the play's own tree is left alone (the play,
+`…/scripts/look/speed.mjs` or `…/same.mjs`. **Only a command that takes one of
+the places it halves itself may be on it**, so any other `look` script is
+slowed. Only the play's own tree is left alone (the play,
 its browser, everything below); the shell and `pnpm` above it and the build or
 unit test beside it are slowed. A play started below work already slowed is born
 slow, so it is given full speed back at the next look (5 s, a little more on a

@@ -73,9 +73,10 @@ CARD_DIR = "/.worktrees/"
 CARD_FOLDER = re.compile(r"^(.*/\.worktrees/[^/]+)")
 CARD_ID = re.compile(r"/\.worktrees/card-([0-9a-f]{8})(?:/|$)")
 #: The scripts whose runs keep full speed, by whole path. Only a command that
-#: takes one of the places it halves itself while a merge is tested may be on it.
+#: takes one of the places it halves itself while a merge is tested may be on it,
+#: so the two `look` checks are named: a new one is slowed until it is added.
 SELF_LIMITED = re.compile(
-    r".*/model-trains/\.worktrees/[^/]+/scripts/(?:(?P<play>play/run)|look/[^/]+)\.mjs")
+    r".*/model-trains/\.worktrees/[^/]+/scripts/(?:(?P<play>play/run)|look/(?:speed|same))\.mjs")
 
 
 # -- what the kernel is asked ----------------------------------------------------
