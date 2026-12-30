@@ -16,8 +16,9 @@ import SwiftUI
 /// Type is asked for through `Theme.mono` alone, so this app's Dynamic Type
 /// contract holds.
 ///
-/// This app never sets `\.agentChatterRunning`: its default is on, and a
-/// backgrounded app draws nothing anyway.
+/// `CommChatView` turns `\.agentChatterRunning` off while its chat cannot be
+/// seen (another tab, or the app not active); everywhere else the default, on,
+/// stands.
 enum AgentChatter {
 
     /// What is being waited on. The raw value is the seed's namespace and

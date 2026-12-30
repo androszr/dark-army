@@ -45,6 +45,10 @@ final class ChatHoldsStillTests: XCTestCase {
         @Published var session: String?
         /// The agent sheet's chat: its field's place and its step line.
         var agentSheet = false
+        /// Whether the chat's tab is the one showing.
+        @Published var selected = true
+        /// The person's text size.
+        @Published var textSize = DynamicTypeSize.large
     }
 
     private struct Hosted: View {
@@ -56,12 +60,16 @@ final class ChatHoldsStillTests: XCTestCase {
             VStack(spacing: 0) {
                 Color.clear.frame(height: around.above)
                 CommChatView(client: client, session: around.session ?? session,
-                             selected: true,
+                             selected: around.selected,
                              status: "ready", echoes: around.echoes, name: "Holds",
                              typing: around.typing, checking: around.checking,
                              asksInField: around.agentSheet, showsStep: around.agentSheet)
                 Color.clear.frame(height: around.keyboard)
             }
+            // A hosting controller a test makes is not `.active` by itself,
+            // and the lights would rest.
+            .environment(\.scenePhase, .active)
+            .environment(\.dynamicTypeSize, around.textSize)
         }
     }
 
@@ -124,6 +132,81 @@ final class ChatHoldsStillTests: XCTestCase {
         client.snapshot = snap
     }
 
+    private static let cardID = "3c4112cd-0000-4000-a000-000000000000"
+
+    private func board(_ client: PhoneClient, title: String) {
+        var card = BoardCard()
+        card.id = Self.cardID
+        card.title = title
+        var snap = client.snapshot
+        snap.generatedAt += 1
+        snap.board.cards = [card]
+        client.snapshot = snap
+    }
+
+    /// A check-in that brought nothing new.
+    private func refresh(_ client: PhoneClient) {
+        var snap = client.snapshot
+        snap.generatedAt += 1
+        client.snapshot = snap
+    }
+
+    /// How many rows `change` made the chat draw again.
+    private func drawnRows(_ chat: Chat, _ change: () -> Void) -> Int {
+        let before = CommChatView.rowsDrawn
+        change()
+        settle(chat.view)
+        return CommChatView.rowsDrawn - before
+    }
+
+    private func looping(_ view: UIView) -> Int {
+        all(LayerLoopView.self, in: view).filter(\.isLooping).count
+    }
+
+    private func spoken(_ view: UIView) -> String {
+        var out: [String] = []
+        BoardStageScreenTests.elements(view) { object in
+            if let label = object.accessibilityLabel, !label.isEmpty { out.append(label) }
+        }
+        return out.joined(separator: "\n")
+    }
+
+    private struct Decorations: View {
+        @ObservedObject var around: Around
+
+        var body: some View {
+            VStack {
+                CommPhoneSweep(phase: .working, ticking: around.selected)
+                WorkPhoneLiveDot(pulsing: true)
+                    .environment(\.agentChatterRunning, around.selected)
+            }
+            .environment(\.scenePhase, .active)
+        }
+    }
+
+    /// The header's sweep and the work card's live dot, mounted once: they
+    /// loop while shown and rest when not, and wake no clock either way.
+    private func assertDecorationsLoopAndRest() throws {
+        let around = Around()
+        let host = UIHostingController(rootView: Decorations(around: around))
+        let scene = try XCTUnwrap(UIApplication.shared.connectedScenes
+            .compactMap { $0 as? UIWindowScene }.first)
+        let window = UIWindow(windowScene: scene)
+        window.frame = CGRect(x: 0, y: 0, width: 390, height: 120)
+        window.rootViewController = host
+        window.makeKeyAndVisible()
+        windows.append(window)
+        settle(host.view)
+        XCTAssertEqual(looping(host.view), 2, "the sweep and the live dot are not looping")
+        let ticks = CommChatView.ticks
+        turn(0.3)
+        XCTAssertEqual(CommChatView.ticks, ticks, "a decoration woke a clock")
+        around.selected = false
+        settle(host.view)
+        XCTAssertEqual(looping(host.view), 0, "a decoration kept looping out of sight")
+        window.isHidden = true
+    }
+
     private func turn(_ seconds: TimeInterval) {
         RunLoop.main.run(until: Date().addingTimeInterval(seconds))
     }
@@ -162,9 +245,11 @@ final class ChatHoldsStillTests: XCTestCase {
     }
 
     private func open(_ count: Int = 45, running: Bool = false,
-                      list: [ConversationTurn]? = nil, agentSheet: Bool = false) throws -> Chat {
+                      list: [ConversationTurn]? = nil, agentSheet: Bool = false,
+                      card: String? = nil) throws -> Chat {
         let client = PhoneClient()
         feed(client, running: running)
+        if let card { board(client, title: card) }
         hold(client, list ?? turns(count), reset: true)
         let around = Around()
         around.agentSheet = agentSheet
@@ -505,26 +590,50 @@ final class ChatHoldsStillTests: XCTestCase {
     // MARK: - Follows
 
     func testAtTheBottomTenMessagesAreFollowed() throws {
-        let chat = try open()
+        let before = SpokenScreen.set(true)
+        defer { SpokenScreen.set(before ?? false) }
+        var list = turns(45)
+        list[43].text = "Card 3c4112cd is ready."
+        list[43].names = [CommChat.NameRef(code: "3c4112cd", id: Self.cardID,
+                                           name: "Old name")]
+        let chat = try open(list: list, card: "First title")
+
+        // A row is drawn again only when something it shows has changed.
+        XCTAssertEqual(drawnRows(chat) { refresh(chat.client) }, 0,
+                       "a check-in that changed nothing drew rows again")
+        // Between two of the person's messages: a run of its own.
+        list[41].text += " Changed."
+        XCTAssertEqual(drawnRows(chat) { hold(chat.client, list, reset: true) }, 1,
+                       "one changed message")
+        XCTAssertEqual(drawnRows(chat) { board(chat.client, title: "Second title") }, 1,
+                       "a renamed card")
+        XCTAssertTrue(spoken(chat.view).contains("Second title"),
+                      "the new name is not on the page")
+        XCTAssertGreaterThanOrEqual(
+            drawnRows(chat) { chat.around.textSize = .xxxLarge }, CommChat.shownAtFirst,
+            "larger text did not draw every row again")
+        chat.around.textSize = .large
+        settle(chat.view)
+        rest(chat.scroll)
+
         let worked = CommChatView.worked
         assertFollows(chat, "ten in a row") {
             for n in 1...10 {
-                hold(chat.client, plus(turns(45), n))
+                hold(chat.client, plus(list, n))
                 settle(chat.view, 3)
             }
         }
         // Turns, bubbles, names and receipts: one set for each message,
         // however often the chat was redrawn.
         XCTAssertLessThanOrEqual(CommChatView.worked - worked, 10 * 4)
-    }
 
-    func testAtTheBottomAPermissionAndTheKeyboardAreFollowed() throws {
-        let chat = try open()
-        assertFollows(chat, "a permission") { feed(chat.client, running: false, permissions: 1) }
-        assertFollows(chat, "the keyboard") {
-            chat.around.keyboard = 300
-            chat.around.typing = true
-        }
+        let shape = try XCTUnwrap(try JSONDecoder().decode(
+            CommChat.Shape.self,
+            from: Data(#"{"kind": "milestone", "title": "Built", "body": "Checked."}"#.utf8)))
+        var carded = plus(list, 10)
+        carded.append(ConversationTurn(seq: 55, kind: "agent", ts: now, text: words(55),
+                                       shape: shape))
+        assertFollows(chat, "a card") { hold(chat.client, carded) }
     }
 
     func testAtTheBottomAGrowingReplyIsFollowed() throws {
@@ -537,10 +646,34 @@ final class ChatHoldsStillTests: XCTestCase {
                 settle(chat.view, 3)
             }
         }
+        assertFollows(chat, "a permission") { feed(chat.client, running: false, permissions: 1) }
+        assertFollows(chat, "the keyboard") {
+            chat.around.keyboard = 300
+            chat.around.typing = true
+        }
     }
 
     func testAtTheBottomToolStepsAndTheirReceiptAreFollowed() throws {
         let chat = try open(running: true)
+
+        // The agent works and nothing arrives: the caret is moved by the
+        // phone's graphics system, and only the seconds wake the page.
+        XCTAssertGreaterThan(looping(chat.view), 0, "the caret is not looping")
+        let drawn = CommChatView.rowsDrawn, ticks = CommChatView.ticks
+        turn(1)
+        XCTAssertEqual(CommChatView.rowsDrawn - drawn, 0, "working drew rows again")
+        XCTAssertLessThanOrEqual(CommChatView.ticks - ticks, 2, "working woke the page")
+        // Another tab: everything rests.
+        chat.around.selected = false
+        settle(chat.view)
+        XCTAssertEqual(looping(chat.view), 0, "a light kept looping out of sight")
+        let resting = CommChatView.ticks
+        turn(1)
+        XCTAssertEqual(CommChatView.ticks - resting, 0, "a clock woke out of sight")
+        chat.around.selected = true
+        settle(chat.view)
+        try assertDecorationsLoopAndRest()
+
         var list = turns(45)
         assertFollows(chat, "steps") {
             for i in 0..<4 {
@@ -554,21 +687,6 @@ final class ChatHoldsStillTests: XCTestCase {
             hold(chat.client, plus(list, 1))
             feed(chat.client, running: false)
         }
-    }
-
-    func testAtTheBottomACardIsFollowed() throws {
-        let chat = try open()
-        let shape = try XCTUnwrap(try JSONDecoder().decode(
-            CommChat.Shape.self,
-            from: Data(#"{"kind": "milestone", "title": "Built", "body": "Checked."}"#.utf8)))
-        var list = turns(45)
-        list.append(ConversationTurn(seq: 45, kind: "agent", ts: now, text: words(45),
-                                     shape: shape))
-        assertFollows(chat, "a card") { hold(chat.client, list) }
-    }
-
-    func testAtTheBottomTheWorkingLineIsFollowed() throws {
-        let chat = try open()
         assertFollows(chat, "the working line") { feed(chat.client, running: true) }
         assertFollows(chat, "the line going") { feed(chat.client, running: false) }
     }

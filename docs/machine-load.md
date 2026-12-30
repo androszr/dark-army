@@ -121,6 +121,16 @@ taking `main` in conflicts with one, keep `main`'s side and fit the card to it.
 - **A closed Settings window is empty**, and the list published for Lead Agents
   is looked at 2 s after a setting moved but 15 s after any other live update.
 - **The panel suite is split and its windows stay hidden**, below.
+- **The phone's chat holds to the same rules** (30 Dec 2026). A message row
+  (`ChatRow`, `ios/BobPhone/CommChatView.swift`) is drawn again only when
+  something it shows changed, so **a new thing a row draws goes into
+  `ChatRowFacts`**; and its lights run on the phone's `LayerLoop` and rest
+  out of sight. Before, on a long made-up chat (Mac simulator, optimised
+  build, millions of instructions): a check-in that changed nothing 754, and
+  3,169 with earlier messages open; five seconds of an agent working with
+  nothing arriving 1,308; Chat to Queue and back 16,769. With both repairs:
+  202, 753, 298 and 3,779. Opening a chat and scrolling it did not get
+  faster. `ChatHoldsStillTests` counts the rows drawn and the clocks woken.
 
 ## Two test runs at most
 
