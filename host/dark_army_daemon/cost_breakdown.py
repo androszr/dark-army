@@ -151,7 +151,19 @@ def role_of(*, noted: str = "", title: str = "", phase: str = "",
     return "no_card"
 
 
-def _bindings(session_id: str, board: dict) -> list:
+def _reported_cards(board: dict) -> dict:
+    """`{session_id: {card_id: ts}}`: when each session first reported a step
+    on each card, folded once so no session walks every report again."""
+    out: dict = {}
+    for card_id, rows in (board.get("steps") or {}).items():
+        for row in rows:
+            ts = float(row.get("ts") or 0.0)
+            first = out.setdefault(str(row.get("session_id") or ""), {})
+            first[card_id] = min(ts, first.get(card_id, ts))
+    return out
+
+
+def _bindings(session_id: str, board: dict, reported: dict) -> list:
     """`(card_id, phase, bound_at)` for each card the session worked, oldest
     first: its run rows, plus a later card it only reported a step on (a batch
     session keeps one run row and moves on)."""
@@ -160,13 +172,9 @@ def _bindings(session_id: str, board: dict) -> list:
            for r in (board.get("sessions") or {}).get(session_id) or ()
            if r.get("card_id")]
     seen = {c for c, _p, _t in out}
-    first: dict = {}
-    for card_id, rows in (board.get("steps") or {}).items():
-        for row in rows:
-            if row.get("session_id") == session_id and card_id not in seen:
-                ts = float(row.get("ts") or 0.0)
-                first[card_id] = min(ts, first.get(card_id, ts))
-    out += [(card_id, "implementation", ts) for card_id, ts in first.items()]
+    out += [(card_id, "implementation", ts)
+            for card_id, ts in (reported.get(session_id) or {}).items()
+            if card_id not in seen]
     return sorted(out, key=lambda b: b[2])
 
 
@@ -221,6 +229,7 @@ def facts(rows: list, *, noted: dict, board: dict, live_titles: dict,
     by_short = board.get("cards_by_short") or {}
     slices, titles, split_unknown = [], {}, 0
     bindings: dict = {}
+    reported = _reported_cards(board)
     for row in rows:
         session_id = str(row.get("session_id") or "")
         slot = float(row.get("slot") or 0)
@@ -231,7 +240,7 @@ def facts(rows: list, *, noted: dict, board: dict, live_titles: dict,
                  or str(row.get("title") or "").strip())
         cwd = str(row.get("cwd") or "")
         if session_id not in bindings:
-            bindings[session_id] = _bindings(session_id, board)
+            bindings[session_id] = _bindings(session_id, board, reported)
         card_id, phase = _binding_at(bindings[session_id], slot)
         role = role_of(noted=noted.get(session_id, ""), title=title,
                        phase=phase, cwd=cwd,
