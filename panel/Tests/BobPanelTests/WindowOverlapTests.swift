@@ -145,18 +145,22 @@ final class WindowOverlapTests: XCTestCase {
             } }
         }
         defer { window.close() }
+        DemoWindow.startAccessibility()
         /// The one window dragged to `width`: every button inside it, none on
         /// another.
         func holds(_ width: CGFloat, filtered: Bool) {
             state.projectFilter = filtered ? ["alpha"] : []
             shown.width = width
-            window.settle(0.6)
+            let segments = width >= WindowLayout.menuBarSegmentsFrom
+            window.rest(hold: 0.09) {
+                let end = buttons(in: window).map(\.frame.maxX).max() ?? 0
+                return abs(end - width) < 40 && window.says("Lines") == segments
+            }
             let how = "\(width) \(filtered ? "one project" : "all projects")"
             let all = buttons(in: window)
             XCTAssertGreaterThan(all.count, 4, how)
             XCTAssertTrue(window.says("View"), "the menu is still named, \(how)")
-            XCTAssertEqual(window.says("Lines"),
-                           width >= WindowLayout.menuBarSegmentsFrom, how)
+            XCTAssertEqual(window.says("Lines"), segments, how)
             XCTAssertEqual(overlaps(all), [], how)
             for button in all {
                 XCTAssertGreaterThanOrEqual(button.frame.minX, -1, "\(how) \(button.label)")
@@ -164,16 +168,14 @@ final class WindowOverlapTests: XCTestCase {
                                          "\(how) \(button.label) \(button.frame)")
             }
         }
-        holds(width, filtered: false)
-        holds(width, filtered: true)
-        holds(760, filtered: false)
-        holds(760, filtered: true)
-        holds(800, filtered: false)
-        holds(800, filtered: true)
-        holds(850, filtered: false)
-        holds(850, filtered: true)
-        holds(900, filtered: false)
-        holds(900, filtered: true)
+        // The narrowest of each of the bar's steps: a wider bar of the same
+        // step only has more room. No width twice running, so each is waited
+        // for by where the bar ends.
+        for filtered in [false, true] {
+            holds(width, filtered: filtered)
+            holds(WindowLayout.compactToolbarBelow, filtered: filtered)
+            holds(WindowLayout.menuBarSegmentsFrom, filtered: filtered)
+        }
     }
 
     /// The goal, the project and Ship on the board, with names of forty
