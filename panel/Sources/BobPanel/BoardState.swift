@@ -868,6 +868,23 @@ final class BoardState: ObservableObject {
     @Published var epicFolds: Set<String> = []
     /// The epic whose heading is showing its name field.
     @Published var renamingEpic: String?
+    /// Whether Prep and Backlog are drawn in epic boxes (Settings ▸ Board ▸
+    /// Show cards in epics; the toolbar's View menu). Held by the menu bar and
+    /// carried here off its push.
+    @Published var showsEpics = true
+
+    /// The epics the board is cut into: none while they are hidden, which
+    /// draws every row as one flat list and leaves the folds as they were.
+    func epicIds(of board: Board) -> Set<String> {
+        showsEpics ? Set(board.epics.map(\.id)) : []
+    }
+
+    func setShowsEpics(_ on: Bool) {
+        guard showsEpics != on else { return }
+        showsEpics = on
+        // A name being typed on a heading goes with the heading.
+        if !on { renamingEpic = nil }
+    }
     /// The drag hover target and its drop-time latch. A plain `let`: its
     /// changes fan out per row (`BoardRowDrag`) and never publish this object.
     let drag = BoardDragState()

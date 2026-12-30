@@ -22,6 +22,7 @@ import pathlib
 import subprocess
 import sys
 import tempfile
+import time
 from unittest import mock
 
 import pytest
@@ -586,3 +587,43 @@ def test_the_installed_bytes_exempt_an_instruction_file_too(project):
     assert _run_process(_read(root, ".claude/skills/buildidea/SKILL.md"), home) == ("", 0)
     out, _ = _run_process(_read(root, "big.py"), home)
     assert _deny(out)["permissionDecision"] == "deny"
+
+
+# --- a browser in a home-made box ---------------------------------------------
+# real-keychain: command strings for the guard to read; nothing is started.
+
+_CHROME = "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome"
+
+
+@pytest.mark.parametrize("tool, command, refused", [
+    ("Bash", "cat > t.sh <<'EOF'\nsandbox-exec -f p.sb '%s' --headless\nEOF\nbash t.sh"
+     % _CHROME, True),
+    ("Bash", "sandbox-exec -f p.sb '%s' --headless about:blank" % _CHROME, True),
+    ("shell", ["bash", "-lc", "cd /tmp && sandbox-exec -p x '%s'" % _CHROME], True),
+    ("Bash", "grep -rn 'sandbox-exec.*Google Chrome.app/Contents/MacOS/' plans", False),
+    ("Bash", "python3 -I host/dark_army_daemon/boxed_browser.py run "
+     "--profile sandbox-exec.sb -- '%s' --headless" % _CHROME, False),
+    ("Bash", "'%s' --headless=new --dump-dom about:blank" % _CHROME, False),
+    ("Bash", "# %s\npython3 -I boxed_browser.py ask --profile p; for i in 1 2; do "
+     "timeout 9 sandbox-exec -f p '%s'; done" % ("'a=" * 50000, _CHROME), True),
+    ("Bash", "cd /x && grep -rn 'sandbox-exec' . | grep 'Google Chrome.app/Contents/MacOS/'",
+     False),
+], ids=["heredoc", "direct", "codex-list", "grep", "asks-first", "no-box",
+        "loop-beside-asking", "cd-and-grep"])
+def test_a_browser_in_a_box_is_refused(project, tool, command, refused):
+    root, home = project
+    payload = _bash(root, command, tool=tool)
+    out = io.StringIO()
+    with mock.patch.dict(os.environ, _environment(home), clear=True), \
+            mock.patch.object(sys, "stdin", io.StringIO(json.dumps(payload))), \
+            contextlib.redirect_stdout(out):
+        began = time.process_time()
+        shunt_hook.main()
+    # The long line of quotes: a pattern with no bound takes far longer.
+    assert time.process_time() - began < 10
+    if not refused:
+        assert out.getvalue() == ""
+        return
+    verdict = _deny(out.getvalue())
+    assert verdict["permissionDecision"] == "deny"
+    assert "boxed_browser.py run" in verdict["permissionDecisionReason"]

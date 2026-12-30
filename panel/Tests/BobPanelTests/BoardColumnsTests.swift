@@ -12,19 +12,19 @@ final class BoardColumnsTests: XCTestCase {
     }
 
     func testTheOrderAndTheTableOfWidths() {
-        XCTAssertEqual(Rule.order, ["in_progress", "queue", "done", "backlog", "prep"])
+        XCTAssertEqual(Rule.order, ["prep", "backlog", "queue", "in_progress", "done"])
         for width in [1200.0, 1440] {
             XCTAssertEqual(shape(width), .columns(open: Rule.order, strips: []))
         }
         for width in [1160.0, 1100] {
             XCTAssertEqual(shape(width), .columns(
-                open: ["in_progress", "queue", "done", "backlog"], strips: ["prep"]))
+                open: ["backlog", "queue", "in_progress", "done"], strips: ["prep"]))
         }
-        XCTAssertEqual(shape(970), .columns(open: ["in_progress", "queue", "done"],
-                                            strips: ["backlog", "prep"]))
+        XCTAssertEqual(shape(970), .columns(open: ["queue", "in_progress", "done"],
+                                            strips: ["prep", "backlog"]))
         for width in [820.0, 760, 672] {
             XCTAssertEqual(shape(width), .columns(open: ["in_progress", "done"],
-                                                  strips: ["queue", "backlog", "prep"]))
+                                                  strips: ["prep", "backlog", "queue"]))
         }
         for width in [671.0, 618, 600] { XCTAssertEqual(shape(width), .stage) }
         XCTAssertEqual(shape(1400, narrow: true), .stage)
@@ -39,13 +39,13 @@ final class BoardColumnsTests: XCTestCase {
                        .columns(open: [], strips: Rule.order))
         // A fold makes the room the width rule would have taken.
         XCTAssertEqual(shape(1100, folded: ["queue"]), .columns(
-            open: ["in_progress", "done", "backlog", "prep"], strips: ["queue"]))
+            open: ["prep", "backlog", "in_progress", "done"], strips: ["queue"]))
         XCTAssertEqual(shape(1160, last: "prep"), .columns(
-            open: ["in_progress", "queue", "done", "prep"], strips: ["backlog"]))
+            open: ["prep", "queue", "in_progress", "done"], strips: ["backlog"]))
         XCTAssertEqual(shape(970, last: "backlog"), .columns(
-            open: ["in_progress", "done", "backlog"], strips: ["queue", "prep"]))
+            open: ["backlog", "in_progress", "done"], strips: ["prep", "queue"]))
         XCTAssertEqual(shape(820, last: "prep"), .columns(
-            open: ["in_progress", "done", "prep"], strips: ["queue", "backlog"]))
+            open: ["prep", "in_progress", "done"], strips: ["backlog", "queue"]))
     }
 
     func testTheColumnsFillTheRoomAndNeverMore() {
@@ -65,8 +65,8 @@ final class BoardColumnsTests: XCTestCase {
 
     func testADropSaysWhatItDoes() {
         XCTAssertEqual(Rule.order.map { Rule.dropWords($0, launching: true) },
-                       ["Drop to start", "Add to the queue", "Mark as done",
-                        "Move to Backlog", "Move to Prep"])
+                       ["Move to Prep", "Move to Backlog", "Add to the queue",
+                        "Drop to start", "Mark as done"])
         XCTAssertEqual(Rule.dropWords("in_progress", launching: false), "Move to In progress")
     }
 

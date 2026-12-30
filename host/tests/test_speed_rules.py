@@ -61,6 +61,14 @@ def test_the_board_sleeps_out_of_sight():
     board = _code(PANEL / "BoardView.swift")
     assert "NearbyLines(height:" in board and "BoardVisible.near(" in board, RULES
     assert _code(PANEL / "BoardBeside.swift").count("func explicitAlignment(") == 2, RULES
+    # A queued card that did not change is not redrawn, and comparing it works
+    # out no column it is not part of.
+    queue = _code(PANEL / "BoardQueueRow.swift")
+    assert "BoardVisible.near(" in queue, RULES
+    assert re.search(r"BoardQueueCell\((?:(?!ForEach).)*?\)\s*\.equatable\(\)", queue, re.S), RULES
+    places = _code(PANEL / "BoardCardActions.swift")
+    places = places[places.index("func columnPlaces("):].split("{\n", 1)[1]
+    assert places.lstrip().startswith("if card.isQueued { return [] }"), RULES
 
 
 def test_the_maps_clock_draws_only_what_flies():

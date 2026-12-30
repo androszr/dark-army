@@ -156,14 +156,21 @@ struct LookSegments: View {
     @Binding var choice: String
     /// A number under each name, by id; empty draws the names alone.
     var counts: [String: String]
+    /// A count beside a name on the same line, by id (the Chief Agent's
+    /// Queue): coral while it calls and its segment is not the chosen one.
+    var badges: [String: ChiefPaneRules.Badge]
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @Environment(\.colorScheme) private var scheme
+    @Environment(\.colorSchemeContrast) private var contrast
+    @Environment(\.lookOptions) private var options
 
     init(items: [(id: String, title: String)], choice: Binding<String>,
-         counts: [String: String] = [:]) {
+         counts: [String: String] = [:],
+         badges: [String: ChiefPaneRules.Badge] = [:]) {
         self.items = items
         self._choice = choice
         self.counts = counts
+        self.badges = badges
     }
 
     var body: some View {
@@ -200,11 +207,12 @@ struct LookSegments: View {
         let on = choice == id
         let shape = RoundedRectangle(cornerRadius: Look.Size.target / 2, style: .continuous)
         let count = counts[id]
+        let badge = badges[id]
         let button = DecryptButton {
             choice = id
         } label: {
             VStack(spacing: 0) {
-                Text(title)
+                words(title, badge: badge, on: on)
                     .lookFont(.detail, .semibold)
                     .fixedSize(horizontal: count != nil, vertical: true)
                 if let count {
@@ -230,9 +238,21 @@ struct LookSegments: View {
                 button.buttonStyle(.borderless)
             }
         }
-        .accessibilityLabel(count.flatMap { Int($0) }
+        .accessibilityLabel(badge?.spoken ?? count.flatMap { Int($0) }
             .map { "\(title), \(BoardStage.spokenCount($0))" } ?? title)
         .accessibilityAddTraits(on ? .isSelected : [])
+    }
+
+    /// The name, and its badge on the same wrapping line. On the chosen
+    /// segment the number takes the segment's own ink: coral on the dark
+    /// chip does not reach 4.5 to 1.
+    private func words(_ title: String, badge: ChiefPaneRules.Badge?, on: Bool) -> Text {
+        guard let badge, !badge.count.isEmpty else { return Text(title) }
+        let number = badge.calls && !on
+            ? Text(badge.count).foregroundColor(Look.needsYou.color(
+                scheme, moreContrast: contrast == .increased || options.moreContrast))
+            : Text(badge.count)
+        return Text("\(title) \u{00B7} \(number)\(badge.rest)")
     }
 }
 

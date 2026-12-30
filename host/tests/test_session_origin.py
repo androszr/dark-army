@@ -903,6 +903,7 @@ def test_the_review_and_merge_fix_kinds_stamp_parse_and_read_as_sentences():
 from dark_army_daemon import mission  # noqa: E402
 from dark_army_daemon.daemon import _origin_raw  # noqa: E402
 from dark_army_daemon import chief  # noqa: E402
+from dark_army_daemon import delivery, scout_agent  # noqa: E402
 
 _ROOT = "/Users/someone/dark-army"
 
@@ -917,10 +918,12 @@ def test_a_bare_mission_control_row_in_the_checkout_reads_as_mission():
     assert origin.parse(_origin_raw("", _bare(), _ROOT))["by"] == "mission"
 
 
-@pytest.mark.parametrize("name", [mission.LEGACY_NAME, chief.DISPLAY_NAME])
+@pytest.mark.parametrize("name", [mission.LEGACY_NAME, chief.DISPLAY_NAME,
+                                  delivery.DISPLAY_NAME,
+                                  scout_agent.DISPLAY_NAME])
 def test_a_pre_rename_lead_agents_row_and_the_chief_agent_read_as_mission(name):
     # A Lead Agents terminal started before the rename keeps its old name
-    # across the upgrade; the Chief Agent wears his own.
+    # across the upgrade; the other Team agents wear their own.
     assert origin.parse(_origin_raw("", _bare(cli_name=name), _ROOT))["by"] == "mission"
 
 

@@ -630,7 +630,7 @@ def test_P06_native_relative_followup_resumes_completed_child(tmp_path, journey,
     native_root=(fixtures/'native-root.jsonl').read_text().splitlines(True)
     followup=[json.loads(line) for line in (fixtures/'native-relative-followup.jsonl').read_text().splitlines()]
     if outcome != 'success':
-        followup[-1]['payload']['output']=json.dumps({'error':'Refused'} if outcome=='error' else {'accepted':True} if outcome=='unknown' else {'accepted':False,'task_name':'/root/implement'})
+        followup[-1]['payload']['output']=json.dumps({'error':'Refused'} if outcome=='error' else {'accepted':True})
     root_path.write_text(''.join(native_root[:4])+''.join(json.dumps(r)+'\n' for r in followup))
     child_path=target/'rollout-child.jsonl'
     child_path.write_text((fixtures/'native-child.jsonl').read_text()+json.dumps(row('event_msg',type='task_started',turn_id='child-turn'))+'\n'+json.dumps(row('event_msg',type='task_complete',turn_id='child-turn'))+'\n')

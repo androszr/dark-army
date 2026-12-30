@@ -1337,7 +1337,9 @@ line (`_delegate_lines`); a turn the person sent a tab directly is watched
 by `_chief_asks`, which takes a baseline when Bob first appears.
 After a delegation's report is in, a later turn in that conversation that a
 background hand-back started (no typed prompt since, `_prompt_submits`) is
-carried once as a `↩`, and a `❓` where it closes on a question
+carried once as a `↩`, and a `❓` where it closes on a question. Another
+session's message does not count as typing: the window is held during its
+turn, and the peers' messages are subtracted afterwards
 (`_chief_follow_up`, `state["follow_ups"]`, memory only; ended by a typed
 prompt, a gone row or a `/clear`, a new delegation,
 `DELEGATION_TTL_SECONDS`, `chief.MAX_LATER_REPORTS` or `_forget_session`,
@@ -1475,8 +1477,9 @@ prompt keeps its name.
 - **Phone.** The bottom bar is Dashboard, **Chief** (a briefcase,
   `ChiefAgent.tabSymbol`), Board, Agents, Search (`PhoneTab.chief`). His tab is
   `CommView(chief: true)`: his one conversation with his header, opened
-  once per visit with `chief_open`; his waiting questions are counted on the
-  bar's label, which opens the **Questions** page.
+  once per visit with `chief_open`; a **Queue | Chat** switch always stands in
+  it, and his waiting questions are counted on it and on the bar's label,
+  which shows the Queue side.
   - The leads are a **Lead Agents** row on Agents.
   - `PhoneTab.comm` stays as a case, so a draft, a link or a jump naming
     `comm` lands there (`PhoneLanding`).
@@ -1833,11 +1836,12 @@ loopback only.
 
 **The Mac.** The Chief column (`ChiefColumn`): his face, name and what he is
 doing in words, an arrow to his terminal and `⋯`; his own question, asked once
-(`ChiefOwnQuestion`; the dock where the middle draws his chat); then the queue
-(`ChiefQueueList`, `ChiefQueueRules`). It draws the lanes in the daemon's order
+(`ChiefOwnQuestion`; on his own page the chat's dock or the Queue side); then a
+**Queue | Chat** switch with the count, the iPhone's words, and one side
+(`docs/panel-window-contract.md`, *Queue and Chat*). The queue
+(`ChiefQueueList`, `ChiefQueueRules`) draws the lanes in the daemon's order
 as question cards, *Blocking*, *Risky*, *Next · his suggestions* and *Snoozed*,
-and is one line with **Show** while he asks (*Also queued · 2*) or while
-nothing blocks and nothing is risky. Words select and links open. Options are
+all of them. Words select and links open. Options are
 whole, *Recommended* once; **Something else…** a field; **Snooze** the daemon's
 choices, **Wake** for a put-off one; the link or card as a button; `⋯` holds
 **Answer in his chat**, **Copy the question** and **Dismiss**. A group that may
@@ -1848,7 +1852,7 @@ queue*). The column draws no Needs you list, so a
 queued card decision shows once, in the queue. Only chat and dismiss are
 `chief_ask_answered`; every other answer is `queue_item_answered`.
 
-**The phone.** The Chief Agent tab's **Questions** page draws the
+**The phone.** The Chief Agent tab's **Queue** side draws the
 same list, with Snooze, the Snoozed group and the several-part Send (`ChiefQueueView`; `docs/phone-contract.md`).
 
 **A Lead's question and the briefing.** A held line is the same line with its

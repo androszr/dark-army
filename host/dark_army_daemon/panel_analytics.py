@@ -31,9 +31,9 @@ PANEL_SCREENS = (
     "terminals", "terminals_git", "comm", "history", "reports", "library_plans",
     "library_knowledge", "library_rules", "library_magpie",
     "autopilot", "autopilot_lessons", "scouting", "agents", "test_machines",
-    "other",
+    "other", "chief_queue",
 )
-RAILS = ("inbox", "agents", "map", "hidden")
+RAILS = ("inbox", "agents", "map", "hidden", "chief_queue")
 SCREEN_VIA = ("click", "key", "palette", "dashboard", "inbox", "banner",
               "chip", "back", "return", "launch", "menu")
 SCREEN_ENDED = ("screen", "rail", "away")
@@ -251,7 +251,8 @@ PANEL_EVENTS: dict = {
         "outcome": _set(("paired", "ran_out", "stopped", "closed")),
         "typed": bool, "codes": (0, 20)},
     "setting_changed": {"setting": IDENTIFIER, "control": _set(CONTROLS),
-                        "on": bool},
+                        "on": bool,
+                        "where": _set(("settings", "view_menu", "needs_you"))},
     "settings_question_answered": {"question": _set(SETTINGS_QUESTIONS),
                                    "answer": _set(SETTINGS_ANSWERS)},
     "panel_request_failed": {"kind": IDENTIFIER, "write": bool,
@@ -318,7 +319,7 @@ PANEL_EVENTS: dict = {
     # The fleet's tiles in the right column while his conversation is in the
     # middle (`plans/2026-12-22-fleet-tiles-in-chief-column.md`): once each
     # time the slot turns to the tiles, and every press inside it.
-    "chief_team_shown": {"middle": _set(("chat", "terminal")), "waiting": bool,
+    "chief_team_shown": {"middle": _set(("chat", "terminal", "queue")), "waiting": bool,
                          "needs_you": (0, 50), "on_cards": (0, 50),
                          "others": (0, 50), "idle": (0, 50)},
     "chief_team_pressed": {"target": _set((

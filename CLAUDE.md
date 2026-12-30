@@ -188,7 +188,8 @@ Each is stated in full where named. Standing no's: `docs/decisions/`.
   `Supersedes:` or a route revision replaces; autopilot never
   pushes or answers a permission prompt (`docs/context-board.md`, *Goals
   and autopilot*). A maintenance schedule the person switched on is a
-  standing gesture for its chores, by the Light share, one run and one Prep card
+  standing gesture for its chores, by the Light share (the full test run uses
+  none), one run and one Prep card
   a day per chore and Dark Army's own checkout
   (`docs/maintenance-runs.md`). The Delivery Agent repairs with no card,
   on main only behind a switch; it and the Scout Agent open idle when the Chief Agent is started
@@ -233,7 +234,7 @@ Each is stated in full where named. Standing no's: `docs/decisions/`.
 - **Shared rules are byte-pinned: both copies move together**: `BoardRowFold` (folds: `board_column_flips`),
   `BoardEpics`, `TerminalWhereabouts`, `CardSections`, `CardTimeline`, `PrepareClock`,
   `ProviderChoice`, `Markdown`, `MarkdownBlocks`, `Areas`, `Specialists`, `AgentChatter`,
-  `LedgerWeek`, `LimitPressure`, `Insights`, `RefusalRecovery`, `CastQuotes`, `WorkReport`, `AgentStateMark`, `WorkInHand`, `WorkRoad`, `BoardCardDelta`, `BoardQueueLine`, `BoardQueueRules`, `MergeRunRule`, `Inbox.oneEntryPerSubject`, `FlagRules`, `GoalThreadRule`, `SentPictures`, `LookRules`, `AnotherPass`, `AskRules`, `CardStateRule`, `CardCheckRule`, `CardVerbWords`, `HowSoonRule`, `FieldLines`, `ChatJump`, `ShipWords`, `IdeaCard`; tests: `docs/context-panel.md`. `DetailTab`: Mac only.
+  `LedgerWeek`, `LimitPressure`, `Insights`, `RefusalRecovery`, `CastQuotes`, `WorkReport`, `AgentStateMark`, `WorkInHand`, `WorkRoad`, `BoardCardDelta`, `BoardQueueLine`, `BoardQueueRules`, `MergeRunRule`, `Inbox.oneEntryPerSubject`, `FlagRules`, `GoalThreadRule`, `SentPictures`, `LookRules`, `AnotherPass`, `AskRules`, `CardStateRule`, `CardCheckRule`, `CardVerbWords`, `HowSoonRule`, `FieldLines`, `ChatJump`, `ShipWords`, `IdeaCard`, `ChiefPaneRules`; tests: `docs/context-panel.md`. `DetailTab`: Mac only.
 - **A card outlines one verb, chosen by its column** (`CardActionWeight`,
   byte-equal on the phone's card screen):
   Answer while a decision waits outside Done, else Refine in Prep (a scout: Start), Start in Backlog, Done in In progress once nobody is working it (`being_worked`),

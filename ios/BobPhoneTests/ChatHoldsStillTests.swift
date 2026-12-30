@@ -148,6 +148,19 @@ final class ChatHoldsStillTests: XCTestCase {
         XCTAssertTrue(done(), what)
     }
 
+    /// Waits until the chat has finished opening: at its end, and still for
+    /// ten looks in a row.
+    private func rest(_ scroll: UIScrollView) {
+        var last: [CGFloat] = []
+        var still = 0
+        SpokenScreen.wait {
+            let now = [scroll.contentSize.height, scroll.contentOffset.y, scroll.bounds.height]
+            still = now == last ? still + 1 : 0
+            last = now
+            return still >= 10 && gap(scroll) <= Self.resting
+        }
+    }
+
     private func open(_ count: Int = 45, running: Bool = false,
                       list: [ConversationTurn]? = nil, agentSheet: Bool = false) throws -> Chat {
         let client = PhoneClient()
@@ -173,8 +186,10 @@ final class ChatHoldsStillTests: XCTestCase {
         let probe = try XCTUnwrap(all(ChatPlaceProbe.View.self, in: host.view).first)
         var parent: UIView? = probe
         while let next = parent, !(next is UIScrollView) { parent = next.superview }
+        let scroll = try XCTUnwrap(parent as? UIScrollView)
+        rest(scroll)
         return Chat(client: client, around: around, view: host.view,
-                    scroll: try XCTUnwrap(parent as? UIScrollView), window: window)
+                    scroll: scroll, window: window)
     }
 
     // MARK: - Reading the screen
@@ -402,6 +417,17 @@ final class ChatHoldsStillTests: XCTestCase {
                                      (true, now - 301), (false, 0.0)] {
                 feed(chat.client, running: running, compacting: since)
                 settle(chat.view, 8)
+                SpokenScreen.wait {
+                    let h = chat.scroll.contentSize.height
+                    switch heights.count {
+                    case 1: return h > heights[0] + 10
+                    case 2: return h > heights[1] + 10
+                    case 3: return h > heights[0] + 10 && h < heights[2] - 1
+                    case 4: return abs(h - heights[1]) <= 1
+                    case 5: return abs(h - heights[0]) <= 1
+                    default: return true
+                    }
+                }
                 heights.append(chat.scroll.contentSize.height)
             }
         }
@@ -420,6 +446,9 @@ final class ChatHoldsStillTests: XCTestCase {
             for running in [false, true] {
                 feed(own.client, running: running)
                 settle(own.view, 8)
+                SpokenScreen.wait {
+                    tall.first.map { own.scroll.contentSize.height > $0 + 10 } ?? true
+                }
                 tall.append(own.scroll.contentSize.height)
             }
         }
@@ -564,6 +593,7 @@ final class ChatHoldsStillTests: XCTestCase {
         chat.scroll.setContentOffset(
             CGPoint(x: 0, y: chat.scroll.contentOffset.y - 400), animated: false)
         settle(chat.view, 30)
+        SpokenScreen.wait { button(chat) != nil }
         XCTAssertGreaterThan(gap(chat.scroll), 200, "pulled back to the bottom")
         XCTAssertNotNil(button(chat), "no way back")
     }
@@ -576,6 +606,7 @@ final class ChatHoldsStillTests: XCTestCase {
         chat.around.above = 200
         settle(chat.view, 30)
         scrollUp(chat, 150)
+        SpokenScreen.wait { button(chat) != nil }
         assertHolds(chat, "a header going above") { chat.around.above = 0 }
         XCTAssertNotNil(button(chat), "released: the button went")
         assertHolds(chat, "the next arrival") { hold(chat.client, plus(turns(45), 1)) }
@@ -611,6 +642,7 @@ final class ChatHoldsStillTests: XCTestCase {
             CGPoint(x: 0, y: chat.scroll.contentOffset.y + gap(chat.scroll) - 20),
             animated: false)
         settle(chat.view, 15)
+        SpokenScreen.wait { button(chat) == nil }
         XCTAssertNil(button(chat), "the finger never reached the end")
         return keeper
     }
@@ -714,6 +746,7 @@ final class ChatHoldsStillTests: XCTestCase {
             if toTheEdge {
                 chat.window.frame = try XCTUnwrap(chat.window.windowScene).screen.bounds
                 settle(chat.view, 40)
+                SpokenScreen.wait { chat.scroll.adjustedContentInset.bottom > 0 }
                 XCTAssertGreaterThan(chat.scroll.adjustedContentInset.bottom, 0,
                                      "the chat does not reach the phone's edge")
             }
@@ -741,6 +774,7 @@ final class ChatHoldsStillTests: XCTestCase {
         let before = rows()
         drag(chat, to: 0)
         settle(chat.view, 40)
+        SpokenScreen.wait { rows().count > before.count && button(chat) != nil }
         XCTAssertGreaterThan(rows().count, before.count, "no earlier page loaded")
         let first = try XCTUnwrap(before.min())
         let y = try XCTUnwrap(place(first, chat))
@@ -805,6 +839,7 @@ final class ChatHoldsStillTests: XCTestCase {
         settle(host.view, 40)
         let scroll = try XCTUnwrap(all(UIScrollView.self, in: host.view)
             .max { $0.contentSize.height < $1.contentSize.height })
+        rest(scroll)
         return (client, host.view, scroll)
     }
 
@@ -966,7 +1001,9 @@ final class ChatHoldsStillTests: XCTestCase {
         scrollUp(chat, 1500)
         hold(chat.client, mixedTurns(41))
         wait("the count: \(label(chat))") { self.label(chat) == "1 new message, go to it" }
+        SpokenScreen.wait { button(chat) != nil }
         assertNeverDark(chat, "a press after a message") { button(chat)?.press() }
+        SpokenScreen.wait { abs(gap(chat.scroll)) <= 1 && button(chat) == nil }
         XCTAssertEqual(gap(chat.scroll), 0, accuracy: 1, "not at the end")
         XCTAssertNil(button(chat), "the button stayed")
     }
@@ -975,7 +1012,9 @@ final class ChatHoldsStillTests: XCTestCase {
         for (count, pages) in [(45, 1), (200, 6)] {
             let chat = try open(list: mixedTurns(count))
             for _ in 0..<pages { drag(chat, to: 0) }
+            SpokenScreen.wait { button(chat) != nil }
             assertNeverDark(chat, "a press from \(pages) pages up") { button(chat)?.press() }
+            SpokenScreen.wait { abs(gap(chat.scroll)) <= 1 && button(chat) == nil }
             XCTAssertEqual(gap(chat.scroll), 0, accuracy: 1, "\(pages) pages up: not at the end")
             XCTAssertNil(button(chat), "\(pages) pages up: the button stayed")
         }
@@ -986,12 +1025,14 @@ final class ChatHoldsStillTests: XCTestCase {
         let chat = try open(list: mixedTurns(60))
         drag(chat, to: max(0, chat.scroll.contentOffset.y - 6000))
         let keeper = try XCTUnwrap(all(ChatPlaceProbe.View.self, in: chat.view).first?.keeper)
+        SpokenScreen.wait { button(chat) != nil }
         assertNeverDark(chat, "a press in a fling") {
             keeper.touchedInTest = true
             button(chat)?.press()
             settle(chat.view, 5)
             keeper.touchedInTest = false
         }
+        SpokenScreen.wait { abs(gap(chat.scroll)) <= 1 }
         XCTAssertEqual(gap(chat.scroll), 0, accuracy: 1, "not at the end")
     }
 
@@ -1003,8 +1044,11 @@ final class ChatHoldsStillTests: XCTestCase {
         drag(chat, to: max(0, chat.scroll.contentOffset.y - 3000))
         let keeper = try XCTUnwrap(all(ChatPlaceProbe.View.self, in: chat.view).first?.keeper)
         keeper.touchedInTest = true
+        SpokenScreen.wait { button(chat) != nil }
         button(chat)?.press()
         settle(chat.view, 50)
+        // With the finger still down: only the scroll decides where it rests.
+        SpokenScreen.wait { abs(gap(chat.scroll)) <= 1 }
         keeper.touchedInTest = false
         XCTAssertEqual(gap(chat.scroll), 0, accuracy: 1, "the scroll aimed short of the end")
     }
@@ -1060,6 +1104,7 @@ final class ChatHoldsStillTests: XCTestCase {
         let rows = { Set(self.all(ChatPlaceMarkView.self, in: chat.view).map(\.id)) }
         let before = rows()
         drag(chat, to: 0)
+        SpokenScreen.wait { rows().count >= before.count + CommChat.shownPerPress }
         let after = rows()
         XCTAssertEqual(after.count, before.count + CommChat.shownPerPress, "not one page")
         XCTAssertGreaterThan(drawn(chat), 0, "it went dark")

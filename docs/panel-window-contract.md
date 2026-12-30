@@ -273,7 +273,9 @@ over the pane keeps a caret a person put there. `keyDown` is `public` and not `o
 **And dictation may not take it.** `DictationFocus.promote` refuses (`mayPromote(currentIsTerminal:currentIsEditable:)`) while a terminal holds the caret, and
 its `.flagsChanged` monitor promotes only for the *recorded* push-to-talk modifier (`isShortcutModifier`), never for every modifier down. The old behaviour was
 the whole fault: `firstEditableTextView` skips only `isHiddenOrHasHiddenAncestor` and the board under the detail sits at **opacity 0**, so pressing Shift to
-type a capital letter moved the caret into the board's search field and every letter after it was read as a triage verb.
+type a capital letter moved the caret into the board's search field and every letter after it was read as a triage verb. Where the talk key's press took the
+keyboard from marked words and the next key is ⌘C (Option allowed), `DictationFocus.giveBack`, first in the key monitor, hands it back so the copy reaches them;
+the loan ends on release, on losing the app or window, and on a mouse press. A hold to talk is unchanged.
 
 **`.app` and `.nobody` both need a terminal that is really there.** The branch is entered on the poll *or* `holdsCaret`, so for up to 150 ms after the caret
 leaves the pane the flag is still true; all three arms hand the event back when `TerminalFocus.terminal(in:)` is nil, so ⌘X / ⌘Z are not taken away from the
@@ -406,7 +408,8 @@ No `Theme` colour stands in the page files; a person's typed words live in `Card
 toolbar's line counts what matches. A narrow window keeps the icon, which opens the same field. *Clear search* takes words, filters and goal, never the project.
 
 **One table names the board's keys** (`BoardKeys`): the monitor, a card's list, File ▸ Card and the shortcut sheet read it. `BoardKeys.takes` is the one guard:
-none act while a field, a terminal, a sheet, a question, a list or another window has the keyboard. Nothing in a closed menu holds a key. A key goes through the
+none act while a field, a terminal, a sheet, a question, a list or another window has the keyboard. ⌘C alone also stands aside for marked words in whatever has
+the keyboard (`MarkedWords.held`), and with no chosen card it is left to Edit ▸ Copy. Nothing in a closed menu holds a key. A key goes through the
 same code as the drag or the press it stands for, and repeats only to move. Escape goes field, quick look, search, choice, one per press.
 
 **The choice** (`BoardPick`) is one ringed card and the picked ones: ⌘-click takes or lets go, ⇧-click takes a run in one column, *Select…* shows a column's
@@ -490,8 +493,8 @@ refining caret, then `batchPlanningLine`; the unplanned note is the line under t
 ## The Agents page
 
 The sidebar's **Agents** (`WindowPlace.sessions`, `RailLayout.LeftPane.agents`, `AgentsPage`) lists every session of the projects the sidebar shows: Autopilot,
-Active, Recently finished, Abandoned, an empty group left out (`AgentsPageRules.groups`). The rows come from `FleetFold`, so Lead Agents' and the Chief Agent's
-own sessions stay out by its one rule. Live rows stand in start order and never move; the records stand newest first. Only Abandoned starts rolled up. A row
+Active, Recently finished, Abandoned, an empty group left out (`AgentsPageRules.groups`). The rows come from `FleetFold`, so the Chief, Lead, Support, Delivery
+and Scout Agents' own sessions stay out by its one rule, helpers or not. Live rows stand in start order and never move; the records stand newest first. Only Abandoned starts rolled up. A row
 names its project where the list mixes several. The sidebar's number is the live sessions listed. A press opens the agent over the page and Back returns to it,
 with that row in view (`WindowNav.lastAgent`); with an agent open the arrows walk the page's rows. A row's `⌗` and `↗` never change the project filter, which
 would take the other projects' rows off the list. A row the daemon marks `can_reopen` has **Open in terminal** beside it, and a refusal is said under that row.
@@ -714,7 +717,8 @@ dashboard" on hover and to VoiceOver (`BrandBarRules.showsBackToDashboard`: came
 
 ## The list beside the Chief Agent
 
-`AgentOrder.groups` (pure) and `AgentsColumn`, on the Chief Agent's page.
+`AgentOrder.groups` (pure) and `AgentsColumn`, on the Chief Agent's page, where
+they are the column's whole content: his queue stands in the middle, not above them.
 
 - **Groups, empty ones left out:** *Needs you* (every live agent the Needs you
   list has an entry for, Leads too; longest wait first, unknown last), *Leads*
@@ -736,7 +740,7 @@ dashboard" on hover and to VoiceOver (`BrandBarRules.showsBackToDashboard`: came
 ## The right column draws no Needs you list (21 Dec 2026)
 
 `plans/2026-12-21-remove-chief-column-needs-you.md`. The Chief column's Needs you block (heading, **Dismiss all**, one row per entry) and `InboxView.swift` are
-gone; the column reads his head, his own question, the queue, his chat. `Inbox.swift` stays: it feeds the tally, the Dashboard's band and the coral count's
+gone; the column reads his head, his own question, the **Queue | Chat** switch and one side. `Inbox.swift` stays: it feeds the tally, the Dashboard's band and the coral count's
 list, `open(item:)` and the phone's byte-pins.
 
 - **Where a waiter is reached on the Mac:** the menu-bar strip's count, banners (a tap opens the agent), the Map's faces, the Dashboard's band and needs-you
@@ -749,6 +753,23 @@ list, `open(item:)` and the phone's byte-pins.
   or closed list. Both lists under *Needs you lists* draw them through `NeedsYouDismiss`; a permission ask has neither, and an older Mac (`inbox.available`
   false) draws no control. The counted values are `inbox_dismiss` / `inbox_dismiss_all`, `via` `inbox`.
 - Pinned by `test_chief_column_no_needs_you.py`.
+
+## Queue and Chat (`ChiefSides.swift`)
+
+The words and counts are `ChiefPaneRules`, byte-equal with the iPhone's file: `Queue · 3`, `Queue · 2 · 1 snoozed`, `Queue · 0`, and `Queue` alone before the
+first picture. Queue stands left of Chat, also at zero; the count is coral only on the side not chosen, while an awake question waits, he does not ask and
+Increase Contrast is off. A narrow column drops the snoozed part, which VoiceOver and the hover keep. The side picked (`MissionTabChoice.chiefSide`) starts
+on Chat, is one value for both places and is never written to disk.
+
+- **The column**, away from his page: the head, his own question (at most half the room, scrolling within itself), the switch, one side.
+- **His page**: `ChiefMiddlePage` draws the switch over the whole middle, a closed conversation included, and the column is the agents list alone. On Queue the
+  middle holds his question, the queue (720 points wide at most) and the held line; under the dashboard it is clear.
+- **One side is mounted**, never hidden: a mounted chat says it is being read and a mounted terminal owns the pty's width. What is half written lives outside
+  the views (`ChiefQueueDesk`, `CommDrafts`, `AskStepsKept`). An answer held on the hidden side is offered by the window's Undo toast.
+- **The toolbar's Chat | Terminal** on his page is lit for neither while Queue shows; a press on either goes to the conversation drawn that way.
+- **Which side a press lands on:** opening the marked column, or a notification naming his session with no view, goes to Queue while awake questions wait and he
+  does not ask (`ChiefSideRules.landing`). Every press about talking to him, or naming the chat or terminal, goes to Chat. The sidebar, the palette, the Map and
+  Back keep the side last picked. On his page the column button carries no mark.
 
 ## The chat holds still under a reader (22 Dec 2026)
 
@@ -768,14 +789,14 @@ line says: `queue_place` (1 = next, per project), `queue_ready`, `queue_wait`, a
 `board_queue.line_order`, the drain's own: ready scouts, ready code, then the cards that cannot start, so **the lowest card that can start is the next one**.
 `queue_column_supported` absent (an older Mac) draws the board as before.
 
-One group per project, the next card at the bottom, every card drawn (`BoardQueueLine`, byte-equal on both clients, which also works out every move's
-`before_id`). A line says its place, `Next`, the card's marks and, for a card that waits, the Mac's words. The Mac's line has Later, Sooner and Take out, drag
+One group per project, the next card at the bottom, every card listed (`BoardQueueLine`, byte-equal on both clients, which also works out every move's
+`before_id`). On the Mac an update redraws only the cards it changed (`BoardQueueCell`). In the lines view a project's lines are built once they come within a screen of what is seen and then stay (`QueueLinesNear`); until then an empty space of their exact height. A card revealed, chosen or asking is drawn wherever it stands. A line says its place, `Next`, the card's marks and, for a card that waits, the Mac's words. The Mac's line has Later, Sooner and Take out, drag
 and drop, a context menu and VoiceOver actions; a drop from Backlog or Prep joins the queue (`BoardQueueDrop`). The Mac's row is absent without
 `queue_column_supported`, as is the phone's; the phone's move buttons are also absent without `queue_writable`.
 
 ## The board shows columns or one stage
 
-`BoardColumnsRule` is the whole rule: the order (In progress, Queue, Done, Backlog, Prep), what stands open at a width, and the words of a drop. The columns
+`BoardColumnsRule` is the whole rule: the order (Prep, Backlog, Queue, In progress, Done), what stands open at a width, and the words of a drop. The columns
 take their width from the room, never from a card, so nothing scrolls sideways. An open column has at least 250 points (In progress, Done) or 220; a strip is
 44. As room runs out Prep becomes a strip, then Backlog, then Queue; below 672 points, or in a window under 1,000, the board shows **one stage** and a row of
 five choices. A strip made by the width and one the person folded are two states: only the fold is stored (`board_column_flips`; absent is every column open, an
@@ -793,6 +814,7 @@ gives way.
   where it was put until the board reports it (`BoardQueueRules`, byte-equal with the iPhone).
 - **A column under a dragged card lights up and says what letting go does**; a strip opens after half a second, and a stage's choice takes a drop too.
 - **Cards or Lines** is in the toolbar while it has room, and in Settings.
+- **View** is in the toolbar at every width (`PlaceMenu.shrinks`): *Show cards in epics*, the switch Settings ▸ Board has (`docs/epics.md`, *Clients*). Below 1,000 points of toolbar it is its icon and the bar's parts and the rings close up; below 900 (`WindowLayout.menuBarSegmentsFrom`) *Cards or Lines* leaves the board's bar too, so everything fits down to the toolbar's 508 points, with a project filtered or not.
 
 ## Above, beside and at the end of the columns
 

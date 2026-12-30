@@ -89,7 +89,7 @@ _NEVER = (
     "host/dark_army_daemon/delivery.py",
     "docs/delivery-lead.md", "docs/delivery-lead-brief.md",
     # How a landing is judged.
-    "tools/landing_check.py", "tools/other_mac.py", "tools/touched_tests.py",
+    "tools/full_run.py", "tools/landing_check.py", "tools/other_mac.py", "tools/touched_tests.py",
     "tools/other_mac_projects.py", "host/dark_army_daemon/machine_wall.py",
     "host/dark_army_daemon/machine_projects.py",
     "tools/train_blame.py",

@@ -124,6 +124,12 @@ final class CardWindowModel: ObservableObject {
          "workflow": d.workflow, "area": d.area, "kind": d.kind]
     }
 
+    /// The draft's box for each stated field the Mac sends with a refusal.
+    private static let boxes: [String: WritableKeyPath<BoardDraft, String>] = [
+        "title": \.title, "summary": \.summary, "prompt": \.prompt,
+        "tool": \.tool, "model": \.model, "effort": \.effort,
+        "priority": \.priority, "workflow": \.workflow, "area": \.area]
+
     /// The cut texts of a long card, fetched whole. A failed fetch leaves the
     /// truncated flags set, which leaves Save held.
     func fetchFullCard(_ client: DaemonClient) {
@@ -137,11 +143,15 @@ final class CardWindowModel: ObservableObject {
     /// disabled, but its sibling is live, and overwriting both would drop
     /// what was typed while the read was in flight.
     func applyFetchedCard(_ full: BoardCard) {
-        // The full read is a later copy of the same card, so the number the
-        // Save guards against moves with the text it seeded.
-        editor.draft.revision = full.revision
         editor.fetchedPrompt = full.prompt
         editor.fetchedSummary = full.summary
+        editor.fetchedRevision = full.revision
+        // A form nobody typed in follows the card, as `take` does.
+        let later = full.revision >= editor.draft.revision
+        if later, !saving, !waitsChanged, editor.draft.outcome == editor.draft.outcomeAsLoaded,
+           Self.seedFields(editor.draft).allSatisfy({ editor.seeded[$0.key] == $0.value }) {
+            return putBack(full)
+        }
         if editor.draft.promptTruncated {
             editor.draft.prompt = full.prompt
             editor.draft.promptTruncated = false
@@ -151,6 +161,13 @@ final class CardWindowModel: ObservableObject {
             editor.draft.summary = full.summary
             editor.draft.summaryTruncated = false
             if editor.seeded["summary"] != nil { editor.seeded["summary"] = full.summary }
+        }
+        // The number the Save guards against moves only where this copy says
+        // what the form was opened with. A card changed since is refused and
+        // merged, never overwritten with the old words.
+        if later, full.linkedIds.joined(separator: "\n") == waitsAsOpened,
+           Self.seedFields(BoardDraft(full)).allSatisfy({ editor.seeded[$0.key] == $0.value }) {
+            editor.draft.revision = full.revision
         }
     }
 
@@ -215,6 +232,11 @@ final class CardWindowModel: ObservableObject {
     /// what was last loaded; the revisions stay the guard's.
     func putBack(_ live: BoardCard) {
         let was = editor.draft
+        // Full texts read at another change number are not this card's words.
+        if editor.fetchedRevision != live.revision {
+            editor.fetchedPrompt = nil
+            editor.fetchedSummary = nil
+        }
         var draft = openedDraft(for: live)
         waitsAsOpened = live.linkedIds.joined(separator: "\n")
         draft.blockedBy = waitsAsOpened
@@ -260,12 +282,24 @@ final class CardWindowModel: ObservableObject {
             action: "board_update", cardId: id, fields: body)
         if second.ok {
             PanelUsage.shared.saveMerged("merged")
-            for (key, value) in theirs where key != "revision" { editor.seeded[key] = value }
-            for (key, value) in fields { editor.seeded[key] = value }
+            settle(theirs: theirs, sent: fields)
         } else {
             PanelUsage.shared.saveMerged("refused_again")
         }
         return second
+    }
+
+    /// A merged Save landed: their words go into every box the person left
+    /// alone, or the next Save would send the old ones back.
+    func settle(theirs: [String: String], sent: [String: String]) {
+        for (key, value) in theirs where key != "revision" {
+            if sent[key] == nil, let box = Self.boxes[key],
+               editor.draft[keyPath: box] == editor.seeded[key] {
+                editor.draft[keyPath: box] = value
+            }
+            editor.seeded[key] = value
+        }
+        for (key, value) in sent { editor.seeded[key] = value }
     }
 
     // MARK: - The objective

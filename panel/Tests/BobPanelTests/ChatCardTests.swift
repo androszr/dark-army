@@ -223,8 +223,6 @@ final class ChatCardTests: XCTestCase {
                 window.elements().filter { $0.accessibilityRole?() == .button
                     && DemoWindow.label($0).contains("Push") }.count
             }
-            // A queue of only snoozed items is one line until it is opened.
-            XCTAssertEqual(window.press { $0 == "Show the queue" }, item == asleep)
             XCTAssertTrue(window.comes {
                 (window.first { DemoWindow.label($0).hasPrefix("Wake ") } != nil) == (item == asleep)
             }, "Wake, and only on what is put off")

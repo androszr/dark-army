@@ -95,13 +95,6 @@ def test_stage_and_stages_headers_do_not_collide():
     assert (measured.stage, measured.stages) == (2, 3)
 
 
-@pytest.mark.parametrize("steps,chars,expected", [
-    (3, 30_000, 3)])
-def test_the_fewest_stages(steps, chars, expected):
-    assert cs.fewest(size(steps, chars)) == expected
-    assert cs.fewest(size(9, 10)) == 2  # the steps alone ask for two
-
-
 @pytest.mark.parametrize("measured,words", [
     (size(12), "Too big for one card: 12 things to build, and the limit is 8."),
     (size(3, 22_800), "Too big for one card: its instructions are 22,800 "

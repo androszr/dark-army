@@ -198,6 +198,17 @@ GITHUB MACHINE` (or `RUNNING`) report it, do not tag, do not re-run, and look
 again later. `FAILED` or `GAVE UP` stops with that line. Exit 1 means GitHub
 did not answer: stop and say so.
 
+**And every test, before the tag** (`docs/maintenance-runs.md`, *The full
+test run*). From the main checkout, on the commit to be tagged:
+```bash
+python3 tools/full_run.py green --commit "$(git rev-parse HEAD)"
+```
+Only exit 0 goes on. Each `no full green run for <suite>` line is a suite that
+neither GitHub passed on this commit nor a full run here passed since its last
+change. Run the printed `full_run.py run --why release --suites …` line (the
+iPhone's takes about 17 minutes), then ask again. A red run stops the release:
+say which tests failed. Never tag past a non-zero answer.
+
 **5. Tag and push** — tag on `main` HEAD, then push it:
 ```bash
 git tag -a vX.Y.Z -m "Dark Army vX.Y.Z — <one-line summary>"
@@ -309,6 +320,7 @@ which is the point — nothing stale ships.
 | 4 | `git status --porcelain` prints lines | Commit what belongs in the release through a pull request (steps 1–2), or set it aside with `git stash -u`, then check again. Build output (`host/dist/`, `host/build/`, `panel/.build`) never shows here, so a line that does is real work. |
 | 4 | The security scan prints `findings` (exit 4) | Fix it through a pull request (steps 1–2), or, where it is meant, add an entry with a reason to `tools/semgrep/accepted.json` the same way. Then scan again. |
 | 4 | The security scan says not scanned (exit 3) | `not_installed` or `wrong_version`: `host/.venv/bin/python tools/semgrep_gate.py install`. Otherwise read its details and say what failed. Never pass a flag to release unscanned. |
+| 4 | `full_run.py green` prints `no full green run` | Wait for GitHub's run on this commit, or run the line it prints and ask again. A red run is fixed through a pull request (steps 1–2). |
 | 5 | `git tag` says the tag already exists | The number is taken. Pick the next one (step 3). Never move or delete a tag that was pushed. |
 | 5 | `git push origin vX.Y.Z` is rejected | `git remote -v` must show `github.com/androszr/dark-army` as `origin`, and your Git credentials must be able to push there. Step 6 fetches the tag from GitHub, so nothing can be built until the push succeeds. |
 | 6 | *notarisation: there is no valid "Developer ID Application" certificate*, or more than one | *Notarised releases*, step 1; `security find-identity -v -p codesigning` lists what is there. |

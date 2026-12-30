@@ -94,6 +94,22 @@ final class BoardQueueScreenTests: XCTestCase {
         window.rootViewController = UIHostingController(rootView: view)
         window.makeKeyAndVisible()
         RunLoop.current.run(until: Date().addingTimeInterval(1.0))
+        // The next card of each line on screen, and every card of a line short
+        // enough to be built whole: the list builds only what it draws.
+        let queued = board.queueColumnSupported ? board.cards.filter {
+            $0.queueState == "queued" && (project.isEmpty || $0.project == project)
+        } : []
+        let whole = !large && queued.count <= 3
+        SpokenScreen.wait {
+            queued.allSatisfy { card in
+                guard card.queuePlace == 1 else {
+                    return !whole || frames.values[card.id] != nil
+                }
+                guard let frame = frames.values[card.id] else { return false }
+                return large ? frame.maxY > 0 && frame.minY < size.height
+                    : frame.minY >= 0 && frame.maxY <= size.height
+            }
+        }
         return (window, frames, client)
     }
 

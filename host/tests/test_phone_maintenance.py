@@ -59,6 +59,16 @@ def test_the_hour_stays_at_the_desk():
         assert name not in ApiServer.LAN_ACTIONS
         assert name not in ApiServer.REMOTE_ACTIONS
     assert "maintenance_hour" not in daemon_mod.PHONE_PREFERENCES
+    # The full run is a chore like the others: a phone may switch it, off by
+    # default, and nothing else it sends is passed on.
+    assert "set_maintenance_chore" in ApiServer.LAN_ACTIONS
+    assert "set_maintenance_chore" in ApiServer.REMOTE_ACTIONS
+    assert maintenance.chore_by_id("full_tests").default_on is False
+    daemon = _StubDaemon()
+    status, _, _ = _run(daemon, "set_maintenance_chore", {
+        "chore": "full_tests", "enabled": "on", "argv": "--commit x"})
+    assert status == 200 and daemon.asked == [
+        ("maintenance_chore", {"chore": "full_tests", "enabled": True})]
 
 
 @pytest.mark.parametrize("payload", [{}, {"enabled": ""}, {"enabled": "yes"}])

@@ -31,6 +31,8 @@ def test_every_protected_file_named_whole_exists():
     assert gone == []
     # It settles what a run's reviews cover, as gate.sh does.
     assert ff.never(".claude/skills/buildidea/inherited.py")
+    # What says a release may go.
+    assert ff.never("tools/full_run.py")
 
 
 @pytest.mark.parametrize("path", [

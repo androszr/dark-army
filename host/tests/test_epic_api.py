@@ -144,6 +144,8 @@ def test_the_preference_defaults_on_and_is_pushed_to_the_panel():
     src = inspect.getsource(app_mod)
     assert '"board_epics": bool(prefs.get("board_epics", True))' in src
     assert "board_epics_enabled = bool(" in src
+    assert preferences.DEFAULTS["board_show_epics"] is True
+    assert '"board_show_epics": bool(prefs.get("board_show_epics", True))' in src
 
 
 def test_panel_actions_carry_both_verbs_and_the_regroup_never_blocks():
@@ -181,7 +183,12 @@ def test_settings_rows_and_their_heading_are_pinned_in_source():
     assert 'send("Regroup now", action: "regroup_epics")' in model
     assert 'id: "info:epic-regroup"' in model
     assert '"set_board_epics",' in model          # toggleActions
+    assert 'action: "set_board_show_epics"' in model
+    assert '"set_board_show_epics",' in model
+    assert '"Show cards in epics"' in model
+    assert '"Group new cards into epics automatically"' in model
     search = SETTINGS_SEARCH.read_text()
+    assert '"toggle:set_board_show_epics"' in search
     for row in ('"toggle:set_board_epics"', '"send:regroup_epics"',
                 '"info:epic-regroup"'):
         assert row in search

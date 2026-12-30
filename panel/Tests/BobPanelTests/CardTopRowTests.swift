@@ -107,6 +107,17 @@ final class CardTopRowTests: XCTestCase {
         d.view.actions.confirm(question)
         await settle()
         XCTAssertEqual(d.wire.sent, [.dispatch("c", skipPlanGate: true, ownTerminal: false)])
+
+        // The window closed before the Mac refused: the board asks, since a
+        // closed window draws nothing.
+        let closed = desk()
+        closed.wire.answer = ActionResult(ok: false, detail: "this card has no plan yet")
+        XCTAssertTrue(closed.view.press(.main))
+        closed.state.closeCard("c")
+        closed.presses.flush()
+        await settle()
+        XCTAssertNil(closed.state.windowAsk)
+        XCTAssertEqual(closed.state.cardAsk?.verb, .startUnplanned)
     }
 
     func testEscapeClosesOneThingAtATime() {

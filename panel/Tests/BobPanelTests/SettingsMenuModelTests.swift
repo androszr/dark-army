@@ -168,7 +168,8 @@ final class SettingsMenuModelTests: XCTestCase {
             "Agent models",
             "Close the terminal when a card is done",
             "Show the board as lines",
-            "Group cards into epics automatically",
+            "Show cards in epics",
+            "Group new cards into epics automatically",
             "Regroup now",
             "Not regrouped yet",
             "Window size", "Classic look", "New look",
@@ -1355,7 +1356,8 @@ final class BoardLauncherRowsTests: XCTestCase {
             return nil
         }
         XCTAssertEqual(toggles, ["set_maintenance", "set_maintenance_docs",
-                                 "set_maintenance_sweep", "set_maintenance_crew"])
+                                 "set_maintenance_sweep", "set_maintenance_crew",
+                                 "set_maintenance_full_tests"])
         for action in toggles {
             XCTAssertTrue(SettingsMenuModel.toggleActions.contains(action), action)
         }

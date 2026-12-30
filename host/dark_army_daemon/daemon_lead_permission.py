@@ -369,10 +369,11 @@ class LeadPermissionMixin:
         self._permission_cap(tab, label)
         self._chief_save_lines()
 
-    def _permission_typed(self, session_id: str) -> None:
+    def _permission_typed(self, session_id: str, peer: bool = False) -> None:
         """A prompt reached `session_id`. One beyond the line Dark Army typed
         there is the person's: it closes the filing window, and ends the
-        hold a take-back has on a direct Start."""
+        hold a take-back has on a direct Start. A *peer*'s message closes
+        the window too, and ends no hold."""
         state = self.__dict__.get("_chief") or {}
         if not (state.get("work") or state.get("grants")):
             return
@@ -387,6 +388,11 @@ class LeadPermissionMixin:
         if lead is None:
             return
         tab, terminal, _ = lead
+        # For the hold, a peer's message never counts towards the line
+        # Dark Army typed, or the notice would read as the person.
+        held = (peer or handed is not None
+                and self._unpeered(session_id, submits, handed)
+                <= int(handed.get("submits", 0)) + 1)
         changed = False
         work = self._work().get(tab)
         if work and work["open"]:
@@ -394,7 +400,8 @@ class LeadPermissionMixin:
             changed = True
         for g in self._grants().values():
             if (g["state"] == lead_permission.TAKEN_BACK and g["tab"] == tab
-                    and g["terminal"] == terminal and not g["typed"]):
+                    and g["terminal"] == terminal and not g["typed"]
+                    and not held):
                 g["typed"] = changed = True
         if changed:
             self._chief_save_lines()
@@ -432,7 +439,8 @@ class LeadPermissionMixin:
             # The new conversation's opening prompt is Dark Army's own.
             state.setdefault("handed", {}).setdefault(sid, {
                 "text": "", "submits": int((self.__dict__.get(
-                    "_prompt_submits") or {}).get(sid, 0))})
+                    "_prompt_submits") or {}).get(sid, 0)),
+                "peers": self._peers(sid)})
         self._chief_save_lines()
 
     # --- taking back -------------------------------------------------------

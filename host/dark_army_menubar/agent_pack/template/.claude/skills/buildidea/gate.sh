@@ -31,14 +31,15 @@
 #   gate.sh simulator-pick [--not <name>] [--booted]   the iPhone to test on (exit 2: none); needs no SCRATCH
 #   gate.sh simulator-own [--like <iPhone>] -- <cmd…>   run on a phone made for it, removed after; needs no SCRATCH
 #   gate.sh gitnexus <cmd> [args…]         the GitNexus CLI, needs no SCRATCH; in a card worktree, main's runner and index (reads only)
-#   gate.sh chrome [<path>…]               files starting Chrome without the keychain flags (exit 1), needs no SCRATCH
+#   gate.sh chrome [<path>…]               files starting Chrome without the keychain flags, or a browser in a box (exit 1), needs no SCRATCH
 #
 # Exit codes of `run`: the gate's own, or 3 when the attempt budget is spent
 # and the gate did not run, or 4 when the same ids failed twice running —
 # both mean stop and report `STATUS: partial`, never a fourth try; a failed run
 # red only on PRE-EXISTING ids is not counted (two per gate per dispatch).
-# Exit 5: `chrome` found a launch without the flags; nothing ran, no row and
-# no attempt spent. Add them on the line it names and run again.
+# Exit 5: `chrome` found a launch without the flags, or a browser put in a box
+# unasked; nothing ran, no row and no attempt spent. Fix the line it names and
+# run again.
 set -u
 
 # --- gitnexus route (shared with the pack's gate.sh; test_agent_pack_gate.py pins it) ---
@@ -1048,6 +1049,9 @@ if [ "${1:-}" = simulator-own ]; then shift; simulator_own "$@"; exit $?; fi
 # stand-in password store, which puts a "Keychain not found" message on the
 # person's screen. Exit 1 with a `CHROME KEYCHAIN:` line per finding; it fails
 # open (exit 0) outside git and on any git or read error. Needs no SCRATCH.
+# A second finding, `CHROME BOX:`, is a browser put inside a `sandbox-exec` box
+# by a file that does not ask first: it crashes and opens a crash window.
+# boxed-browser: this check names both only to look for them.
 chrome_route() {
     # -I: a project file named like a stdlib module must never be imported.
     python3 -I - "$@" <<'PY'
@@ -1059,24 +1063,37 @@ FLAGS = ("--use-mock-keychain", "--password-store=basic")
 # one regex would rescan the rest of the line from every opener (quadratic).
 OPENER = re.compile(r"#|//|/\*|^\s*\*")
 REASON = re.compile(r"real-keychain:[ \t]*(?!\*/)\S")
+BOX_REASON = re.compile(r"boxed-browser:[ \t]*(?!\*/)\S")
 DRIVER_DEFAULTS_OFF = re.compile(r"ignoreDefaultArgs['\"]?\s*:\s*true")
 BROWSER = re.compile(r"chrome|chromium|microsoft edge|msedge|brave", re.I)
 SWITCH = re.compile(r"""(?<=["'` \t=(\[])--(?:headless|remote-debugging-port|remote-debugging-pipe|user-data-dir)""")
+BOX = re.compile(r"sandbox-exec|sandbox_init")
+PROGRAM = re.compile(r"(?:Chrom|Edge|Brave)[^/\n]{0,80}\.app/Contents/MacOS/|chrome-headless-shell")
 
 
 def git(*args):
     return subprocess.run(["git", *args], capture_output=True, check=True).stdout
 
 
-def marked(text):
-    if "real-keychain:" not in text:
+def marked(text, word="real-keychain:", reason=REASON):
+    if word not in text:
         return False
     for line in text.split("\n"):
-        if "real-keychain:" in line:
+        if word in line:
             opener = OPENER.search(line)
-            if opener and REASON.search(line, opener.end()):
+            if opener and reason.search(line, opener.end()):
                 return True
     return False
+
+
+def box_at(text):
+    """Where a browser in a box that was not asked for starts, or None."""
+    if "boxed_browser" in text or not BOX.search(text):
+        return None
+    hit = PROGRAM.search(text) or (SWITCH.search(text) if BROWSER.search(text) else None)
+    if hit is None or marked(text, "boxed-browser:", BOX_REASON):
+        return None
+    return hit.start()
 
 
 def launch_at(text):
@@ -1106,9 +1123,9 @@ def findings(paths):
                 text = handle.read()
         except OSError:
             continue
-        at = launch_at(text)
-        if at is not None:
-            yield name, text.count("\n", 0, at) + 1
+        for kind, at in (("KEYCHAIN", launch_at(text)), ("BOX", box_at(text))):
+            if at is not None:
+                yield kind, name, text.count("\n", 0, at) + 1
 
 
 def say(line):
@@ -1121,11 +1138,21 @@ except Exception:  # fail open: only a finding refuses
     sys.exit(0)
 if not found:
     sys.exit(0)
-for name, line in found:
-    say("CHROME KEYCHAIN: %s:%d starts Chrome without --use-mock-keychain and "
-        "--password-store=basic, so macOS may show a \"Keychain not found\" "
-        "message on the person's screen" % (name, line))
-say("Adding those two flags on each line named is in scope for any run: add them and run again.")
+for kind, name, line in found:
+    if kind == "KEYCHAIN":
+        say("CHROME KEYCHAIN: %s:%d starts Chrome without --use-mock-keychain and "
+            "--password-store=basic, so macOS may show a \"Keychain not found\" "
+            "message on the person's screen" % (name, line))
+    else:
+        say("CHROME BOX: %s:%d starts a browser inside a box without asking first; "
+            "it would crash and open a window" % (name, line))
+kinds = {kind for kind, _name, _line in found}
+if "KEYCHAIN" in kinds:
+    say("Adding those two flags on each line named is in scope for any run: add them and run again.")
+if "BOX" in kinds:
+    say("Ask first with boxed_browser.py (in Dark Army's checkout), run the browser without "
+        "the box, or add a comment `boxed-browser: <reason>`; fixing each file named is in "
+        "scope for any run.")
 sys.exit(1)
 PY
 }

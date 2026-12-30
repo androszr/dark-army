@@ -58,6 +58,13 @@ final class LiveCardVoiceTests: XCTestCase {
             }
         }
         RunLoop.main.run(until: Date().addingTimeInterval(1.0))
+        SpokenScreen.wait {
+            windows.allSatisfy { window in
+                var out: [Found] = []
+                collect(window, into: &out, depth: 0)
+                return !out.isEmpty
+            }
+        }
         return windows.map { window in
             var out: [Found] = []
             collect(window, into: &out, depth: 0)

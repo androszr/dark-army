@@ -100,8 +100,6 @@ struct BoardQueueRow: View {
     let hover: (BoardCard, Bool) -> Void
     let probe: (BoardCard) -> AnyView
 
-    @Environment(\.keyboardClaimsSuppressed) private var keyboardSuppressed
-
     /// A project's whole line as the rule reads it, never the filtered one.
     static func line(_ project: String, in board: Board) -> [BoardQueueLine.Member] {
         board.cards.compactMap { card in
@@ -154,9 +152,51 @@ struct BoardQueueRow: View {
     private func section(_ project: String) -> some View {
         let whole = Self.line(project, in: board)
         if project != singleProject { groupHeading(project) }
-        ForEach(Self.drawn(cards.filter { $0.project == project }, held: held[project]),
-                id: \.card.id) { one in
-            row(one.card, place: one.place, in: whole)
+        let mine = cards.filter { $0.project == project }
+        if lines {
+            QueueLinesNear(height: trayHeight(mine), wanted: wanted(mine)) {
+                cells(mine, in: whole, held: held[project])
+            }
+        } else {
+            cells(mine, in: whole, held: held[project])
+        }
+    }
+
+    private func cells(_ mine: [BoardCard], in whole: [BoardQueueLine.Member],
+                       held: BoardQueueRules.Held?) -> some View {
+        ForEach(Self.drawn(mine, held: held), id: \.card.id) { one in
+            let card = one.card
+            BoardQueueCell(
+                card: card, place: one.place,
+                refusal: refusals[card.id] ?? "",
+                needsYou: needsYou.contains(card.id),
+                moves: moves(card, in: whole),
+                revealed: revealed == card.id,
+                // What `probe` reads, so the probe comes and goes with it.
+                probed: revealed == card.id || actions.state.cardAsk?.cardId == card.id,
+                chosen: pick.chosen == card.id,
+                ticked: pick.ticked.contains(card.id),
+                ticking: pick.column == BoardColumn.queue.rawValue,
+                asking: asking?.cardId == card.id ? asking : nil,
+                lines: lines,
+                entries: actions.menu(card),
+                spot: spot, open: open, actions: actions, carry: carry,
+                move: move, takeOut: takeOut, drop: drop, hover: hover, probe: probe)
+                .equatable()
+        }
+    }
+
+    /// The room a project's lines take, or nil where a refusal makes one
+    /// taller than its line (`BoardRowDensity.trayHeight`).
+    private func trayHeight(_ mine: [BoardCard]) -> CGFloat? {
+        if mine.contains(where: { !(refusals[$0.id] ?? "").isEmpty }) { return nil }
+        return CGFloat(mine.count) * BoardCardView.lineHeight
+    }
+
+    /// A card sent to, chosen or asking has a line to stand on, however far.
+    private func wanted(_ mine: [BoardCard]) -> Bool {
+        mine.contains {
+            $0.id == revealed || $0.id == pick.chosen || $0.id == asking?.cardId
         }
     }
 
@@ -229,34 +269,132 @@ struct BoardQueueRow: View {
         }
     }
 
+    private func moves(_ card: BoardCard, in whole: [BoardQueueLine.Member]) -> [BoardQueueMove] {
+        BoardQueueMove.allCases.filter { $0 != .next && $0.beforeId(card.id, in: whole) != nil }
+    }
+
+    /// "Ready", what it waits on, or for the next card why it is held.
+    static func under(_ card: BoardCard, place: Int) -> String {
+        if card.queueReady == false { return card.queueWait }
+        return place == 1 && !card.queueReason.isEmpty ? card.queueReason : "Ready"
+    }
+
+    /// What the person is wanted for on a queued card; "" for nothing.
+    static func waiting(_ card: BoardCard, refused: Bool, needsYou: Bool) -> String {
+        if card.decisionDue { return "Waiting for your answer" }
+        if refused || !card.dispatchError.isEmpty { return "Refused" }
+        if needsYou { return "Needs you" }
+        if card.manualCheckDue { return "Your check" }
+        return ""
+    }
+}
+
+/// One project's queued lines, built only within a screen of the view
+/// (`BoardVisible.near`, the other columns' rule); until then an empty space
+/// of exactly their height. Once near they stay: leaving again made ten
+/// scroll steps dearer (2,845 against 2,283 million instructions) and a fold
+/// too (1,457 against 545).
+private struct QueueLinesNear<Content: View>: View {
+    /// Nil where a refusal makes a line taller, so it is drawn and measured.
+    let height: CGFloat?
+    let wanted: Bool
+    @ViewBuilder let content: () -> Content
+    @State private var near = false
+
+    var body: some View {
+        Group {
+            if near || wanted || height == nil {
+                VStack(alignment: .leading, spacing: 0) { content() }
+            } else {
+                Color.clear
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .topLeading)
+        .frame(height: height, alignment: .topLeading)
+        .onGeometryChange(for: Bool.self) { proxy in
+            guard let seen = proxy.bounds(of: .scrollView) else { return true }
+            return BoardVisible.near(top: 0, bottom: proxy.size.height,
+                                     seenTop: seen.minY, seenBottom: seen.maxY)
+        } action: { if $0 { near = true } }
+    }
+}
+
+/// One queued card, redrawn only when what it draws differs: every value here
+/// is compared, what it is handed only to call is not (`.equatable()` at the
+/// call site). Each of those reads the board when it runs.
+struct BoardQueueCell: View {
+    let card: BoardCard
+    let place: Int
+    let refusal: String
+    let needsYou: Bool
+    /// The presses its place in the line allows.
+    let moves: [BoardQueueMove]
+    let revealed: Bool
+    let probed: Bool
+    let chosen: Bool
+    let ticked: Bool
+    /// The Queue's tick boxes are on show.
+    let ticking: Bool
+    /// The question this card is asking.
+    let asking: BoardCardAsk?
+    /// One line, or a block.
+    let lines: Bool
+    /// The card's list as it stands. The menus work it out for themselves; a
+    /// change in it is what redraws them.
+    let entries: [BoardCardMenu.Entry]
+
+    let spot: (BoardCard) -> AnyView
+    let open: (BoardCard) -> Void
+    let actions: BoardCardActions
+    let carry: (String) -> String
+    let move: (BoardCard, BoardQueueMove, CardVia) -> Void
+    let takeOut: (BoardCard, CardVia) -> Void
+    let drop: ([String], BoardCard) -> Void
+    let hover: (BoardCard, Bool) -> Void
+    let probe: (BoardCard) -> AnyView
+
+    @Environment(\.keyboardClaimsSuppressed) private var keyboardSuppressed
+
+    #if DEBUG
+    /// How many times any queued card's `body` ran, and the cards it ran for
+    /// with the place each showed (`BoardQueueRowTests`). Debug builds only.
+    @MainActor static var bodyEvaluations = 0
+    @MainActor static var drawnPlaces: [String: Int] = [:]
+    #endif
+
+    var body: some View {
+        #if DEBUG
+        Self.bodyEvaluations += 1
+        Self.drawnPlaces[card.id] = place
+        #endif
+        return face
+    }
+
     @ViewBuilder
-    private func row(_ card: BoardCard, place: Int,
-                     in whole: [BoardQueueLine.Member]) -> some View {
-        let refusal = refusals[card.id] ?? ""
-        let mark = Self.waiting(card, refused: !refusal.isEmpty,
-                                needsYou: needsYou.contains(card.id))
+    private var face: some View {
+        let mark = BoardQueueRow.waiting(card, refused: !refusal.isEmpty, needsYou: needsYou)
         let ready = card.queueReady != false
-        let face = Group {
+        let shown = Group {
             if lines {
-                line(card, place: place, in: whole, mark: mark)
+                line(mark: mark)
             } else {
                 BoardQueueBlock(
                     card: card, place: place, mark: mark,
-                    under: Self.under(card, place: place), refusal: refusal,
-                    spoken: spoken(card, place: place, mark: mark, refusal: refusal),
-                    moves: moves(card, in: whole), actions: actions,
-                    asking: asking?.cardId == card.id ? asking : nil,
-                    glows: revealed == card.id,
+                    under: BoardQueueRow.under(card, place: place), refusal: refusal,
+                    spoken: spoken(mark: mark),
+                    moves: moves, actions: actions,
+                    asking: asking,
+                    glows: revealed,
                     open: { open(card) },
                     move: { move(card, $0, .row) }, takeOut: { takeOut(card, .row) })
             }
         }
         .background { probe(card) }
         .background { spot(card) }
-        .overlay { ring(card) }
+        .overlay { ring }
         .overlay(alignment: .topLeading) {
-            if pick.column == BoardColumn.queue.rawValue || pick.ticked.contains(card.id) {
-                BoardTickBox(ticked: pick.ticked.contains(card.id)) { open(card) }
+            if ticking || ticked {
+                BoardTickBox(ticked: ticked) { open(card) }
                     .padding(3)
                     .background(RoundedRectangle(cornerRadius: 3).fill(Look.card))
                     .offset(x: -6, y: -6)
@@ -275,32 +413,22 @@ struct BoardQueueRow: View {
         }
         // A card that waits for another has no place to trade.
         if ready {
-            face.draggable(carry(card.id))
+            shown.draggable(carry(card.id))
         } else {
-            face
+            shown
         }
     }
 
     @ViewBuilder
-    private func ring(_ card: BoardCard) -> some View {
-        if pick.chosen == card.id || pick.ticked.contains(card.id) {
+    private var ring: some View {
+        if chosen || ticked {
             RoundedRectangle(cornerRadius: lines ? 0 : Look.Radius.card, style: .continuous)
                 .strokeBorder(Look.accent, lineWidth: 2)
                 .allowsHitTesting(false)
         }
     }
 
-    private func moves(_ card: BoardCard, in whole: [BoardQueueLine.Member]) -> [BoardQueueMove] {
-        BoardQueueMove.allCases.filter { $0 != .next && $0.beforeId(card.id, in: whole) != nil }
-    }
-
-    /// "Ready", what it waits on, or for the next card why it is held.
-    static func under(_ card: BoardCard, place: Int) -> String {
-        if card.queueReady == false { return card.queueWait }
-        return place == 1 && !card.queueReason.isEmpty ? card.queueReason : "Ready"
-    }
-
-    private func spoken(_ card: BoardCard, place: Int, mark: String, refusal: String) -> String {
+    private func spoken(mark: String) -> String {
         let ready = card.queueReady != false
         var spoken = BoardQueueLine.spoken(place: place, ready: ready,
                                            title: card.title, wait: card.queueWait)
@@ -311,20 +439,9 @@ struct BoardQueueRow: View {
         return spoken
     }
 
-    /// What the person is wanted for on a queued card; "" for nothing.
-    static func waiting(_ card: BoardCard, refused: Bool, needsYou: Bool) -> String {
-        if card.decisionDue { return "Waiting for your answer" }
-        if refused || !card.dispatchError.isEmpty { return "Refused" }
-        if needsYou { return "Needs you" }
-        if card.manualCheckDue { return "Your check" }
-        return ""
-    }
-
-    private func line(_ card: BoardCard, place: Int, in whole: [BoardQueueLine.Member],
-                      mark: String) -> some View {
+    private func line(mark: String) -> some View {
         let ready = card.queueReady != false
         let isNext = ready && place == 1
-        let refusal = refusals[card.id] ?? ""
         return VStack(alignment: .leading, spacing: 1) {
             HStack(spacing: 8) {
                 Button { open(card) } label: {
@@ -370,7 +487,7 @@ struct BoardQueueRow: View {
                                     .padding(.trailing, 8)
                             }
                         } state: {
-                            Text(Self.under(card, place: place))
+                            Text(BoardQueueRow.under(card, place: place))
                                 .lookFont(.detail)
                                 .foregroundStyle(Look.muted)
                                 .lineLimit(1)
@@ -383,17 +500,16 @@ struct BoardQueueRow: View {
                 .buttonStyle(.plain)
                 .clickable()
                 .focusable(!keyboardSuppressed, interactions: .activate)
-                .accessibilityLabel(spoken(card, place: place, mark: mark, refusal: refusal))
+                .accessibilityLabel(spoken(mark: mark))
                 .accessibilityActions {
                     BoardCardMenuItems(card: card, actions: actions, via: .menu, keys: false)
                 }
                 // A button that cannot act is absent.
-                ForEach(moves(card, in: whole), id: \.self) { one in
+                ForEach(moves, id: \.self) { one in
                     button(one.label,
-                           symbol: one == .later ? "arrow.up" : "arrow.down",
-                           card: card) { move(card, one, .row) }
+                           symbol: one == .later ? "arrow.up" : "arrow.down") { move(card, one, .row) }
                 }
-                button("Take out", symbol: "xmark", card: card) {
+                button("Take out", symbol: "xmark") {
                     takeOut(card, .row)
                 }
                 Menu {
@@ -408,8 +524,7 @@ struct BoardQueueRow: View {
                 .fixedSize()
                 .clickable()
                 .accessibilityLabel("More card actions")
-                .modifier(CardAskPopover(
-                    question: asking?.cardId == card.id ? asking : nil, actions: actions))
+                .modifier(CardAskPopover(question: asking, actions: actions))
             }
             .frame(minHeight: BoardCardView.lineHeight)
             if !refusal.isEmpty {
@@ -418,11 +533,11 @@ struct BoardQueueRow: View {
                 .padding(.bottom, 3)
             }
         }
-        .background { if revealed == card.id { Rectangle().fill(Look.accentSoft) } }
+        .background { if revealed { Rectangle().fill(Look.accentSoft) } }
         .overlay(alignment: .bottom) { Rectangle().fill(Look.line).frame(height: 1) }
     }
 
-    private func button(_ name: String, symbol: String, card: BoardCard,
+    private func button(_ name: String, symbol: String,
                         press: @escaping () -> Void) -> some View {
         Button(action: press) {
             Image(systemName: symbol)
@@ -437,6 +552,16 @@ struct BoardQueueRow: View {
         .focusable(!keyboardSuppressed, interactions: .activate)
         .help("\(name): \(card.title)")
         .accessibilityLabel("\(name): \(card.title)")
+    }
+}
+
+extension BoardQueueCell: Equatable {
+    static func == (a: BoardQueueCell, b: BoardQueueCell) -> Bool {
+        a.card == b.card && a.place == b.place && a.refusal == b.refusal
+            && a.needsYou == b.needsYou && a.moves == b.moves && a.revealed == b.revealed
+            && a.probed == b.probed && a.chosen == b.chosen && a.ticked == b.ticked
+            && a.ticking == b.ticking && a.asking == b.asking && a.lines == b.lines
+            && a.entries == b.entries
     }
 }
 

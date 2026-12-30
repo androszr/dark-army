@@ -94,38 +94,77 @@ struct ChiefAgentIntro: View {
     }
 }
 
-/// The Questions page: its bar (back, the count, *Answer all* where exactly
-/// one group allows it) over the queue. Pushed from the Chief Agent tab's
-/// label or the queue link.
-struct ChiefQuestionsPage: View {
+/// The Chief Agent tab's Queue side: the line about his own question over the
+/// queue, in place under the switch. Nothing here is pushed but Needs you.
+struct ChiefQueueSide: View {
     @ObservedObject var client: PhoneClient
     /// The tab the Needs you page belongs to.
     let page: PhoneTab
-    @Environment(\.dismiss) private var dismiss
+    let desk: ChiefQueueDesk
+    /// `ChatPageRules.hisLine`, `""` while he asks nothing.
+    var hisLine = ""
+    var openChat: () -> Void = {}
+    @ObservedObject private var router = PhoneRouter.shared
     @State private var showingNeedsYou = false
 
     private var mission: MissionSection { client.snapshot.mission }
 
-    static func bulkGroups(_ items: [ChiefQueueItem]) -> [ChiefQueuePane.Group] {
-        ChiefQueuePane.sections(items).flatMap(\.groups).filter(\.bulk)
-    }
-
     var body: some View {
-        let items = mission.chiefAsks
-        let groups = Self.bulkGroups(items)
-        ChiefQueueView(client: client, items: items,
-                       snoozeChoices: mission.chiefQueueSnoozeChoices,
-                       cards: client.snapshot.board.cards,
-                       held: mission.chiefHeld,
-                       barGroup: groups.count == 1 ? groups.first : nil,
-                       back: { dismiss() },
-                       openNeedsYou: { showingNeedsYou = true })
-            .toolbar(.hidden, for: .navigationBar)
-            .navigationDestination(isPresented: $showingNeedsYou) {
-                NeedsYouView(client: client, page: page)
+        VStack(spacing: 0) {
+            // Outside the scroll, so it never goes out of sight.
+            if !hisLine.isEmpty {
+                LookRow(symbol: "exclamationmark.bubble", title: hisLine,
+                        detail: "Answer in Chat", opens: openChat, tone: .needsYou)
+                    .background(ChatFrameMark(kind: "his-ask"))
+                    .padding(.horizontal, Look.Size.edge)
+                    .padding(.vertical, 4)
             }
-            .onAppear { PhoneAnalytics.shared.pushOverlay("chief_questions") }
-            .onDisappear { PhoneAnalytics.shared.popOverlay("chief_questions") }
+            ChiefQueueView(client: client, desk: desk, items: mission.chiefAsks,
+                           snoozeChoices: mission.chiefQueueSnoozeChoices,
+                           cards: client.snapshot.board.cards,
+                           held: mission.chiefHeld,
+                           openNeedsYou: { showingNeedsYou = true })
+                .background(ChatFrameMark(kind: "queue"))
+        }
+        .background(ChatInk.bg)
+        .navigationDestination(isPresented: $showingNeedsYou) {
+            NeedsYouView(client: client, page: page)
+        }
+        // A link leaves the page pushed from here.
+        .onChange(of: router.talkSignal) { _, _ in showingNeedsYou = false }
+        .onChange(of: router.queueSignal) { _, _ in showingNeedsYou = false }
+        .onAppear { PhoneAnalytics.shared.pushOverlay("chief_questions") }
+        .onDisappear { PhoneAnalytics.shared.popOverlay("chief_questions") }
+    }
+}
+
+/// What the queue remembers while the Chat side shows: picks, typed words and
+/// presses on their way. The Chief Agent's tab owns it.
+@MainActor
+final class ChiefQueueDesk: ObservableObject {
+    /// Other's open state and typed text, by item id, so typing on one
+    /// question is never cleared by another.
+    @Published var otherOpen: [String: Bool] = [:]
+    @Published var otherText: [String: String] = [:]
+    /// Each several-part item's picks, by item id.
+    @Published var picks: [String: [ChiefQueuePane.PartPick]] = [:]
+    /// The quiet line about held questions, opened in place.
+    @Published var heldOpen = false
+    /// The several-part item last picked in: the one the bottom bar sends.
+    @Published var lastPicked: String?
+    /// A press between the tap and its record (Face ID, from away), by scope.
+    @Published var pressing: [String: ChiefQueueSend.Pick] = [:]
+    /// The phone's own refusal of a press that left no record, by scope.
+    @Published var declined: [String: ChiefQueueSend.State] = [:]
+
+    /// Drop what belongs to questions that are no longer listed.
+    func prune(_ ids: [String]) {
+        let keptPicks = picks.filter { ids.contains($0.key) }
+        let keptText = otherText.filter { ids.contains($0.key) }
+        let keptOpen = otherOpen.filter { ids.contains($0.key) }
+        if keptPicks.count != picks.count { picks = keptPicks }
+        if keptText.count != otherText.count { otherText = keptText }
+        if keptOpen.count != otherOpen.count { otherOpen = keptOpen }
     }
 }
 
@@ -136,8 +175,6 @@ enum ChiefQueuePane: Equatable {
     case queue
     case chat
 
-    static func queueLabel(count: Int) -> String { "Queue \u{00B7} \(count)" }
-
     static let showNowLabel = "Show it to me now"
     static let settledTitle = "Settled today"
 
@@ -147,14 +184,6 @@ enum ChiefQueuePane: Equatable {
         if waiting == 1 { return "1 question is with the Chief Agent" }
         if waiting > 1 { return "\(waiting) questions are with the Chief Agent" }
         return settled > 0 ? "The Chief Agent settled \(settled) today" : ""
-    }
-
-    /// The segment's label: the awake count, and `1 snoozed` beside it when
-    /// anything is snoozed (`countWords`).
-    static func queueLabel(awake: Int, snoozed: Int) -> String {
-        snoozed > 0
-            ? "Queue \u{00B7} \(countWords(awake: awake, snoozed: snoozed))"
-            : queueLabel(count: awake)
     }
 
     /// The items that count as waiting: not snoozed.
@@ -219,7 +248,6 @@ enum ChiefQueuePane: Equatable {
         f.dateFormat = "EEE d MMM"
         return "back \(f.string(from: when)) at \(clock)"
     }
-    static let chatLabel = "Chat"
     static let emptyLine = "Nothing is waiting for you."
     static let blockingTitle = "BLOCKING \u{00B7} an agent is waiting"
     static let riskyTitle = "RISKY \u{00B7} spends, deletes or publishes"
@@ -304,6 +332,7 @@ enum ChiefQueuePane: Equatable {
 /// being answered goes quiet and the next can be answered straight away.
 struct ChiefQueueView: View {
     @ObservedObject var client: PhoneClient
+    @ObservedObject var desk: ChiefQueueDesk
     let items: [ChiefQueueItem]
     /// What Snooze offers, as the Mac sent it; empty hides the control.
     var snoozeChoices: [ChiefQueueSnoozeChoice] = []
@@ -311,39 +340,26 @@ struct ChiefQueueView: View {
     var cards: [BoardCard] = []
     /// What the Chief Agent still has and what he settled today.
     var held = ChiefHeld()
-    /// The one group whose *Answer all* stands in the bar.
-    var barGroup: ChiefQueuePane.Group?
-    var back: () -> Void = {}
     var openNeedsYou: () -> Void = {}
     @ObservedObject private var presses = LookPresses.shared
     @EnvironmentObject private var sheets: PhoneSheetRouter
     @Environment(\.openURL) private var openURL
 
-    /// Other's open state and typed text, by item id, so typing on one
-    /// question is never cleared by another.
-    @State private var otherOpen: [String: Bool] = [:]
-    @State private var otherText: [String: String] = [:]
     /// The *Something else* field with the caret, by item id.
     @FocusState private var editing: String?
-    /// Each several-part item's picks, by item id.
-    @State private var picks: [String: [ChiefQueuePane.PartPick]] = [:]
-    /// The quiet line about held questions, opened in place.
-    @State private var heldOpen = false
-    /// The several-part item last picked in: the one the bottom bar sends.
-    @State private var lastPicked: String?
-    /// A press between the tap and its record (Face ID, from away), by scope.
-    @State private var pressing: [String: ChiefQueueSend.Pick] = [:]
-    /// The phone's own refusal of a press that left no record, by scope.
-    @State private var declined: [String: ChiefQueueSend.State] = [:]
 
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: Look.Size.gap) {
-                // Its Undo and where it is; the button itself is in the bar.
-                if let group = barGroup { answerAllState(group) }
                 if items.isEmpty {
-                    LookEmptyPage(symbol: "checkmark.circle", title: "No questions",
-                                  detail: ChiefQueuePane.emptyLine)
+                    // Before the first picture, nothing is known to be empty.
+                    if client.snapshot.generatedAt == 0 {
+                        LookEmptyPage(symbol: "antenna.radiowaves.left.and.right",
+                                      title: "Connecting to your Mac", detail: "")
+                    } else {
+                        LookEmptyPage(symbol: "checkmark.circle", title: "No questions",
+                                      detail: ChiefQueuePane.emptyLine)
+                    }
                 }
                 ForEach(ChiefQueuePane.sections(items)) { section in
                     Text(ChiefQueuePane.laneTitle(section.lane))
@@ -351,7 +367,7 @@ struct ChiefQueueView: View {
                         .foregroundStyle(Look.muted)
                         .accessibilityAddTraits(.isHeader)
                     ForEach(section.groups) { group in
-                        if group.bulk, barGroup?.key != group.key {
+                        if group.bulk {
                             answerAll(group)
                         }
                         ForEach(group.items) { item in
@@ -371,11 +387,6 @@ struct ChiefQueueView: View {
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .background(ChatInk.bg)
-        .lookBars(top: {
-            LookTopBar(lead: .back(back), title: "Questions",
-                       detail: "\(ChiefQueuePane.awakeCount(items)) waiting",
-                       buttons: barButtons)
-        }, bottom: { EmptyView() })
         // Its own inset: there only while a several-part question is open,
         // and coming or going never rebuilds the page under it.
         .safeAreaInset(edge: .bottom, spacing: 0) {
@@ -388,11 +399,9 @@ struct ChiefQueueView: View {
                     .background(LookFade(fromTop: false))
             }
         }
-        .onChange(of: items.map(\.id)) { _, ids in
-            picks = picks.filter { ids.contains($0.key) }
-            otherText = otherText.filter { ids.contains($0.key) }
-            otherOpen = otherOpen.filter { ids.contains($0.key) }
-        }
+        // The view is gone while Chat shows, so it prunes on return too.
+        .onAppear { desk.prune(items.map(\.id)) }
+        .onChange(of: items.map(\.id)) { _, ids in desk.prune(ids) }
     }
 
     /// Whether the question is taken: held here or in a chat card, or written
@@ -426,9 +435,9 @@ struct ChiefQueueView: View {
         let line = ChiefQueuePane.heldLine(waiting: held.waiting.count,
                                            settled: held.settled.count)
         if !line.isEmpty {
-            DecryptButton(action: { heldOpen.toggle() }) {
+            DecryptButton(action: { desk.heldOpen.toggle() }) {
                 HStack(spacing: 6) {
-                    Image(systemName: heldOpen ? "chevron.down" : "chevron.right")
+                    Image(systemName: desk.heldOpen ? "chevron.down" : "chevron.right")
                         .accessibilityHidden(true)
                     Text(line)
                 }
@@ -438,7 +447,7 @@ struct ChiefQueueView: View {
                 .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
-            if heldOpen {
+            if desk.heldOpen {
                 ForEach(held.waiting) { ask in heldRow(ask) }
                 if !held.settled.isEmpty {
                     Text(ChiefQueuePane.settledTitle)
@@ -492,17 +501,17 @@ struct ChiefQueueView: View {
     /// refusal, then the last record's.
     private func resolved(_ scope: String,
                           _ recorded: ChiefQueueSend.State) -> ChiefQueueSend.State {
-        if let pick = pressing[scope] {
+        if let pick = desk.pressing[scope] {
             return .sending(word: ReceiptLedger.queuedLine, pick: pick)
         }
         if recorded.isSending { return recorded }
-        return declined[scope] ?? recorded
+        return desk.declined[scope] ?? recorded
     }
 
     private func state(_ item: ChiefQueueItem,
                        in group: ChiefQueuePane.Group) -> ChiefQueueSend.State {
         if group.bulk,
-           let pick = pressing[ReceiptLedger.queueGroupScope(group.key)] {
+           let pick = desk.pressing[ReceiptLedger.queueGroupScope(group.key)] {
             return .sending(word: ReceiptLedger.queuedLine, pick: pick)
         }
         return resolved(ReceiptLedger.queueScope(item.id),
@@ -533,16 +542,6 @@ struct ChiefQueueView: View {
                 listed.contains($0.id) && !ChatAnswerHold.shared.holds(item: $0.id)
             }
         }
-    }
-
-    /// The bar's one button, gone while its press is held.
-    private var barButtons: [LookBarButton] {
-        guard let group = barGroup,
-              presses.current?.id != ChiefQueueSend.heldGroupId(group.key) else { return [] }
-        return [LookBarButton(id: "answer-all", symbol: "checkmark",
-                              label: ChiefQueuePane.answerAllLabel,
-                              words: "Answer all",
-                              disabled: groupState(group).busy) { pressAll(group) }]
     }
 
     @ViewBuilder
@@ -654,8 +653,8 @@ struct ChiefQueueView: View {
     /// The words of a failed answer back in the field, ready to change. The
     /// record stays, so nothing is lost until the next send replaces it.
     private func edit(_ item: ChiefQueueItem, pick: ChiefQueueSend.Pick) {
-        otherText[item.id] = pick.text
-        otherOpen[item.id] = true
+        desk.otherText[item.id] = pick.text
+        desk.otherOpen[item.id] = true
         DispatchQueue.main.async { editing = item.id }
     }
 
@@ -743,8 +742,8 @@ struct ChiefQueueView: View {
                         var next = current
                         next[index] = ChiefQueuePane.PartPick(
                             option: (Int(option.id) ?? 0) + 1, text: "")
-                        picks[item.id] = next
-                        lastPicked = item.id
+                        desk.picks[item.id] = next
+                        desk.lastPicked = item.id
                     }
                     .disabled(busy)
                 }
@@ -753,8 +752,8 @@ struct ChiefQueueView: View {
                     set: { words in
                         var next = current
                         next[index] = ChiefQueuePane.PartPick(option: 0, text: words)
-                        picks[item.id] = next
-                        lastPicked = item.id
+                        desk.picks[item.id] = next
+                        desk.lastPicked = item.id
                     }), prompt: Text(ChiefQueuePane.otherLabel).foregroundStyle(Look.muted))
                     .accessibilityLabel(ChiefQueuePane.otherLabel)
                     .textFieldStyle(.plain)
@@ -787,7 +786,7 @@ struct ChiefQueueView: View {
     /// picked in while it is still open, else the first open one.
     private var barAsk: (item: ChiefQueueItem, group: ChiefQueuePane.Group)? {
         let open = partsOpen
-        return open.first { $0.item.id == lastPicked } ?? open.first
+        return open.first { $0.item.id == desk.lastPicked } ?? open.first
     }
 
     private var heldParts: String? {
@@ -845,7 +844,7 @@ struct ChiefQueueView: View {
                 if !words.isEmpty { fields["text_\(index + 1)"] = words }
             }
         }
-        picks[item.id] = current
+        desk.picks[item.id] = current
         hold(fields, id: ChiefQueueSend.heldId(item.id), words: "Sending answers",
              scope: ReceiptLedger.queueScope(item.id), expiresAt: item.expiresAt) {
             stillAsked(item.id)
@@ -855,7 +854,7 @@ struct ChiefQueueView: View {
     /// What the person has picked here, else what the last press carried.
     private func partPicks(_ item: ChiefQueueItem,
                            state: ChiefQueueSend.State) -> [ChiefQueuePane.PartPick] {
-        let held = picks[item.id] ?? state.pick.parts
+        let held = desk.picks[item.id] ?? state.pick.parts
         return (0..<item.questions.count).map {
             $0 < held.count ? held[$0] : ChiefQueuePane.PartPick()
         }
@@ -864,8 +863,8 @@ struct ChiefQueueView: View {
     @ViewBuilder
     private func singleBody(_ item: ChiefQueueItem, group: ChiefQueuePane.Group,
                             state: ChiefQueueSend.State, busy: Bool) -> some View {
-        let typed = otherText[item.id] ?? state.pick.text
-        let open = otherOpen[item.id] ?? !state.pick.text.isEmpty
+        let typed = desk.otherText[item.id] ?? state.pick.text
+        let open = desk.otherOpen[item.id] ?? !state.pick.text.isEmpty
         let options = item.options.enumerated().map { index, option in
             let detail = index == 0 ? CommChat.optionLabel(option.detail) : option.detail
             let mark = index == 0 ? ChiefQueuePane.recommendedMark.capitalized : ""
@@ -905,7 +904,7 @@ struct ChiefQueueView: View {
                     HStack(spacing: 8) {
                         TextField("", text: Binding(
                             get: { typed },
-                            set: { otherText[item.id] = $0 }),
+                            set: { desk.otherText[item.id] = $0 }),
                                   prompt: Text("Your answer").foregroundStyle(Look.muted))
                             .accessibilityLabel("Your answer")
                             .textFieldStyle(.roundedBorder)
@@ -925,7 +924,7 @@ struct ChiefQueueView: View {
                 }
                 LookOptionButton(option: LookOption(id: "other", label: "Something else\u{2026}",
                                                     detail: "", recommended: false),
-                                 look: .plain) { otherOpen[item.id] = !open }
+                                 look: .plain) { desk.otherOpen[item.id] = !open }
                     .disabled(busy)
             }
         }
@@ -934,8 +933,8 @@ struct ChiefQueueView: View {
     private func sendOther(_ item: ChiefQueueItem, words typed: String) {
         let words = typed.trimmingCharacters(in: .whitespaces)
         guard !words.isEmpty else { return }
-        otherText[item.id] = typed
-        otherOpen[item.id] = true
+        desk.otherText[item.id] = typed
+        desk.otherOpen[item.id] = true
         hold(["id": item.id, "text": words], id: ChiefQueueSend.heldId(item.id),
              words: "Sending your answer", scope: ReceiptLedger.queueScope(item.id),
              expiresAt: item.expiresAt) {
@@ -954,7 +953,7 @@ struct ChiefQueueView: View {
     private func hold(_ fields: [String: String], id: String, words: String, scope: String,
                       expiresAt: Double, still: @escaping () -> Bool) {
         let client = client
-        declined[scope] = nil
+        desk.declined[scope] = nil
         Task { @MainActor in
             let refusal = await ChatHeldPress.press(
                 id: id, words: words,
@@ -964,11 +963,11 @@ struct ChiefQueueView: View {
                     let result = client.enqueueHeld(action: PhoneActions.chiefQueueAnswer,
                                                     fields: fields, scope: scope)
                     if !result.ok {
-                        declined[scope] = .failed(reason: result.detail, pick: .init())
+                        desk.declined[scope] = .failed(reason: result.detail, pick: .init())
                     }
                 })
             if !refusal.isEmpty {
-                declined[scope] = .failed(reason: refusal, pick: .init())
+                desk.declined[scope] = .failed(reason: refusal, pick: .init())
             }
         }
     }
@@ -978,15 +977,15 @@ struct ChiefQueueView: View {
     private func press(_ fields: [String: String],
                        action: String = PhoneActions.chiefQueueAnswer,
                        scope: String, pick: ChiefQueueSend.Pick = .init()) {
-        guard pressing[scope] == nil else { return }
-        pressing[scope] = pick
-        declined[scope] = nil
+        guard desk.pressing[scope] == nil else { return }
+        desk.pressing[scope] = pick
+        desk.declined[scope] = nil
         Task { @MainActor in
             let result = await client.enqueue(action: action, fields: fields,
                                               scope: scope)
-            pressing[scope] = nil
+            desk.pressing[scope] = nil
             if !result.ok {
-                declined[scope] = .failed(reason: result.detail, pick: pick)
+                desk.declined[scope] = .failed(reason: result.detail, pick: pick)
             }
         }
     }

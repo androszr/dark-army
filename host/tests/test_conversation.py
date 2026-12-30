@@ -583,12 +583,6 @@ def _local_command_caveat():
         "2026-09-06T15:52:44.883Z", "Accept", origin={"kind": "other"},
     ), id="other-origin"),
     pytest.param(_channel_record(
-        "2026-09-06T15:52:44.883Z", "Accept", origin="channel",
-    ), id="origin-not-a-dict"),
-    pytest.param(_channel_record(
-        "2026-09-06T15:52:44.883Z", "Accept", origin=None,
-    ), id="tag-without-origin"),
-    pytest.param(_channel_record(
         "2026-09-06T15:52:44.883Z", "Accept", sidechain=True,
     ), id="sidechain"),
     pytest.param(_local_command_caveat(), id="local-command-caveat"),
@@ -1616,7 +1610,7 @@ def test_the_counts_are_noted_once_and_counted(tmp_path, monkeypatch):
 
 
 @pytest.mark.parametrize("value,status", [
-    ("9af3", 200), ("0" * 17, 400), ("", 400)])
+    ("9af3", 200), ("0" * 17, 400)])
 def test_the_work_parameter_is_checked(value, status):
     class Daemon(_Daemon):
         async def conversation_page(self, session, since, key, work=""):

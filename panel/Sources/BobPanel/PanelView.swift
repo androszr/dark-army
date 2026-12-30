@@ -351,6 +351,8 @@ struct PanelView: View {
     /// Stepped by ⌘F while Scouting is on screen.
     @State private var scoutingSearch = 0
     @State private var leadFlipped = false
+    /// `MissionTabChoice.chiefSide`, mirrored the same way.
+    @State private var leadSide = ChiefSide.chat
     /// Who holds the keyboard among the Dashboard's answer cards.
     @StateObject private var askBand = AskBandState()
 
@@ -469,6 +471,7 @@ struct PanelView: View {
             // Staff have no row in the fleet: their own conversation opens.
             if id == snapshot.mission.sessionId { return openMissionTab("") }
             if let tab = snapshot.mission.tabs.first(where: { $0.sessionId == id }) {
+                if tab.chief { MissionTabChoice.shared.chiefSide = .chat }
                 return openMissionTab(tab.id)
             }
             guard let row = focusableRow(id) else {
@@ -839,12 +842,12 @@ struct PanelView: View {
     private func toolbar(needs: NeedsYou) -> some View {
         let place = nav.spot.place
         let mood = ChiefBannerRules.mood(in: client.snapshot)
-        // The button shows him only where the slot is his.
-        let columnWaiting = AgentSide(place) == nil && (mood == .needsYou
-            || ChiefQueueRules.queueIsUrgent(snapshot.mission.chiefAsks))
-        let hint = columnWaiting && !columnShown
+        let columnWaiting = self.columnWaiting(at: place)
+        let asked = mood == .needsYou
             ? "The Chief Agent is asking · \(WindowCommands.glyph(.column)) shows him"
-            : FleetRailLayout.tooltip(hidden: !columnShown, at: place)
+            : "Questions wait in his queue · \(WindowCommands.glyph(.column)) shows them"
+        let hint = columnWaiting && !columnShown
+            ? asked : FleetRailLayout.tooltip(hidden: !columnShown, at: place)
         // The line, menu and freshness of these move with their own state.
         return PageWatch(state: library) { PageWatch(state: scouting) { PageWatch(state: autopilot) {
             DetailWatch(memory: detailMemory) { WindowToolbar(
@@ -887,6 +890,30 @@ struct PanelView: View {
         .onChange(of: needsShown) { _, _ in syncKeyFlags() }
     }
 
+    /// Something of his waits where only the column would show it. Never on
+    /// his own page, where the middle shows both sides.
+    private func columnWaiting(at place: WindowPlace) -> Bool {
+        AgentSide(place) == nil && !onHisPage
+            && (ChiefBannerRules.mood(in: client.snapshot) == .needsYou
+                || ChiefQueueRules.queueIsUrgent(snapshot.mission.chiefAsks))
+    }
+
+    /// The middle column is his: chat, terminal or queue.
+    private var onHisPage: Bool {
+        ChiefPlacement.middleShowsChief(
+            missionShown: missionOnScreen,
+            chiefSelected: ChiefPlacement.chiefSelected(
+                at: nav.spot.place, chosen: MissionTabChoice.shared.selected,
+                mission: client.snapshot.mission))
+    }
+
+    /// The side a press about a question lands on.
+    private var chiefLanding: ChiefSide {
+        ChiefSideRules.landing(
+            asking: chiefOwnQuestionShown,
+            awake: ChiefQueueRules.awakeCount(snapshot.mission.chiefAsks))
+    }
+
     /// What the toolbar says for one place.
     private func placeBar(for place: WindowPlace) -> PlaceBar {
         if !dashboardOpen, !agentBesideBoard, let row = detailRow { return agentBar(row) }
@@ -914,6 +941,21 @@ struct PanelView: View {
                         Panel.send(action: "set_board_compact", value: lines)
                     })
             }
+            // Stays in a narrow bar, as its icon.
+            bar.menu = PlaceMenu(
+                title: "View", symbol: "slider.horizontal.3",
+                rows: [(id: "epics", title: "Show cards in epics",
+                        on: boardMirror.showsEpics)],
+                shrinks: true,
+                pick: { _ in
+                    // The board first, so it does not wait for the push.
+                    let shown = !board.showsEpics
+                    board.setShowsEpics(shown)
+                    Panel.send(action: "set_board_show_epics", value: shown)
+                    PanelUsage.shared.settingChanged(
+                        "set_board_show_epics", control: .toggle, on: shown,
+                        from: .viewMenu)
+                })
         case .library:
             bar.search = .page(library.search)
             bar.freshness = library.freshness
@@ -944,8 +986,13 @@ struct PanelView: View {
         }
         if WindowPlace.agents.contains(place) {
             bar.segments = [("chat", "Chat"), ("terminal", "Terminal")]
-            bar.segment = Binding(get: { leadShowsChat ? "chat" : "terminal" },
-                                  set: { showLeadChat($0 == "chat") })
+            // Neither is lit while his page shows the Queue side.
+            bar.segment = Binding(get: {
+                onHisPage && leadSide == .queue ? "" : leadShowsChat ? "chat" : "terminal"
+            }, set: {
+                if onHisPage { MissionTabChoice.shared.chiefSide = .chat }
+                showLeadChat($0 == "chat")
+            })
         }
         if !shown.isEmpty {
             bar.buttons = [LookBarButton(id: "show_all", symbol: "rectangle.stack",
@@ -1204,6 +1251,7 @@ struct PanelView: View {
             asking: sessionDesk.question != nil || leadDesk.question != nil,
             keys: keys, publish: { publishCommandState() }))
         .onReceive(MissionTabChoice.shared.$flipped) { leadFlipped = $0 }
+        .onReceive(MissionTabChoice.shared.$chiefSide) { leadSide = $0 }
         .onReceive(MissionTabChoice.shared.$selected) { id in
             leadSelected = id
             // A tab closed meanwhile names no place, and is no main Lead.
@@ -1671,7 +1719,9 @@ struct PanelView: View {
                 searchRequest += 1
             }
         case .column:
+            let marked = !columnShown && columnWaiting(at: nav.spot.place)
             nav.toggleColumn(overlay: bands.overlayColumn)
+            if marked, columnShown { MissionTabChoice.shared.chiefSide = chiefLanding }
             trackSide()
         case .sidebar:
             nav.toggleSidebar()
@@ -1870,7 +1920,7 @@ struct PanelView: View {
             onAskHold: { keys.askHeld = $0 },
             answers: { missionAnswers($0) },
             covered: dashboardOpen,
-            onChief: { openChiefFromBanner(surface: "column") },
+            onChief: { openChiefFromBanner(surface: "column", side: .chat) },
             onRenaming: { keys.tabRenaming = $0 },
             onKeyboard: { keys.tabRowFocused = $0 },
             desk: leadDesk)
@@ -2242,6 +2292,10 @@ struct PanelView: View {
                 .onChange(of: client.context.settings.boardCompact, initial: true) { _, on in
                     if board.compactCards != on { board.compactCards = on }
                 }
+                // Settings ▸ Board ▸ Show cards in epics, carried the same way.
+                .onChange(of: client.context.settings.boardShowEpics, initial: true) { _, on in
+                    board.setShowsEpics(on)
+                }
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
                 .opacity(boardCovered ? 0 : 1)
                 .allowsHitTesting(!boardCovered)
@@ -2296,10 +2350,25 @@ struct PanelView: View {
                               mission: {
                                   if let side = AgentSide(nav.spot.place) {
                                       standingPlace(side)
-                                  } else if closedOnShow {
-                                      closedConversation
                                   } else {
-                                      missionColumn
+                                      // Wrapped once, so moving between Leads
+                                      // and his page rebuilds no conversation.
+                                      ChiefMiddlePage(
+                                          client: client, place: nav.spot.place,
+                                          covered: dashboardOpen,
+                                          hasOwnQuestion: chiefOwnQuestionShown,
+                                          onOpenChief: {
+                                              openChiefFromBanner(surface: "column", side: .chat)
+                                          },
+                                          onShowNow: { await showChiefHeld($0) },
+                                          asks: { chiefQueueList },
+                                          content: {
+                                              if closedOnShow {
+                                                  closedConversation
+                                              } else {
+                                                  missionColumn
+                                              }
+                                          })
                                   }
                               }) { sid in
                     if let row = liveRows.first(where: { $0.agent.sessionId == sid }) {
@@ -2352,9 +2421,9 @@ struct PanelView: View {
         }
     }
 
-    /// Every live hosted session as a Terminals tab. Lead Agents is not
-    /// already out of `liveRows` (`staysOffFleet` keeps a Lead row with
-    /// helpers for Fleet), so `TerminalTabs.entries` drops every Lead tab.
+    /// Every live hosted session as a Terminals tab. `liveRows` already holds
+    /// no Team agent; `TerminalTabs.entries` drops them itself as well,
+    /// because the iPhone hands that function raw rows.
     private var terminalEntries: [TerminalTabs.Entry] {
         TerminalTabs.entries(
             liveRows.filter { $0.agent.ownTerminal }.map { row in
@@ -2624,7 +2693,6 @@ struct PanelView: View {
         ChiefQueueList(
             asks: snapshot.mission.chiefAsks,
             snoozeChoices: snapshot.mission.chiefQueueSnoozeChoices,
-            behindHis: chiefOwnQuestionShown,
             known: client.link == .live,
             onSnooze: { ask, choice in
                 let result = await client.chiefQueueSnooze(id: ask.id, choice: choice)
@@ -2655,6 +2723,7 @@ struct PanelView: View {
     private func openChiefConversation(prefill: String, opened: @escaping () -> Void) {
         // The words land in his chat, so the middle shows the chat, whatever
         // the terminal switch was left on.
+        MissionTabChoice.shared.chiefSide = .chat
         MissionTabChoice.shared.flipped = ChiefPlacement.flippedForChat(
             preference: client.context.settings.commChat)
         if let tab = ProjectRailRules.chiefTab(in: client.snapshot.mission) {
@@ -2680,8 +2749,10 @@ struct PanelView: View {
 
     /// The Chief Agent's banner pressed: his conversation shows, opened first
     /// when none is alive — the rail tile's verb, from the right panel.
-    private func openChiefFromBanner(surface: String = "banner") {
+    /// `side` nil leaves the side last picked.
+    private func openChiefFromBanner(surface: String = "banner", side: ChiefSide? = nil) {
         PanelAnalytics.track("chief_opened", ["surface": surface])
+        if let side { MissionTabChoice.shared.chiefSide = side }
         if let tab = ProjectRailRules.chiefTab(in: client.snapshot.mission) {
             pressSupport(tab.id)
             return
@@ -2832,7 +2903,7 @@ struct PanelView: View {
 
     /// Everything `PanelUsage` derives the screen from, as one value to watch.
     private var usageKey: String {
-        "\(dashboardOpen)|\(workspacePane)|\(terminalsMission)|\(terminalsShowGit)|\(tab.rawValue)|\(columnShown)|\(scoutingShown)"
+        "\(dashboardOpen)|\(workspacePane)|\(terminalsMission)|\(terminalsShowGit)|\(tab.rawValue)|\(columnShown)|\(scoutingShown)|\(leadSide)|\(onHisPage)"
     }
 
     private func reportUsage() {
@@ -2840,7 +2911,9 @@ struct PanelView: View {
             dashboardOpen: dashboardOpen, pane: workspacePane,
             terminalsMission: terminalsMission, terminalsGit: terminalsShowGit,
             railTab: tab.rawValue, railHidden: !columnShown,
-            scout: scoutingShown)
+            scout: scoutingShown,
+            chiefQueuePage: onHisPage && leadSide == .queue,
+            chiefQueueRail: AgentSide(nav.spot.place) == nil && !onHisPage && leadSide == .queue)
     }
 
     /// The one place the wide pane is decided. History covers the board
@@ -3624,18 +3697,18 @@ struct PanelView: View {
             client: client,
             missionShown: missionOnScreen,
             hasOwnQuestion: chiefOwnQuestionShown,
-            onOpenChief: { openChiefFromBanner(surface: "column") },
+            onOpenChief: { openChiefFromBanner(surface: "column", side: .chat) },
             onTerminal: ProjectRailRules.chiefTab(in: client.snapshot.mission) == nil
                 ? nil : { showChiefTerminal() },
             onHide: { perform(.column) },
             asks: { chiefQueueList },
             chat: { chiefColumnChat },
-            agents: { width, chat in
+            agents: { width, middle in
                 AgentsColumn(
                     client: client, board: board, needs: needs,
                     sessionCards: sessionCards,
                     refusals: actions.refusals,
-                    width: width, overlay: bands.overlayColumn, middleShowsChat: chat,
+                    width: width, overlay: bands.overlayColumn, middle: middle,
                     onOpen: { pressAgentTile($0) },
                     onShowCard: { sid in showCard(session: sid) },
                     onJump: { sid in
@@ -3648,10 +3721,14 @@ struct PanelView: View {
                     onPutAway: { actions.putAwayRefusal($0) },
                     onNewTerminal: offersAdhocTerminal ? { perform(.newTerminal) } : nil)
             },
-            onShowNow: { id in
-                let result = await client.chiefQueueSnooze(id: id, choice: "wake")
-                return result.ok ? "" : result.detail
-            })
+            onShowNow: { await showChiefHeld($0) },
+            place: nav.spot.place)
+    }
+
+    /// **Show it to me now** on a question he still has.
+    private func showChiefHeld(_ id: String) async -> String {
+        let result = await client.chiefQueueSnooze(id: id, choice: "wake")
+        return result.ok ? "" : result.detail
     }
 
     /// A press on an agent: a Lead or Support tab, a session or a gone card.
@@ -3706,6 +3783,7 @@ struct PanelView: View {
     /// says.
     private func showChiefTerminal() {
         guard let tab = ProjectRailRules.chiefTab(in: client.snapshot.mission) else { return }
+        MissionTabChoice.shared.chiefSide = .chat
         MissionTabChoice.shared.flipped = ChiefPlacement.flippedForTerminal(
             preference: client.context.settings.commChat)
         pressSupport(tab.id)
@@ -3742,7 +3820,7 @@ struct PanelView: View {
                                : .chief,
                            client: client, refused: nav.agentNotes[.chief] ?? "", column: true,
                            onInputFocus: { setStripEditing($0) },
-                           open: { self.openChiefFromBanner(surface: "column") })
+                           open: { self.openChiefFromBanner(surface: "column", side: .chat) })
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
     }
@@ -3835,12 +3913,16 @@ struct PanelView: View {
             if wanted == .chat { showChatView() }
             // The talk bubble of a hold that went to the Chief Agent.
             if note.object as? String == "chief" {
-                openChiefFromBanner(surface: "talk")
+                openChiefFromBanner(surface: "talk", side: .chat)
                 return
             }
             // The tab an unsent message names, else the main Lead's: the
             // talk bubble's words went to him (`TalkMissionReading`).
-            openMissionTab(note.userInfo?["tab"] as? String ?? "")
+            let tab = note.userInfo?["tab"] as? String ?? ""
+            if ProjectRailRules.isChief(tab, mission: client.snapshot.mission) {
+                MissionTabChoice.shared.chiefSide = .chat
+            }
+            openMissionTab(tab)
             return
         }
         if note.name == .panelShowCard {
@@ -3853,13 +3935,17 @@ struct PanelView: View {
                                   helper: note.userInfo?["helper"] as? String ?? "")
             } else if let tab = FleetMapPress.tab(of: sid, mission: client.snapshot.mission) {
                 // A standing agent opens in its own tab, a jump in the
-                // terminal view. Before the row branch: a Lead with helpers
-                // is a live row too, and would open its detail page.
+                // terminal view. Before the row branch: a Lead has an
+                // agent row too, and would open its detail page.
                 if note.userInfo?["terminal"] as? Bool == true {
                     MissionTabChoice.shared.flipped = ChiefPlacement.flippedForTerminal(
                         preference: client.context.settings.commChat)
                 } else if wanted == .chat {
                     showChatView()
+                }
+                if ProjectRailRules.isChief(tab, mission: client.snapshot.mission) {
+                    let named = wanted == .chat || note.userInfo?["terminal"] as? Bool == true
+                    MissionTabChoice.shared.chiefSide = named ? .chat : chiefLanding
                 }
                 openMissionTab(tab)
             } else if let row = focusableRow(sid) {

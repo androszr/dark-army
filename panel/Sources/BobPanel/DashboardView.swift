@@ -131,9 +131,9 @@ struct DashboardView: View {
         let shownLive = scope.isEmpty ? live : DashboardRules.scoped(live, selected: scope)
         let working = DashboardRules.workingCount(live.map(\.category),
                                                   helpers: live.map(\.agent.subagents))
-        // Lead Agents and its helpers are working too: the headline and
-        // the tile count them under All (it is nobody's project), each
-        // session once — a Lead Agents with helpers is on both lists.
+        // The Team agents and their helpers are working too: the headline
+        // and the tile count them under All (they are nobody's project),
+        // each session once.
         let seen = Set(live.map(\.id))
         let extra = scope.isEmpty ? missions.filter { !seen.contains($0.id) } : []
         let counted = (scope.isEmpty ? live : shownLive) + extra

@@ -97,8 +97,8 @@ VALID = {
     "settings_section_viewed": {"section": "models", "via": "sidebar",
                                 "duration_seconds": 9},
     "pairing_window_closed": {"outcome": "ran_out", "typed": True, "codes": 2},
-    "setting_changed": {"setting": "set_board_compact", "control": "toggle",
-                        "on": False},
+    "setting_changed": {"setting": "set_board_show_epics", "control": "toggle",
+                        "on": False, "where": "view_menu"},
     "panel_request_failed": {"kind": "board_start", "write": True,
                              "reason": "conflict", "refusal": "busy"},
     "panel_retry_pressed": {"kind": "board_dispatch", "refusal": "stale"},
@@ -371,6 +371,8 @@ def test_the_screens_in_the_event_rules_are_the_enum():
     rules = panel_analytics.PANEL_EVENTS["panel_screen_viewed"]
     assert rules["screen"] == frozenset(panel_analytics.PANEL_SCREENS)
     assert rules["previous"] == frozenset(panel_analytics.PANEL_SCREENS)
+    assert (panel_analytics.PANEL_EVENTS["setting_changed"]["where"]
+            == _swift_enum("SettingPlace"))
 
 
 def test_every_panel_event_has_a_catalogue_row():

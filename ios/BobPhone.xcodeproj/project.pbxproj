@@ -399,6 +399,7 @@ DEC1510B000000000000002D = {isa = PBXBuildFile; fileRef = 7B0B0E1A00000000000001
 		E5A5C0DE0000000000000504 /* BackgroundGraceTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = E5A5C0DE0000000000000503 /* BackgroundGraceTests.swift */; };
 		7AB5EA9C0000000000000102 /* PhoneLanding.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7AB5EA9C0000000000000101 /* PhoneLanding.swift */; };
 		7AB5EA9C0000000000000202 /* PillRule.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7AB5EA9C0000000000000201 /* PillRule.swift */; };
+		C41EF9A7E000000000000002 /* ChiefPaneRules.swift in Sources */ = {isa = PBXBuildFile; fileRef = C41EF9A7E000000000000001 /* ChiefPaneRules.swift */; };
 		7AB5EA9C0000000000000302 /* PhoneTopBar.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7AB5EA9C0000000000000301 /* PhoneTopBar.swift */; };
 		7AB5EA9C0000000000000402 /* SearchRules.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7AB5EA9C0000000000000401 /* SearchRules.swift */; };
 		7AB5EA9C0000000000000502 /* SearchView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7AB5EA9C0000000000000501 /* SearchView.swift */; };
@@ -869,6 +870,7 @@ DEC1510B000000000000003C = {isa = PBXFileReference; explicitFileType = wrapper.c
 		E5A5C0DE0000000000000503 /* BackgroundGraceTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BobPhoneTests/BackgroundGraceTests.swift; sourceTree = SOURCE_ROOT; };
 		7AB5EA9C0000000000000101 /* PhoneLanding.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BobPhone/PhoneLanding.swift; sourceTree = SOURCE_ROOT; };
 		7AB5EA9C0000000000000201 /* PillRule.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BobPhone/PillRule.swift; sourceTree = SOURCE_ROOT; };
+		C41EF9A7E000000000000001 /* ChiefPaneRules.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BobPhone/ChiefPaneRules.swift; sourceTree = SOURCE_ROOT; };
 		7AB5EA9C0000000000000301 /* PhoneTopBar.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BobPhone/PhoneTopBar.swift; sourceTree = SOURCE_ROOT; };
 		7AB5EA9C0000000000000401 /* SearchRules.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BobPhone/SearchRules.swift; sourceTree = SOURCE_ROOT; };
 		7AB5EA9C0000000000000501 /* SearchView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BobPhone/SearchView.swift; sourceTree = SOURCE_ROOT; };
@@ -1158,6 +1160,7 @@ DEC1510B000000000000003F = {isa = PBXFrameworksBuildPhase; buildActionMask = 214
 				E5A5C0DE0000000000000701 /* WidgetReloadBudget.swift */,
 				7AB5EA9C0000000000000101 /* PhoneLanding.swift */,
 				7AB5EA9C0000000000000201 /* PillRule.swift */,
+				C41EF9A7E000000000000001 /* ChiefPaneRules.swift */,
 				7AB5EA9C0000000000000301 /* PhoneTopBar.swift */,
 				7AB5EA9C0000000000000401 /* SearchRules.swift */,
 				7AB5EA9C0000000000000501 /* SearchView.swift */,
@@ -1645,6 +1648,7 @@ DEC1510B0000000000000042 = {isa = PBXNativeTarget; buildConfigurationList = DEC1
 				E5A5C0DE0000000000000702 /* WidgetReloadBudget.swift in Sources */,
 				7AB5EA9C0000000000000102 /* PhoneLanding.swift in Sources */,
 				7AB5EA9C0000000000000202 /* PillRule.swift in Sources */,
+				C41EF9A7E000000000000002 /* ChiefPaneRules.swift in Sources */,
 				7AB5EA9C0000000000000302 /* PhoneTopBar.swift in Sources */,
 				7AB5EA9C0000000000000402 /* SearchRules.swift in Sources */,
 				7AB5EA9C0000000000000502 /* SearchView.swift in Sources */,

@@ -944,3 +944,46 @@ def test_the_limits_go_first_by_the_main_lines_own_rule(
             (bin_ / name).chmod(0o755)
     assert lc.over_budget(tree, env, runner)  # no say for the card's
     assert not lc.over_budget(tree, env, runner, main_root=str(tree.parent / "main"))
+
+
+def test_a_full_run_runs_every_suite_at_the_back_and_retries_any_named_red(
+        tree, monkeypatch, tmp_path, capsys):
+    _commit(tree, "relay/tests/a.test.mjs")
+    _commit(tree, "relay-ws/tests/b.test.mjs")
+    _commit(tree, "relay-ws/package.json")
+    _merge(tree, "host/x.py")                       # no app was touched
+    monkeypatch.setattr(lc, "iphone", lambda *args: "iPhone 99")
+    monkeypatch.setattr(lc.shutil, "which", lambda *args, **kwargs: "/n/node")
+    modules = tmp_path / "main/relay-ws/node_modules"
+    modules.mkdir(parents=True)
+    result = tmp_path / "result.json"
+    env = {"PATH": "/usr/bin:/bin", "DARK_ARMY_CHECK_SCOPE": "full",
+           "DARK_ARMY_ROOT": str(tmp_path / "main"),
+           "DARK_ARMY_FULL_RESULT": str(result)}
+
+    def told():
+        return {k: v["status"]
+                for k, v in json.loads(result.read_text())["suites"].items()}
+
+    # A calm Mac, and a timing test: it gets the second try like any other.
+    runner = Again(1.0, ["FAILED %s - late" % TIMED,
+                         "1 failed, 99 passed in 5.00s"], (0,) * 7)
+    assert lc.main(tree, env, runner) == 0
+    assert [r[0] for r in runner.ran] == ["host_tests"] * 6 + [
+        "panel_tests", "phone_tests"]
+    assert TIMED in runner.ran[1][1]
+    assert [r[2].name for r in runner.ran[4:6]] == ["relay", "relay-ws"]
+    assert not (tree / "relay-ws/node_modules").exists()      # borrowed, given back
+    for _key, argv, _cwd, given in runner.ran:
+        assert "--front" not in argv
+        assert "DARK_ARMY_TOOLING_ASLEEP" not in given
+    assert told() == dict.fromkeys(
+        ("host_tests", "panel_tests", "phone_tests"), "green")
+    assert "merge check: test budget" not in capsys.readouterr().out
+
+    # Without the relay's modules, or an iPhone, nothing is proved.
+    modules.rmdir()
+    monkeypatch.setattr(lc, "iphone", lambda *args: "")
+    assert lc.main(tree, env, Runner()) == lc.EXIT_TIMEOUT
+    assert told() == {"host_tests": "not_proved", "panel_tests": "green",
+                      "phone_tests": "not_proved"}

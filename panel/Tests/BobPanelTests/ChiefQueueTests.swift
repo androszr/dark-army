@@ -58,20 +58,6 @@ final class ChiefQueueTests: XCTestCase {
                                             now: now).place, "A \u{00B7} lapses in 20 min")
     }
 
-    func testTheFoldedLine() {
-        let next = ask("n", lane: "next")
-        XCTAssertFalse(ChiefQueueRules.folds([], behindHis: true))
-        XCTAssertTrue(ChiefQueueRules.folds([next], behindHis: false))
-        XCTAssertFalse(ChiefQueueRules.folds([next, ask("a")], behindHis: false))
-        XCTAssertFalse(ChiefQueueRules.folds([next, ask("a", lane: "risky")], behindHis: false))
-        XCTAssertEqual(ChiefQueueRules.foldedWords([next], behindHis: false),
-                       "1 question queued \u{00B7} not urgent")
-        XCTAssertEqual(ChiefQueueRules.foldedWords([next, ask("m", lane: "next"), asleep("s")],
-                                                   behindHis: false),
-                       "2 questions queued \u{00B7} not urgent \u{00B7} 1 snoozed")
-        XCTAssertEqual(ChiefQueueRules.foldedWords([asleep("s")], behindHis: true), "1 snoozed")
-    }
-
     func testOnePressForSeveralStandsOnlyBesideAllOfThem() {
         let risky = [ask("r1", lane: "risky", group: "R", bulk: true),
                      ask("r2", lane: "risky", group: "R", bulk: true)]

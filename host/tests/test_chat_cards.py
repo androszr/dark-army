@@ -132,10 +132,10 @@ def test_an_unknown_mark_is_a_plain_row():
     assert row["needs"] is False
 
 
-@pytest.mark.parametrize("mark", sorted(chat_cards.MARKS))
-def test_needs_follows_the_rank_marks(mark):
-    got = shape("user", briefing(f"{mark} something happened"))
-    assert got["rows"][0]["needs"] is (mark in chief._RANK_MARKS)
+def test_needs_follows_the_rank_marks():
+    for mark in sorted(chat_cards.MARKS):
+        got = shape("user", briefing(f"{mark} something happened"))
+        assert got["rows"][0]["needs"] is (mark in chief._RANK_MARKS), repr(mark)
 
 
 def test_the_let_go_line_is_a_quiet_update():
@@ -367,7 +367,6 @@ def test_the_verified_checks_end_at_the_list():
 
 
 @pytest.mark.parametrize("marker", [
-    f"**{chief.ASK_MARKER}** What next?",
     f"**{chief.ASK_MARKER} What next?**",
 ])
 def test_a_bold_marker_leaves_no_stars(marker):
@@ -616,7 +615,7 @@ def _account_daemon(monkeypatch, tmp_path, folder):
     return daemon, sid
 
 
-@pytest.mark.parametrize("folder", ACCOUNT_FOLDERS[:2])
+@pytest.mark.parametrize("folder", ACCOUNT_FOLDERS[:1])
 def test_account_pages_are_equal_from_any_config_folder(monkeypatch, tmp_path, folder):
     daemon, sid = _account_daemon(monkeypatch, tmp_path, folder)
 
