@@ -13,7 +13,7 @@ import time
 
 import pytest
 
-from dark_army_daemon import cost_breakdown, enrollment, spend_today
+from dark_army_daemon import chief, cost_breakdown, enrollment, spend_today
 from dark_army_daemon.daemon import BobDaemon
 from dark_army_daemon.daemon_costs import CostsMixin
 from dark_army_daemon.history import HistoryStore
@@ -173,8 +173,8 @@ def test_each_session_lands_in_its_role(store, tmp_path):
     second.close()
 
     # A chat older than the role note is found by the names it wore.
-    _turn(store, "old-chief", 30, title="Bob \u2014 Chief Agent")
-    _turn(store, "old-tab", 31, title="Bob")
+    _turn(store, "old-chief", 30, title=chief.DISPLAY_NAME)
+    _turn(store, "old-tab", 31, title=chief.TAB_NAME)
     _turn(store, "old-lead", 32, title="Mission Control")
     # A title leaves only from an enrolled project, card folders included.
     planted = "PLANTED prompt " * 200
@@ -192,8 +192,8 @@ def test_each_session_lands_in_its_role(store, tmp_path):
     assert "PLANTED" not in str(tree) and cost_breakdown.OUTSIDE in titles
     assert max(map(len, titles)) == cost_breakdown.TITLE_MAX
     assert any(t.startswith("Long words") for t in titles)
-    assert "Bob \u2014 Chief Agent" not in [i["title"] for i in by["no_card"]]
-    assert {"Bob \u2014 Chief Agent", "Bob"} <= {i["title"] for i in by["chief"]}
+    assert chief.DISPLAY_NAME not in [i["title"] for i in by["no_card"]]
+    assert {chief.DISPLAY_NAME, chief.TAB_NAME} <= {i["title"] for i in by["chief"]}
     assert "Mission Control" in [i["title"] for i in by["lead"]]
     # Same-titled terminals keep their own key, the same on the next read,
     # and it names no session.
