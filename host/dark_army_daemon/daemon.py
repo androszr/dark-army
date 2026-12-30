@@ -879,6 +879,29 @@ HOOK_PROMPT_SIBLING_GRACE_SECONDS = 5.0
 # and may be older than this daemon, so the bounds it applied are not the
 # bounds this process is willing to publish.
 MAX_PROMPT_DESCRIPTION_CHARS = 300
+
+#: The one Grok tool whose dialog Dark Army can check against what it shows.
+GROK_SHELL_TOOL = "run_terminal_command"
+GROK_UNKNOWN_COMMAND_REFUSAL = (
+    "Dark Army cannot tell which command Grok is asking about — answer it in "
+    "the terminal.")
+GROK_NOT_A_COMMAND_REFUSAL = (
+    "Dark Army can check only commands in a Grok terminal — answer this one "
+    "there.")
+GROK_CLIPPED_REFUSAL = (
+    "Dark Army shows only part of this command — answer it in the terminal.")
+#: By what `prompt_dialogs.grok_command` found, or `different`.
+GROK_SCREEN_REFUSALS = {
+    "cut": "The terminal shows only part of this command — answer it there.",
+    "several": ("The terminal spreads this command over several lines, so "
+                "Dark Army cannot check it — answer it there."),
+    "unclear": ("Dark Army cannot read this command for certain — answer it "
+                "in the terminal."),
+    "different": ("The terminal shows a different command from the one in "
+                  "Dark Army — answer it there."),
+    "no_dialog": ("The terminal is not showing the dialog Dark Army expected "
+                  "— answer it there."),
+}
 MAX_PROMPT_INPUT_CHARS = 400
 # How many Grok requests keep the words they were first shown with, past
 # the ones still open, which are all kept.
@@ -2260,7 +2283,7 @@ class BobDaemon(BoardVerbsMixin, CardSizeMixin, IssueVerbsMixin,
         # screen to say why.
         self._permission_requests: dict[str, dict] = {}
         # The words first shown for each Grok request, mark -> (log path,
-        # (tool, description, preview)). Keyed on the mark alone, which a
+        # (tool, description, preview, exact command)). Keyed on the mark alone, which a
         # message cannot vary; only a request its log no longer holds open is
         # dropped. Not cleared with the session: a forged session end would
         # open the swap again.
@@ -8411,12 +8434,24 @@ class BobDaemon(BoardVerbsMixin, CardSizeMixin, IssueVerbsMixin,
             return False, "That prompt has already been answered."
         if sid in self._answering:
             return False, "That terminal is already being answered."
+        # Asked again here: a press can come from an older screen.
+        unanswerable = self._grok_unanswerable(request)
+        if unanswerable:
+            self._track_grok_answer(behavior, "not_offered")
+            return False, unanswerable
+        # A digit goes down only for the command the person read, letter for
+        # letter. No await from reading the screen to the write below.
         screen = self._pty.screen(handle)
-        digit = prompt_dialogs.grok_choice(screen.text() if screen else [],
-                                           behavior)
-        if digit is None:
-            return False, ("The terminal is not showing the dialog Dark Army "
-                           "expected — answer it there.")
+        rows = screen.text() if screen else []
+        digit = prompt_dialogs.grok_choice(rows, behavior)
+        command, why = (prompt_dialogs.grok_command(rows, screen.cols)
+                        if digit is not None else ("", "no_dialog"))
+        if not why and command != request.get("ask_command"):
+            why = "different"
+        if why:
+            self._track_grok_answer(behavior, why)
+            return False, GROK_SCREEN_REFUSALS[why]
+        self._track_grok_answer(behavior, "same")
         self._answering.add(sid)
         handed_on = False
         try:
@@ -8827,7 +8862,8 @@ class BobDaemon(BoardVerbsMixin, CardSizeMixin, IssueVerbsMixin,
             # phone's tap doing nothing; the other three are internals no
             # surface has a use for.
             for private in ("claim", "verdict", "last_poll_at", "hold_until",
-                            "events_path", "channel_digest", "ask_mark"):
+                            "events_path", "channel_digest", "ask_mark",
+                            "ask_command"):
                 entry.pop(private, None)
             via = row.get("via")
             entry["provider"] = row.get("provider") or (
@@ -8840,8 +8876,11 @@ class BobDaemon(BoardVerbsMixin, CardSizeMixin, IssueVerbsMixin,
                     "shows Codex asks but does not answer them yet.")
             elif via == "grok":
                 handle = self._pty_handle_for(entry["session_id"])
-                entry["answerable"] = bool(handle and not self._pty_exited(handle))
-                entry["answer_note"] = "" if entry["answerable"] else PROMPT_NOT_HOSTED_NOTE
+                hosted = bool(handle and not self._pty_exited(handle))
+                note = (self._grok_unanswerable(row) if hosted
+                        else PROMPT_NOT_HOSTED_NOTE)
+                entry["answerable"] = not note
+                entry["answer_note"] = note
             else:
                 entry["answerable"] = True
                 entry["answer_note"] = ""
@@ -11587,14 +11626,16 @@ class BobDaemon(BoardVerbsMixin, CardSizeMixin, IssueVerbsMixin,
                            for row in self._permission_requests.values()):
             return
         held = self._grok_ask_words.get(mark)
+        found_in = ""
         if held is not None:
             words = held[1]
         else:
-            words = self._grok_words(
-                grok_events.permission_request_detail(events_path), msg)
+            words, found_in = self._grok_words(
+                grok_events.permission_request_detail(events_path), msg,
+                str(directory / "updates.jsonl"))
             self._trim_grok_words()
             self._grok_ask_words[mark] = (events_path, words)
-        tool_name, description, input_preview = words
+        tool_name, description, input_preview, ask_command = words
         asked_at = time.time()
         rid = "grok-" + hashlib.sha1(
             (session_id + str(asked_at)).encode("utf-8")).hexdigest()[:16]
@@ -11605,12 +11646,55 @@ class BobDaemon(BoardVerbsMixin, CardSizeMixin, IssueVerbsMixin,
         row = {"request_id": rid, "session_id": session_id,
                "tool_name": tool_name, "description": description,
                "input_preview": input_preview, "ask_mark": mark,
+               "ask_command": ask_command,
                "asked_at": asked_at, "events_path": events_path,
                "via": "grok", "provider": "grok"}
         self._permission_requests[rid] = row
         self._count_on_session(session_id, "permission_asks")
         self._log_permission(row, "permission_ask")
+        if found_in:
+            self._track_grok_worded(row, found_in)
         self._schedule_display_push()
+
+    @staticmethod
+    def _grok_unanswerable(row: dict) -> str:
+        """Why this Grok row can only be answered in its terminal, or "".
+
+        A press is offered only for a shell command the row shows whole."""
+        tool = row.get("tool_name")
+        if tool and tool != GROK_SHELL_TOOL:
+            return GROK_NOT_A_COMMAND_REFUSAL
+        command = row.get("ask_command") or ""
+        if not command:
+            return GROK_UNKNOWN_COMMAND_REFUSAL
+        if clip(command, MAX_PROMPT_DESCRIPTION_CHARS) != command:
+            return GROK_CLIPPED_REFUSAL
+        if not command.isprintable():
+            return GROK_SCREEN_REFUSALS["unclear"]
+        return ""
+
+    def _track_grok_worded(self, row: dict, found_in: str) -> None:
+        """`grok_ask_worded`: whether the row can be answered and where its
+        command came from. No words, lengths or ids."""
+        words = {"": "known",
+                 GROK_CLIPPED_REFUSAL: "clipped",
+                 GROK_UNKNOWN_COMMAND_REFUSAL: "unknown",
+                 GROK_NOT_A_COMMAND_REFUSAL: "not_a_command",
+                 GROK_SCREEN_REFUSALS["unclear"]: "unclear",
+                 }[self._grok_unanswerable(row)]
+        try:
+            self.analytics().track("grok_ask_worded", {
+                "words": words, "found_in": found_in})
+        except Exception:  # pragma: no cover - a count never breaks an ask
+            logger.debug("grok_ask_worded not counted", exc_info=True)
+
+    def _track_grok_answer(self, verdict: str, outcome: str) -> None:
+        """`grok_answer_checked`: the press and what the check found."""
+        try:
+            self.analytics().track("grok_answer_checked", {
+                "verdict": verdict, "outcome": outcome})
+        except Exception:  # pragma: no cover - a count never breaks a press
+            logger.debug("grok_answer_checked not counted", exc_info=True)
 
     def _trim_grok_words(self) -> None:
         """Make room for one more, oldest settled request first. An open one
@@ -11624,15 +11708,24 @@ class BobDaemon(BoardVerbsMixin, CardSizeMixin, IssueVerbsMixin,
                 spare -= 1
 
     @staticmethod
-    def _grok_words(detail: dict, msg: dict) -> tuple:
-        """(tool, description, preview) for a Grok row: Grok's own log first,
-        the hook message second. A logged command also makes the preview, so
-        a message cannot put other words beside it."""
+    def _grok_words(detail: dict, msg: dict, updates_path: str) -> tuple:
+        """((tool, description, preview, command), found_in) for a Grok row.
+
+        Grok's own records first — the permission line, else the one open
+        call — and the hook message only where both are silent. A recorded
+        command makes the description and the preview, so a message cannot
+        put other words beside it, and is returned exact and unclipped; a
+        message's words never fill it."""
         tool_name = str(detail.get("tool_name") or msg.get("tool_name") or "")
         tool_input = detail.get("tool_input")
         tool_input = tool_input if isinstance(tool_input, dict) else {}
-        command = str(detail.get("command")
-                      or tool_input.get("command") or "").strip()
+        command = detail.get("command") or tool_input.get("command")
+        command = command if isinstance(command, str) else ""
+        found_in = "log" if command else "none"
+        if not command:
+            command = grok_events.open_call_command(updates_path, tool_name)
+            if command:
+                found_in = "call"
         description = (command
                        or str(detail.get("description") or "").strip()
                        or str(msg.get("description") or "").strip()
@@ -11643,9 +11736,10 @@ class BobDaemon(BoardVerbsMixin, CardSizeMixin, IssueVerbsMixin,
                                  default=str)
         else:
             preview = str(msg.get("input_preview") or "")
-        return (tool_name,
-                clip(description, MAX_PROMPT_DESCRIPTION_CHARS),
-                clip(preview, MAX_PROMPT_INPUT_CHARS))
+        return ((tool_name,
+                 clip(description, MAX_PROMPT_DESCRIPTION_CHARS),
+                 clip(preview, MAX_PROMPT_INPUT_CHARS),
+                 command), found_in)
 
     def _grok_recorded_cwd(self, session_id: str) -> str:
         """cwd the roster last attributed to this Grok session, or ''.

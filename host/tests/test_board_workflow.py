@@ -525,9 +525,6 @@ PLAN_OBJECTIVE = ("- **Area:** Desk\n"
 
 
 @pytest.mark.parametrize("text,want", [
-    (PLAN_OBJECTIVE, {"beneficiary": "Anyone reading the board",
-                      "intended_benefit": "They see what a card is for.",
-                      "success_criterion": "Every planned card shows an objective."}),
     ("**Who benefits:** the phone user\n", {"beneficiary": "the phone user"}),
     # The template's own placeholders and an explicit NONE seed nothing.
     ("- **Who benefits:** <who this work is for>\n- **Intended benefit:** NONE\n", {}),

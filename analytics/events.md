@@ -48,6 +48,8 @@ anonymous `distinct_id`.
 | `session_wait_started` | an agent's published waiting reason first appears or changes (daemon) | `reason` (`failure` / `question` / `turn`), `provider` | How often does a wait start because a turn failed rather than because the agent asked? | live |
 | `permission_asked` | a permission prompt is raised | `tool`, `via`, `provider` | Which tools ask most often? Which deserve an allow rule? | mapped |
 | `permission_answered` | a prompt is answered, denied or lapses | `outcome`, `tool`, `via` | How many prompts lapse unanswered? | mapped |
+| `grok_ask_worded` | a Grok permission row is made (daemon) | `words` (`known` / `clipped` / `unknown` / `not_a_command` / `unclear`), `found_in` (`log` / `call` / `none`) | How many Grok requests can be answered from Dark Army, and what stops the rest? | live |
+| `grok_answer_checked` | Allow or Deny pressed for a Grok row, once the dialog on the screen is compared (daemon) | `verdict` (`allow` / `deny`), `outcome` (`same` / `different` / `cut` / `several` / `unclear` / `no_dialog` / `not_offered`) | Does a press find the same command in the terminal, and if not, why? | live |
 | `steer_dropped` | a queued message was not typed after a restart | — | Does the steering queue lose messages? | mapped |
 | `steer_replayed` | a queued message was typed after a restart | — | Does the steering queue recover? | mapped |
 | `waiting_message_cancelled` | a person took back a message still waiting for an agent | — | Do people take messages back instead of letting them go in? | mapped |

@@ -287,7 +287,13 @@ text (an exact resend logs nothing).
   the preview, before anything a message says. A newest line that cannot be
   read shows nothing new, and Allow or Deny presses the key only while the
   request that was read is still the newest open one. A session id that is not
-  one plain folder name reads no log.
+  one plain folder name reads no log. **A key is pressed only for a command
+  that was matched**: the row keeps the exact command from Grok's own records
+  (the permission line, else the one open call in `updates.jsonl`), on no
+  snapshot, and Allow or Deny writes a digit only when the dialog on the
+  terminal's screen shows exactly it on one row. A message's words never fill
+  it (`docs/cli-permission-modes.md`, *What Allow and Deny check in a Grok
+  terminal*).
 
 **Old channel copies** send no secret with an ask, so it is refused and their
 session is held by the hook route, which still shows Allow and Deny. An idle
@@ -306,11 +312,11 @@ account. Such a program can still:
   was not (the real dialog stays unanswered, never answered with foreign text);
 - send forged hook events that hide an open request or show an invented one (an
   Allow on an invented one goes to the forger, not to the agent);
-- for Grok, send its words between Grok's log entry and Grok's own hook, when
-  that entry holds no command: those words stand, and Allow presses the key;
-- for Grok, after Dark Army restarts: the first words were held in memory only,
-  so for a request still open whose entry holds no command, the next message's
-  words are taken.
+- for Grok, have false words shown where Grok recorded no command (between its
+  log entry and its own hook, or after Dark Army restarts): no key is pressed
+  for them;
+- for Grok, write Grok's own session files or draw in its terminal: the check
+  compares those two, and does not stop a program that controls both.
 
 None of these changes the dialog in the agent's own terminal, which shows the
 true command.
