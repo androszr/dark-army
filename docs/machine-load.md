@@ -125,6 +125,17 @@ taking `main` in conflicts with one, keep `main`'s side and fit the card to it.
   300 bytes quiet, under 70,000 for one changed agent
   (`test_phone_board_delta.py`; `docs/transport-contract.md`, *The figures
   beat*).
+- **A long page builds what is near the screen, and asks about the whole board
+  once a pass, never once a row.** The phone's page for choosing cards built
+  all 615 rows and walked the board for each: with 615 cards in Prep, mounted
+  alone, it took over 3.5 s to open and about 1 s of main thread for a check-in
+  that changed nothing on it, against at most 140 ms to open and 30 ms a
+  check-in. Pushed over the real Board the same check-in costs about 100 ms
+  (1.1 s before), mostly the Board behind (30 Dec 2026, simulator, optimised
+  build; `BoardSelectView.swift`). Each row is redrawn only where its facts
+  changed. Held by counts, not a stopwatch:
+  `BoardStageScreenTests.testFourHundredCardsBuildOnlyWhatIsDrawnAndTheListEndsAtTheLast`
+  on the phone, not by `test_speed_rules.py`.
 - **The panel suite is split and its windows stay hidden**, below.
 
 - **The Mac's programs are listed through `process_table` alone.** psutil

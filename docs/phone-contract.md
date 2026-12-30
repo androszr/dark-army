@@ -528,7 +528,9 @@ is said in the Mac's words.
 A half-second hold on a Prep, Backlog or Done card, or the stage menu's
 **Select cards**, pushes `BoardSelectView` with that card ticked
 (`PhoneCardHold`: 0.5s, 10pt, only where the Mac takes the stage's batch verb
-and at least two cards could be ticked). Tick, open and barred differ in
+and at least two cards could be ticked). The page builds the rows near the screen,
+asks what is ticked once per pass, and redraws a row only where its facts
+(`BoardSelectRowFacts`) changed (`docs/machine-load.md`). Tick, open and barred differ in
 shape and are spoken; `PhoneRowSelection.admits` keeps Prep and Backlog to
 one folder. The bar's one button reads **Plan n together** (`board_refine_batch`,
 `enqueueHeld` under `batch:refine`), **Start n together** (`board_start_batch`,
