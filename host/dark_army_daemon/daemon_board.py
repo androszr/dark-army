@@ -860,6 +860,10 @@ class _LandJob:
     riders: list = dataclasses.field(default_factory=list)
 
 
+# The orders a board can draw inside each column. A view: publish only.
+BOARD_SORTS = ("score", "epic", "name", "added", "project")
+
+
 class BoardVerbsMixin:
     """The board verbs of `BobDaemon`. Never instantiated on its own."""
 
@@ -1034,6 +1038,8 @@ class BoardVerbsMixin:
                     "done_scopes": [], "done_live": None,
                     "epics": [], "epic_regroup": self._epic_regroup_status(),
                     "show_epics": bool(self.board_show_epics),
+                    "sort_by": self.board_sort,
+                    "sort_turned": bool(self.board_sort_turned),
                     "queue_lines": [],
                     **self._pipeline_writable()}
         try:
@@ -1272,6 +1278,8 @@ class BoardVerbsMixin:
                                                "epics": [],
                                                "epic_regroup": self._epic_regroup_status(),
                                                "show_epics": bool(self.board_show_epics),
+                                               "sort_by": self.board_sort,
+                                               "sort_turned": bool(self.board_sort_turned),
                                                "queue_lines": [],
                                                **self._pipeline_writable()}
         return {
@@ -1281,6 +1289,8 @@ class BoardVerbsMixin:
             "epic_regroup": self._epic_regroup_status(),
             # A view preference, for the phone's board.
             "show_epics": bool(self.board_show_epics),
+            "sort_by": self.board_sort,
+            "sort_turned": bool(self.board_sort_turned),
             # The Queue column's heading figures, one entry per project.
             "queue_lines": queue_lines,
             "counts": counts,

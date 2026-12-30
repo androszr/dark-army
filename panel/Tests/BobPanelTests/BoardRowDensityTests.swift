@@ -106,6 +106,14 @@ final class BoardRowDensityTests: XCTestCase {
         let hidden = DaemonClient.Settings(["board_show_epics": false], base: base)
         XCTAssertFalse(hidden.boardShowEpics)
         XCTAssertFalse(DaemonClient.Settings([:], base: hidden).boardShowEpics)
+        // Score, the usual way round, until the person says otherwise.
+        XCTAssertEqual(base.boardSort, "score")
+        XCTAssertFalse(base.boardSortTurned)
+        let sorted = DaemonClient.Settings(
+            ["board_sort": "name", "board_sort_turned": true], base: base)
+        let kept = DaemonClient.Settings([:], base: sorted)
+        XCTAssertEqual(kept.boardSort, "name")
+        XCTAssertTrue(kept.boardSortTurned)
     }
 
     // MARK: - The board, hosted

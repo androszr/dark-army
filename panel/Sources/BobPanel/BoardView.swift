@@ -801,9 +801,23 @@ struct BoardView: View {
         .onChange(of: state.showsEpics) { _, _ in
             for place in scrolls.places.values { place.toStart() }
         }
+        // And another order.
+        .onChange(of: state.sort) { _, _ in toColumnStarts() }
+        .onChange(of: state.sortTurned) { _, _ in toColumnStarts() }
     }
 
     private static let margin: CGFloat = 12
+
+    /// Every column to its start under the order now chosen. The Queue's
+    /// start is its foot only while it stands in the start line's order.
+    private func toColumnStarts() {
+        if let queue = scrolls.places[BoardColumn.queue.rawValue],
+           let scroller = queue.scroller {
+            queue.foot = state.ranksByHand && !state.compactCards
+                ? (queue.foot ?? BoardFoot(scroller)) : nil
+        }
+        for place in scrolls.places.values { place.toStart() }
+    }
 
     // MARK: - Keys and picking
 
@@ -913,7 +927,8 @@ struct BoardView: View {
                 BoardLookPlace(card: at) {
                     BoardQuickLook(card: card, facts: BoardTileFacts(
                         card: card, state: state, chrome: feed.chrome, board: board,
-                        row: { feed.rows[$0] }, now: feed.frameTime, rowsAt: feed.rowsTime),
+                        row: { feed.rows[$0] }, now: feed.frameTime, rowsAt: feed.rowsTime,
+                        epicTitles: visible.epicTitles),
                                    column: holding(card))
                 }
             }
@@ -995,7 +1010,8 @@ struct BoardView: View {
         let place = place(of: column)
         if place.scroller !== scroller {
             place.scroller = scroller
-            place.foot = column == .queue && !state.compactCards ? BoardFoot(scroller) : nil
+            place.foot = column == .queue && !state.compactCards && state.ranksByHand
+                ? BoardFoot(scroller) : nil
         }
         guard let landed = scrolls.landed else { return }
         scrolls.landed = nil
@@ -1464,6 +1480,7 @@ struct BoardView: View {
             singleProject: state.singleProject,
             revealed: state.revealedCard, refusals: state.refusals,
             needsYou: needs, held: state.queueHeld, pick: state.pick,
+            epicNames: state.sort == .epic ? visible.epicTitles : [:],
             spot: { AnyView(BoardSpot(spots: spots, id: $0.id)) },
             open: { card in
                 state.disarm()
@@ -1699,7 +1716,7 @@ struct BoardView: View {
             finished: state.finishedCards.filter {
                 (state.refusals[$0] ?? "").isEmpty && !state.needsYouCards.contains($0)
             },
-            now: Date())
+            now: Date(), keepsOrder: !state.ranksByHand)
     }
 
     private func doneCards(_ ids: [String]) -> [BoardCard] {
@@ -1837,7 +1854,7 @@ struct BoardView: View {
                               board: board, row: { feed.rows[$0] },
                               now: feed.frameTime, rowsAt: feed.rowsTime,
                               press: presses.current,
-                              askAtEdge: atEdge),
+                              askAtEdge: atEdge, epicTitles: visible.epicTitles),
                           chrome: feed.chrome,
                           face: BoardRowDensity.face(compact: compact))
         }
@@ -1944,7 +1961,8 @@ struct BoardView: View {
     private func gapView(_ column: BoardColumn, beforeId: String,
                          axis: Axis) -> some View {
         let active: Bool = {
-            if case .gap(let col, let bid) = state.drag.dropTarget {
+            // Under another order no place is taken, so no mark says one.
+            if state.ranksByHand, case .gap(let col, let bid) = state.drag.dropTarget {
                 return col == column && bid == beforeId
             }
             return false
@@ -2020,7 +2038,8 @@ struct BoardView: View {
             column = row
         }
         switch BoardQueueDrop.action(card: card, onto: under, column: column,
-                                     supported: board.queueColumnSupported) {
+                                     supported: board.queueColumnSupported,
+                                     refusingRank: state.ranksByHand ? nil : rankRefusal) {
         case .asToday:
             return false
         case .move, .nothing:
@@ -2072,10 +2091,19 @@ struct BoardView: View {
         state.disarm()
         // A queued card is drawn in Queue, so it is never "already here".
         if holding(card) == column {
-            actions.reorder(card, column: column, beforeId: beforeId)
+            if state.ranksByHand {
+                actions.reorder(card, column: column, beforeId: beforeId)
+            } else if beforeId != card.id {
+                state.refuse(card.id, rankRefusal)
+            }
             return
         }
-        actions.move(card, to: column, beforeId: beforeId, via: via)
+        actions.move(card, to: column, beforeId: state.ranksByHand ? beforeId : nil, via: via)
+    }
+
+    /// Why a card stays where it was under another order.
+    private var rankRefusal: String {
+        BoardSort.refusal(state.sort, turned: state.sortTurned)
     }
 
     /// A card released over a column. **This is the board's one dispatch
@@ -2101,13 +2129,6 @@ struct BoardView: View {
             return
         }
         actions.move(card, to: column, via: via)
-    }
-
-    /// The column's order — `BoardVisible.cardOrder`, where the one pass
-    /// that uses it lives. Kept here so its callers read unchanged.
-    static func cardOrder(_ a: BoardCard, _ b: BoardCard,
-                          column: BoardColumn) -> Bool {
-        BoardVisible.cardOrder(a, b, column: column)
     }
 
     /// The session doing this card, looked up in the agents snapshot the panel
