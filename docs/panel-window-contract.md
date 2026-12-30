@@ -814,7 +814,38 @@ gives way.
   where it was put until the board reports it (`BoardQueueRules`, byte-equal with the iPhone).
 - **A column under a dragged card lights up and says what letting go does**; a strip opens after half a second, and a stage's choice takes a drop too.
 - **Cards or Lines** is in the toolbar while it has room, and in Settings.
-- **View** is in the toolbar at every width (`PlaceMenu.shrinks`): *Show cards in epics*, the switch Settings ▸ Board has (`docs/epics.md`, *Clients*). Below 1,000 points of toolbar it is its icon and the bar's parts and the rings close up; below 900 (`WindowLayout.menuBarSegmentsFrom`) *Cards or Lines* leaves the board's bar too, so everything fits down to the toolbar's 508 points, with a project filtered or not.
+- **View** is in the toolbar at every width (`PlaceMenu.shrinks`): *Show cards in epics*, the switch Settings ▸ Board has (`docs/epics.md`, *Clients*), then *Sort cards by* and *Turn the order round* (*The order inside a column*). Below 1,000 points of toolbar it is its icon and the bar's parts and the rings close up; below 900 (`WindowLayout.menuBarSegmentsFrom`) *Cards or Lines* leaves the board's bar too, so everything fits down to the toolbar's 508 points, with a project filtered or not.
+
+## The order inside a column
+
+One choice for the whole board, in the **View** menu and Settings ▸ Board ▸ *How
+the board looks*: Score (the default), Epic, Name, Date added or Project, each
+of which can be turned round. Preferences `board_sort` / `board_sort_turned`.
+**It changes only what is seen**: the Queue's places, the drain and every card
+read keep their own order, and each queued card still shows its place.
+
+- **The rule** is `BoardSort`, byte-equal with the phone's
+  (`test_mac_board_columns.py`): ties keep the board's order (score, place,
+  date, id); a card with nothing to sort by (no score, epic, title, date or
+  project) is last either way; inside an epic the best score stays first. Score
+  the usual way round runs no sort.
+- **Where it applies**: `BoardVisible.compute`, once per change of cards or
+  choice (`BoardSort.Memo`, one per column). Waiting cards still stand first;
+  the Queue is sorted inside each project; Done keeps its bands, an unread
+  close leading, and its folded end keeps the sorted order.
+- **The View menu leaves Project out** while one project is chosen, unless it
+  is the choice. With another order the title line says it ("sorted by name,
+  turned round").
+- **Epic with epics hidden** puts an epic's cards together, says its name on
+  each card (Queue lines too), and leaves cards without one last.
+- **Ranking by hand works only under Score, the usual way round**
+  (`BoardState.ranksByHand`). Otherwise a drag inside a column leaves the card
+  where it was with one line saying why, a drag to another column moves it with
+  no slot, no insertion mark is drawn, Move up and Move down are absent and a
+  Queue trade is refused. Joining and leaving the Queue, *Do next*, *Sooner*,
+  *Later* and a drop on an epic's heading work as before.
+- **A new choice sends every column to its start**; the Queue opens at its foot
+  only under Score.
 
 ## Above, beside and at the end of the columns
 

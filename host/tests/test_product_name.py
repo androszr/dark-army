@@ -737,6 +737,7 @@ EXPECTED_PREFERENCE_KEYS = {
     "comm_chat",
     "board_compact",
     "board_show_epics",
+    "board_sort", "board_sort_turned",
     "magpie_enabled",
     "session_timeout", "board_source",
     "session_title",

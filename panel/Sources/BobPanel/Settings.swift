@@ -193,6 +193,10 @@ extension DaemonClient {
         /// Whether Prep and Backlog are drawn in epic boxes
         /// (`board_show_epics`). On by default and when the key is absent.
         var boardShowEpics = true
+        /// How the cards stand inside each column (`board_sort`, a
+        /// `BoardSort` name) and whether that is turned round.
+        var boardSort = "score"
+        var boardSortTurned = false
         /// Whether the phone's Magpie tile works (`magpie_enabled`). On by
         /// default and when the key is absent; the key is never renamed.
         var magpieEnabled = true
@@ -373,6 +377,8 @@ extension DaemonClient {
             if let v = raw["comm_chat"] as? Bool { commChat = v }
             if let v = raw["board_compact"] as? Bool { boardCompact = v }
             if let v = raw["board_show_epics"] as? Bool { boardShowEpics = v }
+            if let v = raw["board_sort"] as? String { boardSort = v }
+            if let v = raw["board_sort_turned"] as? Bool { boardSortTurned = v }
             if let v = raw["magpie_enabled"] as? Bool { magpieEnabled = v }
             if let v = raw["magpie_installed"] as? Bool { magpieInstalled = v }
             if let v = raw["board_close_terminal"] as? Bool { boardCloseTerminal = v }

@@ -132,6 +132,21 @@ taking `main` in conflicts with one, keep `main`'s side and fit the card to it.
   202, 753, 298 and 3,779. Opening a chat and scrolling it did not get
   faster. `ChatHoldsStillTests` counts the rows drawn and the clocks woken.
 
+- **The Mac's programs are listed through `process_table` alone.** psutil
+  holds the interpreter lock while macOS answers, so every other thread stood
+  still with it.
+- **A card that did not change is not prepared again for the panel**
+  (`held_board.py`): one card moved, one card encoded.
+- **A freeze is written down**: `loop.late` (how late the daemon loop woke),
+  `lock.late` (the CPU sampler's own wait) and `loop.stood_still`, with one
+  log line from a second (`stall_watch.py`). `loop.late` high with `lock.late`
+  low is the loop's own work; both high, the lock was held.
+- Read 30 Dec 2026 on the running app: waits up to 4.4 s for a tiny request
+  and 6.6 s for the whole picture. Two pauses were caught in `psutil.pids()`,
+  which stood another thread still for 589 ms of a 570 ms call (140 ms with
+  the lock released). Not proven: why macOS was slow, or that the two longest
+  pauses had this cause.
+
 ## Two test runs at most
 
 Whole test runs take turns on one Mac: `tools/suite_lock.py` holds an exclusive

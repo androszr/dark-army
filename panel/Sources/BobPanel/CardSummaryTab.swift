@@ -293,7 +293,7 @@ extension CardWindowView {
                     CardLine("You answered: \(live.decisionAnswer)")
                     if !live.decisionUndelivered.isEmpty {
                         CardLine(live.decisionUndelivered, ink: Look.warning)
-                        LookVerbButton(verb: LookVerb(id: "again", title: "Send again",
+                        LookVerbButton(verb: LookVerb(id: "again", title: live.decisionSendWord,
                                                       role: .plain) { resendDecision(live) })
                             .disabled(decisionSending)
                     }

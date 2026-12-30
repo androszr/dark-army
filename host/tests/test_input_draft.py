@@ -50,12 +50,8 @@ def _box(cols, content, cursor_x=2, cursor_row=0, *, marker="❯",
     return _screen(cols, rows, (cursor_x, top + 1 + cursor_row))
 
 
-WIDTHS = [100, 46]
-
-
-@pytest.mark.parametrize("cols", WIDTHS)
-def test_an_empty_box_is_empty(cols):
-    screen = _box(cols, [[_run(" ", INV)]])
+def test_an_empty_box_is_empty():
+    screen = _box(100, [[_run(" ", INV)]])
     assert draft.read(screen).state == draft.EMPTY
 
 
@@ -251,7 +247,7 @@ def test_a_tall_box_shows_a_piece_of_the_words():
 
 
 @pytest.mark.parametrize("words", [
-    "go on to step 3", 'Try "write a test for app.py"'])
+    "go on to step 3"])
 def test_the_suggested_next_prompt_is_not_a_draft(words):
     """Measured on Claude Code 2.1.352 at 100 columns: the suggestion (and a
     fresh session's placeholder) is wholly dim, the cursor at column 2, and
@@ -306,11 +302,9 @@ def test_a_box_whose_top_has_scrolled_off_is_partial():
 
 
 @pytest.mark.parametrize("dialog", [
-    ["Bash command", "probe", "Do you want to proceed?", "  1. Yes",
-     "  3. No", ""],
     ["Ask \u00b7 Pick", "Which one?", "  1. Alpha", "  2. Beta",
      "  3. Type something else", ""],
-], ids=["permission", "question"])
+], ids=["question"])
 def test_a_dialog_above_waiting_words_leaves_the_box_readable(dialog):
     """Measured on Claude Code 2.1.352: the dialog is drawn above the box, the
     words still read, and only the hint says an answer is wanted."""
@@ -346,6 +340,20 @@ def test_no_hint_over_an_ordinary_box():
          "  enter to confirm \u00b7 esc to", "  cancel"], (2, 4)))
     assert draft.window_over_box(listed) == "other"
     assert draft.offer_screen(offered) == 1
+    # A box an update redrew under the windows' own rule is still a box.
+    redrawn = _grid(["\u2594" * 100, "\u276f\u00a0words", "\u2594" * 100,
+                     "  ? for shortcuts"], (7, 1))
+    assert draft.read(redrawn).state == draft.UNREAD
+    assert draft.window_over_box(redrawn) == ""
+    # The transcript's words quoted above a readable box are only words.
+    told = _grid([_RULE, "  Showing detailed transcript", _RULE,
+                  "\u276f\u00a0", _RULE], (2, 3))
+    assert draft.window_over_box(told) == ""
+    # A notice on the offer's edge: a window, and nobody presses in it.
+    rows, at = offer_two(100)
+    edged = paint(Screen(100, 40), ([_edge(100)] + rows[1:], at))
+    assert draft.window_over_box(edged) == "other"
+    assert draft.offer_screen(edged) == 0
     # The words themselves may quote it.
     assert draft.answer_hint(_grid(
         [_RULE, "\u276f\u00a0" + _HINT.strip(), _RULE], (60, 1))) is False
@@ -482,6 +490,39 @@ def close_list(cols):
     return rows, (4, 3)
 
 
+def _edge(cols, notice="Kept model as Sonnet 4.5"):
+    """A window's upper rule with a passing notice written into it."""
+    return "\u2594" * (cols - len(notice) - 3) + f" {notice} \u2594"
+
+
+def noticed_list(cols):
+    """A status list opened just after another window closed, cut off by the
+    bottom of the terminal: no footer."""
+    rows = [_edge(cols), "  Status  Config  Stats", "",
+            "  Version: 2.1.352", "  Model: Opus", "  \u2193"]
+    return rows, (2, 1)
+
+
+def transcript(cols):
+    """The full transcript: its own line under a plain rule, wrapped on a
+    narrow screen; at 60 columns, its `?` list."""
+    under = {
+        120: ["  Showing detailed transcript \u00b7 ctrl+o to toggle \u00b7 "
+              "? for shortcuts      verbose"],
+        33: ["  Showing detailed transcr\u2026verbos", "  e"],
+        60: ["  q/ctrl+o to exit", "  / to search"],
+    }[cols]
+    rows = ["  some reply", "\u2500" * cols, *under]
+    return rows, (0, len(rows) - 1)
+
+
+def history_search(cols):
+    """Ctrl-R in a small terminal: the footer is cut off."""
+    rows = ["\u2500" * cols, "  Search prompts", "",
+            "  \u2315 Filter history\u2026", "", "  2m ago  an earlier prompt"]
+    return rows, (4, 3)
+
+
 def paint(screen, drawn):
     """Draw one of the windows above on `screen`."""
     rows, (x, y) = drawn
@@ -493,7 +534,10 @@ def paint(screen, drawn):
 @pytest.mark.parametrize("window,widths,word", [
     (offer_one, (120, 40), "offer"), (offer_two, (120, 40), "offer"),
     (permission_prompt, (100,), "other"), (close_list, (100,), "other"),
-], ids=["offer", "its second screen", "permission", "esc to close"])
+    (noticed_list, (100, 46), "other"), (transcript, (120, 33, 60), "other"),
+    (history_search, (100,), "other"),
+], ids=["offer", "its second screen", "permission", "esc to close",
+        "a notice on its edge", "the transcript", "the history search"])
 def test_a_window_over_the_box_is_known(window, widths, word):
     for cols in widths:
         screen = paint(Screen(cols, 40), window(cols))

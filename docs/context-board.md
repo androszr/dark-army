@@ -491,7 +491,7 @@ it. `board_unqueue` and `board_queue_move` are on both phone tuples and in
 
 **A claim ends when the work does, not when the terminal closes.** It is a
 card of the same project whose `link_state` is `dispatching` or `live`, not
-parked on a question while its agent rests (an answer waits for a place), minus
+parked on a question while its agent rests (its answer is sent at once all the same), minus
 three releases: **`ended` holds nothing**; **a card in `done` holds nothing**;
 **a `live` card whose session Dark Army can no longer hear holds nothing** — a
 dispatched session that finishes and goes quiet is evicted from the hook
@@ -506,6 +506,10 @@ minus any stray Grok child a parent already claims, plus the Grok roster
 whole and Codex roots only; background agents are *out entirely*, and
 `_bindable_candidate` keeps one from ever being paired with a card. What a queued
 card waits on arrives as `queue_reason`, composed per frame.
+
+An answer on a parked card is sent at once, so a project may run over its
+limit by the agents answered; nothing new starts until it is back under
+(`docs/steering-queue.md`, *An answer on a card*).
 
 The gate lives inside `_dispatch_card_locked` — one function, both gestures —
 after the plan gate and *before* `dispatch.guard`; after the place gate, the

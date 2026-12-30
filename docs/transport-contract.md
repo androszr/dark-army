@@ -961,10 +961,12 @@ the question, the answer or the reason.
 
 **An answer that did not arrive buzzes too** (`route_push.answer_not_arrived`,
 28 Dec 2026), outside the three routes: `{title, badge, kind, card_id, work,
-need}` with a fixed title, `need` one of two fixed sentences and `work` the
+need}` with a fixed title, `need` one of three fixed sentences (Send now, or
+Send again for an unconfirmed one) and `work` the
 card's own title, plus `destination_version` and `receipt_id` where the
 decision diary can write a receipt, so the tap opens the card. Same gates as
-every buzz; once per question; no question or answer text.
+every buzz; once per question; no question or answer text. It also fires when
+an answer is still unsent after two minutes.
 
 **The fleet card is the same leg with seven more short fields**, a closed
 set: `working`, `needs_you`, `standing_by`, `cost_usd` / `tokens_k` when

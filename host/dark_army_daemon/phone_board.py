@@ -36,7 +36,10 @@ DEFAULTS = {
     "dependents": [],
 }
 # Never dropped, whatever they hold.
-ALWAYS = frozenset({"id", "title", "project", "column_name", "outcome_status"})
+ALWAYS = frozenset({"id", "title", "project", "column_name", "outcome_status",
+                    # Published only beside a sentence; the phone's default
+                    # for it is a word, not "".
+                    "decision_send_word"})
 # The daemon's own bookkeeping, which no phone build reads.
 UNREAD = frozenset({
     "position", "updated_at", "dispatched_at", "session_ended_at",

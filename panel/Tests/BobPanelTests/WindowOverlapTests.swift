@@ -113,10 +113,14 @@ final class WindowOverlapTests: XCTestCase {
         let client = try crowdedClient()
         let width = WindowLayout.toolbarFloor
         let size = NSSize(width: width, height: 120)
-        var bar = PlaceBar(title: "Terminals", detail: "All projects · 24 open", search: .board)
+        var bar = PlaceBar(title: "Terminals",
+                           detail: "All projects · 24 open · sorted by name, turned round",
+                           search: .board)
         // The board's View menu, its icon alone this narrow.
         bar.menu = PlaceMenu(title: "View", symbol: "slider.horizontal.3",
                              rows: [("epics", "Show cards in epics", true)],
+                             parts: [("Sort cards by", [("sort:name", "Name", true)]),
+                                     ("", [("turn", "Turn the order round", false)])],
                              shrinks: true, pick: { _ in })
         // Ship's box and the arrow beside New card are there too.
         var out = DeployProject()

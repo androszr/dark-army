@@ -62,6 +62,7 @@ def test_rows_use_the_fair_measure_and_ram_pct_stays_resident_size(monkeypatch):
     fake = _FakePsutil({900: (1, 0.0, 1.0, 100 * mb),
                         100: (1, 0.0, 10.0, 200 * mb)}, total=1000 * mb)
     monkeypatch.setattr(fleet_load, "psutil", fake)
+    monkeypatch.setattr(fleet_load, "process_table", fake)
     monkeypatch.setattr(fleet_load.os, "getpid", lambda: 900)
     meter = fleet_load.FleetLoad(
         footprint=lambda pid: fake.procs[pid][3] // 2)
@@ -80,9 +81,10 @@ class _FakePsutil:
         self.cores = cores
         self.total = total
 
-    def process_iter(self, attrs):
-        return [SimpleNamespace(info={"pid": pid, "ppid": v[0]})
-                for pid, v in self.procs.items()]
+    def rows(self):
+        """The stand-in for `process_table` too."""
+        return {pid: SimpleNamespace(ppid=v[0])
+                for pid, v in self.procs.items()}
 
     def Process(self, pid):
         if pid not in self.procs:
@@ -120,6 +122,7 @@ def test_meter_reads_cpu_share_of_the_whole_machine(monkeypatch):
     fake = _FakePsutil({100: (1, 0.0, 10.0, 200), 101: (100, 0.0, 5.0, 100),
                         500: (1, 0.0, 99.0, 400)})
     monkeypatch.setattr(fleet_load, "psutil", fake)
+    monkeypatch.setattr(fleet_load, "process_table", fake)
     monkeypatch.setattr(fleet_load.os, "getpid", lambda: 999_999)
     clock = [1000.0]
     monkeypatch.setattr(fleet_load.time, "time", lambda: clock[0])
@@ -145,6 +148,7 @@ def test_meter_splits_the_reading_by_session(monkeypatch):
                         500: (1, 0.0, 99.0, 900 * mb)},
                        total=8000 * mb)
     monkeypatch.setattr(fleet_load, "psutil", fake)
+    monkeypatch.setattr(fleet_load, "process_table", fake)
     monkeypatch.setattr(fleet_load.os, "getpid", lambda: 900)
     clock = [1000.0]
     monkeypatch.setattr(fleet_load.time, "time", lambda: clock[0])
@@ -183,6 +187,7 @@ def test_a_terminals_carrier_counts_as_dark_armys_own(monkeypatch):
                         100: (300, 0.0, 1.0, 200 * mb)},   # its agent
                        total=1000 * mb)
     monkeypatch.setattr(fleet_load, "psutil", fake)
+    monkeypatch.setattr(fleet_load, "process_table", fake)
     monkeypatch.setattr(fleet_load.os, "getpid", lambda: 900)
     meter = fleet_load.FleetLoad(footprint=lambda pid: fake.procs[pid][3])
     reading = meter.read({"a": 100}, [300])

@@ -412,7 +412,7 @@ draws from `DaemonClient.boardFeed`, not the client. Folds persist in
 `panel-position.json` as `board_column_flips`. The rule is `BoardRowFold`, byte-equal with the
 phone's `BoardView.swift` (`test_board_rows.py`); a search overrides a
 fold, and a folded one takes a drop. **The board never moves under the reader**: eager columns, the pressed heading anchors (`keepInPlace`), the order holds under a drag or an open list. Epics: `BoardEpics`
-(`docs/epics.md`). The chosen project, the running goal and what merging came
+(`docs/epics.md`). Order inside a column: `BoardSort` (`panel-window-contract.md`, *The order inside a column*). The chosen project, the running goal and what merging came
 to are lines above the columns, Done ends in its finished cards folded, and
 **Ship** opens from the toolbar: `docs/panel-window-contract.md`, *Above,
 beside and at the end of the columns*. Prep has **Refine** (dispatches a planning session); the plan that session attaches moves the card to Backlog, and every newly written card lands there. **A card outlines one verb, chosen by its column** (`CardActionWeight`): Answer while a decision waits outside Done, else Refine in Prep, Start in Backlog, Done in In progress once nobody is working it (`being_worked`; until then no verb), Review & merge in Done where offered, else Do next on a waiting card the Mac offers it on; every other verb is in the card's list, Start in a new tab included, and an absent primary promotes nothing — with one kind-aware exception: a scout in Prep outlines Start, because it has no plan to refine. Verbs, the confirmation rule, headings and the card window: `docs/panel-window-contract.md`, *Card verbs and one confirmation rule*.
@@ -425,8 +425,9 @@ click opens the card's window. A compact row has no `rowTileCap` and no gap view
 a release on a line lands before it. **One choice for the whole board**,
 Cards or Lines in the toolbar and Settings ▸ Board: `board_compact` (off, never renamed,
 panel-only, off `PHONE_PREFERENCES`), carried to `BoardState.compactCards`
-by `PanelView`; *Show cards in epics* travels the same way and the daemon also
-publishes it for the phone (`docs/epics.md`, *Clients*). The phone's is `BoardTile`, with no choice.
+by `PanelView`; *Show cards in epics* and the sort
+(`board_sort`, `board_sort_turned`) travel the same way and the daemon also
+publishes them for the phone (`docs/epics.md`, *Clients*). The phone's is `BoardTile`, with no choice.
 
 **The phone chooses several cards on a page of its own** (Prep,
 Backlog, Done; `board_refine_batch`, `board_start_batch`,
