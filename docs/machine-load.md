@@ -89,6 +89,11 @@ taking `main` in conflicts with one, keep `main`'s side and fit the card to it.
   at once so comparing stays cheap). Every queued card is drawn, and one changed
   card on a board of 828 cards with 20 queued redrew all 20: 1,955 million
   instructions against 707 with the check (29 Dec 2026, lines view).
+- Epics hidden, measured (29 Dec 2026, one Mac, one run, 828 made-up cards in
+  the live board's proportions, optimised build, millions of instructions,
+  shown then hidden, best of three). Lines: open 7,780 and 2,681, ten scroll
+  steps 8,931 and 5,919, one card changed 935 and 639. Columns: open 4,440 and
+  3,183, scroll 442 and 334, one card changed 498 and 345.
 - **A far tray is empty space.** Every lazy stack costs something on every
   scrolled frame, however far away, and the board has one per epic tray. A
   tray of closed lines more than a screen away is `NearbyLines`' blank of
