@@ -11671,7 +11671,8 @@ class BobDaemon(BoardVerbsMixin, CardSizeMixin, IssueVerbsMixin,
             return GROK_UNKNOWN_COMMAND_REFUSAL
         if clip(command, MAX_PROMPT_DESCRIPTION_CHARS) != command:
             return GROK_CLIPPED_REFUSAL
-        if not command.isprintable():
+        # A blank at the end is lost on a screen row, so it could never match.
+        if not command.isprintable() or command != command.rstrip():
             return GROK_SCREEN_REFUSALS["unclear"]
         return ""
 

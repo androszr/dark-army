@@ -34,7 +34,7 @@ No key is pressed, and the row or the press says why, when:
 - Dark Army cannot tell which command it is (none recorded, or two open calls);
 - the request is not a shell command (a file edit, a connected tool);
 - the command is longer than the 300 characters Dark Army shows, or holds a
-  line break or another character that does not print;
+  line break or another character that does not print, or ends in a blank;
 - the dialog hides part of it (`… Ctrl+F to expand`);
 - the dialog takes more than one row. Grok marks a wrapped row `┆` and a new
   line `│`, but Dark Army does not yet rebuild either;

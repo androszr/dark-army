@@ -160,13 +160,21 @@ def test_grok_press_refuses_a_command_that_was_not_read(
 
 
 def test_grok_row_shows_the_recorded_command(monkeypatch, tmp_path):
-    daemon, events = _store(monkeypatch, tmp_path, "rm -rf .build ")
+    daemon, events = _store(monkeypatch, tmp_path, "rm -rf .build")
     _grok_ask(daemon, "Tool permission requested")
     row = daemon._permission_snapshot()[0]
-    assert row["description"] == "rm -rf .build " and row["answerable"]
+    assert row["description"] == "rm -rf .build" and row["answerable"]
     assert "ask_command" not in row
     assert events == [("grok_ask_worded",
                        {"words": "known", "found_in": "call"})]
+
+    # A blank at the end cannot be seen on a screen row: no button to press.
+    (tmp_path / "blank").mkdir()
+    daemon, events = _store(monkeypatch, tmp_path / "blank", "rm -rf .build ")
+    _grok_ask(daemon)
+    row = daemon._permission_snapshot()[0]
+    assert not row["answerable"] and "for certain" in row["answer_note"]
+    assert events[0][1] == {"words": "unclear", "found_in": "call"}
 
     (tmp_path / "long").mkdir()
     daemon, events = _store(monkeypatch, tmp_path / "long", "rm " + "a" * 300)
