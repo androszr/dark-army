@@ -695,7 +695,7 @@ def test_both_chats_draw_day_dividers_copy_and_load_earlier_at_the_top():
         assert "CommChat.startsDay(" in source and "CommChat.dayLabel(" in source
         assert "CommChat.runMarkdown(" in source
     # The Mac marks the run's last bubble; the phone copies the whole run from
-    # whichever bubble is pressed (`runMarkdown(_:containing:)`).
+    # whichever bubble is pressed (`ChatReading.wholeRuns`).
     assert "CommChat.endsRun(" in mac
     for source in (reading, phone):
         assert "CommChat.plainText(" in source
@@ -898,7 +898,8 @@ def test_both_chats_hold_the_small_fixes_of_the_repair_pass():
     # W3: one page per scroll until the place-keeping scroll has settled.
     assert "!loadingEarlier" in phone and "loadingEarlier = false" in phone
     # W4: Copy on any bubble of a run copies the whole run.
-    assert "runMarkdown(_ bubbles: [CommChat.Bubble], containing index: Int)" in phone
+    assert "Self.wholeRuns(bubbles(session, held))" in phone
+    assert "let markdown = facts.run" in phone
     # F4: the dock never builds bubbles per keystroke.
     view = (PHONE / "CommView.swift").read_text()
     assert "chatBubbles" not in view
