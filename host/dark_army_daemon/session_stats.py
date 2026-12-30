@@ -13,6 +13,7 @@ should cache by transcript mtime (see the daemon snapshot layer).
 
 from __future__ import annotations
 
+import hashlib
 import json
 import os
 import re
@@ -1784,6 +1785,139 @@ def closing_kind(text) -> str:
     if summaries:
         said.append(_last_sentence(summaries[-1]))
     return "clear" if any(s in _NOTHING_SENTENCES for s in said) else ""
+
+
+# A staff report often uses a question as a heading and answers it itself.
+# Only a plain answer drops the question, and any doubt keeps it.
+#: A `#` heading, or a bold span opening the line, that is one question.
+_HEAD_QUESTION_RE = re.compile(
+    r"^[ \t]{0,3}(?:#{1,6}[ \t]{1,4}(?:\d{1,3}[.)][ \t]{1,3})?"
+    r"(?:\*\*)?(?P<h>[^.!?\uff1f*\n]{1,200}[?\uff1f])(?:\*\*)?[ \t]{0,8}$"
+    r"|(?:\d{1,3}[.)][ \t]{1,3})?\*\*(?:\d{1,3}[.)][ \t]{1,3})?"
+    r"(?P<b>[^.!?\uff1f*\n]{1,200}[?\uff1f])\*\*)")
+#: Words that address the person or offer something.
+_HEAD_ASKS_RE = re.compile(
+    r"\b(?:you|your|yours|i|me|my|mine|we|us|our|ours|let|shall|should|would"
+    r"|could|may|can|must|which|or|want|need|prefer|pick|choose|approve|confirm"
+    r"|ok|okay|ready|decide|decision|proceed|continue|go|ship|allow|accept"
+    r"|agree|alright|happy|fine|enough)\b", re.I)
+#: A heading asks about a fact. "Merge it now?" is a proposal, and stays.
+_HEAD_FACT_RE = re.compile(
+    r"^\W{0,4}(?:(?:and|so|but) )?(?:is|are|was|were|does|did|do(?! (?:it|this|that)\b)"
+    r"|has|have|had|will|what|why|how|when|where|who)\b", re.I)
+_ANSWER_OPENS_RE = re.compile(
+    r"^(?:yes|no|not|only|never|always|none|nothing|neither|both|all|very"
+    r"|rarely|hardly|almost|because)\b", re.I)
+#: No answer after all: unsure, or pending or conditional anywhere in it.
+_ANSWER_DOUBT_RE = re.compile(
+    r"^(?:not\s+(?:sure|certain|clear|yet|known|decided)|no\s+(?:idea|clue"
+    r"|answer)|only\s+(?:if|when|with)|all\s+depends"
+    r"|(?:yes|no)\s+(?:or|and)\s+(?:yes|no))\b|\b(?:unsure|not sure"
+    r"|unclear|depends|your|up to you|if|let me know|until|unless|without|before"
+    r"|after|once|pending|await\w*|wait(?:s|ed|ing)?|approv\w*|permission"
+    r"|decision|decid\w*|go[- ]ahead|sign(?:s|ed|ing)?[- ]off"
+    r"|sa(?:y|ys|id) so|a yes|on hold|holding|held|blocked"
+    r"|yet|my call|needs? (?:a|an|the|your)|ha(?:s|ve) to|would|some(?:body|one)"
+    r"|person|recommend\w*|suggest\w*)\b", re.I)
+_CHOICE_RE = re.compile(
+    r"\b(?:or|either|which|choose|pick|options?|choices?|prefer\w*|want\w*"
+    r"|decide\w*|one of)\b", re.I)
+_LIST_LINE_RE = re.compile(r"^[ \t]{0,12}(?:[-*+]|\d{1,3}[.)])[ \t]|^[ \t]{0,3}\|")
+_BLOCK_LINE_RE = re.compile(r"^[ \t]{0,3}(?:#|>|\*\*|```|~~~)")
+MAX_ANSWER_LINES = 40
+
+
+def _answered(lines, at, rest) -> bool:
+    """Whether the question on line `at`, followed there by `rest`, is
+    answered plainly by the prose on that line or in the next paragraph."""
+    said = []
+    i = at + 1
+    first = rest.lstrip(" \t\u2014\u2013:-")
+    if first:
+        said.append(first)
+    else:
+        while i < len(lines) and not lines[i].strip():
+            i += 1
+    while (i < len(lines) and lines[i].strip()
+           and not _LIST_LINE_RE.match(lines[i])):
+        # `**No.** It stays.` may open the answer's own paragraph; any other
+        # block ends it.
+        if _BLOCK_LINE_RE.match(lines[i]) and (
+                said or not lines[i].startswith("**")
+                or _HEAD_QUESTION_RE.match(lines[i])):
+            break
+        said.append(lines[i])
+        i += 1
+        if len(said) > MAX_ANSWER_LINES:
+            return False
+    if not said:
+        return False
+    answer = " ".join(" ".join(said).split()).replace("*", "").replace("_", "")
+    answer = answer.strip()
+    if (not _ANSWER_OPENS_RE.match(answer)
+            or _ANSWER_DOUBT_RE.search(answer)):
+        return False
+    end = answer.rstrip(" )\"'`\u201d")[-1:]
+    while i < len(lines) and not lines[i].strip():
+        i += 1
+    listed = i < len(lines) and bool(_LIST_LINE_RE.match(lines[i])
+                                     and not _HEAD_QUESTION_RE.match(lines[i]))
+    if listed:
+        return end == ":" and not _CHOICE_RE.search(answer)
+    return end in (".", "!")
+
+
+def _drop_answered_headings(text) -> str:
+    """`text` less the words of each question used as a heading and answered.
+    The answer stays and is read like any other prose. Never inside a fence."""
+    lines = text.split("\n")
+    fenced = False
+    drop = []
+    for i, line in enumerate(lines):
+        bare = line.lstrip()
+        if bare.startswith(("```", "~~~")):
+            fenced = not fenced
+            continue
+        if fenced:
+            continue
+        m = _HEAD_QUESTION_RE.match(line)
+        if m is None:
+            continue
+        asked = m.group("h") or m.group("b")
+        if not _HEAD_FACT_RE.match(asked) or _HEAD_ASKS_RE.search(asked):
+            continue
+        rest = line[m.end():]
+        if _answered(lines, i, rest):
+            drop.append((i, rest))
+    for i, rest in drop:
+        lines[i] = rest
+    return "\n".join(lines)
+
+
+def staff_asks_outright(text) -> bool:
+    """`asks_outright` for a staff row's Stop: an answered heading question
+    asks nobody. `NOTIFY_SCRIPT` holds a copy, pinned the same way."""
+    if not isinstance(text, str):
+        return False
+    return asks_outright(
+        _drop_answered_headings(_TO_CHIEF_RE.split(text, 1)[0]))
+
+
+def ask_mark(text) -> str:
+    """A short fingerprint of a reminder's words: the last `bob-tldr` and
+    `bob-actions`. "" unless the turn closes on `ask` and nothing outside the
+    markers asks outright, so a report that asks something new is always told.
+    `NOTIFY_SCRIPT` holds a copy, pinned the same way."""
+    if not isinstance(text, str):
+        return ""
+    text = _TO_CHIEF_RE.split(text, 1)[0]
+    if (closing_kind(text) != "ask"
+            or asks_outright(_ACTIONS_RE.sub("", _TLDR_RE.sub("", text)))):
+        return ""
+    words = "\n".join(" ".join((found[-1] if found else "").split())
+                      for found in (_TLDR_RE.findall(text),
+                                    _ACTIONS_RE.findall(text)))
+    return hashlib.sha256(words.encode("utf-8", "replace")).hexdigest()[:16]
 
 
 def quiet_close_out(text: str) -> bool:

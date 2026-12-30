@@ -29,6 +29,8 @@ import SwiftUI
     /// composer is opened.
     var fetchedPrompt: String?
     var fetchedSummary: String?
+    /// The card's change number those two texts were read at.
+    var fetchedRevision = 0
     /// The fields of the copy this editor was seeded from, as `Save` sends
     /// them (`BoardState.seedFields`) — the base of the automatic merge
     /// (`CardSaveMerge`). Memory only: never on `BoardDraft` / `CardDraft`,

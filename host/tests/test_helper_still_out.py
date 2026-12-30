@@ -18,13 +18,16 @@ import threading
 import time
 from datetime import datetime, timezone
 from pathlib import Path
+from types import SimpleNamespace
+from unittest.mock import AsyncMock
 
 import pytest
 
 from dark_army_daemon import daemon as daemon_mod
-from dark_army_daemon import (background_watch, command_life, goals, origin,
-                             subagent_watch)
+from dark_army_daemon import (background_watch, chief, command_life, goals,
+                             origin, subagent_watch)
 from dark_army_daemon.daemon import BobDaemon
+from tests.test_mission_control import checkout, daemon  # noqa: F401
 
 GRACE = 0.02
 
@@ -1104,3 +1107,163 @@ def test_each_published_wait_is_logged_with_its_cause(world, caplog, how,
     assert ended == [{"outcome": "person", "seconds": 0, "cause": cause,
                       "row": row, "roster": roster,
                       "card_run": row == "card"}]
+
+
+# --- a reminder that comes back with the same words ---------------------------
+
+MARK = "ab" * 8
+
+
+def _counted(d, monkeypatch):
+    chimes, events = [], []
+    d._schedule_notification_sound = lambda: chimes.append(1)
+    monkeypatch.setattr(d, "analytics", lambda: SimpleNamespace(
+        track=lambda e, p=None, **kw: events.append((e, p))))
+    return chimes, lambda name: [p for e, p in events if e == name]
+
+
+def _ask(mark=MARK):
+    return _msg(closing="ask", ask_mark=mark, quiet_report=False)
+
+
+def _reported(**extra):
+    return _msg("dismiss", "UserPromptSubmit", machine_prompt=True, **extra)
+
+
+def test_repeated_reminder_is_announced_once(world, monkeypatch):
+    d = _daemon(world)
+    chimes, sent = _counted(d, monkeypatch)
+    row = {"waiting": [{"session_id": "s", "waiting_reason": "turn"}]}
+    for _ in range(6):
+        _send(d, _ask())
+        assert _raised(d)
+        d._note_waiting_reasons(row)
+        _send(d, _reported())
+        d._note_waiting_reasons({})
+        # A turn that asks nothing stands between them.
+        _send(d, _msg(quiet_report=True), _reported())
+    assert len(chimes) == 1
+    assert len(sent("session_wait_started")) == 1
+    assert len(sent("needs_you_ended")) == 1
+    assert [p["row"] for p in sent("needs_you_reminder_repeated")] == ["chat"] * 5
+    assert "ask_mark" not in d._active_notifications.get("s", {})
+    assert "s" in d._reminders
+
+
+def test_repeated_reminder_is_told_again_after_the_person_typed(world,
+                                                                monkeypatch):
+    d = _daemon(world)
+    chimes, _sent = _counted(d, monkeypatch)
+    monkeypatch.setattr(d, "_channel_for_session", lambda sid: {"port": 1})
+    monkeypatch.setattr(d, "_send_to_channel", AsyncMock(return_value=True))
+    typed = (
+        lambda: _send(d, _msg("dismiss", "UserPromptSubmit")),
+        lambda: asyncio.run(d.push_channel_event("s", "ok", {"kind": "user"})),
+        lambda: d.note_person_reply("s"),
+    )
+    _send(d, _ask())
+    # A reply with the card still up releases nothing: no second buzz.
+    d._card_rearm.clear()
+    typed[1]()
+    typed[2]()
+    assert "s" not in d._card_rearm and "s" not in d._reminders
+    for n, answer in enumerate(typed, start=2):
+        _send(d, _reported())
+        answer()
+        _send(d, _reported(), _ask())
+        assert len(chimes) == n, n
+
+
+def test_repeated_reminder_with_new_words_is_told_again(world, monkeypatch):
+    d = _daemon(world)
+    chimes, _sent = _counted(d, monkeypatch)
+    _send(d, _ask())
+    _send(d, _reported())
+    d._card_rearm.clear()
+    _send(d, _ask("cd" * 8))
+    assert len(chimes) == 2 and "s" in d._card_rearm
+    # New words, or none, while a quiet repeat is still up are told.
+    _send(d, _reported())
+    _send(d, _ask("cd" * 8))
+    assert "s" in d._repeat_waits and len(chimes) == 2
+    _send(d, _ask("ef" * 8))
+    assert "s" not in d._repeat_waits and len(chimes) == 3
+    assert d._reminders["s"]["mark"] == "ef" * 8
+    _send(d, _reported())
+    _send(d, _ask("ef" * 8))
+    _send(d, _msg(closing="ask", quiet_report=False))
+    assert "s" not in d._repeat_waits and len(chimes) == 4
+
+
+def test_repeated_reminder_never_quiets_another_wait(world, monkeypatch):
+    d = _daemon(world)
+    chimes, _sent = _counted(d, monkeypatch)
+    for _ in range(2):
+        _send(d, _ask())
+        _send(d, _reported())
+    for cause, msg in (
+            ("permission", _msg("permission", "Notification",
+                                tool_name="Bash")),
+            ("question", _msg("tool_use", "PreToolUse",
+                              tool_name="AskUserQuestion")),
+            ("failure", _msg(hook="StopFailure"))):
+        d._card_rearm.clear()
+        _send(d, msg)
+        assert d._wait_cause("s") == cause and "s" in d._card_rearm, cause
+        assert "s" not in d._repeat_waits, cause
+        _send(d, _reported())
+    assert len(chimes) == 2
+    _send(d, _ask())
+    assert len(chimes) == 2
+
+
+def test_repeated_reminder_cancelled_in_its_grace_was_not_told(world,
+                                                               monkeypatch):
+    d = _daemon(world)
+    chimes, _sent = _counted(d, monkeypatch)
+    _send(d, _ask(), _reported())
+    assert not chimes and "s" not in d._reminders
+    _send(d, _ask())
+    assert len(chimes) == 1
+
+
+@pytest.mark.asyncio
+async def test_repeated_reminder_reaches_the_chief_once(daemon, monkeypatch):
+    d, _store = daemon
+    pushed = []
+
+    async def push(sid, text, meta=None):
+        pushed.append(text)
+        return True
+
+    monkeypatch.setattr(d, "push_channel_event", push)
+    monkeypatch.setattr(d, "_mission_session_ids", lambda: set())
+    monkeypatch.setattr(d, "_chief_session_id", lambda: "bob")
+    d._board_state = {"cards": []}
+    d._agents_snapshot_cache = {"waiting": []}
+    clock = [1000.0]
+
+    async def look(*rows):
+        d._agents_snapshot_cache = {"waiting": list(rows)}
+        clock[0] += chief.DIGEST_SECONDS + 1
+        await d._chief_pass(clock[0])
+
+    async def turn(mark):
+        d.__dict__.setdefault("_ask_marks", {})["s1"] = mark
+        d._begin_wait("s1", "asked")
+        await look({"session_id": "s1", "name": "fixer", "project": "p"})
+        d._end_needs_you("s1", "machine_prompt")
+        await look()
+
+    await look()
+    for _ in range(3):
+        await turn(MARK)
+    assert len(pushed) == 1 and "fixer" in pushed[0]
+    await turn("cd" * 8)
+    assert len(pushed) == 2
+    # A newly started Chief Agent was told nothing: he hears it once.
+    monkeypatch.setattr(d, "_chief_session_id", lambda: "bob-2")
+    await look()
+    for _ in range(2):
+        await turn("cd" * 8)
+    assert len(pushed) == 3 and "fixer" in pushed[-1]

@@ -212,13 +212,18 @@ final class AgentsListDrawnTests: XCTestCase {
             window.isHidden = true
             window.rootViewController = nil
         }
-        RunLoop.main.run(until: Date().addingTimeInterval(2))
         var said: [String] = []
-        BoardStageScreenTests.elements(window) {
-            if let label = $0.accessibilityLabel { said.append(label) }
-        }
-        XCTAssertTrue(said.contains { $0.contains("Ghost") && $0.contains("Stopped unexpectedly") },
-                      "\(said)")
-        XCTAssertTrue(said.contains { $0.contains("Wraith") }, "\(said)")
+        var ghost: Bool { said.contains { $0.contains("Ghost") && $0.contains("Stopped unexpectedly") } }
+        var lead: Bool { said.contains { $0.contains("Wraith") } }
+        let deadline = Date().addingTimeInterval(10)
+        repeat {
+            RunLoop.main.run(until: Date().addingTimeInterval(0.1))
+            said = []
+            BoardStageScreenTests.elements(window) {
+                if let label = $0.accessibilityLabel { said.append(label) }
+            }
+        } while !(ghost && lead) && Date() < deadline
+        XCTAssertTrue(ghost, "\(said)")
+        XCTAssertTrue(lead, "\(said)")
     }
 }

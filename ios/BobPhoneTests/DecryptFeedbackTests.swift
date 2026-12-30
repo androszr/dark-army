@@ -76,6 +76,9 @@ final class DecryptFeedbackTests: XCTestCase {
         now = 10 // Main-actor work prevented the task starting before its deadline.
         await Task.yield()
         try await Task.sleep(for: .milliseconds(10))
+        // Below the 1.5 s episode, so a scheduler that sleeps it out before
+        // its first advance still fails here.
+        try await settle(timeout: 1) { owner.state.screen == nil }
         XCTAssertNil(owner.state.screen)
         XCTAssertNil(owner.state.button)
     }
@@ -194,10 +197,10 @@ final class DecryptFeedbackTests: XCTestCase {
         XCTAssertEqual(owner.state.surface, root)
     }
 
-    /// Polls until `done` holds or five seconds pass; the assertions after
-    /// it say what was wrong when it never does.
-    private func settle(_ done: () -> Bool) async throws {
-        let deadline = Date().addingTimeInterval(5)
+    /// Polls until `done` holds or `timeout` seconds pass; the assertions
+    /// after it say what was wrong when it never does.
+    private func settle(timeout: TimeInterval = 5, _ done: () -> Bool) async throws {
+        let deadline = Date().addingTimeInterval(timeout)
         while !done() && Date() < deadline {
             try await Task.sleep(for: .milliseconds(20))
         }

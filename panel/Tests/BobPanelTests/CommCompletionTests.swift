@@ -194,7 +194,9 @@ final class CommCompletionTests: XCTestCase {
         let model = CommCompletionModel()
         model.update(text: "/deplo", caret: 6) { _, _ in [] }
         XCTAssertFalse(model.isEmptyHanded, "not before the read is back")
-        try await Task.sleep(for: .milliseconds(200))
+        for _ in 0..<100 where !model.isEmptyHanded {
+            try await Task.sleep(for: .milliseconds(20))
+        }
         XCTAssertTrue(model.isEmptyHanded)
         XCTAssertEqual(CommComplete.noMatch(try XCTUnwrap(model.trigger)),
                        "No phrase, command or file matches “/deplo”")

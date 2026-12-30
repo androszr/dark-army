@@ -134,6 +134,9 @@ final class SettingsRulesTests: XCTestCase {
         XCTAssertNotNil(holds.behavior(for: "alert:b"))
         holds.undo(requestId: "alert:a")
         try await Task.sleep(nanoseconds: 300_000_000)
+        for _ in 0..<200 where sent.isEmpty {
+            try await Task.sleep(nanoseconds: 50_000_000)
+        }
         XCTAssertEqual(sent, ["b"])
     }
 

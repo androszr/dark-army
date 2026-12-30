@@ -1033,6 +1033,7 @@ class BoardVerbsMixin:
                     "done_view_token": "",
                     "done_scopes": [], "done_live": None,
                     "epics": [], "epic_regroup": self._epic_regroup_status(),
+                    "show_epics": bool(self.board_show_epics),
                     "queue_lines": [],
                     **self._pipeline_writable()}
         try:
@@ -1270,6 +1271,7 @@ class BoardVerbsMixin:
                                                "done_live": None,
                                                "epics": [],
                                                "epic_regroup": self._epic_regroup_status(),
+                                               "show_epics": bool(self.board_show_epics),
                                                "queue_lines": [],
                                                **self._pipeline_writable()}
         return {
@@ -1277,6 +1279,8 @@ class BoardVerbsMixin:
             "cards": cards,
             "epics": self._epics_for_snapshot(cards),
             "epic_regroup": self._epic_regroup_status(),
+            # A view preference, for the phone's board.
+            "show_epics": bool(self.board_show_epics),
             # The Queue column's heading figures, one entry per project.
             "queue_lines": queue_lines,
             "counts": counts,

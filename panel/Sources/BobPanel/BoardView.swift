@@ -363,7 +363,7 @@ struct BoardView: View {
             searching: !state.query.isEmpty)
         if !shown.cards.contains(where: { $0.id == card.id }) { return true }
         return row != .queue && Self.foldedAway(
-            card, row: row, cards: shown.cards, epicIds: Set(board.epics.map(\.id)),
+            card, row: row, cards: shown.cards, epicIds: state.epicIds(of: board),
             folds: state.epicFolds, searching: !state.query.isEmpty,
             waiting: state.waitingCards)
     }
@@ -797,6 +797,10 @@ struct BoardView: View {
         .onChange(of: state.projectFilter) { _, _ in
             for place in scrolls.places.values { place.toStart() }
         }
+        // So do the epics shown or hidden.
+        .onChange(of: state.showsEpics) { _, _ in
+            for place in scrolls.places.values { place.toStart() }
+        }
     }
 
     private static let margin: CGFloat = 12
@@ -806,7 +810,7 @@ struct BoardView: View {
     /// The open columns and their cards as they stand, top first.
     private func columnsOnScreen() -> [BoardPick.Column] {
         refreshVisible()
-        let epicIds = Set(board.epics.map(\.id))
+        let epicIds = state.epicIds(of: board)
         let searching = !state.query.isEmpty
         return displayed.filter(isOpen).map { column in
             let all = visible.cards(column)
@@ -1620,7 +1624,7 @@ struct BoardView: View {
         // does `RowCardStack`, which is handed the same items for that
         // reason.
         let items = tileItems(cards, compact: compact)
-        let epicIds = Set(board.epics.map(\.id))
+        let epicIds = state.epicIds(of: board)
         let grouped = BoardEpics.groups(column.rawValue) && !epicIds.isEmpty
         // What waits for the person stands above every group, but in Done,
         // which keeps its bands.
