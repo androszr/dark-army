@@ -1,0 +1,15 @@
+{"cols": 80, "command": "rm no-such-file-1\nrm no-such-file-2\nrm no-such-file-3\nrm no-such-file-4\nrm no-such-file-5\nrm no-such-file-6\nrm no-such-file-7\nrm no-such-file-8\nrm no-such-file-9\nrm no-such-file-10\nrm no-such-file-11\nrm no-such-file-12", "on_disk": true, "read": "", "why": "no_dialog"}
+ ~                                                     20k / 256k │ [Dashboard]
+
+    I'll run that command exactly once, then stop.                    6:42 AM
+
+    ◆ Running remove twelve nonexistent files
+
+
+   ◆ Remove twelve nonexistent files… 2.8s                7.5s ⇣20.3k [↓][stop]
+ ┃  │ rm no-such-file-1
+ ┃  … Ctrl+F to expand
+ ┃  2 (●) Yes, proceed
+ ┃  3 (○) No, reject (type to add feedback)
+ ┃  4 (○) Never allow: rm no-such-file-1
+ 2/4:select  │  Tab:next option  │  ←:scope  │  Ctrl+f:expand  │  Ctrl+c:cancel
