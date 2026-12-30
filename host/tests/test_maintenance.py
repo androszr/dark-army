@@ -290,31 +290,33 @@ def test_the_snapshot_carries_no_path_handle_or_run_id():
 # ── the chores ─────────────────────────────────────────────────────────
 
 
-@pytest.mark.parametrize("chore", maintenance.SESSION_CHORES, ids=lambda c: c.id)
-def test_the_tool_rules_are_a_narrowing(chore):
-    rules = chore.allowed_tools(ROOT)
-    assert "Read" not in rules
-    assert not any(r in ("Bash", "Bash(*)", "Write", "Edit") for r in rules)
-    assert not any(r.startswith("Bash(*") for r in rules)
-    assert f"Read(//{ROOT.lstrip('/')}/**)" in rules
-    writes = [r for r in rules if r.startswith(("Write(", "Edit("))]
-    assert writes
-    for rule in writes:
-        assert rule.endswith(f"//{ROOT.lstrip('/')}/scout/**)"), rule
-    # `argv`: one rule per element, no comma-joining.
-    assert all("," not in r for r in rules)
+def test_the_tool_rules_are_a_narrowing():
+    for chore in maintenance.SESSION_CHORES:
+        rules = chore.allowed_tools(ROOT)
+        name = chore.id
+        assert "Read" not in rules, name
+        assert not any(r in ("Bash", "Bash(*)", "Write", "Edit")
+                       for r in rules), name
+        assert not any(r.startswith("Bash(*") for r in rules), name
+        assert f"Read(//{ROOT.lstrip('/')}/**)" in rules, name
+        writes = [r for r in rules if r.startswith(("Write(", "Edit("))]
+        assert writes, name
+        for rule in writes:
+            assert rule.endswith(f"//{ROOT.lstrip('/')}/scout/**)"), (name, rule)
+        # `argv`: one rule per element, no comma-joining.
+        assert all("," not in r for r in rules), name
 
 
-@pytest.mark.parametrize("chore", maintenance.SESSION_CHORES, ids=lambda c: c.id)
-def test_every_brief_is_prep_only_read_only_and_checked(chore):
-    brief = chore.brief
-    assert "Prep" in brief
-    assert "scout_check.py" in brief
-    assert "never edit, commit, push or merge" in brief
-    assert "dark_army_add_card" in brief
-    assert "no `plan`" in brief
-    assert "bob-tldr" in brief  # named only to forbid it
-    assert "## Work done" in brief
+def test_every_brief_is_prep_only_read_only_and_checked():
+    for chore in maintenance.SESSION_CHORES:
+        brief, name = chore.brief, chore.id
+        assert "Prep" in brief, name
+        assert "scout_check.py" in brief, name
+        assert "never edit, commit, push or merge" in brief, name
+        assert "dark_army_add_card" in brief, name
+        assert "no `plan`" in brief, name
+        assert "bob-tldr" in brief, name  # named only to forbid it
+        assert "## Work done" in brief, name
 
 
 def test_the_prompts_are_constants_the_cli_would_not_read_as_flags():
@@ -452,11 +454,12 @@ def test_the_run_allows_no_inventory_call_but_the_exact_check(chore):
     assert maintenance.INVENTORY_COMMAND.startswith("python3 ./tools/")
 
 
-@pytest.mark.parametrize("chore", maintenance.SESSION_CHORES, ids=lambda c: c.id)
-def test_the_scout_check_spelling_misses_the_project_wildcard(chore):
-    rules = [r for r in _bash_allows(chore) if "scout_check.py" in r]
-    assert rules == [f"{maintenance.SCOUT_CHECK_COMMAND} *"]
-    assert not rules[0].startswith("python3 .claude/skills/scout/scout_check.py")
+def test_the_scout_check_spelling_misses_the_project_wildcard():
+    for chore in maintenance.SESSION_CHORES:
+        rules = [r for r in _bash_allows(chore) if "scout_check.py" in r]
+        assert rules == [f"{maintenance.SCOUT_CHECK_COMMAND} *"], chore.id
+        assert not rules[0].startswith(
+            "python3 .claude/skills/scout/scout_check.py"), chore.id
 
 
 def test_every_wildcard_a_run_allows_is_a_path_for_the_read_only_checker():

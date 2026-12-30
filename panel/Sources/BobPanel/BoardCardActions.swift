@@ -746,7 +746,7 @@ struct BoardCardActions {
         // column for it would buy nothing.
         if card.isQueued { return [] }
         let column = BoardColumn(rawValue: card.column) ?? .backlog
-        let known = BoardEpics.groups(card.column) ? Set(board.epics.map(\.id)) : []
+        let known = BoardEpics.groups(card.column) ? state.epicIds(of: board) : []
         func epic(_ c: BoardCard) -> String { known.contains(c.epicId) ? c.epicId : "" }
         func band(_ c: BoardCard) -> DoneBand {
             CardStateRule.band(c, CardStateRule.read(c, facts: CardStateFacts(), now: 0))
@@ -774,10 +774,11 @@ struct BoardCardActions {
     func facts(_ card: BoardCard) -> BoardCardMenu.Facts {
         var out = BoardCardMenu.Facts()
         out.chrome = BoardChrome(board)
-        out.epics = board.epics.filter {
+        out.showsEpics = state.showsEpics
+        out.epics = !state.showsEpics ? [] : board.epics.filter {
             $0.id != card.epicId && ($0.root == card.root || $0.project == card.project)
         }
-        if !card.epicId.isEmpty {
+        if state.showsEpics && !card.epicId.isEmpty {
             // By the epic's rank, unranked last, then as the board holds them.
             out.epicOrder = board.cards.enumerated()
                 .filter { $0.element.epicId == card.epicId }

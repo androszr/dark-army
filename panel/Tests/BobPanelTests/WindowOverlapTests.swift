@@ -87,6 +87,23 @@ func scrollAreas(in window: DemoWindow) -> [CGRect] {
     return out
 }
 
+/// A width a test drags, and the view held to it at the window's left.
+private final class WidthHolder: ObservableObject {
+    @Published var width: CGFloat
+    init(_ width: CGFloat) { self.width = width }
+}
+
+private struct Resized<Content: View>: View {
+    @ObservedObject var holder: WidthHolder
+    @ViewBuilder var content: () -> Content
+
+    var body: some View {
+        content()
+            .frame(width: holder.width)
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+    }
+}
+
 @MainActor
 final class WindowOverlapTests: XCTestCase {
     override func setUp() async throws { _ = NSApplication.shared }
@@ -96,7 +113,11 @@ final class WindowOverlapTests: XCTestCase {
         let client = try crowdedClient()
         let width = WindowLayout.toolbarFloor
         let size = NSSize(width: width, height: 120)
-        let bar = PlaceBar(title: "Terminals", detail: "All projects · 24 open", search: .board)
+        var bar = PlaceBar(title: "Terminals", detail: "All projects · 24 open", search: .board)
+        // The board's View menu, its icon alone this narrow.
+        bar.menu = PlaceMenu(title: "View", symbol: "slider.horizontal.3",
+                             rows: [("epics", "Show cards in epics", true)],
+                             shrinks: true, pick: { _ in })
         // Ship's box and the arrow beside New card are there too.
         var out = DeployProject()
         out.project = "alpha"
@@ -105,8 +126,12 @@ final class WindowOverlapTests: XCTestCase {
         let state = BoardState()
         state.projectFilter = []
         state.draftNotice = "The list changed; nothing was deleted."
-        let window = DemoWindow(size: size) {
-            VStack(spacing: 0) {
+        // The board's Cards | Lines, which a narrow bar leaves out.
+        bar.segments = [("cards", "Cards"), ("lines", "Lines")]
+        bar.segment = .constant("cards")
+        let shown = WidthHolder(width)
+        let window = DemoWindow(size: NSSize(width: 900, height: size.height)) {
+            Resized(holder: shown) { VStack(spacing: 0) {
                 WindowToolbar(client: client, bar: bar, board: state,
                               needs: 12, folded: false,
                               canBack: true, canForward: true, columnOpen: false,
@@ -117,17 +142,39 @@ final class WindowOverlapTests: XCTestCase {
                               onNewTerminal: {}, listShown: .constant(false),
                               list: { AnyView(EmptyView()) })
                 Spacer(minLength: 0)
-            }
-            .frame(width: width)
+            } }
         }
         defer { window.close() }
-        window.settle(0.6)
-        let all = buttons(in: window)
-        XCTAssertGreaterThan(all.count, 4)
-        XCTAssertEqual(overlaps(all), [])
-        for button in all {
-            XCTAssertGreaterThanOrEqual(button.frame.minX, -1, button.label)
-            XCTAssertLessThanOrEqual(button.frame.maxX, width + 1, "\(button.label) \(button.frame)")
+        DemoWindow.startAccessibility()
+        /// The one window dragged to `width`: every button inside it, none on
+        /// another.
+        func holds(_ width: CGFloat, filtered: Bool) {
+            state.projectFilter = filtered ? ["alpha"] : []
+            shown.width = width
+            let segments = width >= WindowLayout.menuBarSegmentsFrom
+            window.rest(hold: 0.09) {
+                let end = buttons(in: window).map(\.frame.maxX).max() ?? 0
+                return abs(end - width) < 40 && window.says("Lines") == segments
+            }
+            let how = "\(width) \(filtered ? "one project" : "all projects")"
+            let all = buttons(in: window)
+            XCTAssertGreaterThan(all.count, 4, how)
+            XCTAssertTrue(window.says("View"), "the menu is still named, \(how)")
+            XCTAssertEqual(window.says("Lines"), segments, how)
+            XCTAssertEqual(overlaps(all), [], how)
+            for button in all {
+                XCTAssertGreaterThanOrEqual(button.frame.minX, -1, "\(how) \(button.label)")
+                XCTAssertLessThanOrEqual(button.frame.maxX, width + 1,
+                                         "\(how) \(button.label) \(button.frame)")
+            }
+        }
+        // The narrowest of each of the bar's steps: a wider bar of the same
+        // step only has more room. No width twice running, so each is waited
+        // for by where the bar ends.
+        for filtered in [false, true] {
+            holds(width, filtered: filtered)
+            holds(WindowLayout.compactToolbarBelow, filtered: filtered)
+            holds(WindowLayout.menuBarSegmentsFrom, filtered: filtered)
         }
     }
 

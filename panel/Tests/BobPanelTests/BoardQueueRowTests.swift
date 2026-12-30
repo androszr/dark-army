@@ -130,7 +130,7 @@ final class BoardQueueRowTests: XCTestCase {
     }
 
     /// With a full Queue, an update redraws the queued cards it changed and
-    /// no other, in columns and in lines.
+    /// no other, in columns and in lines, with epics shown and hidden.
     @MainActor
     func testAnUpdateRedrawsOnlyTheQueuedCardsThatChanged() async throws {
         for compact in [false, true] {
@@ -223,6 +223,13 @@ final class BoardQueueRowTests: XCTestCase {
                            Dictionary(uniqueKeysWithValues: ids.dropFirst().enumerated()
                                .map { ($0.element, $0.offset + 1) }),
                            "every card shows its new place, \(how)")
+
+            // The same with epics hidden: one changed card, one redraw.
+            _ = redrawn { state.setShowsEpics(false) }
+            XCTAssertEqual(redrawn {
+                shown.cards[0].title = "Renamed while epics are hidden"
+                publish()
+            }, [ids[1]], "epics hidden, \(how)")
         }
     }
 

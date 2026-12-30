@@ -102,12 +102,6 @@ enum BoardEpics {
         Set(text.split(separator: ",").map(String.init).filter { !$0.isEmpty }.prefix(foldCap))
     }
 
-    /// The heading's count: `Login flow · 3`.
-    static func countLine(title: String, count: Int) -> String {
-        let name = title.trimmingCharacters(in: .whitespacesAndNewlines)
-        return "\(name.isEmpty ? "Epic" : name) · \(max(0, count))"
-    }
-
     /// The four stages an epic's bar is cut into, in board order.
     static let stageRows = ["prep", "backlog", "in_progress", "done"]
 

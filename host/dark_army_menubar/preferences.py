@@ -378,6 +378,12 @@ DEFAULTS = {
     # look: the board reads it off the context push and the daemon never
     # reads it. The key is never renamed.
     "board_compact": False,
+    # Whether Prep and Backlog are drawn in epic boxes (Settings ▸ Board ▸ Show
+    # cards in epics, and the board's View menu). On by default. A view only:
+    # no card or epic is changed by it, and `board_epics` (which makes epics)
+    # is a different switch. The panel reads it off the context push, the phone
+    # off the board snapshot. The key is never renamed.
+    "board_show_epics": True,
     # Whether the phone's Magpie tile works (Magpie must also be installed).
     "magpie_enabled": True,
     # Whether a card arriving in Done disposes the session's terminal tab.

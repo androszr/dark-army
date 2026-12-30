@@ -259,7 +259,8 @@ class LeadFreshMixin:
         # A mark made here already allows this line's own prompt; one that
         # was there has spent that allowance on the hand-off.
         had = sid in handed
-        handed.setdefault(sid, {"text": "", "submits": submits})
+        handed.setdefault(sid, {"text": "", "submits": submits,
+                                "peers": self._peers(sid)})
         sending = state.setdefault("sending", set())
         sending.add(sid)
         refused = self.__dict__.setdefault("_lead_line_refused", {})

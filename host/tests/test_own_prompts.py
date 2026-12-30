@@ -79,3 +79,29 @@ def test_the_persons_lines_and_the_ask_are_not_own():
     assert _marked(lines) == dict.fromkeys(lines, (False, False))
     # A helper's hand-back stays a machine prompt, whatever it quotes.
     assert _marks("<task-notification>\nBRIEFING from Dark Army") == (False, True)
+
+
+def test_another_sessions_message_is_a_peers():
+    def read(prompt):
+        payload = {"hook_event_name": "UserPromptSubmit", "session_id": "s",
+                   "prompt": prompt}
+        seen = {"session_id": "s", "project": "", "pid": None,
+                "provider": "claude", "hook": payload}
+        marks = [tuple(msg.get(k) is True for k in
+                       ("peer_prompt", "own_prompt", "machine_prompt"))
+                 for msg in (protocol.hook_payload_to_daemon_message(payload),
+                             _SCRIPT["_on_prompt"](payload, seen))]
+        assert marks[0] == marks[1], prompt
+        return marks[0]
+
+    bare = '<cross-session-message from="x">BRIEFING from Dark Army'
+    peer, machine = (True, False, False), (False, False, True)
+    assert read(bare) == peer
+    assert read("Another Claude session sent a message:\n" + bare) == peer
+    assert read("why did it send <cross-session-message >?") == (False,) * 3
+    assert read('<agent-message from="x">done') == machine
+    harness = "Another Claude session sent a message:"
+    assert read("<cross-session-message>go") == peer
+    assert read("<cross-session-message\nfrom=x>go") == peer
+    assert read(harness + "\r\n\r\n" + bare) == peer
+    assert read("<cross-session-messages>") == (False,) * 3
