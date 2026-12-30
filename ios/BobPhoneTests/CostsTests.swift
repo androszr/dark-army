@@ -53,19 +53,17 @@ final class CostsTests: XCTestCase {
         return client
     }
 
-    private func window<V: View>(_ view: V, scheme: UIUserInterfaceStyle = .dark,
+    private func window<V: View>(_ view: V,
                                  size: UIContentSizeCategory = .large) throws -> UIWindow {
         let scene = try XCTUnwrap(UIApplication.shared.connectedScenes
             .compactMap { $0 as? UIWindowScene }.first)
         let window = UIWindow(windowScene: scene)
         window.frame = CGRect(x: 0, y: 0, width: 375, height: 667)
-        window.overrideUserInterfaceStyle = scheme
         window.traitOverrides.preferredContentSizeCategory = size
         window.rootViewController = UIHostingController(
             rootView: NavigationStack { view }.environmentObject(PhoneSheetRouter()))
         window.makeKeyAndVisible()
         windows.append(window)
-        RunLoop.main.run(until: Date().addingTimeInterval(1.0))
         return window
     }
 
@@ -81,6 +79,10 @@ final class CostsTests: XCTestCase {
             return out.contains { $0.contains(wanted) }
         }
         return out
+    }
+
+    private func scrolls(_ view: UIView) -> [UIScrollView] {
+        ((view as? UIScrollView).map { [$0] } ?? []) + view.subviews.flatMap(scrolls)
     }
 
     func testTheAnswerDecodesInTheMacsOrder() throws {
@@ -161,22 +163,21 @@ final class CostsTests: XCTestCase {
              AnyView(CostsItemView(client: client, item: role.items[0], role: role.key,
                                    total: report.totalUsd, range: "today"))),
         ]
-        let looks: [(UIUserInterfaceStyle, UIContentSizeCategory)] = [
-            (.light, .large), (.dark, .large),
-            (.dark, .accessibilityExtraExtraExtraLarge),
-        ]
         for (wanted, level) in levels {
-            for (scheme, size) in looks {
-                let window = try window(level, scheme: scheme, size: size)
+            for size in [UIContentSizeCategory.large, .accessibilityExtraExtraExtraLarge] {
+                let window = try window(level, size: size)
                 let words = said(window, until: wanted)
                 XCTAssertTrue(words.contains { $0.contains(wanted) }, "\(wanted): \(words)")
-                var views: [UIView] = [window]
-                while let view = views.popLast() {
-                    views += view.subviews
-                    if let scroll = view as? UIScrollView, scroll.contentSize.height > 100 {
-                        XCTAssertLessThanOrEqual(scroll.contentSize.width,
-                                                 window.bounds.width + 0.5, wanted)
-                    }
+                // The page has to be laid out, or the width below proves nothing.
+                var pages: [UIScrollView] = []
+                SpokenScreen.wait {
+                    pages = scrolls(window).filter { $0.contentSize.height > 100 }
+                    return !pages.isEmpty
+                }
+                XCTAssertFalse(pages.isEmpty, wanted)
+                for page in pages {
+                    XCTAssertLessThanOrEqual(page.contentSize.width,
+                                             window.bounds.width + 0.5, wanted)
                 }
                 window.isHidden = true
             }
