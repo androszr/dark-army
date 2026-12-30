@@ -281,7 +281,7 @@ def test_the_snapshot_carries_no_path_handle_or_run_id():
     section = maintenance.snapshot(_prefs(), ledger, holds)
     assert section["available"] is True and section["enabled"] is True
     assert [c["id"] for c in section["chores"]] == [
-        "docs", "sweep", "crew"]
+        "docs", "sweep", "crew", "full_tests"]
     blob = json.dumps(section)
     assert "/" not in blob
     assert "pty-77" not in blob and "deadbeef" not in blob
@@ -290,7 +290,7 @@ def test_the_snapshot_carries_no_path_handle_or_run_id():
 # ── the chores ─────────────────────────────────────────────────────────
 
 
-@pytest.mark.parametrize("chore", maintenance.CHORES, ids=lambda c: c.id)
+@pytest.mark.parametrize("chore", maintenance.SESSION_CHORES, ids=lambda c: c.id)
 def test_the_tool_rules_are_a_narrowing(chore):
     rules = chore.allowed_tools(ROOT)
     assert "Read" not in rules
@@ -305,7 +305,7 @@ def test_the_tool_rules_are_a_narrowing(chore):
     assert all("," not in r for r in rules)
 
 
-@pytest.mark.parametrize("chore", maintenance.CHORES, ids=lambda c: c.id)
+@pytest.mark.parametrize("chore", maintenance.SESSION_CHORES, ids=lambda c: c.id)
 def test_every_brief_is_prep_only_read_only_and_checked(chore):
     brief = chore.brief
     assert "Prep" in brief
@@ -318,7 +318,7 @@ def test_every_brief_is_prep_only_read_only_and_checked(chore):
 
 
 def test_the_prompts_are_constants_the_cli_would_not_read_as_flags():
-    for chore in maintenance.CHORES:
+    for chore in maintenance.SESSION_CHORES:
         assert dispatch.prompt_refusal("claude", chore.opening_prompt) is None
         assert not chore.opening_prompt.startswith("-")
 
@@ -330,28 +330,29 @@ def test_the_sweep_says_scratch_is_not_its_business_and_deletes_nothing():
 
 
 def test_the_card_filing_verb_is_allowed_under_both_channel_names():
-    for chore in maintenance.CHORES:
+    for chore in maintenance.SESSION_CHORES:
         rules = chore.allowed_tools(ROOT)
         assert "mcp__dark-army__dark_army_add_card" in rules
         assert "mcp__bob__bob_add_card" in rules
 
 
 def test_the_chore_registry_is_ordered_and_keyed():
-    assert maintenance.chore_ids() == ("docs", "sweep", "crew")
+    assert maintenance.chore_ids() == ("docs", "sweep", "crew", "full_tests")
     assert maintenance.chore_by_id("nope") is None
     assert maintenance.chore_by_id(None) is None
     assert [c.pref_key for c in maintenance.CHORES] == [
-        "maintenance_docs", "maintenance_sweep", "maintenance_crew"]
+        "maintenance_docs", "maintenance_sweep", "maintenance_crew",
+        "maintenance_full_tests"]
     assert maintenance.pty_name("ab12cd34").startswith("maintenance ab12cd34")
 
 
 def test_only_crew_defaults_off():
     assert maintenance.prefs(True, 3, {})["chores"] == {
-        "docs": True, "sweep": True, "crew": False}
+        "docs": True, "sweep": True, "crew": False, "full_tests": False}
     assert maintenance.prefs(True, 3, {"crew": True})["chores"]["crew"] is True
-    assert [c.default_on for c in maintenance.CHORES] == [True, True, False]
+    assert [c.default_on for c in maintenance.CHORES] == [True, True, False, False]
     assert [c.prepares_input for c in maintenance.CHORES] == [
-        False, False, True]
+        False, False, True, False]
 
 
 # ── the report is listed by the scout index with no new reader ─────────
@@ -436,7 +437,7 @@ def _bash_allows(chore):
     return [r[5:-1] for r in chore.allowed_tools(ROOT) if r.startswith("Bash(")]
 
 
-@pytest.mark.parametrize("chore", maintenance.CHORES, ids=lambda c: c.id)
+@pytest.mark.parametrize("chore", maintenance.SESSION_CHORES, ids=lambda c: c.id)
 def test_the_run_allows_no_inventory_call_but_the_exact_check(chore):
     """`ship_efficiency.py`'s argparse takes any unique abbreviation of
     `--output` (`--o`, `--outp`, `--o=path`), which writes JSON anywhere, and
@@ -451,7 +452,7 @@ def test_the_run_allows_no_inventory_call_but_the_exact_check(chore):
     assert maintenance.INVENTORY_COMMAND.startswith("python3 ./tools/")
 
 
-@pytest.mark.parametrize("chore", maintenance.CHORES, ids=lambda c: c.id)
+@pytest.mark.parametrize("chore", maintenance.SESSION_CHORES, ids=lambda c: c.id)
 def test_the_scout_check_spelling_misses_the_project_wildcard(chore):
     rules = [r for r in _bash_allows(chore) if "scout_check.py" in r]
     assert rules == [f"{maintenance.SCOUT_CHECK_COMMAND} *"]
@@ -459,7 +460,7 @@ def test_the_scout_check_spelling_misses_the_project_wildcard(chore):
 
 
 def test_every_wildcard_a_run_allows_is_a_path_for_the_read_only_checker():
-    for chore in maintenance.CHORES:
+    for chore in maintenance.SESSION_CHORES:
         wild = [r for r in _bash_allows(chore) if "*" in r]
         assert all(r in (f"{maintenance.SCOUT_CHECK_COMMAND} *",
                          "du -sk .worktrees/*") for r in wild), wild
@@ -470,7 +471,7 @@ def test_no_run_allow_rule_is_one_a_project_wildcard_would_cover_with_code():
     # `.venv/bin/pytest:*` nor `cd host && .venv/bin/pytest:*`.
     assert maintenance.PYTEST_COMMAND.startswith("host/.venv/bin/pytest ")
     assert f"Bash({maintenance.PYTEST_COMMAND})" in DOCS.allowed_tools(ROOT)
-    for chore in maintenance.CHORES:
+    for chore in maintenance.SESSION_CHORES:
         assert not set(chore.allowed_tools(ROOT)) & set(
             maintenance.disallowed_tools(()))
 
@@ -509,7 +510,7 @@ def _brief_commands(chore):
             yield span.replace("<report>", "scout/x/report.md")
 
 
-@pytest.mark.parametrize("chore", maintenance.CHORES, ids=lambda c: c.id)
+@pytest.mark.parametrize("chore", maintenance.SESSION_CHORES, ids=lambda c: c.id)
 def test_every_command_a_brief_names_is_allowed_and_matched_by_no_deny(chore):
     allow = [r[5:-1] for r in chore.allowed_tools(ROOT) if r.startswith("Bash(")]
     deny = [r[5:-1] for r in maintenance.disallowed_tools(
@@ -525,7 +526,7 @@ def test_every_command_a_brief_names_is_allowed_and_matched_by_no_deny(chore):
 def test_the_briefs_build_their_commands_from_the_constants():
     assert maintenance.INVENTORY_COMMAND in DOCS.brief
     assert maintenance.PYTEST_COMMAND in DOCS.brief
-    for chore in maintenance.CHORES:
+    for chore in maintenance.SESSION_CHORES:
         assert maintenance.SCOUT_CHECK_COMMAND + " <report>" in chore.brief
         # The spellings the project's wildcards cover are denied, so a brief
         # that named them would be refused every night.

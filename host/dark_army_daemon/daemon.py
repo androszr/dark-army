@@ -3214,6 +3214,11 @@ class BobDaemon(BoardVerbsMixin, CardSizeMixin, IssueVerbsMixin,
         self._maintenance_reading: Optional[tuple] = None
         self._maintenance_attempt: float = 0.0
         self._maintenance_drift: str = ""
+        # The full test run: the script's process, and the last whole run on
+        # its record (`_full_run_refresh`).
+        self._full_run_proc = None
+        self._full_run_last: Optional[dict] = maintenance.last_whole_run(
+            maintenance.load_full_runs(paths_mod.FULL_RUNS_PATH))
         # The Deploy group (docs/deploy.md, `daemon_deploy`): the per-project
         # remote setting (`deploy_remote_by_root`, fed by the menu bar), the
         # executor's readings `{root: (at, entry)}` and the published group.

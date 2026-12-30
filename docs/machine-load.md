@@ -1022,6 +1022,13 @@ helper by the `BOB_COMPANION_ORIGIN` its terminal was opened with, writes its
 runs down as `review` and counts none of them against the card's 20 runs or 8
 phone runs. The stuck rule still stops it.
 
+**A full run stands at the back** (`tools/full_run.py`, the night chore and a
+release; `docs/maintenance-runs.md`, *The full test run*). It is
+`landing_check.py` with `DARK_ARMY_CHECK_SCOPE=full`: all three suites whole in
+`.worktrees/full-run`, nothing asleep, no `--front`, four hours to wait
+(`FULL_WAIT_SECONDS`) and 90 minutes to test. Its second try ignores the load
+and the card: at most five named failures, run again alone, all green.
+
 ## The phone's simulator tests
 
 **The rule.** `xcodebuild test` on `BobPhone` boots an iPhone simulator and

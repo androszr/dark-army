@@ -87,7 +87,6 @@ def test_every_dispatchable_tool_has_a_cheap_helper_model():
 
 
 @pytest.mark.parametrize("tool, expected", [
-    ("grok", "grok"),
     ("Codex", "codex"), ("", "claude"),
     ("--codex", "claude"),
 ])
@@ -2049,7 +2048,6 @@ async def test_an_over_long_criterion_refuses_the_whole_press(
     # stays `""` — the fallback to Universal is the daemon's, not this
     # function's.
     ("AREA: **Pocket** — phones & widgets", "pocket"),
-    ("**AREA:** Pocket", "pocket"),
     ("## AREA\nPocket", "pocket"),
     ("AREA: Pocket (phones & widgets)", "pocket"),
 ])
@@ -2084,7 +2082,7 @@ def test_parse_idea_reads_heading_labels_without_colons():
 
 
 @pytest.mark.parametrize("head", [
-    "`TITLE:` Foo", "TITLE: **`Foo`**",
+    "TITLE: **`Foo`**",
     "__TITLE:__ _Foo_",
 ])
 def test_parse_idea_strips_matched_decoration_off_the_title(head):

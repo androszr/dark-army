@@ -497,7 +497,8 @@ its submodules, and the session state model. `board.py`, `dispatch.py` and
     nothing written under a project: `docs/review-runs.md`.
   - **Maintenance runs** (`maintenance.py`, `daemon_maintenance.py`) — a
     nightly clock for card-less read-only chores, bounded seven ways, one Prep
-    card a day each: `docs/maintenance-runs.md`.
+    card a day each, and the script chore that runs every test
+    (`tools/full_run.py`): `docs/maintenance-runs.md`.
   - **Deploy** (`deploys.py`, `daemon_deploy.py`): `docs/deploy.md`.
   - **Scouting** (`scouting.py`, `daemon_scouting.py`, the /scouting skill): `docs/scouting.md`.
   - **Magpie on the phone** (`magpie_bridge.py` pure, `daemon_magpie.py`'s
