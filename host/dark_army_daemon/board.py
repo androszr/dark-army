@@ -737,7 +737,7 @@ CREATE TABLE IF NOT EXISTS cards (
     decision_mark TEXT NOT NULL DEFAULT '',
     -- Whether that answer reached the agent (no version of its own,
     -- `no_work_note`'s precedent): `decision_delivery.py`'s states (`held`
-    -- waits for a run place), and
+    -- waits until Dark Army sees the agent), and
     -- `'lead'` where a Lead wrote the answer. Never `_WRITABLE`, never an
     -- API field.
     decision_delivery TEXT NOT NULL DEFAULT '',
@@ -2158,7 +2158,12 @@ class BoardStore(KnowledgeStoreMixin, LifecycleStoreMixin, OutcomeStoreMixin,
         then importance (highest first, unscored last), then position, then
         creation — so the top of a column is the most important work and a
         board with neither scores nor hand-ordering still reads oldest-first
-        inside a column."""
+        inside a column.
+
+        The whole board is read from the file once per board write and held
+        (`_cards_stamp_locked`); every caller gets fresh dicts. A reading
+        taken inside a transaction is never kept: a rollback does not move
+        the stamp, and the undone values would be served from then on."""
         sql = "SELECT * FROM cards"
         params: tuple = ()
         if columns is not None:
@@ -2169,8 +2174,18 @@ class BoardStore(KnowledgeStoreMixin, LifecycleStoreMixin, OutcomeStoreMixin,
             params = tuple(wanted)
         sql += CARD_ORDER_SQL
         with self._lock:
-            rows = self._conn.execute(sql, params).fetchall()
-        return [self._row(r) for r in rows]
+            if columns is not None:
+                rows = self._conn.execute(sql, params).fetchall()
+                return [self._row(r) for r in rows]
+            stamp = (self._conn, self._cards_stamp_locked())
+            held = getattr(self, "_cards_memo", None)
+            if held is not None and held[0] == stamp:
+                return [dict(c) for c in held[1]]
+            got = [self._row(r)
+                   for r in self._conn.execute(sql, params).fetchall()]
+            if not self._conn.in_transaction:
+                self._cards_memo = (stamp, got)
+        return [dict(c) for c in got]
 
     def reports_index_rows(self) -> list:
         """Every card that has a report, narrowed to what the report list
@@ -2893,6 +2908,13 @@ class BoardStore(KnowledgeStoreMixin, LifecycleStoreMixin, OutcomeStoreMixin,
         version = self._conn.execute("PRAGMA data_version").fetchone()
         return (self._conn.total_changes, int(version[0]) if version else 0)
 
+    def _cards_stamp_locked(self) -> tuple:
+        """`_change_stamp_locked` without the observation passes' own rows
+        (`change_counter`; none of them writes `cards`), so a pass between
+        two board reads does not cost the second one."""
+        version = self._conn.execute("PRAGMA data_version").fetchone()
+        return (self.change_counter(), int(version[0]) if version else 0)
+
     def done_awaiting_review(self, limit: int = 50) -> list:
         """Agent-closed Done cards no human has acknowledged, newest first.
 
@@ -2903,11 +2925,12 @@ class BoardStore(KnowledgeStoreMixin, LifecycleStoreMixin, OutcomeStoreMixin,
         the recent preview, so the frame's worst case is stated rather than
         open-ended.
         """
-        # Held until the file changes: the board snapshot asks on every
-        # rebuild and the answer moves only with a write (CPU ledger, 7 Dec
-        # 2026). Copies out, so a caller decorating a row never edits the memo.
+        # Held until a board write: the board snapshot asks on every
+        # rebuild and the answer moves only with one (CPU ledger, 7 Dec
+        # 2026). Copies out, so a caller decorating a row never edits the
+        # memo; `cards()`' rule inside a transaction.
         with self._lock:
-            stamp = (int(limit), self._change_stamp_locked())
+            stamp = (int(limit), self._conn, self._cards_stamp_locked())
             held = getattr(self, "_awaiting_review_memo", None)
             if held is not None and held[0] == stamp:
                 return [dict(c) for c in held[1]]
@@ -2917,7 +2940,8 @@ class BoardStore(KnowledgeStoreMixin, LifecycleStoreMixin, OutcomeStoreMixin,
                 " ORDER BY COALESCE(done_at, updated_at) DESC LIMIT ?",
                 (int(limit),)).fetchall()
             got = [self._row(r) for r in rows]
-            self._awaiting_review_memo = (stamp, got)
+            if not self._conn.in_transaction:
+                self._awaiting_review_memo = (stamp, got)
         return [dict(c) for c in got]
 
     def done_manual_check_pending(self, limit: int = 50) -> list:

@@ -151,7 +151,7 @@ size and position are remembered per screen. The **sidebar** lists every place:
 | Place | What it shows |
 |---|---|
 | **Dashboard** (⌘1) | What needs you, answered in place; the **Map**; agents working, the Mac's load and today's spend; usage limits; Testing Machines when there are any; what uses the Mac. |
-| **Board** (⌘2) | The cards, in four rows (below). Its **View** menu shows or hides the epic boxes. |
+| **Board** (⌘2) | The cards, in four rows (below). Its **View** menu shows or hides the epic boxes and sorts each column. |
 | **Agents** (⌘7) | Every session of the projects shown. Press one for its detail. |
 | **Terminals** (⌘3) | The terminals Dark Army hosts, each as a chat or as the raw screen. |
 | **Library** (⌘4) | Plans, plans to approve, and reports. |
@@ -225,6 +225,11 @@ in their own band per goal, apart from yours.
 *Show cards in epics* (Settings → **Board**, or the board's **View** menu; on)
 turns the epic boxes off: Prep and Backlog become one list, highest score first,
 on the Mac and the iPhone. Every epic stays and no card changes.
+
+*Sort cards by* (the same two places) orders the cards inside every column, on
+the Mac and the iPhone: Score (the default), Epic, Name, Date added or Project,
+and *Turn the order round*. It changes only what you see: the Queue starts cards
+in the same order. A card is ranked by dragging only under Score.
 
 **+ New card** opens the composer; **Prepare** writes the title, summary and
 instructions from one sentence, or press *fill in myself*. A half-typed card

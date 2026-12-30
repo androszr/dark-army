@@ -234,7 +234,7 @@ Each is stated in full where named. Standing no's: `docs/decisions/`.
 - **Shared rules are byte-pinned: both copies move together**: `BoardRowFold` (folds: `board_column_flips`),
   `BoardEpics`, `TerminalWhereabouts`, `CardSections`, `CardTimeline`, `PrepareClock`,
   `ProviderChoice`, `Markdown`, `MarkdownBlocks`, `Areas`, `Specialists`, `AgentChatter`,
-  `LedgerWeek`, `CostBreakdown`, `LimitPressure`, `Insights`, `RefusalRecovery`, `CastQuotes`, `WorkReport`, `AgentStateMark`, `WorkInHand`, `WorkRoad`, `BoardCardDelta`, `BoardQueueLine`, `BoardQueueRules`, `MergeRunRule`, `Inbox.oneEntryPerSubject`, `FlagRules`, `GoalThreadRule`, `SentPictures`, `LookRules`, `AnotherPass`, `AskRules`, `CardStateRule`, `CardCheckRule`, `CardVerbWords`, `HowSoonRule`, `FieldLines`, `ChatJump`, `ShipWords`, `IdeaCard`, `ChiefPaneRules`; tests: `docs/context-panel.md`. `DetailTab`: Mac only.
+  `LedgerWeek`, `CostBreakdown`, `LimitPressure`, `Insights`, `RefusalRecovery`, `CastQuotes`, `WorkReport`, `AgentStateMark`, `WorkInHand`, `WorkRoad`, `BoardCardDelta`, `BoardQueueLine`, `BoardQueueRules`, `MergeRunRule`, `Inbox.oneEntryPerSubject`, `FlagRules`, `GoalThreadRule`, `SentPictures`, `LookRules`, `AnotherPass`, `AskRules`, `CardStateRule`, `CardCheckRule`, `CardVerbWords`, `HowSoonRule`, `FieldLines`, `ChatJump`, `ShipWords`, `IdeaCard`, `ChiefPaneRules`, `BoardSort`; tests: `docs/context-panel.md`. `DetailTab`: Mac only.
 - **A card outlines one verb, chosen by its column** (`CardActionWeight`,
   byte-equal on the phone's card screen):
   Answer while a decision waits outside Done, else Refine in Prep (a scout: Start), Start in Backlog, Done in In progress once nobody is working it (`being_worked`),

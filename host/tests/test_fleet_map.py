@@ -13,6 +13,7 @@ from dark_army_daemon import daemon as daemon_mod
 from dark_army_daemon import fleet_map
 from dark_army_daemon import relay_ws
 from dark_army_daemon.daemon import BobDaemon, TOOL_ANIMATION_MAP
+from tests.phone_digests import _digests
 
 
 def _ring(*steps):
@@ -264,13 +265,15 @@ def test_fleet_activity_is_omittable_and_rides_the_phone_picture():
 
 
 def test_the_relay_push_picture_goes_through_phone_picture():
-    assert "phone_picture(self._api.state(" in inspect.getsource(relay_ws)
+    # The one method both doors build the phone's picture with.
+    assert "self._api.phone_state(" in inspect.getsource(relay_ws)
+    assert "_phone_fit(" in inspect.getsource(api_mod.ApiServer.phone_state)
 
 
 def test_a_phones_digests_name_the_section():
     base = {"counts": {"a": 1}, "agents": {"b": 2}}
     with_fleet = dict(base, fleet_activity={"available": True})
-    _, digests = api_mod._state_digests(api_mod.phone_picture(with_fleet))
+    _, digests = _digests(with_fleet)
     assert "fleet_activity" in digests
 
 

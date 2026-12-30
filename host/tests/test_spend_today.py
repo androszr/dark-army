@@ -15,6 +15,7 @@ from dark_army_daemon import api_server as api_mod
 from dark_army_daemon import daemon as daemon_mod
 from dark_army_daemon import spend_today
 from dark_army_daemon.api_server import ApiServer
+from tests.phone_digests import _digests
 
 TODAY = dt.date(2026, 12, 6)
 
@@ -182,7 +183,7 @@ def test_the_phone_picture_carries_the_same_spend():
     picture = api_mod.phone_picture(state)
     assert picture["spend"] == state["spend"]
     assert "fleet_figures" in picture
-    _, digests = api_mod._state_digests(picture)
+    _, digests = _digests(state)
     assert "spend" in digests
 
 

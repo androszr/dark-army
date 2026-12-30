@@ -3104,6 +3104,10 @@ struct Board: Decodable {
     /// Whether the Mac's board is drawn with epic boxes, and this one with it.
     /// Absent means **true**: an older Mac always shows them.
     var showEpics = true
+    /// The order the Mac draws inside each column (`BoardSort`), and whether
+    /// it is turned round. Absent means Score, the usual way round.
+    var sortBy = "score"
+    var sortTurned = false
     /// Whether this Mac carries `rebuild_app` on its away door too. Absent
     /// means **false**: an older Mac 404s the verb from away, so Rebuild &
     /// restart draws dim away from home rather than offering a refused press.
@@ -3343,6 +3347,8 @@ struct Board: Decodable {
         case epics
         case startEpicSupported = "start_epic_supported"
         case showEpics = "show_epics"
+        case sortBy = "sort_by"
+        case sortTurned = "sort_turned"
         case rebuildAwaySupported = "rebuild_away_supported"
         case conversationSupported = "conversation_supported"
         case subagentConversationSupported = "subagent_conversation_supported"
@@ -3450,6 +3456,8 @@ struct Board: Decodable {
         refineBatchSupported = c.value(.refineBatchSupported, false)
         startBatchSupported = c.value(.startBatchSupported, false)
         showEpics = c.value(.showEpics, true)
+        sortBy = c.value(.sortBy, "score")
+        sortTurned = c.value(.sortTurned, false)
         let epicBoxes: [BoardEpic.Box] = c.value(.epics, [])
         epics = epicBoxes.compactMap { $0.epic }
         startEpicSupported = c.value(.startEpicSupported, false)
@@ -4715,6 +4723,12 @@ struct BoardCard: Decodable, Identifiable, Equatable {
     /// (`decision_undelivered`), drawn verbatim. Empty when there is nothing
     /// to say, and from an older Mac.
     var decisionUndelivered = ""
+    /// The title of the press beside that sentence (`decision_send_word`):
+    /// "Send now" or "Send again"; an older Mac sends none.
+    var decisionSendWord = "Send again"
+    /// The answer failed or is late, so the card is in Needs you for it
+    /// (`answer_unsent`).
+    var answerUnsent = false
     /// Why a refinement found nothing to plan on this Prep card (the
     /// daemon's `no_work_note`), and whether the card waits on the person to
     /// delete it (`no_work_due`: the note on a Prep card, which the daemon
@@ -4969,6 +4983,8 @@ struct BoardCard: Decodable, Identifiable, Equatable {
         case decisionDue = "decision_due"
         case decisionChoices = "decision_choices"
         case decisionUndelivered = "decision_undelivered"
+        case decisionSendWord = "decision_send_word"
+        case answerUnsent = "answer_unsent"
         case noWorkNote = "no_work_note"
         case changeRequest = "change_request"
         case noWorkDue = "no_work_due"
@@ -5089,6 +5105,8 @@ struct BoardCard: Decodable, Identifiable, Equatable {
             && (c.maybe(.decisionDue) ?? true)
         decisionChoices = (c.maybe(.decisionChoices) as DecisionChoices?)?.readable
         decisionUndelivered = c.value(.decisionUndelivered, "")
+        decisionSendWord = c.value(.decisionSendWord, "Send again")
+        answerUnsent = c.value(.answerUnsent, false)
         noWorkNote = c.value(.noWorkNote, "")
         changeRequest = c.value(.changeRequest, "")
         noWorkDue = !noWorkNote.isEmpty && column == "prep"

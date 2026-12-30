@@ -60,6 +60,7 @@ INVARIANT_PINS: dict[str, tuple[str, ...]] = {
     "WorkInHand": (_T + "test_work_in_hand_swift.py",),
     "BoardQueueLine": (_T + "test_board_queue_column.py",),
     "BoardQueueRules": (_T + "test_mac_board_columns.py",),
+    "BoardSort": (_T + "test_mac_board_columns.py",),
     "MergeRunRule": (_T + "test_mac_board_lines.py",),
     "ShipWords": (_T + "test_mac_board_lines.py",),
     "IdeaCard": (_T + "test_mac_board_lines.py",),

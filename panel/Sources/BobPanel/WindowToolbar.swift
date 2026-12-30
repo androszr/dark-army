@@ -33,6 +33,9 @@ struct PlaceMenu {
     let symbol: String
     var rows: [(id: String, title: String, on: Bool)]
     var note = ""
+    /// Further groups under `rows`, each behind a divider, under its title
+    /// where it has one.
+    var parts: [(title: String, rows: [(id: String, title: String, on: Bool)])] = []
     /// Its icon alone in a narrow bar, named by its title for VoiceOver.
     var shrinks = false
     let pick: (String) -> Void
@@ -336,13 +339,23 @@ struct WindowToolbar: View {
         }
     }
 
+    private func menuRows(_ rows: [(id: String, title: String, on: Bool)],
+                          pick: @escaping (String) -> Void) -> some View {
+        ForEach(rows, id: \.id) { row in
+            Toggle(row.title, isOn: Binding(get: { row.on },
+                                            set: { _ in pick(row.id) }))
+        }
+    }
+
     private func placeMenu(_ menu: PlaceMenu) -> some View {
         let shape = Capsule(style: .continuous)
         let small = menu.shrinks && tight
         return Menu {
-            ForEach(menu.rows, id: \.id) { row in
-                Toggle(row.title, isOn: Binding(get: { row.on },
-                                                set: { _ in menu.pick(row.id) }))
+            menuRows(menu.rows, pick: menu.pick)
+            ForEach(Array(menu.parts.enumerated()), id: \.offset) { _, part in
+                Divider()
+                if !part.title.isEmpty { Text(part.title) }
+                menuRows(part.rows, pick: menu.pick)
             }
             if !menu.note.isEmpty { Text(menu.note) }
         } label: {
