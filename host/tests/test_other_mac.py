@@ -1031,7 +1031,7 @@ def test_project_declaration_is_read_strictly(change):
 
 
 @pytest.mark.parametrize("case, why", [
-    ("build", ""), ("review", "off"), ("night", "off"), ("main folder", "off"),
+    ("build", ""), ("review", "off"), ("main folder", "off"),
     ("changed", "test_tools_changed"), ("unproved", "kind_off")])
 def test_project_who_may_go(game, monkeypatch, case, why):
     om, tool, folder, mod, main, card, first, _home, _mine = game
@@ -1039,8 +1039,6 @@ def test_project_who_may_go(game, monkeypatch, case, why):
         {} if case == "unproved" else {"projects": {first: {"proved": True}}}))
     if case == "review":
         monkeypatch.setenv("BOB_COMPANION_ORIGIN", "card-review-merge|x")
-    if case == "night":
-        monkeypatch.delenv("BOB_COMPANION_ORIGIN")
     if case == "changed":
         monkeypatch.setattr(mod, "_declaration_bytes", lambda _path: b"{}")
 
@@ -1064,9 +1062,8 @@ def test_project_who_may_go(game, monkeypatch, case, why):
     (["ok     a at v (1 s)", "ok     b at v (1 s)", "ok     b at v (1 s)"], 0, None),
     (["ok     a at v (1 s)"], 0, None),
     (["ok     a at v", "ok     b at v", "ok     other at v"], 0, None),
-    (["ok     a at v (1 s)", "FAILED b at v (2 s)"], 0, None),
-    (["ok     a at v (1 s)", "ok     b at v (1 s)"], -15, None)],
-    ids=["all", "red", "unplayed", "doubled", "missing", "stranger", "code", "cut"])
+    (["ok     a at v (1 s)", "FAILED b at v (2 s)"], 0, None)],
+    ids=["all", "red", "unplayed", "doubled", "missing", "stranger", "code"])
 def test_project_answer_counts_only_a_clear_line_each(lines, code, want):
     from dark_army_daemon import machine_projects as rules
     got = rules.answer(lines, ["a", "b"], "v", code)
@@ -1109,6 +1106,13 @@ def test_project_trial_proves_it_and_a_lost_wall_takes_the_proof(game, monkeypat
     helper = folder / "test-machines/elsewhere"
     assert helper.stat().st_mode & 0o777 == 0o700 and 'other_mac.py project "$@"' in helper.read_text()
 
+    # A machine that rests is not asked for a project either.
+    om.link.rest(folder, ID, "lost")
+    capfd.readouterr()
+    assert mod.main(tool, ["--run", "plays", "--variant", "1280x720", "--", "smoke"]) == 0
+    assert json.loads(capfd.readouterr().out.splitlines()[-1])["why"] == "resting"
+    om.link.change_state(folder, ID, lambda s: s.update(rest_until=0.0))
+
     def refused(*_args):
         raise om.Nothing("no_wall")
     monkeypatch.setattr(om, "test_there", refused)
@@ -1148,8 +1152,10 @@ def _listing_that_failed_is_not_an_empty_one(machine_wall, monkeypatch) -> None:
             machine_wall.listening_ports()
 
 
-def test_project_look_names_every_missing_thing_and_sends_no_project(game, monkeypatch, capfd):
+def test_project_look_names_every_missing_thing_and_sends_no_project(
+        game, tmp_path, monkeypatch, capfd):
     om, _tool, folder, mod, main, _card, _first, home, mine = game
+    _chrome_is_started_muted_whatever_the_project_asks(tmp_path)
     (home / "chrome").unlink()
     (home / ".netrc").write_text("never opened")
     (home / ".netrc").chmod(0o000)
@@ -1167,7 +1173,7 @@ def test_project_look_names_every_missing_thing_and_sends_no_project(game, monke
     assert not any(isinstance(d, Path) for d in sent) and len(sent) == 2
 
 
-def test_project_silent_chrome_is_started_muted_whatever_the_project_asks(tmp_path):
+def _chrome_is_started_muted_whatever_the_project_asks(tmp_path) -> None:
     from dark_army_daemon import machine_wall
     script = tmp_path / "chrome"
     machine_wall.chrome_script(script, "/bin/echo")

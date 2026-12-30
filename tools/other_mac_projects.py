@@ -181,7 +181,8 @@ def _send(tool, folder: Path, lock: Path, asked: dict, told: list) -> dict:
                     or machine["when"] == "night" and 7 <= time.localtime(now).tm_hour < 22:
                 why = om.Nothing("not_now")
                 continue
-            if now < mine["rest_until"] <= now + max(om.link.REST.values()):
+            until = max(mine["rest_until"], state["rest_until"])  # its own, or the machine's
+            if now < until <= now + max(om.link.REST.values()):
                 why = om.Nothing("resting")
                 continue
             reading = om.link.not_now(machine, state, "project", now, False, trial=True)

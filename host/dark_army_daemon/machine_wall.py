@@ -433,7 +433,8 @@ def _load_job(beside: Path, tag: str) -> str:
     wall: `<domain>/<tag>`. It touches `<tag>.ran` when started."""
     ran, listing = beside / (tag + ".ran"), beside / (tag + ".plist")
     listing.write_bytes(plistlib.dumps(
-        {"Label": tag, "ProgramArguments": ["/usr/bin/touch", str(ran)]}))
+        {"Label": tag, "ProgramArguments": ["/usr/bin/touch", str(ran)],
+         "ThrottleInterval": 1}))  # else a second start waits ten seconds
     for domain in ("gui/%d" % os.getuid(), "user/%d" % os.getuid()):
         job = "%s/%s" % (domain, tag)
         try:  # a time-out may come after it was loaded
