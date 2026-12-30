@@ -101,7 +101,7 @@ def test_the_signal_is_a_quit_and_harmless_during_one(monkeypatch):
 
 
 def test_main_installs_the_watch_before_the_run_loop():
-    tree = ast.parse(inspect.getsource(A.main))
+    tree = ast.parse(inspect.getsource(A._launch))
     calls = [n for n in ast.walk(tree) if isinstance(n, ast.Call)]
     install = [n for n in calls
                if ast.unparse(n.func) == "signal_quit.install"]

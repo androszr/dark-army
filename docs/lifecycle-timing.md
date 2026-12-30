@@ -127,6 +127,8 @@ execution > queue > rework > review > manual check, because rework overlays
 the other categories. On the seeded 120-second fixture that is execution 50 s,
 queue 20 s, rework 0 s, review 40 s (110 s, never the raw 140 s). Medians are
 nearest rank; a day with fewer than three finished cards draws no line.
+The daily project pace (`project_pace.py`, `docs/delivery-lead.md`) reads the
+same read for the last 17 days.
 
 **The card timeline is a second read over the same ledger, and it adds one
 boundary.** `attach_plan` writes a `plan_attached` boundary (provenance

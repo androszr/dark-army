@@ -6661,6 +6661,17 @@ def _migrate_enrolment_keys() -> None:
 
 
 def main():
+    """The entry point. A bundle's stderr goes nowhere, so an error that ends
+    the launch is written to the log before it is raised on."""
+    try:
+        _launch()
+    except Exception:
+        logging.getLogger("dark-army.menubar").critical(
+            "Dark Army stopped on an error", exc_info=True)
+        raise
+
+
+def _launch():
     from dark_army_daemon import paths, subprocess_env
     # A launchd start has the bare PATH; everything this app runs inherits
     # a login shell's instead (`subprocess_env.adopt_login_path`).
