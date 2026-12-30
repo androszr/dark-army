@@ -139,7 +139,8 @@ enum SettingsHomes {
             "pick:set_maintenance_hour:", "toggle:set_maintenance_docs",
             "info:maintenance-docs", "toggle:set_maintenance_sweep",
             "info:maintenance-sweep", "toggle:set_maintenance_crew",
-            "info:maintenance-crew", "info:maintenance-hardrules",
+            "info:maintenance-crew", "toggle:set_maintenance_full_tests",
+            "info:maintenance-full_tests", "info:maintenance-hardrules",
             "custom:hardRules:maintenance:",
         ], ordered: true),
         SettingsHome(section: .thisMac, heading: "Stop", patterns: [
