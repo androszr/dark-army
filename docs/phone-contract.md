@@ -3796,12 +3796,15 @@ question first too; a permission has no words there, so the parked question
 stays on the page while the bar opens the agent.
 
 **An answer that did not arrive says so.** Under "You answered" the card
-screen draws `decision_undelivered`, the Mac's sentence, verbatim, with **Send
-again**; absent key, no line and no button. It stays drawn beside an open
+screen draws `decision_undelivered`, the Mac's sentence, verbatim, with a
+button titled by `decision_send_word` (**Send now** or **Send again**; an
+older Mac sends none and reads Send again); absent sentence, no line and no
+button. Where the Mac sends `answer_unsent` (failed or late, and in Needs you for
+it) its state reads "Your answer is stuck". It stays drawn beside an open
 session question. The press is `board_decision_answer` again with the stored
 `answer`, `expected_decision_question` and `resend: "1"`, and a refusal is
 read at the press. Without the mark a kept or replayed first press is refused,
-so it never acts as Send again (`docs/steering-queue.md`, *An answer on a
+so it never acts as the button (`docs/steering-queue.md`, *An answer on a
 card*).
 
 (13 Dec 2026, `plans/2026-12-13-waiting-decision-needs-you.md`.) The parked

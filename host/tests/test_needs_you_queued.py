@@ -184,6 +184,12 @@ def test_a_queued_card_has_no_stop_signature():
 def test_quiet_and_batch_words():
     quiet = {"column_name": "in_progress", "session_id": "s", "link_state": "live"}
     assert board_queue.needs_you_words(quiet).startswith("its assistant went quiet")
+    unsent = dict(quiet, answer_unsent=True, decision_question="Keep it?",
+                  decision_undelivered="Your answer has not reached it yet: "
+                                       "it could not be sent.")
+    assert board_queue.needs_you(unsent)
+    assert board_queue.needs_you_mark(unsent).startswith("answer_unsent:")
+    assert board_queue.needs_you_line(unsent) == unsent["decision_undelivered"]
     member = dict(quiet, link_state="ended", batch_id="b")
     assert board_queue.needs_you_words(member) == (
         "the run stopped before the card was closed: send it back or mark it done")

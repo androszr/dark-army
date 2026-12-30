@@ -175,7 +175,8 @@ def being_worked(card: Optional[Mapping], *,
                  open_turns: Optional[Set[str]],
                  mid_turn: Optional[Set[str]],
                  goal_running: bool = False,
-                 fast_running: bool = False) -> bool:
+                 fast_running: bool = False,
+                 answer_on_way: bool = False) -> bool:
     """Whether somebody is still working on an In progress card.
 
     **False is when the person still needs Done.** `run_active` stays true
@@ -190,9 +191,8 @@ def being_worked(card: Optional[Mapping], *,
         return False
     state = str(card.get("link_state") or "")
     # A fast track's card has no session of its own: Dark Army says it runs.
-    # An answer waiting for a place is carried on by Dark Army itself.
-    if (fast_running or state == "dispatching"
-            or decision_delivery.waiting(card)):
+    # An answer on its way is carried on by Dark Army itself, until it is late.
+    if fast_running or state == "dispatching" or answer_on_way:
         return True
     if open_turns is None:
         return run_active(card, active)
@@ -311,33 +311,6 @@ def holds(card: Optional[Mapping],
             and not is_scout(card))
 
 
-def answer_order(card: Mapping) -> tuple:
-    """Which waiting answer goes first: the earlier-started run."""
-    try:
-        started = float(card.get("dispatched_at") or 0)
-    except (TypeError, ValueError, OverflowError):
-        started = 0.0
-    return (started, str(card.get("id") or ""))
-
-
-def answer_may_go(card: Mapping, cards: Iterable[Mapping],
-                  active: Optional[Set[str]], working: Optional[Set[str]],
-                  limit: int) -> bool:
-    """Whether this card's answer may be sent without the project going over
-    its limit.
-
-    An answered card holds a place again, so every other claim counts, save
-    the waiting answers behind this one: counting those, two waiting answers
-    would hold each other for ever.
-    """
-    mine = answer_order(card)
-    others = [c for c in cards or ()
-              if str(c.get("id") or "") != mine[1]
-              and not (decision_delivery.waiting(c) and answer_order(c) > mine)]
-    taken = claims(others, str(card.get("project") or ""), active, working)
-    return len(taken) < max(1, limit)
-
-
 def is_scout(card: Optional[Mapping]) -> bool:
     """Whether this card runs in the scouting lane (`docs/scouting.md`,
     *The scouting lane*): a scout card never waits for a free place, never
@@ -374,7 +347,8 @@ def waits_to_start(card: Optional[Mapping], starting=None) -> bool:
 def needs_you(card: Optional[Mapping],
               active_sessions: Optional[Set[str]] = None,
               mid_turn: Optional[Set[str]] = None,
-              starting=None, stop_unwatched: bool = False) -> bool:
+              starting=None, stop_unwatched: bool = False,
+              answer_on_way: bool = False) -> bool:
     """The daemon's BoardCardView.endedBannerDrawn plus the roster-stub case.
 
     Dispatching never qualifies: a re-Start is the assistant coming back.
@@ -409,10 +383,16 @@ def needs_you(card: Optional[Mapping],
     # from the In-progress rule below, which is unchanged.
     if no_work_pending(card):
         return True
+    # An answer the agent has not had, failed or late (`answer_unsent`).
+    if card.get("answer_unsent"):
+        return True
     # A review's STOP with nobody there to carry it (`_stop_unwatched`).
     if stop_unwatched:
         return True
     if waits_to_start(card, starting):
+        return False
+    # An answer on its way is not a lost assistant; late, it is listed above.
+    if answer_on_way:
         return False
     sid = str(card.get("session_id") or "")
     if (card.get("column_name") != "in_progress"
@@ -504,6 +484,11 @@ def needs_you_mark(card: Optional[Mapping]) -> str:
         note = str(card.get("no_work_note") or "")
         return "no_work:" + hashlib.sha256(
             note.encode("utf-8")).hexdigest()[:16]
+    if card.get("answer_unsent"):
+        # The question alone: a Dismiss hides that one.
+        question = str(card.get("decision_question") or "")
+        return "answer_unsent:" + hashlib.sha256(
+            question.encode("utf-8", "replace")).hexdigest()[:16]
     if card.get("merge_stop_mark"):
         return str(card["merge_stop_mark"])
     if _said_stop(card):
@@ -524,6 +509,9 @@ def needs_you_words(card: Optional[Mapping]) -> str:
         note = " ".join(str(card.get("no_work_note") or "").split())
         return (f"nothing to do, {note.rstrip('.')}: "
                 "delete the card or refine it again")
+    if card.get("answer_unsent"):
+        said = str(card.get("decision_undelivered") or "").rstrip(".")
+        return said[:1].lower() + said[1:]
     kind = stop_mark_kind(card.get("merge_stop_mark"))
     if kind in MERGE_STOP_WORDS:
         return ": ".join(MERGE_STOP_WORDS[kind])

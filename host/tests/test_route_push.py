@@ -79,7 +79,7 @@ def test_gates_and_bad_route(monkeypatch):
     assert daemon._relay_connector.calls == [("d1", {
         "title": "Your answer did not arrive", "badge": 2,
         "kind": "attention", "work": "Rework the store", "card_id": "c1",
-        "need": "Open the card and press Send again"})]
+        "need": "Open the card to see why, then press Send now"})]
     off = _daemon(phone_push_enabled=False)
     assert route_push.answer_not_arrived(off, card, False) == "push_off"
 
