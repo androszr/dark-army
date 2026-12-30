@@ -1801,18 +1801,24 @@ _HEAD_ASKS_RE = re.compile(
     r"|could|may|can|must|which|or|want|need|prefer|pick|choose|approve|confirm"
     r"|ok|okay|ready|decide|decision|proceed|continue|go|ship|allow|accept"
     r"|agree|alright|happy|fine|enough)\b", re.I)
+#: A heading asks about a fact. "Merge it now?" is a proposal, and stays.
+_HEAD_FACT_RE = re.compile(
+    r"^\W{0,4}(?:(?:and|so|but) )?(?:is|are|was|were|does|did|do(?! (?:it|this|that)\b)"
+    r"|has|have|had|will|what|why|how|when|where|who)\b", re.I)
 _ANSWER_OPENS_RE = re.compile(
     r"^(?:yes|no|not|only|never|always|none|nothing|neither|both|all|very"
     r"|rarely|hardly|almost|because)\b", re.I)
 #: No answer after all: unsure, or pending or conditional anywhere in it.
 _ANSWER_DOUBT_RE = re.compile(
     r"^(?:not\s+(?:sure|certain|clear|yet|known|decided)|no\s+(?:idea|clue"
-    r"|answer)|only\s+(?:if|when|with)|all\s+depends)\b|\b(?:unsure|not sure"
-    r"|unclear|depends|your|up to you|if you|let me know|until|unless|without|before"
+    r"|answer)|only\s+(?:if|when|with)|all\s+depends"
+    r"|(?:yes|no)\s+(?:or|and)\s+(?:yes|no))\b|\b(?:unsure|not sure"
+    r"|unclear|depends|your|up to you|if|let me know|until|unless|without|before"
     r"|after|once|pending|await\w*|wait(?:s|ed|ing)?|approv\w*|permission"
     r"|decision|decid\w*|go[- ]ahead|sign(?:s|ed|ing)?[- ]off"
     r"|sa(?:y|ys|id) so|a yes|on hold|holding|held|blocked"
-    r"|yet|my call|needs? (?:a|an|the|your))\b", re.I)
+    r"|yet|my call|needs? (?:a|an|the|your)|ha(?:s|ve) to|would|some(?:body|one)"
+    r"|person|recommend\w*|suggest\w*)\b", re.I)
 _CHOICE_RE = re.compile(
     r"\b(?:or|either|which|choose|pick|options?|choices?|prefer\w*|want\w*"
     r"|decide\w*|one of)\b", re.I)
@@ -1875,7 +1881,10 @@ def _drop_answered_headings(text) -> str:
         if fenced:
             continue
         m = _HEAD_QUESTION_RE.match(line)
-        if m is None or _HEAD_ASKS_RE.search(m.group("h") or m.group("b")):
+        if m is None:
+            continue
+        asked = m.group("h") or m.group("b")
+        if not _HEAD_FACT_RE.match(asked) or _HEAD_ASKS_RE.search(asked):
             continue
         rest = line[m.end():]
         if _answered(lines, i, rest):

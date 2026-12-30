@@ -306,7 +306,8 @@ STILL_OPEN = (
     "Not merged. Waiting for the word to go.", "No, unless told otherwise.",
     "No. Waiting on approval:\n\n- the merge\n- the rebuild",
     "Not my call.", "No. It needs a go.", "Only when somebody agrees.",
-    "Not merged yet.",
+    "Not merged yet.", "Yes, if Sam agrees.", "Yes or no.",
+    "No, a person has to press it.", "Yes is my recommendation.",
 )
 
 
@@ -317,6 +318,10 @@ def test_a_pending_answer_under_a_heading_still_asks():
             text = head + answer
             assert ss.staff_asks_outright(text) is True, text
             assert names["_staff_asks_outright"](text) is True, text
+    # A proposal is no heading, however plain the words below it.
+    for text in ("**Merge it now?** Yes, it is done.", "## Do it now?\nYes."):
+        assert ss.staff_asks_outright(text) is True, text
+        assert names["_staff_asks_outright"](text) is True, text
     for answer in ("Only one that is new.", "Very unlikely; nothing runs."):
         text = "**Is it merged?** " + answer
         assert ss.staff_asks_outright(text) is False, text
