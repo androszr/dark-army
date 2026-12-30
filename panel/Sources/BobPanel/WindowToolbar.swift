@@ -121,6 +121,7 @@ struct WindowToolbar: View {
     /// The board's search as a pop-up, where the bar has no room for a field.
     @State private var boardSearchShown = false
     @State private var moreShown = false
+    @State private var quietShown = false
     @State private var width: CGFloat = 0
 
     /// Narrow: search is an icon, one ring stays, and More goes (its items
@@ -203,6 +204,11 @@ struct WindowToolbar: View {
                 }
                 LookBarGroup(tools)
                     .popover(isPresented: $moreShown, arrowEdge: .bottom) { moreList }
+                    .background {
+                        Color.clear.popover(isPresented: $quietShown, arrowEdge: .bottom) {
+                            QuietTimeMenu(client: client) { quietShown = false }
+                        }
+                    }
                     .background {
                         Color.clear.popover(isPresented: $boardSearchShown, arrowEdge: .bottom) {
                             BoardSearchField(client: client, board: board, needs: needs,
@@ -430,6 +436,13 @@ struct WindowToolbar: View {
                                      action: onNewCard))
         }
         if searchesBoard, let ship { out.append(ship) }
+        let board = client.snapshot.board
+        if board.quietTimeWritable {
+            out.append(LookBarButton(
+                id: "quiet", symbol: "moon",
+                label: board.quietTime.line.isEmpty ? "Quiet time" : board.quietTime.line,
+                isOn: board.quietTime.state != "off", action: { quietShown = true }))
+        }
         out.append(LookBarButton(id: "column", symbol: "sidebar.right",
                                  label: columnHint, isOn: columnOpen,
                                  waiting: columnWaiting && !columnOpen, action: onColumn))

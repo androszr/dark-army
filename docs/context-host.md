@@ -878,7 +878,10 @@ A row kept after its tab vanished publishes `tab_gone` (*A Grok turn outlives it
   (`set_limit_resume`, on by default; `test_limit_resume.py`). A Review &
   merge reviewer it will not carry on in time is closed by its identity check
   and its card requeued (`daemon_review_limits.py`; `docs/card-worktrees.md`,
-  *Review and merge*).
+  *Review and merge*). Quiet time's carry-on line (`daemon_quiet_time.py`,
+  steering kind `quiet_resume`) takes the same path into a session it paused
+  and is not a ninth; quiet time itself holds every other row of this list
+  (`docs/quiet-time.md`, `quiet_time.py`).
   An autopilot wake (`_type_goal_wake`, `docs/context-board.md`, *Goals
   and autopilot*) is not a ninth either: it is the goal card's own START at
   work, typed only into the pilot Dark Army started for a running goal, only

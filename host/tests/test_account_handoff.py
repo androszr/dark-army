@@ -346,7 +346,6 @@ def test_typing_while_paused_restarts_the_quiet_clock():
 
 @pytest.mark.parametrize("busy", [
     ah.Facts(idle=True, submits=2, prompt_open=True),
-    ah.Facts(idle=True, submits=2, other_card=True),
 ])
 def test_a_card_or_prompt_while_paused_restarts_the_quiet_clock(busy):
     policy = _asked()

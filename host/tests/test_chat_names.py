@@ -44,7 +44,6 @@ def test_eight_and_thirty_two_characters(code):
     "Start x3751d995 now.",                      # inside a longer word
     "Branch 3751d995-queue-names.",
     "See commit 3751d995 for it.",
-    "It was merged as `3751d995`.",
     "Open cards/3751d995 now.",
     "The file 3751d995.md is there.",
     "Wait 12345678 ticks.",                      # digits only

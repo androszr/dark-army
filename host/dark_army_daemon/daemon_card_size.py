@@ -450,6 +450,9 @@ class CardSizeMixin:
             return False, self._splitting_note()
         if other:
             return False, self._split_turn_reason()
+        if self._quiet_hold():
+            # Queued: the spawn gate's refusal is not a failed split.
+            return False, self._quiet_words()
         return await self._open_split(card, tool, executable, queued_replay)
 
     async def _open_split(self, card: dict, tool: str, executable: str,

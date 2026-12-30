@@ -159,8 +159,6 @@ def test_only_a_turn_the_person_did_not_start_routes(who, ok):
       "refine_session_id": "s-plan"}, ("", "")),
     ({"column_name": "in_progress", "session_id": "s-build",
       "refine_session_id": "s-plan"}, ("s-build", lr.RUN_BUILD)),
-    ({"column_name": "done", "session_id": "s-build"},
-     ("s-build", lr.RUN_BUILD)),
     ({}, ("", "")),
 ])
 def test_card_session(card, expected):

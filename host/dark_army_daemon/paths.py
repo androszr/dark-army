@@ -253,6 +253,10 @@ REVIEW_MERGE_STATE_PATH = STATE_DIR / 'review-merge.json'
 # the private ring below; a missing or damaged file reads as nothing paused.
 # Not in the nightly backup: losing it only forgets a pause.
 MERGE_TRIP_PATH = STATE_DIR / 'merge-trip.json'
+#: Quiet time (`docs/quiet-time.md`): the one record, and the hook's per-session
+#: notes (who was paused, who has a pass).
+QUIET_TIME_PATH = STATE_DIR / 'quiet-time.json'
+QUIET_SESSIONS_DIR = STATE_DIR / 'quiet-sessions'
 # The board's project strip (daemon_board.py, `set_board_project_shown`): the
 # enrolled roots a person added with + and the ones they removed with ×, so the
 # strip says what they chose across a restart. Project roots, so 0600 in the
@@ -482,6 +486,7 @@ DASHBOARD_MEMORY_NAME = "dashboard-memory.json"
 #: matter. It holds every project path and the full text of every instruction
 #: anybody queued on the board.
 _PRIVATE_FILES = (MAINTENANCE_PATH.name, FAST_TRACKS_PATH.name,
+                  QUIET_TIME_PATH.name,
                   FULL_RUNS_PATH.name, FULL_RUN_LOG_PATH.name,
                   # The other Macs that run tests: addresses, card ids.
                   TEST_MACHINES_PATH.name, TEST_MACHINES_STATE_PATH.name,
@@ -741,6 +746,8 @@ def ensure_state_dir() -> Path:
             _restrict(SHUNT_LEDGER_DIR, 0o700)
         if TEST_MACHINES_DIR.exists():
             _restrict(TEST_MACHINES_DIR, 0o700)
+        if QUIET_SESSIONS_DIR.exists():
+            _restrict(QUIET_SESSIONS_DIR, 0o700)
         if REVIEW_RUNS_DIR.exists():
             _restrict(REVIEW_RUNS_DIR, 0o700)
         if BACKUPS_DIR.exists():

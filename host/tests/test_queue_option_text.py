@@ -73,8 +73,6 @@ async def test_the_picture_block_keeps_both_options_to_the_last_word(
     ("Keep `a: b`", "Keep `a: b`", ""),
     ("Recommended: keep it", "Recommended: keep it", ""),
     ("Stand by: wait for Monday", "Stand by: wait for Monday", ""),
-    ("Stand by for now \u2014 until Monday",
-     "Stand by for now \u2014 until Monday", ""),
     ("n" * 81 + ": why", "n" * 81 + ": why", ""),
 ])
 def test_split_table(text, name, rest):

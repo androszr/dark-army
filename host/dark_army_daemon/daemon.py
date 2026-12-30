@@ -101,6 +101,7 @@ from . import fleet_load
 from . import process_census
 from . import spend_today
 from . import agent_wakes
+from . import quiet_time
 from . import paths as paths_mod
 from . import relay
 from . import rebuild_state
@@ -188,6 +189,7 @@ from .daemon_fast_track import FastTrackMixin
 from .daemon_factory import FactoryMixin
 from .daemon_factory_fix import FactoryFixMixin
 from .daemon_finished_hold import FinishedHoldMixin
+from .daemon_quiet_time import QuietTimeMixin
 from .daemon_test_limits import TestLimitsMixin
 from .daemon_goal_thread import GoalThreadMixin
 from .daemon_setting_asks import SettingAsksMixin
@@ -2256,7 +2258,7 @@ class BobDaemon(BoardVerbsMixin, CardSizeMixin, IssueVerbsMixin,
                 FactoryMixin, FactoryFixMixin, TestLimitsMixin,
                 ChiefWaitsMixin, BrokerStopMixin, ReviewLimitsMixin,
                 ReviewBatchMixin, WorkRoadMixin, MachineDeskMixin,
-                MergeTrainMixin, FinishedHoldMixin):
+                MergeTrainMixin, FinishedHoldMixin, QuietTimeMixin):
     def __init__(
         self,
         observer: Optional["DaemonObserver"] = None,
@@ -2713,6 +2715,10 @@ class BobDaemon(BoardVerbsMixin, CardSizeMixin, IssueVerbsMixin,
         for sid, entry in loaded_states.items():
             try:
                 stays = (self._waiting_on_human(sid, entry)
+                         or bool(entry.get("quiet_paused_at"))
+                         # Paused while nobody listened (`quiet-sessions/`).
+                         or (Path(paths_mod.QUIET_SESSIONS_DIR)
+                             / f"{quiet_time.note_name(sid)}.json").exists()
                          or entry.get("last_event", saved_at_most)
                          >= saved_at_most)
             except Exception:
@@ -4163,6 +4169,7 @@ class BobDaemon(BoardVerbsMixin, CardSizeMixin, IssueVerbsMixin,
 
         Returns None for the hook events (fire-and-forget), or a reply dict for
         the statusline collector, which the socket server writes back."""
+        msg = self._quiet_heard(msg)
         # The door. Above every branch below, so one predicate covers the
         # channel messages, the five board verbs, the statusline reply and the
         # hook stream — and checked on *every* message rather than once per
@@ -5033,6 +5040,9 @@ class BobDaemon(BoardVerbsMixin, CardSizeMixin, IssueVerbsMixin,
             error_kind=str(msg.get("error_kind") or ""),
         )
 
+        if self._quiet_note(session_id, msg):
+            changed = True
+            await self._quiet_publish()
         entry = self._session_states.get(session_id) or {}
         if event == "permission" and entry.get("state") == "waiting":
             self._begin_wait(session_id, "permission", msg)
@@ -5203,6 +5213,9 @@ class BobDaemon(BoardVerbsMixin, CardSizeMixin, IssueVerbsMixin,
         hook = str(msg.get("hook") or "")
         if hook not in PARKED_CARD_HOOKS:
             return "", False
+        if (self._session_states.get(session_id) or {}).get("quiet_paused_at"):
+            # Resting until quiet time ends: its silence asks nobody anything.
+            return "", True
         if hook == "Stop" and session_id in self._session_states:
             # A turn that clearly asked: read by `_asked_person`,
             # `_staff_asks` and `_still_released`.
@@ -9969,6 +9982,8 @@ class BobDaemon(BoardVerbsMixin, CardSizeMixin, IssueVerbsMixin,
             quiet_for = now_mono - entry.get("last_event_monotonic", now_mono)
             return (quiet_for > limit
                     and not self._waiting_on_human(sid, entry)
+                    # Resting until quiet time ends: its silence is asked for.
+                    and not entry.get("quiet_paused_at")
                     and not self._parked_on_async_child(entry, now_mono)
                     and not self._in_tool_call(entry)
                     # Still running in a terminal Dark Army hosts: the roster
@@ -10451,6 +10466,10 @@ class BobDaemon(BoardVerbsMixin, CardSizeMixin, IssueVerbsMixin,
             # The plain string, never the route map: this also runs on the
             # executor. A permission prompt always wins.
             with_who = bool(s.get("with_who")) and sid not in prompts
+            if s.get("quiet_paused_at") and sid not in prompts:
+                out[sid] = ss.categorize(s.get("state"), subs, has_card,
+                                         paused=True)
+                continue
             out[sid] = ss.categorize(
                 s.get("state"), subs, has_card, seconds_since_event=since,
                 with_who=with_who
@@ -12615,6 +12634,10 @@ class BobDaemon(BoardVerbsMixin, CardSizeMixin, IssueVerbsMixin,
                 "_turn_failed": sid in self._turn_failed(),
                 "_category": categories.get(sid, "sleeping"),
             })
+            if st.get("quiet_paused_at"):
+                # Resting, never stuck (`run_health`, the stuck judge).
+                stubs[-1].update(quiet_paused_at=st["quiet_paused_at"],
+                                 stuck_repeats=0)
             # Only while it lasts, so every other row keeps its shape.
             since = self._compactions().since(sid, now)
             if since:
@@ -13929,6 +13952,9 @@ class BobDaemon(BoardVerbsMixin, CardSizeMixin, IssueVerbsMixin,
             if (with_who and sid not in open_prompt_sids
                     and stub["_category"] == "sleeping"):
                 entry["with_who"] = with_who
+            if stub.get("quiet_paused_at") and sid not in open_prompt_sids:
+                entry["last_summary"] = self._quiet_paused_line()
+                entry["reply_options"] = []
             out[stub["_category"]].append(entry)
             names_shown[sid] = name
             if isinstance(entry.get("started_at"), (int, float)):
@@ -14275,6 +14301,8 @@ class BobDaemon(BoardVerbsMixin, CardSizeMixin, IssueVerbsMixin,
         """
         from . import autocompact
 
+        if self._quiet_hold():
+            return
         policy = self.__dict__.setdefault("_autocompact",
                                           autocompact.AutoCompactPolicy())
         policy.enabled = bool(self.auto_compact_enabled)
@@ -14442,7 +14470,7 @@ class BobDaemon(BoardVerbsMixin, CardSizeMixin, IssueVerbsMixin,
         agents-push path: a ten-second helper on that path would hold the panel
         one full snapshot behind the fleet.
         """
-        if not self._title_queue:
+        if not self._title_queue or self._quiet_hold():
             return
         if self._title_task is not None and not self._title_task.done():
             return
@@ -14651,6 +14679,9 @@ class BobDaemon(BoardVerbsMixin, CardSizeMixin, IssueVerbsMixin,
         """
         from . import limit_resume
 
+        if self._quiet_hold():
+            # Before the policy, so no try is spent while nothing is typed.
+            return
         policy = self.__dict__.setdefault("_limit_resume",
                                           limit_resume.LimitResumePolicy())
         policy.enabled = bool(self.limit_resume_enabled)
@@ -17701,6 +17732,8 @@ class BobDaemon(BoardVerbsMixin, CardSizeMixin, IssueVerbsMixin,
             await self._flush_card_press_waiting()
         except Exception:
             logger.debug("waiting card press check failed", exc_info=True)
+        # Quiet time's start and end, and the paused agents woken at the end.
+        await self._quiet_tick()
         # And merged work the running app lacks, once merges have settled.
         try:
             await self._standing_offer_tick()
@@ -19230,6 +19263,8 @@ class BobDaemon(BoardVerbsMixin, CardSizeMixin, IssueVerbsMixin,
         The same tick asks again about held turns, watched or not."""
         while self._running:
             await asyncio.sleep(SNAPSHOT_REFRESH_SECONDS)
+            # Quiet time's start and end, watched or not.
+            await self._quiet_tick()
             try:
                 await self._recheck_parked_turns()
             except Exception:
@@ -20928,6 +20963,12 @@ class BobDaemon(BoardVerbsMixin, CardSizeMixin, IssueVerbsMixin,
             self._stop_on_signals()
 
         # Before any door opens: a save made first would write over it.
+        self._quiet_load()
+        # The waiting hand-offs with it: the first quiet-time look takes what
+        # it covered off their waits.
+        self._chief_load_lines()
+        if self._quiet_read_notes():
+            self._persist_sessions()
         await self._factory_load()
         await self._limits_load()
         await self._socket.start()
@@ -21167,9 +21208,8 @@ class BobDaemon(BoardVerbsMixin, CardSizeMixin, IssueVerbsMixin,
         # The Chief Agent's briefing clock (`daemon_chief.py`): it pushes
         # only into the Chief Agent's own session, and only while he is alive.
         # What was waiting for a Lead tab, and which questions he has already
-        # been told of, come back from `chief-lines.json` first (a missing or
+        # been told of, came back from `chief-lines.json` above (a missing or
         # damaged file reads as empty); nothing is typed until he is alive.
-        self._chief_load_lines()
         self._chief_task = asyncio.create_task(self._chief_briefer())
 
         # the panel. A port already in use means another daemon owns it;

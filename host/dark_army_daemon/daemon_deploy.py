@@ -63,7 +63,7 @@ MERGE_ALL_BUSY = "Merge all is already working through this project's branches"
 #: its session is still busy in the terminal it left open.
 MERGE_ALL_WAIT_REFUSALS = frozenset({
     deploys.BUSY_REFUSAL, deploys.TERMINAL_OPEN_REFUSAL,
-    merges.BATCH_HELD_REFUSAL})
+    merges.BATCH_HELD_REFUSAL, merges.QUIET_BATCH_REFUSAL})
 
 
 class DeployVerbsMixin:
@@ -1003,6 +1003,8 @@ class DeployVerbsMixin:
             "visibility": reading["visibility"],
             "version": version,
         }
+        if self._quiet_hold():
+            return True, self._quiet_keep_deploy(canonical)
         ok, detail = await self.start_review(canonical, DEPLOY_TOOL, [],
                                              deploy=plan)
         if ok:
@@ -1022,7 +1024,7 @@ class DeployVerbsMixin:
         lists — a name off the wire is matched, never trusted. `(ok,
         detail)`; the run id on success."""
         if self._restart_hold() in HELD:
-            return False, merges.BATCH_HELD_REFUSAL
+            return False, self._batch_held_refusal()
         with self._standing_starting():
             return await self._start_branch_merge_gated(root, branch)
 
@@ -1053,7 +1055,7 @@ class DeployVerbsMixin:
                 "worktree": str(row.get("worktree") or "")}
         # A rebuild may have begun while the branch was being read.
         if self._restart_hold() in HELD:
-            return False, merges.BATCH_HELD_REFUSAL
+            return False, self._batch_held_refusal()
         ok, detail = await self.start_review(canonical, DEPLOY_TOOL, [],
                                              merge=plan)
         if ok:
@@ -1142,7 +1144,9 @@ class DeployVerbsMixin:
                 ok, detail = False, ""
                 while waited < MERGE_ALL_WAIT_SECONDS:
                     await asyncio.sleep(MERGE_ALL_POLL_SECONDS)
-                    waited += MERGE_ALL_POLL_SECONDS
+                    # Quiet time is no part of the wait.
+                    if not self._quiet_hold():
+                        waited += MERGE_ALL_POLL_SECONDS
                     if canonical not in queues:
                         return
                     try:

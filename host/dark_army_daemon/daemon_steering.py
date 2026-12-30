@@ -22,7 +22,7 @@ import time
 from collections import deque
 from typing import NamedTuple, Optional
 
-from . import devices, lead_route, session_io, steering
+from . import devices, lead_route, quiet_time, session_io, steering
 
 logger = logging.getLogger("dark-army.steering")
 
@@ -43,6 +43,7 @@ STEER_BODIES = {
 #: kind -> the action the verb journals itself (`journal == "own"`).
 OWN_ACTIONS = {"answer": "answer_burst", "autocompact": "autocompact",
                "limit_resume": "limit_resume",
+               "quiet_resume": "quiet_resume",
                "account_handoff": "account_handoff"}
 
 _CARD_KINDS = ("card_message", "card_ask")
@@ -162,6 +163,11 @@ class SteeringMixin:
                       key: Optional[str] = None):
         """Queue a memory-only entry and do not wait for it: the future, or
         `None` when the lane is full."""
+        # Quiet time: Dark Army types nothing of its own (`docs/quiet-time.md`).
+        # `None` is the full-lane answer every sender already survives.
+        if (quiet_time.STARTERS.get(f"steer:{kind}") == "held"
+                and self._quiet_hold() == "quiet"):
+            return None
         lanes = self._steering_lanes()
         key = key or self._steer_lane_key(session_id)
         entry = steering.Entry(kind=kind, session_id=session_id, work=work,

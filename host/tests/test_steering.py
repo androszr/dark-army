@@ -30,7 +30,7 @@ def test_the_retention_is_the_phone_marks_own():
 def test_the_kinds_are_exactly_the_nineteen_and_six_replay():
     assert list(steering.KINDS) == [
         "reply", "card_message", "card_ask", "terminal_line", "wrap_up",
-        "low_priority", "answer", "autocompact", "limit_resume",
+        "low_priority", "answer", "autocompact", "limit_resume", "quiet_resume",
         "account_handoff", "goal_wake", "goal_thread_wake",
         "analytics_review", "stuck_nudge", "chief_briefing", "lead_nudge",
         "permission_key", "line_finish", "raw"]

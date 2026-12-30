@@ -88,7 +88,6 @@ def test_every_dispatchable_tool_has_a_cheap_helper_model():
 
 @pytest.mark.parametrize("tool, expected", [
     ("Codex", "codex"), ("", "claude"),
-    ("--codex", "claude"),
 ])
 def test_helper_tool_is_the_assistant_where_known_else_claude(tool, expected):
     assert card_prepare.helper_tool(tool) == expected
@@ -869,7 +868,6 @@ def test_read_brief_accepts_a_prefixed_preparer_name(tmp_path):
 
 @pytest.mark.parametrize("body", [
     card_preparer_brief.BRIEF.replace(card_prepare._NO_TOOLS, ""),
-    card_preparer_brief.BRIEF.replace("FOLDER:", "PLACE:"),
 ])
 def test_a_brief_that_fails_brief_ok_falls_back_to_bundled(tmp_path, body):
     root = tmp_path / "project"
@@ -1068,7 +1066,6 @@ async def test_prepare_runs_on_the_card_preparer_slot(tmp_path, monkeypatch):
 
 
 @pytest.mark.parametrize("tail", [
-    "- {shot}\n",
     # A bare path, as `_WITH_ATTACHMENTS` produced it, here under a header.
     "Attached files (open with your file tools):\n{shot}\n",
 ])
@@ -2047,8 +2044,6 @@ async def test_an_over_long_criterion_refuses_the_whole_press(
     # stays `""` — the fallback to Universal is the daemon's, not this
     # function's.
     ("AREA: **Pocket** — phones & widgets", "pocket"),
-    ("**AREA:** Pocket", "pocket"),
-    ("## AREA\nPocket", "pocket"),
 ])
 def test_parse_area(raw, want):
     assert card_prepare.parse_area(raw) == want

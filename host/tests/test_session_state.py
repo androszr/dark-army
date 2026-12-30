@@ -386,6 +386,9 @@ def test_a_session_long_quiet_before_the_restart_is_not_brought_back(tmp_path):
          asked_chief=True),
 ], ids=["asked", "parked"])
 def test_a_lead_that_asked_the_chief_agent_does_not_stop_the_start(tmp_path, row):
+    # Stamped as it runs: the rows above are built at collection, and a long
+    # run would age them past the staleness window.
+    row = {**row, "last_event": time.time()}
     d = _saved(tmp_path, {"sessions": {"lead": {**row, "origin": "mission"}}})
     assert "lead" in d._session_states
 

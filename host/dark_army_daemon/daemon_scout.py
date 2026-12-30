@@ -128,6 +128,8 @@ class ScoutAgentMixin:
             await asyncio.sleep(TICK_SECONDS)
 
     async def _scout_look(self, now: float) -> None:
+        if self._quiet_hold():
+            return
         state, local = self._scout_state(), time.localtime(now)
         today = time.strftime("%Y-%m-%d", local)
         if (sa.due(state, today, local.tm_hour) and self.board_dispatch_enabled

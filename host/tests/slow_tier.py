@@ -40,6 +40,7 @@ import pytest
 #: Whole files: every test in them is slow.
 SLOW_MODULES: frozenset[str] = frozenset({
     "test_phone_light.py",
+    "test_quiet_time_hook.py",
     "test_phone_agent_sheet.py",
     "test_agent_pack_commit.py",
     "test_phone_catch_up_page.py",
