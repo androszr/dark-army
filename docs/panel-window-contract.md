@@ -772,13 +772,13 @@ line says: `queue_place` (1 = next, per project), `queue_ready`, `queue_wait`, a
 `queue_column_supported` absent (an older Mac) draws the board as before.
 
 One group per project, the next card at the bottom, every card drawn (`BoardQueueLine`, byte-equal on both clients, which also works out every move's
-`before_id`). A line says its place, `Next`, the card's marks and, for a card that waits, the Mac's words. The Mac's line has Later, Sooner and Take out, drag
+`before_id`). On the Mac an update redraws only the cards it changed (`BoardQueueCell`). A line says its place, `Next`, the card's marks and, for a card that waits, the Mac's words. The Mac's line has Later, Sooner and Take out, drag
 and drop, a context menu and VoiceOver actions; a drop from Backlog or Prep joins the queue (`BoardQueueDrop`). The Mac's row is absent without
 `queue_column_supported`, as is the phone's; the phone's move buttons are also absent without `queue_writable`.
 
 ## The board shows columns or one stage
 
-`BoardColumnsRule` is the whole rule: the order (In progress, Queue, Done, Backlog, Prep), what stands open at a width, and the words of a drop. The columns
+`BoardColumnsRule` is the whole rule: the order (Prep, Backlog, Queue, In progress, Done), what stands open at a width, and the words of a drop. The columns
 take their width from the room, never from a card, so nothing scrolls sideways. An open column has at least 250 points (In progress, Done) or 220; a strip is
 44. As room runs out Prep becomes a strip, then Backlog, then Queue; below 672 points, or in a window under 1,000, the board shows **one stage** and a row of
 five choices. A strip made by the width and one the person folded are two states: only the fold is stored (`board_column_flips`; absent is every column open, an
@@ -796,6 +796,7 @@ gives way.
   where it was put until the board reports it (`BoardQueueRules`, byte-equal with the iPhone).
 - **A column under a dragged card lights up and says what letting go does**; a strip opens after half a second, and a stage's choice takes a drop too.
 - **Cards or Lines** is in the toolbar while it has room, and in Settings.
+- **View** is in the toolbar at every width (`PlaceMenu.shrinks`): *Show cards in epics*, the switch Settings ▸ Board has (`docs/epics.md`, *Clients*). Below 1,000 points of toolbar it is its icon and the bar's parts and the rings close up; below 900 (`WindowLayout.menuBarSegmentsFrom`) *Cards or Lines* leaves the board's bar too, so everything fits down to the toolbar's 508 points, with a project filtered or not.
 
 ## Above, beside and at the end of the columns
 

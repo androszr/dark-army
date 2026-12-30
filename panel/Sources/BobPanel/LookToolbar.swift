@@ -213,9 +213,13 @@ struct LookRings: View {
     private let more: Int
     private let openLimits: () -> Void
     private let newTerminal: (() -> Void)?
+    /// Closed up, where the bar is short of room.
+    private let tight: Bool
 
     init(rings: [UsageDialRules.WindowRing], more: Int,
-         openLimits: @escaping () -> Void, newTerminal: (() -> Void)? = nil) {
+         openLimits: @escaping () -> Void, newTerminal: (() -> Void)? = nil,
+         tight: Bool = false) {
+        self.tight = tight
         self.rings = rings
         self.more = more
         self.openLimits = openLimits
@@ -235,7 +239,7 @@ struct LookRings: View {
     }
 
     var body: some View {
-        HStack(spacing: 10) {
+        HStack(spacing: tight ? 4 : 10) {
             ForEach(rings) { ring in
                 window(ring)
             }
@@ -247,8 +251,8 @@ struct LookRings: View {
                     .help("+ Terminal")
             }
         }
-        .padding(.leading, 12)
-        .padding(.trailing, 6)
+        .padding(.leading, tight ? 6 : 12)
+        .padding(.trailing, tight ? 3 : 6)
         .frame(height: Look.Size.group)
         .lookGlass(in: Capsule(style: .continuous))
         .fixedSize()
@@ -511,10 +515,13 @@ struct LookToolbar<Trailing: View>: View {
     /// so a long title never makes the rest give way.
     private let titleLeast: CGFloat
     private let trailing: Trailing
+    /// Between the bar's parts.
+    private let spacing: CGFloat
 
     init(title: String, detail: String? = nil, after: AnyView? = nil,
-         centre: AnyView? = nil, titleLeast: CGFloat = 72,
+         centre: AnyView? = nil, titleLeast: CGFloat = 72, spacing: CGFloat = 8,
          @ViewBuilder trailing: () -> Trailing) {
+        self.spacing = spacing
         self.title = title
         self.titleLeast = titleLeast
         self.detail = detail
@@ -525,7 +532,7 @@ struct LookToolbar<Trailing: View>: View {
 
     var body: some View {
         LookGlassGroup(spacing: 8) {
-            HStack(spacing: 8) {
+            HStack(spacing: spacing) {
                 VStack(alignment: .leading, spacing: 0) {
                     Text(title)
                         .lookFont(.strong, .bold)

@@ -74,13 +74,19 @@ final class MessageFieldFocusTests: XCTestCase {
         let scene = try XCTUnwrap(UIApplication.shared.connectedScenes
             .compactMap { $0 as? UIWindowScene }.first)
         let window = UIWindow(windowScene: scene)
-        window.frame = CGRect(x: 0, y: 0, width: 393, height: 852)
+        // Never taller than the glass: on a shorter iPhone the page's foot would
+        // hang below the screen, where the keyboard cannot push it up.
+        window.frame = CGRect(x: 0, y: 0, width: 393,
+                              height: min(852, scene.screen.bounds.height))
         window.rootViewController = UIHostingController(rootView: NavigationStack {
             CommView(client: client, selected: true).toolbar(.hidden, for: .navigationBar)
         }.environmentObject(PhoneSheetRouter()))
         window.makeKeyAndVisible()
         windows.append(window)
-        pause(1.5)
+        pause(1.5) {
+            find(CyberTextView.self, in: window) != nil
+                && find(ChatPlaceProbe.View.self, in: window) != nil
+        }
         return (client, window)
     }
 
@@ -423,12 +429,13 @@ final class MessageFieldFocusTests: XCTestCase {
         let text = try XCTUnwrap(field.textView)
         let pitch = CyberFieldView.plainPitch
         func height() -> CGFloat { text.bounds.height }
+        field.settle(0) { abs(height() - 3 * pitch) <= 2 }
         XCTAssertEqual(height(), 3 * pitch, accuracy: 2, "keyboard down")
         _ = text.becomeFirstResponder()
-        field.settle()
+        field.settle { abs(height() - 8 * pitch) <= 2 }
         XCTAssertEqual(height(), 8 * pitch, accuracy: 2, "room for eight")
         field.box.room = 250
-        field.settle()
+        field.settle { abs(height() - 4 * pitch) <= 2 }
         XCTAssertEqual(height(), 4 * pitch, accuracy: 2, "a short screen")
         field.close()
         try checkAFingersScrollSettlesWhereItLeftNotAtTheCaret()
@@ -444,6 +451,10 @@ final class MessageFieldFocusTests: XCTestCase {
         // The system scrolls to the caret by itself a moment after the focus.
         field.settle(2)
         let view = try XCTUnwrap(find(CyberFieldView.self, in: field.window))
+        field.settle(0) {
+            let lines = view.liveLines()
+            return lines.count > 6 && text.contentOffset.y > CGFloat(lines[6].top)
+        }
         let lines = view.liveLines()
         XCTAssertGreaterThan(text.contentOffset.y, CGFloat(lines[6].top), "the caret is at the end")
         // The finger's own scroll is not ruled.
@@ -452,11 +463,11 @@ final class MessageFieldFocusTests: XCTestCase {
         text.contentOffset.y = CGFloat(lines[3].top) + 6
         text.lineRule = rule
         view.settleLines()
-        field.settle(1)
+        field.settle(1) { abs(text.contentOffset.y - CGFloat(lines[3].top)) <= 1 }
         XCTAssertEqual(text.contentOffset.y, CGFloat(lines[3].top), accuracy: 1)
         // The next key brings the caret's line back.
         text.insertText("x")
-        field.settle()
+        field.settle { text.contentOffset.y > CGFloat(lines[6].top) }
         XCTAssertGreaterThan(text.contentOffset.y, CGFloat(lines[6].top))
     }
 
@@ -482,7 +493,9 @@ final class MessageFieldFocusTests: XCTestCase {
             default: field.drafts.restore(text: "brought back", paths: [], reason: "Not sent",
                                           to: ChatDrafts.chiefKey)
             }
-            field.settle(0.6)
+            field.settle(0.6) {
+                first.isFirstResponder && first.text == field.drafts.text(ChatDrafts.chiefKey)
+            }
             XCTAssertTrue(field.textView === first, "the text view was rebuilt at step \(step)")
             XCTAssertTrue(first.isFirstResponder, "the caret left at step \(step)")
             XCTAssertEqual(first.text, field.drafts.text(ChatDrafts.chiefKey), "step \(step)")

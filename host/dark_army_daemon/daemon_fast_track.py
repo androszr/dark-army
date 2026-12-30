@@ -158,7 +158,8 @@ class FastTrackMixin:
         submits = int(self._prompt_submits.get(sid, 0))
         handed = self._chief_state().setdefault("handed", {})
         if sid in handed:
-            handed[sid] = {**handed[sid], "submits": submits - 1}
+            handed[sid] = {**handed[sid], "submits": submits - 1,
+                           "peers": self._peers(sid)}
 
     # -- who asks ------------------------------------------------------------
 
@@ -199,7 +200,12 @@ class FastTrackMixin:
 
     def _fast_prompted(self, session_id: str, who: str) -> None:
         """A prompt nothing but a person or Dark Army sends (never a helper's
-        hand-back) started a turn; `who` is `_lead_note_turn`'s reading."""
+        hand-back) started a turn; `who` is `_lead_note_turn`'s reading, or
+        `peer` for another session's message."""
+        if who == "peer":
+            # Not the person, and it uses up no mark of Dark Army's own line.
+            self.__dict__.get("_fast_person", set()).discard(session_id)
+            return
         ours = session_id in (self.__dict__.get("_fast_bots") or ())
         for name in ("_fast_lines", "_fast_pushes"):
             marks = self.__dict__.get(name) or set()

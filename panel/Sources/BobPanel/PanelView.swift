@@ -914,6 +914,21 @@ struct PanelView: View {
                         Panel.send(action: "set_board_compact", value: lines)
                     })
             }
+            // Stays in a narrow bar, as its icon.
+            bar.menu = PlaceMenu(
+                title: "View", symbol: "slider.horizontal.3",
+                rows: [(id: "epics", title: "Show cards in epics",
+                        on: boardMirror.showsEpics)],
+                shrinks: true,
+                pick: { _ in
+                    // The board first, so it does not wait for the push.
+                    let shown = !board.showsEpics
+                    board.setShowsEpics(shown)
+                    Panel.send(action: "set_board_show_epics", value: shown)
+                    PanelUsage.shared.settingChanged(
+                        "set_board_show_epics", control: .toggle, on: shown,
+                        from: .viewMenu)
+                })
         case .library:
             bar.search = .page(library.search)
             bar.freshness = library.freshness
@@ -2241,6 +2256,10 @@ struct PanelView: View {
                 // board observes: the board does not observe the client.
                 .onChange(of: client.context.settings.boardCompact, initial: true) { _, on in
                     if board.compactCards != on { board.compactCards = on }
+                }
+                // Settings ▸ Board ▸ Show cards in epics, carried the same way.
+                .onChange(of: client.context.settings.boardShowEpics, initial: true) { _, on in
+                    board.setShowsEpics(on)
                 }
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
                 .opacity(boardCovered ? 0 : 1)

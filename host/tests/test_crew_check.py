@@ -785,7 +785,7 @@ async def test_a_docs_card_does_not_touch_the_crew_ledger(env, monkeypatch):
 
 def test_crew_is_off_by_default_while_the_others_stay_on():
     assert maintenance.prefs(True, 3, {})["chores"] == {
-        "docs": True, "sweep": True, "crew": False}
+        "docs": True, "sweep": True, "crew": False, "full_tests": False}
     assert maintenance.chore_by_id("crew").default_on is False
     assert maintenance.chore_by_id("crew").prepares_input is True
     assert maintenance.chore_by_id("docs").default_on is True

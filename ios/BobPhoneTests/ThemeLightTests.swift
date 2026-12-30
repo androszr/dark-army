@@ -202,7 +202,8 @@ final class ThemeLightTests: XCTestCase {
 
     // MARK: - the places that stay dark
 
-    private func hosted(_ view: some View, then: (UIWindow) throws -> Void) throws {
+    private func hosted(_ view: some View, until drawnIn: (UIWindow) -> Bool = { _ in true },
+                        then: (UIWindow) throws -> Void) throws {
         let scene = try XCTUnwrap(UIApplication.shared.connectedScenes
             .compactMap { $0 as? UIWindowScene }.first)
         let before = scene.windows.first(where: \.isKeyWindow)
@@ -217,6 +218,7 @@ final class ThemeLightTests: XCTestCase {
             before?.makeKey()
         }
         RunLoop.main.run(until: Date().addingTimeInterval(1.0))
+        SpokenScreen.wait { drawnIn(window) }
         try then(window)
     }
 
@@ -254,7 +256,11 @@ final class ThemeLightTests: XCTestCase {
         client.snapshot.board.terminalStreamSupported = true
         let agent = try JSONDecoder().decode(Agent.self, from: Data(
             #"{"session_id":"sample","nickname":"Mira"}"#.utf8))
-        try hosted(PhoneTerminalPane(agent: agent, client: client, keyboardOnOpen: false)) { window in
+        try hosted(PhoneTerminalPane(agent: agent, client: client, keyboardOnOpen: false),
+                   until: { window in
+                       all(UIView.self, in: window, subviews: true)
+                           .contains { String(describing: type(of: $0)) == "TerminalView" }
+                   }) { window in
             // By class name: only `TerminalFramingTests` links SwiftTerm.
             let terminals = all(UIView.self, in: window, subviews: true)
                 .filter { String(describing: type(of: $0)) == "TerminalView" }
@@ -281,7 +287,8 @@ final class ThemeLightTests: XCTestCase {
         }.base64EncodedString()
         client.imageMemo.put(preview, session: "s", path: "shot.png")
         let pick = PicturePick(sessionId: "s", path: "shot.png")
-        try hosted(PicturePopup(client: client, pick: pick)) { window in
+        try hosted(PicturePopup(client: client, pick: pick),
+                   until: { !all(UIScrollView.self, in: $0).isEmpty }) { window in
             let pictures = all(UIScrollView.self, in: window)
             XCTAssertFalse(pictures.isEmpty, "no picture view was hosted")
             for view in pictures {

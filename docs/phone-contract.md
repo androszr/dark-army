@@ -374,7 +374,9 @@ never sorted. Done sorts newest first only when its menu asks, for this
 visit. Prep and Backlog fold an epic's cards into one row (`BoardEpics`,
 byte-pinned with the Mac); a card of it that waits is still listed first, and
 the row opens the epic's page: how much is done, its cards in order and
-**Start the N planned** (`board_start_epic`, sent with `post`).
+**Start the N planned** (`board_start_epic`, sent with `post`). With epics hidden
+on the Mac (`board.show_epics`, absent is on) there is no epic row and no
+*Epics* page: every card is listed. The phone has no switch of its own.
 
 **One card** (`BoardTile`) is the card screen's own pieces: the state words
 of `CardStateRule`, the chip, the progress bar, the face (in Active the

@@ -821,21 +821,28 @@ class AlertPolicy:
                 del self._fired[key]
 
 
-def clear_resolved(policy: AlertPolicy, snapshot: dict, cards: dict) -> None:
+def clear_resolved(policy: AlertPolicy, snapshot: dict, cards: dict,
+                   standing=(), renewed=()) -> None:
     """Re-arm rules whose signal has gone.
 
     A signal that clears and returns is a genuinely new event — an agent that
     got unblocked and blocked again should say so — so the fired set has to be
     released when the underlying condition disappears, not only when the session
     does.
+
+    A session in *standing* holds a reminder already told, so its fired `card`
+    key is kept while the card is away; one in *renewed* drops it, so new
+    words or another cause always fire.
     """
+    for sid in renewed:
+        policy._fired.pop((sid, "card"), None)
     for category, entries in snapshot.items():
         for entry in entries:
             sid = entry.get("session_id") or ""
             if not sid:
                 continue
             present = {s.get("rule") for s in (entry.get("signals") or [])}
-            if sid in cards and category == "waiting":
+            if (sid in cards and category == "waiting") or sid in standing:
                 present.add("card")
             # The report key holds for as long as the row carries its
             # report — through `sleeping` and the `finished` bucket alike —

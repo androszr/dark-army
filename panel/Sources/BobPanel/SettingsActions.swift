@@ -363,8 +363,8 @@ final class SettingsActions {
 
     // MARK: - Sending
 
-    func sendToggle(action: String, wanted: Bool) {
-        PanelUsage.shared.settingChanged(action, control: .toggle, on: wanted)
+    func sendToggle(action: String, wanted: Bool, from place: SettingPlace = .settings) {
+        PanelUsage.shared.settingChanged(action, control: .toggle, on: wanted, from: place)
         let payload = SettingsMenuModel.togglePayload(action: action, wanted: wanted)
         Panel.send(action: action, value: payload.boxed)
         state.pendingToggles[action] = wanted
