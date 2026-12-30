@@ -152,8 +152,19 @@ struct BoardQueueRow: View {
     private func section(_ project: String) -> some View {
         let whole = Self.line(project, in: board)
         if project != singleProject { groupHeading(project) }
-        ForEach(Self.drawn(cards.filter { $0.project == project }, held: held[project]),
-                id: \.card.id) { one in
+        let mine = cards.filter { $0.project == project }
+        if lines {
+            QueueLinesNear(height: trayHeight(mine), wanted: wanted(mine)) {
+                cells(mine, in: whole, held: held[project])
+            }
+        } else {
+            cells(mine, in: whole, held: held[project])
+        }
+    }
+
+    private func cells(_ mine: [BoardCard], in whole: [BoardQueueLine.Member],
+                       held: BoardQueueRules.Held?) -> some View {
+        ForEach(Self.drawn(mine, held: held), id: \.card.id) { one in
             let card = one.card
             BoardQueueCell(
                 card: card, place: one.place,
@@ -172,6 +183,20 @@ struct BoardQueueRow: View {
                 spot: spot, open: open, actions: actions, carry: carry,
                 move: move, takeOut: takeOut, drop: drop, hover: hover, probe: probe)
                 .equatable()
+        }
+    }
+
+    /// The room a project's lines take, or nil where a refusal makes one
+    /// taller than its line (`BoardRowDensity.trayHeight`).
+    private func trayHeight(_ mine: [BoardCard]) -> CGFloat? {
+        if mine.contains(where: { !(refusals[$0.id] ?? "").isEmpty }) { return nil }
+        return CGFloat(mine.count) * BoardCardView.lineHeight
+    }
+
+    /// A card sent to, chosen or asking has a line to stand on, however far.
+    private func wanted(_ mine: [BoardCard]) -> Bool {
+        mine.contains {
+            $0.id == revealed || $0.id == pick.chosen || $0.id == asking?.cardId
         }
     }
 
@@ -261,6 +286,36 @@ struct BoardQueueRow: View {
         if needsYou { return "Needs you" }
         if card.manualCheckDue { return "Your check" }
         return ""
+    }
+}
+
+/// One project's queued lines, built only within a screen of the view
+/// (`BoardVisible.near`, the other columns' rule); until then an empty space
+/// of exactly their height. Once near they stay: leaving again made ten
+/// scroll steps dearer (2,845 against 2,283 million instructions) and a fold
+/// too (1,457 against 545).
+private struct QueueLinesNear<Content: View>: View {
+    /// Nil where a refusal makes a line taller, so it is drawn and measured.
+    let height: CGFloat?
+    let wanted: Bool
+    @ViewBuilder let content: () -> Content
+    @State private var near = false
+
+    var body: some View {
+        Group {
+            if near || wanted || height == nil {
+                VStack(alignment: .leading, spacing: 0) { content() }
+            } else {
+                Color.clear
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .topLeading)
+        .frame(height: height, alignment: .topLeading)
+        .onGeometryChange(for: Bool.self) { proxy in
+            guard let seen = proxy.bounds(of: .scrollView) else { return true }
+            return BoardVisible.near(top: 0, bottom: proxy.size.height,
+                                     seenTop: seen.minY, seenBottom: seen.maxY)
+        } action: { if $0 { near = true } }
     }
 }
 

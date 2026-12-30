@@ -799,6 +799,7 @@ EXPECTED_PREFERENCE_KEYS = {
     "maintenance_docs",
     "maintenance_sweep",
     "maintenance_crew",
+    "maintenance_full_tests",
     "mission_local_enabled",
     "mission_local_model",
 }

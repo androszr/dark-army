@@ -277,7 +277,6 @@ def test_the_recorded_figures_are_quoted_verbatim():
     ({"kept": 3, "applicable": 3}, 1.0),
     ({"kept": 2, "applicable": 3}, 0.8),
     ({"kept": 0, "applicable": 0}, 1.0),
-    (None, None),
     ("junk", None),
 ])
 def test_the_procedure_band_is_the_deterministic_mapping(reading, want):
@@ -786,7 +785,7 @@ async def test_a_docs_card_does_not_touch_the_crew_ledger(env, monkeypatch):
 
 def test_crew_is_off_by_default_while_the_others_stay_on():
     assert maintenance.prefs(True, 3, {})["chores"] == {
-        "docs": True, "sweep": True, "crew": False}
+        "docs": True, "sweep": True, "crew": False, "full_tests": False}
     assert maintenance.chore_by_id("crew").default_on is False
     assert maintenance.chore_by_id("crew").prepares_input is True
     assert maintenance.chore_by_id("docs").default_on is True

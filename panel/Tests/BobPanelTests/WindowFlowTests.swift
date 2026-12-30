@@ -99,13 +99,59 @@ final class WindowFlowTests: XCTestCase {
 
     func testBackFromLeadsReturnsToTheChiefAgent() throws {
         try mount()
+        client.snapshot.mission.chiefAsks = [
+            ChiefAsk(id: "q1", who: "Vex", question: "Which search do we keep?",
+                     options: [.init(label: "Zebra plan")], lane: "blocking"),
+        ]
         try clickRow("Chief Agent")
         XCTAssertEqual(nav.spot.place, .chief)
+        // His page: Queue and Chat stand in the middle, under the bar.
+        let queue = try XCTUnwrap(switchSide("Queue"), "no Queue in the middle")
+        XCTAssertEqual(middleChatSelected(), true)
+        XCTAssertFalse(asksShown())
+        press(queue)
+        XCTAssertTrue(asksShown(), "Queue did not show the question")
         try clickRow("Lead Agents")
         XCTAssertEqual(nav.spot.place, .leads)
         press(.window(.back))
         XCTAssertEqual(nav.spot.place, .chief)
         XCTAssertEqual(MissionTabChoice.shared.selected, "chief")
+        XCTAssertTrue(asksShown(), "the side picked was not kept")
+        // The toolbar's Chat goes back to the conversation.
+        press(try XCTUnwrap(chatButtons().first, "no Chat in the bar"))
+        XCTAssertFalse(asksShown())
+        XCTAssertEqual(middleChatSelected(), true)
+    }
+
+    private func labelled(_ match: (String) -> Bool) -> [AnyObject] {
+        window.elements().filter {
+            $0.accessibilityRole?() == .button
+                && match((($0.accessibilityLabel?() ?? nil) ?? ""))
+        }.sorted { top($0) > top($1) }
+    }
+
+    private func top(_ element: AnyObject) -> CGFloat {
+        let frame: NSRect? = element.accessibilityFrame?()
+        return frame?.maxY ?? 0
+    }
+
+    /// Every "Chat", the highest first: the bar's, then the one over the page.
+    private func chatButtons() -> [AnyObject] { labelled { $0 == "Chat" } }
+
+    private func switchSide(_ name: String) -> AnyObject? {
+        labelled { $0.hasPrefix(name) }.first
+    }
+
+    private func middleChatSelected() -> Bool? {
+        let all = chatButtons()
+        return all.count == 2 ? all[1].isAccessibilitySelected?() : false
+    }
+
+    private func asksShown() -> Bool { !labelled { $0.contains("Zebra plan") }.isEmpty }
+
+    private func press(_ element: AnyObject) {
+        _ = element.accessibilityPerformPress?()
+        window.settle(0.3)
     }
 
     /// Picked over Lead Agents, an agent opens where it can be drawn and one

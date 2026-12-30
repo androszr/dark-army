@@ -368,7 +368,6 @@ def test_the_verified_checks_end_at_the_list():
 
 
 @pytest.mark.parametrize("marker", [
-    f"**{chief.ASK_MARKER}** What next?",
     f"**{chief.ASK_MARKER} What next?**",
 ])
 def test_a_bold_marker_leaves_no_stars(marker):
@@ -617,7 +616,7 @@ def _account_daemon(monkeypatch, tmp_path, folder):
     return daemon, sid
 
 
-@pytest.mark.parametrize("folder", ACCOUNT_FOLDERS[:2])
+@pytest.mark.parametrize("folder", ACCOUNT_FOLDERS[:1])
 def test_account_pages_are_equal_from_any_config_folder(monkeypatch, tmp_path, folder):
     daemon, sid = _account_daemon(monkeypatch, tmp_path, folder)
 

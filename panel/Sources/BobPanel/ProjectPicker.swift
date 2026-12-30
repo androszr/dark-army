@@ -159,21 +159,22 @@ struct ProjectPickerView: View {
     @State private var dropTargeted = false
     @FocusState private var searchFocused: Bool
 
-    static func groups(client: DaemonClient, board: BoardState,
+    /// Team agents mark no project: the counts are the sidebar's own split.
+    static func groups(snapshot snap: Snapshot, selected: Set<String>,
                        query: String) -> ProjectPickerRules.Groups {
-        let snap = client.snapshot
-        return ProjectPickerRules.groups(
+        ProjectPickerRules.groups(
             onBoard: snap.board.projects,
             hidden: snap.board.addableProjects,
-            waiting: snap.agents.waiting.map(\.project),
-            working: snap.agents.running.map(\.project),
+            waiting: ProjectRailRules.split(snap.agents.waiting, mission: snap.mission).projects,
+            working: ProjectRailRules.split(snap.agents.running, mission: snap.mission).projects,
             cardProjects: snap.board.cards.filter { $0.column != "done" }.map(\.project),
-            selected: board.projectFilter,
+            selected: selected,
             query: query)
     }
 
     private var groups: ProjectPickerRules.Groups {
-        Self.groups(client: client, board: board, query: query)
+        Self.groups(snapshot: client.snapshot, selected: board.projectFilter,
+                    query: query)
     }
 
     private var suggestions: [EnrolledProject] {

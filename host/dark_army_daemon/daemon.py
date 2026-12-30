@@ -1846,14 +1846,15 @@ def _model_family(model) -> str:
 
 def _origin_raw(raw, stub: dict, own_root: str) -> str:
     """The row's origin stamp: the recorded one, else `mission` for an
-    unstamped Claude session Dark Army launched as Lead Agents.
+    unstamped Claude session Dark Army launched as a Team agent (Chief,
+    Lead, Support, Delivery or Scout).
 
     The stamp rides the hook's environment, so a Lead Agents terminal
     whose state was rebuilt without it (a restart, a resumed or re-bound
     extra tab) arrives bare and would sit in Dark Army's project list as an
-    ordinary agent. Every Lead Agents launch passes
-    `--name mission.NAME`, which `claude agents` reports back as
-    `cli_name`; that name, on a Claude row whose cwd is exactly Dark Army's
+    ordinary agent. Every Team launch passes `--name` (the Lead and
+    Support Agents `mission.NAME`, the others their own display name), which
+    `claude agents` reports back as `cli_name`; that name, on a Claude row whose cwd is exactly Dark Army's
     own checkout, is the launch's signature. A recorded stamp always wins,
     and an empty `own_root` recovers nothing."""
     text = str(raw or "")
@@ -1861,7 +1862,8 @@ def _origin_raw(raw, stub: dict, own_root: str) -> str:
         return text
     if (own_root and stub.get("provider", "claude") == "claude"
             and str(stub.get("cli_name") or "").strip() in (
-                mission.NAME, mission.LEGACY_NAME, chief.DISPLAY_NAME)
+                mission.NAME, mission.LEGACY_NAME, chief.DISPLAY_NAME,
+                delivery.DISPLAY_NAME, scout_agent.DISPLAY_NAME)
             and str(stub.get("cwd") or "").rstrip("/") == own_root.rstrip("/")):
         return origin.stamp("mission")
     return ""
@@ -3230,6 +3232,11 @@ class BobDaemon(BoardVerbsMixin, CardSizeMixin, IssueVerbsMixin,
         self._maintenance_reading: Optional[tuple] = None
         self._maintenance_attempt: float = 0.0
         self._maintenance_drift: str = ""
+        # The full test run: the script's process, and the last whole run on
+        # its record (`_full_run_refresh`).
+        self._full_run_proc = None
+        self._full_run_last: Optional[dict] = maintenance.last_whole_run(
+            maintenance.load_full_runs(paths_mod.FULL_RUNS_PATH))
         # The Deploy group (docs/deploy.md, `daemon_deploy`): the per-project
         # remote setting (`deploy_remote_by_root`, fed by the menu bar), the
         # executor's readings `{root: (at, entry)}` and the published group.

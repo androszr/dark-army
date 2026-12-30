@@ -15,6 +15,7 @@ minimal WebSocket client. It never installs a browser or ffmpeg.
 """
 import argparse
 import base64
+import ctypes
 import json
 import mimetypes
 import os
@@ -37,6 +38,12 @@ BROWSERS = (
     "/Applications/Brave Browser.app/Contents/MacOS/Brave Browser",
 )
 BROWSER_NAMES = ("google-chrome", "chromium", "chrome")
+# Chrome crashes at its start, with a window on the person's screen, where this
+# part of macOS cannot be reached (a sealed box can block it).
+MUST_REACH = "com.apple.coreservices.launchservicesd"
+BLOCKED = ("Chrome was not started: this place blocks a part of macOS it needs "
+           "at start, and it would crash")
+_crashed_at_start = False
 
 
 SLUG_RE = re.compile(r"[a-z0-9][a-z0-9-]{0,47}")
@@ -106,6 +113,31 @@ def find_browser():
         if found:
             return found
     return ""
+
+
+def _look_up(name):
+    """`bootstrap_look_up` from where this tool stands; 0 is reachable."""
+    lib = ctypes.CDLL("/usr/lib/libSystem.B.dylib")
+    bootstrap = ctypes.c_uint.in_dll(lib, "bootstrap_port")
+    lib.bootstrap_look_up.argtypes = [ctypes.c_uint, ctypes.c_char_p,
+                                      ctypes.POINTER(ctypes.c_uint)]
+    lib.bootstrap_look_up.restype = ctypes.c_int
+    port = ctypes.c_uint(0)
+    answer = lib.bootstrap_look_up(bootstrap, name.encode(), ctypes.byref(port))
+    if answer == 0 and port.value:
+        task = ctypes.c_uint.in_dll(lib, "mach_task_self_")
+        lib.mach_port_deallocate.argtypes = [ctypes.c_uint, ctypes.c_uint]
+        lib.mach_port_deallocate(task, port)
+    return answer
+
+
+def can_start():
+    """False only where the look-up is made and answers no; a look-up that
+    cannot be made decides nothing."""
+    try:
+        return _look_up(MUST_REACH) == 0
+    except (OSError, AttributeError, ValueError):
+        return True
 
 
 # --- a minimal WebSocket client (RFC 6455) --------------------------------
@@ -226,6 +258,10 @@ class Browser:
         exe = find_browser()
         if not exe:
             raise CannotMeasure("no browser found")
+        if _crashed_at_start:
+            raise CannotMeasure("the browser crashed at its start and is not started again")
+        if not can_start():
+            raise CannotMeasure(BLOCKED)
         self.deadline = time.time() + BUDGET_SECONDS
         self.profile = os.path.join(out, ".profile")
         os.makedirs(self.profile, exist_ok=True)
@@ -255,7 +291,14 @@ class Browser:
 
     def _port(self, marker):
         while time.time() < self.deadline:
-            if self.proc.poll() is not None:
+            code = self.proc.poll()
+            if code is not None:
+                if code < 0:
+                    global _crashed_at_start
+                    _crashed_at_start = True
+                    raise CannotMeasure(
+                        "the browser crashed at its start (signal %d); macOS keeps its "
+                        "report in ~/Library/Logs/DiagnosticReports" % -code)
                 raise CannotMeasure("the browser exited at once")
             try:
                 with open(marker, "r", encoding="utf-8") as handle:

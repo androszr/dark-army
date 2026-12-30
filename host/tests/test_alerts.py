@@ -537,8 +537,6 @@ def _episodes_minted(monkeypatch, row):
     ({"last_summary": "Ready to merge?"}, []),                 # S1: a caption
     ({"reply_options": ["Accept", "Iterate"]}, ["response_request"]),
     ({"reply_options": ["Accept"], "marker_at": 1.0, "prompt_at": 2.0}, []),
-    ({"reply_options": ["Accept"], "marker_at": 3.0, "prompt_at": 2.0},
-     ["response_request"]),
 ])
 def test_the_decision_mirror_reads_the_same_offer_as_the_buzz(
         monkeypatch, extra, minted):

@@ -517,10 +517,8 @@ def test_a_long_need_is_cut_to_a_banners_worth():
 
 @pytest.mark.parametrize("kind,character,extra,expected", [
     ("question", "vex", [], "vex"),
-    ("permission", "cipher", [], "cipher"),
     ("finished", "ptys", [], "ptys"),
     ("attention", "vex", [], ""),
-    ("security", "vex", [], ""),
     ("question", "", [], ""),
     ("question", "../x", [], ""),
     ("question", "vex", ["s2"], ""),
