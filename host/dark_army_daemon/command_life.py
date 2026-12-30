@@ -40,19 +40,22 @@ UNPROVEN = "unproven"
 
 
 def process_table() -> dict:
-    """`{pid: (ppid, create_time, cpu seconds)}` of every process."""
+    """`{pid: (ppid, start, None)}` of every process but the ended ones not
+    yet collected. CPU is asked per process, for a command's own tree only
+    (`cpu_seconds`)."""
+    from . import process_table as running
+
+    return {pid: (row.ppid, row.started, None)
+            for pid, row in running.rows().items()
+            if row.started and not row.zombie}
+
+
+def cpu_seconds(pid: int) -> float:
+    """The CPU seconds `pid` has used; raises when it cannot be read."""
     import psutil
 
-    table = {}
-    for proc in psutil.process_iter(["pid", "ppid", "create_time",
-                                     "cpu_times"]):
-        info = proc.info
-        times = info.get("cpu_times")
-        if times is None or info.get("create_time") is None:
-            continue
-        table[info["pid"]] = (info.get("ppid"), info["create_time"],
-                              times.user + times.system)
-    return table
+    times = psutil.Process(pid).cpu_times()
+    return times.user + times.system
 
 
 def find_shell(table: dict, session_pid: int, call_at: Optional[float],
@@ -102,8 +105,10 @@ class _Moving:
 class ProofOfLife:
     def __init__(self, table: Callable[[], dict] = process_table,
                  clock: Callable[[], float] = time.time,
-                 in_line: Callable = suite_line.in_line) -> None:
+                 in_line: Callable = suite_line.in_line,
+                 cpu: Callable[[int], float] = cpu_seconds) -> None:
         self._table = table
+        self._cpu = cpu
         self._clock = clock
         self._in_line = in_line
         self._lock = threading.Lock()
@@ -142,7 +147,7 @@ class ProofOfLife:
             row.update(shell=shell, first=now, cpu={}, used=[])
         elif shell[0] not in table or table[shell[0]][1] != shell[1]:
             return GONE
-        cpu = {(p, table[p][1]): table[p][2] for p in tree(table, shell[0])}
+        cpu = self._tree_cpu(table, shell[0])
         before = row["cpu"]
         # The rise since the last look, plus the whole use of a new process.
         rise = sum(max(0.0, used - before.get(who, 0.0))
@@ -158,6 +163,20 @@ class ProofOfLife:
         except Exception:
             queued = False
         return MOVING if queued else STUCK
+
+    def _tree_cpu(self, table: dict, root: int) -> dict:
+        """`{(pid, start): cpu seconds}` of the shell's tree. A table without
+        CPU numbers has each one asked; an unreadable one is left out."""
+        found = {}
+        for pid in tree(table, root):
+            used = table[pid][2]
+            if used is None:
+                try:
+                    used = self._cpu(pid)
+                except Exception:
+                    continue
+            found[(pid, table[pid][1])] = used
+        return found
 
     def state(self, sid: str, task_id: str) -> str:
         with self._lock:

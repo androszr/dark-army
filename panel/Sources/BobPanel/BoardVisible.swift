@@ -21,6 +21,8 @@ struct BoardVisible: Equatable {
     /// project filter and the search. Folding is not applied here — that is
     /// `BoardState.rowFolded`'s, and a folded row still has its cards.
     var byColumn: [BoardColumn: [BoardCard]] = [:]
+    /// Every epic's name by id, read once for the pass.
+    var epicTitles: [String: String] = [:]
     /// Whether any row has a card to draw.
     var anyVisible = false
     /// Whether the project filter or the search is narrowing the board —
@@ -73,12 +75,16 @@ struct BoardVisible: Equatable {
         return archiveReady ? cards(.done).count : nil
     }
 
-    /// The order in the column is the priority. Project still *filters*; it
-    /// does not regroup.
+    /// The order in the column is the priority, unless the person sorts the
+    /// board another way (`BoardSort`; `memos` holds each column's last
+    /// answer). Project still *filters*; it does not regroup.
     @MainActor
     static func compute(board: Board, state: BoardState,
-                        waiting: Set<String> = []) -> BoardVisible {
+                        waiting: Set<String> = [],
+                        memos: [BoardColumn: BoardSort.Memo] = [:]) -> BoardVisible {
         var out = BoardVisible()
+        out.epicTitles = Dictionary(board.epics.map { ($0.id, $0.title) },
+                                    uniquingKeysWith: { first, _ in first })
         out.narrowed = !state.projectFilter.isEmpty
             || !state.facets.isEmpty || !state.goalFilter.isEmpty
             || !state.query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
@@ -99,7 +105,7 @@ struct BoardVisible: Equatable {
                 ? board.cards.filter { BoardColumn.holding($0, supported: true) == .queue }
                 : board.cards(in: column.rawValue)
                     .filter { !queueShown || BoardColumn.holding($0, supported: true) != .queue }
-            let cards = held
+            var cards = held
                 .filter { column != .done || !offDone.contains($0.id) }
                 .filter { state.showsProject($0.project) }
                 .filter { state.keepsFacets($0) }
@@ -109,8 +115,13 @@ struct BoardVisible: Equatable {
                         ? queueOrder(a, b, projects: projects)
                         : cardOrder(a, b, column: column)
                 }
+            if !state.ranksByHand {
+                cards = sorted(cards, column: column, state: state,
+                               epicTitles: out.epicTitles,
+                               memo: memos[column] ?? BoardSort.Memo())
+            }
             // What waits for the person stands first; never in Queue, whose
-            // order is the daemon's places alone, nor in Done, which stands in
+            // places are the daemon's, nor in Done, which stands in
             // the rule's bands (`CardStateRule.doneOrder`), an unacknowledged
             // close still leading inside its band.
             switch column {
@@ -126,6 +137,38 @@ struct BoardVisible: Equatable {
             if !cards.isEmpty { out.anyVisible = true }
         }
         return out
+    }
+
+    /// The sorts run since a test last set it to nothing.
+    @MainActor static var sortsRun = 0
+
+    /// One column, `cards` in the board's own order, sorted the person's
+    /// way. The Queue stays grouped by project, its projects where they
+    /// were; in Done an unread close still leads.
+    @MainActor
+    private static func sorted(_ cards: [BoardCard], column: BoardColumn,
+                               state: BoardState, epicTitles: [String: String],
+                               memo: BoardSort.Memo) -> [BoardCard] {
+        let keys = cards.map { card -> BoardSort.Card in
+            let title = epicTitles[card.epicId]
+            return BoardSort.Card(id: card.id, title: card.title,
+                                  epic: title == nil ? "" : card.epicId,
+                                  epicTitle: title ?? "", project: card.project,
+                                  score: card.priorityValue, addedAt: card.createdAt)
+        }
+        let ran = memo.sorts
+        let out = arranged(cards, memo.order(keys, by: state.sort, turned: state.sortTurned))
+        sortsRun += memo.sorts - ran
+        switch column {
+        case .queue:
+            var groups: [String: [BoardCard]] = [:]
+            for card in out { groups[card.project, default: []].append(card) }
+            return BoardQueueRow.groups(cards).flatMap { groups[$0] ?? [] }
+        case .done:
+            return out.filter(\.awaitsReview) + out.filter { !$0.awaitsReview }
+        default:
+            return out
+        }
     }
 
     /// `cards` in the order of `ids`.
@@ -195,6 +238,12 @@ struct BoardVisible: Equatable {
     final class Slot {
         var value = BoardVisible()
         private var inputs: Inputs?
+        /// Each column's last sort.
+        private let memos = Dictionary(uniqueKeysWithValues: BoardColumn.allCases.map {
+            ($0, BoardSort.Memo())
+        })
+        /// The sorts actually run.
+        var sorts: Int { memos.values.reduce(0) { $0 + $1.sorts } }
 
         /// Whether the drawn order is not the live one (`BoardStageRule.steady`).
         private(set) var heldBack = false
@@ -235,6 +284,8 @@ struct BoardVisible: Equatable {
             let facets: BoardFacets.Selection
             let goal: String
             let query: String
+            let sort: BoardSort
+            let sortTurned: Bool
         }
 
         /// `compute`'s answer for this board and state, reusing the last one
@@ -245,12 +296,15 @@ struct BoardVisible: Equatable {
             let waits = state.waitingCards
             let now = Inputs(board: board, waiting: waits, projectFilter: state.projectFilter,
                              facets: state.facets, goal: state.goalFilter,
-                             query: state.query)
+                             query: state.query, sort: state.sort,
+                             sortTurned: state.sortTurned)
             guard now != inputs || (heldBack && !hold) else { return }
-            var next = BoardVisible.compute(board: board, state: state, waiting: waits)
+            var next = BoardVisible.compute(board: board, state: state, waiting: waits,
+                                            memos: memos)
             heldBack = false
             if hold, let was = inputs, was.projectFilter == now.projectFilter,
-               was.facets == now.facets, was.goal == now.goal, was.query == now.query {
+               was.facets == now.facets, was.goal == now.goal, was.query == now.query,
+               was.sort == now.sort, was.sortTurned == now.sortTurned {
                 for (column, cards) in next.byColumn where column != .queue {
                     let live = cards.map(\.id)
                     let kept = BoardStageRule.steady(live, held: value.cards(column).map(\.id))

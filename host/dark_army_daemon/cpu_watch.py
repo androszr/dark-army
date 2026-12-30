@@ -588,7 +588,14 @@ class CpuWatch:
                 break
             self._sample(stacks, busy_by_thread, me)
             samples += 1
-            self._stop.wait(min(self._period, max(0.0, deadline - now)))
+            asked = min(self._period, max(0.0, deadline - now))
+            before = time.monotonic()
+            if not self._stop.wait(asked):
+                # How late this thread's own wait came back. `loop.late`
+                # high and this low is the loop's own work; both high is
+                # the interpreter lock being held (`stall_watch`).
+                record_time("lock.late",
+                            max(0.0, time.monotonic() - before - asked))
         if self._stop.is_set():
             return None
         record = self._close(stacks, busy_by_thread, samples)

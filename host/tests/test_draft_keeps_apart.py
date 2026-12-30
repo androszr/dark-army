@@ -22,6 +22,7 @@ from dark_army_daemon.daemon import BobDaemon
 from dark_army_daemon.ptyhost import PtyHost
 from dark_army_daemon.vtgrid import Screen
 from tests.test_chief_agent import _pool
+from tests.test_input_draft import noticed_list, paint
 from tests.test_mission_control import checkout, daemon  # noqa: F401 — fixtures
 
 
@@ -448,18 +449,18 @@ async def test_a_milestone_is_held(daemon, monkeypatch):
     await _until(_held(d))
     assert pty.writes == []
     # A window over the box holds it too, and is tried once, not every tick.
-    window = ["other"]
     events = _events(d, monkeypatch)
-    monkeypatch.setattr(d, "_window_over_box", lambda handle: window[0])
     pty.type_draft("l1", "")
+    paint(pty.screens["l1"], noticed_list(80))
     met = lambda: [e for e in events if e[0] == "typed_line_window_met"]
     await _until(met)
     await _until(lambda: (d._chief_state().get("holds", {}).get("main")
                           or {}).get("why") == "window")
     await _REAL_SLEEP(0.3)
     assert pty.writes == [] and len(met()) == 1
-    window[0] = ""
+    pty.type_draft("l1", "")             # the box drawn again: it is closed
     await _until(lambda: pty.submitted)
+    assert len(pty.submitted) == 1
     assert "merged" in pty.submitted[0][1]
 
 

@@ -260,10 +260,12 @@ def snapshot() -> list:
     off the main thread. An unreadable field is a skip, never a guess."""
     import psutil                        # local: heavy, and only needed here
 
+    from dark_army_daemon import process_table
+
     me = os.getuid()
     out: list = []
-    for proc in psutil.process_iter(["pid", "ppid", "cmdline", "uids",
-                                     "create_time"]):
+    for proc in process_table.my_processes(["pid", "ppid", "cmdline", "uids",
+                                            "create_time"]):
         try:
             info = proc.info
             uids = info.get("uids")

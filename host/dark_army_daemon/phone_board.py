@@ -7,11 +7,18 @@ draws, none of the long text), finished cards make room (the phone fetches
 those by the `done` read), and only then are open cards left out, counted
 per project so the phone can say so and ask for them (`open_cards`).
 
-Pure: no I/O and no clock. Every dict handed out is new; the state is shared
-by every phone. `docs/transport-contract.md`, *A board too big for one
-check-in*.
+A waiting card carries no face of the agent that might take it (the phone
+draws the area's usual lead), and each card's rows are prepared once
+(`Prepared`), so a check-in on which the board did not change touches none.
+
+Pure: no I/O and no clock. Every dict handed out is new or, once prepared,
+never changed; the state is shared by every phone.
+`docs/transport-contract.md`, *A board too big for one check-in*.
 """
 from __future__ import annotations
+
+import json
+import marshal
 
 # What the phone's `BoardCard` decoder reads for an absent key, where that is
 # not "" or nil (`ios/BobPhone/Models.swift`). A field equal to its default
@@ -36,14 +43,22 @@ DEFAULTS = {
     "dependents": [],
 }
 # Never dropped, whatever they hold.
-ALWAYS = frozenset({"id", "title", "project", "column_name", "outcome_status"})
+ALWAYS = frozenset({"id", "title", "project", "column_name", "outcome_status",
+                    # Published only beside a sentence; the phone's default
+                    # for it is a word, not "".
+                    "decision_send_word"})
 # The daemon's own bookkeeping, which no phone build reads.
 UNREAD = frozenset({
     "position", "updated_at", "dispatched_at", "session_ended_at",
     "decision_session_id", "manual_session_id", "worktree_path",
     "crew_trail", "finding_key", "run_account", "attachments", "isolation",
-    "author_name", "merge_stop_mark",
+    "author_name", "merge_stop_mark", "batch_id", "decision_answer_by",
+    "decision_delivery", "decision_mark", "epic_pinned", "evidence_path",
+    "filed_by", "goal_card_limit", "goal_id", "loop_renewed_until",
+    "route_step", "step_model", "unblocks_line", "worktree_note",
 })
+# Likewise on an epic row.
+EPIC_UNREAD = frozenset({"made_by"})
 # A mark the phone reads as true when it is absent, but only beside the words
 # it belongs to: with no words, a false one says nothing.
 _BESIDE = {"decision_due": "decision_question", "no_work_due": "no_work_note"}
@@ -133,55 +148,195 @@ def _age(card: dict, field: str) -> float:
         return 0.0
 
 
-def fit(picture: dict, limit: int, measure) -> tuple[dict, list[dict], int]:
+def size(value) -> int:
+    """How many bytes `value` adds to the picture's JSON embedded in a JSON
+    string: the compact length plus one for each quote and backslash."""
+    text = json.dumps(value, separators=(",", ":"))
+    return len(text) + text.count('"') + text.count("\\")
+
+
+class _Entry:
+    """One card, prepared. `plain` is the card as a board that fits sends it,
+    `row` as one that does not. Nothing here is changed once handed out."""
+
+    __slots__ = ("key", "shared", "source", "whole", "plain", "_row",
+                 "_sizes", "digests")
+
+    def __init__(self, source, plain, whole, shared, key):
+        self.source, self.plain, self.whole = source, plain, whole
+        self.shared, self.key = shared, key
+        self._row = None
+        self._sizes: dict[bool, int] = {}
+        self.digests: dict[bool, tuple] = {}
+
+    @property
+    def row(self):
+        if self._row is None:
+            card = self.plain
+            if not isinstance(card, dict):
+                self._row = card
+            elif self.whole or card.get("column_name") == "done":
+                self._row = lean(card)
+            else:
+                self._row = short(card, self.shared)
+        return self._row
+
+    def bytes(self, fitted: bool) -> int:
+        out = self._sizes.get(fitted)
+        if out is None:
+            out = self._sizes[fitted] = size(self.row if fitted
+                                             else self.plain)
+        return out
+
+
+def prepare(card, shared_limit=None, key=None) -> _Entry:
+    """One card's entry: the only per-card work there is."""
+    if not isinstance(card, dict):
+        return _Entry(card, card, True, shared_limit, key)
+    whole = stays_whole(card)
+    plain = card
+    if not whole and "lead_face" in card:
+        plain = {k: v for k, v in card.items() if k != "lead_face"}
+    return _Entry(card, plain, whole, shared_limit, key)
+
+
+def _key(card):
+    """What says a card is the one already prepared. Not `==`: `True`, `1`
+    and `1.0` are equal in Python and different in JSON."""
+    try:
+        return marshal.dumps(card, 2)
+    except ValueError:
+        return None
+
+
+class Prepared:
+    """One board variant kept between boards, replaced each time, so memory
+    is bounded by one board."""
+
+    def __init__(self):
+        self._source = None
+        self._entries: list = []
+        self._cards: dict = {}
+        self._sent: dict = {}
+
+    def entries(self, board: dict) -> list:
+        """The entries of `board`'s cards, in order. The same board object is
+        answered without touching a card; on a new one a card with an
+        unchanged key reuses its entry."""
+        if board is self._source:
+            return self._entries
+        shared = board.get("parallel_limit")
+        entries, cards = [], {}
+        for card in board["cards"]:
+            cid = card.get("id") if isinstance(card, dict) else None
+            if not isinstance(cid, str):
+                entries.append(prepare(card, shared))
+                continue
+            key = _key(card)
+            entry = self._cards.get(cid)
+            if entry is None or key is None or entry.key != key \
+                    or entry.shared != shared:
+                entry = prepare(card, shared, key)
+            entries.append(entry)
+            cards[cid] = entry
+        self._source, self._entries, self._cards = board, entries, cards
+        self._sent = {}
+        return entries
+
+    def digests(self, card, digest):
+        """`digest(card)`, remembered where `card` is a dict this board handed
+        out; computed afresh for any other."""
+        if not self._sent:
+            for entry in self._entries:
+                self._sent[id(entry.plain)] = (entry, False)
+                if entry._row is not None:
+                    self._sent[id(entry._row)] = (entry, True)
+        found = self._sent.get(id(card))
+        if found is not None:
+            entry, fitted = found
+            if card is (entry._row if fitted else entry.plain):
+                out = entry.digests.get(fitted)
+                if out is None:
+                    out = entry.digests[fitted] = digest(card)
+                return out
+        return digest(card)
+
+    def forget_sent(self) -> None:
+        """Rows are built as they are first needed, so the map of what was
+        handed out is made again after a fit."""
+        self._sent = {}
+
+
+def _epics(board: dict) -> dict:
+    epics = board.get("epics")
+    if not isinstance(epics, list) or not any(
+            isinstance(e, dict) and EPIC_UNREAD & e.keys() for e in epics):
+        return board
+    return dict(board, epics=[
+        {k: v for k, v in e.items() if k not in EPIC_UNREAD}
+        if isinstance(e, dict) else e for e in epics])
+
+
+def fit(picture: dict, limit: int, measure,
+        held: Prepared | None = None) -> tuple[dict, list[dict], int]:
     """`(picture, left_out, withheld)`: the picture made to fit `limit` as
     `measure` counts it, the open cards that did not fit (as rows, in board
     order) and how many cards are missing in all, finished ones included.
 
-    A picture that fits is returned as it is. One still over with nothing
-    left to give is returned too: `relay.seal_frame` refuses it and the
-    phone is told why."""
+    A waiting card's `lead_face` and an epic's `made_by` are left out of every
+    picture. A picture that fits and holds neither is returned as it is. One
+    still over with nothing left to give is returned too: `relay.seal_frame`
+    refuses it and the phone is told why. `held` keeps the prepared cards
+    between calls."""
     board = picture.get("board")
-    cards = board.get("cards") if isinstance(board, dict) else None
-    if not isinstance(cards, list) or not cards \
-            or measure(picture) <= limit:
+    if not isinstance(board, dict):
         return picture, [], 0
-    rows = {}
+    slim = _epics(board)
+    cards = board.get("cards")
+    if not isinstance(cards, list) or not cards:
+        if slim is not board:
+            picture = dict(picture, board=slim)
+        return picture, [], 0
+    held = held if held is not None else Prepared()
+    entries = held.entries(board)
+    held.forget_sent()
+    # Everything but the cards; each card then adds its size and a comma.
+    rest = measure(dict(picture, board=dict(slim, cards=[])))
+    commas = len(entries) - 1
+    if rest + commas + sum(e.bytes(False) for e in entries) <= limit:
+        plain = [e.plain for e in entries]
+        if slim is board and all(p is c for p, c in zip(plain, cards)):
+            return picture, [], 0
+        return dict(picture, board=dict(slim, cards=plain)), [], 0
     done, prep, backlog = [], [], []
     tiers = {"done": done, "prep": prep, "backlog": backlog}
-    for card in cards:
-        if not isinstance(card, dict):
-            continue
-        whole = stays_whole(card)
-        column = card.get("column_name")
-        rows[id(card)] = lean(card) if whole or column == "done" \
-            else short(card, board.get("parallel_limit"))
-        if not whole:
-            tiers[column].append(card)
+    for entry in entries:
+        if not entry.whole:
+            tiers[entry.source.get("column_name")].append(entry)
 
     def rebuilt(gone: set[int]) -> dict:
-        return dict(picture, board=dict(board, cards=[
-            rows.get(id(c), c) for c in cards if id(c) not in gone]))
+        return dict(picture, board=dict(slim, cards=[
+            e.row for e in entries if id(e) not in gone]))
 
-    over = measure(rebuilt(set())) - limit
+    over = rest + commas + sum(e.bytes(True) for e in entries) - limit
     gone: set[int] = set()
-    done.sort(key=lambda c: _age(c, "done_at"))
-    for card in done:
+    done.sort(key=lambda e: _age(e.source, "done_at"))
+    for entry in done:
         if over <= 0:
             break
         # A row's own JSON; its string quotes stand in for the separator.
-        over -= measure(rows[id(card)])
-        gone.add(id(card))
-    waiting = (sorted(prep, key=lambda c: _age(c, "updated_at"))
-               + sorted(backlog, key=lambda c: _age(c, "updated_at")))
+        over -= entry.bytes(True) + 2
+        gone.add(id(entry))
+    waiting = (sorted(prep, key=lambda e: _age(e.source, "updated_at"))
+               + sorted(backlog, key=lambda e: _age(e.source, "updated_at")))
     leaving: set[int] = set()
-    for card in waiting:
+    for entry in waiting:
         if over <= 0 and len(leaving) % LEAVE_STEP == 0:
             break
-        over -= measure(rows[id(card)])
-        leaving.add(id(card))
+        over -= entry.bytes(True) + 2
+        leaving.add(id(entry))
     gone |= leaving
-    left_out = [rows[id(c)] for c in cards if id(c) in leaving]
+    left_out = [e.row for e in entries if id(e) in leaving]
     return rebuilt(gone), left_out, len(gone)
 
 

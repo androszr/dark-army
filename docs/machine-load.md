@@ -134,7 +134,48 @@ taking `main` in conflicts with one, keep `main`'s side and fit the card to it.
   body count does not see this fault, so
   `PhoneInboxTests.testMixedListRendersAtAccessibilityXXXL` counts the
   instructions of an unchanged answer.
+- **A quiet phone check-in is one short line.** Moving figures travel together
+  twice a minute and a board that did not change is not prepared again: under
+  300 bytes quiet, under 70,000 for one changed agent
+  (`test_phone_board_delta.py`; `docs/transport-contract.md`, *The figures
+  beat*).
+- **A long page builds what is near the screen, and asks about the whole board
+  once a pass, never once a row.** The phone's page for choosing cards built
+  all 615 rows and walked the board for each: with 615 cards in Prep, mounted
+  alone, it took over 3.5 s to open and about 1 s of main thread for a check-in
+  that changed nothing on it, against at most 140 ms to open and 30 ms a
+  check-in. Pushed over the real Board the same check-in costs about 100 ms
+  (1.1 s before), mostly the Board behind (30 Dec 2026, simulator, optimised
+  build; `BoardSelectView.swift`). Each row is redrawn only where its facts
+  changed. Held by counts, not a stopwatch:
+  `BoardStageScreenTests.testFourHundredCardsBuildOnlyWhatIsDrawnAndTheListEndsAtTheLast`
+  on the phone, not by `test_speed_rules.py`.
 - **The panel suite is split and its windows stay hidden**, below.
+- **The phone's chat holds to the same rules** (30 Dec 2026). A message row
+  (`ChatRow`, `ios/BobPhone/CommChatView.swift`) is drawn again only when
+  something it shows changed, so **a new thing a row draws goes into
+  `ChatRowFacts`**; and its lights run on the phone's `LayerLoop` and rest
+  out of sight. Before, on a long made-up chat (Mac simulator, optimised
+  build, millions of instructions): a check-in that changed nothing 754, and
+  3,169 with earlier messages open; five seconds of an agent working with
+  nothing arriving 1,308; Chat to Queue and back 16,769. With both repairs:
+  202, 753, 298 and 3,779. Opening a chat and scrolling it did not get
+  faster. `ChatHoldsStillTests` counts the rows drawn and the clocks woken.
+
+- **The Mac's programs are listed through `process_table` alone.** psutil
+  holds the interpreter lock while macOS answers, so every other thread stood
+  still with it.
+- **A card that did not change is not prepared again for the panel**
+  (`held_board.py`): one card moved, one card encoded.
+- **A freeze is written down**: `loop.late` (how late the daemon loop woke),
+  `lock.late` (the CPU sampler's own wait) and `loop.stood_still`, with one
+  log line from a second (`stall_watch.py`). `loop.late` high with `lock.late`
+  low is the loop's own work; both high, the lock was held.
+- Read 30 Dec 2026 on the running app: waits up to 4.4 s for a tiny request
+  and 6.6 s for the whole picture. Two pauses were caught in `psutil.pids()`,
+  which stood another thread still for 589 ms of a 570 ms call (140 ms with
+  the lock released). Not proven: why macOS was slow, or that the two longest
+  pauses had this cause.
 
 ## Two test runs at most
 

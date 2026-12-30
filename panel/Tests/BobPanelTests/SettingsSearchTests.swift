@@ -112,7 +112,7 @@ final class SettingsSearchTests: XCTestCase {
                         "toggle:set_factory_fixes",
                         "toggle:set_board_close_terminal",
                         "toggle:set_board_compact", "toggle:set_board_show_epics",
-                        "toggle:set_board_epics",
+                        "toggle:set_board_sort_turned", "toggle:set_board_epics",
                         "send:regroup_epics", "info:epic-regroup"])
         XCTAssertEqual(grouped.filter { $0.title == "Board" }.count, 1)
     }

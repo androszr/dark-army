@@ -58,7 +58,7 @@ def test_real_process_snapshot_refreshes_terminal(late_terminal):
     process, tty = late_terminal
     observed = codex_rollouts._process_snapshot()
     found = next(item for item in observed if item.pid == process.pid)
-    assert found.info["terminal"] == tty
+    assert codex_rollouts._process_field(found, "terminal") == tty
     assert psutil.Process(process.pid).terminal() == tty
 
 
@@ -77,7 +77,7 @@ async def test_new_pty_does_not_poison_existing_same_project_attribution(
     # actual psutil method over a live child, and snapshot freshness is real.
     holders[1].info.pop("terminal")
     holders[1].terminal = process.terminal
-    monkeypatch.setattr(codex_rollouts.psutil, "process_iter", lambda _attrs: iter(holders))
+    monkeypatch.setattr(codex_rollouts.process_table, "process_iter", lambda _attrs: iter(holders))
     daemon = BobDaemon()
     daemon._codex_records = {root.session_id: root for root in roots}
     for index in range(2):

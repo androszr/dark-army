@@ -779,7 +779,8 @@ def test_project_ttys_finds_the_ttys_working_inside_the_project(
              _FakeProc(4, None, str(root)),
              _FakeProc(5, "/dev/ttys006", None),
              _FakeProc(6, "/dev/ttys003", str(root))]
-    monkeypatch.setattr(terminal_app.psutil, "process_iter", lambda attrs: procs)
+    monkeypatch.setattr(terminal_app.process_table, "process_iter",
+                        lambda attrs: procs)
     got = real_project_ttys(str(root))
     assert got == ["/dev/ttys003", "/dev/ttys004"]
 
@@ -792,7 +793,8 @@ def test_end_tty_processes_hangs_up_only_this_users_processes_on_that_tty(
     other_user = _FakeProc(13, "/dev/ttys007", uid=os.getuid() + 1)
     me = _FakeProc(os.getpid(), "/dev/ttys007")
     procs = [mine, child, other_tty, other_user, me]
-    monkeypatch.setattr(terminal_app.psutil, "process_iter", lambda attrs: procs)
+    monkeypatch.setattr(terminal_app.process_table, "my_processes",
+                        lambda attrs: procs)
     monkeypatch.setattr(terminal_app.psutil, "wait_procs",
                         lambda alive, timeout: (alive, []))
     assert real_end_tty_processes("/dev/ttys007") == 2
@@ -804,7 +806,8 @@ def test_end_tty_processes_hangs_up_only_this_users_processes_on_that_tty(
 def test_end_tty_processes_escalates_when_a_process_lingers(
         monkeypatch, real_end_tty_processes):
     stubborn = _FakeProc(10, "/dev/ttys007")
-    monkeypatch.setattr(terminal_app.psutil, "process_iter", lambda attrs: [stubborn])
+    monkeypatch.setattr(terminal_app.process_table, "my_processes",
+                        lambda attrs: [stubborn])
     monkeypatch.setattr(terminal_app.psutil, "wait_procs",
                         lambda alive, timeout: ([], alive))
     real_end_tty_processes("/dev/ttys007")

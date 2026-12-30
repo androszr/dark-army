@@ -52,8 +52,10 @@ enum BoardQueueDrop {
 
     static let refusal = "Only a card from Backlog or Prep can join the queue."
 
+    /// `refusingRank` is why a trade is turned down while the board is
+    /// sorted another way; nil trades.
     static func action(card: BoardCard, onto target: BoardCard?, column: BoardColumn,
-                       supported: Bool) -> Action {
+                       supported: Bool, refusingRank: String? = nil) -> Action {
         guard supported else { return .asToday }
         if BoardColumn.holding(card, supported: true) == .queue {
             switch column {
@@ -63,6 +65,7 @@ enum BoardQueueDrop {
                       target.project == card.project, target.isScout == card.isScout,
                       target.queueReady != false, card.queueReady != false
                 else { return .nothing }
+                if let refusingRank { return .refuse(refusingRank) }
                 return .move(onto: target.id)
             case .backlog: return .unqueue
             default: return .asToday

@@ -14,6 +14,7 @@ from pathlib import Path
 
 REPO = Path(__file__).resolve().parents[2]
 PANEL = REPO / "panel" / "Sources" / "BobPanel"
+PHONE = REPO / "ios" / "BobPhone"
 RULES = "docs/machine-load.md, *Rules that keep Dark Army quick*"
 
 #: The clocks faster than twice a second, and why each may stay: every one
@@ -25,7 +26,6 @@ FAST_CLOCKS = {
 CLOCK = re.compile(r"TimelineView\((?:\.animation|AnimationTimelineSchedule\()"
                    r"(?:\(?minimumInterval:\s*([^,)]+))?")
 
-PHONE = REPO / "ios" / "BobPhone"
 #: The phone files whose `TimelineView` may enclose a `List`, and why.
 CLOCKS_AROUND_A_LIST = {
     # The Agents page: its rows hold no clock but the line shown during a
@@ -75,8 +75,12 @@ def _clock_holds_a_list(code: str) -> bool:
     return False
 
 
+def _code_py(path: Path) -> str:
+    return re.sub(r"^\s*#.*$", "", path.read_text(encoding="utf-8"), flags=re.M)
+
+
 def test_no_endless_swiftui_animation():
-    found = [p.name for p in sorted(PANEL.glob("**/*.swift"))
+    found = [p.name for root in (PANEL, PHONE) for p in sorted(root.glob("**/*.swift"))
              if "repeatForever" in _code(p)]
     assert not found, (f"{found}: an endless SwiftUI animation lays the whole window out on "
                        f"every frame; use LayerLoop ({RULES})")
@@ -104,6 +108,17 @@ def test_no_new_fast_clock():
 def test_the_decorations_stay_with_core_animation():
     for name in ("MissionChatPane.swift", "WorkInHandCard.swift", "ChiefBanner.swift"):
         assert "LayerLoop(kind:" in _code(PANEL / name), f"{name} ({RULES})"
+    missing = sorted(name for name in {"CommChatView.swift", "WorkInHandCard.swift"}
+                     if "LayerLoop(kind:" not in _code(PHONE / name))
+    assert not missing, f"phone {missing} ({RULES})"
+    fast: dict[str, int] = {}
+    for path in PHONE.glob("**/*.swift"):
+        for found in CLOCK.finditer(_code(path)):
+            if not (found.group(1) or "").strip().endswith(".tick"):
+                fast[path.name] = fast.get(path.name, 0) + 1
+    # The map, the reply typed out (paused on the phone) and the rain.
+    assert fast == {"FleetMapScreen.swift": 1, "Markdown.swift": 1,
+                    "CommChatView.swift": 1}, f"phone ({RULES})"
 
 
 def test_the_board_sleeps_out_of_sight():
@@ -156,6 +171,11 @@ def test_the_daemon_keeps_its_savings():
     assert "_press_held_marks" in board, RULES
     lanes = (daemon / "daemon_merge_lanes.py").read_text(encoding="utf-8")
     assert "git_fingerprint" in lanes and "_lane_tips" in lanes, RULES
+    # psutil holds the interpreter lock while macOS lists the programs.
+    walks = [p.name for tree in (daemon, REPO / "host" / "dark_army_menubar")
+             for p in sorted(tree.glob("**/*.py")) if p.name != "process_table.py"
+             and re.search(r"psutil\.(process_iter|pids)\(", _code_py(p))]
+    assert not walks, f"{walks}: list programs through process_table ({RULES})"
 
 
 def test_the_rules_are_written_where_agents_read_them():

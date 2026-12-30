@@ -523,14 +523,32 @@ session's placeholder are drawn wholly dim, cursor at column 2 and no
 inverse cell, so they read as empty (measured on 2.1.352 at 100 columns).
 `!` is always a draft. With the upper rule
 scrolled off, indented rows with content are a draft. Anything else is
-unread (a picker, history search).
+unread. A picker, a search or the transcript view is unread **and** a window
+(below): nothing is typed into it.
 
 *A window over the box* (`input_draft.window_over_box`, 28 Dec 2026). An
 unread box whose screen shows one of Claude Code's own windows takes no words:
 it would swallow them. A window is a footer naming how to leave it (`esc to
 cancel` / `close` / `go back` / `exit`, never `esc to interrupt`) under a
-full-width rule of `─` or `▔`, holding the cursor or ending the screen. Nothing
-of Dark Army's is typed into one, on either typing route
+full-width rule of `─` or `▔`, holding the cursor or ending the screen.
+
+A window with no footer to read is known by a mark only a window draws
+(`input_draft._window_marks`, measured on 2.1.352, 29 Dec 2026). A rule here
+is a row whose first three cells and last cell are `▔`, or `─`, so a passing
+notice may sit inside it (`▔▔▔ Kept model as Sonnet 4.5 ▔`, seen on `/model`,
+`/resume`, `/theme`, `/config`, `/plugin` and `/btw` when a window opens soon
+after another closed). The marks are: a topmost `▔` rule whose next row does not
+start with `❯`, `!` or `>` (a notice on the edge, and a window cut off at the bottom
+of a small terminal: `/status`, `/stats`, `/help`, `/usage`, `/theme`,
+`/sandbox`); the row under the last rule starting `Showing detailed` or
+`q/ctrl+o to exit` (the Ctrl-O transcript and its `?` list, also wrapped at
+33 columns); and the cursor on a row starting `⌕` under a rule (the history
+search at 100x8 and 33x10, the transcript's own search). A box redrawn with
+`▔`, above or below too, keeps its marker under the topmost one and is no
+window. Nothing is ever pressed on a mark: the
+offer with a notice on its edge reads as an unknown window.
+
+Nothing of Dark Army's is typed into a window, on either typing route
 (`PTY_WINDOW_REFUSAL`), and the answer hint is true while it is up, so no
 Enter or Ctrl-U reaches it; one that opens between pieces stops the line. One
 window is closed first: Claude Code's offer to set auto mode up, matched whole
@@ -551,7 +569,8 @@ Dark Army also launches its own sessions with the offer switched off
 before that.
 
 *Which way it fails.* A sure draft holds; a sure empty box types; a window
-over the box refuses; any other unread box types as before, unless the person's keys say words are open (a printable
+over the box refuses; any other unread box (one with none of those marks)
+types as before, unless the person's keys say words are open (a printable
 key or a paste since the last Enter, Ctrl-U or Ctrl-C; terminal reports are
 not keys). A key under `KEYS_FRESH_SECONDS` (2) old holds too, since the echo
 may trail. Codex and Grok terminals are not judged. `input_box_unread` counts

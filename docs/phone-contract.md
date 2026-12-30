@@ -369,14 +369,24 @@ Ready and Finished.
 
 **Order** (`BoardStageRule`, `BoardStage.swift`), outside Done: the cards that wait for the
 person first (`CardStateRule.read(...).waitsOnPerson`), then the others, each
-half in the Mac's order; nothing moves while a finger is on a card. Queue is
-never sorted. Done sorts newest first only when its menu asks, for this
+half in the Mac's order; nothing moves while a finger is on a card. In Queue
+nothing that waits is lifted out of its place. Done sorts newest first only when its menu asks, for this
 visit. Prep and Backlog fold an epic's cards into one row (`BoardEpics`,
 byte-pinned with the Mac); a card of it that waits is still listed first, and
 the row opens the epic's page: how much is done, its cards in order and
 **Start the N planned** (`board_start_epic`, sent with `post`). With epics hidden
 on the Mac (`board.show_epics`, absent is on) there is no epic row and no
 *Epics* page: every card is listed. The phone has no switch of its own.
+
+**The order inside a stage is the Mac's** (`board.sort_by`, `board.sort_turned`;
+absent is Score): `BoardSort`, byte-equal with the Mac's, sorts a stage's cards
+and, inside each project, the Queue's line, each card keeping its place number.
+It works through one memo per list, so a redraw compares and does not sort. The
+thin line says the order ("sorted by name"). Under another order the Queue has
+no ranking drag and no handle and opens at its top; the Queue's *Sooner* and the other named presses
+stay, while Prep and Backlog lose *Sooner* and the card screen its Move up and
+Move down. Done's *Sort by newest* wins there while it is on. The phone has no
+choice of its own.
 
 **One card** (`BoardTile`) is the card screen's own pieces: the state words
 of `CardStateRule`, the chip, the progress bar, the face (in Active the
@@ -518,7 +528,9 @@ is said in the Mac's words.
 A half-second hold on a Prep, Backlog or Done card, or the stage menu's
 **Select cards**, pushes `BoardSelectView` with that card ticked
 (`PhoneCardHold`: 0.5s, 10pt, only where the Mac takes the stage's batch verb
-and at least two cards could be ticked). Tick, open and barred differ in
+and at least two cards could be ticked). The page builds the rows near the screen,
+asks what is ticked once per pass, and redraws a row only where its facts
+(`BoardSelectRowFacts`) changed (`docs/machine-load.md`). Tick, open and barred differ in
 shape and are spoken; `PhoneRowSelection.admits` keeps Prep and Backlog to
 one folder. The bar's one button reads **Plan n together** (`board_refine_batch`,
 `enqueueHeld` under `batch:refine`), **Start n together** (`board_start_batch`,
@@ -1596,6 +1608,9 @@ a message landing below, or the oldest row leaving above for it, moves no word.
 On iOS 18 and later every row of the drawn window is drawn (`ChatStack`), since
 a lazy column guesses the height of unbuilt rows and can leave the chat empty;
 iOS 17 keeps the lazy one.
+A row is drawn again only when something it shows changed (`ChatRowFacts`),
+and the chat's lights rest in another tab, while the app is not active and
+under Reduce Motion (`LayerLoop`).
 
 The **message field** is the foot (`MessageField.swift`, 23 Dec 2026; rules in
 `MessageFieldRules` and `FieldLines`, Foundation only, run under `swiftc` by
@@ -2852,7 +2867,7 @@ longer what keeps the dim clock honest. Foundation-only, run under
 **A state read may carry the usage bars** (21 Sep 2026): the phone sends
 `with_usage` on both `state` reads and the Mac folds `_usage_report_for`'s
 body in under a sibling `usage` key — on the full picture and the
-`unchanged` line alike, after `_state_digest`, so moving bars never change
+`unchanged` line alike, after the state digest, so moving bars never change
 the digest. `takeUsage(from:)` applies them as the `usage` read does; the
 separate leg runs only when nothing rode (an older Mac). **A press closes at
 the number the Mac names**: `accept(_:revision:)` lowers a `.cardRevision`
@@ -3799,12 +3814,15 @@ question first too; a permission has no words there, so the parked question
 stays on the page while the bar opens the agent.
 
 **An answer that did not arrive says so.** Under "You answered" the card
-screen draws `decision_undelivered`, the Mac's sentence, verbatim, with **Send
-again**; absent key, no line and no button. It stays drawn beside an open
+screen draws `decision_undelivered`, the Mac's sentence, verbatim, with a
+button titled by `decision_send_word` (**Send now** or **Send again**; an
+older Mac sends none and reads Send again); absent sentence, no line and no
+button. Where the Mac sends `answer_unsent` (failed or late, and in Needs you for
+it) its state reads "Your answer is stuck". It stays drawn beside an open
 session question. The press is `board_decision_answer` again with the stored
 `answer`, `expected_decision_question` and `resend: "1"`, and a refusal is
 read at the press. Without the mark a kept or replayed first press is refused,
-so it never acts as Send again (`docs/steering-queue.md`, *An answer on a
+so it never acts as the button (`docs/steering-queue.md`, *An answer on a
 card*).
 
 (13 Dec 2026, `plans/2026-12-13-waiting-decision-needs-you.md`.) The parked

@@ -17,12 +17,17 @@ def test_the_queue_rules_are_the_iphones_byte_for_byte():
     assert mac[mac.index(start):] == phone[phone.index(start):]
 
 
+def test_the_sort_rule_is_the_iphones_byte_for_byte():
+    start = "enum BoardSort"
+    mac, phone = (read(home / "BoardSort.swift") for home in (PANEL, PHONE))
+    assert mac[mac.index(start):] == phone[phone.index(start):]
+
+
 def test_what_waits_first_is_the_iphones_rule():
     needle = "static func order(_ ids: [String], waiting: Set<String>) -> [String]"
     mac = block(read(PANEL / "BoardStageRule.swift"), needle)
     phone = block(read(PHONE / "BoardStage.swift"), needle)
     assert squashed(mac) == squashed(phone)
-
 
 
 def test_the_queues_figures_are_the_macs_own():

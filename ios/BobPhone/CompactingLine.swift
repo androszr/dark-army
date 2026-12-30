@@ -8,9 +8,11 @@ struct CompactingLine: View {
     let since: Double
     var ticking: Bool = true
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.scenePhase) private var scenePhase
 
     var body: some View {
-        TimelineView(.animation(minimumInterval: CompactingRule.tick, paused: !ticking)) { context in
+        TimelineView(.animation(minimumInterval: CompactingRule.tick, paused: !ticking || scenePhase != .active)) { context in
+            let _ = CommChatView.tick()
             if let t = CompactingRule.elapsed(since: since, now: context.date.timeIntervalSince1970) {
                 Self.painted(t, still: reduceMotion)
                     .padding(.top, 2)

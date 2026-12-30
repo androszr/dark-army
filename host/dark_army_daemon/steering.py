@@ -199,6 +199,26 @@ MESSAGE_KINDS = frozenset({"reply", "card_message", "card_ask",
                            "terminal_line"})
 
 
+#: Kinds whose keys start no turn of their own: keys into a dialog, and slash
+#: commands. Raw keys say how many Enters they held (`Entry.enters`).
+NO_PROMPT_KINDS = frozenset({"answer", "permission_key", "autocompact",
+                             "wrap_up", "low_priority", "raw"})
+
+
+def prompts_sent(entry) -> int:
+    """How many prompts an entry that has had its turn sent its session. One
+    refused before a byte left, cancelled, or still waiting sent none."""
+    if entry.kind == "raw":
+        return entry.enters
+    if entry.kind in NO_PROMPT_KINDS:
+        return 0
+    future = entry.future
+    if (future is None or not future.done() or future.cancelled()
+            or future.exception() is not None):
+        return 0
+    return int(bool(future.result()[0]) or entry.touched)
+
+
 def draft_refusal_waits(entry) -> bool:
     """Whether a line refused for a person's draft is still waiting, and so is
     not listed as not delivered: Dark Army's own, which its sender tries again.
@@ -449,6 +469,8 @@ class Entry:
     composed: bool = False
     #: A write towards the session has begun (`mark_touched`).
     touched: bool = False
+    #: Raw keys only: the Enters written (`note_enters`).
+    enters: int = 0
     cancelled: bool = False
     #: Set once the store write is over, whatever became of the entry.
     written: Optional[asyncio.Event] = None
@@ -500,6 +522,14 @@ def mark_touched() -> None:
     entry = _ENTRY.get()
     if entry is not None:
         entry.touched = True
+
+
+def note_enters(blob: bytes) -> None:
+    """Raw keys were written: keep how many Enters they held, never the keys.
+    Nothing outside a lane."""
+    entry = _ENTRY.get()
+    if entry is not None:
+        entry.enters += bytes(blob).count(b"\r")
 
 
 def was_touched() -> bool:
@@ -577,6 +607,13 @@ class Lanes:
         out.extend(_view(e, False) for e in self._queues.get(key, ())
                    if e.write is None)
         return tuple(out)
+
+    def ahead(self, key: str) -> tuple:
+        """The lane's own entries, the running one first, raw keys included:
+        what goes before anything that joins now."""
+        running = self._running.get(key)
+        return ((running,) if running is not None else ()) \
+            + tuple(self._queues.get(key, ()))
 
     def full(self, key: str) -> bool:
         return self.pending(key) >= STEER_MAX_PENDING
