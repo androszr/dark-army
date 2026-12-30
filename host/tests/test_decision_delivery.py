@@ -540,6 +540,15 @@ async def test_an_ended_session_is_sent_nothing_and_waits_for_the_next_start(
 
 
 @pytest.mark.asyncio
+async def test_a_card_whose_link_ended_is_sent_nothing(world):
+    card = _parked(world.store)
+    _end(world, card)
+    ok, _ = await world.answer(card)
+    assert ok
+    assert world.term.writes == [] and world.delivery(card) == ""
+
+
+@pytest.mark.asyncio
 async def test_mid_turn_is_sent_and_not_watched(world):
     card = _parked(world.store)
     world.category = "running"
