@@ -142,7 +142,8 @@ struct BoardView: View {
                 // A card that joins at the top moves nothing being read.
                 .onChange(of: queueCount) { _, _ in
                     // Only where the list can say it stands at its end.
-                    if #available(iOS 18.0, *), shownStage == .queue, spot.atEnd {
+                    if #available(iOS 18.0, *), shownStage == .queue, board.ranksByHand,
+                       spot.atEnd {
                         land(proxy)
                     }
                 }
@@ -246,14 +247,16 @@ struct BoardView: View {
             scope: name.isEmpty ? "all" : "one", scrolled: spot.down)
     }
 
-    /// A stage is read from its top, Queue from its bottom, where Next is.
+    /// A stage is read from its top, Queue from its bottom, where Next is,
+    /// unless the Mac sorts the board another way.
     private func land(_ proxy: ScrollViewProxy) {
         let queue = shownStage == .queue
+        let foot = queue && board.ranksByHand
         spot.queueLanded = queue
         spot.landing += 1
         let mine = spot.landing
         DispatchQueue.main.async {
-            if queue {
+            if foot {
                 proxy.scrollTo(Self.listEnd, anchor: .bottom)
                 // A lazy list only guesses the height of rows not yet drawn,
                 // so the first jump can stop short: go again once they are.
@@ -517,6 +520,11 @@ struct BoardView: View {
                 .id(Self.listTop)
             thinLine(cards: cards, project: project)
                 .modifier(BoardListRow())
+        } else if !board.ranksByHand {
+            // Where a sorted Queue opens.
+            Color.clear.frame(height: 1)
+                .modifier(BoardListRow())
+                .id(Self.listTop)
         }
         notes(stage)
         if stage == .done {

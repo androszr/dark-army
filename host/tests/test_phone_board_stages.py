@@ -469,6 +469,9 @@ def test_the_board_keeps_its_two_inputs():
     assert re.search(r'mergeable\(board\.shownCards\(in: "done"\)\s+\.filter', code)
     assert "cards: board.sorted(cards, memo:" in select
     assert re.search(r'shownStage == \.done && newestFirst\s+\? "" : BoardSort\.words', code)
+    # A sorted Queue opens at its top, and an order a drag left is not drawn.
+    assert "let foot = queue && board.ranksByHand" in code
+    assert "held: board.ranksByHand ? held : nil" in _code(PHONE / "BoardQueueGroup.swift")
 
 
 def test_only_the_project_row_is_pinned():

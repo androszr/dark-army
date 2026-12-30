@@ -82,7 +82,8 @@ struct PhoneQueueGroup: View {
     }
 
     private var drawn: [String] {
-        BoardQueueRules.drawn(reported, held: held)
+        // An order a drag left says nothing about another sort.
+        BoardQueueRules.drawn(reported, held: board.ranksByHand ? held : nil)
     }
 
     var body: some View {

@@ -369,8 +369,8 @@ Ready and Finished.
 
 **Order** (`BoardStageRule`, `BoardStage.swift`), outside Done: the cards that wait for the
 person first (`CardStateRule.read(...).waitsOnPerson`), then the others, each
-half in the Mac's order; nothing moves while a finger is on a card. Queue is
-never sorted. Done sorts newest first only when its menu asks, for this
+half in the Mac's order; nothing moves while a finger is on a card. In Queue
+nothing that waits is lifted out of its place. Done sorts newest first only when its menu asks, for this
 visit. Prep and Backlog fold an epic's cards into one row (`BoardEpics`,
 byte-pinned with the Mac); a card of it that waits is still listed first, and
 the row opens the epic's page: how much is done, its cards in order and
@@ -383,7 +383,7 @@ absent is Score): `BoardSort`, byte-equal with the Mac's, sorts a stage's cards
 and, inside each project, the Queue's line, each card keeping its place number.
 It works through one memo per list, so a redraw compares and does not sort. The
 thin line says the order ("sorted by name"). Under another order the Queue has
-no ranking drag and no handle; the Queue's *Sooner* and the other named presses
+no ranking drag and no handle and opens at its top; the Queue's *Sooner* and the other named presses
 stay, while Prep and Backlog lose *Sooner* and the card screen its Move up and
 Move down. Done's *Sort by newest* wins there while it is on. The phone has no
 choice of its own.

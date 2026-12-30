@@ -86,7 +86,10 @@ final class BoardVisibleTests: XCTestCase {
         // A refused ranking goes with the order it named; any other stays.
         state.refuse("b1", BoardSort.refusal(.name, turned: true))
         state.refuse("b2", "The launcher is off.")
+        // So does the Queue order a drop left.
+        state.holdQueue("alpha", .init(order: ["q1", "q2"], since: Date(), moved: "q1"))
         state.setSortTurned(false)
+        XCTAssertTrue(state.queueHeld.isEmpty)
         XCTAssertNil(state.refusals["b1"])
         XCTAssertEqual(state.refusals["b2"], "The launcher is off.")
         state.refuse("b1", BoardSort.refusal(.name, turned: false))

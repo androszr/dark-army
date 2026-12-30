@@ -896,18 +896,19 @@ final class BoardState: ObservableObject {
     func setSort(_ next: BoardSort) {
         guard sort != next else { return }
         sort = next
-        dropSortRefusals()
+        orderChanged()
     }
 
     func setSortTurned(_ on: Bool) {
         guard sortTurned != on else { return }
         sortTurned = on
-        dropSortRefusals()
+        orderChanged()
     }
 
-    /// A refused ranking names the order it was refused under, so it goes
-    /// when the order changes.
-    private func dropSortRefusals() {
+    /// A refused ranking names the order it was refused under, and a Queue
+    /// order a drop left was that order's, so both go when it changes.
+    private func orderChanged() {
+        if !queueHeld.isEmpty { queueHeld = [:] }
         let said = Set(BoardSort.allCases.flatMap {
             [BoardSort.refusal($0, turned: false), BoardSort.refusal($0, turned: true)]
         })
