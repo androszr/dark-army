@@ -1092,7 +1092,7 @@ class BobCompanionApp(rumps.App, DaemonObserver):
             # same capability: that switch removes launching entirely, this
             # one leaves the gate and the order and removes only the press.
             "board_autostart": bool(prefs.get("board_autostart", True)),
-            # Group cards into epics automatically (`docs/epics.md`); the
+            # Group new cards into epics automatically (`docs/epics.md`); the
             # "Regroup now" press works whatever this says.
             "board_epics": bool(prefs.get("board_epics", True)),
             # Where Lead Agents makes a new project; "" = inferred.

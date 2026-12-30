@@ -162,8 +162,10 @@ enum SettingsVia: String {
 
 /// Where a setting was changed from.
 enum SettingPlace: String {
-    case settings
+    case settings = "settings"
     case viewMenu = "view_menu"
+    /// A proposed setting applied from Needs you.
+    case needsYou = "needs_you"
 }
 
 enum SettingControl: String {

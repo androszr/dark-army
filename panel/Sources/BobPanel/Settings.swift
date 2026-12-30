@@ -109,7 +109,7 @@ extension DaemonClient {
         /// existing one does — with it off, Start is absent from every card.
         var boardDispatch = true
         var boardAutostart = true
-        /// Group cards into epics automatically; "Regroup now" works either way.
+        /// Group new cards into epics automatically; "Regroup now" works either way.
         var boardEpics = true
         /// How many agents may work at once in one project. The menu ticks
         /// this row; the daemon clamps what it is told, so a stored figure

@@ -367,6 +367,8 @@ struct WindowToolbar: View {
         .frame(height: Look.Size.group)
         .lookGlass(in: shape, interactive: true)
         .clickable()
+        // Its icon alone cannot say its name.
+        .help(small ? menu.title : "")
     }
 
     private var findButton: some View {

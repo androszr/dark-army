@@ -273,6 +273,8 @@ final class PanelUsageTests: XCTestCase {
         u.settingChanged("set_board_show_epics", control: .toggle, on: false,
                          from: .viewMenu)
         XCTAssertEqual(string(5, "where"), "view_menu")
+        u.settingChanged("set_board_compact", control: .toggle, on: true, from: .needsYou)
+        XCTAssertEqual(string(6, "where"), "needs_you")
     }
 
     func testIdentifierMatchesThePythonPattern() {
