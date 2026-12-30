@@ -223,7 +223,7 @@ final class BoardQueueRowTests: XCTestCase {
                 BoardQueueCell.bodyEvaluations = 0
                 BoardQueueCell.drawnPlaces = [:]
                 change()
-                settle(host)
+                settle(host, turns: 20)
                 return Set(BoardQueueCell.drawnPlaces.keys)
             }
             publish()
