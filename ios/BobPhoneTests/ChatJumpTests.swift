@@ -72,6 +72,19 @@ final class ChatJumpTests: XCTestCase {
         while !done(), Date() < deadline { turn(0.05) }
     }
 
+    /// Waits until the chat has finished opening: at its end, and still for
+    /// ten looks in a row.
+    private func rest(_ scroll: UIScrollView) {
+        var last: [CGFloat] = []
+        var still = 0
+        turn(0) {
+            let now = [scroll.contentSize.height, scroll.contentOffset.y, scroll.bounds.height]
+            still = now == last ? still + 1 : 0
+            last = now
+            return still >= 10 && gap(scroll) <= 14
+        }
+    }
+
     private func all<T: UIView>(_ type: T.Type, in view: UIView) -> [T] {
         var out: [T] = []
         if let hit = view as? T { out.append(hit) }
@@ -120,8 +133,9 @@ final class ChatJumpTests: XCTestCase {
         let probe = try XCTUnwrap(all(ChatPlaceProbe.View.self, in: host.view).first)
         var parent: UIView? = probe
         while let next = parent, !(next is UIScrollView) { parent = next.superview }
-        return Chat(client: client, window: window, view: host.view,
-                    scroll: try XCTUnwrap(parent as? UIScrollView))
+        let scroll = try XCTUnwrap(parent as? UIScrollView)
+        rest(scroll)
+        return Chat(client: client, window: window, view: host.view, scroll: scroll)
     }
 
     /// A person's scroll to `y`.
@@ -160,6 +174,13 @@ final class ChatJumpTests: XCTestCase {
 
     private func pill(_ chat: Chat) -> ChatPillMarkView? {
         all(ChatPillMarkView.self, in: chat.view).first { $0.window != nil }
+    }
+
+    /// Where the chat stood, for a button that is not there.
+    private func stood(_ chat: Chat) -> String {
+        let reading = all(ChatPlaceProbe.View.self, in: chat.view).first?.keeper?.reading()
+        return "\(gap(chat.scroll)) from the end, \(drawn(chat)) rows, "
+            + "reading \(String(describing: reading))"
     }
 
     /// The tallest stretch of the visible chat with no message row on it.
@@ -274,7 +295,7 @@ final class ChatJumpTests: XCTestCase {
                 stand(chat, at: 0)
                 func check(_ spoken: String) throws {
                     turn(0.5) { pill(chat)?.spoken == spoken }
-                    let button = try XCTUnwrap(pill(chat))
+                    let button = try XCTUnwrap(pill(chat), stood(chat))
                     XCTAssertEqual(button.spoken, spoken)
                     let frame = button.convert(button.bounds, to: nil)
                     let words = chat.scroll.convert(chat.scroll.bounds, to: nil)
@@ -332,8 +353,9 @@ final class ChatJumpTests: XCTestCase {
         let probe = try XCTUnwrap(all(ChatPlaceProbe.View.self, in: window).first)
         var parent: UIView? = probe
         while let next = parent, !(next is UIScrollView) { parent = next.superview }
-        return Chat(client: client, window: window, view: window,
-                    scroll: try XCTUnwrap(parent as? UIScrollView))
+        let scroll = try XCTUnwrap(parent as? UIScrollView)
+        rest(scroll)
+        return Chat(client: client, window: window, view: window, scroll: scroll)
     }
 
     private func mark(_ kind: String, _ chat: Chat) -> CGRect? {
@@ -358,7 +380,7 @@ final class ChatJumpTests: XCTestCase {
                         let spoken = CommChat.newestSpoken(unseen: unseen, needsOK: false)
                         turn(0.5) { pill(chat)?.spoken == spoken }
                         let what = "width \(width), \(size.rawValue), \(kind), \(unseen) new"
-                        let button = try XCTUnwrap(pill(chat), what)
+                        let button = try XCTUnwrap(pill(chat), "\(what): \(stood(chat))")
                         XCTAssertEqual(button.spoken, spoken, what)
                         assertClear(button.convert(button.bounds, to: nil),
                                     of: try XCTUnwrap(mark(kind, chat), what), what)

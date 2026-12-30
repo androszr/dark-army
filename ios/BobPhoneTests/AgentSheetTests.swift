@@ -136,6 +136,7 @@ final class AgentSheetTests: XCTestCase {
             .environmentObject(PhoneSheetRouter())
             .environment(\.lookProbe) { part, frame in frames.parts[part] = frame }
         let window = try window(view, size: size)
+        SpokenScreen.wait { frames.parts["agent.head"] != nil }
         return Laid(window: window, parts: { frames.parts })
     }
 
@@ -218,6 +219,9 @@ final class AgentSheetTests: XCTestCase {
                               count: 3, client: client)
         XCTAssertTrue(written(PhoneActions.answerQuestions).isEmpty, "held, not sent")
         await wait()
+        for _ in 0..<200 where written(PhoneActions.answerQuestions).isEmpty {
+            try? await Task.sleep(nanoseconds: 50_000_000)
+        }
         let sent = written(PhoneActions.answerQuestions)
         XCTAssertEqual(sent.count, 1)
         XCTAssertEqual(sent.first?.fields["option_indexes"], "1,1,0")
@@ -290,6 +294,7 @@ final class AgentSheetTests: XCTestCase {
         XCTAssertEqual(client.wordsMoved, ["a"])
         XCTAssertEqual(client.chatDrafts.text(chat), "already in chat\nhalf an answer")
         turn(0.5)
+        SpokenScreen.wait { client.wordsMoved.isEmpty }
         XCTAssertEqual(client.wordsMoved, [], "the open sheet said so")
         let again = ChatDrafts()
         again.open(pairingToken: "t")
@@ -363,10 +368,20 @@ final class AgentSheetTests: XCTestCase {
             .environmentObject(PhoneSheetRouter())
         let window = try window(view)
         let root = try XCTUnwrap(window.rootViewController?.view)
+        SpokenScreen.wait { !all(ChatPlaceProbe.View.self, in: root).isEmpty }
         let probe = try XCTUnwrap(all(ChatPlaceProbe.View.self, in: root).first)
         var parent: UIView? = probe
         while let next = parent, !(next is UIScrollView) { parent = next.superview }
         let scroll = try XCTUnwrap(parent as? UIScrollView)
+        // A slow machine is still opening the chat: wait until it stands still.
+        var last: [CGFloat] = []
+        var still = 0
+        SpokenScreen.wait {
+            let now = [scroll.contentSize.height, scroll.contentOffset.y, scroll.bounds.height]
+            still = now == last ? still + 1 : 0
+            last = now
+            return still >= 10 && gap(scroll) <= 14
+        }
         let rest = gap(scroll)
 
         func up() {
@@ -449,6 +464,7 @@ final class AgentSheetTests: XCTestCase {
             .environmentObject(PhoneSheetRouter())
             .environment(\.phoneSheetEntry, entry)
         _ = try window(view)
+        SpokenScreen.wait { client.chatDrafts.text(key) == "saved earlier\nnot yet sent" }
         XCTAssertEqual(client.chatDrafts.text(key), "saved earlier\nnot yet sent")
         XCTAssertEqual(entry.replyDraft(for: "a").text, "")
         let again = ChatDrafts()
@@ -550,11 +566,13 @@ final class AgentSheetTests: XCTestCase {
         client.standForTests(record: try record(), away: true)
         let retries = Retries()
         _ = try window(Rig(retries: retries, client: client))
+        SpokenScreen.wait { client.onTerminalBytes != nil }
         XCTAssertNotNil(client.onTerminalBytes, "the pane attached")
         for _ in 0..<8 { client.onTerminalTrouble?("Your Mac did not answer.") }
         client.onTerminalBytes = nil
         retries.count = 1
         turn(0.5)
+        SpokenScreen.wait { client.onTerminalBytes != nil }
         XCTAssertNotNil(client.onTerminalBytes, "Reconnect attached again")
         client.watchTerminal(nil)
     }

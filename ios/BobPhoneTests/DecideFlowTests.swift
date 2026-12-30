@@ -70,6 +70,7 @@ final class DecideFlowTests: XCTestCase {
         window.makeKeyAndVisible()
         windows.append(window)
         wait(1.0)
+        until { !spoken(window).isEmpty }
         return window
     }
 
@@ -88,9 +89,12 @@ final class DecideFlowTests: XCTestCase {
 
     private func activate(_ prefix: String, in window: UIWindow) throws {
         var found: NSObject?
-        BoardStageScreenTests.elements(window) { object in
-            if found == nil, object.accessibilityLabel?.hasPrefix(prefix) == true,
-               object.accessibilityTraits.contains(.button) { found = object }
+        until {
+            BoardStageScreenTests.elements(window) { object in
+                if found == nil, object.accessibilityLabel?.hasPrefix(prefix) == true,
+                   object.accessibilityTraits.contains(.button) { found = object }
+            }
+            return found != nil
         }
         let element = try XCTUnwrap(found, "no button \(prefix): \(spoken(window))")
         XCTAssertTrue(element.accessibilityActivate(), prefix)
@@ -103,6 +107,12 @@ final class DecideFlowTests: XCTestCase {
             var out = (view as? UIScrollView).map { [$0] } ?? []
             for child in view.subviews { out += find(child) }
             return out
+        }
+        until {
+            find(window).contains {
+                $0.contentSize.height > $0.bounds.height + 100
+                    && $0.contentSize.width <= $0.bounds.width + 1
+            }
         }
         let page = try XCTUnwrap(find(window).first {
             $0.contentSize.height > $0.bounds.height + 100
@@ -157,6 +167,7 @@ final class DecideFlowTests: XCTestCase {
         let long = (1...80).map { "Sentence \($0) of a long report." }.joined(separator: " ")
         client.snapshot.board.cards = [done("c1", summary: long)]
         let window = try mount(QuickDecisionsView(client: client))
+        until { frames["decide-main"] != nil && frames["decide-skip"] != nil }
         let main = try XCTUnwrap(frames["decide-main"])
         let skip = try XCTUnwrap(frames["decide-skip"])
         try scrollToEnd(window)
@@ -171,6 +182,7 @@ final class DecideFlowTests: XCTestCase {
     func testPassedAndFailedStayWhileALongCheckScrolls() throws {
         let steps = (1...40).map { "\($0). Open the page and read line number \($0) of it." }
         let window = try mount(reader("## Steps\n" + steps.joined(separator: "\n")))
+        until { frames["check-passed"] != nil && frames["check-failed"] != nil }
         let passed = try XCTUnwrap(frames["check-passed"])
         let failed = try XCTUnwrap(frames["check-failed"])
         try scrollToEnd(window)
@@ -213,6 +225,7 @@ final class DecideFlowTests: XCTestCase {
         try activate(QuickDecisions.spoken(.reviewMerge), in: window)
         until { !presses.isEmpty }
         wait()
+        until { spoken(window).contains("You sent 1 to merge.") }
         XCTAssertTrue(spoken(window).contains("You sent 1 to merge."), spoken(window))
 
         let other = client.receipts.enqueue(
@@ -225,6 +238,7 @@ final class DecideFlowTests: XCTestCase {
         let sent = try XCTUnwrap(presses.first { $0.action == PhoneActions.boardReviewMerge })
         client.receipts.refuse(sent.id, detail: "The Mac says no.")
         wait()
+        until { spoken(window).contains("The Mac says no.") }
         XCTAssertTrue(spoken(window).contains("The Mac says no."), spoken(window))
         XCTAssertFalse(spoken(window).contains("You sent 1 to merge."))
         XCTAssertTrue(spoken(window).contains("1 card left"), spoken(window))
@@ -232,9 +246,11 @@ final class DecideFlowTests: XCTestCase {
 
         hold(30)
         try activate("Card c1", in: window)
+        until { spoken(window).contains("The Mac says no.") }
         XCTAssertTrue(spoken(window).contains("The Mac says no."), spoken(window))
         try activate("Try again", in: window)
         XCTAssertNotNil(CardPress.held(card: "c1"))
+        until { !spoken(window).contains("The Mac says no.") }
         XCTAssertFalse(spoken(window).contains("The Mac says no."), spoken(window))
     }
 
@@ -253,11 +269,13 @@ final class DecideFlowTests: XCTestCase {
         try activate("Card c1", in: window)
         try activate(QuickDecisions.skipSpoken, in: window)
         try activate("Finish", in: window)
+        until { spoken(window).contains("You sent 1 to merge and skipped 1.") }
         XCTAssertTrue(spoken(window).contains("You sent 1 to merge and skipped 1."),
                       spoken(window))
         let second = try XCTUnwrap(presses.first { $0.scope == "c2" })
         client.receipts.refuse(second.id, detail: "The Mac says no to two.")
         wait()
+        until { spoken(window).contains("You skipped 1.") }
         XCTAssertTrue(spoken(window).contains("You skipped 1."), spoken(window))
         XCTAssertTrue(spoken(window).contains("1 card left"), spoken(window))
     }
@@ -290,6 +308,7 @@ final class DecideFlowTests: XCTestCase {
         full.plan.text = "A sample plan."
         let window = try mount(QuickDecisionsView(client: client, fulls: ["p1": full],
                                                   approving: "p1"))
+        until { spoken(window).contains("Not approved") }
         XCTAssertTrue(spoken(window).contains("Not approved"), spoken(window))
         XCTAssertFalse(spoken(window).contains("Not started"), spoken(window))
         allow = true
@@ -307,6 +326,7 @@ final class DecideFlowTests: XCTestCase {
         // What the card screen's own Undo does.
         CardPress.undo(card: "c1")
         wait()
+        until { !spoken(window).contains("Sent to merge") && frames["decide-main"] != nil }
         XCTAssertFalse(spoken(window).contains("Sent to merge"), spoken(window))
         XCTAssertNotNil(frames["decide-main"])
     }
@@ -320,6 +340,7 @@ final class DecideFlowTests: XCTestCase {
         stopped.mergeOffered = true
         client.snapshot.board.cards = [stopped]
         wait()
+        until { spoken(window).contains(QuickDecisions.spoken(.fix)) }
         XCTAssertTrue(spoken(window).contains(QuickDecisions.spoken(.fix)), spoken(window))
         hold(30)
         try activate(QuickDecisions.spoken(.fix), in: window)
@@ -357,8 +378,10 @@ final class DecideFlowTests: XCTestCase {
                 if reads > 1 { return whole }
                 return nil
             }, onRecorded: {}))
+        until { spoken(window).contains(ManualCheckPages.cutLine) }
         XCTAssertTrue(spoken(window).contains(ManualCheckPages.cutLine), spoken(window))
         try activate("Try again", in: window)
+        until { spoken(window).contains("The whole last step.") }
         XCTAssertTrue(spoken(window).contains("The whole last step."), spoken(window))
         XCTAssertFalse(spoken(window).contains(ManualCheckPages.cutLine), spoken(window))
     }
@@ -410,6 +433,7 @@ final class DecideFlowTests: XCTestCase {
         wait(1.5)
         path.steps = []
         wait(1.5)
+        until { left >= 1 }
         XCTAssertEqual(left, 1)
     }
 
@@ -420,10 +444,12 @@ final class DecideFlowTests: XCTestCase {
             fields: ["path": check().path, "status": "passed", "note": ""],
             effect: .none, pairingToken: "t", authorised: false)
         wait()
+        until { spoken(window).contains("Not recorded yet") }
         XCTAssertTrue(spoken(window).contains("Not recorded yet"), spoken(window))
         XCTAssertFalse(spoken(window).contains("PASSED"), spoken(window))
         client.receipts.accept(receipt.id)
         wait()
+        until { spoken(window).contains("PASSED") }
         XCTAssertTrue(spoken(window).contains("PASSED"), spoken(window))
         XCTAssertFalse(spoken(window).contains("Not recorded yet"), spoken(window))
     }
@@ -437,6 +463,7 @@ final class DecideFlowTests: XCTestCase {
         client.receipts.refuse(verdict.id, detail: "The Mac says no.")
         XCTAssertEqual(presses.first?.state, .stuck)
         wait()
+        until { spoken(window).contains("The Mac says no.") && presses.first?.state == .refused }
         XCTAssertTrue(spoken(window).contains("The Mac says no."), spoken(window))
         XCTAssertEqual(presses.first?.state, .refused)
         close(window)
@@ -453,6 +480,7 @@ final class DecideFlowTests: XCTestCase {
         XCTAssertEqual(presses.first?.state, .stuck, "its page is not in front")
         CardPress.presses.undo()
         try activate(QuickDecisions.skipSpoken, in: walk)
+        until { spoken(walk).contains("The Mac says no.") && presses.first?.state == .refused }
         XCTAssertTrue(spoken(walk).contains("The Mac says no."), spoken(walk))
         XCTAssertEqual(presses.first?.state, .refused)
     }
@@ -479,6 +507,7 @@ final class DecideFlowTests: XCTestCase {
         until { reads >= 2 }
         wait()
         XCTAssertGreaterThanOrEqual(reads, 2)
+        until { spoken(window).contains("Look at the lamp.") }
         XCTAssertTrue(spoken(window).contains("Look at the lamp."), spoken(window))
         XCTAssertTrue(spoken(window).contains("Sign in on a real iPhone"), spoken(window))
     }
