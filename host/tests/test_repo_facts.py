@@ -439,6 +439,8 @@ def test_only_a_closed_list_of_runners_makes_a_variant(failing, working):
 def test_the_legitimate_variants_still_pass(failing, working):
     assert rf.is_variant(failing, working)
     assert rf.is_variant("pytest -q", "python -m pytest -q")
+    assert rf.is_variant("tsc", "npx tsc")
+    assert rf.is_variant("pytest", "poetry run pytest")
 
 
 @pytest.mark.parametrize("command", [

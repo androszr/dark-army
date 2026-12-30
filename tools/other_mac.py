@@ -5,6 +5,12 @@
     python3 tools/other_mac.py prepare --id ID
     python3 tools/other_mac.py trial --id ID [--kind host|panel|phone]
     python3 tools/other_mac.py follow --commit SHA --root FOLDER --verdict FILE
+    python3 tools/other_mac.py project --run R --variant V -- NAME...
+    python3 tools/other_mac.py project-look --id ID --root FOLDER
+    python3 tools/other_mac.py trial --id ID --kind project --root FOLDER
+    python3 tools/other_mac.py project-off
+
+The last four are another project's own checks (`other_mac_projects.py`).
 
 `tools/suite_lock.py` asks `go` before it stands in the line: a run from a work
 folder goes to a free machine as one exact copy of the code, and only numbers
@@ -60,6 +66,19 @@ def _load(name: str, path: Path):
 
 
 link = _load("dark_army_machine_link", SOURCES / "machine_link.py")
+rules = _load("dark_army_machine_projects", SOURCES / "machine_projects.py")
+
+
+def projects():
+    """`other_mac_projects.py`, reading this module's own names as they are."""
+    module = _load("dark_army_other_mac_projects",
+                   Path(__file__).with_name("other_mac_projects.py"))
+
+    class Me:
+        def __getattr__(self, name):
+            return globals()[name]
+    module.om = Me()
+    return module
 
 #: Reaching and asking together; sending; silence; one run in all.
 ASK, SEND, SILENT, MOST = 20.0, 300.0, 30.0, 1920.0
@@ -135,6 +154,17 @@ WORDS = {
 
 #: Words of a Swift run only; on record and on the page all are `unclear`.
 SWIFT_ONLY = ("not_built", "not_started", "locked")
+#: And of a project's run only; on record they are `not_ready` or `unclear`.
+PROJECT_ONLY = ("no_chrome", "no_node", "no_wall", "unknown_need", "chrome_walled")
+WORDS.update({
+    "no_chrome": "it has no Google Chrome. Install it there from google.com/chrome "
+                 "and open it once.",
+    "no_node": "it has no new enough Node. Install Node there, for example with Homebrew.",
+    "no_wall": "the wall around a project's code does not hold there, so nothing of it "
+               "was run",
+    "unknown_need": "it does not know something this project needs",
+    "chrome_walled": "Chrome cannot start inside the wall yet, so a project that needs "
+                     "it runs here"})
 
 
 class Nothing(Exception):
@@ -142,6 +172,8 @@ class Nothing(Exception):
 
     #: The tests were on their way there already.
     started = False
+    #: Every word for what that Mac lacks, when it said several.
+    missing: tuple = ()
 
 
 class Told(Exception):
@@ -281,7 +313,7 @@ class Talk:
         for work in (self._write, self._read, self._listen):
             threading.Thread(target=work, daemon=True).start()
         self.send(link.program(SOURCES, "machine_sensors", "machine_watch", "machine_link",
-                               "machine_runner"))
+                               "machine_projects", "machine_wall", "machine_runner"))
         self.send((json.dumps(head) + "\n").encode())
 
     def send(self, data) -> None:
@@ -347,7 +379,12 @@ class Talk:
                 raise Nothing("lost")
             if "no" in got:
                 why = got["no"]
-                raise Nothing(why if why in (*link.WHY_HERE, *SWIFT_ONLY, "tools") else "unclear")
+                known = (*link.WHY_HERE, *SWIFT_ONLY, *PROJECT_ONLY, "tools")
+                nothing = Nothing(why if why in known else "unclear")
+                said = got.get("missing")
+                if isinstance(said, list):
+                    nothing.missing = tuple(w for w in said if w in known)
+                raise nothing
             return got
 
     def first(self, told=None, wait=None) -> dict:
@@ -406,16 +443,19 @@ def result_of(line: dict, copy: Copy, exists, kind: str = "cards") -> dict:
 
 
 def test_there(machine: dict, state: dict, folder: Path, copy: Copy, asleep: list,
-               check_tools: bool, exists, tell, told=None, swift=None) -> dict:
+               check_tools: bool, exists, tell, told=None, swift=None, more=None,
+               reader=None) -> dict:
     """One run of `copy` on this machine: the whole host suite, or what `swift`
-    says. `Nothing` says why there is no answer; it carries `started` once the
-    tests were on their way."""
+    says. `more(talk, answer)` sends what follows the copy and `reader(line)`
+    reads the last answer. `Nothing` says why there is no answer; it carries
+    `started` once the tests were on their way."""
     if not swift and state.get("venv_stamp") not in (None, copy.stamp()):
         raise Nothing("not_ready")
     started, known = time.monotonic(), copy.known()
+    project = bool(swift) and swift["kind"] == "project"  # it has no stamp of ours
     talk = Talk(machine, folder, {
         "do": "run", "id": secrets.token_hex(8), "commit": copy.commit,
-        "tree": copy.tree, "known": known, "stamp": copy.stamp(),
+        "tree": copy.tree, "known": known, "stamp": "" if project else copy.stamp(),
         "asleep": asleep, "workers": link.workers(machine),
         "most": 1 if swift else machine["runs_at_once"], "digest": bool(check_tools),
         **(swift or {"kind": "host", "only": []})})
@@ -431,6 +471,8 @@ def test_there(machine: dict, state: dict, folder: Path, copy: Copy, asleep: lis
         path = copy.bundle(have if have in known else "")
         talk.send((json.dumps({"bundle": path.stat().st_size}) + "\n").encode())
         talk.send(path)
+        if more:
+            more(talk, answer)
         sent = True
         wait = SEND
         while True:
@@ -439,6 +481,8 @@ def test_there(machine: dict, state: dict, folder: Path, copy: Copy, asleep: lis
             line = talk.hear(wait, told)
             wait = SILENT
             if line.get("beat") is not True:
+                if reader:
+                    return reader(line)
                 return result_of(line, copy, exists, swift["kind"] if swift else "cards")
             percent = line.get("percent")
             tell(percent if type(percent) is int and 0 <= percent <= 100 else None)
@@ -1370,10 +1414,16 @@ def trial(folder: Path, lock: Path, machine_id: str, told: list, suite: str = "h
 
 
 def main(argv=None) -> int:
+    argv = sys.argv[1:] if argv is None else list(argv)
+    if argv[:1] == ["project"]:  # its names follow `--`
+        return projects().main(_load("dark_army_suite_lock",
+                                     Path(__file__).with_name("suite_lock.py")), argv[1:])
     parser = argparse.ArgumentParser(prog="other_mac.py", description=__doc__.split("\n")[0])
-    parser.add_argument("do", choices=("check", "prepare", "trial", "follow"))
+    parser.add_argument("do", choices=("check", "prepare", "trial", "follow",
+                                       "project-look", "project-off"))
     parser.add_argument("--id", default="")
-    parser.add_argument("--kind", choices=("host", *link.SWIFT_KINDS), default="host")
+    parser.add_argument("--kind", choices=("host", *link.SWIFT_KINDS, "project"),
+                        default="host")
     parser.add_argument("--commit", default="")
     parser.add_argument("--root", type=Path)
     parser.add_argument("--verdict", type=Path)
@@ -1390,6 +1440,14 @@ def main(argv=None) -> int:
         return check(lock.parent, args.id)
     if args.do == "prepare":
         return prepare(lock.parent, lock, args.id, told)
+    if args.do == "project-off":
+        return projects().off(lock.parent)
+    if args.do == "project-look" or args.kind == "project":
+        if not args.root:
+            parser.error("a project needs --root")
+        if args.do == "project-look":
+            return projects().look(lock.parent, args.id, args.root)
+        return projects().trial(tool, lock.parent, lock, args.id, args.root, told)
     return trial(lock.parent, lock, args.id, told, args.kind)
 
 
