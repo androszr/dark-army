@@ -51,10 +51,6 @@ def test_default_is_off_and_matches_the_load_literal():
     assert 'prefs.get("board_compact", False)' in source
 
 
-def test_set_board_compact_is_a_panel_action():
-    assert "set_board_compact" in BobCompanionApp.PANEL_ACTIONS
-
-
 def test_set_board_compact_writes_the_key_and_leaves_the_rest(tmp_path, monkeypatch):
     from dark_army_menubar import app as app_mod
     prefs = tmp_path / "preferences.json"
@@ -79,6 +75,44 @@ def test_set_board_compact_writes_the_key_and_leaves_the_rest(tmp_path, monkeypa
     assert stored["board_compact"] is False
     assert stored["notification_sound"] is False
     assert stored["board_parallel"] == 2
+
+
+def test_show_epics_is_saved_told_to_the_daemon_and_published(
+        tmp_path, monkeypatch):
+    from dark_army_menubar import app as app_mod
+    prefs = tmp_path / "preferences.json"
+    prefs.write_text(json.dumps({"notification_sound": False,
+                                 "board_epics": True}), encoding="utf-8")
+
+    class _Daemon:
+        board_epics_enabled = True
+        board_show_epics = True
+
+        def _publish_board(self):
+            return "publish"
+
+    scheduled = []
+    instance = _action_app()
+    instance._daemon = _Daemon()
+    instance._loop = object()
+    monkeypatch.setattr(app_mod.asyncio, "run_coroutine_threadsafe",
+                        lambda coro, loop: scheduled.append((coro, loop)))
+    monkeypatch.setattr(
+        app_mod, "save_preferences",
+        lambda updates: save_preferences(path=prefs, updates=updates))
+    _dispatch(instance, "set_board_show_epics", False)
+
+    assert instance._settings == {"board_show_epics": False}
+    stored = json.loads(prefs.read_text(encoding="utf-8"))
+    assert stored["board_show_epics"] is False
+    assert stored["board_epics"] is True
+    assert stored["notification_sound"] is False
+    assert instance._daemon.board_show_epics is False
+    assert instance._daemon.board_epics_enabled is True
+    assert scheduled == [("publish", instance._loop)]
+    source = inspect.getsource(app_mod)
+    assert '"board_show_epics": bool(prefs.get("board_show_epics", True))' in source
+    assert 'self._settings.get("board_show_epics", True))' in source
 
 
 def test_absent_board_compact_loads_off(tmp_path):

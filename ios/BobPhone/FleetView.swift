@@ -680,10 +680,10 @@ struct FleetView: View {
 
     // MARK: - rows other screens read
 
-    /// Every bucket's rows, **less Lead Agents'**: its session lives
-    /// in Dark Army's own checkout and would otherwise be listed as work on
-    /// that project (`CommRules.isMissionRow`). The Dashboard, Search and the
-    /// project page read these.
+    /// Every bucket's rows, **less the Team agents'**: they live in Dark
+    /// Army's own checkout and would otherwise be listed as work on that
+    /// project (`CommRules.isMissionRow`), helpers or not. The Dashboard,
+    /// Search and the project page read these.
     static func rows(snapshot: Snapshot) -> [Row] {
         let a = snapshot.agents
         let mission = snapshot.mission.sessionId
@@ -694,12 +694,10 @@ struct FleetView: View {
             + a.finished.map { Row(agent: $0, category: .finished) }
             + a.abandoned.map { Row(agent: $0, category: .abandoned) }
         return rows.filter {
-            !CommRules.staysOffFleet(sessionId: $0.agent.sessionId,
-                                     originBy: $0.agent.originBy,
-                                     missionSessionId: mission,
-                                     tabSessionIds: tabs,
-                                     helpers: $0.agent.liveHelpers,
-                                     waiting: $0.category == .waiting)
+            !CommRules.isMissionRow(sessionId: $0.agent.sessionId,
+                                    originBy: $0.agent.originBy,
+                                    missionSessionId: mission,
+                                    tabSessionIds: tabs)
         }
     }
 

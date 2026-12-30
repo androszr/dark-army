@@ -447,10 +447,9 @@ struct DashboardView: View {
     // MARK: - working now
 
     /// Who the page calls live under a choice, newest first. Under All: the
-    /// fleet (`FleetView.rows`' rule) plus Lead Agents' own, each session once
-    /// (one with live helpers is on both lists), so it and its helpers count
-    /// as working. Under a project: that project's rows, and no Lead Agents,
-    /// which belong to none.
+    /// fleet (`FleetView.rows`' rule) plus the Team agents' own, each session
+    /// once, so they and their helpers count as working. Under a project:
+    /// that project's rows, and no Team agent, which belongs to none.
     static func rows(_ snapshot: Snapshot, project: String) -> [FleetView.Row] {
         let live = FleetView.rows(snapshot: snapshot).filter {
             $0.category == .waiting || $0.category == .running || $0.category == .sleeping

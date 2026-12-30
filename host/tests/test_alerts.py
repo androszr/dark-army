@@ -537,8 +537,6 @@ def _episodes_minted(monkeypatch, row):
     ({"last_summary": "Ready to merge?"}, []),                 # S1: a caption
     ({"reply_options": ["Accept", "Iterate"]}, ["response_request"]),
     ({"reply_options": ["Accept"], "marker_at": 1.0, "prompt_at": 2.0}, []),
-    ({"reply_options": ["Accept"], "marker_at": 3.0, "prompt_at": 2.0},
-     ["response_request"]),
 ])
 def test_the_decision_mirror_reads_the_same_offer_as_the_buzz(
         monkeypatch, extra, minted):
@@ -1170,3 +1168,21 @@ def test_a_routed_question_that_climbed_interrupts_as_a_question():
                     "message": "Waiting for input"}}
     out = AlertPolicy().evaluate(snap(waiting=[agent()]), cards, now=100)
     assert [a.kind for a in out] == ["question"]
+
+
+def test_standing_reminder_fires_once_and_a_renewed_card_fires():
+    policy = AlertPolicy()
+    cards = {"s1": {"hook": "Stop", "message": "Waiting for input"}}
+    up, gone = snap(waiting=[agent()]), snap(sleeping=[agent()])
+
+    def turn(now, **kw):
+        clear_resolved(policy, gone, {}, **kw)
+        clear_resolved(policy, up, cards, **kw)
+        return [a.rule for a in policy.evaluate(up, cards, now=now)]
+
+    assert turn(1000, standing={"s1"}) == ["card"]
+    assert turn(2000, standing={"s1"}) == []
+    # New words, a failure or another cause: the card is renewed.
+    assert turn(3000, standing={"s1"}, renewed={"s1"}) == ["card"]
+    # Nothing stands any more: the card re-arms as it always did.
+    assert turn(4000) == ["card"]

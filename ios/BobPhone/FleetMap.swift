@@ -191,9 +191,8 @@ enum FleetMap {
     }
 
     /// The rows the map draws: `drawsOnMap`, then the first row per session
-    /// id, order kept, so a session listed twice (a Lead Agents tab with
-    /// live helpers is both a Fleet row and a Lead Agents row) is one
-    /// portrait. One portrait per session, one Lead per tab.
+    /// id, order kept, so a session listed twice is one portrait. One
+    /// portrait per session, one Lead per tab.
     static func mapRows<Row>(_ rows: [Row], sessionId: (Row) -> String,
                              originBy: (Row) -> String,
                              mission: MissionSection) -> [Row] {

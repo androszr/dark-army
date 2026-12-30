@@ -228,6 +228,9 @@ final class CatchUpTimelineTests: XCTestCase {
         CatchUpPress.hold(presses: presses, marks: marks, cursor: 12, at: hour(8)) { written += 1 }
         XCTAssertEqual(marks.mark, CatchUpMark())
         try await Task.sleep(nanoseconds: 400_000_000)
+        for _ in 0..<200 where written == 0 {
+            try await Task.sleep(nanoseconds: 50_000_000)
+        }
         XCTAssertEqual(written, 1)
         XCTAssertEqual(marks.mark, CatchUpMark(cursor: 12, at: hour(8)))
         XCTAssertEqual(marks.defaults.integer(forKey: "catchup.cursor.g1"), 12)

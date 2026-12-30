@@ -374,7 +374,9 @@ never sorted. Done sorts newest first only when its menu asks, for this
 visit. Prep and Backlog fold an epic's cards into one row (`BoardEpics`,
 byte-pinned with the Mac); a card of it that waits is still listed first, and
 the row opens the epic's page: how much is done, its cards in order and
-**Start the N planned** (`board_start_epic`, sent with `post`).
+**Start the N planned** (`board_start_epic`, sent with `post`). With epics hidden
+on the Mac (`board.show_epics`, absent is on) there is no epic row and no
+*Epics* page: every card is listed. The phone has no switch of its own.
 
 **One card** (`BoardTile`) is the card screen's own pieces: the state words
 of `CardStateRule`, the chip, the progress bar, the face (in Active the
@@ -1740,16 +1742,13 @@ under a second Try again. An extra terminal that ended says so.
 
 **Lead Agents is not fleet work.** Its session lives in Dark Army's
 own checkout, so without a rule Agents would list it under that
-project. `FleetView.rows(snapshot:)` drops every row `CommRules.staysOffFleet`
-names — a row `CommRules.isMissionRow` matches (the snapshot's
-`mission.session_id`, or the `mission` origin stamp) **unless it has
-live helpers and is not waiting** (10 Dec 2026): then it is kept, so the
-helpers Lead Agents spawns show on Agents as its brief promises, and
-a waiting Lead Agents still never reaches the needs-you chip, which
-reads the same filtered rows. The Mac's `FleetFold.build` applies the
-same rule; the Comm tab still draws it by id, and Agents draws each lead
-once, as a lead. `test_comm_rules.py` runs
-the rule and pins the fleet's use of it.
+project. `FleetView.rows(snapshot:)` drops every row `CommRules.isMissionRow`
+matches (the `mission` origin stamp, else the snapshot's `mission.session_id`
+or `mission.tabs` ids): every Team agent, helpers or not, waiting or not, live
+or finished. The Leads group on the Agents tab is their place, and a chosen
+project hides it. The Mac's `FleetFold.build` applies the same rule; the Comm
+tab still draws each by id. `test_comm_rules.py` runs the rule and pins the
+fleet's use of it.
 
 **Open-on-appear, once per visit** (a visit: the tab coming to the front). Where
 `mission.available && !mission.alive`, the screen posts `mission_open` once per appearance

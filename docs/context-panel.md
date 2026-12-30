@@ -425,7 +425,8 @@ click opens the card's window. A compact row has no `rowTileCap` and no gap view
 a release on a line lands before it. **One choice for the whole board**,
 Cards or Lines in the toolbar and Settings ▸ Board: `board_compact` (off, never renamed,
 panel-only, off `PHONE_PREFERENCES`), carried to `BoardState.compactCards`
-by `PanelView`. The phone's is `BoardTile`, with no choice.
+by `PanelView`; *Show cards in epics* travels the same way and the daemon also
+publishes it for the phone (`docs/epics.md`, *Clients*). The phone's is `BoardTile`, with no choice.
 
 **The phone chooses several cards on a page of its own** (Prep,
 Backlog, Done; `board_refine_batch`, `board_start_batch`,

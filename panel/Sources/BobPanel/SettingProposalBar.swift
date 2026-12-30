@@ -9,9 +9,10 @@ enum SettingProposalPress {
     @discardableResult
     static func apply(_ proposal: SettingProposal,
                       command: (action: String, wanted: Bool),
-                      client: DaemonClient, actions: SettingsActions) async -> Bool {
+                      client: DaemonClient, actions: SettingsActions,
+                      from place: SettingPlace = .settings) async -> Bool {
         // The row's own call first; the daemon is told only after it returns.
-        actions.sendToggle(action: command.action, wanted: command.wanted)
+        actions.sendToggle(action: command.action, wanted: command.wanted, from: place)
         let taken = await client.applySettingProposal(setting: proposal.setting,
                                                       proposalId: proposal.id)
         await client.refresh()
@@ -69,7 +70,8 @@ final class SettingProposalNeeds: ObservableObject {
         busy.insert(item.id)
         Task { @MainActor in
             let taken = await SettingProposalPress.apply(
-                proposal, command: command, client: actions.client, actions: actions)
+                proposal, command: command, client: actions.client, actions: actions,
+                from: .needsYou)
             busy.remove(item.id)
             if !taken { refusals[item.id] = Self.notTaken }
         }

@@ -101,6 +101,11 @@ final class BoardRowDensityTests: XCTestCase {
         XCTAssertTrue(on.boardCompact)
         // A push that leaves the key out keeps what is held.
         XCTAssertTrue(DaemonClient.Settings([:], base: on).boardCompact)
+        // Epics are shown until the person says otherwise.
+        XCTAssertTrue(DaemonClient.Settings([:], base: base).boardShowEpics)
+        let hidden = DaemonClient.Settings(["board_show_epics": false], base: base)
+        XCTAssertFalse(hidden.boardShowEpics)
+        XCTAssertFalse(DaemonClient.Settings([:], base: hidden).boardShowEpics)
     }
 
     // MARK: - The board, hosted

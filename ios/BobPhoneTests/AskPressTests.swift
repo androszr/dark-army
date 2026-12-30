@@ -92,6 +92,7 @@ final class AskPressTests: XCTestCase {
                            client: client)
         XCTAssertTrue(written(PhoneActions.answerQuestion).isEmpty, "held, not sent")
         await wait()
+        await until { self.written(PhoneActions.answerQuestion).count >= 1 }
         let sent = written(PhoneActions.answerQuestion)
         XCTAssertEqual(sent.count, 1)
         XCTAssertEqual(sent.first?.fields["option_index"], "0")
@@ -115,6 +116,7 @@ final class AskPressTests: XCTestCase {
         await press.answer(try item("b"), question: try question("b"), index: 1, client: client)
         await press.verdict(try item("p-r1"), behavior: "allow", client: client)
         await wait()
+        await until { self.client.receipts.receipts.count >= 3 }
         XCTAssertEqual(client.receipts.receipts.count, 3)
     }
 
@@ -141,6 +143,7 @@ final class AskPressTests: XCTestCase {
             }
         }
         await wait()
+        await until { self.written(PhoneActions.answerQuestion).count >= 1 }
         XCTAssertEqual(written(PhoneActions.answerQuestion)
             .map { $0.fields["option_index"] }, ["1"])
     }
@@ -151,10 +154,12 @@ final class AskPressTests: XCTestCase {
         await press.answer(try item("a"), question: try question("a"), index: 0,
                            client: client)
         await wait()
+        await until { self.written(PhoneActions.answerQuestion).count >= 1 }
         try show(questionA: "next")
         await press.answer(try item("a"), question: try question("a"), index: 1,
                            client: client)
         await wait()
+        await until { self.written(PhoneActions.answerQuestion).count >= 2 }
         XCTAssertEqual(written(PhoneActions.answerQuestion)
             .map { $0.fields["question_id"] }, ["qa", "next"])
     }
@@ -209,6 +214,7 @@ final class AskPressTests: XCTestCase {
         press.verdicts.flush()
         press.answers.flush()
         await wait()
+        await until { self.client.receipts.receipts.count >= 2 }
         XCTAssertEqual(client.receipts.receipts.count, 2)
     }
 
@@ -338,11 +344,16 @@ final class AskPressTests: XCTestCase {
     func testDiscardInTheSheetAsksNothing() throws {
         try stop(["a"])
         try onUnsentSheet { window in
+            SpokenScreen.wait { self.button("Throw away", in: window) != nil }
             XCTAssertNil(self.button("Discard all", in: window))
             // The row's Discard is spoken with its press, "Throw away …".
             try self.tap("Throw away", in: window)
             XCTAssertTrue(self.client.receipts.receipts.isEmpty)
             XCTAssertNil(window.rootViewController?.presentedViewController)
+            SpokenScreen.wait {
+                self.says("1 press discarded", in: window)
+                    && self.button("Undo", in: window) != nil
+            }
             XCTAssertTrue(self.says("1 press discarded", in: window))
             XCTAssertNotNil(self.button("Undo", in: window))
         }
@@ -359,6 +370,7 @@ final class AskPressTests: XCTestCase {
             pairingToken: try record().token, authorised: false).id
         for size in [DynamicTypeSize.large, .accessibility5] {
             try onUnsentSheet(size) { window in
+                SpokenScreen.wait { self.discardBar != nil }
                 let bar = try XCTUnwrap(self.discardBar, "no bar at \(size)")
                 XCTAssertTrue(window.bounds.insetBy(dx: -0.5, dy: -0.5).contains(bar), "\(size)")
                 let list = try XCTUnwrap(self.scroller(in: window))
@@ -366,6 +378,7 @@ final class AskPressTests: XCTestCase {
                     0, list.contentSize.height - list.bounds.height)), animated: false)
                 self.settle()
                 XCTAssertEqual(self.discardBar, bar, "\(size)")
+                SpokenScreen.wait { self.says("Messages you typed stay.", in: window) }
                 XCTAssertTrue(self.says("Messages you typed stay.", in: window))
                 try self.tap("Discard all", in: window)
                 XCTAssertEqual(Set(self.client.receipts.receipts.map(\.id)),
@@ -426,6 +439,7 @@ final class AskPressTests: XCTestCase {
     }
 
     private func tap(_ prefix: String, in window: UIWindow) throws {
+        SpokenScreen.wait { button(prefix, in: window) != nil }
         XCTAssertTrue(try XCTUnwrap(button(prefix, in: window), "no button \(prefix)")
             .accessibilityActivate(), prefix)
         settle()

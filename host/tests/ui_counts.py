@@ -122,6 +122,8 @@ HELP_SITES = {
     # The sidebar's glyph rows name themselves: a place or a project folded
     # to its icon, and the Projects "+".
     "WindowSidebar.swift": 3,
+    # A place's menu drawn as its icon alone names itself (30 Dec 2026).
+    "WindowToolbar.swift": 1,
 }
 
 #: `AgentChatterView(` call sites outside the shared file, per app

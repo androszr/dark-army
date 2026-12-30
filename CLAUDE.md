@@ -188,7 +188,8 @@ Each is stated in full where named. Standing no's: `docs/decisions/`.
   `Supersedes:` or a route revision replaces; autopilot never
   pushes or answers a permission prompt (`docs/context-board.md`, *Goals
   and autopilot*). A maintenance schedule the person switched on is a
-  standing gesture for its chores, by the Light share, one run and one Prep card
+  standing gesture for its chores, by the Light share (the full test run uses
+  none), one run and one Prep card
   a day per chore and Dark Army's own checkout
   (`docs/maintenance-runs.md`). The Delivery Agent repairs with no card,
   on main only behind a switch; it and the Scout Agent open idle when the Chief Agent is started

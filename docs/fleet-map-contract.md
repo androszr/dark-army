@@ -85,7 +85,7 @@ set and the working count read live rows only.
 through `FleetMap.mapRows` (the `category:` form, which ends in this one): a row stamped `mission` that is no longer
 the main tab's or a tab's current session (a `/clear`, a hand-off clearing
 the tab or a restart leaves the predecessor's row behind) draws nothing, and a
-session listed twice (a Lead Agents tab with live helpers is a Fleet row too)
+session listed twice
 draws once. With no mission section every row is drawn
 (`FleetMapRulesTests`, `test_phone_fleet_map.py`).
 
