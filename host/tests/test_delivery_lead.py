@@ -231,7 +231,8 @@ async def test_a_line_waits_until_the_tab_is_free_and_goes_once(
     assert send.await_args.args[:4] == ("bob", "dl", "delivery", "FACTORY one")
 
 
-def test_a_stuck_step_goes_to_the_chief_when_it_is_not_open(
+@pytest.mark.asyncio
+async def test_a_stuck_step_goes_to_the_chief_when_it_is_not_open(
         daemon, monkeypatch):  # noqa: F811
     d, _ = daemon
     notes: list = []
@@ -243,6 +244,47 @@ def test_a_stuck_step_goes_to_the_chief_when_it_is_not_open(
                               "typical": 1440.0}, 50.0)
     assert len(notes) == 1 and "130 hours of waiting" in notes[0]
     assert "not open" in notes[0]
+    # A slowdown reaches him with no tab open, once, and waits while he is
+    # closed.
+    now = time.mktime((2026, 12, 20, 18, 0, 0, 0, 0, -1))
+    ends = [now - 3 * 86400 - 3600 * n for n in range(12)] \
+        + [now - 60 - 3600 * n for n in range(5)]
+    facts = {
+        "finished": [{"card_id": f"c{n}", "root": "/r/trains",
+                      "finished_at": e} for n, e in enumerate(ends)],
+        "attempts": {f"c{n}": [{"started_at": e - (60 if n < 12 else 180) * 60}]
+                     for n, e in enumerate(ends)},
+        "spans": {}}
+
+    async def board(method, *a, **k):
+        return facts if method == "lifecycle_insight_facts" else []
+
+    open_ = [""]
+    monkeypatch.setattr(d, "_board_call", board)
+    monkeypatch.setattr(d, "_factory_save", AsyncMock())
+    monkeypatch.setattr(d, "_chief_session_id", lambda: open_[0])
+    events: list = []
+    monkeypatch.setattr(d, "track_event", lambda *a: events.append(a))
+    held = d._chief_state()["held_notes"]
+    del held[:]
+    await d._pace_look(now)
+    assert held == [] and [e[0] for e in events] == ["project_slowdown_noted"]
+    open_[0] = "bob"
+    await d._pace_look(now + 60)
+    await d._pace_look(now + 120)
+    # Held, not gathered: a new session's first look does not clear it.
+    held = d._chief_state()["held_notes"]
+    assert len(held) == 1 and "trains: 3.0 h" in held[0]
+    assert "Nothing was started." in held[0]
+    # The round is cut where it is typed: whole lines, the rest counted.
+    said = delivery.daily_text("x", [f"p{n}: " + "y" * 400 for n in range(8)]
+                               + ["and 3 more"], d.MAX_REPLY_CHARS)
+    assert len(said) <= d.MAX_REPLY_CHARS and said.endswith("y and 7 more") and "(4) p3" in said
+    # A day that cannot be read sends none of yesterday's lines.
+    facts["finished"] = [None]
+    await d._pace_look(now + 86400)
+    pace = d._factory_state()["pace"]
+    assert pace["lines"] == [] and pace["day"] == "2026-12-21"
 
 
 @pytest.mark.asyncio

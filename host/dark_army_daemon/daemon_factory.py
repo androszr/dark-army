@@ -20,10 +20,12 @@ import json
 import logging
 import os
 import re
+import statistics
 import time
 
 from . import (board_queue, delivery, dispatch, factory_fix as ff,
-               factory_flow as flow, lead_fresh, merges, paths)
+               factory_flow as flow, lead_fresh, merges, paths, project_pace,
+               tool_trail, work_road)
 
 logger = logging.getLogger("dark-army.factory")
 
@@ -34,6 +36,9 @@ MAX_RECORD_BYTES = 4_000_000
 #: From this local hour on, once a day, the report is asked for.
 DAILY_HOUR = 17
 MAX_LINES = 10
+#: What one day's reading of session records may take, in all cards.
+PACE_BYTES = 512 * 1024 * 1024
+PACE_SECONDS = 120.0
 RUNS_PATH = paths.STATE_DIR / "suite-runs.jsonl"
 LINE_FOLDER = paths.STATE_DIR / "heavy-suite.lock.queue"
 
@@ -181,6 +186,7 @@ class FactoryMixin:
                 seen["told"].pop(due, None)
         if self._factory_settled:
             await self._fix_tick(now)
+        await self._pace_look(now)
         await self._factory_daily(readings, worst, now)
         self._factory_publish(readings, worst)
         await self._flush_factory()
@@ -239,13 +245,131 @@ class FactoryMixin:
                      and not board_queue.merge_pending(c))
         state["daily"] = today
         await self._factory_save()
-        if not runs and not landed:
+        pace = state["pace"]
+        projects = pace["lines"] if pace["day"] == today else []
+        if not runs and not landed and not projects:
             return
         lines = "; ".join(f"{label}: {flow.station_line(key, readings[key])}"
                           for key, label in flow.STATIONS)
         self._delivery_say(delivery.daily_text(
             f"{landed} cards finished and {len(runs)} test turns in 24 hours. "
-            f"{lines}. Worst: {flow.LABELS.get(worst, 'none')}."))
+            f"{lines}. Worst: {flow.LABELS.get(worst, 'none')}.", projects,
+            self.MAX_REPLY_CHARS))
+
+    # -- each project's pace --------------------------------------------------
+
+    async def _pace_look(self, now: float) -> None:
+        """Once a local day, after `DAILY_HOUR`, judge every project's build
+        time; say what changed once the Chief Agent is there. A board that is
+        shut leaves the day unmarked; any other failure marks it."""
+        local = time.localtime(now)
+        today = time.strftime("%Y-%m-%d", local)
+        pace = self._factory_state()["pace"]
+        if local.tm_hour >= DAILY_HOUR and pace["day"] != today:
+            try:
+                if not await self._pace_day(pace, now):
+                    return
+            except Exception:
+                logger.warning("the projects' pace was not read",
+                               exc_info=True)
+                # Yesterday's lines must not go out as today's.
+                pace["lines"] = []
+            pace["day"] = today
+            await self._factory_save()
+        if pace["say"] and self._chief_session_id():
+            for text in pace["say"]:
+                # Marked told already, so nothing makes it again: kept
+                # over a first look, a new session and a `/clear`.
+                self._chief_note_kept(text)
+            self._chief_nudge()
+            pace["say"] = []
+            await self._factory_save()
+
+    async def _pace_day(self, pace: dict, now: float) -> bool:
+        """False when the board could not be read."""
+        facts = await self._board_call(
+            "lifecycle_insight_facts", since=now - project_pace.KEEP,
+            until=now)
+        if not isinstance(facts, dict):
+            return False
+        board = await self._board_call("cards") or []
+        cards = project_pace.cards_of(facts, {
+            str(c.get("id")) for c in board if not work_road.on_road(c)})
+        names = {str(c.get("root") or ""): str(c.get("project") or "")
+                 for c in board}
+        runs = (self.__dict__.get("_factory_last") or ({}, {}, []))[2]
+        pace["lines"] = []
+        rows = project_pace.prune(pace["cards"], now)
+        rows += await self._pace_read(facts, cards, rows, runs, now)
+        pace["cards"] = project_pace.prune(rows, now)
+        got = project_pace.look(cards, names, pace["cards"], runs,
+                                pace["told"], now)
+        pace["lines"], pace["told"] = got["lines"], got["told"]
+        pace["say"] = (pace["say"] + got["say"])[
+            -project_pace.MAX_KEPT_LINES:]
+        for event in got["events"]:
+            self.track_event("project_slowdown_noted", event)
+        return True
+
+    async def _pace_read(self, facts, cards, kept, runs, now) -> list:
+        """A row for each card that just finished and was not read yet, one
+        card per executor job so the loop gets a turn between them."""
+        have = {r["id"] for r in kept}
+        merges_tested = project_pace.merge_tests(runs)
+        loop = asyncio.get_running_loop()
+        deadline, left = time.monotonic() + PACE_SECONDS, PACE_BYTES
+        rows = []
+        for mine in cards.values():
+            recent = sorted(
+                (c for c in mine if now - c["end"] < project_pace.RECENT),
+                key=lambda c: c["end"], reverse=True)[:project_pace.NEWEST]
+            for card in recent:
+                if card["id"] in have:
+                    continue
+                if time.monotonic() > deadline or left <= 0:
+                    return rows
+                sessions = [str(a.get("session_id") or "") for a in
+                            facts["attempts"].get(card["id"]) or ()]
+                row, used = await loop.run_in_executor(
+                    None, self._pace_checks_sync,
+                    {**card, "sessions": sessions}, merges_tested, left)
+                left -= used
+                if row:
+                    rows.append(row)
+        return rows
+
+    def _pace_checks_sync(self, card: dict, tested: list,
+                          left: int) -> tuple:
+        """`(row or None, bytes read)` for one finished card: how long its
+        checks ran, off its sessions' own records. None for a Codex or Grok
+        run, a missing record or a read that is not complete. Blocking."""
+        journals: list = []
+        for sid in dict.fromkeys(s for s in card["sessions"] if s):
+            if self._session_provider(sid) in ("codex", "grok"):
+                return None, 0
+            path = self._claude_transcript(sid)
+            helpers = tool_trail.helper_journals(path) if path else None
+            if helpers is None:
+                return None, 0
+            journals += [path] + helpers
+        budget = min(left, tool_trail.MAX_TRAIL_BYTES)
+        try:
+            size = sum(os.stat(j).st_size for j in journals)
+        except OSError:
+            return None, 0
+        if not journals or size > budget:
+            return None, 0
+        spans, complete = tool_trail.check_spans(
+            journals, card["start"], card["end"], project_pace.is_check,
+            budget)
+        if not complete:
+            return None, size
+        union = project_pace.merged(spans)
+        return {"id": card["id"], "root": card["root"], "at": card["end"],
+                "check_s": sum(e - s for s, e in union), "runs": len(spans),
+                "mid_s": statistics.median(e - s for s, e in spans)
+                if spans else 0.0,
+                "merge_s": project_pace.overlap(union, tested)}, size
 
     # -- saying something to it -----------------------------------------------------
 

@@ -30,6 +30,8 @@ import stat as stat_mod
 from datetime import datetime, timezone
 from typing import Optional
 
+from . import background_watch
+
 #: The most one read takes. A session that wrote more than this since the last
 #: read is skipped to the end: better blind than wrong.
 MAX_READ_BYTES = 1024 * 1024
@@ -410,6 +412,78 @@ def read_calls_between(path, since: float, until: Optional[float] = None,
     except (OSError, ValueError):
         return [], False
     return calls, True
+
+
+def check_spans(journals, since: float, until: float, wanted,
+                budget: int = MAX_TRAIL_BYTES):
+    """`(spans, complete)`: from when to when each `Bash` command `wanted`
+    accepts ran, over all of one card's `journals`, clipped to `until`.
+
+    A call opens at its line's time and its result closes it; one the harness
+    put in the background closes at the first later line naming its task, in
+    whichever journal. A command with no end on record is left out. Read as
+    `read_calls_between` reads, with the same rule: an incomplete read is no
+    reading. Nothing of a command or its output is kept."""
+    opened: dict = {}
+    seen: set = set()
+    background: list = []
+    ended: dict = {}
+    spans: list = []
+    for path in journals:
+        fd, size = _open_regular(path)
+        if fd is None:
+            return [], False
+        if size > budget:
+            os.close(fd)
+            return [], False
+        budget -= size
+        try:
+            with os.fdopen(fd, "rb", closefd=True) as handle:
+                for raw in handle:
+                    if b"\x00" in raw:
+                        return [], False
+                    notified = b"task-id>" in raw
+                    if not (notified or b'"tool_use"' in raw
+                            or any(i.encode() in raw for i in opened)):
+                        continue
+                    try:
+                        row = json.loads(raw.decode("utf-8", "replace"))
+                    except ValueError:
+                        continue
+                    when = _epoch(row.get("timestamp")) \
+                        if isinstance(row, dict) else None
+                    if when is None:
+                        continue
+                    if notified:
+                        for m in background_watch.NOTIFIED.finditer(raw):
+                            ended.setdefault(m.group(1).decode(),
+                                             []).append(when)
+                    calls, results = blocks_of(row)
+                    for call in calls:
+                        ident = call["id"]
+                        if (call["name"] == "Bash" and ident not in seen
+                                and since <= when <= until
+                                and wanted(call["input"].get("command"))):
+                            seen.add(ident)
+                            opened[ident] = when
+                    for result in results:
+                        start = opened.pop(result["tool_use_id"], None)
+                        if start is None:
+                            continue
+                        task = next((t for t, _p, _a in
+                                     background_watch.launches(raw)), "")
+                        if task:
+                            background.append((task, start))
+                        else:
+                            spans.append((start, when))
+        except (OSError, ValueError):
+            return [], False
+    for task, start in background:
+        end = min((t for t in ended.get(task, ()) if t >= start), default=None)
+        if end is not None:
+            spans.append((start, end))
+    return [(s, min(e, until)) for s, e in spans
+            if min(e, until) > s], True
 
 
 def helper_journals(transcript_path) -> Optional[list]:

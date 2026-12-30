@@ -16,6 +16,7 @@ from typing import Optional, Sequence
 
 from . import factory_flow as flow
 from . import fast_track as ft
+from . import project_pace
 
 DAY_SECONDS = 86_400.0
 #: Hand-ins in 24 hours; a failed one counts.
@@ -465,7 +466,8 @@ def read_file(data) -> dict:
             "first_on": flow._num(data.get("first_on")),
             "resumed_at": flow._num(data.get("resumed_at")),
             "daily": str(data.get("daily") or "")[:10],
-            "history": history if isinstance(history, list) else []}
+            "history": history if isinstance(history, list) else [],
+            "pace": project_pace.read_pace(data.get("pace"))}
 
 
 def dump_file(state: dict) -> dict:
@@ -475,4 +477,5 @@ def dump_file(state: dict) -> dict:
             "first_on": state.get("first_on") or 0,
             "resumed_at": state.get("resumed_at") or 0,
             "daily": state.get("daily") or "",
-            "history": state.get("history") or []}
+            "history": state.get("history") or [],
+            "pace": project_pace.read_pace(state.get("pace"))}
