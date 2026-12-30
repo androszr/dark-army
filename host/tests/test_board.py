@@ -4614,3 +4614,69 @@ def test_split_card_is_the_one_named_second_writer_of_plan_path(tmp_path):
         assert [c["plan_path"] for c in made] == ["/p/a.md", "/p/b.md"]
     finally:
         store.close()
+
+
+# --- the board is read once per board write ----------------------------------
+
+
+def _reads(store) -> list:
+    """Every whole-board `SELECT` the store runs from here on."""
+    seen: list = []
+    store._conn.set_trace_callback(
+        lambda sql: seen.append(sql)
+        if sql.startswith("SELECT * FROM cards ORDER BY") else None)
+    return seen
+
+
+def test_the_board_is_read_again_only_after_a_board_write(store):
+    card = _card(store)
+    reads = _reads(store)
+    store.cards()[0]["title"] = "scribbled"
+    assert store.cards()[0]["title"] == "do the thing"
+    assert len(reads) == 1
+
+    # Dark Army's observation passes write their own tables alone: nothing
+    # here writes `cards`, and the next read costs nothing.
+    writes: list = []
+    store._conn.set_trace_callback(
+        lambda sql: writes.append(sql) if sql.lstrip().upper().startswith(
+            ("UPDATE CARDS ", "INSERT INTO CARDS ", "DELETE FROM CARDS "))
+        else None)
+    store.observe_outcomes([(card["id"], {"question"}, [])],
+                           utc=100.0, monotonic=100.0)
+    store.observe_lifecycles([(card["id"], {"queued": True})],
+                             utc=100.0, monotonic=100.0)
+    store.observe_outcomes([(card["id"], {"question"}, [])],
+                           utc=130.0, monotonic=130.0)
+    store.observe_lifecycles([(card["id"], {"queued": True})],
+                             utc=130.0, monotonic=130.0)
+    store.record_outcome_run(card["id"], "claude", "s1", "implementation",
+                             late=True)
+    assert writes == []
+    reads = _reads(store)
+    assert store.cards()[0]["title"] == "do the thing"
+    assert reads == []
+
+    store.update(card["id"], {"title": "mine"})
+    reads = _reads(store)
+    assert store.cards()[0]["title"] == "mine"
+    other = sqlite3.connect(str(store._path))
+    with other:
+        other.execute("UPDATE cards SET title = 'theirs'")
+    other.close()
+    assert store.cards()[0]["title"] == "theirs"
+    assert len(reads) == 2
+
+
+def test_a_write_rolled_back_leaves_nothing_in_the_held_reading(store):
+    store.update(_card(store)["id"], {"column_name": "done"})
+    store._conn.execute("UPDATE cards SET closed_by = 'agent'")
+    store._conn.commit()
+    with pytest.raises(RuntimeError):
+        with store._conn:
+            store._conn.execute("UPDATE cards SET title = 'undone'")
+            assert store.cards()[0]["title"] == "undone"
+            assert store.done_awaiting_review()[0]["title"] == "undone"
+            raise RuntimeError("roll back")
+    assert store.cards()[0]["title"] == "do the thing"
+    assert store.done_awaiting_review()[0]["title"] == "do the thing"

@@ -247,7 +247,10 @@ its submodules, and the session state model. `board.py`, `dispatch.py` and
     forward. `AGENTS_PUSH_MIN_INTERVAL_SECONDS` floors pushes; only a full
     one (key moved, `FULL_PUSH_INTERVAL_SECONDS`) reconciles. `_flush`
     builds one `_Frame` (one `state()`, each key serialised once), derives
-    the review board and renders variants lazily; the socket push builds once. Queues are bounded (`SSE_CLIENT_QUEUE_MAX`, 8): overflow
+    the review board and renders variants lazily; the socket push builds once
+    per push. Held: the board per card (`held_board.py`); also
+    `process_table.py`, `stall_watch.py`. Queues are bounded
+    (`SSE_CLIENT_QUEUE_MAX`, 8): overflow
     drops the oldest and puts a **whole** frame.
 
     **`?sections=changed` is the opt-in that keeps an unchanged *section* off

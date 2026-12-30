@@ -30,6 +30,10 @@ def _code(path: Path) -> str:
     return re.sub(r"^\s*//.*$", "", path.read_text(encoding="utf-8"), flags=re.M)
 
 
+def _code_py(path: Path) -> str:
+    return re.sub(r"^\s*#.*$", "", path.read_text(encoding="utf-8"), flags=re.M)
+
+
 def test_no_endless_swiftui_animation():
     found = [p.name for p in sorted(PANEL.glob("**/*.swift"))
              if "repeatForever" in _code(p)]
@@ -107,6 +111,11 @@ def test_the_daemon_keeps_its_savings():
     assert "_press_held_marks" in board, RULES
     lanes = (daemon / "daemon_merge_lanes.py").read_text(encoding="utf-8")
     assert "git_fingerprint" in lanes and "_lane_tips" in lanes, RULES
+    # psutil holds the interpreter lock while macOS lists the programs.
+    walks = [p.name for tree in (daemon, REPO / "host" / "dark_army_menubar")
+             for p in sorted(tree.glob("**/*.py")) if p.name != "process_table.py"
+             and re.search(r"psutil\.(process_iter|pids)\(", _code_py(p))]
+    assert not walks, f"{walks}: list programs through process_table ({RULES})"
 
 
 def test_the_rules_are_written_where_agents_read_them():

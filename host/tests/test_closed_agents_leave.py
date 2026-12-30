@@ -326,13 +326,13 @@ async def test_confirm_codex_stop_settles_when_roster_emptied_mid_wait(monkeypat
     d = BobDaemon()
     d._codex_records = {}
     monkeypatch.setattr(daemon_mod.psutil, "pid_exists", lambda pid: True)
-    monkeypatch.setattr(codex_rollouts.psutil, "process_iter", lambda attrs: [proc])
+    monkeypatch.setattr(codex_rollouts.process_table, "process_iter", lambda attrs: [proc])
     monkeypatch.setattr(codex_rollouts, "load_recent", lambda: [record])
 
     def kill_and_go():
         proc.killed = True
         monkeypatch.setattr(
-            codex_rollouts.psutil, "process_iter", lambda attrs: [])
+            codex_rollouts.process_table, "process_iter", lambda attrs: [])
 
         def _gone(pid):
             raise daemon_mod.psutil.NoSuchProcess(pid)

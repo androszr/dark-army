@@ -955,6 +955,25 @@ def test_proof_of_life_calls_when_it_cannot_be_given(world, monkeypatch, how,
     assert d._session_states["s"]["ask_note"] == ""
 
 
+def test_proof_of_life_asks_cpu_only_for_the_shells_tree():
+    table = {500: (1, 1.0, None), 501: (500, 100.0, None),
+             502: (501, 101.0, None), 503: (501, 102.0, None),
+             900: (1, 100.0, None)}
+    asked = []
+
+    def cpu(pid):
+        asked.append(pid)
+        if pid == 503:
+            raise OSError("gone")
+        return 1.0
+
+    life = command_life.ProofOfLife(table=lambda: table, clock=lambda: 110.0,
+                                    cpu=cpu)
+    life.sample([("s", "bg1", 500, 99.0, 100.0)])
+    assert sorted(asked) == [501, 502, 503]
+    assert life.state("s", "bg1") == command_life.MOVING
+
+
 # --- the day the list was wrong ---------------------------------------------------
 
 DAY = Path(__file__).parent / "fixtures" / "needs_you_day.json"
