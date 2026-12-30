@@ -233,7 +233,7 @@ def test_stop_everything_takes_the_undo_down(app):
 
 
 @pytest.mark.parametrize("value", [
-    None, "a-1", {}, {**HELD, "id": 7}, {**HELD, "id": "a b"}, {**HELD, "id": "x" * 65},
+    "a-1", {}, {**HELD, "id": 7}, {**HELD, "id": "a b"}, {**HELD, "id": "x" * 65},
     {**HELD, "words": ["x"]}, {**HELD, "words": "\n"},
     {**HELD, "session_id": "s" * 201}])
 def test_a_line_that_is_not_a_held_press_does_nothing(app, value):

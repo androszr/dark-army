@@ -672,7 +672,8 @@ async def test_shutdown_leaves_a_queued_row_on_disk(world, monkeypatch):
 
 @pytest.mark.asyncio
 async def test_the_grok_confirmation_poll_does_not_hold_the_lane(world, monkeypatch):
-    from dark_army_daemon import grok_events, prompt_dialogs
+    from dark_army_daemon import grok_events
+    from dark_army_daemon.vtgrid import Screen
     d = world.d
     writes = []
 
@@ -682,26 +683,28 @@ async def test_the_grok_confirmation_poll_does_not_hold_the_lane(world, monkeypa
     d._pty = SimpleNamespace(
         write=lambda handle, text="", data=None: writes.append(
             data if data is not None else text) or True,
-        drain=drain, screen=lambda h: None, owns=lambda pid: None,
+        drain=drain, screen=lambda h: shown, owns=lambda pid: None,
         get=lambda h: None)
+    shown = Screen(80, 6)
+    shown.feed("  ┃  ›  List\r\n  ┃  │ ls\r\n  ┃  3 (●) Yes, proceed\r\n"
+               "  ┃  4 (○) No, reject (type to add feedback)".encode("utf-8"))
     monkeypatch.setattr(d, "_pty_handle_for", lambda sid, row=None: "h1")
     monkeypatch.setattr(d, "_pty_exited", lambda handle: False)
-    monkeypatch.setattr(prompt_dialogs, "grok_choice", lambda text, b: "1")
     state = {"pending": True}
     monkeypatch.setattr(grok_events, "permission_pending",
                         lambda path: state["pending"])
     monkeypatch.setattr(grok_events, "permission_request_mark",
                         lambda path: "mark-1")
     d._permission_requests["r1"] = {"via": "grok", "session_id": "s1",
-                                    "events_path": "x",
+                                    "events_path": "x", "ask_command": "ls",
                                     "ask_mark": "mark-1"}
     answer = asyncio.ensure_future(d.answer_permission("r1", "allow"))
     await asyncio.sleep(0.1)
-    assert writes == ["1"] and not answer.done()
+    assert writes == ["3"] and not answer.done()
     assert "s1" in d._answering        # the second press is still refused
     # The lane is free: raw keys for the terminal go straight through.
     assert d.terminal_stream_input("h1", b"y") == (True, "")
-    assert writes == ["1", b"y"]
+    assert writes == ["3", b"y"]
     state["pending"] = False
     assert await asyncio.wait_for(answer, 30) == (True, "")
     assert "s1" not in d._answering

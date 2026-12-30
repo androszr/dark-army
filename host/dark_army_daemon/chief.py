@@ -3951,6 +3951,15 @@ def merge_held_line(title, project, card_id: str, minutes: int,
         "Dark Army keeps trying.", 400)
 
 
+def answer_unsent_line(title: str, project: str, card_id: str,
+                       sentence: str) -> str:
+    """One line for an answer the agent has not had: the card, why, and where
+    the person sees it. Never the question or the answer."""
+    return (f"\u26a0 The person's answer on \u201c{_one_line(title, 60)}\u201d "
+            f"({project}) [{str(card_id)[:8]}] is not with its agent. "
+            f"{sentence} It stands under the person's Needs you.")
+
+
 def held_slot_line(due: list, details: dict) -> str:
     """The briefing line for card runs that hold a run place with no work.
     `details[key]` is `{title, project, card_id, who, reason, queued, limit,

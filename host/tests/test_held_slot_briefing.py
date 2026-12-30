@@ -203,7 +203,7 @@ async def test_rearms_on_a_new_run_of_the_same_card(daemon, monkeypatch):
 
 @pytest.mark.parametrize("what", [
     "waiting", "parked", "not_active", "backlog", "done", "bob", "lead",
-    "no_row", "no_session", "answer_waits"])
+    "no_row", "no_session", "answer_waits", "answer_kept"])
 @pytest.mark.asyncio
 async def test_what_is_not_named(daemon, monkeypatch, what):
     d, _ = daemon
@@ -227,6 +227,10 @@ async def test_what_is_not_named(daemon, monkeypatch, what):
     elif what == "no_session":
         card["session_id"] = ""
     elif what == "answer_waits":
+        card.update(decision_answer="a", decision_delivery="not_sent",
+                    link_state="live", decision_session_id=card["session_id"],
+                    answer_unsent=True)
+    elif what == "answer_kept":
         card.update(decision_answer="a", decision_delivery="held",
                     link_state="live", decision_session_id=card["session_id"])
     _, events, pushed, _ = _wire(d, monkeypatch, [card], category, row)

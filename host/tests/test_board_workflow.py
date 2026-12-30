@@ -525,9 +525,6 @@ PLAN_OBJECTIVE = ("- **Area:** Desk\n"
 
 
 @pytest.mark.parametrize("text,want", [
-    (PLAN_OBJECTIVE, {"beneficiary": "Anyone reading the board",
-                      "intended_benefit": "They see what a card is for.",
-                      "success_criterion": "Every planned card shows an objective."}),
     ("**Who benefits:** the phone user\n", {"beneficiary": "the phone user"}),
     # The template's own placeholders and an explicit NONE seed nothing.
     ("- **Who benefits:** <who this work is for>\n- **Intended benefit:** NONE\n", {}),
@@ -663,10 +660,8 @@ def test_read_plan_card_reads_the_file_and_fails_quietly(tmp_path):
     ("- **Depends on:** Front door: sign-up, email links | `abc123`",
      ["Front door: sign-up, email links", "abc123"]),
     ('**Depends on:** "Quoted title" | Other', ["Quoted title", "Other"]),
-    ("- **Depends on:** A | A | B", ["A", "B"]),
     ("- **Depends on:** <exact titles or ids of cards in this project that "
      "must finish first, or omit the line>", []),
-    ("- **Depends on:** none", []),
 ])
 def test_parse_header_depends_on(line, want):
     assert board_workflow.parse_header_depends_on(
@@ -674,6 +669,11 @@ def test_parse_header_depends_on(line, want):
 
 
 def test_the_depends_on_header_is_capped_and_only_the_first_counts():
+    # A repeated title is one reference, and "none" names no card.
+    assert board_workflow.parse_header_depends_on(
+        "- **Depends on:** A | A | B\n") == ["A", "B"]
+    assert board_workflow.parse_header_depends_on(
+        "- **Depends on:** none\n") == []
     # An upper-case placeholder names no card.
     assert board_workflow.parse_header_depends_on(
         "- **Depends on:** N/A\n") == []

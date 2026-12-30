@@ -134,7 +134,6 @@ def test_a_red_guard_set_blocks_a_reused_result(checkout, tmp_path, capsys):
 
 @pytest.mark.parametrize("answer,code", [
     ("RERUN files changed since the run\n", "1"),
-    ("REUSE /nowhere/gate.log\npassed: 3\n", "1"),
     ("REUSE /nowhere/gate.log\npassed: 3\n", "0"),
     ("Traceback (most recent call last):\n", "2"),
     ("REUSE\n", "0"),

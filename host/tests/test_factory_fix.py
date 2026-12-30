@@ -166,8 +166,17 @@ def test_a_damaged_record_reads_as_nothing():
     for data in (None, [], {"fixes": "x", "history": 3}, {"fixes": [1, {}]}):
         got = ff.read_file(data)
         assert got["fixes"] == {} and got["first_on"] == 0.0
-    state = ff.read_file({"fixes": [_rec(title="A")], "first_on": 5})
+    state = ff.read_file({"fixes": [_rec(title="A")], "first_on": 5, "pace": {
+        "day": "2026-12-28", "lines": ["a"], "say": ["b"],
+        "told": {"/r": {"at": 5, "middle": 9, "owner": "lead"}},
+        "cards": [{"id": "c", "root": "/r", "at": 5, "check_s": 1, "runs": 1,
+                   "mid_s": 1, "merge_s": 0}]}})
+    assert state["pace"]["told"]["/r"]["middle"] == 9.0
+    assert state["pace"]["cards"][0]["id"] == "c"
     assert ff.read_file(ff.dump_file(state)) == state
+    damaged = ff.read_file({"pace": {"cards": [1, {}], "told": [1],
+                                     "lines": 3}})["pace"]
+    assert damaged == ff.read_file(None)["pace"]
 
 
 def test_what_the_clients_draw_holds_no_path_or_commit():

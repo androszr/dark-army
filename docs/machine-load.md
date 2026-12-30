@@ -175,9 +175,18 @@ A whole run also counts and times itself against the test budget
   unknown runs use only the first, so two phone runs (one simulated iPhone)
   exclude each other by the kernel lock alone; host and panel runs take the
   second when it is free and Settings is at 2, else the first. A place is in use
-  when a shared `flock` on it fails. A run chooses and locks under a short
+  when the kernel says an exclusive lock is held on it (`F_GETLK`, which takes
+  nothing, so a program paused while asking holds no place; a shared `flock`
+  only if that cannot be asked). A run chooses and locks under a short
   `flock` on `<lock>.turn`, reading the live tickets first and the places
-  second. A second place or turn lock that cannot be opened, a read-only first
+  second. A run that has not had it for 60 s (`TURN_HELD`, from its first
+  failed try since it last did; until then it only freshens its ticket and
+  still tries every second) looks without it and then takes **both** places:
+  the first, then the second, neither of them waited for, or neither is kept.
+  It goes alone, its holder line in the first (`kind` empty) and the second's
+  file emptied, so a look that finds both in use and the second's line empty
+  reads one run. Nothing can start beside it, and a paused program that wakes
+  in the middle of its old look can take neither place. A second place or turn lock that cannot be opened, a read-only first
   place or no queue folder make a run unknown: first place only, and alone.
 - **The start rule.** Nothing going: it starts, whatever the Mac is doing.
   Otherwise it waits for one of these, in this order: a merge is being tested
@@ -202,7 +211,14 @@ A whole run also counts and times itself against the test budget
   is 2; anything but the number 1 or 2 is 1. Lowered while two go, both finish.
 - **Old copies** in card folders take only the first place and know no kind,
   guard or setting, so an old copy can start beside any new run in the second
-  place; only two phone runs never go together. A holder line without `kind` is read by its label
+  place; only two phone runs never go together. A copy from 26 Dec 2026 that has no
+  `TURN_HELD`, as a **waiter**, is still held up by a paused program until that
+  one moves or its own time runs out; its ticket goes stale, newer copies pass
+  it, and it returns to its place. As the **paused one** it is safe: it cannot
+  take a place while a passing run goes, unless it is paused in the instant its
+  own probe holds a shared lock, where the old hang remains for that copy.
+  Copies from before 26 Dec never use `.turn`, take the first place only and are
+  shut out by the kernel while a passing run goes. A holder line without `kind` is read by its label
   (`pytest*` host, `swift` panel, the rest unknown), and a dead pid is unknown.
   An old copy's phone run keeps its 900 s limit and counts as unknown, so no new
   run joins it.
@@ -227,7 +243,17 @@ A whole run also counts and times itself against the test budget
   order and never lets more than two runs in. A waiter holds a `flock`ed file
   `<time_ns>-<pid>` in `<lock>.queue/` that says its kind and folder, touches it each
   second and looks once a second. A dead waiter's ticket is
-  removed; one silent for 60 s (a suspended process) is passed over. A newcomer
+  removed; one silent for 60 s (a suspended process) is passed over, and stays
+  where it is. One suspended **inside its look** holds `<lock>.turn`: the runs
+  behind it each wait their own 60 s, then go one at a time in ticket order
+  (without the lock the order of two waiters can slip by one, the number going
+  cannot), each freeing its place about 2 s late because the record waits that
+  long for the lock. The paused one keeps its ticket and runs once when resumed.
+  **Not covered:** a program paused after it has locked a place is a run going,
+  and nothing tells them apart from outside: runs behind it say the line is
+  held up and wait until it moves or ends, or their hour runs out (exit 75,
+  place kept). Paused while writing the record is passed the same way. A
+  newcomer
   finding a free lock and live tickets queues behind them. No folder or no
   permission: one line says so and turns are taken without order. A card folder
   cut before this keeps its old copy of the tool: it shares the lock safely, but
@@ -239,7 +265,11 @@ A whole run also counts and times itself against the test budget
   on stderr, naming the earliest run still going. It repeats it every 60 s as
   `still waiting for ...`, and sooner (at most every 10 s) when the reason
   changes, and says
-  `acquired (label) after Nm Ns` when it gets in.
+  `acquired (label) after Nm Ns` when it gets in. A run that looks without the
+  turn lock says once `suite lock: another program has held up the line for
+  over a minute, so runs go one at a time`, and that is the reason in its wait
+  line in place of `this run goes alone`. In its first minute a new run behind a
+  paused program prints nothing: it has not looked yet.
 - **The timeout.** 3600 s (`--timeout`, or `DARK_ARMY_SUITE_LOCK_TIMEOUT`).
   Past it, or on `SIGTERM`, `SIGINT` or `SIGHUP` while waiting (one ignored at
   the start, as under `nohup`, stays ignored), the wrapper says
@@ -368,7 +398,9 @@ A whole run also counts and times itself against the test budget
   somebody's merge says `slowed_s`.
   Also `kind` when known, `place` (2 only) and `room_s` (seconds only the guard
   held it), and `key`, `joined` and `kept` on an ordinary run that joined the
-  line. It is appended and trimmed under `<lock>.turn`. A
+  line. A run that passed a held turn lock says `"no_turn": true`; a missing key
+  is no. It is appended and trimmed under `<lock>.turn` (waited for 2 s, then
+  appended without it and not trimmed). A
   recognised whole suite's row also says `"suite"` (`host`, `panel` or `phone`)
   and a phone test's `"phone": true`; a row without `phone` counts as a phone
   test when `device` is set. An
@@ -482,6 +514,44 @@ a run of an older copy of this tool while it holds a place (it would count the
 slowed time against itself). Simulator apps are started by `launchd` and are not
 slowed; their `xcodebuild` is.
 
+**Who keeps full speed: plays that already hold themselves back.** Model
+Trains' check plays start fewer of themselves while a merge is tested, so
+slowing them too made them pay twice (27 to 28 Dec 2026: 34 of 136 passed plays
+in runs slowed at some point took 1.7 times their usual time or more, 0 of 51 in
+runs never slowed). The list is closed and short (`SELF_LIMITED`): `node`
+running, as its second word,
+`…/model-trains/.worktrees/<folder>/scripts/play/run.mjs` or
+`…/scripts/look/speed.mjs` or `…/same.mjs`. **Only a command that takes one of
+the places it halves itself may be on it**, so any other `look` script is
+slowed. Only the play's own tree is left alone (the play,
+its browser, everything below); the shell and `pnpm` above it and the build or
+unit test beside it are slowed. A play started below work already slowed is born
+slow, so it is given full speed back at the next look (5 s, a little more on a
+loaded Mac). Its helpers whose parent has gone are remembered for the rest of
+the hold. `run.mjs start` (a hand-driven session, which takes no place) is
+slowed, and so is a leftover browser of a play Dark Army never saw. Words that
+cannot be read mean slowed. The words are read from the kernel at every look
+(`KERN_PROCARGS2`), never kept per pid: a shell becomes the play under the same
+pid and start time.
+
+`pnpm play` writes `node scripts/play/run.mjs <words>` over its own name
+(`process.title`, Model Trains' `scripts/elsewhere/ask.mjs`), so the program's
+name and first word are that whole line and what follows is leftovers. Such a
+line starting `node ` is split on spaces and judged by the same rules. The
+script is relative there, so a card folder with a space changes nothing; a title
+cut short, or naming a script by a path with a space, is slowed.
+
+**Watching it.** Before this landed, the last ten merges read (30 Dec 2026,
+`python3 tools/suite_line_report.py --merges 10 --since 2026-12-30T05:16:00`):
+`with the quiet: 10 merges, testing 8.0 min median, 2 with a red run`. After
+ten more merges, run it again with `--since` the landing time. Up to 3 min more
+in the median is accepted; past that, go back.
+
+**Going back.** Revert the merge of the card "Check plays keep full speed while
+Dark Army tests a merge". The next merge check already runs the old rule, with
+no rebuild. `quiet_merges: false` is **not** the way back: it stops slowing
+everybody.
+
 **The experiments** (27 Dec 2026, throwaway programs only, load 25 to 68).
 
 | Question | Answer |
@@ -547,7 +617,7 @@ key is renamed.
 
 | Card | Does | Does not |
 |---|---|---|
-| this one (7f2b6435) | slows what running cards of any project have going; owns the signal's shape | count or limit plays; touch model-trains |
+| this one (7f2b6435) | slows what running cards of any project have going, Model Trains' plays apart (*Who keeps full speed*); owns the signal's shape | count or limit plays; touch model-trains |
 | model-trains 943b32d3 | how many plays run: six, three while the signal stands (`front === true`, a live pid, `began` or `since` at most 3600 s old) | slow anything; change Dark Army |
 
 ## Sharing the long files
