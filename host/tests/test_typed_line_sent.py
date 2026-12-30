@@ -27,8 +27,8 @@ from dark_army_daemon.daemon import BobDaemon
 from dark_army_daemon.ptyhost import PtyHost
 from tests.fixtures import real_claude
 from tests.test_draft_keeps_apart import BoxPty, _events, _lead
-from tests.test_input_draft import (model_list, offer_one, offer_two, paint,
-                                    permission_prompt)
+from tests.test_input_draft import (model_list, noticed_list, offer_one,
+                                    offer_two, paint, permission_prompt)
 from tests.test_mission_control import checkout, daemon  # noqa: F401 — fixtures
 
 STALLING_BOX = Path(__file__).parent / "fixtures" / "stalling_box.py"
@@ -1318,14 +1318,21 @@ async def test_the_offer_over_the_box_is_closed_and_the_line_typed_once(
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("route", ["terminal", "send_text"])
+@pytest.mark.parametrize("window,route", [
+    (model_list, "terminal"), (noticed_list, "send_text")],
+    ids=["terminal", "send_text, a notice on its edge"])
 async def test_an_unknown_window_over_the_box_is_refused_every_byte(
-        daemon, monkeypatch, route):
-    d, pty, events = _windowed(daemon, monkeypatch, model_list)
+        daemon, monkeypatch, window, route):
+    d, pty, events = _windowed(daemon, monkeypatch, window)
     assert await _either(d, route, "3") == (
         False, dm.TERMINAL_WINDOW_REFUSAL)
     assert pty.writes == []
     assert _met(events) == [("other", "refused", 0)]
+    pty.windows = []                      # the person closes it
+    pty._draw("l1")
+    ok, _ = await _either(d, route, "3")
+    assert ok
+    assert pty.submitted == [("l1", "3")]
 
 
 @pytest.mark.asyncio
@@ -1422,3 +1429,59 @@ async def test_real_claude_offer_over_the_box(tmp_path):
     switch = tuple(dispatch.offer_off_argv([shutil.which("claude")])[1:])
     async with _asked_for_the_offer(tmp_path / "off", switch) as (d, run):
         assert d._window_over_box(run.handle) == ""
+        await _the_persons_own_windows(d, run)
+
+
+async def _the_persons_own_windows(d, run):
+    """What a person opens themselves: each takes no line. `/model` follows
+    deleted words at once, so their notice sits on its edge."""
+    def screen():
+        return run.host.screen(run.handle)
+
+    def box():
+        return input_draft.read(screen())
+
+    def edged():
+        screen().cursor                    # parses what is waiting
+        return any(row[0][0] == "\u2594" and any(
+            cell[0].isalpha() for cell in row) for row in screen().lines)
+
+    async def command(name):
+        run.host.write(run.handle, name)
+        await _until(lambda: box().state == input_draft.DRAFT
+                     and name in box().text, 20)
+        run.host.write(run.handle, "\r")
+
+    def text():
+        screen().cursor
+        return "\n".join("".join(c[0] for c in row) for row in screen().lines)
+
+    async def refused(closing):
+        await _until(lambda: d._window_over_box(run.handle) == "other", 20)
+        with steering.composing():
+            assert await d._terminal_line_input(
+                run.handle, "word0 is the answer", "s1") == (
+                    False, dm.TERMINAL_WINDOW_REFUSAL)
+        run.host.write(run.handle, closing)
+        if closing == "\x1b":
+            await _until(lambda: box().state == input_draft.EMPTY
+                         or "esc to close" in text(), 20)
+            if box().state != input_draft.EMPTY:
+                run.host.write(run.handle, closing)
+        await _until(lambda: box().state == input_draft.EMPTY, 20)
+
+    await command("/config")
+    # `/config` takes two: the first only leaves its search field.
+    await refused("\x1b")
+    run.host.write(run.handle, "words to delete")
+    await _until(lambda: box().state == input_draft.DRAFT, 20)
+    run.host.write(run.handle, "\x15")
+    await _until(lambda: box().state == input_draft.EMPTY, 20)
+    await command("/model")
+    await _until(edged, 20)
+    await refused("\x1b")
+    run.host.write(run.handle, "\x12")        # the history search
+    await refused("\x1b")
+    run.host.write(run.handle, "\x0f")        # the full transcript
+    await refused("\x0f")
+    assert run.prompts() == []
