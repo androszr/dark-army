@@ -9,10 +9,12 @@ event and the state it must leave behind.
 import asyncio
 import json
 import time
+from datetime import datetime, timezone
 import pytest
 from unittest.mock import MagicMock, patch
 
 from dark_army_daemon import grok_roster
+from tests.typing_seam import foreign_terminal
 from dark_army_daemon import session_stats as ss
 from dark_army_daemon.agents_poll import AgentRecord
 from dark_army_daemon.daemon import (
@@ -381,12 +383,13 @@ def test_a_session_long_quiet_before_the_restart_is_not_brought_back(tmp_path):
 
 
 @pytest.mark.parametrize("row", [
-    _now("idle", turn_asked=True, asked_chief=True),
-    _now("working", turn_parked_at=time.time(), turn_closing="ask",
-         asked_chief=True),
+    # Stamped when the test runs: a long run reaches it past staleness.
+    lambda: _now("idle", turn_asked=True, asked_chief=True),
+    lambda: _now("working", turn_parked_at=time.time(), turn_closing="ask",
+                 asked_chief=True),
 ], ids=["asked", "parked"])
 def test_a_lead_that_asked_the_chief_agent_does_not_stop_the_start(tmp_path, row):
-    d = _saved(tmp_path, {"sessions": {"lead": {**row, "origin": "mission"}}})
+    d = _saved(tmp_path, {"sessions": {"lead": {**row(), "origin": "mission"}}})
     assert "lead" in d._session_states
 
 
@@ -1202,14 +1205,6 @@ async def test_the_hook_carries_the_question_the_transcript_has_not_written():
 
 
 @pytest.mark.asyncio
-async def test_the_answer_clears_it():
-    d = _daemon()
-    await _ask(d)
-    await _send(d, _tool("tool_done", "AskUserQuestion", "s1"))
-    assert "s1" not in d._pending_questions
-
-
-@pytest.mark.asyncio
 async def test_a_companion_permission_event_does_not_clear_it():
     """Claude Code fires PermissionRequest for AskUserQuestion itself, a few
     milliseconds behind the PreToolUse that set the slot (see
@@ -1254,39 +1249,6 @@ async def test_a_permission_event_for_another_tool_still_clears_it():
     d = _daemon()
     await _ask(d)
     await _send(d, _tool("permission", "Bash", "s1"))
-    assert "s1" not in d._pending_questions
-
-
-@pytest.mark.asyncio
-async def test_any_other_tool_call_clears_it():
-    """A dialog cannot be up while the model is running a tool: the answer was
-    given, and only a missed PostToolUse hid it."""
-    d = _daemon()
-    await _ask(d)
-    await _send(d, _tool("tool_use", "Bash", "s1"))
-    assert "s1" not in d._pending_questions
-
-
-@pytest.mark.asyncio
-async def test_a_typed_prompt_and_a_new_session_clear_it():
-    d = _daemon()
-    await _ask(d)
-    await _send(d, {"event": "dismiss", "session_id": "s1",
-                             "hook": "UserPromptSubmit"})
-    assert "s1" not in d._pending_questions
-    await _ask(d)
-    await _send(d, _start("s1"))
-    assert "s1" not in d._pending_questions
-
-
-@pytest.mark.asyncio
-async def test_a_second_question_replaces_the_first_even_unreadable():
-    """An installed hook handler older than this daemon sends no payload. The
-    slot is emptied anyway — the previous question standing under a new dialog
-    would send somebody to answer the wrong thing."""
-    d = _daemon()
-    await _ask(d)
-    await _send(d, _tool("tool_use", "AskUserQuestion", "s1"))
     assert "s1" not in d._pending_questions
 
 
@@ -1758,3 +1720,303 @@ def test_stuck_repeats_survives_a_sessions_json_round_trip_and_defaults_to_zero(
     loaded = session_store.load_sessions(path)
     assert loaded["s1"]["stuck_repeats"] == 4
     assert int(loaded["s2"].get("stuck_repeats") or 0) == 0
+
+
+# --- An open question stays listed until something proves it is gone --------
+
+
+def _asks(tool_id="toolu_01", count=1):
+    questions = [{"text": f"Question {n}?", "options": ["A", "B"],
+                  "header": "H", "id": tool_id, "index": n}
+                 for n in range(count)]
+    return _tool("tool_use", "AskUserQuestion", "one",
+                 question=questions[0], questions=questions)
+
+
+def _jsonl(path, *records):
+    with open(path, "a") as fh:
+        for record in records:
+            fh.write(json.dumps(record) + "\n")
+
+
+def _stamp(at=None):
+    return datetime.fromtimestamp(at or time.time(), timezone.utc).isoformat()
+
+
+def _asked_record(tool_id, at=None, count=1):
+    return {"type": "assistant", "timestamp": _stamp(at), "message": {
+        "id": "msg_" + tool_id, "model": "claude-opus-5", "content": [{
+            "type": "tool_use", "id": tool_id, "name": "AskUserQuestion",
+            "input": {"questions": [{
+                "question": f"Question {n}?", "header": "H",
+                "options": [{"label": "A"}, {"label": "B"}]}
+                for n in range(count)]}}]}}
+
+
+def _result_record(tool_id, **extra):
+    return {"type": "user", "timestamp": _stamp(), "message": {"content": [
+        {"type": "tool_result", "tool_use_id": tool_id, "content": "A",
+         **extra}]}}
+
+
+def _drawn(d, sid="one", category="waiting"):
+    stub = {"session_id": sid, "project": "shop", "state": "waiting",
+            "subagents": 0, "subagent_ids": [], "_category": category}
+    return d._enrich_agent_stubs([stub])
+
+
+def _drawn_id(d, sid="one"):
+    row = _drawn(d, sid)["waiting"][0]
+    return row["question"].get("id", "")
+
+
+def _bucket_later(d, sid="one"):
+    row = d._session_states[sid]
+    for clock in ("last_event_monotonic", "wait_stood_monotonic"):
+        if clock in row:
+            row[clock] -= 60
+    return d._reconciled_categories()[sid]
+
+
+def _listed(d, qid="toolu_01"):
+    assert d._session_states["one"]["state"] == "waiting"
+    assert d._pending_questions["one"]["id"] == qid
+    assert _drawn_id(d) == qid
+    assert d._wait_cause("one") == "question"
+    assert _bucket_later(d) == "waiting"
+
+
+#: What each event does to an open question when the session itself sends it:
+#: (message, a transcript is on file, verdict). A new event name in
+#: `_STATE_STEPS` has no row here and fails the walk.
+def _rows(message, plain, transcribed):
+    return ((message, False, plain), (message, True, transcribed))
+
+
+_UNREADABLE_ASK = _tool("tool_use", "AskUserQuestion", "one")
+_OWN_SAYS = {
+    "session_start": _rows(_start("one"), "ends", "ends"),
+    "tool_use": (_rows(_asks("toolu_02"), "replaces", "replaces")
+                 + _rows(_UNREADABLE_ASK, "unreadable", "unreadable")
+                 + _rows(_tool("tool_use", "Bash", "one"), "ends", "holds")),
+    "tool_done": (_rows(_tool("tool_done", "AskUserQuestion", "one"),
+                        "ends", "ends")
+                  + _rows(_tool("tool_done", "Bash", "one"), "ends", "holds")),
+    "permission": (_rows(_tool("permission", "AskUserQuestion", "one"),
+                         "holds", "holds")
+                   + _rows(_tool("permission", "Bash", "one"),
+                           "ends", "holds")),
+    "tool_failed": (
+        _rows(_tool("tool_failed", "AskUserQuestion", "one"), "ends", "ends")
+        + _rows(_tool("tool_failed", "Bash", "one"), "ends", "holds")),
+    "compact": _rows(_tool("compact", "", "one"), "holds", "holds"),
+    "add": _rows(_stop(), "ends", "ends"),
+    "dismiss": _rows(_prompt(), "ends", "ends"),
+    "subagent_start": _rows(_child("subagent_start", "h1"), "holds", "holds"),
+    "subagent_stop": _rows(_child("subagent_stop", "h1"), "holds", "holds"),
+}
+
+
+async def _walked(tmp_path, transcribed, message):
+    d = BobDaemon(sessions_path=tmp_path / f"{time.monotonic_ns()}.json")
+    path = ""
+    if transcribed:
+        path = str(tmp_path / "walk.jsonl")
+        open(path, "w").write(json.dumps(
+            {"type": "user", "message": {"content": "go"}}) + "\n")
+    d._claude_transcript = lambda sid: path
+    await _send(d, _start("one"), _asks())
+    d._session_states["one"]["transcript_path"] = path
+    await _send(d, message)
+    return d
+
+
+async def _verdict_holds(d, verdict):
+    if verdict == "holds":
+        _listed(d)
+        await _send(d, _asks("toolu_02"))
+        _listed(d, "toolu_02")
+    elif verdict == "replaces":
+        _listed(d, "toolu_02")
+    else:  # "ends" or "unreadable": no words are left standing
+        assert "one" not in d._pending_questions
+        assert _drawn_id(d) == ""
+
+
+@pytest.mark.asyncio
+async def test_no_event_hides_an_open_question(tmp_path):
+    for event in BobDaemon._STATE_STEPS:
+        for message, transcribed, verdict in _OWN_SAYS[event]:
+            d = await _walked(tmp_path, transcribed, message)
+            await _verdict_holds(d, verdict)
+            helper = dict(message, agent_id="h1")
+            d = await _walked(tmp_path, transcribed, helper)
+            await _verdict_holds(d, "holds")
+    for message, verdict in (
+            (_stop("StopFailure"), "ends"),
+            (_stop("Notification"), "holds"),
+            (_tool("permission", "", "one"), "holds"),
+            ({**_prompt(), "machine_prompt": True}, "holds")):
+        d = await _walked(tmp_path, True, message)
+        await _verdict_holds(d, verdict)
+    d = await _walked(tmp_path, False, {**_end(), "agent_id": "h1"})
+    await _verdict_holds(d, "holds")
+
+
+class _Terminal:
+    def __init__(self, monkeypatch):
+        self.keys = []
+
+        async def send(pid, tty, text, newline=True):
+            self.keys.append(text)
+            return {"matched": True, "sent": True, "terminalName": "zsh"}
+
+        monkeypatch.setattr(foreign_terminal(monkeypatch), "send_text", send)
+        monkeypatch.setattr("dark_army_daemon.daemon.QUESTION_KEY_GAP_SECONDS",
+                            0.0)
+
+
+def _a_live_process(monkeypatch, d):
+    monkeypatch.setattr(d, "_ensure_session_pid", lambda sid, st: 4242)
+    monkeypatch.setattr(d, "_process_started", lambda pid, provider: 1.0)
+
+
+def _pass(d, *sids):
+    """One regular snapshot pass, applied on the loop."""
+    stubs = [{"session_id": sid, "project": "shop", "state": "idle",
+              "subagents": 0, "subagent_ids": [], "_category": "sleeping"}
+             for sid in sids]
+    snapshot = d._enrich_agent_stubs(stubs)
+    d._apply_question_facts(snapshot)
+    return snapshot
+
+
+def _seen_long_enough(d):
+    for sid, (ask, since) in list(d._ask_seen.items()):
+        d._ask_seen[sid] = (ask, since - 11.0)
+
+
+@pytest.mark.asyncio
+async def test_the_evening_of_29_december(tmp_path, monkeypatch):
+    path = tmp_path / "sessions.json"
+    d = BobDaemon(sessions_path=path)
+    await _send(d, _asks(count=2))
+    since = d._card_raised_at["one"][0]
+    await _send(d,
+                _tool("tool_use", "Bash", "one", agent_id="h1"),
+                _tool("tool_failed", "Bash", "one", agent_id="h1"),
+                _tool("tool_use", "SubagentHandback", "one", agent_id="h1"))
+    assert d._session_states["one"]["state"] == "waiting"
+    assert len(d._pending_questions["one"]["questions"]) == 2
+    assert d._card_raised_at["one"][0] == since     # called once
+
+    # The same evening as the old build left it on disk, beside a quiet
+    # hosted session whose question is still up.
+    files = {sid: str(tmp_path / f"{sid}.jsonl") for sid in ("one", "quiet")}
+    _jsonl(files["one"], _asked_record("toolu_01", count=2))
+    _jsonl(files["quiet"], _asked_record("toolu_09", count=2))
+    from dark_army_daemon.session_store import save_sessions
+    save_sessions({
+        "one": {"state": "working", "last_event": time.time(),
+                "transcript_path": files["one"]},
+        "quiet": {"state": "confused", "last_event": time.time() - 90000,
+                  "transcript_path": files["quiet"], "hosted": True},
+    }, path)
+    d = BobDaemon(sessions_path=path)
+    monkeypatch.setattr(d, "_hosted_and_running", lambda sid: True)
+    assert d._readmit_hosted_quiet_sessions() == ["quiet"]
+    d._claude_transcript = lambda sid: files[sid]
+    _a_live_process(monkeypatch, d)
+    terminal = _Terminal(monkeypatch)
+    _pass(d, "one", "quiet")
+    _seen_long_enough(d)
+    _pass(d, "one", "quiet")
+    assert d._session_states["one"]["state"] == "waiting"
+    assert d._session_states["quiet"]["state"] == "waiting"
+    ok, detail = await d.answer_questions("one", "toolu_01", [[1], [1]])
+    assert ok, detail
+
+    async def delivered(lead, said):
+        return None
+
+    monkeypatch.setattr(d, "_lead_may_deliver", lambda lead: "")
+    monkeypatch.setattr(d, "_lead_delivered", delivered)
+    ok, detail = await d._answer_questions_now(
+        "quiet", "toolu_09", [[0], [0]], lead={"lead": "la"})
+    assert ok, detail
+    assert terminal.keys == ["2", "2", "\r", "1", "1", "\r"]
+
+
+@pytest.mark.asyncio
+async def test_the_transcript_settles_or_relists_a_question(
+        tmp_path, monkeypatch):
+    path = str(tmp_path / "t.jsonl")
+    d = _daemon(one=_now("working", transcript_path=path))
+    d._claude_transcript = lambda sid: path
+    _a_live_process(monkeypatch, d)
+    _jsonl(path, _asked_record("toolu_01"))
+
+    # Hidden: put back once it has been seen for ten seconds, not before.
+    _pass(d, "one")
+    assert d._session_states["one"]["state"] == "working"
+    _seen_long_enough(d)
+    snapshot = _pass(d, "one")
+    assert d._session_states["one"]["state"] == "waiting"
+    assert d._pending_questions["one"]["id"] == "toolu_01"
+    assert d._wait_cause("one") == "question"
+    assert not [k for rows in snapshot.values() for row in rows
+                for k in row if k.startswith("_question")]
+
+    # A parallel call of its own: the file still has the ask open.
+    await _send(d, _tool("tool_use", "Bash", "one"))
+    _pass(d, "one")
+    assert d._session_states["one"]["state"] == "waiting"
+    assert "one" in d._pending_questions
+
+    # Answered in the file.
+    _jsonl(path, _result_record("toolu_01"))
+    _pass(d, "one")
+    assert d._session_states["one"]["state"] == "working"
+    assert "one" not in d._pending_questions
+    assert d._session_states["one"]["ask_closed"] == "toolu_01"
+
+    # A second ask, rejected.
+    await _send(d, _asks("toolu_02"))
+    _jsonl(path, _asked_record("toolu_02"),
+           _result_record("toolu_02", is_error=True))
+    _pass(d, "one")
+    assert d._session_states["one"]["state"] == "idle"
+    assert "one" not in d._pending_questions
+
+    # Killed and resumed: the dialog died with the process.
+    _jsonl(path, _asked_record("toolu_03", at=time.time() - 100))
+    await _send(d, _start("one", source="resume"))
+    d._session_states["one"]["transcript_path"] = path
+    _pass(d, "one")
+    _seen_long_enough(d)
+    _pass(d, "one")
+    assert d._session_states["one"]["state"] != "waiting"
+    assert "one" not in d._pending_questions
+
+    # Dismissed while a helper is still out.
+    await _send(d, _child("subagent_start", "h1"), _asks("toolu_04"), _stop())
+    assert d._session_states["one"]["state"] == "working"
+    assert "one" not in d._pending_questions
+
+    # Dropped on doubt, then the file has it open after all: listed again,
+    # aged by its own ask and not by an earlier one's.
+    d._session_states["one"].update(ask_at=1.0, ask_at_id="toolu_04")
+    await _send(d, _asks("toolu_05"))
+    d._session_states["one"]["ask_at"] = 1.0
+    d._session_states["one"]["ask_at_id"] = "toolu_04"
+    await _send(d, _tool("tool_use", "Bash", "one"))
+    _pass(d, "one")
+    assert "one" not in d._pending_questions
+    assert d._session_states["one"].get("ask_closed") != "toolu_05"
+    _jsonl(path, _asked_record("toolu_05"))
+    _pass(d, "one")
+    _seen_long_enough(d)
+    _pass(d, "one")
+    assert d._session_states["one"]["state"] == "waiting"
+    assert d._pending_questions["one"]["id"] == "toolu_05"
+    assert d._session_states["one"]["ask_at"] > 1.0

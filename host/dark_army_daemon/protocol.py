@@ -272,8 +272,8 @@ def _on_tool_start(hook: dict, seen: dict) -> dict:
         msg["agent_id"] = str(helper)
     if not is_ask_user_question(tool):
         return msg
-    # A dialog's words exist nowhere else in time: the transcript records the
-    # asking turn only once it has been answered, so they ride this message.
+    # A dialog's words may exist nowhere else in time: the transcript can
+    # record the asking turn late, so they ride this message.
     asked = questions_from_tool_input(
         _hook_get(hook, "tool_input", "toolInput", default=None),
         str(_hook_get(hook, "tool_use_id", "toolUseId") or ""),
