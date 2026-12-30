@@ -1152,7 +1152,7 @@ START_PROJECT_MAX_LINES = board.MAX_QUEUED_PER_PROJECT
 def _start_project_report(started: int, queued: int, already: int,
                           skips: list, remaining: int = 0,
                           remaining_reason: str = "",
-                          max_cards: int = 0) -> str:
+                          max_cards: int = 0, left_full: int = 0) -> str:
     """What one press of START PROJECT answers, in words. Pure.
 
     `_queue_reason`'s rule one gesture up: the sentences a person reads about
@@ -1174,13 +1174,16 @@ def _start_project_report(started: int, queued: int, already: int,
     is composed here. `remaining_reason` is a token rather than prose for the
     same one-place reason — `"cap"` for the batch's own bound, `"queue_full"`
     for the store's ceiling — so an unwalked tail is explained in one voice.
+    `left_full` counts walked cards left for a full queue when `remaining` is
+    the batch's own bound: two reasons, two lines.
     """
     moving = max(0, int(started or 0)) + max(0, int(queued or 0))
     waiting = max(0, int(already or 0))
     skips = list(skips or [])
     left = len(skips)
     remaining = max(0, int(remaining or 0))
-    if not moving and not waiting and not left and not remaining:
+    left_full = max(0, int(left_full or 0))
+    if not moving and not waiting and not left and not remaining + left_full:
         return "nothing here to start"
     terms = []
     if moving:
@@ -1195,15 +1198,15 @@ def _start_project_report(started: int, queued: int, already: int,
         lines.append(f"{name} \u2014 {str(detail or '').strip()}")
     if left > START_PROJECT_MAX_LINES:
         lines.append(f"\u2026and {left - START_PROJECT_MAX_LINES} more")
-    if remaining:
-        cards = "card" if remaining == 1 else "cards"
-        if remaining_reason == "queue_full":
-            lines.append(f"{remaining} more Backlog {cards} left where they "
-                         "were: this project's queue is full")
-        else:
-            lines.append(f"{remaining} more Backlog {cards} left where they "
-                         "were: one press walks at most "
-                         f"{max(1, int(max_cards or 1))}")
+    tails = [(left_full, "queue_full"), (remaining, remaining_reason)]
+    for count, reason in tails:
+        if not count:
+            continue
+        cards = "card" if count == 1 else "cards"
+        why = ("this project's queue is full" if reason == "queue_full" else
+               f"one press walks at most {max(1, int(max_cards or 1))}")
+        lines.append(f"{count} more Backlog {cards} left where they were: "
+                     f"{why}")
     return "\n".join(lines)
 
 
@@ -1261,12 +1264,17 @@ def _already_queued_reason(position: int, autostart: bool) -> str:
     The position is the card's place in the drain's own ordering
     (`board_queue.line_order`, the number the Queue column draws), never a
     second count: a number the drain will
-    not act on is worse than no number. `MAX_QUEUED_PER_PROJECT` is 20, so the
-    words run out exactly where the queue does; the numeric tail beyond that
-    is defensive rather than expected.
+    not act on is worse than no number. The words run to
+    `MAX_QUEUED_PER_PROJECT`; a line may be longer (waiting cards, and waits
+    that ended), and past the words the number carries its own suffix.
     """
     n = max(1, int(position or 1))
-    ordinal = _ORDINALS[n - 1] if n <= len(_ORDINALS) else f"{n}th"
+    if n <= len(_ORDINALS):
+        ordinal = _ORDINALS[n - 1]
+    else:
+        suffix = ("th" if n % 100 in (11, 12, 13)
+                  else {1: "st", 2: "nd", 3: "rd"}.get(n % 10, "th"))
+        ordinal = f"{n}{suffix}"
     tail = ("Dark Army will start it when a place frees up" if autostart
             else "press Start when a place frees up")
     return f"Already queued — {ordinal} in line for this project; {tail}"

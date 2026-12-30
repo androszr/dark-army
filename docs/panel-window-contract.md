@@ -785,7 +785,7 @@ moved on since, the chat follows. macOS 14 keeps the foot row's signal. A button
 ## The Queue column
 
 A queued card (`queue_state`) keeps its stored column and is drawn in **Queue**, between Backlog and In progress, on both boards. The Mac composes what each
-line says: `queue_place` (1 = next, per project), `queue_ready`, `queue_wait`, and `board.queue_lines` (queued of the limit, places taken). The order is
+line says: `queue_place` (1 = next, per project), `queue_ready`, `queue_wait`, and `board.queue_lines` (queued of the limit, the waiting cards as a number of their own, places taken). The order is
 `board_queue.line_order`, the drain's own: ready scouts, ready code, then the cards that cannot start, so **the lowest card that can start is the next one**.
 `queue_column_supported` absent (an older Mac) draws the board as before.
 
