@@ -86,9 +86,9 @@ taking `main` in conflicts with one, keep `main`'s side and fit the card to it.
   files with a faster clock are listed, with the reason, in the test.
 - **A card that did not change is not redrawn**, in the Queue as in every
   column (`BoardQueueCell.equatable()`, and `columnPlaces` answers a queued card
-  at once so comparing stays cheap). Every queued card is drawn, and one changed
-  card on a board of 828 cards with 20 queued redrew all 20: 1,955 million
-  instructions against 707 with the check (29 Dec 2026, lines view).
+  at once so comparing stays cheap). Without the check, one changed card on a
+  board of 828 cards with 20 queued redrew all 20 queued lines: 1,955 million
+  instructions against 707 with it (29 Dec 2026, lines view).
 - Epics hidden, measured (29 Dec 2026, one Mac, one run, 828 made-up cards in
   the live board's proportions, optimised build, millions of instructions,
   shown then hidden, best of three). Lines: open 7,780 and 2,681, ten scroll
@@ -98,7 +98,11 @@ taking `main` in conflicts with one, keep `main`'s side and fit the card to it.
   scrolled frame, however far away, and the board has one per epic tray. A
   tray of closed lines more than a screen away is `NearbyLines`' blank of
   exactly its height. On a board of 796 cards and 105 epics, in instructions:
-  opening Backlog 56% cheaper, clearing a search 54%, a scroll step 36%.
+  opening Backlog 56% cheaper, clearing a search 54%, a scroll step 36%. The
+  Queue's lines too, but once drawn they stay: on a board of 828 cards with 20
+  queued, opening again cost 2,960 million instructions against 4,276 and
+  switching project 3,937 against 6,000; leaving again made ten scroll steps
+  2,845 against 2,283 (29 Dec 2026, scratch builds).
 - **A custom layout answers for its alignment.** `BoardBeside` returns nil;
   SwiftUI's default measured the whole Board to answer.
 - **A refused press waits for a change.** A held Review & merge press is tried

@@ -127,6 +127,76 @@ final class BoardQueueRowTests: XCTestCase {
         client.snapshot.board = board(queue(41))
         settle(host)
         XCTAssertEqual(try XCTUnwrap(far.values[many[0].id]).minY, next.minY, accuracy: 1)
+
+        try assertAFarQueueIsEmptySpaceUntilItIsNeeded()
+    }
+
+    /// Under sixty Backlog lines the Queue's lines are not built, and
+    /// take the same room. One that asks or is chosen is built and gone to;
+    /// once seen they stay; another project's board starts afresh.
+    @MainActor
+    private func assertAFarQueueIsEmptySpaceUntilItIsNeeded() throws {
+        let queued = queue(6)
+        let backlog = (100..<160).map { card($0, place: nil) }
+        BoardQueueCell.drawnPlaces = [:]
+        let (window, host, _, _, state) = mount(
+            board(queued + backlog + [card(1, project: "beta", place: nil)]))
+        defer { window.close() }
+        func scrollers(_ view: NSView) -> [NSScrollView] {
+            ((view as? NSScrollView).map { [$0] } ?? []) + view.subviews.flatMap(scrollers)
+        }
+        func scroller() throws -> NSScrollView {
+            try XCTUnwrap(scrollers(host).max {
+                ($0.documentView?.frame.height ?? 0) < ($1.documentView?.frame.height ?? 0)
+            })
+        }
+        func length() throws -> CGFloat { try XCTUnwrap(scroller().documentView).frame.height }
+        let room = try length()
+        XCTAssertGreaterThan(room, 60 * BoardCardView.lineHeight)
+        XCTAssertEqual(BoardQueueCell.drawnPlaces, [:], "the far Queue drew its lines")
+
+        state.askCard(BoardCardAsk(cardId: queued[0].id, verb: .remove))
+        XCTAssertTrue(PumpWait.until {
+            BoardQueueCell.drawnPlaces[queued[0].id] != nil
+                && window.childWindows?.isEmpty == false
+        }, "the far queued card's question was not asked at its line")
+        state.cardAsk = nil
+        settle(host, turns: 10)
+
+        state.projectFilter = ["beta"]
+        settle(host, turns: 10)
+        BoardQueueCell.drawnPlaces = [:]
+        state.projectFilter = []
+        settle(host)
+        XCTAssertEqual(try scroller().contentView.bounds.minY, 0, accuracy: 1)
+        XCTAssertEqual(BoardQueueCell.drawnPlaces, [:], "switching project drew the far Queue")
+
+        // The keys go straight to the Queue, whose line has no place yet.
+        state.pick.choose(backlog[0].id)
+        state.keyPresses.send(.move(.right))
+        if state.pick.chosen != queued[5].id { state.keyPresses.send(.move(.left)) }
+        XCTAssertEqual(state.pick.chosen, queued[5].id)
+        let clip = try scroller().contentView
+        XCTAssertTrue(PumpWait.until { clip.bounds.minY > 0 },
+                      "the chosen queued line was left out of sight")
+        settle(host)
+        XCTAssertEqual(try length(), room, "the board's length moved under the reader")
+
+        state.pick.choose(backlog[0].id)
+        settle(host)
+        BoardQueueCell.bodyEvaluations = 0
+        for y in [0, room - clip.bounds.height] {
+            clip.scroll(to: NSPoint(x: 0, y: y))
+            try scroller().reflectScrolledClipView(clip)
+            settle(host)
+        }
+        XCTAssertEqual(BoardQueueCell.bodyEvaluations, 0, "the Queue's lines were drawn anew")
+        XCTAssertEqual(try length(), room, "the board's length moved under the reader")
+        state.refuse(queued[0].id, "the folder is busy")
+        XCTAssertTrue(PumpWait.until {
+            host.layoutSubtreeIfNeeded()
+            return ((try? length()) ?? 0) > room
+        }, "a queued card's refusal took no room")
     }
 
     /// With a full Queue, an update redraws the queued cards it changed and
@@ -147,17 +217,17 @@ final class BoardQueueRowTests: XCTestCase {
                 var snapshot = Snapshot()
                 snapshot.board = shown
                 client.apply(snapshot, normalized: "board \(serial)", via: "test")
-                settle(host)
             }
             /// The ids of the queued cards `change` redrew.
             func redrawn(_ change: () -> Void) -> Set<String> {
                 BoardQueueCell.bodyEvaluations = 0
                 BoardQueueCell.drawnPlaces = [:]
                 change()
-                settle(host)
+                settle(host, turns: 20)
                 return Set(BoardQueueCell.drawnPlaces.keys)
             }
             publish()
+            settle(host)
             let ids = cards.prefix(24).map(\.id)
             let how = compact ? "lines" : "columns"
 
@@ -250,14 +320,26 @@ final class BoardQueueRowTests: XCTestCase {
     @MainActor
     func testTilesOnOrOffIsOneCardPerLineAndItsTitleTakesTheFreeRoom() throws {
         for compact in [true, false] {
-            var cards = queue(3)
+            // `Next`, a long title, a mark and a card that waits.
+            var cards = queue(4)
             cards[1].title = String(repeating: "Count the demo marbles again ", count: 6)
             cards[1].priority = "97"
+            cards[2].decisionDue = true
+            cards[3].queueReady = false
+            cards[3].queueWait = String(repeating: "Waits for another card ", count: 6)
             let (window, _, frames, _, _) = mount(board(cards), compact: compact)
             defer { window.close() }
             let drawn = try cards.map { try XCTUnwrap(frames.values[$0.id]) }
             XCTAssertEqual(Set(drawn.map { Int($0.minX) }).count, 1)
-            XCTAssertEqual(Set(drawn.map { Int($0.minY) }).count, 3)
+            XCTAssertEqual(Set(drawn.map { Int($0.minY) }).count, 4)
+            // A far Queue keeps `count * lineHeight` of room, so each drawn
+            // line, and the four together, must be exactly that tall.
+            if compact {
+                XCTAssertEqual(drawn.map(\.height),
+                               Array(repeating: BoardCardView.lineHeight, count: 4))
+                XCTAssertEqual(drawn.reduce(drawn[0]) { $0.union($1) }.height,
+                               4 * BoardCardView.lineHeight)
+            }
             let title = try XCTUnwrap(frames.values["title:\(cards[1].id)"])
             XCTAssertGreaterThan(title.width, drawn[1].width * 0.6)
         }
