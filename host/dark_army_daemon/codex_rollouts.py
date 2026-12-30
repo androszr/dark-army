@@ -28,7 +28,7 @@ from psutil._psposix import get_terminal_map
 
 _PSUTIL_PROCESS_TYPE = psutil.Process
 
-from . import usage_hold
+from . import process_table, usage_hold
 from .session_stats import (
     AgentInfo, SessionStats, _tail_prose, _collapse_prose, _TLDR_RE,
     _ACTIONS_RE, _parse_actions, _work_report, MAX_SUMMARY_CHARS, questions_from_tool_input,
@@ -1005,9 +1005,9 @@ def _process_snapshot() -> Optional[list[object]]:
         # Refresh once before process_iter materializes its terminal fields;
         # exact journal/PID/tty revalidation still applies to every candidate.
         get_terminal_map.cache_clear()
-        return list(psutil.process_iter(
-            ["pid", "name", "exe", "cwd", "create_time", "cmdline", "terminal"]
-        ))
+        # Only what rules a program in or out; `_process_field` reads the
+        # rest live, for the few that can be a Codex.
+        return list(process_table.process_iter(["pid", "exe", "create_time"]))
     except (OSError, PermissionError, psutil.Error):
         return None
 
@@ -1038,6 +1038,13 @@ def invalidate_process_snapshot() -> None:
     global _PROCESS_SNAPSHOT
     with _CACHE_LOCK:
         _PROCESS_SNAPSHOT = None
+
+
+def _can_be_codex(executable: str) -> bool:
+    """Only a `codex` binary or the Node launcher of one passes the title
+    rules, so every other program is left unread."""
+    name = Path(executable).name
+    return name == "codex" or name.lower() in ("node", "nodejs")
 
 
 def _normalise_tty(value) -> str:
@@ -1149,6 +1156,21 @@ def _shared_classification(process_list, kind: str, classify) -> list:
     return list(found)
 
 
+def _classify_holders(process_list, realpaths: dict) -> list:
+    """The processes whose executable does not rule them out as a Codex."""
+    out = []
+    for proc in process_list:
+        try:
+            exe = str(_process_field(proc, "exe") or "")
+        except (AttributeError, OSError, TypeError, ValueError, psutil.Error):
+            exe = ""
+        if exe and (Path(_realpath(exe, realpaths)).name != "codex"
+                    or ".app/contents/" in exe.lower()):
+            continue
+        out.append(proc)
+    return out
+
+
 def _title_processes(processes=None) -> list[_CodexTitleProcess]:
     """Safe Codex CLI terminals, separate from process-control authority."""
     process_list = process_snapshot_shared() if processes is None else processes
@@ -1163,6 +1185,8 @@ def _classify_title(process_list, realpaths: dict) -> list[_CodexTitleProcess]:
         try:
             pid = int(_process_field(proc, "pid") or getattr(proc, "pid", 0) or 0)
             executable = _realpath(str(_process_field(proc, "exe") or ""), realpaths)
+            if not _can_be_codex(executable):
+                continue
             cwd = str(_process_field(proc, "cwd") or "")
             created = float(_process_field(proc, "create_time"))
             argv = tuple(str(arg) for arg in (_process_field(proc, "cmdline") or ()))
@@ -1406,12 +1430,16 @@ def resolve_navigation_proofs(roots, processes=None, *, uncertain=None) -> dict[
     candidates = _title_processes(observed)
     known = {id(item.process) for item in candidates}
     uncertain_cwds = set()
-    for proc in observed:
+    # The executable rules most programs out, once per scan, before a name is
+    # asked of any.
+    for proc in _shared_classification(observed, "holders", _classify_holders):
         if id(proc) in known:
             continue
         # A skipped unreadable native process could be a competing holder.
         try:
             name = str(_process_field(proc, "name") or "")
+        except psutil.NoSuchProcess:
+            continue  # gone since the walk: it holds nothing
         except (AttributeError, OSError, TypeError, ValueError, psutil.Error):
             name = ""
         if name and name != "codex":
@@ -1425,6 +1453,8 @@ def resolve_navigation_proofs(roots, processes=None, *, uncertain=None) -> dict[
             if argv and not _is_tui_invocation(argv):
                 continue
             cwd = str(_process_field(proc, "cwd") or "")
+        except psutil.NoSuchProcess:
+            continue
         except (OSError, TypeError, ValueError, psutil.Error):
             cwd = ""
         uncertain_cwds.add(cwd)
@@ -1716,8 +1746,7 @@ def _native_processes(processes=None) -> list[tuple[object, CodexProcessIdentity
     """Fully introspected standalone native Codex processes, fail-closed."""
     if processes is None:
         try:
-            processes = psutil.process_iter(
-                ["pid", "exe", "cwd", "create_time", "cmdline"])
+            processes = process_table.process_iter(["pid", "exe", "create_time"])
         except (OSError, PermissionError, psutil.Error):
             return []
     try:
@@ -1735,6 +1764,8 @@ def _classify_native(process_list, realpaths: dict) -> list[tuple[object, CodexP
         try:
             pid = int(_process_field(proc, "pid") or getattr(proc, "pid", 0) or 0)
             executable = _realpath(str(_process_field(proc, "exe") or ""), realpaths)
+            if Path(executable).name != "codex":
+                continue
             cwd = str(_process_field(proc, "cwd") or "")
             created = float(_process_field(proc, "create_time"))
             argv = tuple(str(arg) for arg in (_process_field(proc, "cmdline") or ()))
@@ -1770,16 +1801,26 @@ def _classify_unreadable(process_list, realpaths: dict) -> list[tuple[object, ob
     out = []
     for proc in process_list:
         facts = {}
-        for field_name in ("exe", "name", "cwd", "cmdline"):
+
+        def read(field_name):
             try:
                 facts[field_name] = _process_field(proc, field_name)
+            except psutil.NoSuchProcess:
+                raise
             except (OSError, TypeError, ValueError, psutil.Error):
                 facts[field_name] = None
-        exe = str(facts["exe"] or "")
+
+        try:
+            read("exe")
+            exe = str(facts["exe"] or "")
+            if exe and (Path(_realpath(exe, realpaths)).name != "codex"
+                        or ".app/contents/" in exe.lower()):
+                continue
+            for field_name in ("name", "cwd", "cmdline"):
+                read(field_name)
+        except psutil.NoSuchProcess:
+            continue  # gone since the walk: not evidence about any root
         name = str(facts["name"] or "")
-        if exe and (Path(_realpath(exe, realpaths)).name != "codex"
-                    or ".app/contents/" in exe.lower()):
-            continue
         if not exe and name and name != "codex":
             continue
         argv = tuple(facts["cmdline"] or ())

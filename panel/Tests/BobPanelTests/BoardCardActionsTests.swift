@@ -475,5 +475,8 @@ final class BoardCardActionsTests: XCTestCase {
         // A goal's cards stand among the others; those that wait, above them.
         XCTAssertEqual(d.actions.facts(cards[2]).column.map(\.id), ["a", "g", "b"])
         XCTAssertEqual(d.actions.facts(cards[3]).column.map(\.id), ["w"])
+        // Under another order there is no place to move by hand.
+        d.state.sort = .name
+        XCTAssertEqual(d.actions.facts(cards[2]).column.count, 0)
     }
 }

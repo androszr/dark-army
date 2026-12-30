@@ -64,6 +64,8 @@ struct BoardView: View {
     @State private var dragged = ""
     /// Done sorted by newest, for this visit.
     @State private var newestFirst = false
+    /// Each stage's last sort.
+    @StateObject private var sortMemos = PhoneSortMemos()
     @State private var ask: LookAsk?
     /// Done's clear: the scope asked about, the one sent, and why not.
     @State private var askedClear: ClearDoneScope?
@@ -139,6 +141,8 @@ struct BoardView: View {
                 }
                 // A card that joins at the top moves nothing being read.
                 .onChange(of: queueCount) { _, _ in
+                    // A sorted Queue opens at its top and stays put.
+                    guard board.ranksByHand else { return }
                     // Only where the list can say it stands at its end.
                     if #available(iOS 18.0, *), shownStage == .queue, spot.atEnd {
                         land(proxy)
@@ -244,14 +248,16 @@ struct BoardView: View {
             scope: name.isEmpty ? "all" : "one", scrolled: spot.down)
     }
 
-    /// A stage is read from its top, Queue from its bottom, where Next is.
+    /// A stage is read from its top, Queue from its bottom, where Next is,
+    /// unless the Mac sorts the board another way.
     private func land(_ proxy: ScrollViewProxy) {
         let queue = shownStage == .queue
+        let foot = queue && board.ranksByHand
         spot.queueLanded = queue
         spot.landing += 1
         let mine = spot.landing
         DispatchQueue.main.async {
-            if queue {
+            if foot {
                 proxy.scrollTo(Self.listEnd, anchor: .bottom)
                 // A lazy list only guesses the height of rows not yet drawn,
                 // so the first jump can stop short: go again once they are.
@@ -324,9 +330,15 @@ struct BoardView: View {
         let fact = BoardStageRule.fact(shownStage, count: cards.count,
                                        mergeable: facts.mergeable,
                                        needsYou: needsYou, inLine: inLine)
-        if !fact.isEmpty || !entries.isEmpty {
+        // And the Mac's order, where it is not the usual one and Sort by
+        // newest is not standing over it.
+        let order = shownStage == .done && newestFirst
+            ? "" : BoardSort.words(board.sort, turned: board.sortTurned)
+        let line = [fact, order]
+            .filter { !$0.isEmpty }.joined(separator: " \u{00B7} ")
+        if !line.isEmpty || !entries.isEmpty {
             HStack(spacing: 8) {
-                Text(fact)
+                Text(line)
                     .lookFont(.detail)
                     .foregroundStyle(Look.muted)
                     .frame(maxWidth: .infinity, alignment: .leading)
@@ -445,7 +457,10 @@ struct BoardView: View {
             }
         case .mergeAll:
             return make("merge-all", "arrow.triangle.merge") {
-                let ids = mergeable(stageCards(.done, project: project)).map(\.id)
+                // The board's own order, so a view choice never changes
+                // what merges first.
+                let ids = mergeable(board.shownCards(in: "done")
+                    .filter { inProject($0, project) }).map(\.id)
                 Task { @MainActor in
                     await BoardPress.merge(ids, all: true, client: client)
                 }
@@ -486,10 +501,11 @@ struct BoardView: View {
     // MARK: - The chosen stage
 
     private func stageCards(_ stage: BoardStage, project: String) -> [BoardCard] {
-        BoardVisibleCards(columns: [stage.column],
-                          cards: { board.shownCards(in: $0) },
-                          keepProject: { inProject($0, project) })
-            .visible(in: stage.column)
+        board.sorted(BoardVisibleCards(columns: [stage.column],
+                                       cards: { board.shownCards(in: $0) },
+                                       keepProject: { inProject($0, project) })
+                         .visible(in: stage.column),
+                     memo: sortMemos.memo(stage.rawValue))
     }
 
     @ViewBuilder
@@ -505,6 +521,11 @@ struct BoardView: View {
                 .id(Self.listTop)
             thinLine(cards: cards, project: project)
                 .modifier(BoardListRow())
+        } else if !board.ranksByHand {
+            // Where a sorted Queue opens.
+            Color.clear.frame(height: 1)
+                .modifier(BoardListRow())
+                .id(Self.listTop)
         }
         notes(stage)
         if stage == .done {
@@ -955,7 +976,8 @@ struct BoardView: View {
                 && CardStateRule.offersMergeNext(card))
         facts.answer = PhoneCardAck.showsDecisionAnswer(card: card, board: board)
         facts.working = card.beingWorked
-        facts.canSooner = board.parityVerbsWritable && sooner(card) != nil
+        facts.canSooner = board.parityVerbsWritable && board.ranksByHand
+            && sooner(card) != nil
         facts.canRemove = true
         facts.merged = stage == .done
             && PhoneCardSwipe.finishOffered(column: card.column, mergeState: card.mergeState)

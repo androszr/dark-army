@@ -248,6 +248,7 @@ struct BoardSelectView: View {
     @State private var before = 0
     @State private var refusal = ""
     @State private var pendingTool: String?
+    @StateObject private var sortMemos = PhoneSortMemos()
     @Environment(\.dismiss) private var dismiss
 
     init(client: PhoneClient, stage: BoardStage, project: String,
@@ -284,7 +285,8 @@ struct BoardSelectView: View {
         BoardPageFrame(title: "\(ids.count) chosen", screen: "board_select",
                        cancels: true) {
             ForEach(PhoneRowSelection.listed(
-                column, cards: cards, selected: selection,
+                column, cards: board.sorted(cards, memo: sortMemos.memo(column)),
+                selected: selection,
                 dispatchEnabled: board.dispatchEnabled)) { card in row(card) }
             if !note.isEmpty {
                 Text(note).lookFont(.fine).foregroundStyle(Look.warning)

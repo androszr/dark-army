@@ -200,14 +200,42 @@ final class BoardQueueRowTests: XCTestCase {
     }
 
     /// With a full Queue, an update redraws the queued cards it changed and
-    /// no other, in columns and in lines, with epics shown and hidden.
+    /// no other, in columns and in lines, with epics shown and hidden; and
+    /// so on a board of 800 cards sorted by name or by epic, where an update
+    /// that changes nothing the sort reads sorts nothing.
     @MainActor
     func testAnUpdateRedrawsOnlyTheQueuedCardsThatChanged() async throws {
-        for compact in [false, true] {
+        let cases: [(compact: Bool, sort: BoardSort, epics: Bool, more: Int)] = [
+            (false, .score, true, 0), (true, .score, true, 0),
+            (false, .name, false, 780), (true, .name, false, 780),
+            (false, .epic, true, 780), (true, .epic, true, 780)]
+        for (compact, sort, epics, more) in cases {
             var cards = queue(24) + [card(50, place: nil), card(51, place: nil)]
             for at in cards.indices { cards[at].tool = "claude" }
             cards[5].project = "beta"
+            // Finished cards make up the size; they are sorted with the rest
+            // and leave the Queue near enough to be drawn.
+            for n in 0..<more {
+                var done = card(200 + n, place: nil)
+                done.column = "done"
+                cards.append(done)
+            }
+            let alphaEpics = ["e2", "e3"].map { id in
+                var epic = BoardEpic()
+                epic.id = id
+                epic.title = "Epic \(id)"
+                epic.project = "alpha"
+                epic.root = "/sample/alpha"
+                return epic
+            }
+            if sort == .epic {
+                for at in cards.indices where at % 3 > 0 && cards[at].project == "alpha" {
+                    cards[at].epicId = "e\(1 + at % 3)"
+                }
+            }
             var shown = board(cards)
+            if sort == .epic { shown.epics = alphaEpics }
+            if more > 0 { XCTAssertGreaterThanOrEqual(shown.cards.count, 800) }
             shown.dispatchEnabled = true
             let (window, host, _, client, state) = mount(shown, compact: compact, width: 1300)
             defer { window.close() }
@@ -226,10 +254,12 @@ final class BoardQueueRowTests: XCTestCase {
                 settle(host, turns: 20)
                 return Set(BoardQueueCell.drawnPlaces.keys)
             }
+            state.setShowsEpics(epics)
+            state.setSort(sort)
             publish()
             settle(host)
             let ids = cards.prefix(24).map(\.id)
-            let how = compact ? "lines" : "columns"
+            let how = "\(compact ? "lines" : "columns"), \(sort), \(shown.cards.count) cards"
 
             var publishes = 0
             let sink = client.boardFeed.objectWillChange.sink { publishes += 1 }
@@ -239,6 +269,17 @@ final class BoardQueueRowTests: XCTestCase {
                 publish()
             }, [], how)
             XCTAssertGreaterThan(publishes, 0, "the board never heard of it")
+            // A title is read by these sorts; who needs the person is not.
+            BoardVisible.sortsRun = 0
+            shown.cards[24].title = "A Backlog card, renamed again"
+            publish()
+            settle(host, turns: 20)
+            if sort != .score { XCTAssertGreaterThan(BoardVisible.sortsRun, 0, how) }
+            BoardVisible.sortsRun = 0
+            shown.cards[25].needsYou = true
+            publish()
+            settle(host, turns: 20)
+            XCTAssertEqual(BoardVisible.sortsRun, 0, "sorted for nothing it reads, \(how)")
 
             for tick in 1...3 {
                 let frame = """
@@ -253,6 +294,7 @@ final class BoardQueueRowTests: XCTestCase {
                 XCTAssertEqual(redrawn {
                     client.apply(p.snapshot, normalized: p.normalized, via: "test")
                 }, [], "agents only, \(how)")
+                XCTAssertEqual(BoardVisible.sortsRun, 0, "agents only, \(how)")
             }
 
             XCTAssertEqual(redrawn {
@@ -269,15 +311,16 @@ final class BoardQueueRowTests: XCTestCase {
             XCTAssertEqual(redrawn { state.pick.ticked = [ids[4]] }, [ids[4]],
                            "ticked, \(how)")
             // A change nothing on the card's face shows: its list gains an epic.
-            XCTAssertEqual(redrawn {
+            // With epics hidden no card has a list of them to gain one in.
+            if epics { XCTAssertEqual(redrawn {
                 var epic = BoardEpic()
                 epic.id = "e1"
                 epic.title = "A sample epic"
                 epic.project = "beta"
                 epic.root = "/sample/beta"
-                shown.epics = [epic]
+                shown.epics.append(epic)
                 publish()
-            }, [ids[5]], "an epic in its list, \(how)")
+            }, [ids[5]], "an epic in its list, \(how)") }
             XCTAssertEqual(redrawn {
                 state.askCard(BoardCardAsk(cardId: ids[0], verb: .remove))
             }, [ids[0]], "a question, \(how)")
@@ -406,6 +449,16 @@ final class BoardQueueRowTests: XCTestCase {
         XCTAssertEqual(act(running, nil, .queue), .refuse(BoardQueueDrop.refusal))
         XCTAssertEqual(act(done, nil, .queue), .refuse(BoardQueueDrop.refusal))
         XCTAssertEqual(act(backlog, nil, .done), .asToday)
+        // Under another order a trade is refused in words; the rest stands.
+        func sorted(_ card: BoardCard, _ target: BoardCard?, _ column: BoardColumn)
+        -> BoardQueueDrop.Action {
+            BoardQueueDrop.action(card: card, onto: target, column: column,
+                                  supported: true, refusingRank: "Choose Score.")
+        }
+        XCTAssertEqual(sorted(second, next, .queue), .refuse("Choose Score."))
+        XCTAssertEqual(sorted(second, second, .queue), .nothing)
+        XCTAssertEqual(sorted(second, nil, .backlog), .unqueue)
+        XCTAssertEqual(sorted(backlog, nil, .queue), .join)
         XCTAssertEqual(
             BoardQueueDrop.action(card: second, onto: nil, column: .backlog,
                                   supported: false), .asToday)

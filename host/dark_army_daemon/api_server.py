@@ -66,7 +66,7 @@ from . import (access_log, agent_report, attachments, bearings, board,
                board_queue, board_workflow, card_timeline, claude_usage, codex_spenders,
                command_receipts, comm_complete, conversation, daemon_board,
                devices, enrollment, event_log, fleet_figures, grok_billing,
-               goals, image_preview, insights,
+               goals, held_board, image_preview, insights,
                lan_hosts, limits, live_activity, manual_check, merges,
                maintenance, mission, phone_analytics, procedure_check,
                refusals, phone_agents, phone_board, relay,
@@ -615,10 +615,13 @@ class _Frame:
     key order with `json.dumps`' default separators, so `render(every key)`
     is byte-identical to `json.dumps(state)`; `overrides` swaps one key's
     wire string (the review-only board, a delta board). No I/O, loop-local,
-    discarded after the flush."""
+    discarded after the flush.
+
+    With `board_cards` (`held_board.HeldBoard`) a changed board is joined from
+    per-card pieces, and every text is the one the whole path gives."""
 
     __slots__ = ("state", "stripped", "key_news", "section_news",
-                 "scalar_news", "news", "_wires", "_held")
+                 "scalar_news", "news", "_wires", "_held", "_board_cards")
 
     # The sections whose value the daemon replaces whole rather than mutates
     # (`_build_board_state`), so the *same object* in two frames is the same
@@ -629,9 +632,11 @@ class _Frame:
     # `held` is the owner's memo (`ApiServer._held_sections`); None = no memo.
     HELD_KEYS = ("board",)
 
-    def __init__(self, state: dict, held: Optional[dict] = None):
+    def __init__(self, state: dict, held: Optional[dict] = None,
+                 board_cards: Optional[held_board.HeldBoard] = None):
         self.state = state
         self._held = held
+        self._board_cards = board_cards
         self.stripped = {}
         self.key_news = {}
         for k, v in state.items():
@@ -641,8 +646,14 @@ class _Frame:
             if memo is not None and memo[0] is v:
                 self.stripped[k], self.key_news[k] = memo[1], memo[2]
                 continue
-            stripped = _news(v)
-            news = json.dumps(stripped, sort_keys=True)
+            parts = self._parts(k)
+            if parts is None:
+                stripped = _news(v)
+                news = json.dumps(stripped, sort_keys=True)
+            else:
+                stripped = _news(dict(v, cards=[]))
+                stripped["cards"] = [part.stripped for part in parts]
+                news = held_board.news_text(stripped, parts)
             self.stripped[k], self.key_news[k] = stripped, news
             if held is not None and k in self.HELD_KEYS:
                 # `v` is held so its identity cannot be reused by another
@@ -675,11 +686,49 @@ class _Frame:
             if memo is not None and memo[0] is value and memo[3] is not None:
                 text = memo[3]
             else:
-                text = json.dumps(value)
+                parts = self._parts(key)
+                text = json.dumps(value) if parts is None \
+                    else held_board.wire_text(value, parts)
                 if memo is not None and memo[0] is value:
                     self._held[key] = (memo[0], memo[1], memo[2], text)
             self._wires[key] = text
         return text
+
+    def _parts(self, key: str) -> Optional[list]:
+        """The held per-card pieces of section `key`; `None` for every other
+        section, without a held board, or when the cards cannot be keyed."""
+        if key != "board" or self._board_cards is None:
+            return None
+        return self._board_cards.parts(self.state.get("board"))
+
+    def card_news(self) -> Optional[dict]:
+        """`ApiServer._card_news` of this frame's board."""
+        parts = self._parts("board")
+        if parts is None:
+            return ApiServer._card_news(self.stripped.get("board"))
+        return {part.card["id"]: part.news for part in parts}
+
+    def _review_parts(self) -> Optional[list]:
+        """The pieces `board.review_only` keeps."""
+        parts = self._parts("board")
+        if parts is None:
+            return None
+        return [p for p in parts if not p.card.get("done_preview")]
+
+    def review_news(self, review_board: dict) -> str:
+        """The news text of the review-only board derived from this one."""
+        stripped = self.stripped.get("board")
+        parts = self._review_parts()
+        if parts is not None:
+            return held_board.news_text(stripped, parts)
+        return json.dumps(
+            board.review_only(stripped) if isinstance(stripped, dict)
+            else _news(review_board), sort_keys=True)
+
+    def review_wire(self, review_board: dict) -> str:
+        parts = self._review_parts()
+        return json.dumps(review_board) if parts is None \
+            else held_board.wire_text(review_board, parts)
 
     def render(self, omit=(), overrides=None) -> str:
         overrides = overrides or {}
@@ -952,6 +1001,11 @@ class ApiServer:
         # `_Frame`'s identity memo of the sections the daemon replaces whole
         # (`_Frame.HELD_KEYS`): key -> (object, stripped, sorted news, wire).
         self._held_sections: dict = {}
+        # The same board's pieces per card, so a changed board prepares only
+        # the cards that differ (`held_board`); and the review-only board,
+        # derived once per board object: (source, derived).
+        self._held_cards = held_board.HeldBoard(lambda card: _news(card))
+        self._review_memo: Optional[tuple] = None
 
         # The broadcast rate limiter. `_last_news` is the last frame *with its
         # clocks discounted*, which is what decides whether the next one is news.
@@ -1002,9 +1056,6 @@ class ApiServer:
         self._phone_prepared: dict[tuple, phone_board.Prepared] = {}
         self._phone_beat: dict[tuple, tuple[str, str, float]] = {}
         self._phone_clock = time.monotonic
-        # The review-only board of the last board published, so an unmoved
-        # board stays the same object.
-        self._review_board_memo: Optional[tuple] = None
 
     # --- lifecycle ---
 
@@ -1149,6 +1200,12 @@ class ApiServer:
 
     # --- state ---
 
+    def _review_board(self, section: dict) -> dict:
+        """`board.review_only(section)`, derived once per board object."""
+        if self._review_memo is None or self._review_memo[0] is not section:
+            self._review_memo = (section, board.review_only(section))
+        return self._review_memo[1]
+
     def state(self, *, done_review: bool = False) -> dict:
         """The whole frame.
 
@@ -1160,11 +1217,7 @@ class ApiServer:
         board_section = (
             self._board or getattr(self._daemon, "_board_state", {}) or {})
         if done_review:
-            memo = self._review_board_memo
-            if memo is None or memo[0] is not board_section:
-                memo = self._review_board_memo = (
-                    board_section, board.review_only(board_section))
-            board_section = memo[1]
+            board_section = self._review_board(board_section)
         return {
             "generated_at": time.time(),
             "counts": self._counts,
@@ -1394,7 +1447,8 @@ class ApiServer:
         # board is derived from this same picture, never a second `state()`,
         # so both variants of one frame share its `generated_at`.
         with cpu_watch.timed("sse.state_build"):
-            frame = _Frame(self.state(), self._held_sections)
+            frame = _Frame(self.state(), self._held_sections,
+                           self._held_cards)
         now = time.monotonic()
         # Nothing moved but the clocks, and the panel had that a moment ago.
         # Deferred to the quiet floor rather than sent at once — which turns
@@ -1455,12 +1509,8 @@ class ApiServer:
         review_omitted = omitted
         review_board: Optional[dict] = None
         if self._done_review_clients:
-            review_board = board.review_only(frame.state["board"])
-            stripped_board = frame.stripped.get("board")
-            review_board_news = json.dumps(
-                board.review_only(stripped_board)
-                if isinstance(stripped_board, dict) else _news(review_board),
-                sort_keys=True)
+            review_board = self._review_board(frame.state["board"])
+            review_board_news = frame.review_news(review_board)
             review_omitted = omitted - {"board"}
             if review_board_news == self._last_review_board_news:
                 review_omitted = review_omitted | {"board"}
@@ -1488,7 +1538,7 @@ class ApiServer:
             card_news = None
             if (plain_delta_listens and "board" not in omitted) or (
                     review_delta_listens and "board" not in review_omitted):
-                card_news = self._card_news(frame.stripped.get("board"))
+                card_news = frame.card_news()
             if not plain_delta_listens:
                 self._last_cards_sent_full = {}
             elif "board" not in omitted:
@@ -1513,7 +1563,7 @@ class ApiServer:
             return get
 
         review_board_wire = lazy("review_board",
-                                 lambda: json.dumps(review_board))
+                                 lambda: frame.review_wire(review_board))
         payload = lazy("payload", lambda: frame.render())
         slim_payload = lazy(
             "slim", lambda: frame.render(omit=omitted)) if omitted else payload

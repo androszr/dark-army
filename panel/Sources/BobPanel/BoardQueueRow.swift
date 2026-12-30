@@ -85,6 +85,8 @@ struct BoardQueueRow: View {
     var held: [String: BoardQueueRules.Held] = [:]
     /// The keyboard's card and the picked ones.
     var pick = BoardPick()
+    /// Epic names by id, while the board is sorted by epic; else empty.
+    var epicNames: [String: String] = [:]
     /// Marks where a card stands.
     var spot: (BoardCard) -> AnyView = { _ in AnyView(EmptyView()) }
     let open: (BoardCard) -> Void
@@ -179,6 +181,7 @@ struct BoardQueueRow: View {
                 ticking: pick.column == BoardColumn.queue.rawValue,
                 asking: asking?.cardId == card.id ? asking : nil,
                 lines: lines,
+                epicName: epicNames[card.epicId] ?? "",
                 entries: actions.menu(card),
                 spot: spot, open: open, actions: actions, carry: carry,
                 move: move, takeOut: takeOut, drop: drop, hover: hover, probe: probe)
@@ -339,6 +342,8 @@ struct BoardQueueCell: View {
     let asking: BoardCardAsk?
     /// One line, or a block.
     let lines: Bool
+    /// Its epic's name while sorted by epic; "" otherwise.
+    let epicName: String
     /// The card's list as it stands. The menus work it out for themselves; a
     /// change in it is what redraws them.
     let entries: [BoardCardMenu.Entry]
@@ -380,7 +385,7 @@ struct BoardQueueCell: View {
             } else {
                 BoardQueueBlock(
                     card: card, place: place, mark: mark,
-                    under: BoardQueueRow.under(card, place: place), refusal: refusal,
+                    under: under, refusal: refusal,
                     spoken: spoken(mark: mark),
                     moves: moves, actions: actions,
                     asking: asking,
@@ -428,6 +433,12 @@ struct BoardQueueCell: View {
         }
     }
 
+    /// What it waits on, then its epic where the board is sorted by epic.
+    private var under: String {
+        let words = BoardQueueRow.under(card, place: place)
+        return epicName.isEmpty ? words : words + " \u{00B7} " + epicName
+    }
+
     private func spoken(mark: String) -> String {
         let ready = card.queueReady != false
         var spoken = BoardQueueLine.spoken(place: place, ready: ready,
@@ -435,6 +446,7 @@ struct BoardQueueCell: View {
         if !card.scoreSpoken.isEmpty { spoken += ", " + card.scoreSpoken }
         if !mark.isEmpty { spoken += ", " + mark.lowercased() }
         if ready && place == 1 && !card.queueReason.isEmpty { spoken += ", " + card.queueReason }
+        if !epicName.isEmpty { spoken += ", " + epicName }
         if !refusal.isEmpty { spoken += ", " + refusal }
         return spoken
     }
@@ -487,7 +499,7 @@ struct BoardQueueCell: View {
                                     .padding(.trailing, 8)
                             }
                         } state: {
-                            Text(BoardQueueRow.under(card, place: place))
+                            Text(under)
                                 .lookFont(.detail)
                                 .foregroundStyle(Look.muted)
                                 .lineLimit(1)
@@ -561,7 +573,7 @@ extension BoardQueueCell: Equatable {
             && a.needsYou == b.needsYou && a.moves == b.moves && a.revealed == b.revealed
             && a.probed == b.probed && a.chosen == b.chosen && a.ticked == b.ticked
             && a.ticking == b.ticking && a.asking == b.asking && a.lines == b.lines
-            && a.entries == b.entries
+            && a.epicName == b.epicName && a.entries == b.entries
     }
 }
 

@@ -46,7 +46,7 @@ from typing import Optional
 
 import psutil
 
-from . import origin, paths, subprocess_env
+from . import origin, paths, process_table, subprocess_env
 
 logger = logging.getLogger("dark-army.terminal_app")
 
@@ -234,7 +234,7 @@ def project_ttys(root: str) -> list:
     if not base:
         return []
     found: list = []
-    for proc in psutil.process_iter(["terminal"]):
+    for proc in process_table.process_iter(["terminal"]):
         tty = (proc.info or {}).get("terminal") or ""
         if not _TTY_RE.match(tty) or tty in found:
             continue
@@ -627,7 +627,7 @@ def end_tty_processes(tty: str) -> int:
     me = os.getpid()
     uid = os.getuid()
     procs = []
-    for proc in psutil.process_iter(["terminal", "uids"]):
+    for proc in process_table.my_processes(["terminal", "uids"]):
         info = proc.info or {}
         if info.get("terminal") != tty or proc.pid == me:
             continue

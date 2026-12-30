@@ -1105,6 +1105,8 @@ struct PhoneCardDetailView: View {
     }
 
     func reorderSlot(up: Bool) -> PhoneCardReorder.Slot? {
+        // Ranking by hand has no meaning under another order.
+        guard board.ranksByHand else { return nil }
         let column = board.reorderNeighbours(of: card)
             .map { (id: $0.id, priority: $0.priority) }
         return PhoneCardReorder.slot(moving: card.id, up: up,
