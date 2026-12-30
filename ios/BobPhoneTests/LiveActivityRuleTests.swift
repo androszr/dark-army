@@ -741,6 +741,10 @@ final class LiveActivityRuleTests: XCTestCase {
     }
 
     func testUnpairingClearsTheWidgetsNote() throws {
+        // GitHub builds the app unsigned, and iOS refuses an unsigned app the
+        // folder it shares with its widgets. A signed build always runs this.
+        try XCTSkipIf(FleetSummary.fileURL() == nil,
+                      "this build is unsigned, so iOS refuses it the widgets' shared folder")
         func holding(_ token: String) -> PhoneClient {
             let client = PhoneClient()
             client.standForTests(record: PairingRecord(

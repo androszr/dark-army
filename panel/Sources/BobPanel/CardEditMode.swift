@@ -261,6 +261,9 @@ extension CardWindowView {
                           }, send: {})
         }
         model.putBack(live)
+        if editor.draft.promptTruncated || editor.draft.summaryTruncated {
+            model.fetchFullCard(client)
+        }
         model.page = model.before
     }
 
@@ -289,10 +292,12 @@ extension CardWindowView {
                                                    fields: fields)
             // Not on Save anyway: that press is the person's own answer to a
             // refusal already shown.
+            var merged = false
             if expecting == nil,
                let second = await model.mergedResend(sent: fields, first: result,
                                                      client: client) {
                 result = second
+                merged = second.ok
             }
             if result.isCardChangedRefusal {
                 state.refuse(id, result.detail)
@@ -302,8 +307,12 @@ extension CardWindowView {
                 model.editor.draft.outcomeRevision = revision
                 model.editor.draft.outcomeAsLoaded = model.editor.draft.outcome
                 if let card = result.cardRevision { model.editor.draft.revision = card }
-                // What was sent is the new ground to compare with.
-                model.editor.seeded = CardWindowModel.seedFields(draft)
+                // What was sent is the new ground to compare with; a merged
+                // save set its own.
+                if !merged { model.editor.seeded = CardWindowModel.seedFields(draft) }
+                model.editor.fetchedPrompt = model.editor.seeded["prompt"]
+                model.editor.fetchedSummary = model.editor.seeded["summary"]
+                model.editor.fetchedRevision = model.editor.draft.revision
                 model.waitsAsOpened = draft.blockedBy
                 model.changedAt = nil
                 state.clearRefusal(id)

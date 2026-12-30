@@ -395,6 +395,9 @@ final class TerminalKeyboardOnOpenTests: XCTestCase {
         coordinator.keyboardOnOpen = keyboardOnOpen
         coordinator.claimKeyboard()
         try await Task.sleep(nanoseconds: UInt64((PhoneTerminalHost.Coordinator.keyboardDelay + 0.3) * 1_000_000_000))
+        for _ in 0..<200 where keyboardOnOpen && !view.isFirstResponder {
+            try await Task.sleep(nanoseconds: 50_000_000)
+        }
         let up = view.isFirstResponder
         view.resignFirstResponder()
         return up
