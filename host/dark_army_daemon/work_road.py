@@ -156,7 +156,11 @@ def outgoing(hit, running: bool = False) -> dict:
     elif not entry.get("branch"):
         out["note"] = "Not on a branch"
     elif not entry.get("remote"):
-        out["note"] = "No remote set"
+        page = entry.get("page")
+        lead = "Public on" if entry.get("visibility") == "public" else "On"
+        out["note"] = f"{lead} {page}" if page else "No remote set"
+    elif entry.get("address_only"):
+        out["note"] = "The page may have work this folder lacks"
     elif not entry.get("offered") and entry.get("reason") != deploys.NOTHING_REFUSAL:
         # Another branch's cards are not what a deploy of main carries.
         out["note"] = "Not on its main branch"

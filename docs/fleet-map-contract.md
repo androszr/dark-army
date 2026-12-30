@@ -35,6 +35,13 @@ number, and `_reconcile_deploy` works the road out again when a reading moved,
 so one frame carries both. **A reading that cannot tell is never a 0**: `known`
 is false and `note` says why (not read yet, not a git project, could not be
 read, not on a branch, no remote set, not on its main branch), drawn as a dash.
+A project published from a separate copy (no remote at all, and a GitHub page
+in its Deploy setting, `docs/deploy.md`) reads **Public on <owner/repo>** when
+it is marked Public and **On <owner/repo>** otherwise, in place of *no remote
+set*; `known` stays false.
+A project on its main branch whose push is held because its setting only
+matches a remote by address (the reading's `address_only`) reads **The page
+may have work this folder lacks**, also with `known` false.
 Another branch's cards are never listed. A block's age is the time since the
 card landed. While a deploy runs the cards stay. It is never the slowest stage:
 when to deploy is the person's choice. `landed` and `finished` still feed the
