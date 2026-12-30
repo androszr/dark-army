@@ -290,9 +290,9 @@ async def test_a_backlog_of_24_with_four_places_taken_queues_20_in_order(
 async def test_the_walk_stops_at_the_stores_own_queue_ceiling(
         daemon, project, monkeypatch):
     """More planned cards than one place and a full queue take: one is
-    dispatching, the queue fills, and the next meets `MAX_QUEUED_PER_PROJECT`. The walk stops there,
-    the reply names the ceiling in the store's own words, and the cards
-    behind it are untouched."""
+    dispatching, the queue fills, and the next meets `MAX_QUEUED_PER_PROJECT`.
+    The reply names the ceiling in the store's own words, no further ready
+    card is tried, and the walk goes on to the cards that only wait."""
     d, store = daemon
     opened: list = []
     _stub_spawn(d, monkeypatch, opened, project)
