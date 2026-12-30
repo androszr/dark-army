@@ -263,6 +263,7 @@ The failures above are `card_start_failed`, `card_merge_blocked`,
 
 | Event | When it fires | Properties | Question it answers | Status |
 |---|---|---|---|---|
+| `service_freeze_counted` | the daemon's loop stood still for a second or more; at most once an hour and only for an hour that had one (daemon) | `count` (number), `longest` (`1_2s` / `2_5s` / `5s_plus`) | Does Dark Army still stand still in real use, how often, and for how long? | live |
 | `outside_answer_ended` | an answer given from a notification is over: sent, undone, or lost (daemon, from the menu-bar app) | `kind` (permission / question / offer), `outcome` (sent / undone / stale / refused / failed / queued), `own_words` (bool) | Are asks answered from a notification, and how often is such an answer taken back or lost? | live |
 | `away_outage_raised` | the away link has failed for five minutes and the panel's line appears (daemon) | `reason` (`no_answer` / `refused` / `error` / `no_pass` / `unconfigured` / `bad_address`), `notice` (bool: the notice was handed to the menu-bar app, which may still drop it: banners off or not authorized) | Does the away link still break unseen, and why? | live |
 | `away_outage_cleared` | that line goes, on recovery or Away access off (daemon) | `reason`, `duration_seconds` | For how long is the away link broken? | live |

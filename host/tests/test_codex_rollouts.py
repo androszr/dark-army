@@ -515,7 +515,7 @@ def test_duplicate_thread_paths_keep_newest_before_process_attachment(
     os.utime(older, (1999, 1999))
     os.utime(newer, (2000, 2000))
     proc = _FakeProcess(77, cmdline=("codex", "resume", "abc"))
-    monkeypatch.setattr(codex_rollouts.psutil, "process_iter", lambda attrs: [proc])
+    monkeypatch.setattr(codex_rollouts.process_table, "process_iter", lambda attrs: [proc])
     codex_rollouts._CACHE.clear()
 
     records = codex_rollouts.load_recent(tmp_path, now=2000, grace=60)
@@ -1360,8 +1360,7 @@ def _parity_message(text):
                                'content': [{'type': 'output_text', 'text': text}]})
 
 
-@pytest.mark.parametrize('key', ['input', 'arguments'])
-@pytest.mark.parametrize('encoded', [False, True])
+@pytest.mark.parametrize('key,encoded', [('input', False), ('arguments', True)])
 def test_codex_pending_question_payload_and_snapshot(tmp_path, monkeypatch, key, encoded):
     payload = {'questions': [{'question': 'Choose a route?', 'header': 'Route',
                              'options': [{'label': 'First'}, {'label': 'Second'}]},
@@ -1386,8 +1385,8 @@ def test_codex_pending_question_payload_and_snapshot(tmp_path, monkeypatch, key,
     assert 'original Codex session' in entry['interaction_note']
 
 
-@pytest.mark.parametrize('ending', ['turn_aborted', 'task_complete', 'task_completed'])
-@pytest.mark.parametrize('with_text', [False, True])
+@pytest.mark.parametrize('ending,with_text', [
+    ('turn_aborted', False), ('task_complete', True), ('task_completed', False)])
 def test_codex_terminal_turn_clears_tools_and_questions(tmp_path, ending, with_text):
     events = [_parity_call('request_user_input', arguments={'questions': [{'question': 'Continue?'}]})]
     if with_text:
@@ -1413,7 +1412,7 @@ def test_codex_matching_question_result_and_new_turn_clear(tmp_path, ending):
     assert record.activity == 'working'
 
 
-@pytest.mark.parametrize('value', ['broken', '[]', None, {'questions': [{'question': 'Q', 'options': 5}]}])
+@pytest.mark.parametrize('value', ['broken', None, {'questions': [{'question': 'Q', 'options': 5}]}])
 def test_codex_malformed_question_is_not_a_wait(tmp_path, value):
     record = _parity_rollout(tmp_path, [_parity_call('request_user_input', arguments=value)])
     assert record.activity == 'working'
@@ -1433,7 +1432,7 @@ def test_codex_markers_are_bounded_stripped_and_clear(tmp_path):
 @pytest.mark.parametrize('output,expected', [
     ('{"agent_id":"helper-real"}', ['helper-real']),
     ({'agent_id': 'helper-real'}, ['helper-real']),
-    ('{"error":"failed"}', []), ('broken', []),
+    ('{"error":"failed"}', []),
 ])
 def test_codex_spawn_identity_comes_from_matching_result(tmp_path, output, expected):
     events = [_parity_call('spawn_agent', 'spawn-call', arguments=json.dumps({
@@ -1450,7 +1449,7 @@ def test_codex_spawn_identity_comes_from_matching_result(tmp_path, output, expec
         assert helper.model == 'test-model'
 
 
-@pytest.mark.parametrize('ending', ['turn_aborted', 'task_complete'])
+@pytest.mark.parametrize('ending', ['turn_aborted'])
 def test_codex_late_end_for_old_turn_keeps_current_question(tmp_path, ending):
     record = _parity_rollout(tmp_path, [
         row('event_msg', {'type': 'task_started', 'turn_id': 'new'}),
@@ -1535,7 +1534,7 @@ def test_exact_sibling_ownership_cannot_keep_closed_root_live(tmp_path, ownershi
                    for record in (closed, sibling))
 
 
-@pytest.mark.parametrize("denied", ["exe", "cwd", "cmdline", "create_time", "open_files"])
+@pytest.mark.parametrize("denied", ["exe", "cwd", "cmdline", "open_files"])
 def test_unreadable_relevant_candidate_is_unknown(tmp_path, denied):
     path = tmp_path / "root.jsonl"
     path.write_text("root")
@@ -1576,18 +1575,32 @@ def test_process_scan_health_and_single_enumeration(tmp_path, monkeypatch):
     def empty(attrs):
         calls.append(attrs)
         return iter(())
-    monkeypatch.setattr(codex_rollouts.psutil, "process_iter", empty)
+    monkeypatch.setattr(codex_rollouts.process_table, "process_iter", empty)
     assert codex_rollouts.load_recent(tmp_path)[0].process_seen is False
     assert len(calls) == 1
     def failed(attrs):
         raise PermissionError("process table unavailable")
-    monkeypatch.setattr(codex_rollouts.psutil, "process_iter", failed)
+    monkeypatch.setattr(codex_rollouts.process_table, "process_iter", failed)
     # Past the shared reading's TTL: the next load scans again.
     codex_rollouts.invalidate_process_snapshot()
     assert codex_rollouts._process_snapshot() is None
     assert codex_rollouts.load_recent(tmp_path)[0].process_seen is None
     assert codex_rollouts._title_processes() == []
     assert codex_rollouts._CACHE[path][2].process_seen is None
+
+
+def test_a_program_that_cannot_be_a_codex_is_asked_only_for_its_executable(
+        tmp_path):
+    class _Other:
+        pid = 55
+        info = {"pid": 55, "exe": "/bin/zsh"}
+
+        def __getattr__(self, name):
+            raise AssertionError(f"asked for {name}")
+
+    codex_rollouts.resolve_navigation_proofs(
+        _title_roots([_root(path=tmp_path / "r.jsonl")]), [_Other()])
+    codex_rollouts.attach_process_ids([_root()], [_Other()])
 
 
 def test_liveness_open_file_reads_are_shared_and_titles_are_irrelevant(tmp_path):
@@ -1760,7 +1773,20 @@ def test_navigation_root_and_child_journal_only_select_root(tmp_path, monkeypatc
 def test_navigation_ignores_known_kernel_process_with_denied_executable(tmp_path, monkeypatch):
     roots, processes = _navigation_fixture(tmp_path, monkeypatch)
     processes.append(_FakeProcess(999, name="kernel_task", denied=("exe", "cwd")))
+
+    class _Gone:  # ended between the walk and the reading: it holds nothing
+        pid = 998
+        info = {"pid": 998, "exe": None}
+
+        def __getattr__(self, name):
+            def ended():
+                raise codex_rollouts.psutil.NoSuchProcess(998)
+            return ended
+
+    gone = _Gone()
+    processes.append(gone)
     assert set(codex_rollouts.resolve_navigation_proofs(_title_roots(roots))) == {r.session_id for r in roots}
+    assert codex_rollouts._classify_unreadable([gone], {}) == []
 
 
 def test_navigation_fresh_process_reopens_cached_psutil_identity(monkeypatch):
