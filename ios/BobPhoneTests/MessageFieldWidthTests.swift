@@ -21,7 +21,9 @@ final class MessageFieldWidthTests: XCTestCase {
                 defer { field.close() }
                 field.drafts.setText(message, for: ChatDrafts.chiefKey)
                 field.box.focused = focused
-                field.settle(1.0)
+                field.settle(1.0) {
+                    field.textView.map { mean(field.fullLines($0)) >= least } == true
+                }
                 let view = try XCTUnwrap(field.textView)
                 let lines = field.fullLines(view)
                 XCTAssertFalse(lines.isEmpty, "the message did not wrap")
@@ -35,7 +37,7 @@ final class MessageFieldWidthTests: XCTestCase {
         let field = try MessageFieldHarness(width: 393, size: .accessibilityExtraExtraExtraLarge)
         defer { field.close() }
         field.drafts.setText(message, for: ChatDrafts.chiefKey)
-        field.settle(1.0)
+        field.settle(1.0) { (field.textView?.bounds.width ?? 0) > 300 }
         let view = try XCTUnwrap(field.textView)
         XCTAssertGreaterThan(view.bounds.width, 300)
         XCTAssertGreaterThanOrEqual(MessageField.plusSide, 44)
@@ -45,7 +47,13 @@ final class MessageFieldWidthTests: XCTestCase {
     func testAtTheLargestSizeThePlaceholderIsNotCut() throws {
         let field = try MessageFieldHarness(width: 393, size: .accessibilityExtraExtraExtraLarge)
         defer { field.close() }
-        field.settle(1.0)
+        field.settle(1.0) {
+            guard let view = field.textView?.superview as? CyberFieldView else { return false }
+            let wanted = view.placeholder.sizeThatFits(
+                CGSize(width: view.bounds.width, height: .greatestFiniteMagnitude)).height
+            return view.bounds.width > 300
+                && view.bounds.height + 1 >= min(wanted, 4 * view.placeholder.font.lineHeight)
+        }
         let view = try XCTUnwrap(field.textView?.superview as? CyberFieldView)
         let wanted = view.placeholder.sizeThatFits(
             CGSize(width: view.bounds.width, height: .greatestFiniteMagnitude)).height

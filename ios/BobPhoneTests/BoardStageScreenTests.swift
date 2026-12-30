@@ -73,6 +73,12 @@ final class BoardStageScreenTests: XCTestCase {
         window.rootViewController = UIHostingController(rootView: view)
         window.makeKeyAndVisible()
         RunLoop.current.run(until: Date().addingTimeInterval(1.0))
+        let stages = BoardStage.allCases.map { "\($0.title), " }
+        SpokenScreen.wait {
+            var found: [(String, CGRect)] = []
+            labels(window, into: &found)
+            return found.contains { label in stages.contains { label.0.hasPrefix($0) } }
+        }
         return window
     }
 
@@ -98,9 +104,12 @@ final class BoardStageScreenTests: XCTestCase {
     /// Presses the first element whose label begins so, as VoiceOver would.
     private func activate(_ prefix: String, in window: UIWindow) throws {
         var found: NSObject?
-        Self.elements(window) { object in
-            if found == nil, object.accessibilityLabel?.hasPrefix(prefix) == true,
-               object.accessibilityTraits.contains(.button) { found = object }
+        SpokenScreen.wait {
+            Self.elements(window) { object in
+                if found == nil, object.accessibilityLabel?.hasPrefix(prefix) == true,
+                   object.accessibilityTraits.contains(.button) { found = object }
+            }
+            return found != nil
         }
         let element = try XCTUnwrap(found, "no button \(prefix)")
         XCTAssertTrue(element.accessibilityActivate(), prefix)
@@ -119,6 +128,7 @@ final class BoardStageScreenTests: XCTestCase {
         for size in sizes {
             let window = try mount(crowded(), size: size)
             defer { window.isHidden = true }
+            SpokenScreen.wait { shows("The one that asks", window) }
             var found: [(String, CGRect)] = []
             labels(window, into: &found)
             let waiting = try XCTUnwrap(
@@ -145,10 +155,12 @@ final class BoardStageScreenTests: XCTestCase {
         PhoneRouter.shared.openBoard(.prep)
         let window = try mount(board, size: sizes[0])
         defer { window.isHidden = true }
+        SpokenScreen.wait { shows("The new idea", window) }
         XCTAssertTrue(shows("The new idea", window))
         XCTAssertFalse(shows("The finished one", window))
         PhoneRouter.shared.openBoard(.done)
         RunLoop.current.run(until: Date().addingTimeInterval(0.6))
+        SpokenScreen.wait { shows("The finished one", window) }
         XCTAssertTrue(shows("The finished one", window))
         XCTAssertNil(PhoneRouter.shared.takeBoardStage(), "taken once")
     }
@@ -157,6 +169,7 @@ final class BoardStageScreenTests: XCTestCase {
         for size in sizes {
             let window = try mount(crowded(), size: size, large: true)
             defer { window.isHidden = true }
+            SpokenScreen.wait { shows("Sample card", window) || shows("The one that asks", window) }
             var found: [(String, CGRect)] = []
             labels(window, into: &found)
             let cards = found.filter {
@@ -231,6 +244,7 @@ final class BoardStageScreenTests: XCTestCase {
         let scans = Board.neighbourScans
         let window = try mount(preps(400), size: sizes[0], opening: .prep)
         defer { window.isHidden = true }
+        SpokenScreen.wait { shows("Sample card", window) }
         var found: [(String, CGRect)] = []
         labels(window, into: &found)
         let built = found.filter { $0.0.hasPrefix("Sample card") }.count
@@ -245,6 +259,7 @@ final class BoardStageScreenTests: XCTestCase {
                 at: .bottom, animated: false)
             RunLoop.current.run(until: Date().addingTimeInterval(0.4))
         }
+        SpokenScreen.wait { shows("Sample card 400", window) }
         found = []
         labels(window, into: &found)
         XCTAssertTrue(found.contains { $0.0.hasPrefix("Sample card 400") })
@@ -262,6 +277,7 @@ final class BoardStageScreenTests: XCTestCase {
         list.setContentOffset(CGPoint(x: 0, y: top + 30), animated: false)
         RunLoop.current.run(until: Date().addingTimeInterval(0.4))
         try activate("Backlog, 40 cards", in: window)
+        SpokenScreen.wait { abs(list.contentOffset.y - top) <= 2 }
         XCTAssertEqual(list.contentOffset.y, top, accuracy: 2)
     }
 
@@ -327,6 +343,7 @@ final class BoardStageScreenTests: XCTestCase {
         try activate(word, in: window)
         presses.flush()
         RunLoop.current.run(until: Date().addingTimeInterval(0.6))
+        SpokenScreen.wait { client.pipelineNotices[card.id] == "no longer paired" }
         XCTAssertNil(presses.current)
         XCTAssertEqual(client.pipelineNotices[card.id], "no longer paired")
 
@@ -342,6 +359,10 @@ final class BoardStageScreenTests: XCTestCase {
         board.cards = [card, waiting, merging]
         let banded = try mount(board, size: sizes[0], opening: .done, client: PhoneClient())
         defer { banded.isHidden = true }
+        SpokenScreen.wait {
+            [DoneBand.now.title, DoneBand.line.title, DoneBand.ready.title]
+                .allSatisfy { shows($0, banded) }
+        }
         var found: [(String, CGRect)] = []
         labels(banded, into: &found)
         let drawn = Set(found.map(\.0))
@@ -522,13 +543,24 @@ final class BoardStageScreenTests: XCTestCase {
         let phone = try phone()
         defer { phone.window.isHidden = true }
         visit("chat", phone)
+        SpokenScreen.wait { CommChatView.worked > chatBefore }
         visit("board", phone)
+        SpokenScreen.wait { shows("Sample card", phone.window) }
         XCTAssertTrue(shows("Sample card", phone.window), "the Board was not drawn")
         XCTAssertGreaterThan(CommChatView.worked, chatBefore, "the chat was not worked out")
         let counting = Board.neighbourScans
         _ = phone.client.snapshot.board.reorderNeighbours(of: phone.client.snapshot.board.cards[0])
         XCTAssertGreaterThan(Board.neighbourScans, counting, "the scan is not counted")
         visit("dashboard", phone)
+        // The Dashboard's own drawing is not counted against the press.
+        func choicesDrawn() -> Bool {
+            var found: [(String, CGRect)] = []
+            labels(phone.window, into: &found)
+            return Self.choiceWords.allSatisfy { words in
+                found.contains { $0.0.hasPrefix(words) }
+            }
+        }
+        SpokenScreen.wait { choicesDrawn() }
 
         let chat = CommChatView.worked
         let scans = Board.neighbourScans
@@ -545,6 +577,7 @@ final class BoardStageScreenTests: XCTestCase {
             LookPresses.shared.undo()
             phone.client.receipts.forget()
         }
+        SpokenScreen.wait { choicesDrawn() }
         var spoken: [(String, CGRect)] = []
         labels(phone.window, into: &spoken)
         XCTAssertEqual(Self.choiceWords.filter { words in
