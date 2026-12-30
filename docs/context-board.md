@@ -491,7 +491,7 @@ it. `board_unqueue` and `board_queue_move` are on both phone tuples and in
 
 **A claim ends when the work does, not when the terminal closes.** It is a
 card of the same project whose `link_state` is `dispatching` or `live`, not
-parked on a question while its agent rests (an answer waits for a place), minus
+parked on a question while its agent rests (its answer is sent at once all the same), minus
 three releases: **`ended` holds nothing**; **a card in `done` holds nothing**;
 **a `live` card whose session Dark Army can no longer hear holds nothing** — a
 dispatched session that finishes and goes quiet is evicted from the hook

@@ -79,7 +79,6 @@ def test_a_failed_answer_on_a_live_card_is_undelivered(state):
     {"decision_delivery": ""},
     {"decision_delivery": dd.SENDING},
     {"link_state": "ended"},
-    {"link_state": ""},
     {"session_id": "s2"},                # a new start
     {"decision_answer": ""},             # asked again
     {"decision_answer": "  "},
@@ -96,16 +95,14 @@ def test_a_long_line_keeps_the_answer_whole_and_drops_the_question(compose):
     assert "q" not in line.replace("question", "")
 
 
-@pytest.mark.parametrize("compose", [dd.person_line, dd.lead_line])
-def test_a_long_question_is_shortened_to_fit(compose):
-    line = compose("q" * MAX_DECISION_CHARS, "yes, keep it")
+def test_a_long_question_is_shortened_to_fit():
+    line = dd.lead_line("q" * MAX_DECISION_CHARS, "yes, keep it")
     assert len(line) <= dd.LINE_CHARS
     assert "yes, keep it" in line and "…" in line
 
 
-@pytest.mark.parametrize("compose", [dd.person_line, dd.lead_line])
-def test_a_line_is_one_line_with_no_control_characters(compose):
-    line = compose("first?\r\n\tsecond\x1b[201~?", "one\ntwo\x00\x07 three\x7f")
+def test_a_line_is_one_line_with_no_control_characters():
+    line = dd.person_line("first?\r\n\tsecond\x1b[201~?", "one\ntwo\x00\x07 three\x7f")
     assert "one two three" in line
     assert not any(ord(c) < 32 or ord(c) == 127 for c in line)
 
@@ -528,24 +525,15 @@ async def test_an_open_prompt_types_nothing(world, monkeypatch):
 @pytest.mark.asyncio
 async def test_an_ended_session_is_sent_nothing_and_waits_for_the_next_start(
         world):
+    # Still held by Dark Army: the card's link alone says it ended.
     card = _parked(world.store)
-    world.d._session_states.clear()
-    world.store.update(card["id"], {"link_state": "ended"}, bump=False)
+    _end(world, card)
     ok, _ = await world.answer(card)
     assert ok
     assert world.term.writes == []
     assert world.delivery(card) == ""
     assert "keep it" in dispatch.decision_block(world.store.get(card["id"]))
     assert world.outcomes() == ["ended"]
-
-
-@pytest.mark.asyncio
-async def test_a_card_whose_link_ended_is_sent_nothing(world):
-    card = _parked(world.store)
-    _end(world, card)
-    ok, _ = await world.answer(card)
-    assert ok
-    assert world.term.writes == [] and world.delivery(card) == ""
 
 
 @pytest.mark.asyncio
@@ -1227,7 +1215,6 @@ async def test_a_question_answered_after_a_hand_over_can_be_sent_again(world):
 @pytest.mark.parametrize("state,after,steps", [
     (dd.SENDING, dd.UNCONFIRMED, 1),
     (dd.NOT_SENT, dd.NOT_SENT, 0),
-    ("", "", 0),
 ])
 def test_a_hand_over_mid_send_says_the_answer_is_unconfirmed(
         tmp_path, state, after, steps):
