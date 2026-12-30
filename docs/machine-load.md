@@ -1027,7 +1027,13 @@ helper by the `BOB_COMPANION_ORIGIN` its terminal was opened with, writes its
 runs down as `review` and counts none of them against the card's 20 runs or 8
 phone runs. The stuck rule still stops it.
 
-<<<<<<< HEAD
+**A full run stands at the back** (`tools/full_run.py`, the night chore and a
+release; `docs/maintenance-runs.md`, *The full test run*). It is
+`landing_check.py` with `DARK_ARMY_CHECK_SCOPE=full`: all three suites whole in
+`.worktrees/full-run`, nothing asleep, no `--front`, four hours to wait
+(`FULL_WAIT_SECONDS`) and 90 minutes to test. Its second try ignores the load
+and the card: at most five named failures, run again alone, all green.
+
 ## A browser in a box
 
 The "Google Chrome quit unexpectedly" windows of December 2026 were agents'
@@ -1052,14 +1058,6 @@ tried one by one. `bootstrap_look_up` asks in 0.04 s and starts nothing.
 - **Left to the person**, none switched on: accept one window for a new cause
   (chosen); turn crash windows off for the whole Mac (`DialogType`, which hides
   your own Chrome's too); a separate test browser (a download, unproved).
-=======
-**A full run stands at the back** (`tools/full_run.py`, the night chore and a
-release; `docs/maintenance-runs.md`, *The full test run*). It is
-`landing_check.py` with `DARK_ARMY_CHECK_SCOPE=full`: all three suites whole in
-`.worktrees/full-run`, nothing asleep, no `--front`, four hours to wait
-(`FULL_WAIT_SECONDS`) and 90 minutes to test. Its second try ignores the load
-and the card: at most five named failures, run again alone, all green.
->>>>>>> main
 
 ## The phone's simulator tests
 
