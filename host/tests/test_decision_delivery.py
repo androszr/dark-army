@@ -624,6 +624,7 @@ async def test_resend_returns_the_refusal_at_the_press(world, monkeypatch):
     # answer of a card in Done.
     monkeypatch.setattr(world.d, "_prompts_by_session", dict)
     world.store.update(card["id"], {"column_name": "done"}, bump=False)
+    world.term.hook = True
     ok, detail = await world.resend(card)
     assert ok and detail != dd.UNSEEN_WAITING
     assert world.term.enters == 1
