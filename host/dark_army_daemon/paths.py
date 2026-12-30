@@ -498,6 +498,8 @@ _PRIVATE_FILES = (MAINTENANCE_PATH.name, FAST_TRACKS_PATH.name,
                   "board.db-shm",
                   "board.db-wal",
                   "sessions.json", "titles.json",
+                  # The saved list as read when an entry was damaged.
+                  "sessions-damaged.json",
                   "inbox-acks.json",
                   # Dark Army's one importance suggestion per card
                   # (card_priority.py). Card ids and numbers, so it lives in

@@ -14,6 +14,8 @@ from __future__ import annotations
 
 import json
 import logging
+import math
+import time
 from pathlib import Path
 from typing import Optional
 
@@ -27,7 +29,17 @@ _PROCESS_ONLY = ("last_event_monotonic", "wait_stood_monotonic")
 _DROPPED_ON_READ = ("pid", "last_event_monotonic", "wait_stood_monotonic",
                     "async_park_at")
 
-_UNREADABLE = (FileNotFoundError, json.JSONDecodeError, OSError, ValueError)
+# RecursionError: a file nested too deep for the parser.
+_UNREADABLE = (OSError, ValueError, RecursionError)
+
+#: Marks the first pictures read without checking. None is allowed; any other
+#: type starts and then fails for every session. Name a mark here only after
+#: checking who writes it, or a healthy row is left out.
+_SHAPES = {"state": str, "cwd": str, "provider": str, "project": str,
+           "origin": str, "transcript_path": str, "_codex_metrics": dict}
+
+#: The list as it was read, when something in it had to be left out.
+_DAMAGED_NAME = "sessions-damaged.json"
 
 
 def _make_room(path: Path) -> None:
@@ -75,8 +87,13 @@ def _restored(state: object) -> Optional[dict]:
     """One entry made safe to resume, or None when it is not a session."""
     if not isinstance(state, dict) or "state" not in state:
         return None
-    if not isinstance(state.get("last_event"), (int, float)):
+    last = state.get("last_event")
+    # isfinite raises on a number too large for a float; the caller catches it.
+    if not isinstance(last, (int, float)) or not math.isfinite(last):
         return None
+    for key, kind in _SHAPES.items():
+        if state.get(key) is not None and not isinstance(state[key], kind):
+            return None
     for key in _DROPPED_ON_READ:
         state.pop(key, None)
     # The async-child map is read by iterating it; a string from a damaged
@@ -88,8 +105,33 @@ def _restored(state: object) -> Optional[dict]:
         del state["subagent_spawns"]
     live = state.pop("subagents", None)
     if isinstance(live, list):
+        if not all(isinstance(child, str) for child in live):
+            return None
         state["subagents"] = set(live)
     return state
+
+
+def _read_text(path: Path) -> str:
+    # A stray byte costs what it sits in, never the whole list.
+    return path.read_text(encoding="utf-8", errors="replace")
+
+
+def set_aside(path: Path, damaged: list[str]) -> None:
+    """Keep the list as read beside `path` and log what was left out.
+
+    One file, overwritten by the latest damage. It holds question text and
+    paths, so it is 0600 and in `paths._PRIVATE_FILES`. Never raises: it runs
+    while the daemon is starting.
+    """
+    names = [name[:40] for name in damaged]
+    kept = path.with_name(_DAMAGED_NAME)
+    logger.warning("Damaged saved sessions left out: %s (list to be kept in %s)",
+                   ", ".join(names), kept)
+    try:
+        atomic_write_json(kept, {"at": time.time(), "damaged": names,
+                                 "file": _read_text(path)}, mode=0o600)
+    except Exception:
+        logger.warning("Could not keep a copy of %s", path, exc_info=True)
 
 
 def load_sessions(path: Path = SESSIONS_PATH) -> dict[str, dict]:
@@ -97,23 +139,38 @@ def load_sessions(path: Path = SESSIONS_PATH) -> dict[str, dict]:
 
     Accepts the envelope and the older top-level layout alike; keys an older
     daemon wrote and no current reader wants (`session_order`,
-    `next_display_id`) are simply not looked at.
+    `next_display_id`) are simply not looked at. A damaged entry, or a list
+    that cannot be read, is set aside (`set_aside`); a missing file is not.
     """
     if path.parent == STATE_DIR:
         ensure_state_dir()
     try:
-        document = json.loads(path.read_text(encoding="utf-8"))
-    except _UNREADABLE:
+        document = json.loads(_read_text(path))
+    except FileNotFoundError:
         return {}
-    if not isinstance(document, dict):
+    except _UNREADABLE:
+        document = None
+    if not isinstance(document, dict) or (
+            "sessions" in document
+            and not isinstance(document["sessions"], dict)):
+        set_aside(path, ["the whole list"])
         return {}
     wrapped = document.get("sessions")
-    entries = wrapped if isinstance(wrapped, dict) else document
-    resumed = {}
+    entries = wrapped if wrapped is not None else document
+    resumed, damaged = {}, []
     for sid, state in entries.items():
-        state = _restored(state)
+        try:
+            state = _restored(state)
+        except Exception:
+            logger.debug("Saved entry %s cannot be read", sid[:40], exc_info=True)
+            state = None
         if state is not None:
             resumed[sid] = state
+        elif wrapped is not None:
+            # In the older layout other top-level keys are not entries.
+            damaged.append(sid)
+    if damaged:
+        set_aside(path, damaged)
     return resumed
 
 
@@ -139,8 +196,8 @@ def load_pending_questions(path: Path = SESSIONS_PATH) -> dict[str, dict]:
     one line poorer, never a daemon that will not start.
     """
     try:
-        data = json.loads(path.read_text(encoding="utf-8"))
-    except (FileNotFoundError, json.JSONDecodeError, OSError, ValueError):
+        data = json.loads(_read_text(path))
+    except _UNREADABLE:
         return {}
     if not isinstance(data, dict):
         return {}
