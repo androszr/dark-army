@@ -255,6 +255,22 @@ final class BoardSpots {
     private struct Weak { weak var view: NSView? }
     private var views: [String: Weak] = [:]
     weak var ground: NSView?
+    /// A card asked for before it was drawn, for a moment only: a line that
+    /// comes into being later must not move the reader.
+    private var awaited: (id: String, until: Date, landed: () -> Void)?
+
+    /// Call `landed` once, when the card is first laid out.
+    func whenDrawn(_ id: String, _ landed: @escaping () -> Void) {
+        awaited = (id, Date().addingTimeInterval(1), landed)
+    }
+
+    fileprivate func laidOut(_ id: String) {
+        guard let waiting = awaited, waiting.id == id else { return }
+        awaited = nil
+        guard waiting.until > Date() else { return }
+        // The rest of the board is still being laid out.
+        DispatchQueue.main.async(execute: waiting.landed)
+    }
 
     func note(_ view: NSView, as id: String) { views[id] = Weak(view: view) }
 
@@ -276,6 +292,7 @@ final class BoardSpots {
     /// Bring the card into its column's view. `above` is what stands pinned
     /// over the top of the scroll.
     func show(_ id: String, above: CGFloat) {
+        awaited = nil
         guard let view = views[id]?.view else { return }
         view.scrollToVisible(NSRect(x: 0, y: -8 - above, width: view.bounds.width,
                                     height: view.bounds.height + 16 + above))
@@ -312,6 +329,11 @@ struct BoardSpot: NSViewRepresentable {
             self.spots = spots
             self.id = id
             if let id { spots.note(self, as: id) } else { spots.ground = self }
+        }
+
+        override func layout() {
+            super.layout()
+            if let id { spots?.laidOut(id) }
         }
 
         func leave() {

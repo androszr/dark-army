@@ -153,7 +153,10 @@ ROOM_EVERY = 600.0
 KINDS = ("panel", "phone")
 #: What stays: the copy of the project, the test tools, the build folders, and
 #: our notes. A run's own folder is in `runs`, its temporary files in `tmp`.
-KEPT = {"repo.git", "runs", "venvs", ".venv", "swift", "tmp", "room.lock", "room.json"}
+KEPT = {"repo.git", "runs", "venvs", ".venv", "swift", "tmp", "packages", "room.lock",
+        "room.json"}
+#: How many projects' package folders stay, the newest used.
+PACKAGES_KEPT = 2
 RUN = re.compile(r"^[0-9a-f]{16}$")
 
 
@@ -410,6 +413,12 @@ def clear_up(whole: bool) -> bool:
                 remove(base, "venvs", name)
         for name in _names(base / "tmp"):
             remove(base, "tmp", name)
+        packages = sorted(_names(base / "packages"), key=lambda k: _age(base / "packages" / k))
+        whole_ones = [k for k in packages if not k.startswith(".")]
+        for name in packages:
+            if name not in whole_ones[:PACKAGES_KEPT] \
+                    or _age(base / "packages" / name) > UNUSED:
+                remove(base, "packages", name)
         builds = sorted((k for k in _names(base / "swift") if k in KINDS),
                         key=lambda k: -_age(base / "swift" / k))
         for kind in list(builds):

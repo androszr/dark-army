@@ -86,9 +86,9 @@ taking `main` in conflicts with one, keep `main`'s side and fit the card to it.
   files with a faster clock are listed, with the reason, in the test.
 - **A card that did not change is not redrawn**, in the Queue as in every
   column (`BoardQueueCell.equatable()`, and `columnPlaces` answers a queued card
-  at once so comparing stays cheap). Every queued card is drawn, and one changed
-  card on a board of 828 cards with 20 queued redrew all 20: 1,955 million
-  instructions against 707 with the check (29 Dec 2026, lines view).
+  at once so comparing stays cheap). Without the check, one changed card on a
+  board of 828 cards with 20 queued redrew all 20 queued lines: 1,955 million
+  instructions against 707 with it (29 Dec 2026, lines view).
 - Epics hidden, measured (29 Dec 2026, one Mac, one run, 828 made-up cards in
   the live board's proportions, optimised build, millions of instructions,
   shown then hidden, best of three). Lines: open 7,780 and 2,681, ten scroll
@@ -98,7 +98,11 @@ taking `main` in conflicts with one, keep `main`'s side and fit the card to it.
   scrolled frame, however far away, and the board has one per epic tray. A
   tray of closed lines more than a screen away is `NearbyLines`' blank of
   exactly its height. On a board of 796 cards and 105 epics, in instructions:
-  opening Backlog 56% cheaper, clearing a search 54%, a scroll step 36%.
+  opening Backlog 56% cheaper, clearing a search 54%, a scroll step 36%. The
+  Queue's lines too, but once drawn they stay: on a board of 828 cards with 20
+  queued, opening again cost 2,960 million instructions against 4,276 and
+  switching project 3,937 against 6,000; leaving again made ten scroll steps
+  2,845 against 2,283 (29 Dec 2026, scratch builds).
 - **A custom layout answers for its alignment.** `BoardBeside` returns nil;
   SwiftUI's default measured the whole Board to answer.
 - **A refused press waits for a change.** A held Review & merge press is tried
@@ -1033,6 +1037,31 @@ release; `docs/maintenance-runs.md`, *The full test run*). It is
 `.worktrees/full-run`, nothing asleep, no `--front`, four hours to wait
 (`FULL_WAIT_SECONDS`) and 90 minutes to test. Its second try ignores the load
 and the card: at most five named failures, run again alone, all green.
+
+## A browser in a box
+
+The "Google Chrome quit unexpectedly" windows of December 2026 were agents'
+own: a `sandbox-exec` box that blocks a service Chrome reports to at start
+crashes it at once (26 Dec, `tools/fault_box.py`, four windows; 29 Dec, a
+hand-made box in an eight-rule loop, fifteen). Proved on Chrome 159.0.8154.113,
+macOS 27.2: `com.apple.coreservices.launchservicesd` is necessary; it and 21
+more (`boxed_browser.SERVICES`) are sufficient together, the others never
+tried one by one. `bootstrap_look_up` asks in 0.04 s and starts nothing.
+
+- **Ask first.** `taste_measure.py` asks for that one service and starts
+  nothing where the answer is no. No box is loosened.
+- **A box of your own:** `python3 -I host/dark_army_daemon/boxed_browser.py
+  run --profile <file> -- <browser> <args>` asks for all 22 and starts once. A
+  crash at start is written down; no further start until the note's id is
+  passed back once with `--after`.
+- **Guards:** the installed hook refuses such a typed command; the pack's
+  `gate.sh chrome` names a file that does it (`CHROME BOX:`).
+- **Hiding the window does not work** for Chrome: a crash handler set by the
+  starter is inherited, but Chrome's `restrict` flag keeps it from receiving,
+  and library insertion is blocked by the same flag.
+- **Left to the person**, none switched on: accept one window for a new cause
+  (chosen); turn crash windows off for the whole Mac (`DialogType`, which hides
+  your own Chrome's too); a separate test browser (a download, unproved).
 
 ## The phone's simulator tests
 

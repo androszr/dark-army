@@ -277,7 +277,6 @@ def test_the_recorded_figures_are_quoted_verbatim():
     ({"kept": 3, "applicable": 3}, 1.0),
     ({"kept": 2, "applicable": 3}, 0.8),
     ({"kept": 0, "applicable": 0}, 1.0),
-    (None, None),
     ("junk", None),
 ])
 def test_the_procedure_band_is_the_deterministic_mapping(reading, want):

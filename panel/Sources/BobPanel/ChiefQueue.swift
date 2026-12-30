@@ -55,22 +55,6 @@ enum ChiefQueueRules {
         }
     }
 
-    // MARK: - the fold
-
-    /// Whether the queue is one line: his own question stands first, or
-    /// nothing in it holds anybody up.
-    static func folds(_ asks: [ChiefAsk], behindHis: Bool) -> Bool {
-        !asks.isEmpty && (behindHis || !queueIsUrgent(asks))
-    }
-
-    static func foldedWords(_ asks: [ChiefAsk], behindHis: Bool) -> String {
-        let awake = awakeCount(asks), snoozed = snoozedCount(asks)
-        guard awake > 0 else { return "\(snoozed) snoozed" }
-        let words = behindHis ? "Also queued \u{00B7} \(awake)"
-            : "\(awake) question\(awake == 1 ? "" : "s") queued \u{00B7} not urgent"
-        return snoozed > 0 ? "\(words) \u{00B7} \(snoozed) snoozed" : words
-    }
-
     // MARK: - one press for several
 
     /// What the daemon answers for `group`: its awake items it marked, never
@@ -406,8 +390,6 @@ struct ChiefQueueList: View {
     let asks: [ChiefAsk]
     /// What Snooze offers, as the daemon sent it; empty hides the control.
     let snoozeChoices: [ChiefSnoozeChoice]
-    /// He asks a question of his own, which stands first: this one folds.
-    var behindHis = false
     /// Before the first picture, and while Dark Army is silent, nothing is
     /// said about an empty queue.
     var known = true
@@ -419,13 +401,10 @@ struct ChiefQueueList: View {
     var cardIds: Set<String> = []
     var onOpenCard: (String) -> Void = { _ in }
     @ObservedObject var presses: AskPresses = .shared
+    /// Half-typed answers, picks and refusals: they outlive this list, which
+    /// leaves the screen with the Chat side.
+    @ObservedObject var desk: ChiefQueueDesk = .shared
 
-    @State private var opened = false
-    @State private var refusals: [String: String] = [:]
-    /// Half-typed answers and each several-part item's picks, by item id;
-    /// dropped only when the id leaves the wire.
-    @State private var drafts: [String: String] = [:]
-    @State private var picks: [String: [ChiefQueueRules.PartPick]] = [:]
     @State private var fields: Set<String> = []
     @State private var order = OrderHold<String>()
 
@@ -436,19 +415,8 @@ struct ChiefQueueList: View {
         return now.drawn
     }
 
-    private var folds: Bool { ChiefQueueRules.folds(asks, behindHis: behindHis) }
-
-    /// What a folded queue still shows: an item with a refusal to read or an
-    /// answer to take back.
-    private func stands(_ ask: ChiefAsk) -> Bool {
-        if !folds || opened { return true }
-        return refusals[ask.id]?.isEmpty == false
-            || presses.state(.queue(id: ask.id)) != .open
-            || presses.pressed(group: ChiefQueueRules.groupKey(ask)) != nil
-    }
-
     private var sections: [ChiefQueueRules.Section] {
-        ChiefQueueRules.sections(asks.filter(stands), order: drawn)
+        ChiefQueueRules.sections(asks, order: drawn)
     }
 
     /// Answers given here to what is no longer listed, with what became of them.
@@ -475,12 +443,16 @@ struct ChiefQueueList: View {
         .onChange(of: asks, initial: true) { _, now in
             order.update(ChiefQueueRules.order(now))
             let ids = Set(now.map(\.id))
-            picks = picks.filter { ids.contains($0.key) }
-            drafts = drafts.filter { ids.contains($0.key) }
-            refusals = refusals.filter { ids.contains($0.key) }
+            desk.picks = desk.picks.filter { ids.contains($0.key) }
+            desk.drafts = desk.drafts.filter { ids.contains($0.key) }
+            desk.refusals = desk.refusals.filter { ids.contains($0.key) }
             fields.formIntersection(ids)
         }
-        .onDisappear { OrderHold<String>.Reason.allCases.forEach { order.hold($0, false) } }
+        .onAppear { presses.showing(.queue, true) }
+        .onDisappear {
+            presses.showing(.queue, false)
+            OrderHold<String>.Reason.allCases.forEach { order.hold($0, false) }
+        }
     }
 
     @ViewBuilder
@@ -489,7 +461,6 @@ struct ChiefQueueList: View {
         let left = left(sections)
         if !asks.isEmpty || !left.isEmpty {
             VStack(alignment: .leading, spacing: 10) {
-                if folds { foldLine }
                 ForEach(left) { ask in
                     LookCard { AskCard(ask: ask, from: .queue, framed: false, live: false,
                                        presses: presses) }
@@ -502,10 +473,10 @@ struct ChiefQueueList: View {
                 }
             }
             .padding(12)
-            // As wide as the column and as tall as the questions: the column
-            // owns the one scroll (`ChiefColumn.scrolled`).
+            // As wide as the column and as tall as the questions: the side
+            // that holds it owns the scroll.
             .frame(maxWidth: .infinity, alignment: .leading)
-        } else if known, !behindHis {
+        } else if known {
             VStack(alignment: .leading, spacing: 1) {
                 Text(ChiefQueueRules.emptyTitle).lookFont(.fine, .semibold)
                 Text(ChiefQueueRules.emptyDetail).lookFont(.fine)
@@ -520,28 +491,6 @@ struct ChiefQueueList: View {
     }
 
     // MARK: - the lines between
-
-    private var foldLine: some View {
-        HStack(spacing: 8) {
-            Image(systemName: "tray.fill")
-                .foregroundStyle(Look.muted)
-                .accessibilityHidden(true)
-            Text(ChiefQueueRules.foldedWords(asks, behindHis: behindHis))
-                .lookFont(.body)
-                .foregroundStyle(Look.text)
-                .fixedSize(horizontal: false, vertical: true)
-            Spacer(minLength: 0)
-            LookVerbButton(verb: LookVerb(id: "fold", title: opened ? "Hide" : "Show",
-                                          role: .quiet,
-                                          spoken: opened ? "Hide the queue" : "Show the queue",
-                                          action: { opened.toggle() }))
-                .fixedSize()
-        }
-        .padding(.horizontal, 10)
-        .padding(.vertical, 4)
-        .background(RoundedRectangle(cornerRadius: Look.Radius.option, style: .continuous)
-            .fill(Look.card))
-    }
 
     private func head(_ section: ChiefQueueRules.Section, now: Date) -> some View {
         let look = ChiefQueueRules.laneLook(section.lane)
@@ -621,13 +570,13 @@ struct ChiefQueueList: View {
                     AskCard(ask: shown, from: .queue, framed: false,
                             onField: { field(ask.id, $0) },
                             dismiss: busy(state) ? nil : AnyView(menu(ask)),
-                            draft: Binding(get: { drafts[ask.id] ?? "" },
-                                           set: { drafts[ask.id] = $0 }),
+                            draft: Binding(get: { desk.drafts[ask.id] ?? "" },
+                                           set: { desk.drafts[ask.id] = $0 }),
                             presses: presses)
                 }
                 if !busy(state) { foot(ask, asleep: asleep) }
-                if let words = refusals[ask.id], !words.isEmpty {
-                    LookRefused(words: words, dismiss: { refusals[ask.id] = nil })
+                if let words = desk.refusals[ask.id], !words.isEmpty {
+                    LookRefused(words: words, dismiss: { desk.refusals[ask.id] = nil })
                 }
             }
         }
@@ -711,8 +660,8 @@ struct ChiefQueueList: View {
     /// A press that goes at once: its refusal stands under the item.
     private func tell(_ ask: ChiefAsk, _ send: @escaping () async -> String) {
         ColumnPress.settle([ask.id])
-        refusals[ask.id] = nil
-        Task { @MainActor in refusals[ask.id] = await send() }
+        desk.refusals[ask.id] = nil
+        Task { @MainActor in desk.refusals[ask.id] = await send() }
     }
 
     // MARK: - several parts
@@ -721,7 +670,7 @@ struct ChiefQueueList: View {
     @ViewBuilder
     private func parts(_ ask: ChiefAsk, _ shown: Ask, _ state: AskPresses.State) -> some View {
         let empty = Array(repeating: ChiefQueueRules.PartPick(), count: ask.questions.count)
-        let held = picks[ask.id] ?? empty
+        let held = desk.picks[ask.id] ?? empty
         let current = held.count == empty.count ? held : empty
         LookAskHead(face: shown.slug, who: "\(shown.who) asks", place: shown.place,
                     since: shown.since, corner: AnyView(menu(ask)))
@@ -746,9 +695,9 @@ struct ChiefQueueList: View {
                     set: { words in
                         // A pick still waiting lands first, then the words.
                         ColumnPress.settle([ask.id])
-                        var next = picks[ask.id] ?? current
+                        var next = desk.picks[ask.id] ?? current
                         next[index] = ChiefQueueRules.PartPick(option: 0, text: words)
-                        picks[ask.id] = next
+                        desk.picks[ask.id] = next
                     }))
                     .textFieldStyle(.roundedBorder)
                     .lookFont(.body)
@@ -758,7 +707,7 @@ struct ChiefQueueList: View {
                                       role: .outlined, action: {
             // A pick made on an option's words and still waiting counts.
             ColumnPress.settle([ask.id])
-            let sent = picks[ask.id] ?? current
+            let sent = desk.picks[ask.id] ?? current
             guard ChiefQueueRules.canSend(parts: ask.questions, picks: sent) else { return }
             presses.answer(shown, parts: sent, from: .queue)
         }))
@@ -774,10 +723,10 @@ struct ChiefQueueList: View {
                             option: ChiefAsk.Option, selected: Bool) -> some View {
         ChiefOptionRow(option: option, recommended: index == ChiefQueueRules.recommendedIndex,
                        prominent: false, selected: selected, subject: ask.id) {
-            var next = picks[ask.id]
+            var next = desk.picks[ask.id]
                 ?? Array(repeating: ChiefQueueRules.PartPick(), count: ask.questions.count)
             next[part] = ChiefQueueRules.PartPick(option: index + 1, text: "")
-            picks[ask.id] = next
+            desk.picks[ask.id] = next
         }
     }
 }

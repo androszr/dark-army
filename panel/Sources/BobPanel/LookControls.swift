@@ -213,6 +213,10 @@ struct LookSegments: View {
     @Binding var choice: String
     /// How many under a choice wait for the person, drawn coral; 0 is none.
     var waiting: [String: Int] = [:]
+    /// A choice that says a count after its name, as on the iPhone.
+    var badges: [String: ChiefPaneRules.Badge] = [:]
+    /// Which of those counts are coral.
+    var coral: Set<String> = []
     /// What each choice is wrapped in, where it does more than be pressed.
     var wrap: ((String, AnyView) -> AnyView)?
     /// What the pointer reads over an item, by its id: a tab's name and key.
@@ -220,12 +224,15 @@ struct LookSegments: View {
     @Environment(\.colorScheme) private var scheme
 
     init(items: [(id: String, title: String)], choice: Binding<String>,
-         waiting: [String: Int] = [:], hints: [String: String] = [:],
+         waiting: [String: Int] = [:], badges: [String: ChiefPaneRules.Badge] = [:],
+         coral: Set<String> = [], hints: [String: String] = [:],
          wrap: ((String, AnyView) -> AnyView)? = nil) {
         self.hints = hints
         self.items = items
         self._choice = choice
         self.waiting = waiting
+        self.badges = badges
+        self.coral = coral
         self.wrap = wrap
     }
 
@@ -253,9 +260,20 @@ struct LookSegments: View {
             choice = id
         } label: {
             HStack(spacing: 6) {
-                Text(title)
+                if let badge = badges[id], !badge.count.isEmpty {
+                    let ink = on ? Look.text : Look.muted
+                    HStack(spacing: 0) {
+                        Text("\(title) \u{00B7} ").foregroundStyle(ink)
+                        Text(badge.count).foregroundStyle(coral.contains(id) ? Look.needsYou : ink)
+                        Text(badge.rest).foregroundStyle(ink)
+                    }
                     .lookFont(.detail, .semibold)
-                    .foregroundStyle(on ? Look.text : Look.muted)
+                    .lineLimit(1)
+                } else {
+                    Text(title)
+                        .lookFont(.detail, .semibold)
+                        .foregroundStyle(on ? Look.text : Look.muted)
+                }
                 if let count = waiting[id], count > 0 {
                     LookWaitingCount(count: count, hand: false)
                 }
@@ -269,7 +287,21 @@ struct LookSegments: View {
         }
         .buttonStyle(LookBareStyle(shape: shape))
         .help(hints[id] ?? "")
+        .modifier(SpokenBadge(spoken: badges[id]?.spoken))
         .accessibilityAddTraits(on ? .isSelected : [])
+    }
+}
+
+/// A counted segment is read in the badge's words; the others as drawn.
+private struct SpokenBadge: ViewModifier {
+    let spoken: String?
+
+    func body(content: Content) -> some View {
+        if let spoken {
+            content.accessibilityLabel(spoken)
+        } else {
+            content
+        }
     }
 }
 

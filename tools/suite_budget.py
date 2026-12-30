@@ -89,6 +89,9 @@ RETIRE_ROWS = 500
 #: Protected tests that went because their feature did: id -> the reason.
 #: An id is `tests/test_x.py::name` or `<swift path>::Class.test`.
 PROTECTED_RETIRED: dict = {
+    "tests/test_comm_rules.py::test_mission_control_shows_on_fleet_only_with_live_helpers":
+        "the helpers exception went: test_the_mac_table_keeps_mission_control_out_of_the_"
+        "project_lists, same file, and PanelRedrawSpeedTests hold that no Team agent is listed",
     "panel/Tests/BobPanelTests/AnswerLayoutTests.swift::"
     "AnswerLayoutTests.testCannotTypeNoteWording":
         "the pane that said it is gone: AskModelTests.testWhatCannotBeAnsweredHere holds the "

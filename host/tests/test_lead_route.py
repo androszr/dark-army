@@ -157,10 +157,6 @@ def test_only_a_turn_the_person_did_not_start_routes(who, ok):
       "refine_session_id": "s-plan", "kind": "goal"}, ("", "")),
     ({"column_name": "prep", "refine_state": "dispatching",
       "refine_session_id": "s-plan"}, ("", "")),
-    ({"column_name": "prep", "refine_state": "live",
-      "refine_session_id": ""}, ("", "")),
-    ({"column_name": "backlog", "refine_state": "live",
-      "refine_session_id": "s-plan"}, ("", "")),
     ({"column_name": "in_progress", "session_id": "s-build",
       "refine_session_id": "s-plan"}, ("s-build", lr.RUN_BUILD)),
     ({"column_name": "done", "session_id": "s-build"},
@@ -169,6 +165,11 @@ def test_only_a_turn_the_person_did_not_start_routes(who, ok):
 ])
 def test_card_session(card, expected):
     assert lr.card_session(card) == expected
+    # No planning session named, and a Backlog card's live refine: nobody.
+    assert lr.card_session({"column_name": "prep", "refine_state": "live",
+                            "refine_session_id": ""}) == ("", "")
+    assert lr.card_session({"column_name": "backlog", "refine_state": "live",
+                            "refine_session_id": "s-plan"}) == ("", "")
 
 
 # --- one sentence for every reason ---------------------------------------------

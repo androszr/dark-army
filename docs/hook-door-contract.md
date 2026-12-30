@@ -265,6 +265,15 @@ handler's `ps` listing is read with the bad bytes replaced.
 > `_permission_snapshot`, never published, asserted absent. An open prompt
 > also clears `can_close`.
 
+**The second script refuses a browser in a home-made box** (`shunt_hook.py`,
+`box_refusal`, in every project): a shell command holding `sandbox-exec` or
+`sandbox_init` and a Chrome, Chromium, Edge or Brave program is denied, naming
+`boxed_browser.py` (`docs/machine-load.md`, *A browser in a box*). A command of
+reading programs with no heredoc passes, as does a `boxed_browser.py` call with
+no `sandbox-exec` of its own. It reads the typed command alone: it cannot see a
+script written with the Write tool or one already on disk. It is a pointer,
+not a wall, and any error allows.
+
 ## Who may write an ask
 
 **Whoever supplies the text is the only one who can receive the verdict.** The

@@ -226,11 +226,13 @@ def test_a_total_one_lower_drops():
     lambda rs: rs[:-1],
     lambda rs: rs[:-1] + [dict(rs[-1], launch="error:usage_limit")],
     lambda rs: rs[:-1] + [dict(rs[-1], model="other")],
-    lambda rs: rs[:-1] + [dict(rs[-1], common_sha256="other")],
-    lambda rs: rs[:-1] + [dict(rs[-1], plan_sha256="other")],
-], ids=["missing", "failed-launch", "mixed-models", "mixed-common", "mixed-text"])
+], ids=["missing", "failed-launch", "mixed-models"])
 def test_a_spoiled_round_is_incomplete(spoil):
     assert _verdict(spoil(_records())) == "INCOMPLETE"
+    rs = _records()
+    other = rs[:-1] + [dict(rs[-1], common_sha256="other")]
+    assert _verdict(other) == "INCOMPLETE"
+    assert _verdict(rs[:-1] + [dict(rs[-1], plan_sha256="other")]) == "INCOMPLETE"
 
 
 def test_a_changed_cases_file_is_incomplete():

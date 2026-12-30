@@ -24,6 +24,9 @@ final class MissionTabChoice: ObservableObject {
     /// The person flipped Comm to the other view than the setting's
     /// (`CommChat.showsChat`), for this window's life; never written.
     @Published var flipped = false
+    /// Which of the Chief Agent's two sides shows, in the column and on his
+    /// page, for the app's life; never written.
+    @Published var chiefSide = ChiefSide.chat
 
     /// The session the tab showing runs, the main one's when none.
     func session(in mission: MissionSection) -> String {
