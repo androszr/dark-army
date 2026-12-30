@@ -79,7 +79,7 @@ struct BoardTileFacts: Equatable {
     init(card: BoardCard, state: BoardState, chrome: BoardChrome,
          board: Board = Board(), row: (String) -> FleetRow? = { _ in nil },
          now: Double = 0, rowsAt: Double = 0, press: LookPresses.Press? = nil,
-         askAtEdge: Bool = false) {
+         askAtEdge: Bool = false, epicTitles: [String: String]? = nil) {
         let id = card.id
         let stateFacts = Self.stateFacts(card: card, board: board, row: row, rowsAt: rowsAt)
         reading = CardStateRule.read(card, facts: stateFacts, now: now)
@@ -91,9 +91,14 @@ struct BoardTileFacts: Equatable {
             lookState = found.bucket == "waiting" ? .needsYou
                 : (found.bucket == "running" ? .working : .quiet)
         }
-        if state.showsEpics, (card.column == BoardColumn.inProgress.rawValue
-            || card.column == BoardColumn.done.rawValue), !card.epicId.isEmpty {
-            epicName = board.epics.first { $0.id == card.epicId }?.title ?? ""
+        // Named where no box names it: In progress and Done draw none, and
+        // sorted by epic neither does any column while epics are hidden.
+        let flat = state.showsEpics && (card.column == BoardColumn.inProgress.rawValue
+            || card.column == BoardColumn.done.rawValue)
+        let boxed = state.showsEpics && BoardEpics.groups(card.column)
+        if !card.epicId.isEmpty, flat || (state.sort == .epic && !boxed) {
+            epicName = epicTitles.map { $0[card.epicId] ?? "" }
+                ?? board.epics.first { $0.id == card.epicId }?.title ?? ""
         }
         starting = state.starting.contains(id)
         deleting = state.deleting.contains(id)

@@ -421,13 +421,15 @@ final class PanelUsage {
 
     /// A Settings control was used. A pick's or action's value is never read.
     func settingChanged(_ action: String?, control: SettingControl, on: Bool? = nil,
-                        from place: SettingPlace = .settings) {
+                        from place: SettingPlace = .settings,
+                        choice: String? = nil) {
         var props: [String: Any] = [
             "setting": PanelUsageRules.identifier(action) ?? "other",
             "control": control.rawValue,
             "where": place.rawValue,
         ]
         if control == .toggle, let on { props["on"] = on }
+        if let choice { props["choice"] = choice }
         track("setting_changed", props)
     }
 

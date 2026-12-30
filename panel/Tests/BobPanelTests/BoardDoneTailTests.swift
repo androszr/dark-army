@@ -30,6 +30,11 @@ final class BoardDoneTailTests: XCTestCase {
         XCTAssertEqual(tail.drawn(todayOpen: false, olderOpen: false), [])
         XCTAssertEqual(tail.drawn(todayOpen: true, olderOpen: true),
                        ["last", "first", "before", "none"])
+        // Under another order each list keeps the order it is given in.
+        let kept = BoardDoneTail.split(cards, finished: ["none", "before", "first", "last"],
+                                       now: now, calendar: calendar, keepsOrder: true)
+        XCTAssertEqual(kept, BoardDoneTail(top: ["top"], today: ["first", "last"],
+                                           older: ["none", "before"]))
         XCTAssertEqual(BoardDoneTail.split([], finished: [], now: now), BoardDoneTail())
     }
 }

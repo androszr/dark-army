@@ -805,6 +805,9 @@ REFUSAL_WORDS = {
     "question_open": ("That agent has asked the person something that is "
                       "still unanswered. Only the person's own answer settles "
                       "it."),
+    "answer_unsent": ("The person's question on this card is answered, but "
+                      "the answer has not reached that agent yet. Send the "
+                      "note once it has."),
     "asked_earlier": ("An earlier message of that agent may still wait for "
                       "the person's answer, so nothing was sent. It opens "
                       "again when the person writes to that agent."),

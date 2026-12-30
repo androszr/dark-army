@@ -2844,6 +2844,10 @@ class BobDaemon(BoardVerbsMixin, CardSizeMixin, IssueVerbsMixin,
         self.board_epics_enabled = True
         # Whether the boards draw epic boxes: published, never acted on.
         self.board_show_epics = True
+        # The order the boards draw inside each column: published, never
+        # acted on; what starts next does not read it.
+        self.board_sort = "score"
+        self.board_sort_turned = False
         self._epic_arrivals: list = []
         self._epic_due: dict = {}
         self._epic_seen: set = set()
@@ -9969,10 +9973,17 @@ class BobDaemon(BoardVerbsMixin, CardSizeMixin, IssueVerbsMixin,
                     and not self._in_tool_call(entry)
                     # Still running in a terminal Dark Army hosts: the roster
                     # will not bring it back (`_hosted_and_running`).
-                    and not self._hosted_and_running(sid)
-                    and not self._kept_for_answer(sid, entry))
+                    and not self._hosted_and_running(sid))
 
-        doomed =[sid for sid, entry in self._session_states.items() if expired(sid, entry)]
+        quiet = [(sid, entry) for sid, entry in self._session_states.items()
+                 if expired(sid, entry)]
+        doomed = [sid for sid, entry in quiet
+                  if not self._kept_for_answer(sid, entry)]
+        # Kept, but only for an answer that is going nowhere by itself: no run
+        # place (`_claiming_session_ids`). Replaced on every sweep.
+        self._kept_stuck_answer = frozenset(
+            sid for sid, _entry in quiet
+            if sid not in doomed and not self._answer_still_travels(sid))
         for sid in doomed:
             logger.info("Session %s went quiet past the timeout; forgetting it", sid[:12])
             self._forget_session(sid, "evicted")
@@ -15626,6 +15637,11 @@ class BobDaemon(BoardVerbsMixin, CardSizeMixin, IssueVerbsMixin,
         # it does not make Dark Army's stranded words the person's.
         if keys[handle].at == now and not self._dialog_on(handle, session_id):
             self.__dict__.setdefault("_box_key_at", {})[handle] = now
+        # In line behind another entry: an Enter there starts a turn, unless
+        # it answers a dialog (`steering.prompts_sent`).
+        if (b"\r" in blob and steering.running_entry() is not None
+                and not self._dialog_on(handle, session_id)):
+            steering.note_enters(blob)
         logger.debug("typed %d raw bytes into the terminal of %s",
                      len(blob), session_id[:12])
         return True, ""

@@ -299,6 +299,7 @@ struct BoardSelectView: View {
     @State private var before = 0
     @State private var refusal = ""
     @State private var pendingTool: String?
+    @StateObject private var sortMemos = PhoneSortMemos()
     @Environment(\.dismiss) private var dismiss
 
     /// Counted for the tests: rows built, and walks of the board.
@@ -342,7 +343,8 @@ struct BoardSelectView: View {
         let chosen = self.chosen
         let ids = chosen.map(\.id)
         let listed = PhoneRowSelection.listed(
-            column, cards: cards, selected: selection,
+            column, cards: board.sorted(cards, memo: sortMemos.memo(column)),
+            selected: selection,
             dispatchEnabled: board.dispatchEnabled)
         let main = mainVerb(ids)
         let tools = toolVerbs(chosen)

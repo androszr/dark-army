@@ -737,7 +737,7 @@ CREATE TABLE IF NOT EXISTS cards (
     decision_mark TEXT NOT NULL DEFAULT '',
     -- Whether that answer reached the agent (no version of its own,
     -- `no_work_note`'s precedent): `decision_delivery.py`'s states (`held`
-    -- waits for a run place), and
+    -- waits until Dark Army sees the agent), and
     -- `'lead'` where a Lead wrote the answer. Never `_WRITABLE`, never an
     -- API field.
     decision_delivery TEXT NOT NULL DEFAULT '',
