@@ -2845,6 +2845,10 @@ class BobDaemon(BoardVerbsMixin, CardSizeMixin, IssueVerbsMixin,
         self.board_epics_enabled = True
         # Whether the boards draw epic boxes: published, never acted on.
         self.board_show_epics = True
+        # The order the boards draw inside each column: published, never
+        # acted on; what starts next does not read it.
+        self.board_sort = "score"
+        self.board_sort_turned = False
         self._epic_arrivals: list = []
         self._epic_due: dict = {}
         self._epic_seen: set = set()
