@@ -17,7 +17,8 @@ keep the full route with every check it has. The pure rules are
   Chief Agent, a Support Agents tab or a card session.
 - A start needs the person's own request typed into that tab (a prompt counted
   that is the latest one there), or a card the tab was handed, with their words
-  quoted in `persons_word`. A line Dark Army types or pushes into the tab, and
+  quoted in `persons_word`. Another session's message
+  (`peer_prompt`) is not the person's either. A line Dark Army types or pushes into the tab, and
   the line it starts a tab with, is not the person's, and nothing is known
   after a restart: they type again. Nor is anything the paired bot sends; after
   its raw keys only the person's own Enter counts again (`_fast_bot_keys`).
