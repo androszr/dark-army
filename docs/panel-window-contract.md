@@ -693,7 +693,8 @@ window (`LookRings` in the window's toolbar: account letter, ring with the elaps
 the busiest four, the busiest two, the busiest one, then "+n" (`UsageDialRules.topBarCandidates`; the fullest windows, kept in account order); the compact
 toolbar shows the busiest one. A press on a ring opens the same row of dials in a popover (`UsageDialRow(place: .topBar)`). `UsageDialRules` is the only source
 of tiers and thresholds, and a dial opens `UsageDialDetails` through `UsageDialButton` in both places (`usage_dial_opened` carries `where`: `dashboard` or
-`top_bar`).
+`top_bar`). Unpinned details stay while the pointer is on the dial or on them (`UsageDialRules.keepsOpen`, asked of the pointer's place, never the dial's hover
+alone), a dial under open details stays shut, and no line in them is cut: it wraps.
 
 **"+ Terminal" is a "+" beside the rings.** The last thing in the rings' capsule (`LookRings.newTerminal`), on every view, with the hover text `+ Terminal`,
 spoken as New terminal. It is drawn only where `AdhocSpawn.shouldOffer` allows (absent, never inert). Its New terminal sheet hangs from `PanelView.scaffold`,

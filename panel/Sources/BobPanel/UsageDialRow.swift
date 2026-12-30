@@ -7,8 +7,9 @@ import SwiftUI
 /// tick means the window is being spent faster than time passes. The
 /// per-model week (Fable) is a row in the details, never on the tile.
 ///
-/// Hovering a dial opens its details; a click pins them open until the next
-/// click or a click elsewhere (`UsageDialButton`). The top bar's rings
+/// Hovering a dial opens its details, which stay while the pointer is on the
+/// dial or on them; a click pins them open until the next click or a click
+/// elsewhere (`UsageDialButton`). The top bar's rings
 /// (`LookRings`) open this same row in a popover. Colour keeps the strip's tiers: green, amber
 /// from 75%, red from 90%. A window that has already reset draws a dashed
 /// track and no arc, never a zero.
@@ -71,6 +72,8 @@ struct UsageDialButton<Label: View>: View {
     @State private var shown = false
     @State private var pinned = false
     @State private var hoverTask: Task<Void, Never>?
+    @State private var watchTask: Task<Void, Never>?
+    @State private var spots = UsageDialSpots()
 
     var body: some View {
         Button {
@@ -80,9 +83,11 @@ struct UsageDialButton<Label: View>: View {
                 shown = true
             } else {
                 shown = hovering
+                if shown { watch() }
             }
         } label: {
             label(shown || hovering, pinned)
+                .background(UsageDialSpot { spots.dial = $0 })
         }
         .buttonStyle(.plain)
         .clickable()
@@ -94,13 +99,18 @@ struct UsageDialButton<Label: View>: View {
                 // not flash a popover under every dial it crosses.
                 hoverTask = Task { @MainActor in
                     try? await Task.sleep(nanoseconds: 350_000_000)
-                    guard !Task.isCancelled, hovering, !shown else { return }
+                    // A dial lying under another dial's details stays shut.
+                    guard !Task.isCancelled, hovering, !shown,
+                          !UsageDialSpots.covered(NSEvent.mouseLocation) else { return }
                     opened(pinned: false)
                     shown = true
+                    watch()
                 }
-            } else if !pinned {
-                shown = false
             }
+        }
+        .onDisappear {
+            hoverTask?.cancel()
+            watchTask?.cancel()
         }
         .popover(isPresented: Binding(
             get: { shown },
@@ -109,9 +119,29 @@ struct UsageDialButton<Label: View>: View {
                 if !open { pinned = false }
             }), arrowEdge: .bottom) {
             UsageDialDetails(dial: dial, email: email, pinned: pinned)
+                .background(UsageDialSpot { spots.details = $0 })
         }
         .accessibilityLabel(spoken)
         .accessibilityHint("Shows this account's usage windows")
+    }
+
+    /// Closes details that are not pinned once the pointer has left both the
+    /// dial and them. It asks where the pointer is rather than trusting the
+    /// dial's own hover, which ends the moment the hand moves down to read.
+    private func watch() {
+        UsageDialSpots.open = spots
+        watchTask?.cancel()
+        watchTask = Task { @MainActor in
+            var away = 0
+            while away < UsageDialRules.awayLooks {
+                try? await Task.sleep(nanoseconds: 120_000_000)
+                guard !Task.isCancelled, shown, !pinned else { return }
+                away = UsageDialRules.keepsOpen(pointer: NSEvent.mouseLocation,
+                                                dial: spots.dialFrame,
+                                                details: spots.detailsFrame) ? 0 : away + 1
+            }
+            shown = false
+        }
     }
 
     private func opened(pinned: Bool) {
@@ -129,6 +159,43 @@ struct UsageDialButton<Label: View>: View {
         }
         return "\(dial.name) usage: " + parts.joined(separator: ", ")
     }
+}
+
+/// Where a dial and its open details are on the screen, read when asked.
+@MainActor
+final class UsageDialSpots {
+    weak var dial: NSView?
+    weak var details: NSView?
+    /// The dial whose details opened last.
+    static weak var open: UsageDialSpots?
+
+    var dialFrame: CGRect? {
+        guard let dial, let window = dial.window else { return nil }
+        return window.convertToScreen(dial.convert(dial.bounds, to: nil))
+    }
+
+    /// The whole pop-up, its arrow included, so there is no gap to cross.
+    var detailsFrame: CGRect? {
+        guard let window = details?.window, window.isVisible else { return nil }
+        return window.frame
+    }
+
+    static func covered(_ pointer: CGPoint) -> Bool {
+        open?.detailsFrame?.contains(pointer) ?? false
+    }
+}
+
+/// An empty view behind another, handed over so its place can be read.
+private struct UsageDialSpot: NSViewRepresentable {
+    let found: (NSView) -> Void
+
+    func makeNSView(context: Context) -> NSView {
+        let view = NSView()
+        found(view)
+        return view
+    }
+
+    func updateNSView(_ view: NSView, context: Context) { found(view) }
 }
 
 /// One account's dial, with its details on hover and pinned on click.
@@ -287,15 +354,18 @@ struct UsageDialDetails: View {
                 Text(title)
                     .font(Theme.Text.body.prose(.semibold))
                     .foregroundStyle(Theme.phosphorBright)
+                    .fixedSize(horizontal: false, vertical: true)
                 Spacer(minLength: 12)
                 Text(pinned ? "pinned" : "click to pin")
                     .font(Theme.Text.micro.mono())
                     .foregroundStyle(Theme.subtle)
+                    .fixedSize()
             }
             if !email.isEmpty {
                 Text(email)
                     .font(Theme.Text.micro.mono())
                     .foregroundStyle(Theme.subtle)
+                    .fixedSize(horizontal: false, vertical: true)
             }
             ForEach(dial.rings) { bar in
                 row(bar, minor: false)
@@ -348,20 +418,29 @@ struct UsageDialDetails: View {
                 }
                 .frame(height: 5)
             }
-            HStack(alignment: .firstTextBaseline) {
-                Text(resetWords(bar))
-                    .foregroundStyle(Theme.subtle)
-                Spacer(minLength: 8)
-                let pace = UsageDialRules.pace(bar)
-                Text(UsageDialRules.paceWords(pace))
-                    .foregroundStyle(paceTint(pace))
+            let pace = UsageDialRules.pace(bar)
+            let reset = Text(resetWords(bar)).foregroundStyle(Theme.subtle)
+            let spent = Text(UsageDialRules.paceWords(pace)).foregroundStyle(paceTint(pace))
+            // Side by side where both fit whole, else a line each.
+            ViewThatFits(in: .horizontal) {
+                HStack(alignment: .firstTextBaseline, spacing: 0) {
+                    reset
+                    Spacer(minLength: 8)
+                    spent
+                }
+                .lineLimit(1)
+                VStack(alignment: .leading, spacing: 2) {
+                    reset
+                    spent
+                }
+                .fixedSize(horizontal: false, vertical: true)
             }
             .font(Theme.Text.micro.prose())
-            .lineLimit(1)
             if let note = UsageChipText.ageNote(asOf: bar.asOf, source: bar.source) {
                 Text(note + sourceSuffix(bar))
                     .font(Theme.Text.micro.prose())
                     .foregroundStyle(Theme.subtle)
+                    .fixedSize(horizontal: false, vertical: true)
             } else if !minor, !UsageDialRules.sourceWords(bar.source).isEmpty {
                 Text("from " + UsageDialRules.sourceWords(bar.source))
                     .font(Theme.Text.micro.prose())

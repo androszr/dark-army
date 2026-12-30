@@ -57,6 +57,18 @@ final class UsageDialLayoutTests: XCTestCase {
 
     func testFourDialsFitTheNarrowestRail() {
         XCTAssertGreaterThanOrEqual(Int((332 + 4) / (UsageDialView.width + 4)), 4)
+        // The details stay while the pointer is on the dial or on them, the
+        // step between the two included, and not once it has left both.
+        let dial = CGRect(x: 100, y: 300, width: 72, height: 87)
+        let card = CGRect(x: 0, y: 14, width: 326, height: 284)
+        func stays(_ x: CGFloat, _ y: CGFloat, card: CGRect?) -> Bool {
+            UsageDialRules.keepsOpen(pointer: CGPoint(x: x, y: y), dial: dial, details: card)
+        }
+        XCTAssertTrue(stays(130, 340, card: card))
+        XCTAssertTrue(stays(130, 299, card: card))
+        XCTAssertTrue(stays(20, 100, card: card))
+        XCTAssertFalse(stays(20, 340, card: card))
+        XCTAssertFalse(stays(20, 100, card: nil))
     }
 
     private func fitting<V: View>(_ view: V) -> NSSize {
@@ -73,6 +85,18 @@ final class UsageDialLayoutTests: XCTestCase {
             // At its natural width, then as far as the tile lets it shrink.
             XCTAssertLessThanOrEqual(fitting(text.fixedSize()).width * UsageDialView.sublineScale, 64, line)
         }
+        // The details cut nothing either: a reset and a pace too long to
+        // share a line take one each, and a long address wraps.
+        func details(_ percent: Int, email: String = "a@b.example") throws -> CGFloat {
+            let at = Date().timeIntervalSince1970 + 43 * 3600
+            let bar = #"[{"kind":"weekly_all","provider":"claude","account":"main","title":"Week","percent":\#(percent),"resets_at":\#(at)}]"#
+            let dial = UsageDialRules.dials(try bars(bar))[0]
+            XCTAssertNotNil(UsageDialRules.pace(try XCTUnwrap(dial.outer)))
+            return fitting(UsageDialDetails(dial: dial, email: email)).height
+        }
+        // 74% of the week gone: 74 reads "on pace", 40 the longest words.
+        XCTAssertGreaterThan(try details(40), try details(74))
+        XCTAssertGreaterThan(try details(74, email: String(repeating: "long.name.", count: 8)), try details(74))
     }
 
 }

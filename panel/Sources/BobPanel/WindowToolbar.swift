@@ -298,7 +298,9 @@ struct WindowToolbar: View {
             .popover(isPresented: $limitsShown, arrowEdge: .bottom) {
                 UsageDialRow(client: client, place: .topBar)
                     .padding(12)
-                    .frame(minWidth: 320)
+                    // Four dials in one row: a second row would lie under
+                    // the details of the first.
+                    .frame(minWidth: 332)
             }
         }
     }
