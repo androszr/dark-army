@@ -169,6 +169,8 @@ final class SettingsMenuModelTests: XCTestCase {
             "Close the terminal when a card is done",
             "Show the board as lines",
             "Show cards in epics",
+            "Sort cards by",
+            "Turn the order round",
             "Group new cards into epics automatically",
             "Regroup now",
             "Not regrouped yet",
@@ -196,7 +198,7 @@ final class SettingsMenuModelTests: XCTestCase {
             return nil
         }
         XCTAssertEqual(submenus, [
-            "Notifications", "Pipeline", "Model router", "Local model", "Accounts", "Maintenance", "Agent models", "Window size", "Hosted terminal", "Analytics",
+            "Notifications", "Pipeline", "Model router", "Local model", "Accounts", "Maintenance", "Agent models", "Sort cards by", "Window size", "Hosted terminal", "Analytics",
             "Dictation", "Talk by voice",
             "Projects", "Devices", "Security", "Design system", "Advanced",
             "Temporary folders",
@@ -287,7 +289,8 @@ final class SettingsMenuModelTests: XCTestCase {
                                       "set_account_thresholds",
                                       "set_maintenance_hour",
                                       "set_panel_scale", "set_battery_buzz_percent",
-                                      "set_local_split_mode", "set_local_split_model"])
+                                      "set_local_split_mode", "set_local_split_model",
+                                      "set_board_sort"])
     }
 
     /// Two picks, the stored one ticked; 2 when the menu bar sends no key.

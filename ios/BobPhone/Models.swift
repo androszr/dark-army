@@ -3062,6 +3062,10 @@ struct Board: Decodable {
     /// Whether the Mac's board is drawn with epic boxes, and this one with it.
     /// Absent means **true**: an older Mac always shows them.
     var showEpics = true
+    /// The order the Mac draws inside each column (`BoardSort`), and whether
+    /// it is turned round. Absent means Score, the usual way round.
+    var sortBy = "score"
+    var sortTurned = false
     /// Whether this Mac carries `rebuild_app` on its away door too. Absent
     /// means **false**: an older Mac 404s the verb from away, so Rebuild &
     /// restart draws dim away from home rather than offering a refused press.
@@ -3300,6 +3304,8 @@ struct Board: Decodable {
         case epics
         case startEpicSupported = "start_epic_supported"
         case showEpics = "show_epics"
+        case sortBy = "sort_by"
+        case sortTurned = "sort_turned"
         case rebuildAwaySupported = "rebuild_away_supported"
         case conversationSupported = "conversation_supported"
         case subagentConversationSupported = "subagent_conversation_supported"
@@ -3406,6 +3412,8 @@ struct Board: Decodable {
         refineBatchSupported = c.value(.refineBatchSupported, false)
         startBatchSupported = c.value(.startBatchSupported, false)
         showEpics = c.value(.showEpics, true)
+        sortBy = c.value(.sortBy, "score")
+        sortTurned = c.value(.sortTurned, false)
         let epicBoxes: [BoardEpic.Box] = c.value(.epics, [])
         epics = epicBoxes.compactMap { $0.epic }
         startEpicSupported = c.value(.startEpicSupported, false)

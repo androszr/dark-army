@@ -378,6 +378,16 @@ the row opens the epic's page: how much is done, its cards in order and
 on the Mac (`board.show_epics`, absent is on) there is no epic row and no
 *Epics* page: every card is listed. The phone has no switch of its own.
 
+**The order inside a stage is the Mac's** (`board.sort_by`, `board.sort_turned`;
+absent is Score): `BoardSort`, byte-equal with the Mac's, sorts a stage's cards
+and, inside each project, the Queue's line, each card keeping its place number.
+It works through one memo per list, so a redraw compares and does not sort. The
+thin line says the order ("sorted by name"). Under another order the Queue has
+no ranking drag and no handle; the Queue's *Sooner* and the other named presses
+stay, while Prep and Backlog lose *Sooner* and the card screen its Move up and
+Move down. Done's *Sort by newest* wins there while it is on. The phone has no
+choice of its own.
+
 **One card** (`BoardTile`) is the card screen's own pieces: the state words
 of `CardStateRule`, the chip, the progress bar, the face (in Active the
 area's lead stands in where no agent is bound), and its score after its small

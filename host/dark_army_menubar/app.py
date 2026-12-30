@@ -35,6 +35,7 @@ from dark_army_daemon import buzz_ledger
 from dark_army_daemon import chief_rebuild
 from dark_army_daemon import broker_stop, paths, ptyhost
 from dark_army_daemon.daemon import BobDaemon, DaemonObserver
+from dark_army_daemon.daemon_board import BOARD_SORTS
 from dark_army_daemon.subprocess_env import clean_env
 from . import (
     banner_answers, channel_install, hooks, kill_switch, launchd, dev_build, first_run, logsetup,
@@ -1206,6 +1207,9 @@ class BobCompanionApp(rumps.App, DaemonObserver):
             "board_compact": bool(prefs.get("board_compact", False)),
             # Prep and Backlog in epic boxes. On by default.
             "board_show_epics": bool(prefs.get("board_show_epics", True)),
+            # The order inside each column, and whether it is turned round.
+            "board_sort": str(prefs.get("board_sort", "score")),
+            "board_sort_turned": bool(prefs.get("board_sort_turned", False)),
             # The phone's Magpie tile switch. The daemon reads it; the row's
             # words read what the daemon found (`magpie_installed`, added to the context push).
             "magpie_enabled": bool(prefs.get("magpie_enabled", True)),
@@ -1399,6 +1403,10 @@ class BobCompanionApp(rumps.App, DaemonObserver):
             self._settings.get("board_epics", True))
         self._daemon.board_show_epics = bool(
             self._settings.get("board_show_epics", True))
+        sort = self._settings.get("board_sort", "score")
+        self._daemon.board_sort = sort if sort in BOARD_SORTS else "score"
+        self._daemon.board_sort_turned = bool(
+            self._settings.get("board_sort_turned", False))
         # Where a new project goes; a non-string is read as "not set".
         folder = self._settings.get("projects_folder", "")
         self._daemon.projects_folder_override = (
@@ -3388,6 +3396,27 @@ class BobCompanionApp(rumps.App, DaemonObserver):
                 asyncio.run_coroutine_threadsafe(
                     self._daemon._publish_board(), self._loop)
 
+    def _set_board_sort(self, name: str) -> None:
+        """The order the cards stand in inside each column. A view only: a
+        name Dark Army does not know is kept as Score."""
+        self._save_board_view("board_sort",
+                              name if name in BOARD_SORTS else "score")
+
+    def _set_board_sort_turned(self, turned: bool) -> None:
+        """Turn the order inside each column round, or back."""
+        self._save_board_view("board_sort_turned", turned)
+
+    def _save_board_view(self, key: str, value) -> None:
+        """Save one of the board's view choices, tell the daemon under the
+        same name and republish so the phone hears it."""
+        self._settings[key] = value
+        save_preferences(updates={key: value})
+        if self._daemon:
+            setattr(self._daemon, key, value)
+            if self._loop:
+                asyncio.run_coroutine_threadsafe(
+                    self._daemon._publish_board(), self._loop)
+
     def _request_epic_regroup(self) -> None:
         """Settings' "Regroup now": hand the daemon the request and return.
         Never waits on the daemon (this runs on the AppKit thread), so the
@@ -5252,6 +5281,8 @@ class BobCompanionApp(rumps.App, DaemonObserver):
         "set_board_epics":            lambda app, v: app._set_board_epics(bool(v)),
         "set_board_show_epics":       lambda app, v: app._set_board_show_epics(bool(v)),
         "regroup_epics":              lambda app, _v: app._request_epic_regroup(),
+        "set_board_sort":             lambda app, v: app._set_board_sort(str(v)),
+        "set_board_sort_turned":      lambda app, v: app._set_board_sort_turned(bool(v)),
         "set_board_parallel":         lambda app, v: app._set_board_parallel(int(v)),
         "set_board_load_ceiling":     lambda app, v: app._set_board_load_ceiling(int(v)),
         "set_default_tool":           lambda app, v: app._set_default_tool(str(v)),

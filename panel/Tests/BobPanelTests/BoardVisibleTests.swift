@@ -62,15 +62,36 @@ final class BoardVisibleTests: XCTestCase {
         }
         XCTAssertEqual(BoardVisible.compute(board: lined, state: openState())
                         .cards(.done).map(\.id), ["d1", "d2"])
-    }
-
-    func testTheForwardingOrderIsTheSameRule() {
-        let a = card("a", .backlog, priority: "50")
-        let b = card("b", .backlog, priority: "20")
-        XCTAssertEqual(BoardView.cardOrder(a, b, column: .backlog),
-                       BoardVisible.cardOrder(a, b, column: .backlog))
-        XCTAssertEqual(BoardView.cardOrder(b, a, column: .backlog),
-                       BoardVisible.cardOrder(b, a, column: .backlog))
+        // Turned by name: every column, and the Queue inside each project, its
+        // projects where they were and its places untouched.
+        var named = board
+        named.queueColumnSupported = true
+        for (id, project, place) in [("q1", "alpha", 1), ("q2", "alpha", 2),
+                                     ("q3", "beta", 1)] {
+            var queued = card(id, .backlog, project: project,
+                              title: id == "q1" ? "Zed" : "Ant \(id)")
+            queued.queueState = "queued"
+            queued.queuePlace = place
+            named.cards.append(queued)
+        }
+        let state = openState()
+        XCTAssertEqual(BoardVisible.compute(board: named, state: state)
+                        .cards(.queue).map(\.id), ["q2", "q1", "q3"])
+        state.sort = .name
+        state.sortTurned = true
+        let turned = BoardVisible.compute(board: named, state: state)
+        XCTAssertEqual(turned.cards(.backlog).map(\.id), ["b3", "b2", "b1"])
+        XCTAssertEqual(turned.cards(.queue).map(\.id), ["q1", "q2", "q3"])
+        XCTAssertEqual(turned.cards(.queue).map(\.queuePlace), [1, 2, 1])
+        // A refused ranking goes with the order it named; any other stays.
+        state.refuse("b1", BoardSort.refusal(.name, turned: true))
+        state.refuse("b2", "The launcher is off.")
+        state.setSortTurned(false)
+        XCTAssertNil(state.refusals["b1"])
+        XCTAssertEqual(state.refusals["b2"], "The launcher is off.")
+        state.refuse("b1", BoardSort.refusal(.name, turned: false))
+        state.setSort(.epic)
+        XCTAssertNil(state.refusals["b1"])
     }
 
     func testTheProjectFilterIsApplied() {
@@ -158,6 +179,19 @@ final class BoardVisibleTests: XCTestCase {
         moved.cards.removeAll { $0.id == "i1" }
         slot.refresh(board: moved, state: state)
         XCTAssertFalse(slot.value.anyVisible, "a new board is a new pass")
+        // A new choice is a new pass, and no open menu holds it back.
+        state.query = ""
+        slot.refresh(board: board, state: state)
+        state.sort = .added
+        slot.refresh(board: board, state: state, hold: true)
+        XCTAssertEqual(slot.value.cards(.done).map(\.id), ["d1", "d2"])
+        let sorts = slot.sorts
+        var ticked = board
+        ticked.cards[0].runFigures = try? JSONDecoder().decode(
+            RunFigures.Figures.self, from: Data(#"{"attempts":2}"#.utf8))
+        ticked.cards[0].summary = "moved on"
+        slot.refresh(board: ticked, state: state)
+        XCTAssertEqual(slot.sorts, sorts, "nothing the sort reads changed")
     }
 
     /// Merged and read: one short line, in the order it finished, so no

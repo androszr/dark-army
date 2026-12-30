@@ -398,6 +398,7 @@ enum SettingsMenuModel {
         "set_board_close_terminal",
         "set_board_compact",
         "set_board_show_epics",
+        "set_board_sort_turned",
         "set_board_epics",
         "set_classic_look",
         "set_cyber_cursor",
@@ -411,6 +412,10 @@ enum SettingsMenuModel {
         "set_remote_access",
         "set_relay_ws",
     ]
+
+    /// The help on the two sort rows.
+    static let sortTooltip = "Only what you see changes. The Queue starts "
+        + "cards in the same order."
 
     /// `Panel.send` carries the state a switch *wants*. Every surviving
     /// toggle is a Bool.
@@ -737,6 +742,21 @@ enum SettingsMenuModel {
             tooltip: "On, Prep and Backlog show each epic as a box with its "
                 + "cards. Off, they are one plain list, highest score first. "
                 + "Only the view changes: epics and their cards stay."))
+
+        // The order inside each column (`BoardSort`). Project is always
+        // offered here; the View menu leaves it out under one project.
+        let sort = BoardSort.named(s.boardSort)
+        out.append(submenu(
+            "Sort cards by", id: "submenu:board-sort",
+            tooltip: sortTooltip,
+            rows: BoardSort.allCases.map { one in
+                pick(one.word, action: "set_board_sort",
+                     value: .string(one.rawValue), selected: sort == one)
+            }))
+        out.append(toggle(
+            "Turn the order round",
+            action: "set_board_sort_turned", isOn: s.boardSortTurned,
+            tooltip: sortTooltip))
 
         // Epics (`docs/epics.md`): the switch stops the after-filing and
         // twice-a-day runs; "Regroup now" works whatever it says.

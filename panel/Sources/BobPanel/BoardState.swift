@@ -885,6 +885,35 @@ final class BoardState: ObservableObject {
         // A name being typed on a heading goes with the heading.
         if !on { renamingEpic = nil }
     }
+    /// The order the cards stand in inside each column, and whether it is
+    /// turned round (Settings ▸ Board ▸ Sort cards by; the View menu). Held
+    /// by the menu bar and carried here off its push.
+    @Published var sort = BoardSort.score
+    @Published var sortTurned = false
+    /// Whether a drag inside a column ranks a card.
+    var ranksByHand: Bool { BoardSort.ranksByHand(sort, turned: sortTurned) }
+
+    func setSort(_ next: BoardSort) {
+        guard sort != next else { return }
+        sort = next
+        dropSortRefusals()
+    }
+
+    func setSortTurned(_ on: Bool) {
+        guard sortTurned != on else { return }
+        sortTurned = on
+        dropSortRefusals()
+    }
+
+    /// A refused ranking names the order it was refused under, so it goes
+    /// when the order changes.
+    private func dropSortRefusals() {
+        let said = Set(BoardSort.allCases.flatMap {
+            [BoardSort.refusal($0, turned: false), BoardSort.refusal($0, turned: true)]
+        })
+        let stale = refusals.filter { said.contains($0.value) }.map(\.key)
+        for id in stale { refusals.removeValue(forKey: id) }
+    }
     /// The drag hover target and its drop-time latch. A plain `let`: its
     /// changes fan out per row (`BoardRowDrag`) and never publish this object.
     let drag = BoardDragState()
