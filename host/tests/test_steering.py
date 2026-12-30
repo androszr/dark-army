@@ -12,14 +12,13 @@ from dark_army_daemon.steering import Entry, Lanes
 
 # --- the rules -----------------------------------------------------------------
 
-@pytest.mark.parametrize("age,fresh", [(120, True),
+@pytest.mark.parametrize("age,fresh", [(0, True), (120, True),
                                        (120.001, False), (-1, False)])
 def test_is_fresh_at_the_edges(age, fresh):
     assert steering.is_fresh(1000.0, 1000.0 + age) is fresh
 
 
 def test_is_fresh_refuses_a_garbled_stamp():
-    assert steering.is_fresh(1000.0, 1000.0) is True     # the near edge
     assert steering.is_fresh(None, 5) is False
     assert steering.is_fresh("x", 5) is False
 

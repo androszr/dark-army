@@ -2048,6 +2048,7 @@ async def test_an_over_long_criterion_refuses_the_whole_press(
     # stays `""` — the fallback to Universal is the daemon's, not this
     # function's.
     ("AREA: **Pocket** — phones & widgets", "pocket"),
+    ("**AREA:** Pocket", "pocket"),
     ("## AREA\nPocket", "pocket"),
     ("AREA: Pocket (phones & widgets)", "pocket"),
 ])
