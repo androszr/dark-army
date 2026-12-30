@@ -21894,6 +21894,9 @@ class BoardVerbsMixin:
             reruns, needs_card = await loop.run_in_executor(
                 None, self._lane_reruns_sync, log) \
                 if check_landing and status == "passed" and log else ([], [])
+            over_said, over_seconds = await loop.run_in_executor(
+                None, self._lane_over_time_sync, log) \
+                if check_landing and status == "passed" and log else ([], 0)
             self._log_card_event(
                 card, "card_merge_check", status=status,
                 mode="landing" if check_landing else "project",
@@ -21901,8 +21904,9 @@ class BoardVerbsMixin:
                 carried_suites=await loop.run_in_executor(
                     None, self._lane_carried_sync, log)
                 if check_landing and log else 0,
-                train=len(job.riders) + 1)
+                train=len(job.riders) + 1, over_seconds=over_seconds)
             await self._lane_note_reruns(card, reruns, needs_card)
+            await self._lane_note_over_time(card, over_said)
             if busy:
                 if lanes:
                     self._lane_landing_set(cid, ("busy", "lock"))

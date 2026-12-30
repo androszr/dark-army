@@ -192,7 +192,7 @@ def test_a_protected_test_is_no_equal_cost_payment(repo, monkeypatch):
     assert _red(repo, ids=ids, measured={KNOWN: 1.0, renamed: 0.5})
 
 
-def test_load_ten_times_slower_gives_the_same_answer(repo):
+def test_load_ten_times_slower_gives_the_same_answer(repo, monkeypatch):
     """A new test is measured beside a known one in the same run."""
     _write(repo, {A: _tests("test_two", "test_slow"),
                   "host/tests/test_b.py": _tests("test_new")})
@@ -202,6 +202,38 @@ def test_load_ten_times_slower_gives_the_same_answer(repo):
             measured = {KNOWN: 1.0 * load, ids[2]: took * load}
             assert _red(repo, ids=ids, measured=measured) is red
     assert not _red(repo, ids=ids, measured=measured, timed=False)
+    # Over by less than a tenth of what the changed files took: said, let in.
+    git, note = sb._git, ['{"host": [0, 0]}']
+    monkeypatch.setattr(sb, "_git", lambda root, *args:
+                        note[0] if args[0] == "log" else git(root, *args))
+
+    def priced(known, new):
+        monkeypatch.setitem(BASE, "host/tests/budget/times.json", json.dumps({
+            "host": {"flat": 0.01, "functions": {
+                KNOWN: [known, 1], "tests/test_b.py::test_new": [new, 1]}}}))
+        red, lines = sb.judge(repo)
+        return red, "\n".join(lines)
+
+    body = "def test_new():\n    assert 1\n"
+    _write(repo, {"host/tests/test_b.py": body})
+    red, text = priced(20.0, 1.0)
+    assert not red and "test budget: host: 0.99 s over, inside the 10% " \
+        "(2.00 s); 1.0 of 10 s used" in text
+    red, text = priced(100.0, 6.0)  # more than any one card may be
+    assert red and "only 5.00 s over is allowed here (10% of 100.0 s; " \
+        "10.0 of 10 s left)" in text
+    note[0] = '{"host": [0, 10]}'
+    red, text = priced(20.0, 1.0)
+    assert red and "0.0 of 10 s left" in text
+    note[0] = ""  # no figure, no tenth
+    assert priced(20.0, 1.0)[0]
+    note[0] = '{"host": [0, 0]}'
+    _write(repo, {"host/tests/test_b.py": body + "def test_more():\n    pass\n"})
+    red, text = priced(20.0, 1.0)  # as strict about the number as before
+    assert red and "still owes 1 tests and 0.00 s" in text
+    _write(repo, {A: BASE[A], "host/tests/test_b.py": body})  # only a new file
+    assert "only 0.00 s over is allowed here (10% of 0.0 s" \
+        in priced(20.0, 1.0)[1]
 
 
 def test_a_table_counts_its_rows_and_a_computed_one_by_the_runs_ids(
@@ -295,8 +327,12 @@ def test_suggest_never_offers_a_protected_test(repo, monkeypatch):
     assert len(first) == 2
 
 
-def test_a_ratchet_never_raises_a_limit(repo):
+def test_a_ratchet_never_raises_a_limit(repo, monkeypatch):
+    git, asked = sb._git, []
+    monkeypatch.setattr(sb, "_git", lambda root, *args:
+                        asked.append(args[0]) or git(root, *args))
     sb.ratchet(repo)
+    assert "notes" not in asked  # the running total is left alone
     lowered = sb.load_budget(repo)["host"]
     assert (lowered["ceiling"], lowered["promise"]) == (4, 3)
     _write(repo, {"host/tests/test_b.py": _tests("test_new")})
@@ -411,6 +447,19 @@ def test_a_test_made_slower_in_place_is_added_time(repo, tmp_path_factory, monke
     for took, red in (("0.300", False), ("2.000", True)):
         lines = ["panel class: K 1.000 1", "panel class: S %s 1" % took]
         assert sb.swift_time(repo, "panel", lines, "base")[0] is red
+    other = "panel/Tests/T/B.swift"
+    monkeypatch.setitem(BASE, other, "class B: XCTestCase {\n  func testB() {}\n}\n")
+    monkeypatch.setitem(BASE, "host/tests/budget/times.json", json.dumps({"panel": {
+        "flat": 0.004, "classes": {"S": [0.1, 1], "K": [1, 1], "B": [30, 1]}}}))
+    _write(repo, {other: BASE[other] + "// a word\n"})
+    git = sb._git
+    monkeypatch.setattr(sb, "_git", lambda root, *args: '{"panel": [0, 0]}'
+                        if args[0] == "log" else git(root, *args))
+    run = ["panel class: K 1.000 1", "panel class: B 30.000 1"]
+    red, said = sb.swift_time(repo, "panel", run + ["panel class: S 2.000 1"], "base")
+    assert not red and "inside the 10% (3.01 s)" in "\n".join(said)
+    red, said = sb.swift_time(repo, "panel", run + ["panel class: S 9.000 1"], "base")
+    assert red and "only 3.01 s over is allowed here" in "\n".join(said)
     monkeypatch.delitem(BASE, "host/tests/budget/budget.json")  # the first one
     assert sb.swift_time(repo, "panel", lines, "base") == (False, [])
 
@@ -429,6 +478,9 @@ def test_only_the_persons_yes_to_exactly_this_lets_it_grow(repo, monkeypatch):
                         lines[0].replace("host", "panel", 1), lines[1]))
     assert [w["suite"] for w in stop_wishes(answer, "card")] == ["host", "panel"]
     assert sb.load_budget(repo)["host"]["ceiling"] == 12
+    owed = sb._over(repo, "host", 0, 1.0)  # with what a tenth would allow
+    owed.insert(1, sb._only("host", 0.39, 3.9, 0.8))
+    assert stop_wishes("\n".join(("VERDICT: STOP", STOP_CAUSE, *owed)), "card")
     yes = {"suite": "host", "cases": 2, "seconds": 0.02,
            "tests": lines[0].split(" as ")[1].split(" ")[0]}
 
@@ -508,6 +560,40 @@ def test_a_merge_commit_after_the_same_removal_is_red(real):
     _git(real, "merge", "-q", "--no-ff", "-m", "m", "card")
     _git(real, "checkout", "-q", "--detach")
     assert _red(real)
+
+    def note(at):
+        return json.loads(sb._git(real, "notes", "--ref=test-time", "show", at))
+
+    def mark(at, figures):
+        _git(real, "notes", "--ref=test-time", "add", "-f", "-m",
+             json.dumps({"host": figures}), at)
+
+    def landing():
+        return sb.judge(real, base="HEAD^1", suites=("host",), keep=True,
+                        protected=False)
+
+    mark("main", [9, 9])  # that merge never lands
+    _git(real, "branch", "-f", "main", "main^1")
+    _git(real, "checkout", "-q", "main")
+    _commit(real, {"host/tests/budget/times.json": json.dumps({"host": {
+        "flat": 0.01, "functions": {KNOWN: [20, 1],
+                                    "tests/test_d.py::test_x": [1, 1]}}})})
+    mark("main", [0, 0.5])
+    _git(real, "checkout", "-q", "-B", "card")
+    _commit(real, {A: _tests("test_slow"),
+                   "host/tests/test_d.py": "def test_x():\n    assert 1\n"})
+    assert sb.keep_total(real, "main", {"host": 1.0}, True)  # on a branch
+    assert sb._git(real, "notes", "--ref=test-time", "show", "HEAD") is None
+    mark("card", [1.5, 9])  # what an earlier check of the branch measured
+    _git(real, "checkout", "-q", "--detach", "main")
+    _git(real, "merge", "-q", "--no-ff", "-m", "m", "card")
+    red, lines = landing()
+    assert not red and "1.50 s over, inside the 10%" in "\n".join(lines)
+    assert note("HEAD")["host"] == note("HEAD^2")["host"] == [1.5, 2.0]
+    # Time taken out pays back, never below nothing.
+    _commit(real, {"notes.txt": "x\n"})
+    assert sb.keep_total(real, "HEAD^1", {"host": -21}, False)
+    assert note("HEAD")["host"] == [-21, 0]
 
 
 def test_an_old_branch_that_adds_is_red_at_its_merge(real):

@@ -981,15 +981,25 @@ async def test_a_landing_that_ran_tests_again_says_so_and_files_one_card(side):
     side.monkeypatch.setattr(side.d, "_board_call", spy)
     log = os.path.join(side.repo, "check.log")
     with open(log, "w") as handle:
-        handle.write("merge check: timing test failed, not counted: tests/test_a.py::test_c\n"
+        handle.write("test budget: host: 4.00 s over, inside the 10% (5.00 s); 9 of 10 s used\n"
+                     "test budget: host: 1.01 s over, inside the 10% (2.68 s); 6.2 of 10 s used\n"
+                     "merge check: test budget: phone: 0.50 s over, inside the 10% (5.00 s); 0.5 of 5 s used\n"
+                     + "x" * daemon_merge_lanes._LOG_TAIL_BYTES + "\n"
+                     "merge check: timing test failed, not counted: tests/test_a.py::test_c\n"
                      "merge check: passed on rerun: tests/test_a.py::test_b\n"
                      "merge check: needs its own card: tests/test_a.py::test_b\n")
     passed, needs = side.d._lane_reruns_sync(log)
     assert needs == ["tests/test_a.py::test_b"]
     assert passed == [*needs, "tests/test_a.py::test_c (a timing test)"]
+    lines, over = side.d._lane_over_time_sync(log)
+    assert over == 1.51
     for _ in range(2):
         await side.d._lane_note_reruns(a, passed, needs)
+        await side.d._lane_note_over_time(a, lines)
     assert "tests/test_a.py::test_b" in said[0][2]
+    timed = [m[2] for m in said if "inside the 10%" in m[2]]
+    assert len(timed) == 1 and "1.01 s over" in timed[0]
+    assert "4.00 s over" not in timed[0] and "phone: 0.50 s" in timed[0]
     filed = [c for c in side.store.cards()
              if c["title"].startswith("Test that fails when the Mac is busy")]
     assert len(filed) == 1 and filed[0]["column_name"] == "prep"

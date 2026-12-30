@@ -561,6 +561,10 @@ RERUN_NOTE = (
     "The merge check had failed tests that did not stop the merge. On an "
     "overloaded Mac each passed three times when run again alone, except a "
     "timing test, which is never counted: {0}")
+#: A passed check let test time through (`tools/suite_budget.py`'s 10%):
+#: `.format(` what the check said of each suite `)`.
+OVER_TIME_NOTE = ("The merge check let this card's tests through although "
+                  "they run a little longer: {0}.")
 RERUN_CARD_TITLE = "Test that fails when the Mac is busy: {0}"
 RERUN_CARD_SUMMARY = (
     "It failed three times in a week in merge checks on a busy Mac and passed "
