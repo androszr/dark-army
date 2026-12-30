@@ -2864,7 +2864,7 @@ longer what keeps the dim clock honest. Foundation-only, run under
 **A state read may carry the usage bars** (21 Sep 2026): the phone sends
 `with_usage` on both `state` reads and the Mac folds `_usage_report_for`'s
 body in under a sibling `usage` key — on the full picture and the
-`unchanged` line alike, after `_state_digest`, so moving bars never change
+`unchanged` line alike, after the state digest, so moving bars never change
 the digest. `takeUsage(from:)` applies them as the `usage` read does; the
 separate leg runs only when nothing rode (an older Mac). **A press closes at
 the number the Mac names**: `accept(_:revision:)` lowers a `.cardRevision`

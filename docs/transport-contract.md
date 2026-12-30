@@ -280,8 +280,10 @@ and an older Mac ignores the quote: both get today's full payload.
 
 **The answer is partitioned by section (23 Sep 2026).** Every full
 answer carries `section_digests` — one SHA-256 per `_OMITTABLE_SECTIONS`
-key present, over the same clock- and echo-stripped canonical JSON the
-whole digest and `_flush` compare (`_state_digests`, one `_news` walk) —
+key present, over the same clock- and echo-stripped canonical JSON
+`_flush` compares (six sections wait for the figures beat, below; the whole
+digest is made from the section digests and what lies outside them,
+`ApiServer.phone_state`) —
 and a phone may quote them back as `sections` beside `digest`. A section
 whose quote still matches is **left out and named in
 `sections_unchanged`**, a present top-level list: the marker, never
@@ -297,7 +299,7 @@ whole picture next time. The Mac keeps no per-phone memory — the phone
 quotes what it holds every time — and a malformed or unknown quote is
 ignored (`_valid_section_quotes`), never refused. The short
 `unchanged: true` line is byte-identical, `_CLOCK_FIELDS` and
-`_POLL_ECHO_FIELDS` are unchanged, `fleet_figures` rides every answer,
+`_POLL_ECHO_FIELDS` are unchanged, `fleet_figures` rides every full answer,
 and the loopback `/api/state` and SSE carry none of it. The relay
 socket push is always a whole picture: it quotes no `sections`, so it
 never carries `sections_unchanged`, but it does carry `section_digests`,
@@ -309,6 +311,45 @@ phone gets the whole picture plus one key it ignores; a newer phone
 talking to an older Mac receives no `section_digests` and so quotes
 nothing. Pinned by `test_unchanged_state.py` and
 `test_phone_section_delta.py`.
+**The figures beat (30 Dec 2026).** Cost, context, running time, the tool in
+use and a working agent's latest words move at every reading; counted as
+news they sent the whole agent list, or the whole board, for one cent. So for
+`agents`, `board`, `collaboration`, `mesh`, `work_road` and `vitals` the Mac
+holds `(news hash, full hash, since)` per section and per variant (finished
+cards in or out, phone or paired bot), and the section's digest is a hash of
+the held pair (`ApiServer._beat`). The pair is replaced when the news hash
+moved, or once `PHONE_FIGURES_SECONDS` (30) have passed and the full hash
+moved. **Only the digest is held, never the content**: a section that is sent
+carries its freshest values. News for `agents` leaves out `metrics`, `trend`,
+`current_tool` and the order inside a bucket, and for a running row also
+`last_text`, `last_summary`, `subagents` and `subagent_rows`
+(`phone_agents.news`); a row that stops running changes bucket, which is news,
+as is every field not named here. News for `board` leaves out a card's
+`run_figures`, `run_estimate`, `review_merge_estimate` and `goal_line`, and a
+`speed_up` row's `line`, `running`, `limit` and `planning`: which projects are
+sped up, and until when, is news, so the phone's Stop goes at once. The other four have no news of their own and follow the beat, and
+`fleet_figures` is on it inside the whole digest. One beat serves every phone
+and the socket push: it is a function of the Mac's picture, never of a phone.
+After a restart nothing is held, so a quoted digest usually matches nothing
+and the picture comes whole (byte-identical content still gives the same digest,
+and an `unchanged` answer, which is then true); the phone's 60 s floor bounds a mistake to a minute.
+`fleet_activity` (the phone's Map) does not wait. Pinned by
+`test_phone_board_delta.py`.
+**The phone's agent row is lean (30 Dec 2026).** `phone_agents.lean` sends
+only what `ios/BobPhone/Models.swift` reads, an allow list held to the Swift
+decoders both ways by `test_phone_big_board.py`, so a new agent field does not
+reach the phone by itself. A field at the decoder's own default stays on the
+Mac (except where the phone reads it with `maybe` and zero means something),
+and `cost_usd`, `ctx_used_pct`, `ctx_pct_per_min` (kept on its side of
+`Trend.steadyBand`) and `ctx_runway_seconds` are rounded to what is drawn. The
+paired bot keeps the whole rows. **A waiting card carries no `lead_face`** on
+any phone picture (it follows who is on screen, and moved on hundreds of cards
+at once); the phone draws the area's usual lead. Cards in the queue, at work or
+waiting on a person keep theirs (`phone_board.stays_whole`), and epic rows
+carry no `made_by`. **Cards are prepared once** (`phone_board.Prepared`, one
+board per variant): the same board object is answered without touching a card,
+and on a new board a card whose `marshal` key is unchanged reuses its rows,
+sizes and digests.
 **The board rides as a per-card delta (14 Nov 2026).** The board is the
 largest section (a measured median of ~776 KB embedded,
 `tools/phone_board_measure.py`). A phone that can merge a partial board
@@ -320,8 +361,10 @@ the Mac's order and `cards_delta: true` - the panel's `?cards=delta` shape
 (`CARDS_DELTA_KEY`, `CARD_ORDER_KEY`), the other board keys whole. The
 memory is a Mac-wide, memory-only ring of the last `PHONE_BOARD_VERSIONS`
 (8) boards, keyed on the board digest the phone already quotes
-(`ApiServer._phone_boards`, per-card SHA-256s): no per-phone state, no
-upstream bytes, and a pure function of the digest, so a forged quote yields
+(`ApiServer._phone_boards`, per-card SHA-256s of the *first* board seen
+under each digest; the answer compares this board's fresh ones, so a card
+whose figures moved inside a beat rides the next delta): no per-phone state, no
+upstream bytes, and a function of the digest, so a forged quote yields
 at worst a whole board. Every full board fingerprinted in `_state_answer`
 feeds it; the relay socket push stays whole and sends no `cards`. The whole
 board comes when `cards` is absent (older phones quote `sections` and
@@ -654,7 +697,7 @@ down and cannot be renewed: the two switches stay independent and the
 menu states the dependency. Preference `remote_access`, its own key,
 default off; `/api/upload` is deliberately not carried. **The push route needs its own credential beside the pass** (every relay endpoint now asks for one — next paragraph): `push.js` carries plaintext titles to Apple, so it demands `Authorization: Bearer $PUSH_SECRET` (a Vercel env var, constant-time compared, 401 on mismatch, 503 `unconfigured` when unset) and a global `rate:push` cap beside the per-channel one. The Mac keeps the same value as `push_secret` in `relay.json`, set only through `relay.set_url` from the panel's Relay address… SecureField, never shown back and never in `/api/state`; a 401 is one `_Health` log line, not a retry storm.
 
-**The relay asks for a pass before it touches storage** (7 Dec 2026). The channel id is an **address, not a credential**: `box.js` used to accept any request whose `ch` was 32 hex, so a stranger who learned the relay's address could bill the owner's Upstash (the rate pipeline's `INCR` / `EXPIRE` ran first, even for a refused request) and flood a phone's mailbox (`LPUSH` + `LTRIM 0 31` evicts real envelopes; `RPOP` drains them). Now every request carries `X-Dark-Army-Pass: <t>.<tag>`: `pass = HMAC-SHA256(PUSH_SECRET, "dark-army relay pass v1|" + ch)` (32 bytes, 64 hex, per channel, stateless at the relay — one leaked phone cannot touch another's mailbox), `tag = hex(HMAC-SHA256(pass, "dark-army relay tag v1|" + lane + "|" + verb + "|" + ch + "|" + target + "|" + t))` with `lane` `box` or `ws`, `verb` GET/POST (`GET` for the socket), `target` the mailbox `dir` or the socket `side`, `t` Unix seconds accepted within `RELAY_SKEW_SECONDS` (300, the seal's own window, so no new failure mode and no clock-correction retry). The standing pass never crosses the wire: a captured request is good for five minutes, one channel, one method and one direction, and the tag does **not** bind the body (content is the AEAD's job; a replayed envelope is refused by the counters). **The order in `box.js`**: method (405) → shape (400) → `PUSH_SECRET` set (else `503 unconfigured`, off never open, `push.js`'s word) → time window (`401 clock`) → `crypto.timingSafeEqual` on two 32-byte buffers after the regex fixed the length (`401 unauthorized`) → **only then** the rate pipeline, so a refused request spends no storage command (`box-pass.test.mjs` counts `fetch` on every refusal; `test_relay_box.py` pins the order in the source) and the caps now bound a pass holder, not a stranger. **The socket relay asks too** (`relay-ws/server.js`, the same code in `relay-ws/pass.js`, byte-equal to `relay/lib/pass.js` and pinned by `test_relay_pass.py`): in the `upgrade` handler, after the shape and `Origin` checks and **before** `MAX_CONNECTIONS` / per-address counting and `attach()`, so a refused stranger neither displaces a held side, says `peer:1` (which would arm up to `PEER_ARM_SECONDS` of billed mailbox polls) nor spends a slot; it reads exactly one variable, `PUSH_SECRET` (`fly secrets set PUSH_SECRET=…`, the **same** password — the Fly machine now holds a value that also authorises `push.js`, which still needs a device's push token only the Mac sends), and `503 Unconfigured` without it. **Who makes it**: the Mac from the `push_secret` it already keeps (`relay.pass_for_channel` / `pass_header`, computed on the loop in `RelayConnector._serve` / `_answer` and `RelaySocketConnector._serve`; no stored password means nothing is sent and the standing is `no-pass`, one WARNING per spell; a `503 unconfigured` is `unconfigured`; a 401 is a failing record whose one WARNING names the mismatch or the clock; `health_snapshot` orders failing, `unconfigured`, `no-pass`, ok). **The phone gets its pass from the Mac, never from the relay**: a fresh pair reply (PAKE finish, sealed, and `pair_bot`) carries `relay_pass` beside `relay_url`; a phone paired before collects it from the envelope of the next home `state` reply, `relay_pass` beside `timing`, sealed under the home key — never in the state body (`_state_digest` untouched), never on the relay door's envelopes, never on a snapshot, an access-log row (`FORBIDDEN_KEYS` gains `relay_pass`) or a log line; `devices_snapshot` publishes only `push_secret_set`, a bare bool. A rotated `PUSH_SECRET` revokes every pass at once and heals at each phone's next home check-in; **unpairing does not revoke a pass at the relay** (it is derived, not stored: `forget` ends delivery and the seal key, but the relay keeps admitting that dead channel's tags until `PUSH_SECRET` rotates). Because a pass and every tag are derived from `PUSH_SECRET`, one stolen pass or captured tag lets the secret be guessed offline: the READMEs ask for a random value (`openssl rand -hex 32`), never a memorable password. **Rollout is strict**: update the Mac, open the phone once at home, update the relay, then set the socket relay's secret; any other order and the Mac and the phone say what they are waiting for. **What code cannot stop**: a refused invocation is still a function start (and a TCP connection to the Fly machine), which only a rule at the platform's front door can drop — a follow-up card, not code. Pinned by `test_relay_pass.py`, `test_relay_box.py`, `test_relay_ws_server.py`, `relay/tests/box-pass.test.mjs` and `relay-ws/tests/pass.test.mjs`.
+**The relay asks for a pass before it touches storage** (7 Dec 2026). The channel id is an **address, not a credential**: `box.js` used to accept any request whose `ch` was 32 hex, so a stranger who learned the relay's address could bill the owner's Upstash (the rate pipeline's `INCR` / `EXPIRE` ran first, even for a refused request) and flood a phone's mailbox (`LPUSH` + `LTRIM 0 31` evicts real envelopes; `RPOP` drains them). Now every request carries `X-Dark-Army-Pass: <t>.<tag>`: `pass = HMAC-SHA256(PUSH_SECRET, "dark-army relay pass v1|" + ch)` (32 bytes, 64 hex, per channel, stateless at the relay — one leaked phone cannot touch another's mailbox), `tag = hex(HMAC-SHA256(pass, "dark-army relay tag v1|" + lane + "|" + verb + "|" + ch + "|" + target + "|" + t))` with `lane` `box` or `ws`, `verb` GET/POST (`GET` for the socket), `target` the mailbox `dir` or the socket `side`, `t` Unix seconds accepted within `RELAY_SKEW_SECONDS` (300, the seal's own window, so no new failure mode and no clock-correction retry). The standing pass never crosses the wire: a captured request is good for five minutes, one channel, one method and one direction, and the tag does **not** bind the body (content is the AEAD's job; a replayed envelope is refused by the counters). **The order in `box.js`**: method (405) → shape (400) → `PUSH_SECRET` set (else `503 unconfigured`, off never open, `push.js`'s word) → time window (`401 clock`) → `crypto.timingSafeEqual` on two 32-byte buffers after the regex fixed the length (`401 unauthorized`) → **only then** the rate pipeline, so a refused request spends no storage command (`box-pass.test.mjs` counts `fetch` on every refusal; `test_relay_box.py` pins the order in the source) and the caps now bound a pass holder, not a stranger. **The socket relay asks too** (`relay-ws/server.js`, the same code in `relay-ws/pass.js`, byte-equal to `relay/lib/pass.js` and pinned by `test_relay_pass.py`): in the `upgrade` handler, after the shape and `Origin` checks and **before** `MAX_CONNECTIONS` / per-address counting and `attach()`, so a refused stranger neither displaces a held side, says `peer:1` (which would arm up to `PEER_ARM_SECONDS` of billed mailbox polls) nor spends a slot; it reads exactly one variable, `PUSH_SECRET` (`fly secrets set PUSH_SECRET=…`, the **same** password — the Fly machine now holds a value that also authorises `push.js`, which still needs a device's push token only the Mac sends), and `503 Unconfigured` without it. **Who makes it**: the Mac from the `push_secret` it already keeps (`relay.pass_for_channel` / `pass_header`, computed on the loop in `RelayConnector._serve` / `_answer` and `RelaySocketConnector._serve`; no stored password means nothing is sent and the standing is `no-pass`, one WARNING per spell; a `503 unconfigured` is `unconfigured`; a 401 is a failing record whose one WARNING names the mismatch or the clock; `health_snapshot` orders failing, `unconfigured`, `no-pass`, ok). **The phone gets its pass from the Mac, never from the relay**: a fresh pair reply (PAKE finish, sealed, and `pair_bot`) carries `relay_pass` beside `relay_url`; a phone paired before collects it from the envelope of the next home `state` reply, `relay_pass` beside `timing`, sealed under the home key — never in the state body (the state digest untouched), never on the relay door's envelopes, never on a snapshot, an access-log row (`FORBIDDEN_KEYS` gains `relay_pass`) or a log line; `devices_snapshot` publishes only `push_secret_set`, a bare bool. A rotated `PUSH_SECRET` revokes every pass at once and heals at each phone's next home check-in; **unpairing does not revoke a pass at the relay** (it is derived, not stored: `forget` ends delivery and the seal key, but the relay keeps admitting that dead channel's tags until `PUSH_SECRET` rotates). Because a pass and every tag are derived from `PUSH_SECRET`, one stolen pass or captured tag lets the secret be guessed offline: the READMEs ask for a random value (`openssl rand -hex 32`), never a memorable password. **Rollout is strict**: update the Mac, open the phone once at home, update the relay, then set the socket relay's secret; any other order and the Mac and the phone say what they are waiting for. **What code cannot stop**: a refused invocation is still a function start (and a TCP connection to the Fly machine), which only a rule at the platform's front door can drop — a follow-up card, not code. Pinned by `test_relay_pass.py`, `test_relay_box.py`, `test_relay_ws_server.py`, `relay/tests/box-pass.test.mjs` and `relay-ws/tests/pass.test.mjs`.
 
 **The bot's access is two grants, not the day lease** (26 Sep 2026). The bot (`devices.is_bot`: the ledger's `headless` key **or** any `bot_*` key on its relay channel, `relay.has_bot_grants`, so an unreadable `devices.json` fails closed) reads while its **Read** grant is on and acts while its **Write** grant is on; the phone's day window decides nothing for it. Each grant is two keys on the bot's channel entry (`bot_read_mode` / `bot_read_until`, `bot_write_mode` / `bot_write_until`), dying with `forget`; the mode is one of `relay.BOT_ACCESS_MODES` (`off`, `1h`, `6h`, `24h`, `forever`) and `relay.set_bot_access` stamps a timed mode's `until` **from now**, so the same timer again is a refresh. `pair_bot` seeds Read `forever`, Write `24h`.
 `relay.bot_grant` is the one reader, and **absent and unknown mean opposite things**: a side with neither key predates the grants and reads as today's behaviour (Read `forever`; Write `24h` until `lease_expires_at` while `lease_valid`, else off); a present mode outside the tuple is a newer build's word and reads **off**; a timed grant past its `until`, or with a non-finite one, is off. **The bot is off the day lease for good**: `relay.materialise_bot_grants` — run on the bot's first frame, its first snapshot and every `set_bot_access` — writes explicit keys (a legacy Write becomes `24h` capped at the old lease, so the tick is honest and nothing widens) and clamps `lease_days` to 0, and `_home_admit` skips `note_lan_proof` for the bot, so its own home frames re-arm nothing. A store write copies the memoised store and drops it on a failed save.
@@ -1249,7 +1292,7 @@ clocks, **approximate**, clamped at zero, never corrected;
 hands `_execute` a `_Hops` record; `_lan_home` stamps inline. **The echo
 rides the reply envelope, never the state body**: `"timing"` beside
 `body` (`{dwell, hold, open, run}` away, `{open, run}` at home), so
-`_state_digest` and `_POLL_ECHO_FIELDS` are untouched and an `unchanged`
+the state digest and `_POLL_ECHO_FIELDS` are untouched and an `unchanged`
 poll stays short; every shipped phone ignores the sibling key. The record
 is fire-and-forget: `ApiServer.note_link_timing` is `_record_access`'s
 shape (never raising into a door; `_execute` wraps it as `_drop` does, a

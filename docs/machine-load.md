@@ -120,6 +120,11 @@ taking `main` in conflicts with one, keep `main`'s side and fit the card to it.
   30 times a second, 23% of the window's work.
 - **A closed Settings window is empty**, and the list published for Lead Agents
   is looked at 2 s after a setting moved but 15 s after any other live update.
+- **A quiet phone check-in is one short line.** Moving figures travel together
+  twice a minute and a board that did not change is not prepared again: under
+  300 bytes quiet, under 70,000 for one changed agent
+  (`test_phone_board_delta.py`; `docs/transport-contract.md`, *The figures
+  beat*).
 - **A long page builds what is near the screen, and asks about the whole board
   once a pass, never once a row.** The phone's page for choosing cards built
   all 615 rows and walked the board for each: with 615 cards in Prep, mounted

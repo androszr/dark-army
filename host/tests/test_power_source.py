@@ -19,6 +19,7 @@ from dark_army_daemon import api_server as api_mod
 from dark_army_daemon import power_source
 from dark_army_daemon.api_server import ApiServer
 from dark_army_daemon.daemon import BobDaemon, POWER_SOURCE_INTERVAL
+from tests.phone_digests import _digests
 
 THIS_MAC = ("Now drawing from 'AC Power'\n"
             " -InternalBattery-0 (id=22610019)\t73%; charging; "
@@ -320,8 +321,8 @@ def test_a_changed_reading_moves_the_power_digest_alone(monkeypatch):
     for key in api_mod._OMITTABLE_SECTIONS:
         if key != "power":
             after[key] = before[key]
-    _, first = api_mod._state_digests(before)
-    _, second = api_mod._state_digests(after)
+    _, first = _digests(before)
+    _, second = _digests(after)
     moved = {k for k in first if first[k] != second.get(k)}
     assert moved == {"power"}
 
@@ -332,8 +333,8 @@ def test_the_same_reading_is_not_news(monkeypatch):
     monkeypatch.setattr(power_source, "read",
                         _Counting(_reading(73), _reading(73)))
     daemon._power_source_snapshot()
-    first = api_mod._state_digests(server.state())[1]["power"]
+    first = _digests(server.state())[1]["power"]
     daemon._power_at = None
     daemon._power_source_snapshot()
-    second = api_mod._state_digests(server.state())[1]["power"]
+    second = _digests(server.state())[1]["power"]
     assert first == second

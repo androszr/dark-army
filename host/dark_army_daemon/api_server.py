@@ -69,7 +69,7 @@ from . import (access_log, agent_report, attachments, bearings, board,
                goals, held_board, image_preview, insights,
                lan_hosts, limits, live_activity, manual_check, merges,
                maintenance, mission, phone_analytics, procedure_check,
-               refusals, phone_board, relay,
+               refusals, phone_agents, phone_board, relay,
                scout_index, session_io, srp,
                steering,
                terminal_stream,
@@ -373,7 +373,7 @@ _FLEET_FIGURES_KEY = "fleet_figures"
 CARDS_DELTA_KEY = "cards_delta"
 CARD_ORDER_KEY = "card_order"
 # The phone's sealed `state` read partitions its delta answer on this same
-# tuple (`_state_digests`, `_state_answer`), and the phone ignores a name it
+# tuple (`phone_state`, `_state_answer`), and the phone ignores a name it
 # does not decode.
 _MAINTENANCE_CHORE_IDS = tuple(c.id for c in maintenance.CHORES)
 _OMITTABLE_SECTIONS = (
@@ -414,6 +414,29 @@ CARDS_WITHHELD_KEY = "cards_withheld"
 CARDS_LEFT_OUT_KEY = "cards_left_out"
 
 
+# The sections whose moving figures travel on a beat: each one's digest is a
+# hash of a held (news, full) pair, replaced when the news moved, or once
+# `PHONE_FIGURES_SECONDS` have passed and anything did (`ApiServer._beat`,
+# `docs/transport-contract.md`, *The figures beat*). The last four have no
+# news of their own and follow the beat.
+PHONE_FIGURES_SECONDS = 30
+_BEAT_SECTIONS = ("agents", "board", "collaboration", "mesh", "work_road",
+                  "vitals")
+# A card's figures, and a speed-up row's, which are not news on their own.
+_CARD_FIGURES = frozenset({"run_figures", "run_estimate",
+                           "review_merge_estimate", "goal_line"})
+# Which projects are sped up (and until when) is news: the phone draws a Stop.
+_SPEED_UP_FIGURES = frozenset({"line", "running", "limit", "planning"})
+
+
+class PhonePicture(collections.namedtuple(
+        "PhonePicture",
+        "state digest section_digests left_out card_news")):
+    """The phone's `state` picture as one call made it: the fitted state, its
+    whole digest and one per section, the open cards left out and the sent
+    cards' digests (`None` where they cannot be keyed)."""
+
+
 def _phone_json(value) -> str:
     """The phone's `state` answer as it is written: no spaces, so a long
     board fits more cards. The budget measures with the same writer."""
@@ -425,19 +448,25 @@ def _embedded_bytes(value) -> int:
     return len(json.dumps(_phone_json(value)).encode("utf-8"))
 
 
-def _phone_fit(state: dict) -> tuple[dict, list[dict]]:
+def _phone_fit(state: dict, held=None, *, bot: bool = False
+               ) -> tuple[dict, list[dict]]:
     """`(picture, left_out)`: `phone_picture`'s answer, and the open cards it
-    had no room for, as the rows `open_cards` serves."""
+    had no room for, as the rows `open_cards` serves. `held` is the variant's
+    prepared cards (`phone_board.Prepared`). The paired bot keeps whole agent
+    rows: it is a model that may read any of them."""
     picture = {k: v for k, v in state.items()
                if k not in _LOOPBACK_ONLY_SECTIONS}
+    if not bot and "agents" in picture:
+        picture["agents"] = phone_agents.lean(picture["agents"])
+    held = held if held is not None else phone_board.Prepared()
     fitted, left_out, withheld = phone_board.fit(
-        picture, PHONE_PICTURE_MAX_BYTES, _embedded_bytes)
+        picture, PHONE_PICTURE_MAX_BYTES, _embedded_bytes, held)
     if withheld:
         board = dict(fitted["board"])
         board[CARDS_WITHHELD_KEY] = withheld
         if left_out:
             board[CARDS_LEFT_OUT_KEY] = {
-                "token": _left_out_token(left_out),
+                "token": _left_out_token(left_out, held),
                 "counts": phone_board.tally(left_out),
                 "places": phone_board.places(
                     picture["board"]["cards"], board["cards"], left_out)}
@@ -445,12 +474,67 @@ def _phone_fit(state: dict) -> tuple[dict, list[dict]]:
     return fitted, left_out
 
 
-def _left_out_token(rows: list[dict]) -> str:
+def _left_out_token(rows: list[dict], held) -> str:
     """What the phone's fetched copy of the left-out cards can go stale
     against: it moves when one of them is edited, moved or deleted."""
-    return hashlib.sha256(json.dumps(
-        _news(rows, _CLOCK_FIELDS | _POLL_ECHO_FIELDS),
-        sort_keys=True).encode()).hexdigest()[:16]
+    return _sha("".join(
+        held.digests(row, _card_digests)[0] for row in rows))[:16]
+
+
+def _sha(text: str) -> str:
+    return hashlib.sha256(text.encode()).hexdigest()
+
+
+def _canonical(value) -> str:
+    """`value` without its clocks and poll echoes, as it is hashed."""
+    return json.dumps(_news(value, _CLOCK_FIELDS | _POLL_ECHO_FIELDS),
+                      sort_keys=True)
+
+
+def _card_digests(card) -> tuple[str, str]:
+    """`(full, news)` for one card: the second without its figures."""
+    stripped = _news(card, _CLOCK_FIELDS | _POLL_ECHO_FIELDS)
+    full = _sha(json.dumps(stripped, sort_keys=True))
+    if not isinstance(stripped, dict) or not _CARD_FIGURES & stripped.keys():
+        return full, full
+    return full, _sha(json.dumps(
+        {k: v for k, v in stripped.items() if k not in _CARD_FIGURES},
+        sort_keys=True))
+
+
+def _board_news(board: dict) -> dict:
+    """`board` without the moving part of its own speed-up rows."""
+    rows = board.get("speed_up")
+    if not isinstance(rows, list):
+        return board
+    return dict(board, speed_up=[
+        {k: v for k, v in row.items() if k not in _SPEED_UP_FIGURES}
+        if isinstance(row, dict) else row for row in rows])
+
+
+def _board_hashes(board, held) -> tuple[str, str, Optional[dict[str, str]]]:
+    """`(full, news, card_news)` for the board section, made from each card's
+    remembered digests rather than by walking the board again. `card_news` is
+    card id -> full digest, or `None` where a card lacks a string id or an id
+    repeats (the whole board is then sent)."""
+    cards = board.get("cards") if isinstance(board, dict) else None
+    if not isinstance(cards, list):
+        full = _canonical(board)
+        if isinstance(board, dict):
+            board = _board_news(board)
+        return _sha(full), _sha(_canonical(board)), None
+    rest = {k: v for k, v in board.items() if k != "cards"}
+    pairs = [held.digests(card, _card_digests) for card in cards]
+    full = _sha(_canonical(rest) + "".join(p[0] for p in pairs))
+    news = _sha(_canonical(_board_news(rest)) + "".join(p[1] for p in pairs))
+    keyed: Optional[dict[str, str]] = {}
+    for card, pair in zip(cards, pairs):
+        card_id = card.get("id") if isinstance(card, dict) else None
+        if not isinstance(card_id, str) or not card_id or card_id in keyed:
+            keyed = None
+            break
+        keyed[card_id] = pair[0]
+    return full, news, keyed
 
 
 def phone_picture(state: dict) -> dict:
@@ -474,53 +558,12 @@ def _news(value, drop=_CLOCK_FIELDS):
     return value
 
 
-def _state_digests(state) -> tuple[str, dict[str, str]]:
-    """The whole-picture fingerprint and one fingerprint per section.
-
-    One `_news` walk with both the moving clocks and the poll-echo fields set
-    aside; the whole digest is exactly `_state_digest`'s, and each section of
-    `_OMITTABLE_SECTIONS` present in `state` gets its own SHA-256 over the
-    same stripped, canonical JSON — the comparison `_flush` makes for the
-    panel, taken per section so the phone can keep the ones it holds."""
-    stripped = _news(state, _CLOCK_FIELDS | _POLL_ECHO_FIELDS)
-    whole = hashlib.sha256(
-        json.dumps(stripped, sort_keys=True).encode()).hexdigest()
-    sections = {
-        k: hashlib.sha256(
-            json.dumps(stripped[k], sort_keys=True).encode()).hexdigest()
-        for k in _OMITTABLE_SECTIONS if k in state
-    }
-    return whole, sections
-
-
 # How many recent board versions the phone's sealed `state` read remembers, so
 # a phone that quotes one of them is sent only the cards that moved since.
 # Mac-wide and memory only: a restart empties it and the next answer is whole
 # (`ApiServer._remember_phone_board`, `docs/transport-contract.md`, *The board
 # rides as a per-card delta*).
 PHONE_BOARD_VERSIONS = 8
-
-
-def _board_card_digests(board) -> Optional[dict[str, str]]:
-    """Card id -> a SHA-256 of that card's clock-stripped news, off the same
-    stripped board the section digest hashes; `None` when a card lacks a
-    string id or an id repeats (the panel's `_card_news` rule), which sends
-    every delta client the whole board. Digests, not the cards: a ring of
-    eight versions of an ~800 KB board stays a few tens of KB."""
-    news = ApiServer._card_news(
-        _news(board, _CLOCK_FIELDS | _POLL_ECHO_FIELDS))
-    if news is None:
-        return None
-    return {card_id: hashlib.sha256(text.encode()).hexdigest()
-            for card_id, text in news.items()}
-
-
-def _state_digest(state) -> str:
-    """A fingerprint of everything in `state` a phone would have to redraw.
-
-    Both the moving clocks and the fields that move because the poll itself
-    happened are set aside, so two quiet polls agree."""
-    return _state_digests(state)[0]
 
 
 def _valid_state_digest(value) -> str:
@@ -1006,6 +1049,13 @@ class ApiServer:
         # per-phone state: the key is the digest the phone already quotes.
         self._phone_boards: collections.OrderedDict[
             str, tuple[dict[str, str], list[str]]] = collections.OrderedDict()
+        # The phone's picture, kept between check-ins: one board's prepared
+        # cards per variant (finished cards in or out, phone or paired bot),
+        # and the held (news, full, since) pair per beat section. Loop-only,
+        # memory only, never per phone.
+        self._phone_prepared: dict[tuple, phone_board.Prepared] = {}
+        self._phone_beat: dict[tuple, tuple[str, str, float]] = {}
+        self._phone_clock = time.monotonic
 
     # --- lifecycle ---
 
@@ -4557,7 +4607,7 @@ class ApiServer:
         # Three monotonic stamps — the seal's opening, the run, the reply's
         # sealing — are the LAN door's link timing (`link_timing.py`). The
         # first two ride the reply envelope as `timing` beside `body`
-        # (never inside the state body, so `_state_digest` is untouched);
+        # (never inside the state body, so the state digest is untouched);
         # all three go to the rollup after the answer is built.
         opened_at = time.monotonic()
         device_id, key, frame = self._home_open(request, wire=wire)
@@ -4592,7 +4642,7 @@ class ApiServer:
         }
         if kind == "state":
             # The relay's pass for this device, sealed under the home key
-            # beside `timing` — never in the state body (`_state_digest`
+            # beside `timing` — never in the state body (the state digest
             # stays untouched), never on the relay door's envelopes, never
             # on a snapshot. It is how a phone paired before the relay
             # asked for a pass collects it with no re-pair, and how a
@@ -6393,6 +6443,74 @@ class ApiServer:
         tracker("phone_board_fitted",
                 {"step": step, "cards": len(cards), "left_out": left})
 
+    def phone_state(self, done_review: bool, *, headless: bool = False
+                    ) -> PhonePicture:
+        """The phone's picture and its digests: the one seam of the sealed
+        `state` read, `open_cards` and the relay socket push, so the token,
+        the digests and the picture agree on both doors.
+
+        The cards are prepared once per board (`phone_board.Prepared`) and
+        the figures that move by themselves wait for the beat: a section
+        that is sent carries its freshest values, only its digest is held."""
+        variant = (done_review, headless)
+        held = self._phone_prepared.get(variant)
+        if held is None:
+            held = self._phone_prepared[variant] = phone_board.Prepared()
+        state, left_out = _phone_fit(
+            self.state(done_review=done_review), held, bot=headless)
+        if headless:
+            # The paired bot never sees the Magpie section: what the
+            # person asks their notes is not an agent's to read.
+            state = {k: v for k, v in state.items() if k != "magpie"}
+            # Its socket has the phone's own frame limit and it has no
+            # second read, so what was left out is said on the row.
+            if isinstance(state.get("board"), dict):
+                state["board"] = phone_board.say_shortened(state["board"])
+        sections: dict[str, str] = {}
+        card_news = None
+        for name in _OMITTABLE_SECTIONS:
+            if name not in state:
+                continue
+            value = state[name]
+            if name not in _BEAT_SECTIONS:
+                sections[name] = _sha(_canonical(value))
+                continue
+            key: tuple = (name,)
+            news = ""
+            if name == "board":
+                key = (name,) + variant
+                full, news, card_news = _board_hashes(value, held)
+            else:
+                full = _sha(_canonical(value))
+                if name == "agents":
+                    key = (name, headless)
+                    news = _sha(_canonical(phone_agents.news(value)))
+            sections[name] = self._beat(key, news, full)
+        outside = _news(
+            {k: v for k, v in state.items() if k not in _OMITTABLE_SECTIONS},
+            _CLOCK_FIELDS | _POLL_ECHO_FIELDS)
+        # The fleet's figures move at every reading, so on the beat too:
+        # otherwise the short `unchanged` line would never be sent.
+        if _FLEET_FIGURES_KEY in outside:
+            outside[_FLEET_FIGURES_KEY] = self._beat(
+                (_FLEET_FIGURES_KEY,), "",
+                _sha(json.dumps(outside[_FLEET_FIGURES_KEY], sort_keys=True)))
+        digest = _sha(json.dumps(
+            {"outside": outside, "sections": sections}, sort_keys=True))
+        return PhonePicture(state, digest, sections, left_out, card_news)
+
+    def _beat(self, key: tuple, news: str, full: str) -> str:
+        """The digest of one beat section: of the held (news, full) pair,
+        replaced when the news moved, or when `PHONE_FIGURES_SECONDS` have
+        passed and the content did. A function of the Mac's picture, never
+        of a phone."""
+        now = self._phone_clock()
+        held = self._phone_beat.get(key)
+        if held is None or held[0] != news or (
+                held[1] != full and now - held[2] >= PHONE_FIGURES_SECONDS):
+            held = self._phone_beat[key] = (news, full, now)
+        return _sha(held[0] + held[1])
+
     def _state_answer(self, payload: dict, *, prebuilt=None,
                       headless: bool = False):
         """The sealed `state` read, answered conditionally.
@@ -6425,30 +6543,28 @@ class ApiServer:
         disagree. The Mac keeps no per-phone memory: the phone quotes what it
         holds every time, and a malformed or unknown quote is ignored.
 
-        ``prebuilt`` is the socket push's `(state, digest, section_digests)`
-        triple, built once per push from the same `state(done_review=True)`
-        this method would build, so every armed phone is answered off one
-        picture; the answer's bytes are unchanged.
+        The figures that move by themselves (cost, context, the tool in use,
+        a working agent's latest words) wait for the beat: within it the
+        digests stand, so the answer is the short line.
+
+        ``prebuilt`` is the socket push's `PhonePicture`, built once per push from the same `phone_state` this method
+        would call, so every armed phone is answered off one picture; the
+        answer's bytes are unchanged.
         """
         # The digest a phone quotes must fingerprint the picture it was
         # actually sent: a phone that asked for the review-only board and got
         # the full board's digest would hold one and quote the other for ever.
+        card_news = None
         if prebuilt is not None and not headless:
-            state, digest, section_digests = prebuilt
+            state, digest, section_digests = prebuilt[:3]
+            card_news = prebuilt.card_news
         else:
-            state = phone_picture(
-                self.state(done_review=payload.get("done") == "review"))
+            picture = self.phone_state(
+                payload.get("done") == "review", headless=headless)
+            state, digest, section_digests = picture[:3]
+            card_news = picture.card_news
             if not headless:
                 self._note_board_fitted(state.get("board"))
-            if headless:
-                # The paired bot never sees the Magpie section: what the
-                # person asks their notes is not an agent's to read.
-                state = {k: v for k, v in state.items() if k != "magpie"}
-                # Its socket has the phone's own frame limit and it has no
-                # second read, so what was left out is said on the row.
-                if isinstance(state.get("board"), dict):
-                    state["board"] = phone_board.say_shortened(state["board"])
-            digest, section_digests = _state_digests(state)
         if _valid_state_digest(payload.get("digest")) == digest:
             return 200, "application/json", _phone_json({
                 "unchanged": True,
@@ -6461,7 +6577,8 @@ class ApiServer:
         answer = {k: v for k, v in state.items() if k not in unchanged}
         # Every full board fingerprinted here is remembered, so a later
         # phone's quote of it can be answered with the cards that moved.
-        card_news = self._remember_phone_board(state, section_digests)
+        card_news = self._remember_phone_board(
+            state, section_digests, card_news)
         if (payload.get("cards") == "delta" and card_news is not None
                 and "board" not in unchanged):
             held = self._phone_boards.get(quotes.get("board", ""))
@@ -6481,26 +6598,27 @@ class ApiServer:
             answer["sections_unchanged"] = unchanged
         return 200, "application/json", _phone_json(answer).encode()
 
-    def _remember_phone_board(self, state: dict, section_digests: dict
+    def _remember_phone_board(self, state: dict, section_digests: dict,
+                              news: Optional[dict[str, str]]
                               ) -> Optional[dict[str, str]]:
-        """Remember this picture's board under its section digest and return
-        its per-card news digests; `None` when there is no board or its
-        cards cannot be keyed. A digest already held is only refreshed, so a
-        standing board costs a dictionary hit per check-in, and the ring is
-        bounded at `PHONE_BOARD_VERSIONS` (oldest dropped)."""
+        """Return this board's *fresh* per-card digests (`news`, from
+        `_board_hashes`) and remember, under the board's section digest,
+        those of the first board seen with it; `None` when there is no board
+        or its cards cannot be keyed. A card whose figures moved inside a
+        beat therefore differs from the remembered one and rides the next
+        delta. The ring is bounded at `PHONE_BOARD_VERSIONS` (oldest
+        dropped)."""
         digest = section_digests.get("board")
         board = state.get("board")
         if not digest or not isinstance(board, dict):
             return None
-        held = self._phone_boards.get(digest)
-        if held is not None:
-            self._phone_boards.move_to_end(digest)
-            return held[0]
-        news = _board_card_digests(board)
         if news is None:
             return None
-        self._phone_boards[digest] = (
-            news, [c["id"] for c in board["cards"]])
+        if digest in self._phone_boards:
+            self._phone_boards.move_to_end(digest)
+        else:
+            self._phone_boards[digest] = (
+                news, [c["id"] for c in board["cards"]])
         while len(self._phone_boards) > PHONE_BOARD_VERSIONS:
             self._phone_boards.popitem(last=False)
         return news
@@ -6515,7 +6633,7 @@ class ApiServer:
         **sibling key** `usage` on the state answer — the full picture and
         the short `unchanged` line alike, so the bars stay fresh while the
         picture stands — and makes no second trip. Folded in **after**
-        `_state_digest` has been taken, so the bars, which move every turn,
+        the state digest has been taken, so the bars, which move every turn,
         never make a standing picture look changed; the phone's `Snapshot`
         ignores the key. A usage read that fails leaves the state answer as
         it was, and the phone's own fallback leg asks separately. An older
@@ -6531,6 +6649,11 @@ class ApiServer:
             usage = await self._usage_for_state(query)
             if usage is None:
                 return body
+            # Spliced in before the last brace: the same bytes as reading
+            # the whole answer and writing it again, without doing either.
+            if len(body) > 2 and body.startswith(b"{") and body.endswith(b"}"):
+                return b"".join((body[:-1], b',"usage":',
+                                 _phone_json(usage).encode(), b"}"))
             answer = json.loads(body)
             answer["usage"] = usage
             return _phone_json(answer).encode()
@@ -9399,8 +9522,9 @@ class ApiServer:
                 or offset < 0:
             return 400, "application/json", json.dumps(
                 {"error": "offset must be a whole number"}).encode()
-        picture, left_out = _phone_fit(self.state(done_review=True))
-        board = picture.get("board") or {}
+        picture = self.phone_state(done_review=True)
+        left_out = picture.left_out
+        board = picture.state.get("board") or {}
         report = {
             "available": True,
             "token": (board.get(CARDS_LEFT_OUT_KEY) or {}).get("token", ""),
