@@ -95,6 +95,13 @@ def test_when_nothing_can_be_said():
     assert over["say"][0].startswith(
         "\u2713 model-trains builds at its usual pace again: 8 min, usually 8 min.")
     assert over["told"] == {} and over["events"][0]["days"] == 2
+    # Slow for so long that the usual rose with it: no recovery is claimed.
+    lasting = _look(_spread("b", 12, 170, now, 3 * 86400)
+                    + _spread("t", 5, 180, now, 60), now,
+                    {ROOT: {**told[ROOT], "usual": 480.0}})
+    assert "still slower than it was" in lasting["say"][0]
+    assert "now: 3.0 h. Before the slowdown it was 8 min." in lasting["say"][0]
+    assert lasting["told"] == {}
     # Not judged for longer than the usual spans: forgotten, so no stale end
     # and a new slowdown is told.
     old = {ROOT: {**told[ROOT], "at": now - 20 * 86400}}

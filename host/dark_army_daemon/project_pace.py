@@ -262,12 +262,12 @@ def _reading(root, name, cards, rows, runs, told, now):
         parts.append(f"One card stood still for {text(still)}.")
 
     if state == "found":
-        told = {"at": now, "middle": middle, "owner": who}
+        told = {"at": now, "middle": middle, "owner": who, "usual": usual_s}
     elif state == "worse":
-        told = {"at": told["at"], "middle": middle, "owner": who}
+        told = {**told, "middle": middle, "owner": who}
     if told and usual_s is not None:
         told = {**told, "seen": now}
-    event = None
+    event, was = None, 0.0
     if state in ("found", "worse", "over"):
         event = {"state": state, "percent": round(middle / usual_s * 100)
                  if usual_s else 0, "cards": len(window),
@@ -275,15 +275,25 @@ def _reading(root, name, cards, rows, runs, told, now):
         if state == "over":
             event["owner"] = told.get("owner") or who
             event["days"] = int((now - told["at"]) // DAY)
+            # The usual follows a slowdown that lasts: still slow against the
+            # usual it was found at is no recovery.
+            before_s = told.get("usual") or 0.0
+            if before_s and judge(middle, before_s, None):
+                was = before_s
             told = None
     return {"name": name, "count": len(window), "slower": slower,
             "state": state, "told": told, "event": event, "owner": who,
-            "middle": middle, "usual": usual_s, "line": " ".join(parts)}
+            "middle": middle, "usual": usual_s, "was": was,
+            "line": " ".join(parts)}
 
 
 def told_text(reading) -> str:
     """The line of its own for the Chief Agent on a change."""
     name = reading["name"]
+    if reading["state"] == "over" and reading["was"]:
+        return (f"\u2713 {name} is still slower than it was, but that is its "
+                f"usual now: {insights.duration_text(reading['middle'])}. Before "
+                f"the slowdown it was {insights.duration_text(reading['was'])}.")
     if reading["state"] == "over":
         return (f"\u2713 {name} builds at its usual pace again: "
                 f"{insights.duration_text(reading['middle'])}, usually "
@@ -360,6 +370,7 @@ def read_pace(data) -> dict:
             told[str(root)] = {"at": _num(entry.get("at")),
                                "middle": _num(entry.get("middle")),
                                "owner": str(entry.get("owner") or "")[:16],
-                               "seen": _num(entry.get("seen"))}
+                               "seen": _num(entry.get("seen")),
+                               "usual": _num(entry.get("usual"))}
     return {"day": str(data.get("day") or "")[:10], "lines": texts("lines"),
             "say": texts("say"), "cards": rows[-MAX_ROWS:], "told": told}

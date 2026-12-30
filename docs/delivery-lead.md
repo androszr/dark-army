@@ -50,7 +50,8 @@ how much of it went on checks, and whether it has slowed down.
   ten cards.
 - **Slower** is 1.5 times the usual and at least half an hour more. It is told
   to the Chief Agent once, again when it is half as bad again, and once more
-  when it is over. Bigger cards can do this too. Nothing is started. A project
+  when it is over; when only the usual rose to meet it, that line says so
+  instead of claiming a recovery. Bigger cards can do this too. Nothing is started. A project
   not judged for over 14 days forgets what it was told.
 - **Checks** are read from the session records of the cards that just finished,
   at most ten a project, 64 MB a card, 512 MB and two minutes a day. A command
