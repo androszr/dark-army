@@ -51,9 +51,7 @@ def test_a_step_is_told_after_ten_minutes_and_then_not_for_six_hours():
     assert due == ""
     state, due = flow.watch(state, "tests", NOW + 7 * HOUR)
     assert due == "tests"
-
-
-def test_a_step_that_changes_starts_its_ten_minutes_again():
+    # A step that changes starts its ten minutes again.
     state, _ = flow.watch({}, "tests", NOW)
     state, _ = flow.watch(state, "review", NOW + 500)
     state, due = flow.watch(state, "review", NOW + 900)
