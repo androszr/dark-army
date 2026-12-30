@@ -3,6 +3,7 @@ the reference it has to agree with."""
 
 from __future__ import annotations
 
+import ctypes
 import os
 import subprocess
 import threading
@@ -86,13 +87,19 @@ def test_my_processes_leaves_out_another_user(monkeypatch):
 
 
 def test_other_threads_run_while_the_kernel_is_slow_to_answer():
-    """The freeze: a slow kernel cannot be ordered, so a 300 ms sleep through
-    the module's own library handle stands for it."""
-    slow = threading.Thread(target=process_table._libc.usleep, args=(300_000,))
-    slow.start()
-    steps = 0
-    while slow.is_alive():
-        time.sleep(0.005)
-        steps += 1
-    slow.join()
-    assert steps >= 20
+    """The freeze: a slow kernel cannot be ordered, so a wait on a pipe through
+    the module's own library handle stands for it. Only this thread can end
+    that wait, and it can only do so while the call lets it run."""
+    ends, answer = os.pipe(), []
+    waiting = (ctypes.c_int * 2)(ends[0], 1)        # struct pollfd, POLLIN
+    slow = threading.Thread(target=lambda: answer.append(
+        process_table._libc.poll(waiting, 1, 5_000)))
+    try:
+        slow.start()
+        time.sleep(0.05)                            # let the call begin
+        os.write(ends[1], b"x")
+        slow.join()
+    finally:
+        for end in ends:
+            os.close(end)
+    assert answer == [1]                            # 0: it timed out unheard
