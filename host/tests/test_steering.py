@@ -101,8 +101,6 @@ def test_the_caller_is_restored_when_the_block_raises():
     assert steering.CALLER.get().source == "mac"
 
 
-@pytest.mark.parametrize("kind", ["reply", "card_message", "card_ask",
-                                  "terminal_line", "wrap_up", "low_priority"])
 @pytest.mark.parametrize("age,state,verdict", [
     (120, "none", "replay"),
     (180, "none", "not_delivered"),
@@ -112,9 +110,14 @@ def test_the_caller_is_restored_when_the_block_raises():
     (60, "finished:typed", "finished"),
     (180, "finished:refused", "finished"),
 ])
-def test_the_verdict_for_a_row_the_queue_journals(kind, age, state, verdict):
-    row = {"kind": kind, "created_at": 1000.0}
-    assert steering.replay_verdict(row, state, 1000.0 + age) == verdict
+def test_the_verdict_for_a_row_the_queue_journals(age, state, verdict):
+    kinds = ("reply", "card_message", "card_ask", "terminal_line", "wrap_up",
+             "low_priority")
+    got = {kind: steering.replay_verdict(
+        {"kind": kind, "created_at": 1000.0}, state, 1000.0 + age)
+        for kind in kinds}
+    # Every wrong type at once, by name.
+    assert {k: v for k, v in got.items() if v != verdict} == {}
 
 
 @pytest.mark.parametrize("age", [0, 60, 500])
