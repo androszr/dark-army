@@ -884,10 +884,12 @@ struct BoardView: View {
 
     private func bringIntoView(_ id: String) {
         let above = arrangement == .lines ? BoardCardView.lineHeight : 0
-        // A far Queue line has no spot until the new choice is drawn: once
-        // more on the next turn, never again.
+        // A far Queue line has no spot until the new choice is drawn.
         if spots.frame(id) == nil {
-            DispatchQueue.main.async { [spots] in spots.show(id, above: above) }
+            spots.whenDrawn(id) { [spots] in
+                spots.show(id, above: above)
+                if state.look == id { lookAt = spots.frame(id) }
+            }
         } else {
             spots.show(id, above: above)
         }
