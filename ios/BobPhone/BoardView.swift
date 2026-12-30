@@ -141,9 +141,10 @@ struct BoardView: View {
                 }
                 // A card that joins at the top moves nothing being read.
                 .onChange(of: queueCount) { _, _ in
+                    // A sorted Queue opens at its top and stays put.
+                    guard board.ranksByHand else { return }
                     // Only where the list can say it stands at its end.
-                    if #available(iOS 18.0, *), shownStage == .queue, board.ranksByHand,
-                       spot.atEnd {
+                    if #available(iOS 18.0, *), shownStage == .queue, spot.atEnd {
                         land(proxy)
                     }
                 }
