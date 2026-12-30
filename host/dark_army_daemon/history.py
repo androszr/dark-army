@@ -108,6 +108,20 @@ _REBUILD_DIGESTS_ON_UPGRADE_TO = {5}
 # `codex_spenders` a second time.
 _NOT_CODEX = "COALESCE(provider, 'claude') != 'codex'"
 
+# The cache write's split, summed per reply so a group that mixes split and
+# unsplit replies loses nothing: a reply with either part missing adds its
+# whole `cache_creation` to the five-minute part (`pricing.split_writes`).
+# Every aggregate that ends in a price selects this.
+WRITE_SPLIT_SQL = (
+    "SUM(CASE WHEN cache_write_5m IS NULL OR cache_write_1h IS NULL"
+    " THEN cache_creation ELSE cache_write_5m END) AS cache_write_5m,"
+    " SUM(CASE WHEN cache_write_5m IS NULL OR cache_write_1h IS NULL"
+    " THEN 0 ELSE cache_write_1h END) AS cache_write_1h"
+)
+
+# A noted role is never replaced by a weaker one.
+_ROLE_STRENGTH = {"lead": 1, "chief": 2, "delivery": 2, "scout": 2}
+
 # Stamped onto a digest that must rebuild. Below every real `last_seen`, so
 # `digest_candidates`' staleness test fires, and negative so it can never be
 # mistaken for a genuine mtime.
@@ -357,6 +371,14 @@ CREATE TABLE IF NOT EXISTS agent_wakes (
 CREATE UNIQUE INDEX IF NOT EXISTS idx_agent_wakes_uuid ON agent_wakes(uuid);
 CREATE INDEX IF NOT EXISTS idx_agent_wakes_session ON agent_wakes(session_id, ts);
 CREATE INDEX IF NOT EXISTS idx_agent_wakes_day ON agent_wakes(day);
+
+-- Which conversations were a Lead or a standing agent, kept after their tab
+-- closes (the costs page). No schema version: an older build ignores it.
+CREATE TABLE IF NOT EXISTS session_roles (
+    session_id TEXT PRIMARY KEY,
+    role       TEXT NOT NULL,
+    seen_at    REAL NOT NULL
+);
 
 -- The local days whose counts have been sent (`agent_wakes_counted`).
 CREATE TABLE IF NOT EXISTS agent_wake_days (
@@ -952,10 +974,70 @@ class HistoryStore:
         return [dict(r) for r in self._query(
             "SELECT model, day, SUM(input_tokens) AS input_tokens,"
             " SUM(output_tokens) AS output_tokens, SUM(cache_read) AS cache_read,"
-            " SUM(cache_creation) AS cache_creation"
+            " SUM(cache_creation) AS cache_creation, " + WRITE_SPLIT_SQL +
             " FROM turns WHERE session_id = ? GROUP BY model, day",
             (session_id,),
         )]
+
+    def estimated_session_ids(self) -> list[str]:
+        """Claude sessions whose stored cost is our own estimate."""
+        return [r["session_id"] for r in self._query(
+            "SELECT session_id FROM sessions WHERE cost_source = ?"
+            " AND COALESCE(provider, 'claude') = 'claude'", (COST_ESTIMATED,))]
+
+    def note_session_roles(self, roles: dict, now: Optional[float] = None) -> None:
+        """Keep which conversations held a standing role. A role once noted is
+        never overwritten by a weaker one (`_ROLE_STRENGTH`)."""
+        now = time.time() if now is None else now
+        known = self.session_roles()
+        for session_id, role in (roles or {}).items():
+            if not session_id or role not in _ROLE_STRENGTH:
+                continue
+            old = known.get(session_id)
+            if old and _ROLE_STRENGTH.get(old, 0) >= _ROLE_STRENGTH[role] \
+                    and old != role:
+                continue
+            self._write(
+                "INSERT INTO session_roles(session_id, role, seen_at)"
+                " VALUES(?, ?, ?) ON CONFLICT(session_id) DO UPDATE SET"
+                " role = excluded.role, seen_at = excluded.seen_at",
+                (session_id, role, now))
+
+    def session_roles(self) -> dict:
+        return {r["session_id"]: r["role"] for r in
+                self._query("SELECT session_id, role FROM session_roles")}
+
+    def cost_rows(self, since: float, until: float) -> tuple[list[dict], int]:
+        """Every reply in `[since, until)` grouped by ten-minute slot, session,
+        helper, model, provider and day, with the session's title, project and
+        folder, and the count of Codex replies left out (`_NOT_CODEX`). A
+        stamped and an unstamped reply never share a group."""
+        rows = [dict(r) for r in self._query(
+            "SELECT CAST(t.ts / 600 AS INTEGER) * 600 AS slot, t.session_id,"
+            " COALESCE(t.agent_id, '') AS agent_id,"
+            " COALESCE(t.attr_agent, '') AS attr_agent, t.model,"
+            " COALESCE(t.provider, 'claude') AS provider, t.day,"
+            " COUNT(*) AS turns, SUM(t.input_tokens) AS input_tokens,"
+            " SUM(t.output_tokens) AS output_tokens,"
+            " SUM(t.cache_read) AS cache_read,"
+            " SUM(t.cache_creation) AS cache_creation,"
+            " SUM(t.cost_usd) AS cost_usd,"
+            " SUM(CASE WHEN t.cache_creation > 0 AND (t.cache_write_5m IS NULL"
+            " OR t.cache_write_1h IS NULL) THEN 1 ELSE 0 END)"
+            "   AS split_unknown,"
+            f" {WRITE_SPLIT_SQL},"
+            " s.title AS title, s.project AS project, s.cwd AS cwd"
+            " FROM turns t LEFT JOIN sessions s ON s.session_id = t.session_id"
+            " WHERE t.ts >= ? AND t.ts < ?"
+            " AND COALESCE(t.provider, 'claude') != 'codex'"
+            " GROUP BY slot, t.session_id, COALESCE(t.agent_id, ''),"
+            " COALESCE(t.attr_agent, ''), t.model,"
+            " COALESCE(t.provider, 'claude'), t.day, t.cost_usd IS NOT NULL",
+            (since, until))]
+        codex = self._scalar(
+            "SELECT COUNT(*) FROM turns WHERE ts >= ? AND ts < ?"
+            " AND COALESCE(provider, 'claude') = 'codex'", (since, until))
+        return rows, int(codex or 0)
 
     def session_cost(self, session_id: str) -> Optional[dict]:
         """`{provider, cost_usd, cost_source}` off one session's `sessions`
@@ -1086,6 +1168,11 @@ class HistoryStore:
                         (cutoff,),
                     )
                     removed[table] = cur.rowcount
+                # A kept role goes with its session, past the same horizon.
+                self._conn.execute(
+                    "DELETE FROM session_roles WHERE seen_at < ? AND"
+                    " session_id NOT IN (SELECT session_id FROM sessions)",
+                    (cutoff,))
                 # A theme nothing points at any more, which a merge can leave
                 # behind: an empty theme would otherwise render as a card with
                 # no evidence under it.
@@ -1172,7 +1259,7 @@ class HistoryStore:
             " SUM(cache_creation) AS cache_creation, COUNT(*) AS turns,"
             " SUM(CASE WHEN cost_usd IS NOT NULL THEN 1 ELSE 0 END)"
             "   AS measured_turns,"
-            " SUM(cost_usd) AS measured_cost"
+            f" SUM(cost_usd) AS measured_cost, {WRITE_SPLIT_SQL}"
             f" FROM turns WHERE ts >= ? AND {_NOT_CODEX}"
             " GROUP BY day, model, provider ORDER BY day",
             (self._since(days),),
@@ -1254,7 +1341,7 @@ class HistoryStore:
             " SUM(cache_read) AS cache_read, SUM(cache_creation) AS cache_creation,"
             " SUM(CASE WHEN cost_usd IS NOT NULL THEN 1 ELSE 0 END)"
             "   AS measured_turns,"
-            " SUM(cost_usd) AS measured_cost"
+            f" SUM(cost_usd) AS measured_cost, {WRITE_SPLIT_SQL}"
             f" FROM turns WHERE ts >= ? AND {_NOT_CODEX} GROUP BY model, day",
             (self._since(days),),
         ):
@@ -1380,7 +1467,7 @@ class HistoryStore:
                   "   AS tool_calls,"
                   " SUM(CASE WHEN cost_usd IS NOT NULL THEN 1 ELSE 0 END)"
                   "   AS measured_turns,"
-                  " SUM(cost_usd) AS measured_cost")
+                  " SUM(cost_usd) AS measured_cost, " + WRITE_SPLIT_SQL)
         group_sql = (f"SELECT attr_agent AS name, model, day, {totals}"
                      " FROM turns WHERE ts >= ? AND COALESCE(attr_agent, '') != ''")
         count_sql = ("SELECT attr_agent AS name,"
@@ -1486,7 +1573,7 @@ class HistoryStore:
             "   AS tool_calls,"
             " SUM(CASE WHEN cost_usd IS NOT NULL THEN 1 ELSE 0 END)"
             "   AS measured_turns,"
-            " SUM(cost_usd) AS measured_cost"
+            f" SUM(cost_usd) AS measured_cost, {WRITE_SPLIT_SQL}"
             f" FROM turns WHERE ts >= ? AND agent_id IN ({marks})"
             " GROUP BY agent_id, model, day",
             (since, *ids),
@@ -1562,7 +1649,7 @@ class HistoryStore:
                 " SUM(COALESCE(duration_ms, 0)) AS duration_ms,"
                 " SUM(CASE WHEN cost_usd IS NOT NULL THEN 1 ELSE 0 END)"
                 "   AS measured_turns,"
-                " SUM(cost_usd) AS measured_cost"
+                f" SUM(cost_usd) AS measured_cost, {WRITE_SPLIT_SQL}"
                 " FROM turns WHERE ts >= ?"
                 f" AND session_id IN ({marks})"
                 " GROUP BY session_id, model, day",
@@ -1842,7 +1929,7 @@ class HistoryStore:
             " SUM(cache_creation) AS cache_creation,"
             " SUM(CASE WHEN cost_usd IS NOT NULL THEN 1 ELSE 0 END)"
             "   AS measured_turns,"
-            " SUM(cost_usd) AS measured_cost"
+            " SUM(cost_usd) AS measured_cost, " + WRITE_SPLIT_SQL +
             " FROM turns WHERE ts >= ? AND session_id IN ({marks})"
             " GROUP BY day, session_id, model, provider"
         )
@@ -2386,7 +2473,7 @@ class HistoryStore:
         rows = self._query(
             "SELECT model, day, COUNT(*) AS turns, SUM(input_tokens) AS input_tokens,"
             " SUM(output_tokens) AS output_tokens, SUM(cache_read) AS cache_read,"
-            " SUM(cache_creation) AS cache_creation"
+            f" SUM(cache_creation) AS cache_creation, {WRITE_SPLIT_SQL}"
             f" FROM turns WHERE {where} GROUP BY model, day",
             tuple(params),
         )
@@ -2452,7 +2539,8 @@ class HistoryStore:
         rows = self._query(
             f"SELECT {column} AS name, model, day, COUNT(*) AS turns,"
             " SUM(input_tokens) AS input_tokens, SUM(output_tokens) AS output_tokens,"
-            " SUM(cache_read) AS cache_read, SUM(cache_creation) AS cache_creation"
+            " SUM(cache_read) AS cache_read, SUM(cache_creation) AS cache_creation,"
+            f" {WRITE_SPLIT_SQL}"
             f" FROM turns WHERE ts >= ? AND {column} IS NOT NULL"
             f" GROUP BY {column}, model, day",
             (since,),
@@ -2490,7 +2578,8 @@ class HistoryStore:
         # between folding a few dozen rows and folding every turn of the week.
         totals = ("COUNT(*) AS turns, SUM(input_tokens) AS input_tokens,"
                   " SUM(output_tokens) AS output_tokens, SUM(cache_read) AS"
-                  " cache_read, SUM(cache_creation) AS cache_creation")
+                  " cache_read, SUM(cache_creation) AS cache_creation, "
+                  + WRITE_SPLIT_SQL)
         found = []
         for key, sql, params in (
             ("cache_miss",
@@ -2570,7 +2659,7 @@ class HistoryStore:
             " SUM(cache_creation) AS cache_creation,"
             " SUM(CASE WHEN cost_usd IS NOT NULL THEN 1 ELSE 0 END)"
             "   AS measured_turns,"
-            " SUM(cost_usd) AS measured_cost"
+            f" SUM(cost_usd) AS measured_cost, {WRITE_SPLIT_SQL}"
             f" FROM turns WHERE ts >= ? AND {_NOT_CODEX} GROUP BY model, day",
             (since,),
         ):
@@ -2606,34 +2695,14 @@ class HistoryStore:
 
     @staticmethod
     def _price_row(pricing, row) -> Optional[float]:
-        """Price one grouped row at Claude's list prices.
+        """Price one grouped row at Claude's list prices (`pricing.turn_cost`).
 
         Claude's list only: a Grok or Codex id is None here, exactly as it was
         before those publishers had rows, so `cost_usd` / `estimated_cost_usd`
         and every report built on this keep their meaning. Their token price
-        is `_token_turn_cost`'s.
-
-        The cache write is charged by its recorded split when the grouped row
-        carries one (`cache_write_5m` and `cache_write_1h` both summed and not
-        NULL — a group of turns that all stated it). Otherwise the whole
-        `cache_creation` total is charged at the 5-minute rate, the
-        conservative choice, because the 1-hour rate is the dearer of the two
-        and an unknown split cannot be given a made-up hour share."""
-        keys = row.keys()
-        write_5m = row["cache_write_5m"] if "cache_write_5m" in keys else None
-        write_1h = row["cache_write_1h"] if "cache_write_1h" in keys else None
-        if write_5m is None or write_1h is None:
-            write_5m, write_1h = row["cache_creation"] or 0, 0
-        return pricing.cost_usd(
-            row["model"],
-            input_tokens=row["input_tokens"] or 0,
-            output_tokens=row["output_tokens"] or 0,
-            cache_read=row["cache_read"] or 0,
-            cache_write_5m=write_5m or 0,
-            cache_write_1h=write_1h or 0,
-            day=row["day"],
-            provider="claude",
-        )
+        is `_token_turn_cost`'s. A grouped row carries the split
+        `WRITE_SPLIT_SQL` sums and no stamped `cost_usd` of its own."""
+        return pricing.turn_cost(row, provider="claude")
 
     def skill_costs(self, days: Optional[int] = None,
                     skill: Optional[str] = None) -> dict:

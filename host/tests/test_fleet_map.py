@@ -243,12 +243,12 @@ def test_rings_never_reach_sessions_json():
 
 # --- the loopback-only seam --------------------------------------------------
 
-def test_phone_picture_carries_the_section_and_strips_spend():
+def test_phone_picture_carries_the_section_and_spend():
     state = {"counts": {}, "fleet_activity": {"available": True}, "agents": {},
              "spend": {"x": 1}}
     out = api_mod.phone_picture(state)
     assert out["fleet_activity"] == {"available": True}
-    assert set(out) == {"counts", "agents", "fleet_activity"}
+    assert set(out) == {"counts", "agents", "fleet_activity", "spend"}
     assert "spend" in state
 
 
@@ -259,7 +259,7 @@ def test_fleet_activity_is_omittable_and_rides_the_phone_picture():
         "test_machines")
     assert "spend" in api_mod._OMITTABLE_SECTIONS
     assert api_mod._LOOPBACK_ONLY_SECTIONS == (
-        "spend", "setting_asks", "model_router", "local_split",
+        "setting_asks", "model_router", "local_split",
         "test_machines")
 
 

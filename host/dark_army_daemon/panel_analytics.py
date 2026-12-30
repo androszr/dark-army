@@ -20,6 +20,7 @@ import math
 import re
 from typing import Optional
 
+from . import cost_breakdown
 from .analytics import clean_props
 from .refusals import CODES as _REFUSAL_CODES
 
@@ -31,7 +32,7 @@ PANEL_SCREENS = (
     "terminals", "terminals_git", "comm", "history", "reports", "library_plans",
     "library_knowledge", "library_rules", "library_magpie",
     "autopilot", "autopilot_lessons", "scouting", "agents", "test_machines",
-    "other", "chief_queue",
+    "costs", "other", "chief_queue",
 )
 RAILS = ("inbox", "agents", "map", "hidden", "chief_queue")
 SCREEN_VIA = ("click", "key", "palette", "dashboard", "inbox", "banner",
@@ -301,6 +302,13 @@ PANEL_EVENTS: dict = {
         "ring": _set(("working", "waiting", "failing", "asleep")),
         "where": _set(("dashboard", "map_full")),
         "tab": _set(("main", "extra", "none"))},
+    # A row, a range or a way out pressed on the Costs page. Words from
+    # closed lists only, never an amount or a name.
+    "costs_pressed": {
+        "verb": _set(("open", "range", "card", "history")),
+        "level": _set(("role", "item")),
+        "role": _set(cost_breakdown.ROLES),
+        "range": _set(cost_breakdown.RANGES)},
     # A press on the dashboard's strip, its ▾ lists or its three lists
     # (`plans/2026-12-21-denser-dashboard.md`); enums only.
     "dashboard_item_pressed": {

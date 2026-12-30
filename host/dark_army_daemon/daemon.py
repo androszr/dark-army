@@ -160,6 +160,7 @@ from .daemon_steering import SteeringMixin
 from .daemon_maintenance import MaintenanceVerbsMixin
 from .daemon_magpie import MagpieMixin
 from .daemon_insights import InsightsMixin
+from .daemon_costs import CostsMixin
 from .daemon_chief import ChiefMixin
 from .daemon_lead_permission import LeadPermissionMixin
 from .daemon_lead_fresh import TIMER_TOOLS, LeadFreshMixin
@@ -2248,7 +2249,7 @@ class BobDaemon(BoardVerbsMixin, CardSizeMixin, IssueVerbsMixin,
                 ScoutingVerbsMixin,
                 MergeTripMixin, MergeLanesMixin, GoalThreadMixin, LoopsMixin,
                 SettingAsksMixin, PilotLessonsMixin, LocalModelMixin, RouterModelMixin,
-                LocalSplitMixin, MagpieMixin, InsightsMixin, ChiefMixin,
+                LocalSplitMixin, MagpieMixin, InsightsMixin, CostsMixin, ChiefMixin,
                 ChiefCancelMixin, ChiefWaitingMixin, LeadPermissionMixin,
                 LeadFreshMixin,
                 HandoffVerbsMixin, SpeedUpMixin, WorkMixin, LeadRouteMixin,
@@ -12507,6 +12508,24 @@ class BobDaemon(BoardVerbsMixin, CardSizeMixin, IssueVerbsMixin,
         self._enrolled_memo = (key, now, memo)
         return memo
 
+    def _standing_roles(self) -> dict:
+        """`{session_id: role}` for the live Lead Agents tabs, the Chief, the
+        Delivery and the Scout Agent; a stronger role wins over `lead`."""
+        # The record and the terminal table alone: `_mission_session_ids`
+        # builds the `mission` snapshot, which unbinds and saves.
+        lead = set()
+        for _tab, entry, _term, sid in self._open_lead_tabs():
+            lead.update((sid, str(entry.get("session_id") or "")))
+        lead.discard("")
+        out = {sid: "lead" for sid in lead}
+        for sid in self._chief_session_ids():
+            out[sid] = "chief"
+        for sid in self._delivery_session_ids():
+            out[sid] = "delivery"
+        for sid in self._standing_session_ids("scout"):
+            out[sid] = "scout"
+        return out
+
     def _collect_agent_stubs(self) -> list[dict]:
         """Snapshot the live session fields into plain dicts. Cheap and must run
         on the event-loop thread so it never races with _session_states mutation;
@@ -12531,6 +12550,9 @@ class BobDaemon(BoardVerbsMixin, CardSizeMixin, IssueVerbsMixin,
         self._samples.keep_only(categories.keys())
         stubs: list[dict] = []
         seen: set[str] = set()
+        # Which conversations are a standing agent's right now, for the
+        # costs page: collected here on the loop, written by `_spend_refresh`.
+        self._standing_role_ids = self._standing_roles()
         enrolled_memo = self._enrolled_memo_for_pass()
 
         def enrolled(cwd: str) -> str:
@@ -13063,6 +13085,8 @@ class BobDaemon(BoardVerbsMixin, CardSizeMixin, IssueVerbsMixin,
         if store is None:
             self._spend = spend_today.unavailable()
             return self._spend
+        if self.__dict__.get("_standing_role_ids"):
+            self._note_standing_roles(store)
         cache = self.__dict__.get("_spend")
         at = self.__dict__.get("_spend_at")
         now = time.monotonic()
@@ -13090,8 +13114,24 @@ class BobDaemon(BoardVerbsMixin, CardSizeMixin, IssueVerbsMixin,
         self._spend_day = today
         return self._spend
 
+    def _note_standing_roles(self, store) -> None:
+        """Keep the roles `_collect_agent_stubs` saw, each id written once.
+        Executor-only."""
+        seen = self.__dict__.get("_standing_noted") or {}
+        fresh = {sid: role for sid, role in
+                 (self.__dict__.get("_standing_role_ids") or {}).items()
+                 if seen.get(sid) != role}
+        if not fresh:
+            return
+        try:
+            store.note_session_roles(fresh)
+        except Exception:
+            logger.debug("standing roles not noted", exc_info=True)
+            return
+        self._standing_noted = {**seen, **fresh}
+
     def spend_snapshot(self) -> dict:
-        """The `spend` section of `/api/state` (Mac panel only). On the
+        """The `spend` section of `/api/state`, on both apps. On the
         loop; a copy of the executor's memo. Before the first composition it
         is the last figure known for today (read once, only while the store
         is not open), marked `counting`, else `{"available": False}`."""

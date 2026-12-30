@@ -1605,6 +1605,9 @@ class BoardVerbsMixin:
             # The sealed `history_insights` read, on the same argument: an older
             # daemon sends no key and the phone draws no insights section.
             "history_insights_supported": True,
+            # The sealed `costs` read: the phone opens its costs page only
+            # where this is stated; absent, its spend line is plain text.
+            "costs_supported": True,
             # And on the same argument once more: this daemon admits the
             # three objective text fields on a sealed `board_create`, and an
             # older one answers 403 for the *whole* create — so the phone

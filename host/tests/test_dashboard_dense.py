@@ -30,16 +30,11 @@ def test_no_progress_view_and_no_motion():
         assert "withAnimation(" not in code, name
 
 
-def test_the_limits_are_the_dials_and_the_map_keeps_its_call():
-    code = _code("DashboardView.swift")
-    assert "UsageDialRow(client: client, place: .dashboard)" in code
-    assert "mapPane(mapExpanded)" in code
-
-
 def test_the_limits_are_in_the_stack_not_the_bottom_row():
     view = _code("DashboardView.swift")
     stack = view[view.index("func stack(_"):view.index("func bottomRow(_")]
     assert "UsageDialRow(client: client, place: .dashboard)" in stack
+    assert "mapPane(mapExpanded)" in view
     assert "limits: AnyView(" in stack
     bottom = view[view.index("func bottomRow(_"):view.index("func widthReader(")]
     assert "limits" not in bottom.lower()

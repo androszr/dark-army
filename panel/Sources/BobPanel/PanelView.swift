@@ -2313,6 +2313,11 @@ struct PanelView: View {
             }
             if case .agents = workspacePane { agentsPage }
             if case .testMachines = workspacePane { TestMachinesPage(client: client) }
+            if case .costs = workspacePane {
+                CostsPage(client: client,
+                          onOpenCard: { openCard(id: $0) },
+                          onHistory: { goPlace(.history) })
+            }
             if case .reports = workspacePane {
                 library(scope: boardMirror.projectFilter)
             }
@@ -2965,7 +2970,7 @@ struct PanelView: View {
         switch workspacePane {
         case .detail: return !agentBesideBoard
         case .history: return true
-        case .reports, .autopilot, .terminals, .agents, .testMachines: return true
+        case .reports, .autopilot, .terminals, .agents, .testMachines, .costs: return true
         case .board: return false
         }
     }
@@ -4305,7 +4310,8 @@ struct PanelView: View {
             },
             onNextWaiting: { jumpNextWaiting() },
             onAllWaiting: { needsShown = true },
-            onTestMachines: { goPlace(.testMachines, via: .dashboard) })
+            onTestMachines: { goPlace(.testMachines, via: .dashboard) },
+            onCosts: { goPlace(.costs, via: .dashboard) })
     }
 
     /// A card verb pressed on the dashboard: the card's window opens, with the
