@@ -11,7 +11,8 @@ from types import SimpleNamespace
 
 import pytest
 
-from dark_army_daemon import inbox_ack, live_activity, relay
+from dark_army_daemon import (decision_delivery, inbox_ack, live_activity,
+                              needs_you, relay)
 from dark_army_daemon.board import BoardStore
 from dark_army_daemon.daemon import BobDaemon
 
@@ -190,7 +191,8 @@ async def test_both_verbs_wake_the_surfaces(rig):
 
 
 @pytest.mark.asyncio
-async def test_answer_leaves_no_decision_entry_and_no_subject_naming_the_session(rig):
+async def test_answer_leaves_no_decision_entry_and_no_subject_naming_the_session(
+        rig, monkeypatch):
     """Acceptance 4: after the answer the card has no `decision` entry and
     the Live Activity no longer names the session — the steered answer makes
     the session work again (assumption 7); its own wait is not settled."""
@@ -210,12 +212,44 @@ async def test_answer_leaves_no_decision_entry_and_no_subject_naming_the_session
     working = {"running": [{"session_id": "s1", "nickname": "Audit",
                             "idle_seconds": 0}]}
     assert live_activity.subject(working, {}, cards=after) is None
-    # Row still STOPPED: never the decision's candidate.
+    # Row still STOPPED: never the decision's candidate. The kept answer is
+    # no entry of the card's, so the row stands for itself, once.
+    assert posted["decision_delivery"] == decision_delivery.HELD
+    assert kind_fp is None
+
+    def listed(cards):
+        return [e["key"] for e in needs_you.entries(
+            agents=stopped, cards=cards, acks=rig.d._inbox_acks.records())]
+
     ranked = live_activity.waiters(stopped, {}, cards=after)
     assert not any(w.get("card_id") for w in ranked)
-    # The card's own remaining entry (here its ended run, `needs_you`) takes
-    # the stopped row's slot under the one-entry rule: no decision face.
-    assert ranked == []
+    assert [(w["session_id"], w["kind"]) for w in ranked] == [
+        ("s1", "attention")]
+    assert listed(after) == ["s:s1"]
+    # Late, the card has its own entry again (`needs_you`), which takes the
+    # stopped row's slot under the one-entry rule: no decision face.
+    monkeypatch.setattr(decision_delivery, "LATE_SECONDS", 0)
+    await rig.d._flush_held_answers()
+    late = rig.d._board_state["cards"]
+    assert inbox_ack.card_kind_and_fp(late[0])[0] == "ended_work"
+    assert live_activity.waiters(stopped, {}, cards=late) == []
+    assert listed(late) == ["c:" + card["id"]]
+
+
+@pytest.mark.asyncio
+async def test_a_hidden_stop_stays_hidden_while_the_answer_travels(rig):
+    """The answer settles the card's stopped run; the agent then ends without
+    it, which is the same stop and is not raised again."""
+    card, _ = await rig.d.flag_decision_by_session("s1", Q1)
+    await rig.d.answer_card_decision(card["id"], "keep it", Q1)
+    key = "c:" + card["id"]
+    assert [r["key"] for r in rig.d._inbox_acks.records()] == [key]
+    rig.store.update(card["id"], {"link_state": "ended"}, bump=False)
+    await rig.d._publish_board()
+    ended = rig.d._board_state["cards"]
+    assert ended[0]["link_state"] == "ended" and ended[0]["needs_you"] is True
+    assert needs_you.entries(agents={}, cards=ended,
+                             acks=rig.d._inbox_acks.records()) == []
 
 
 @pytest.mark.asyncio

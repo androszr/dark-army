@@ -364,7 +364,10 @@ The answer to a parked question (`board_decision_answer`, or a Lead's
 - **The person's own words win.** If the person wrote to the agent since the
   press (`_prompt_submits` risen and `turn_by` `person`), nothing is typed:
   the state is `own_words`, the card says so with **Send now**, and nobody is
-  called. A press of the button sends all the same. A Lead's prompt does not
+  called. What was already in the lane at the press was said before it: the
+  prompts those entries sent (`steering.prompts_sent`, a message typed or an
+  Enter among raw keys; none for one refused or cancelled) are left out of the
+  count. A press of the button sends all the same. A Lead's prompt does not
   stop an answer.
 - **Late after two minutes.** An answer in `held`, or in `sending` and not yet
   typed (waiting its turn in the lane), for `LATE_SECONDS` (100, with a pass
@@ -375,7 +378,9 @@ The answer to a parked question (`board_decision_answer`, or a Lead's
   `unconfirmed`) or is late publishes `answer_unsent`; its Needs you line is
   the card's own sentence, its Dismiss mark names the question, and it leaves
   by itself when the answer arrives. Until late, an answer on its way counts
-  as the card being worked and is not a lost assistant.
+  as the card being worked and is not a lost assistant; a hide on the card's
+  ended run is kept meanwhile (`_settle_ended_acks`), so an agent that ends
+  without the answer is not raised again.
 - **The mark** (`cards.decision_delivery`): `held`, `own_words` (both
   above), `sending`, then `''`, `not_sent` (refused before a byte left) or
   `unconfirmed` (words may have arrived). The sentences and the button's word

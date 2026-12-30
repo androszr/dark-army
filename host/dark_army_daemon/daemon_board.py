@@ -2600,6 +2600,10 @@ class BoardVerbsMixin:
                 # again when they go, so its hide stays; a new press takes the
                 # mark off the card, and the hide with it.
                 continue
+            elif self._answer_on_way(card):
+                # Only covered while the answer travels: an agent that ends
+                # without it is the same stop, already hidden.
+                continue
             live["c:" + cid] = stop
         store.settle_ended(live)
 
@@ -4205,17 +4209,19 @@ class BoardVerbsMixin:
 
     def _answer_wait(self, card: dict, *, fresh: bool = False) -> dict:
         """The memory record of one card's answer on its way: the question,
-        `since` (monotonic), the session's prompt count at the press, whether
-        it is being typed, whether it is late and what was said. `fresh` is a
-        new press."""
+        `since` (monotonic), the session's prompt count at the press, the
+        lane entries that were ahead of it then, whether it is being typed,
+        whether it is late and what was said. `fresh` is a new press."""
         cid = str(card.get("id") or "")
         question = str(card.get("decision_question") or "")
         waits = self.__dict__.setdefault("_answer_waits", {})
         rec = waits.get(cid)
+        sid = str(card.get("session_id") or "")
         start = {"since": time.monotonic(), "typed": False, "late": False,
-                 "session": str(card.get("session_id") or ""),
-                 "submits": int(self._prompt_submits.get(
-                     str(card.get("session_id") or ""), 0))}
+                 "session": sid,
+                 "submits": int(self._prompt_submits.get(sid, 0)),
+                 "ahead": self._steering_lanes().ahead(
+                     self._steer_lane_key(sid))}
         if rec is None or rec["question"] != question:
             self._answer_wait_drop(cid)
             rec = waits[cid] = dict(start, question=question, said=False,
@@ -4603,9 +4609,11 @@ class BoardVerbsMixin:
             return False, decision_delivery.ENDED_REFUSAL
         before = int(self._prompt_submits.get(sid, 0))
         # The person's own words since the press win; a press of the button
-        # sends all the same.
+        # sends all the same. What was already in line at the press was said
+        # before it, though its prompt is counted after.
         rec = self._answer_wait(fresh)
-        if (not again and before > rec["submits"]
+        earlier = sum(steering.prompts_sent(e) for e in rec["ahead"])
+        if (not again and before > rec["submits"] + earlier
                 and (self._session_states.get(sid) or {}).get("turn_by")
                 == "person"):
             await self._decision_mark(

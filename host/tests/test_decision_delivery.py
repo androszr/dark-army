@@ -1028,6 +1028,70 @@ async def test_the_persons_own_words_stop_a_kept_answer(world):
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize("ahead, after, sent", [
+    ("reply", False, True),         # said before the press: the answer goes
+    ("keys", False, True),
+    ("reply", True, False),         # and written to again since
+    ("cancelled", True, False),     # a reply never typed excuses nothing
+])
+async def test_only_words_sent_after_the_press_stop_an_answer(
+        world, ahead, after, sent):
+    d = world.d
+    world.term.hook = True
+    card = _parked(world.store)
+    gate = asyncio.Event()
+
+    async def hold():
+        await gate.wait()
+        return True, ""
+
+    async def prompt():
+        await d._handle_message({"event": "dismiss", "hook": "UserPromptSubmit",
+                                 "session_id": SID})
+
+    assert d._steer_nowait("permission_key", SID, hold)
+    lanes = d._steering_lanes()
+    waiting = None
+    if ahead == "keys":
+        def keys():
+            asyncio.get_running_loop().create_task(prompt())
+            return d._terminal_raw_input("h1", b"wait\r", SID)
+        assert d._steer_raw("pty:h1", keys, SID) == (True, "")
+    else:
+        with steering.from_door():
+            waiting = asyncio.ensure_future(
+                d._steer("reply", SID, {"text": "wait"}))
+            await asyncio.sleep(0)
+        for _ in range(500):
+            if lanes.pending("pty:h1") == 2:
+                break
+            await asyncio.sleep(0.01)
+    pressing = asyncio.ensure_future(world.answer(card))
+    for _ in range(500):
+        if world.delivery(card) == dd.SENDING and lanes.pending("pty:h1") == (
+                2 if ahead == "keys" else 3):
+            break
+        await asyncio.sleep(0.01)
+    assert world.delivery(card) == dd.SENDING
+    if ahead == "cancelled":
+        handle = next(v.handle for v in lanes.views("pty:h1")
+                      if v.text == "wait")
+        assert lanes.cancel(handle) == "cancelled"
+    if after:
+        await prompt()
+    gate.set()
+    await pressing
+    if waiting is not None:
+        await waiting
+    await world.settle()
+    typed = "Answer to the question you parked" in world.term.words
+    assert typed is sent
+    assert world.delivery(card) == ("" if sent else dd.OWN)
+    assert d._prompt_submits[SID] >= 1
+    assert (world.outcomes()[-1] == "own_words") is not sent
+
+
+@pytest.mark.asyncio
 async def test_a_leads_kept_answer_stays_the_leads(world, monkeypatch):
     card = _parked(world.store)
     act, typed, seen = _lead(world, monkeypatch)

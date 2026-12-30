@@ -15383,6 +15383,11 @@ class BobDaemon(BoardVerbsMixin, CardSizeMixin, IssueVerbsMixin,
         # it does not make Dark Army's stranded words the person's.
         if keys[handle].at == now and not self._dialog_on(handle, session_id):
             self.__dict__.setdefault("_box_key_at", {})[handle] = now
+        # In line behind another entry: an Enter there starts a turn, unless
+        # it answers a dialog (`steering.prompts_sent`).
+        if (b"\r" in blob and steering.running_entry() is not None
+                and not self._dialog_on(handle, session_id)):
+            steering.note_enters(blob)
         logger.debug("typed %d raw bytes into the terminal of %s",
                      len(blob), session_id[:12])
         return True, ""
