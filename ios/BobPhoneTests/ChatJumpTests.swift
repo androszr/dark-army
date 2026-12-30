@@ -266,7 +266,11 @@ final class ChatJumpTests: XCTestCase {
                 near.append(try press(chat, rest: rest))
             }
             let top = median(far), two = median(near)
-            XCTAssertLessThanOrEqual(abs(top - two), max(0.1, base / 3), "width \(width): \(top) and \(two)")
+            // Quickest against quickest: a busy runner only ever adds time, and
+            // a jump that costs more from far up is slower in its best run too.
+            XCTAssertLessThanOrEqual(
+                abs(try XCTUnwrap(far.min()) - (try XCTUnwrap(near.min()))), max(0.1, base / 3),
+                "width \(width): far \(far), near \(near)")
             XCTAssertLessThan(top, max(0.6, base * 2), "a short chat took \(base)")
             XCTAssertLessThan(two, max(0.6, base * 2), "a short chat took \(base)")
         }
