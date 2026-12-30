@@ -54,7 +54,7 @@ All under `host/tests/budget/`.
 
 | File | Holds |
 |---|---|
-| `budget.json` | per suite: `promise` (27 Dec 2026), `ceiling` and `seconds`. It changes only at a ratchet, never in an ordinary card |
+| `budget.json` | per suite: `promise` (27 Dec 2026), `ceiling`, `seconds` and `merge_minutes`. It changes only at a ratchet, never in an ordinary card (a listed flaky test's removal lowers `ceiling`) |
 | `times.json` | reference seconds of each host function over 0.05 s and of each Swift class, the flat rate for the rest, and the case counts of computed tables |
 | `retire_next.json` | what could go next, rows that run the same lines as one that stays, the dearest first |
 
@@ -226,6 +226,73 @@ containment, approval or destruction (`suite_budget.GUARDS`) pays nothing either
 still be taken out. `suggest` is wider again (`NOT_OFFERED`) and never prints
 an id a push scanner would take for a key.
 
+## Tests that fail on a busy Mac
+
+A test that fails only because the Mac is busy is listed by
+`tools/flaky_list.py`, and taken out or, where it is protected, repaired.
+
+**A suspect** is a test red in a run with two waiting programs per core or more,
+or red in two builds. A build or a stopped merge counts only where the change
+under test touched neither the test's file nor a source file it names
+(`landing_check.the_cards_own`), and a card counts once however often it built
+or pressed to merge. "A file it names" here counts the docs and data files too,
+a fixture it names read for what it names. **A red counts only while the test reads as it did then:** its own text at the
+record's commit (a build, which names none: the card's merged tree, and main as
+it was at the run) against the text now. It is dropped where that cannot be
+said, and a suspect no record supports any more is removed. A change elsewhere
+does not drop it, so **a real fault that was since fixed can be listed**; the
+weekly card is where somebody reads each one. The records read are `overload-reruns.jsonl`,
+`merge-stops.jsonl` (a suite that stopped a merge, written by
+`landing_check.py`), `ship-runs.jsonl` and `full-runs.jsonl`, the last two
+joined to the load in `suite-runs.jsonl` (`load_most`).
+
+**`prove`** runs after a green night run, as its child, and waits for the load
+to fall under one per core before each suspect. Each runs three times alone
+through the merge check's own test line (the Mac window's tests are built
+first). One red is a real fault: it gets a Prep card of its own, and only a red
+newer than that verdict suspects it again. Green three times on the same test
+text puts it on the list **only where a red on a busy Mac is on record**; two
+builds alone leave it a suspect, as does anything else. At most ten a night,
+the busy ones first. Each entry says when, where, the load, protected or not,
+whether its name looks like a safety check (`suite_budget.GUARDS`: repair it,
+or say why it may go), and what goes with it: the test's own first sentence and
+the lines only it runs (the line record; *not measured* without one, and for a
+Swift test).
+
+The record is `~/.dark-army/flaky-tests.json` (0600).
+`python3 tools/flaky_list.py report` prints the list, the reason for each, and
+the merges a listed test stopped in the last 14 days, a test that failed again
+included; the night check's line in Settings says the count. Newly proven tests
+make one Prep card, at most one a week and one open at a time, holding as many
+rows as its prompt takes and leaving the rest for the next. An edited test
+leaves the list and starts again: it comes back only if it fails again. A
+proven test that is gone from the tree is marked taken out.
+
+**A listed test pays nothing** when it is taken out, is never offered by
+`suggest`, and lowers the ceiling as it goes: a change that takes out listed
+cases leaves `ceiling` that much lower. No automatic fix may edit
+`tools/flaky_list.py` (`factory_fix.never`).
+
+**The list started** on 30 December 2026 with 19 tests from past runs
+(`flaky_list.SEED`): seven taken out, eight protected ones made to wait for the
+thing itself, two already repaired before that day, and two
+(`test_an_app_that_finished_while_xcodebuild_hangs_ends_stuck`,
+`test_memory_over_the_limit_on_two_looks_ends_on_one_does_not`) kept unchanged
+and watched: each was red in one build and no cause was found.
+
+**Watched only, too:** `test_terminal_socket.py::test_the_sealed_paint_stays_under_the_frame_cap_in_order`
+failed in two builds with no busy Mac shown.
+
+**The Mac window's seconds are a list price**, not a clock: most of its
+classes stand at a placeholder of 0.004 s a test, and a whole run really takes
+about 620 s. Real prices would put it far over a limit only the person may
+raise, so the 30 December step left those prices as they were.
+
+**Minutes for a merge** stand beside the limits (`merge_minutes`): host 5.5,
+Mac 2.7, iPhone 16 to start. `ratchet` lowers one to the median of the last 20
+green merge checks and nothing raises one but the person: a rise in
+`budget.json` is red at a merge, and `settle` keeps the lower of two sides.
+
 ## How to take a test out
 
 1. `python3 tools/suite_budget.py card` says what the change adds and still
@@ -255,7 +322,7 @@ changed what the test asserts.
 | `ask-raise --suite S --reason "…" --asked "…"` | the wish for a higher limit the person asked for, for their press |
 | `suggest --cases N --seconds S` | tests that could go |
 | `suggest --refresh [--record <file>]` | rebuild `retire_next.json` from `tools/fault_check.py record` |
-| `ratchet [--times DUMP] [--panel-log L] [--phone-log L]` | new reference times and lower ceilings |
+| `ratchet [--times DUMP] [--panel-log L] [--phone-log L]` | new reference times, lower ceilings and lower merge minutes |
 | `opening` | the first limits, only while main has none |
 | `settle` | `budget.json` of a merge both sides changed it in |
 | `protected --since <commit>` | protected tests that are gone |

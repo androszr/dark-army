@@ -1127,6 +1127,15 @@ class Watch:
         self._names: Dict[str, str] = {}
         #: Seconds this run was slowed for a merge: not counted by its limits.
         self.paused_s = 0.0
+        #: The busiest load seen while this run went.
+        self.load_most = 0.0
+        self.note_load()
+
+    def note_load(self) -> None:
+        try:
+            self.load_most = max(self.load_most, os.getloadavg()[0])
+        except OSError:
+            pass
 
     def pause(self, gap: float, now: float) -> None:
         """`gap` seconds were slowed: leave them out of the time limit and start
@@ -1226,6 +1235,7 @@ class Watch:
 
     def look(self, table: "Optional[Table]", now: float) -> "Optional[str]":
         """One look: `over_time`, `memory`, `stuck` or None."""
+        self.note_load()
         over_time = bool(self.run_limit) and now - self.started >= self.run_limit
         if table is None:
             # Nothing is known: neither rule may fire across the gap.
@@ -1672,7 +1682,7 @@ def _row(label: str, at: float, wait_s: float, ended: str, code: int, held_s: fl
          device: str = "", tries: int = 0, quiet_s: float = 0.0, peak_gb: float = 0.0,
          front: bool = False, build: str = "", command: "Tuple[str, ...]" = (),
          place: int = 1, room_s: float = 0.0, slowed_s: float = 0.0,
-         calm: "Optional[Tuple[float, int]]" = None) -> dict:
+         calm: "Optional[Tuple[float, int]]" = None, load_most: float = 0.0) -> dict:
     row = {"v": 1, "at": round(at, 1), "label": label, "cwd": _cwd(),
            "wait_s": round(wait_s, 1), "held_s": round(held_s, 1), "device": device,
            "ended": ended, "tries": tries, "code": code,
@@ -1692,6 +1702,8 @@ def _row(label: str, at: float, wait_s: float, ended: str, code: int, held_s: fl
     kind = kind_of(words)
     if kind:
         row["kind"] = kind
+        if load_most:  # a test run's alone: what `flaky_list.py` reads
+            row["load_most"] = round(load_most, 1)
     if place == 2:
         row["place"] = 2
     if round(room_s, 1) > 0:
@@ -1874,6 +1886,7 @@ def run_child(argv: List[str], holder_pid: Optional[int], limits=None,
         else:
             watch = Watch(proc.pid, *limits, started=started, born=time.monotonic())
             code, reason = watch_run(proc, watch, label, lock)
+            watch.note_load()
     finally:
         for signum, handler in previous.items():
             signal.signal(signum, handler)
@@ -1911,6 +1924,7 @@ def take_turn(command: "List[str]", holder_pid: Optional[int], label: str, args,
         started = began
         device = iphone_of(command)
         tries, quiet_s, peak, slowed = 0, 0.0, 0.0, 0.0
+        busiest = 0.0
         while True:
             tries += 1
             code, reason, watch, signalled = run_child(command, holder_pid, limits, started,
@@ -1919,6 +1933,7 @@ def take_turn(command: "List[str]", holder_pid: Optional[int], label: str, args,
                 quiet_s, peak = max(quiet_s, watch.quiet_s), max(peak, watch.peak_gb)
                 slowed += watch.paused_s
                 started += watch.paused_s
+                busiest = max(busiest, watch.load_most)
             out_of_time = limits[1] and time.monotonic() - started >= limits[1]
             if reason != "stuck" or tries > 1 or signalled or out_of_time:
                 break
@@ -1937,7 +1952,7 @@ def take_turn(command: "List[str]", holder_pid: Optional[int], label: str, args,
                 else None)
         row = _row(label, at, waited, reason or "own", code, time.monotonic() - began,
                    device, tries, quiet_s, peak, args.front, build, asked or command, place,
-                   room_s, slowed, calm)
+                   room_s, slowed, calm, busiest)
         record(path, dict(row, **(line or {})), trim=locked)
         return code
     finally:

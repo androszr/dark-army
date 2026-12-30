@@ -20,6 +20,7 @@ import signal
 import subprocess
 import sys
 import time
+import uuid
 from pathlib import Path
 
 import pytest
@@ -1276,23 +1277,34 @@ def _pretend(program: str, body: str, *args: str) -> list:
 _SPIN = "$e = time() + %d; while (time() < $e) { }"
 
 
-def _pretend_xcodebuild(tmp_path: Path, body: str) -> list:
+def _pretend_xcodebuild(tmp_path: Path, body: str, udid: str) -> list:
     return _pretend(str(tmp_path / "usr/bin/xcodebuild"), body, "test", "-destination",
-                    "platform=iOS Simulator,id=" + UDID)
+                    "platform=iOS Simulator,id=" + udid)
 
 
-@pytest.mark.parametrize("udid, code", [(UDID, 0), (OTHER_UDID, 76)],
+def _own_phone() -> str:
+    """A simulator no other case has: the app is found among all of the Mac's
+    programs, so under one shared id another worker's app, or another card's,
+    counts as this run's and keeps it from being stuck."""
+    return "AAAA-" + uuid.uuid4().hex[:12]
+
+
+@pytest.mark.parametrize("own, code", [(True, 0), (False, 76)],
                          ids=["own-phone", "another-phone"])
 def test_end_to_end_only_the_runs_own_phone_keeps_it_from_being_stuck(lock, tmp_path,
-                                                                      udid, code):
+                                                                      own, code):
     # The limit leaves a loaded Mac room: the app needs 1 s of processor time
     # in any 10 s. `xcodebuild` alone would be ended well before it finishes.
     # The stuck case ends about 10 s in; its sleep is long because one look at
     # the programs that comes back empty rightly starts the 10 s again.
-    app = subprocess.Popen(_pretend(_app(tmp_path, udid), _SPIN % 60))
+    # The other phone's app is at work longer than the hang lasts, so a run
+    # that counted it would end green.
+    phone = _own_phone()
+    app = subprocess.Popen(_pretend(_app(tmp_path, phone if own else _own_phone()),
+                                    _SPIN % (60 if own else 150)))
     try:
         done = _run("--idle-limit", "10", "--",
-                    *_pretend_xcodebuild(tmp_path, "sleep %d" % (120 if code else 25)),
+                    *_pretend_xcodebuild(tmp_path, "sleep %d" % (120 if code else 25), phone),
                     timeout=180)
     finally:
         app.kill()
@@ -1301,10 +1313,12 @@ def test_end_to_end_only_the_runs_own_phone_keeps_it_from_being_stuck(lock, tmp_
 
 
 def test_end_to_end_an_app_that_exits_lets_a_hanging_xcodebuild_be_ended(lock, tmp_path):
-    app = subprocess.Popen(_pretend(_app(tmp_path, UDID), _SPIN % 15))
+    phone = _own_phone()
+    app = subprocess.Popen(_pretend(_app(tmp_path, phone), _SPIN % 15))
     started = time.monotonic()
     try:
-        done = _run("--idle-limit", "10", "--", *_pretend_xcodebuild(tmp_path, "sleep 170"),
+        done = _run("--idle-limit", "10", "--",
+                    *_pretend_xcodebuild(tmp_path, "sleep 170", phone),
                     timeout=180)  # an empty look starts the 10 s again, as above
     finally:
         app.kill()

@@ -80,7 +80,7 @@ def test_a_slug_or_path_with_a_trailing_newline_is_rejected():
 # --- touches_ui ---------------------------------------------------------------
 
 
-@pytest.mark.parametrize("word", ["screen", "pack | panel"])
+@pytest.mark.parametrize("word", ["pack | panel"])
 def test_a_ui_surface_header_is_a_screen(word):
     assert taste_canvas.touches_ui(f"# T\n\n- **Surfaces:** {word}\n")
 

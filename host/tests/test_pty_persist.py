@@ -520,16 +520,22 @@ def _broker_argv(sock: str) -> list:
             "--pidfile", sock + ".pid"]
 
 
+def _private(monkeypatch, name: str, **swapped) -> None:
+    """Give `ptyhost` its own copy of the module `name` with `swapped` in it.
+    Patching the module itself would also catch whatever another thread of
+    this test process does with it, and a busy Mac leaves such threads out."""
+    monkeypatch.setattr(ptyhost, name, SimpleNamespace(
+        **{**vars(getattr(ptyhost, name)), **swapped}))
+
+
 def test_the_sweep_spares_the_connected_and_recorded_brokers(monkeypatch, tmp_path):
     sock = tmp_path / "s.sock"
     pidfile = tmp_path / "s.pid"
     pidfile.write_text("222")
     host = PtyHost(persist=True, sock_path=str(sock), pid_path=str(pidfile))
     host._broker_pid = 111
-    monkeypatch.setattr(
-        ptyhost.psutil, "process_iter",
-        lambda attrs=None: [_FakeProc(pid, _broker_argv(str(sock)))
-                            for pid in (111, 222, 333)])
+    _private(monkeypatch, "psutil", process_iter=lambda attrs=None: [
+        _FakeProc(pid, _broker_argv(str(sock))) for pid in (111, 222, 333)])
     signalled = []
     monkeypatch.setattr(host, "_signal_stray", signalled.append)
     assert host._sweep_strays() == [333]
@@ -621,8 +627,7 @@ def test_the_sweep_leaves_a_pid_that_is_no_longer_that_broker(
     pidfile.write_text("222")
     host = PtyHost(persist=True, sock_path=str(sock), pid_path=str(pidfile))
     killed = []
-    monkeypatch.setattr(ptyhost.os, "kill",
-                        lambda pid, sig: killed.append((pid, sig)))
+    _private(monkeypatch, "os", kill=lambda pid, sig: killed.append((pid, sig)))
 
     class _Recycled:
         def __init__(self, pid):
@@ -631,7 +636,7 @@ def test_the_sweep_leaves_a_pid_that_is_no_longer_that_broker(
         def cmdline(self):
             return ["/bin/zsh", "-l"]
 
-    monkeypatch.setattr(ptyhost.psutil, "Process", _Recycled)
+    _private(monkeypatch, "psutil", Process=_Recycled)
     assert host._signal_stray(333) is False
     assert killed == []
 
