@@ -18,6 +18,7 @@ final class ChiefColumnRenderTests: XCTestCase {
         var asking = ""
         var offDuty = false
         var tiles = false
+        var side = ChiefSide.queue
         /// Presses made before the picture is taken.
         var press: @MainActor (AskPresses, Snapshot) -> Void = { _, _ in }
     }
@@ -44,11 +45,14 @@ final class ChiefColumnRenderTests: XCTestCase {
         }
         let column = "shell-chief-column"
         return [
-            Shot(name: "chief-column", drawing: column, asks: [blocking, risky], asking: "cipher-1"),
+            Shot(name: "chief-column", drawing: column, asks: [blocking, risky], asking: "cipher-1",
+                 side: .chat),
             Shot(name: "chief-column-permission", drawing: column, asks: [blocking],
                  asking: "ledger-1"),
             Shot(name: "question-queue", asks: [blocking, risky, first, second, asleep]),
-            Shot(name: "queue-folded", drawing: column, asks: [first, second]),
+            Shot(name: "queue-side", drawing: column, asks: [first, second], side: .queue),
+            Shot(name: "queue-zero", asks: [], side: .queue),
+            Shot(name: "queue-snoozed", asks: [asleep], side: .queue),
             Shot(name: "queue-held", asks: [blocking]) { presses, _ in
                 presses.answer(ChiefQueueRules.card(blocking, now: Date()), option: 0,
                                from: .queue, byKey: false) },
@@ -71,6 +75,9 @@ final class ChiefColumnRenderTests: XCTestCase {
         client.context.settings.commChat = true
         var picture = try AskFixtures.snapshot()
         picture.generatedAt += 1
+        // The fixture has no mission section; left marked as carried, `apply`
+        // would put the client's empty one over this one.
+        picture.carried.remove(.mission)
         picture.mission.available = true
         picture.mission.tabs = shot.offDuty ? [] : [
             MissionTab(id: "chief", sessionId: shot.asking.isEmpty ? "chief-1" : shot.asking,
@@ -78,6 +85,7 @@ final class ChiefColumnRenderTests: XCTestCase {
         picture.mission.chiefAsks = shot.asks
         picture.mission.chiefQueueSnoozeChoices = [.init(key: "hour", label: "For an hour")]
         client.apply(picture, normalized: "column-\(shot.name)", via: "test")
+        MissionTabChoice.shared.chiefSide = shot.side
         let presses = AskPresses(
             seconds: 60,
             send: { _ in ActionResult(ok: false, detail: "Forge has already gone home.") },
@@ -90,7 +98,6 @@ final class ChiefColumnRenderTests: XCTestCase {
             asks: {
                 ChiefQueueList(asks: shot.asks,
                                snoozeChoices: picture.mission.chiefQueueSnoozeChoices,
-                               behindHis: ChiefOwnQuestionRules.row(in: picture) != nil,
                                onSnooze: { _, _ in "" }, onDismiss: { _ in "" },
                                onChat: { _ in }, presses: presses)
             },
@@ -115,7 +122,10 @@ final class ChiefColumnRenderTests: XCTestCase {
         try FileManager.default.createDirectory(at: out, withIntermediateDirectories: true)
         let drawings = env["DARK_ARMY_LOOK_DRAWINGS"].map { URL(fileURLWithPath: $0) }
         MissionTabChoice.shared.selected = "chief"
-        defer { MissionTabChoice.shared.selected = "" }
+        defer {
+            MissionTabChoice.shared.selected = ""
+            MissionTabChoice.shared.chiefSide = .chat
+        }
         var rows: [String] = []
         for shot in shots() {
             let size = NSSize(width: shot.width, height: 900)
