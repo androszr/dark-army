@@ -914,6 +914,21 @@ struct PanelView: View {
                         Panel.send(action: "set_board_compact", value: lines)
                     })
             }
+            // Stays in a narrow bar, as its icon.
+            bar.menu = PlaceMenu(
+                title: "View", symbol: "slider.horizontal.3",
+                rows: [(id: "epics", title: "Show cards in epics",
+                        on: boardMirror.showsEpics)],
+                shrinks: true,
+                pick: { _ in
+                    // The board first, so it does not wait for the push.
+                    let shown = !board.showsEpics
+                    board.setShowsEpics(shown)
+                    Panel.send(action: "set_board_show_epics", value: shown)
+                    PanelUsage.shared.settingChanged(
+                        "set_board_show_epics", control: .toggle, on: shown,
+                        from: .viewMenu)
+                })
         case .library:
             bar.search = .page(library.search)
             bar.freshness = library.freshness
@@ -2242,6 +2257,10 @@ struct PanelView: View {
                 .onChange(of: client.context.settings.boardCompact, initial: true) { _, on in
                     if board.compactCards != on { board.compactCards = on }
                 }
+                // Settings ▸ Board ▸ Show cards in epics, carried the same way.
+                .onChange(of: client.context.settings.boardShowEpics, initial: true) { _, on in
+                    board.setShowsEpics(on)
+                }
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
                 .opacity(boardCovered ? 0 : 1)
                 .allowsHitTesting(!boardCovered)
@@ -2352,9 +2371,9 @@ struct PanelView: View {
         }
     }
 
-    /// Every live hosted session as a Terminals tab. Lead Agents is not
-    /// already out of `liveRows` (`staysOffFleet` keeps a Lead row with
-    /// helpers for Fleet), so `TerminalTabs.entries` drops every Lead tab.
+    /// Every live hosted session as a Terminals tab. `liveRows` already holds
+    /// no Team agent; `TerminalTabs.entries` drops them itself as well,
+    /// because the iPhone hands that function raw rows.
     private var terminalEntries: [TerminalTabs.Entry] {
         TerminalTabs.entries(
             liveRows.filter { $0.agent.ownTerminal }.map { row in
@@ -3853,8 +3872,8 @@ struct PanelView: View {
                                   helper: note.userInfo?["helper"] as? String ?? "")
             } else if let tab = FleetMapPress.tab(of: sid, mission: client.snapshot.mission) {
                 // A standing agent opens in its own tab, a jump in the
-                // terminal view. Before the row branch: a Lead with helpers
-                // is a live row too, and would open its detail page.
+                // terminal view. Before the row branch: a Lead has an
+                // agent row too, and would open its detail page.
                 if note.userInfo?["terminal"] as? Bool == true {
                     MissionTabChoice.shared.flipped = ChiefPlacement.flippedForTerminal(
                         preference: client.context.settings.commChat)

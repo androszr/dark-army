@@ -316,6 +316,10 @@ REVIEW_RUNS_DIR = STATE_DIR / "review-runs"
 # one row per run with the broker handle of its terminal, and the day each chore
 # last filed its one Prep card, so 0600 in the ring below like review-runs.json.
 MAINTENANCE_PATH = STATE_DIR / "maintenance.json"
+# The full test run's record and the last one's output (`tools/full_run.py`,
+# which spells the record's place itself).
+FULL_RUNS_PATH = STATE_DIR / "full-runs.jsonl"
+FULL_RUN_LOG_PATH = STATE_DIR / "full-run.log"
 
 # The other Macs that run our tests (machine_link.py, `docs/testing-machines.md`):
 # the person's list, what each has shown, one line a run; and a folder a
@@ -478,6 +482,7 @@ DASHBOARD_MEMORY_NAME = "dashboard-memory.json"
 #: matter. It holds every project path and the full text of every instruction
 #: anybody queued on the board.
 _PRIVATE_FILES = (MAINTENANCE_PATH.name, FAST_TRACKS_PATH.name,
+                  FULL_RUNS_PATH.name, FULL_RUN_LOG_PATH.name,
                   # The other Macs that run tests: addresses, card ids.
                   TEST_MACHINES_PATH.name, TEST_MACHINES_STATE_PATH.name,
                   TEST_MACHINE_RUNS_PATH.name,

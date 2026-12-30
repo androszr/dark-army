@@ -180,6 +180,8 @@ enum WindowLayout {
     static let foldBelow: CGFloat = 1_000
     /// Below this *toolbar* width search is an icon, one ring stays, More goes.
     static let compactToolbarBelow: CGFloat = 760
+    /// Below this toolbar width a bar with a shrinking menu drops its segments.
+    static let menuBarSegmentsFrom: CGFloat = 900
 
     /// The narrowest the board and an agent stand side by side.
     static let boardBeside: CGFloat = 420

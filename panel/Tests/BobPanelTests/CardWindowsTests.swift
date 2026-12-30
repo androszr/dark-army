@@ -113,13 +113,18 @@ final class CardWindowsTests: XCTestCase {
     /// A kept message must not bring back an old title over a newer one.
     func testAFormNobodyChangedReadsTheCardAnew() {
         var now = card("a")
-        let (_, state, client) = desk([now])
+        let (windows, state, client) = desk([now])
         state.openEditor(now, client: client)
         state.cardModel("a")?.message = "still here"
         state.closeCard("a")
         now.title = "Renamed"
         now.revision += 1
+        // The board has the new title too, as in the app: the window reads it
+        // from there as soon as it is laid out, which some Macs do at once.
+        client.snapshot.board.cards = [now]
+        client.boardFeed.take(client.snapshot)
         state.openEditor(now, client: client)
+        windows.windowForTesting("a")?.contentView?.layoutSubtreeIfNeeded()
         XCTAssertEqual(state.cardModel("a")?.editor.draft.title, "Renamed")
         XCTAssertEqual(state.cardModel("a")?.message, "still here")
     }

@@ -131,15 +131,17 @@ DEFAULTS = {
     # **Off until the person turns it on** and deliberately not in
     # FIRST_RUN_PREFERENCES: a schedule they switched on is the standing
     # gesture that lets these chores start themselves. The per-chore keys
-    # are on, under that master switch, except `maintenance_crew`, which is
-    # **off even under it**: it spends more of the allowance, and an upgrade
-    # must not start it where maintenance is already on. The hour is the
+    # are on, under that master switch, except `maintenance_crew` and
+    # `maintenance_full_tests`, which are **off even under it**: one spends
+    # more of the allowance, the other half an hour of the Mac, and an
+    # upgrade must not start either where maintenance is already on. The hour is the
     # night window's start, local time (00 to 06).
     "maintenance_enabled": False,
     "maintenance_hour": 3,
     "maintenance_docs": True,
     "maintenance_sweep": True,
     "maintenance_crew": False,
+    "maintenance_full_tests": False,
     # Whether Dark Army may *start* a session from the Kanban board (dispatch.py).
     # On by default, and the argument for that is the arm-then-confirm: a card
     # only ever launches because somebody pressed Start twice on a card they
@@ -376,6 +378,12 @@ DEFAULTS = {
     # look: the board reads it off the context push and the daemon never
     # reads it. The key is never renamed.
     "board_compact": False,
+    # Whether Prep and Backlog are drawn in epic boxes (Settings ▸ Board ▸ Show
+    # cards in epics, and the board's View menu). On by default. A view only:
+    # no card or epic is changed by it, and `board_epics` (which makes epics)
+    # is a different switch. The panel reads it off the context push, the phone
+    # off the board snapshot. The key is never renamed.
+    "board_show_epics": True,
     # Whether the phone's Magpie tile works (Magpie must also be installed).
     "magpie_enabled": True,
     # Whether a card arriving in Done disposes the session's terminal tab.

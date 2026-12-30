@@ -279,8 +279,8 @@ So:
   own three sentences. On the Chief Agent's hand-off a helper is never
   a way to build in your tab: `bc-implementer` belongs to the card
   session there. A helper you spawn is drawn as a working line in
-  this Comm conversation and, while it runs, shows on the Fleet tab
-  beside you (`CommRules.staysOffFleet`); it is never a way past a
+  this Comm conversation; neither you nor your helpers ever stand in a
+  project's Agents or Terminals list; it is never a way past a
   permission prompt.
 - **"New project X", "make me a project for …"** — call
   `dark_army_create_project` with a short folder name (lower-case,

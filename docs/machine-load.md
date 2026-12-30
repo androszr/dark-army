@@ -89,6 +89,11 @@ taking `main` in conflicts with one, keep `main`'s side and fit the card to it.
   at once so comparing stays cheap). Every queued card is drawn, and one changed
   card on a board of 828 cards with 20 queued redrew all 20: 1,955 million
   instructions against 707 with the check (29 Dec 2026, lines view).
+- Epics hidden, measured (29 Dec 2026, one Mac, one run, 828 made-up cards in
+  the live board's proportions, optimised build, millions of instructions,
+  shown then hidden, best of three). Lines: open 7,780 and 2,681, ten scroll
+  steps 8,931 and 5,919, one card changed 935 and 639. Columns: open 4,440 and
+  3,183, scroll 442 and 334, one card changed 498 and 345.
 - **A far tray is empty space.** Every lazy stack costs something on every
   scrolled frame, however far away, and the board has one per epic tray. A
   tray of closed lines more than a screen away is `NearbyLines`' blank of
@@ -1022,6 +1027,7 @@ helper by the `BOB_COMPANION_ORIGIN` its terminal was opened with, writes its
 runs down as `review` and counts none of them against the card's 20 runs or 8
 phone runs. The stuck rule still stops it.
 
+<<<<<<< HEAD
 ## A browser in a box
 
 The "Google Chrome quit unexpectedly" windows of December 2026 were agents'
@@ -1046,6 +1052,14 @@ tried one by one. `bootstrap_look_up` asks in 0.04 s and starts nothing.
 - **Left to the person**, none switched on: accept one window for a new cause
   (chosen); turn crash windows off for the whole Mac (`DialogType`, which hides
   your own Chrome's too); a separate test browser (a download, unproved).
+=======
+**A full run stands at the back** (`tools/full_run.py`, the night chore and a
+release; `docs/maintenance-runs.md`, *The full test run*). It is
+`landing_check.py` with `DARK_ARMY_CHECK_SCOPE=full`: all three suites whole in
+`.worktrees/full-run`, nothing asleep, no `--front`, four hours to wait
+(`FULL_WAIT_SECONDS`) and 90 minutes to test. Its second try ignores the load
+and the card: at most five named failures, run again alone, all green.
+>>>>>>> main
 
 ## The phone's simulator tests
 

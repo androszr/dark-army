@@ -8,8 +8,8 @@ import XCTest
 @MainActor
 final class PanelRedrawSpeedTests: XCTestCase {
     private func agent(_ id: String, project: String = "p", origin: String = "",
-                       started: Double = 1) throws -> Agent {
-        let json = #"{"session_id":"\#(id)","project":"\#(project)","origin_by":"\#(origin)","started_at":\#(started)}"#
+                       started: Double = 1, helpers: Int = 0) throws -> Agent {
+        let json = #"{"session_id":"\#(id)","project":"\#(project)","origin_by":"\#(origin)","started_at":\#(started),"subagents":\#(helpers)}"#
         return try JSONDecoder().decode(Agent.self, from: Data(json.utf8))
     }
 
@@ -98,22 +98,47 @@ final class PanelRedrawSpeedTests: XCTestCase {
 
     // MARK: Fleet
 
+    /// No Team agent is on any list of project work, helpers or not.
     func testFleetFoldLeavesMissionOutAndGroupsByProject() throws {
         var agents = Agents()
-        agents.running = [try agent("s2", project: "b", started: 5),
+        agents.running = [try agent("s2", project: "b", started: 5, helpers: 1),
                           try agent("s1", project: "a", started: 1),
-                          try agent("mc", project: "a"),
-                          try agent("viaOrigin", project: "a", origin: "mission")]
-        agents.waiting = [try agent("s3", project: "a", started: 3)]
-        agents.finished = [try agent("f1", project: "c")]
-        let fold = FleetFold.build(agents: agents, missionSessionId: "mc", missionTabIds: [])
-        XCTAssertEqual(fold.live.map(\.agent.sessionId), ["s3", "s2", "s1"])
+                          try agent("mc", project: "a", helpers: 1),
+                          try agent("viaOrigin", project: "a", origin: "mission", helpers: 2),
+                          try agent("chief", project: "a", helpers: 1),
+                          try agent("card", project: "a", origin: "card-start", started: 4, helpers: 1),
+                          try agent("merge", project: "b", origin: "card-review-merge", started: 6)]
+        agents.waiting = [try agent("s3", project: "a", started: 3),
+                          try agent("support", project: "a", helpers: 1)]
+        agents.sleeping = [try agent("delivery", project: "a", helpers: 1),
+                           try agent("scout", project: "a", helpers: 1)]
+        agents.finished = [try agent("f1", project: "c"),
+                           try agent("ended", project: "c", origin: "mission", helpers: 1)]
+        agents.abandoned = [try agent("left", project: "c", origin: "mission", helpers: 1)]
+        let team = ["mc", "viaOrigin", "chief", "support", "delivery", "scout", "ended", "left"]
+        let fold = FleetFold.build(agents: agents, missionSessionId: "mc",
+                                   missionTabIds: ["chief", "support", "delivery", "scout"])
+        XCTAssertEqual(fold.live.map(\.agent.sessionId), ["s3", "s2", "s1", "card", "merge"])
+        XCTAssertEqual(fold.rows(.sleeping).map(\.agent.sessionId), [])
         XCTAssertEqual(fold.rows(.finished).map(\.agent.sessionId), ["f1"])
-        XCTAssertEqual(fold.gridByProject["a"]?.map(\.agent.sessionId), ["s1", "s3"])
+        XCTAssertEqual(fold.rows(.abandoned).map(\.agent.sessionId), [])
+        XCTAssertEqual(fold.gridByProject["a"]?.map(\.agent.sessionId), ["s1", "s3", "card"])
         XCTAssertEqual(fold.liveProjectNames, ["a", "b"])
         XCTAssertEqual(fold.projectTabs, [.project("a"), .project("b"), .project("c")])
-        XCTAssertEqual(fold.tabCounts[.project("a")], 2)
+        XCTAssertEqual(fold.tabCounts[.project("a")], 3)
         XCTAssertEqual(fold.tabCounts[.project("c")], 0)
+        func check(_ projects: Set<String>) {
+            let groups = AgentsPageRules.groups(
+                live: fold.live, finished: fold.rows(.finished),
+                abandoned: fold.rows(.abandoned), projects: projects)
+            let listed = groups.flatMap { $0.rows.map(\.agent.sessionId) }
+            XCTAssertTrue(Set(listed).isDisjoint(with: team), "\(projects): \(listed)")
+            let live = groups.filter { $0.section == .active || $0.section == .pilot }
+            XCTAssertEqual(live.reduce(0) { $0 + $1.rows.count },
+                           AgentsPageRules.inScope(fold.live, projects: projects).count)
+        }
+        check([])
+        check(["a"])
     }
 
     func testFleetFoldCacheHitsOnTheSameAgentsAndMissesOnAChange() throws {

@@ -132,10 +132,10 @@ def test_an_unknown_mark_is_a_plain_row():
     assert row["needs"] is False
 
 
-@pytest.mark.parametrize("mark", sorted(chat_cards.MARKS))
-def test_needs_follows_the_rank_marks(mark):
-    got = shape("user", briefing(f"{mark} something happened"))
-    assert got["rows"][0]["needs"] is (mark in chief._RANK_MARKS)
+def test_needs_follows_the_rank_marks():
+    for mark in sorted(chat_cards.MARKS):
+        got = shape("user", briefing(f"{mark} something happened"))
+        assert got["rows"][0]["needs"] is (mark in chief._RANK_MARKS), repr(mark)
 
 
 def test_the_let_go_line_is_a_quiet_update():

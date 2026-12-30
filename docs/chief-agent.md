@@ -1337,7 +1337,9 @@ line (`_delegate_lines`); a turn the person sent a tab directly is watched
 by `_chief_asks`, which takes a baseline when Bob first appears.
 After a delegation's report is in, a later turn in that conversation that a
 background hand-back started (no typed prompt since, `_prompt_submits`) is
-carried once as a `↩`, and a `❓` where it closes on a question
+carried once as a `↩`, and a `❓` where it closes on a question. Another
+session's message does not count as typing: the window is held during its
+turn, and the peers' messages are subtracted afterwards
 (`_chief_follow_up`, `state["follow_ups"]`, memory only; ended by a typed
 prompt, a gone row or a `/clear`, a new delegation,
 `DELEGATION_TTL_SECONDS`, `chief.MAX_LATER_REPORTS` or `_forget_session`,
