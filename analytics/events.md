@@ -341,6 +341,12 @@ An enum, a count and a duration only; never a link, a question or an answer
 | `crew_grades_recorded` | a night's `grades.json` is ingested into the grades ledger | `runs`, `pass_efficiency`, `pass_tests`, `pass_verbosity`, `pass_procedure`, `groups`, `dropped`, `card_filed` (bool) | Does the efficiency pass rate rise over the weeks? | live |
 | `crew_card_settled` | a filed Crew card first reads merged or deleted | `state` (`merged` / `gone`), `days` | Are Crew cards merged rather than deleted? | live |
 
+### Full test run
+
+| Event | When it fires | Properties | Question it answers | Status |
+|---|---|---|---|---|
+| `full_run_ended` | the daemon reads the row of a night or release full run that ended (`daemon_maintenance.py`) | `status` (`green` / `red` / `not_proved`), `red_tests`, `merges_since_green`, `minutes` | Does the nightly full run find faults that merges let through? | live |
+
 ### Fast track
 
 | Event | When it fires | Properties | Question it answers | Status |

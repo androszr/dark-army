@@ -1071,6 +1071,8 @@ class BobCompanionApp(rumps.App, DaemonObserver):
             "maintenance_docs": bool(prefs.get("maintenance_docs", True)),
             "maintenance_sweep": bool(prefs.get("maintenance_sweep", True)),
             "maintenance_crew": bool(prefs.get("maintenance_crew", False)),
+            "maintenance_full_tests": bool(
+                prefs.get("maintenance_full_tests", False)),
             # Reply by typing onto the session's own input line in its terminal,
             # so a session need not be started with the channel command to
             # be answered. Off for the MVP; see preferences.DEFAULTS.
@@ -5239,6 +5241,7 @@ class BobCompanionApp(rumps.App, DaemonObserver):
         "set_maintenance_docs":       lambda app, v: app._set_maintenance_chore("docs", bool(v)),
         "set_maintenance_sweep":      lambda app, v: app._set_maintenance_chore("sweep", bool(v)),
         "set_maintenance_crew":       lambda app, v: app._set_maintenance_chore("crew", bool(v)),
+        "set_maintenance_full_tests": lambda app, v: app._set_maintenance_chore("full_tests", bool(v)),
         "set_maintenance_hour":       lambda app, v: app._set_maintenance_hour(v),
         "set_typed_reply":            lambda app, v: app._set_typed_reply(bool(v)),
         "set_board_dispatch":         lambda app, v: app._set_board_dispatch(bool(v)),
