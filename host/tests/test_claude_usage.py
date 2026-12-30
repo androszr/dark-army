@@ -545,6 +545,8 @@ def test_the_merge_never_mutates_its_arguments():
 def test_a_shapeless_live_snapshot_is_harmless(live):
     local = _local(_session(), _cached_scoped())
     assert claude_usage.merge_snapshot(local, live)["bars"] == local["bars"]
+    bad = {"bars": ["x", 1]}  # bars that are no bars
+    assert claude_usage.merge_snapshot(local, bad)["bars"] == local["bars"]
 
 
 # ----------------------------------------------------------------- no secrets

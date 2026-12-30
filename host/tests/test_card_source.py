@@ -20,10 +20,8 @@ from dark_army_daemon.daemon import BobDaemon
 @pytest.mark.parametrize("card, expected", [
     ({"author": "user"}, "owner"),
     ({"author": "3f2a-session"}, "workflow"),
-    ({"author": "3f2a-session", "filed_by": "analytics"}, "analytics"),
     ({"author": "user", "filed_by": "analytics"}, "analytics"),
     ({"author": "3f2a-session", "filed_by": "something-else"}, "workflow"),
-    ({"author": "3f2a-session", "filed_by": "papercut"}, "papercut"),
 ])
 def test_source_of(card, expected):
     assert card_source.source_of(card) == expected

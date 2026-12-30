@@ -63,6 +63,7 @@ TOOLING: dict[str, tuple[str, ...]] = {
                               "tools/suite_budget.py", "tools/train_blame.py",
                               "host/dark_army_daemon/merges.py"),
     "test_other_mac.py": (*_LINE, "tools/other_mac.py",
+                          "tools/other_mac_projects.py",
                           "host/dark_army_daemon/machine_",
                           "host/dark_army_daemon/enrollment.py"),
     "test_quiet_mac.py": (*_LINE,),
