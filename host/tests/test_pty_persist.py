@@ -527,7 +527,7 @@ def test_the_sweep_spares_the_connected_and_recorded_brokers(monkeypatch, tmp_pa
     host = PtyHost(persist=True, sock_path=str(sock), pid_path=str(pidfile))
     host._broker_pid = 111
     monkeypatch.setattr(
-        ptyhost.psutil, "process_iter",
+        ptyhost.process_table, "my_processes",
         lambda attrs=None: [_FakeProc(pid, _broker_argv(str(sock)))
                             for pid in (111, 222, 333)])
     signalled = []
@@ -548,7 +548,7 @@ def test_the_sweep_does_nothing_when_it_cannot_name_the_live_broker(
     def _iter(attrs=None):
         walked.append(1)
         return []
-    monkeypatch.setattr(ptyhost.psutil, "process_iter", _iter)
+    monkeypatch.setattr(ptyhost.process_table, "my_processes", _iter)
     signalled = []
     monkeypatch.setattr(host, "_signal_stray", signalled.append)
     assert host._sweep_strays() == []
@@ -572,7 +572,7 @@ def test_a_pid_file_alone_never_enables_the_sweep(monkeypatch, tmp_path):
         walked.append(1)
         return [_FakeProc(333, _broker_argv(str(sock)))]
 
-    monkeypatch.setattr(ptyhost.psutil, "process_iter", _iter)
+    monkeypatch.setattr(ptyhost.process_table, "my_processes", _iter)
     signalled = []
     monkeypatch.setattr(host, "_signal_stray", signalled.append)
     assert host._sweep_strays() == []
@@ -671,7 +671,7 @@ def test_the_sweep_skips_a_process_whose_owner_cannot_be_read(
     host = PtyHost(persist=True, sock_path=str(sock), pid_path=str(pidfile))
     denied = _FakeProc(333, _broker_argv(str(sock)))
     denied.info["uids"] = None
-    monkeypatch.setattr(ptyhost.psutil, "process_iter",
+    monkeypatch.setattr(ptyhost.process_table, "my_processes",
                         lambda attrs=None: [denied])
     signalled = []
     monkeypatch.setattr(host, "_signal_stray", signalled.append)
@@ -689,7 +689,7 @@ async def test_attach_sweeps_after_spawning_its_own_broker(
     host = persist_host
     stray = 999_999
     monkeypatch.setattr(
-        ptyhost.psutil, "process_iter",
+        ptyhost.process_table, "my_processes",
         lambda attrs=None: [_FakeProc(stray, _broker_argv(host.sock_path))])
     signalled = []
     monkeypatch.setattr(host, "_signal_stray", signalled.append)

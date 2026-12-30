@@ -163,9 +163,11 @@ def test_each_sessions_cpu_share_carries_on(monkeypatch):
             return types.SimpleNamespace(rss=100 << 20)
 
     monkeypatch.setattr(fleet_load, "psutil", types.SimpleNamespace(
-        process_iter=lambda attrs: [Proc(7), Proc(8)], Process=Proc,
+        Process=Proc,
         cpu_count=lambda: 1,
         virtual_memory=lambda: types.SimpleNamespace(total=1 << 34)))
+    monkeypatch.setattr(fleet_load, "process_table", types.SimpleNamespace(
+        rows=lambda: {p: types.SimpleNamespace(ppid=1) for p in (7, 8)}))
     clock = types.SimpleNamespace(now=1000.0)
     monkeypatch.setattr(fleet_load.time, "time", lambda: clock.now)
     before = fleet_load.FleetLoad()

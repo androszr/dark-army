@@ -55,6 +55,7 @@ from . import offsite
 from . import agent_models
 from . import analytics as analytics_mod
 from . import cpu_watch
+from . import stall_watch
 from . import account_handoff
 from . import limit_resume
 from . import quiet_launch
@@ -2844,6 +2845,10 @@ class BobDaemon(BoardVerbsMixin, CardSizeMixin, IssueVerbsMixin,
         self.board_epics_enabled = True
         # Whether the boards draw epic boxes: published, never acted on.
         self.board_show_epics = True
+        # The order the boards draw inside each column: published, never
+        # acted on; what starts next does not read it.
+        self.board_sort = "score"
+        self.board_sort_turned = False
         self._epic_arrivals: list = []
         self._epic_due: dict = {}
         self._epic_seen: set = set()
@@ -20669,7 +20674,7 @@ class BobDaemon(BoardVerbsMixin, CardSizeMixin, IssueVerbsMixin,
                          "_maintenance_task", "_factory_task", "_scout_task",
                          "_recheck_task", "_standing_open_task", "_backup_task",
                          "_offsite_task",
-                         "_analytics_review_task")
+                         "_analytics_review_task", "_stall_task")
 
     #: Stores closed at shutdown, after the decision log, each then cleared.
     _CLOSED_AT_SHUTDOWN = ("_event_log", "_access_log", "_buzz_ledger", "_board")
@@ -20988,6 +20993,8 @@ class BobDaemon(BoardVerbsMixin, CardSizeMixin, IssueVerbsMixin,
         self._magpie_start()
         self._agents_poller.start()
         self._start_cpu_watch()
+        self._stall_task = asyncio.create_task(
+            stall_watch.watch(self.track_event))
         try:
             tracker = self.analytics()
             tracker.start()

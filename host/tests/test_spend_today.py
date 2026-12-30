@@ -16,6 +16,7 @@ from dark_army_daemon import api_server as api_mod
 from dark_army_daemon import daemon as daemon_mod
 from dark_army_daemon import spend_today
 from dark_army_daemon.api_server import ApiServer
+from tests.phone_digests import _digests
 
 TODAY = dt.date(2026, 12, 6)
 
@@ -184,9 +185,8 @@ def test_the_phone_picture_never_carries_spend():
     assert "spend" not in picture
     assert "fleet_figures" in picture
     base = {"counts": {"a": 1}}
-    assert (api_mod._state_digests(api_mod.phone_picture(
-        dict(base, spend={"available": True})))
-        == api_mod._state_digests(base))
+    assert (_digests(dict(base, spend={"available": True}))
+            == _digests(base))
 
 
 def test_a_day_spent_only_on_another_account_has_a_figure(tmp_path):
