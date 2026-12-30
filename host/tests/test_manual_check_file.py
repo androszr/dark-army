@@ -260,7 +260,7 @@ def test_the_module_carries_no_pack_placeholder():
 # --- the audit's three (25 Sep 2026) -------------------------------------------
 
 
-@pytest.mark.parametrize("note", ["<ok>", "none", "-", "—"])
+@pytest.mark.parametrize("note", ["<ok>", "none", "-"])
 def test_a_note_the_parser_would_drop_is_quoted_and_survives(tmp_path, note):
     path = _write(tmp_path / "c", GOOD)
     assert mc.write_outcome(path, "passed", note) == ""

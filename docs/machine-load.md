@@ -1038,6 +1038,31 @@ release; `docs/maintenance-runs.md`, *The full test run*). It is
 (`FULL_WAIT_SECONDS`) and 90 minutes to test. Its second try ignores the load
 and the card: at most five named failures, run again alone, all green.
 
+## A browser in a box
+
+The "Google Chrome quit unexpectedly" windows of December 2026 were agents'
+own: a `sandbox-exec` box that blocks a service Chrome reports to at start
+crashes it at once (26 Dec, `tools/fault_box.py`, four windows; 29 Dec, a
+hand-made box in an eight-rule loop, fifteen). Proved on Chrome 159.0.8154.113,
+macOS 27.2: `com.apple.coreservices.launchservicesd` is necessary; it and 21
+more (`boxed_browser.SERVICES`) are sufficient together, the others never
+tried one by one. `bootstrap_look_up` asks in 0.04 s and starts nothing.
+
+- **Ask first.** `taste_measure.py` asks for that one service and starts
+  nothing where the answer is no. No box is loosened.
+- **A box of your own:** `python3 -I host/dark_army_daemon/boxed_browser.py
+  run --profile <file> -- <browser> <args>` asks for all 22 and starts once. A
+  crash at start is written down; no further start until the note's id is
+  passed back once with `--after`.
+- **Guards:** the installed hook refuses such a typed command; the pack's
+  `gate.sh chrome` names a file that does it (`CHROME BOX:`).
+- **Hiding the window does not work** for Chrome: a crash handler set by the
+  starter is inherited, but Chrome's `restrict` flag keeps it from receiving,
+  and library insertion is blocked by the same flag.
+- **Left to the person**, none switched on: accept one window for a new cause
+  (chosen); turn crash windows off for the whole Mac (`DialogType`, which hides
+  your own Chrome's too); a separate test browser (a download, unproved).
+
 ## The phone's simulator tests
 
 **The rule.** `xcodebuild test` on `BobPhone` boots an iPhone simulator and
