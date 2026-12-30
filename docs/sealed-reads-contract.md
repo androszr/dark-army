@@ -165,7 +165,7 @@ words**, `BOARD_RANGES`' precedent; `?range=` and `?card=` are untouched.
 **`done=review` on the sealed `state` read is the phone's half of the same
 opt-in.** The phone sends `"done": "review"` in the state body
 unconditionally, and `_state_answer` builds `self.state(done_review=…)`
-**before** `_state_digest(state)`, so the digest a phone quotes always
+**before** `ApiServer.phone_state`'s digest, so the digest a phone quotes always
 fingerprints the picture it was actually sent. The board that comes back
 still carries every finished card that wants a person — `board.review_only`
 drops exactly the cards stamped `done_preview`, which is the record of which

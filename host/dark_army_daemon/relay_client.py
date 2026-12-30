@@ -651,7 +651,7 @@ class RelayConnector:
 
         The reply envelope carries ``timing`` beside ``body`` — the Mac's
         `dwell` / `hold` / `open` / `run` legs, so the phone can draw the
-        whole trip — never inside the state body, so `_state_digest` is
+        whole trip — never inside the state body, so the state digest is
         untouched and an unchanged poll stays short. After the answer has
         gone the record goes to `ApiServer.note_link_timing`, `_drop`'s
         way: under `try`/`except`, because a test double standing in for

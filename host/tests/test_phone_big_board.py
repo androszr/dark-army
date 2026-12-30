@@ -12,7 +12,7 @@ from pathlib import Path
 import pytest
 
 from dark_army_daemon import api_server as api_mod
-from dark_army_daemon import phone_board, relay
+from dark_army_daemon import phone_agents, phone_board, relay
 
 from .test_lan_access import (  # noqa: F401  (fixtures are used by name)
     _no_fleet_snapshot,
@@ -184,6 +184,31 @@ def test_how_far_the_board_gave_way_is_counted_once_a_day(server):  # noqa: F811
     assert seen[-1][1]["left_out"] > 0
 
 
+def _swift_decoder(struct):
+    """`(keys, keys read with maybe)` of one `Models.swift` struct."""
+    source = MODELS.read_text()
+    source = source[source.index("struct " + struct):]
+    block = source[source.index("enum CodingKeys"):
+                   source.index("init(from decoder")]
+    named = _coding_names(block[:block.index("\n    }\n")])
+    body = source[source.index("init(from decoder"):]
+    body = body[:body.index("\n    }\n")]
+    return set(named.values()), {
+        named[k] for k in re.findall(r"c\.maybe\(\.(\w+)\)", body)}
+
+
+def _coding_names(block):
+    """Swift property name -> wire key, off a `CodingKeys` block."""
+    out = {}
+    for line in re.findall(r"^\s*case (.+)$", block, re.M):
+        named = re.fullmatch(r'(\w+) = "(\w+)"', line.strip())
+        if named:
+            out[named[1]] = named[2]
+        else:
+            out.update((k.strip(), k.strip()) for k in line.split(","))
+    return out
+
+
 def test_the_tables_match_what_the_phone_reads():
     source = MODELS.read_text()
     source = source[source.index("struct BoardCard: Decodable"):]
@@ -214,3 +239,46 @@ def test_the_tables_match_what_the_phone_reads():
     fill = fill[:fill.index("\n    }\n")]
     filled = {keys[k] for k in re.findall(r"out\.(\w+) = listed\.", fill)}
     assert filled == phone_board.SHORT_DROPS & set(keys.values())
+    # The agent rows: the allow list is exactly what the phone decodes, both
+    # ways, so a new agent field does not travel by itself.
+    tables = {
+        "Agent: Decodable, Identifiable": phone_agents.KEYS,
+        "Stats: Decodable": phone_agents.NESTED["stats"],
+        "Metrics: Decodable": phone_agents.NESTED["metrics"],
+        "Trend: Decodable": phone_agents.NESTED["trend"],
+        "SubagentRow: Decodable, Identifiable, Hashable":
+            phone_agents.NESTED["subagent_rows"]}
+    swift = {name: _swift_decoder(name) for name in tables}
+    assert {n: keys for n, (keys, _) in swift.items()} == tables
+    assert set().union(*(maybe for _, maybe in swift.values())) \
+        <= phone_agents.MAYBE
+    # What leaves is a subset of what the Mac holds: the agents, the board
+    # and the top level.
+    row = {key: 1 for key in phone_agents.KEYS}
+    row.update(session_id="s", pid=4, signals=[],
+               stats={"model": "m", "tool_counts": {}},
+               metrics={"cost_usd": 0.0, "model_id": "x"},
+               trend={"samples": 2, "span_seconds": 3.0},
+               subagent_rows=[{"agent_id": "a", "parent_agent_id": ""}])
+    # A runway under a minute is not "full now".
+    short = {"trend": {"ctx_runway_seconds": 40}}
+    assert phone_agents.lean({"running": [short]})["running"][0] == {
+        "trend": {"ctx_runway_seconds": 60}}
+    sent = phone_agents.lean({"running": [row], "project_facts": []})
+    got = sent["running"][0]
+    assert set(got) <= set(row) and not {"pid", "signals"} & set(got)
+    assert {key for key in phone_agents.NESTED if key in got
+            and key != "subagent_rows"
+            and not set(got[key]) <= set(row[key]) & phone_agents.NESTED[key]
+            } == set()
+    assert got["metrics"]["cost_usd"] == 0.0
+    assert set(got["subagent_rows"][0]) == {"agent_id"}
+    state = _state()
+    state["agents"] = {"running": [row]}
+    out = api_mod.phone_picture(state)
+    assert set(out) <= set(state)
+    assert set(out["board"]) <= set(state["board"]) | {
+        api_mod.CARDS_WITHHELD_KEY, api_mod.CARDS_LEFT_OUT_KEY}
+    before = {c["id"]: set(c) for c in state["board"]["cards"]}
+    assert [c["id"] for c in out["board"]["cards"]
+            if not set(c) <= before[c["id"]] | {"prompt_truncated"}] == []
