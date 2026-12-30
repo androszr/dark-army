@@ -19,6 +19,12 @@ or, unset, the remote the branch tracks. It must name one of the project's
 own git remotes — by name or by URL — so the unpushed list can be measured
 against a tracking ref without touching the network. A URL with credentials
 in it is never published (`redact_url`).
+
+**Published elsewhere.** A project whose folder has no remote at all and
+whose setting is a GitHub page (`page_name`) is sent there by hand from a
+clean copy: it is named and refused (`SEPARATE_PAGE_REFUSAL`). And a setting
+that only *matches* a remote by address pushes nothing unless the page's
+branch is already part of this folder's work (`ADDRESS_ONLY_REFUSAL`).
 """
 
 from __future__ import annotations
@@ -67,10 +73,19 @@ VISIBILITIES = ("public", "private", "unset")
 NO_BRANCH_REFUSAL = "the project's checkout is not on a branch"
 NO_REMOTE_REFUSAL = ("the project has no remote to deploy to — press Make "
                      "a private GitHub repository on its page in Settings ▸ "
-                     "Projects, or add one with git remote add")
+                     "Projects, or add one with git remote add; if it is "
+                     "published from another copy, type that page's address "
+                     "under Deploy there instead")
 UNKNOWN_REMOTE_REFUSAL = ("the deploy remote {remote} is not one of this "
                           "project's git remotes — add it with git remote add, "
                           "or choose another in Settings ▸ Projects ▸ Deploy")
+SEPARATE_PAGE_REFUSAL = ("this project is published separately, on {page}: "
+                         "its folder has no remote on purpose, so Dark Army "
+                         "pushes nothing from here")
+ADDRESS_ONLY_REFUSAL = ("{remote} has work this folder does not have, or was "
+                        "never read here, so a push there is not offered")
+REMOTES_UNREAD_REFUSAL = ("this folder's remotes could not be read, so a "
+                          "push is not offered")
 NOTHING_REFUSAL = "nothing to deploy — the remote already has everything"
 BUSY_REFUSAL = "a deploy or review of this project is already running"
 NOT_TRUNK_REFUSAL = ("the project's checkout is on {branch}, not {trunk} — "
@@ -105,6 +120,11 @@ _SCP_RE = re.compile(r"\A[A-Za-z0-9._-]+@[A-Za-z0-9.-]+:[^\s]+\Z")
 _URL_RE = re.compile(r"\A(?:https?|ssh|git|file)://[^\s]+\Z", re.IGNORECASE)
 _SCHEME_RE = re.compile(r"\A([a-z][a-z0-9+.-]*://)(.*)\Z", re.IGNORECASE | re.DOTALL)
 _GIT_USER = "g" "it"   # the one scp user that is not a credential
+#: The only two shapes a page name is taken from: no user, password, port,
+#: query or further path part fits either, so only `owner/repo` comes out.
+_PAGE_RE = re.compile(
+    r"(?:https://github\.com/|git@github\.com:)([A-Za-z0-9-]{1,39})/"
+    r"([A-Za-z0-9._-]{1,100}?)(?:\.git|/)?")
 _BRANCH_RE = re.compile(r"\A[A-Za-z0-9][A-Za-z0-9._/-]{0,199}\Z")
 _MERGE_CARD_RE = re.compile(r"\AMerge card/([a-z0-9]{1,8})[a-z0-9-]*[:\s]")
 _MERGE_BRANCH_RE = re.compile(r"\AMerge branch 'card/([a-z0-9]{1,8})")
@@ -228,6 +248,27 @@ def _same_url(a: str, b: str) -> bool:
     return bool(a) and bool(b) and norm(a) == norm(b)
 
 
+def page_name(setting) -> str:
+    """`owner/repo` of a setting that is a GitHub page's address, else `""`."""
+    m = _PAGE_RE.fullmatch(str(setting or ""))
+    if not m or m.group(2) in (".", ".."):
+        return ""
+    return f"{m.group(1)}/{m.group(2)}"
+
+
+def separate_page(setting, remotes: dict) -> str:
+    """The page a project is published on from another copy: its setting is a
+    GitHub page and its folder has no remote at all. Else `""`."""
+    return "" if remotes else page_name(setting)
+
+
+def upstream_remote(upstream, remotes: dict) -> str:
+    """Which of `remotes` the upstream (`<remote>/<branch>`) is on, or `""`;
+    the longest name wins, a remote's name may hold a slash."""
+    return next((n for n in sorted(remotes, key=len, reverse=True)
+                 if str(upstream or "").startswith(n + "/")), "")
+
+
 # --- the git readings ----------------------------------------------------------
 
 def argv_remotes(root: str) -> list:
@@ -250,6 +291,13 @@ def argv_tracking(root: str, remote: str, branch: str) -> list:
     return work_record._git_read(root) + [
         "rev-parse", "--verify", "--quiet",
         f"refs/remotes/{remote}/{branch}^{{commit}}"]
+
+
+def argv_holds_remote(root: str, remote: str, branch: str) -> list:
+    """Exit 0 only when `refs/remotes/<remote>/<branch>` is part of HEAD."""
+    return work_record._git_read(root) + [
+        "merge-base", "--is-ancestor",
+        f"refs/remotes/{remote}/{branch}", "HEAD"]
 
 
 def argv_unpushed(root: str, remote: str, branch: str, tracked: bool) -> list:
@@ -299,12 +347,14 @@ def resolve_remote(setting: str, remotes: dict, upstream: str,
         name = setting if setting in remotes else next(
             (n for n, url in remotes.items() if _same_url(setting, url)), "")
         if not name:
+            page = separate_page(setting, remotes)
+            if page:
+                return "", SEPARATE_PAGE_REFUSAL.format(page=page)
             return "", UNKNOWN_REMOTE_REFUSAL.format(remote=redact_url(setting))
     else:
         if not remotes:
             return "", NO_REMOTE_REFUSAL
-        head = next((n for n in sorted(remotes, key=len, reverse=True)
-                     if str(upstream or "").startswith(n + "/")), "")
+        head = upstream_remote(upstream, remotes)
         if not head:
             return "", NO_UPSTREAM_REFUSAL.format(branch=branch or "the branch")
         name = head

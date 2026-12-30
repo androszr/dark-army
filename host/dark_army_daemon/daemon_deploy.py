@@ -376,11 +376,22 @@ class DeployVerbsMixin:
         ok, raw, _why = self._git_blocking(
             work_record.argv_upstream(canonical), canonical)
         upstream = raw.decode("utf-8", "replace").strip() if ok else ""
+        wanted = setting.get("remote", "")
         remote, refusal = deploys.resolve_remote(
-            setting.get("remote", ""), remotes, upstream, branch)
+            wanted, remotes, upstream, branch)
         if refusal:
-            return entry(branch=branch, changed=changed, refusal=refusal,
-                         read_failed=failed)
+            page = deploys.separate_page(wanted, remotes)
+            if page and failed:
+                # An unread list is not an empty one: nothing about the page.
+                page, refusal = "", deploys.REMOTES_UNREAD_REFUSAL
+            out = entry(branch=branch, changed=changed, refusal=refusal,
+                        read_failed=failed)
+            if page:
+                # Published elsewhere: quiet like a project with no remote.
+                if self._no_card_merged_sync(canonical):
+                    out["news"] = False
+                out["page"] = page
+            return out
         url = remotes.get(remote, "")
         trunk = ""
         trunk_of = getattr(self, "_merge_trunk_sync", None)
@@ -431,10 +442,26 @@ class DeployVerbsMixin:
         elif branch != trunk:
             refusal = deploys.NOT_TRUNK_REFUSAL.format(branch=branch,
                                                        trunk=trunk)
-        return entry(branch=branch, remote=remote, remote_url=url,
-                     commits=commits, total=total, changed=changed,
-                     cards_by_short=cards_by_short, refusal=refusal,
-                     tracked=bool(tracked), read_failed=failed)
+        # An address alone opens nothing: a setting that only matched a
+        # remote by URL, with no upstream there, needs the page's branch to
+        # be part of this one. A missing ref or a failed command refuses.
+        address_only = False
+        if (not refusal and wanted and wanted not in remotes
+                and deploys.upstream_remote(upstream, remotes) != remote):
+            ok, _raw, _why = self._git_blocking(
+                deploys.argv_holds_remote(canonical, remote, branch),
+                canonical)
+            if not ok:
+                address_only = True
+                refusal = deploys.ADDRESS_ONLY_REFUSAL.format(remote=remote)
+        out = entry(branch=branch, remote=remote, remote_url=url,
+                    commits=commits, total=total, changed=changed,
+                    cards_by_short=cards_by_short, refusal=refusal,
+                    tracked=bool(tracked), read_failed=failed)
+        if address_only:
+            # On its main branch: the map needs its own words for this one.
+            out["address_only"] = True
+        return out
 
     def _no_card_merged_sync(self, root: str) -> bool:
         """Whether git says no card was ever merged here. **Executor.** The
