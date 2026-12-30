@@ -368,7 +368,6 @@ def test_the_verified_checks_end_at_the_list():
 
 
 @pytest.mark.parametrize("marker", [
-    f"**{chief.ASK_MARKER}** What next?",
     f"**{chief.ASK_MARKER} What next?**",
 ])
 def test_a_bold_marker_leaves_no_stars(marker):

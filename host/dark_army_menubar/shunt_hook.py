@@ -1769,12 +1769,13 @@ def key_refusal(payload):
 _BROWSER_PROGRAM = re.compile(
     r"(?:Chrom|Edge|Brave)[^/\n]{0,80}\.app/Contents/MacOS/|\bchrome-headless-shell\b")
 # `sandbox-exec` as a command of its own: at the start of a line or after a
-# separator or quote, past the words that only run what follows.
+# separator or quote, past the words that only run what follows. Every repeat
+# is bounded: without that a long line of quotes takes minutes.
 _OWN_BOX = re.compile(
     r"""(?:^|[;&|(`'"\n])[ \t]*"""
     r"(?:(?:nohup|env|time|nice|exec|command|sudo|do|then|else|elif|if|while|until|!"
-    r"|g?timeout(?:[ \t]+-[^\s;&|]+)*(?:[ \t]+[\d.]+[smhd]?)?)[ \t]+"
-    r"|[A-Za-z_]\w*=[^\s;&|]*[ \t]+)*"
+    r"|g?timeout(?:[ \t]+-[^\s;&|]{1,60}){0,8}(?:[ \t]+[\d.]+[smhd]?)?)[ \t]+"
+    r"|[A-Za-z_]\w{0,60}=[^\s;&|]{0,200}[ \t]+){0,12}"
     r"""(?:[^\s;&|'"]{0,200}/)?sandbox-exec(?=[\s'"]|$)""")
 # `cd` reads nothing and starts nothing, so it keeps a reading command reading.
 READING_COMMANDS = ("grep", "rg", "git", "sed", "cat", "head", "tail", "ls", "cd")
