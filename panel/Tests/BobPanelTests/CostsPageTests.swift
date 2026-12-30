@@ -73,17 +73,19 @@ final class CostsPageTests: XCTestCase {
         let size = NSSize(width: WindowLayout.minWidth - WindowLayout.sidebar, height: 900)
         let window = DemoWindow(size: size) { CostsPage(client: client, state: state) }
         defer { window.window.close() }
-        XCTAssertTrue(said(in: window).contains { $0.contains("Card checks, 214 dollars") })
-        XCTAssertTrue(said(in: window).contains { $0.contains(CostRules.limitsTitle) })
-        XCTAssertFalse(said(in: window).contains {
+        let first = said(in: window, until: "Card checks, 214 dollars", CostRules.limitsTitle)
+        XCTAssertTrue(first.contains { $0.contains("Card checks, 214 dollars") }, "\(first)")
+        XCTAssertTrue(first.contains { $0.contains(CostRules.limitsTitle) }, "\(first)")
+        XCTAssertFalse(first.contains {
             $0.contains("$") && $0.lowercased().contains("limit")
         })
         state.open(report.roles[0])
         state.open(report.roles[0].items[0])
-        window.settle(0.3)
-        XCTAssertTrue(said(in: window).contains { $0.contains("bc-verifier, 214 dollars") })
+        XCTAssertTrue(said(in: window, until: "bc-verifier, 214 dollars")
+            .contains { $0.contains("bc-verifier, 214 dollars") })
         state.back(toRoles: false)
-        window.settle(0.3)
+        XCTAssertTrue(said(in: window, until: "Show where the money went, 214 dollars")
+            .contains { $0.contains("Show where the money went, 214 dollars") })
         XCTAssertEqual(state.role?.key, "checks")
         XCTAssertNil(state.item)
         state.back(toRoles: true)
@@ -107,14 +109,25 @@ final class CostsPageTests: XCTestCase {
         XCTAssertFalse(WindowPlace.sidebarTop.contains(.costs))
     }
 
-    /// Every label the hosted page's accessibility tree says.
-    private func said(in window: DemoWindow) -> [String] {
+    /// Every label the hosted page says, read again until all of `wanted` are
+    /// among them, five seconds at most. The caller's assertion follows.
+    private func said(in window: DemoWindow, until wanted: String...) -> [String] {
         let enhanced = NSAccessibility.Attribute(rawValue: "AXEnhancedUserInterface")
         NSApp.accessibilitySetValue(true, forAttribute: enhanced)
         addTeardownBlock { @MainActor in
             NSApp.accessibilitySetValue(false, forAttribute: enhanced)
         }
-        PumpWait.turn(0.5)
+        let deadline = Date().addingTimeInterval(5)
+        var found: [String] = []
+        repeat {
+            PumpWait.turn(0.03)
+            found = labels(in: window)
+        } while Date() < deadline
+            && !wanted.allSatisfy { want in found.contains { $0.contains(want) } }
+        return found
+    }
+
+    private func labels(in window: DemoWindow) -> [String] {
         var queue: [AnyObject] = [window.host]
         var found: [String] = []
         var seen = 0
