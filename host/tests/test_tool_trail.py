@@ -205,6 +205,36 @@ def test_read_calls_between_keeps_only_the_window(tmp_path):
     assert complete is True
     assert [c["input"]["command"] for c in calls] == ["two"]
     assert calls[0]["ts"] == base + 60 and calls[0]["name"] == "Bash"
+    # Check time: a command in front, one in the background that ends in the
+    # helper's record, one moved there after its time ran out, one with no end.
+    moved = ("Command did not complete within its 600s timeout and was moved "
+             "to the background (ID: m1). Output is being written to: /o/m1")
+    done = {"type": "user", "message": {"content":
+                                        "<task-id>m1</task-id>"}}
+    parent, helper = tmp_path / "p.jsonl", tmp_path / "h.jsonl"
+
+    def at(seconds, row):
+        return {**row, "timestamp": f"2030-01-01T00:00:{seconds:02d}Z"}
+
+    _write(parent, [
+        at(1, _use("a", command="pytest front")), at(3, _result("a", "ok")),
+        at(5, _use("b", command="pytest back")),
+        at(6, _result("b", "Command running in background with ID: b1. "
+                           "Output is being written to: /o/b1")),
+        at(10, _use("c", command="pytest slow")), at(11, _result("c", moved)),
+        at(14, done),
+        at(20, _use("d", command="pytest open")),
+        at(21, _result("d", "Command running in background with ID: d1. "
+                            "Output is being written to: /o/d1")),
+        at(22, _use("e", command="ls")), at(23, _result("e", "ok"))])
+    _write(helper, [at(8, {"type": "user", "message": {
+        "content": "<task-id>b1</task-id>"}})])
+    spans, complete = tt.check_spans(
+        [str(parent), str(helper)], base, base + 60,
+        lambda c: c.startswith("pytest"), tt.MAX_TRAIL_BYTES)
+    assert complete is True
+    assert sorted((s - base, e - base) for s, e in spans) == [
+        (1, 3), (5, 8), (10, 14)]
 
 
 def test_read_calls_between_skips_lines_without_a_timestamp(tmp_path):
@@ -219,22 +249,12 @@ def test_read_calls_between_skips_lines_without_a_timestamp(tmp_path):
 def test_read_calls_between_is_incomplete_over_budget(tmp_path):
     p = tmp_path / "t.jsonl"
     _write(p, [_stamped("a", "2030-01-01T00:00:00Z", command="x")])
-    calls, complete = tt.read_calls_between(str(p), 0.0, budget=10)
-    assert calls == [] and complete is False
-
-
-def test_read_calls_between_refuses_a_fifo_without_blocking(tmp_path):
-    fifo = tmp_path / "t.jsonl"
+    assert tt.read_calls_between(str(p), 0.0, budget=10) == ([], False)
+    fifo = tmp_path / "f.jsonl"
     os.mkfifo(fifo)
-    calls, complete = tt.read_calls_between(str(fifo), 0.0)
-    assert calls == [] and complete is False
-
-
-def test_read_calls_between_refuses_nul(tmp_path):
-    p = tmp_path / "t.jsonl"
+    assert tt.read_calls_between(str(fifo), 0.0) == ([], False)
     p.write_bytes(b'{"x": "tool_use"}\x00\n')
-    calls, complete = tt.read_calls_between(str(p), 0.0)
-    assert calls == [] and complete is False
+    assert tt.read_calls_between(str(p), 0.0) == ([], False)
 
 
 def test_helper_journals_lists_only_agent_journals(tmp_path):

@@ -9,6 +9,7 @@ conversation (`docs/delivery-lead.md`). Pure: no session, no clock, no I/O but t
 
 from __future__ import annotations
 
+import re
 from pathlib import Path
 
 from . import channel_server, mission
@@ -139,7 +140,26 @@ def is_watch_line(text) -> bool:
     return text.startswith(DAILY) or FIND_OUT in text
 
 
-def daily_text(line: str) -> str:
-    return (f"{DAILY}{line} Write at most six short lines "
+def daily_text(line: str, projects=(), limit: int = 2000) -> str:
+    """The daily round's line. Project lines go in whole while the text stays
+    within `limit` (what is typed is cut there); the rest are counted."""
+    text = (f"{DAILY}{line} Write at most six short lines "
             "for the Chief Agent: what flowed, what was stuck, what you "
             "changed and whether that helped.")
+    projects, more = list(projects), 0
+    if projects:
+        counted = re.fullmatch(r"and (\d+) more", projects[-1])
+        if counted:
+            projects, more = projects[:-1], int(counted.group(1))
+        text += " Then pass these project lines on as they stand, one each:"
+    else:
+        return text
+    for kept in range(len(projects), -1, -1):
+        parts = [f"({n}) {p}" for n, p in enumerate(projects[:kept], 1)]
+        left = len(projects) - kept + more
+        if left:
+            parts.append(f"and {left} more")
+        said = " ".join([text, *parts])
+        if len(said) <= limit:
+            break
+    return said

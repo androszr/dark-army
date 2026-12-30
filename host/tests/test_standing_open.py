@@ -327,8 +327,11 @@ async def test_one_that_opened_itself_gets_no_work_until_somebody_writes(
     assert d._delivery_untouched()
     d.note_person_typed(handle=handle, data=b"\r")
     assert not d._delivery_untouched()
+    d._factory_state()["pace"].update(
+        day=time.strftime("%Y-%m-%d"), lines=["trains: 3.0 h."])
     await factory.day()
-    assert any(t.startswith(delivery.DAILY) for t in factory.lines())
+    assert any(t.startswith(delivery.DAILY) and "(1) trains: 3.0 h." in t
+               for t in factory.lines())
     assert d._factory_state()["daily"]
     await d._flush_factory()
     assert "Find out why" in send.await_args.args[3]

@@ -269,6 +269,10 @@ def _launches(line: bytes):
                 break
 
 
+#: The public name of `_launches`, for the check-time reader (`tool_trail`).
+launches = _launches
+
+
 def launched(transcript_path: str, moving=None
              ) -> "dict[str, tuple[str, Optional[float]]]":
     """Every background launch in the transcript's tail that has not been

@@ -9,6 +9,7 @@ areas (`docs/area-leads.md`).
 |---|---|
 | The figures and the worst step (pure) | `host/dark_army_daemon/factory_flow.py` |
 | Reading them, the `factory` section, the wake, read-only | `daemon_factory.py` |
+| Each project's pace, one line a day (pure) | `project_pace.py` |
 | What it is: name, grant, brief, the lines it gets (pure) | `delivery.py` |
 | The repair rules, limits, record and result (pure) | `factory_fix.py` |
 | Opening it and the Scout Agent with the Chief Agent | `daemon_standing_open.py` |
@@ -34,6 +35,42 @@ it is never zero and never the bottleneck.
 
 The section carries words and counts: no clock, path, commit or session id, so
 it is pushed only when a drawn line changes. Both clients draw it verbatim.
+
+## Each project's pace
+
+Once a local day, after 17:00, every project that finished a card in the last 24
+hours gets one line, whether or not the Delivery Agent is open: how long its
+middle card took to build (first build attempt, start to finish), what is usual,
+how much of it went on checks, and whether it has slowed down.
+
+- **The day** is the cards finished in the last 24 hours; with fewer than five,
+  the last five of three days; still fewer, "too few cards to say". Goal and
+  scout cards are left out.
+- **Usual** is the project's own middle over the 14 days before, from at least
+  ten cards.
+- **Slower** is 1.5 times the usual and at least half an hour more. It is told
+  to the Chief Agent once, again when it is half as bad again, and once more
+  when it is over; when only the usual rose to meet it, that line says so
+  instead of claiming a recovery. Bigger cards can do this too. Nothing is started. A project
+  not judged for over 14 days forgets what it was told.
+- **Checks** are read from the session records of the cards that just finished,
+  at most ten a project, 64 MB a card, 512 MB and two minutes a day. A command
+  counts when its name shows it (tests, plays, builds, lint, type checks), so
+  the line says **at least**. No old session is read: the usual for checks
+  appears after about ten cards.
+- **Not on record:** a Codex or Grok run's checks, a command with no end on
+  record, and whose wait a card that "stood still" (no work running for an hour
+  or more) was. A start pause is before the build and not in it.
+- **Who looks into it:** the Delivery Agent when Dark Army's own test line waits
+  are at least half of the rise, or a single check took 1.5 times its usual and
+  half the check time fell while a merge was tested; else the project's
+  coordinating Lead.
+
+The lines go into the Delivery Agent's daily report, whole lines only while it
+fits one typed message, the rest counted as "and N more". The record is the `pace`
+key of `factory-fixes.json`: ids, project folders and numbers, never a command;
+rows leave after 17 days. An older version drops it, so the usual for checks
+starts again and a slowdown may be told twice.
 
 ## Who talks to whom
 
@@ -163,11 +200,11 @@ Its row stands under the Chief Agent on the Mac and last among the
 Leads in Agents on the phone; both open `delivery_open`, which reads no field and is refused to
 the paired bot. Above its conversation: every step with the worst one marked,
 and its last fixes with before and after. After 17:00, once on a day with any
-work in it, it is asked for a six-line report.
+work in it, it is asked for a six-line report, followed by the project lines.
 
 ## Measured
 
-`delivery_opened`, `factory_bottleneck_found`, `factory_fix_ended` and
-`factory_fix_measured` (`analytics/events.md`). Tests:
+`delivery_opened`, `factory_bottleneck_found`, `factory_fix_ended`,
+`factory_fix_measured` and `project_slowdown_noted` (`analytics/events.md`). Tests:
 `test_factory_flow.py`, `test_factory_fix.py`, `test_factory_fix_daemon.py`,
-`test_delivery_lead.py`.
+`test_delivery_lead.py`, `test_project_pace.py`.
