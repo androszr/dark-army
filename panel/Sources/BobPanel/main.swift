@@ -715,6 +715,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     /// The window opens at that screen's stored frame (or a centred default
     /// the first time); the user owns the frame from there.
     func show(x: Double?, y: Double?) {
+        // The Dock hand-off copy can be asked to reopen; it has no window.
+        guard panel != nil else { return }
         if Date() < suppressShowUntil { return }
         stripMenu?.close()
         // An explicit open outranks a cover's pending close: the timer must
@@ -1111,7 +1113,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     /// is not a return to it.
     func applicationDidBecomeActive(_ notification: System.Notification) {
         _ = notification
-        guard panel.isVisible, panel.occlusionState.contains(.visible) else { return }
+        // No window: the Dock hand-off copy never makes one.
+        guard let panel, panel.isVisible, panel.occlusionState.contains(.visible) else { return }
         Panel.send(action: "refresh_notification_status")
     }
 
