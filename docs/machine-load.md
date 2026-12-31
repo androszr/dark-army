@@ -159,6 +159,15 @@ taking `main` in conflicts with one, keep `main`'s side and fit the card to it.
   changed. Held by counts, not a stopwatch:
   `BoardStageScreenTests.testFourHundredCardsBuildOnlyWhatIsDrawnAndTheListEndsAtTheLast`
   on the phone, not by `test_speed_rules.py`.
+- **A sort asks each row its question once, before sorting.** The phone's
+  Search asked both titles inside the sort's comparator: with 996 made-up
+  cards, about 40,000 times a letter. Asked once, a typed key went from 38 to
+  24 ms of the main thread and from 388 to 121 million instructions; *Show
+  all*, which now builds only the rows near the screen, from 592 ms and 1,004
+  rows to 41 ms and 15 (31 Dec 2026, simulator, optimised build, three fresh
+  starts). Held by counts, not a stopwatch:
+  `SearchRulesTests.testTitleMatchesComeFirstThenNewest` and
+  `TabsPicturesTests.testALockWhileTypingInSearch` on the phone.
 - **The panel suite is split and its windows stay hidden**, below.
 - **The phone's chat holds to the same rules** (30 Dec 2026). A message row
   (`ChatRow`, `ios/BobPhone/CommChatView.swift`) is drawn again only when

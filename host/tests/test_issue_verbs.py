@@ -10,6 +10,7 @@ import os
 import sqlite3
 import threading
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 
@@ -138,19 +139,40 @@ def _bug_cards(store):
     return [c for c in store.cards() if c["title"].startswith("Bug: ")]
 
 
-def _plant_keys(monkeypatch, root) -> dict:
+def _plant_keys(monkeypatch, d, root) -> dict:
     """Keys on disk as an agent could paste them: two folders of one project,
     a second project, the relay store, the device store and the analytics
-    file. Fake values."""
+    file, and the session token and another session's channel secret in memory,
+    each 32-byte one in every usual spelling. Fake values."""
     second = Path(root).parent / "second"
     planted = {"new": "fake-enrolment-key-new-0001",
                "old": "fake-enrolment-key-old-0002",
-               "other": "fake-enrolment-key-other-0003",
                "password": "fake-relay-push-password-04",
                "push": "fake-apns-push-token-000005",
                "activity": "fake-apns-activity-token-06",
                # No `phx_` prefix: only the known-secret list can take it out.
                "analytics": "fake-analytics-personal-key-07"}
+    raw = {name: bytes((i * step + 251) % 256 for i in range(32))
+           for name, step in (("channel", 39), ("home", 57),
+                              ("other", 93), ("session", 101),
+                              ("inbox", 107))}
+    b64 = {k: base64.b64encode(v).decode() for k, v in raw.items()}
+    assert all("+" in v and "/" in v for v in b64.values())
+    for name, value in raw.items():
+        bare = b64[name].rstrip("=")
+        planted[name + "_padded"] = b64[name]
+        planted[name + "_bare"] = bare
+        planted[name + "_urlsafe"] = bare.replace("+", "-").replace("/", "_")
+        planted[name + "_escaped"] = bare.replace("/", "\\/")
+        planted[name + "_hex"] = value.hex()
+        planted[name + "_HEX"] = value.hex().upper()
+    # The second project's key and the session token are stored URL-safe.
+    planted["other"] = planted["other_urlsafe"]
+    monkeypatch.setattr(d, "_api", SimpleNamespace(
+        token="fake-desk-token-not-32-bytes-08",
+        session_token=planted["session_urlsafe"]), raising=False)
+    d._channels[PORT + 1] = {"session_id": "s2",
+                             "secret": planted["inbox_urlsafe"]}
     for folder, rel, name in ((root, enrollment.KEY_RELATIVE, "new"),
                               (root, enrollment.LEGACY_KEY_RELATIVE, "old"),
                               (second, enrollment.KEY_RELATIVE, "other")):
@@ -159,12 +181,6 @@ def _plant_keys(monkeypatch, root) -> dict:
         path.write_text(planted[name] + "\n")
     monkeypatch.setattr(enrollment, "enrolled_roots",
                         lambda: {str(root), str(second)})
-    raw = {"channel": b"\x07" * 32, "home": b"\x0b" * 32}
-    b64 = {k: base64.b64encode(v).decode() for k, v in raw.items()}
-    for name, value in raw.items():
-        planted[name + "_padded"] = b64[name]
-        planted[name + "_bare"] = b64[name].rstrip("=")
-        planted[name + "_hex"] = value.hex()
     paths.RELAY_PATH.write_text(json.dumps({
         "version": 1, "push_secret": planted["password"],
         "channels": {"phone-1": {"key_b64": b64["channel"],
@@ -180,6 +196,7 @@ def _plant_keys(monkeypatch, root) -> dict:
         {"personal_api_key": planted["analytics"]}))
     planted["pass"] = relay.pass_for_device("phone-1")
     assert len(planted["pass"]) == 64
+    planted["pass_HEX"] = planted["pass"].upper()
     return planted
 
 
@@ -275,7 +292,7 @@ async def test_a_near_duplicate_adds_one_seen_again_note_and_no_card(world):
 async def test_a_planted_secret_never_reaches_the_card(world, monkeypatch):
     d, store, root, _gh = world
     token = "ghp_" + "Z" * 36
-    planted = _plant_keys(monkeypatch, root)
+    planted = _plant_keys(monkeypatch, d, root)
     read_on = []
     real_read = daemon_issues._stored_secrets
 
@@ -283,11 +300,15 @@ async def test_a_planted_secret_never_reaches_the_card(world, monkeypatch):
         read_on.append(threading.current_thread())
         return real_read()
     monkeypatch.setattr(daemon_issues, "_stored_secrets", read)
+    # Spread over three fields, so no length limit can cut a value off.
+    parts = [_quoted(dict(list(planted.items())[i::3])) for i in range(3)]
     reply = await _file(
-        d, evidence="log\nexport API_KEY=abc\nused %s and %s\nat /Users/x/y\n%s" % (
-            token, SECRET, _quoted(planted)))
+        d, what_happened=parts[0], how_to_reproduce=parts[1],
+        evidence="log\nexport API_KEY=abc\nused %s and %s\nat /Users/x/y\n%s" % (
+            token, SECRET, parts[2]))
     assert reply["ok"]
     prompt = _bug_cards(store)[0]["prompt"]
+    assert prompt.count("saw ") == len(planted)
     assert [v for v in planted.values() if v in prompt] == []
     assert read_on and threading.current_thread() not in read_on
     # A key the field's length limit cuts through leaves none of its start.
@@ -505,7 +526,7 @@ async def test_the_edited_prompt_is_what_is_sent_and_it_is_redacted_again(
         world, monkeypatch):
     d, store, root, gh = world
     card = await _filed(d, store)
-    planted = _plant_keys(monkeypatch, root)
+    planted = _plant_keys(monkeypatch, d, root)
     store.update(card["id"], {"prompt": "Edited by me\npassword=hunter2\n%s/x.py\n%s"
                               % (root, _quoted(planted))})
     await d.open_issue(card["id"])
@@ -519,7 +540,7 @@ async def test_the_edited_prompt_is_what_is_sent_and_it_is_redacted_again(
 async def test_a_damaged_key_store_stops_no_report_and_logs_no_key(
         world, monkeypatch, caplog):
     d, store, root, _gh = world
-    planted = _plant_keys(monkeypatch, root)
+    planted = _plant_keys(monkeypatch, d, root)
     paths.DEVICES_PATH.write_text("not json")
     devices.invalidate()
     paths.ANALYTICS_PATH.write_text('{"personal_api_key": ["x"]}')

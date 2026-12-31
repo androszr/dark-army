@@ -1130,7 +1130,10 @@ and later does not draw its toolbar background, so solid is made two ways:
 `signalTabBarBackground` on the `TabView` (older systems) and
 `signalTabBarGround` on each page builder, which lays `bar` over the page's
 bottom safe area under the system's bar, keyboard excluded, taking no press
-(`testTheSolidTabBarHidesTheListUnderIt`). A fresh launch, or a saved
+(`testTheSolidTabBarHidesTheListUnderIt`). The one around the `TabView`
+branches on the system alone, never on a setting: a flip there built the tabs
+anew, and with a search open that crashed UIKit
+(`testALockWhileTypingInSearch`). A fresh launch, or a saved
 place naming an unknown tab, lands on Dashboard. Pinned by
 `test_phone_tabs_and_search.py` and `test_phone_menu.py`.
 
@@ -1317,8 +1320,9 @@ look with its own bar:
 
 `SearchView` over `SearchRules`: one field over cards, agents, plans and
 reports, with four chips (Everything, Waiting for me, Mine, This week). Each
-group shows eight rows, then *Show all N*; a plan or report held from before
-draws first, then a fresh read; a report's text is searched from three
+group shows eight rows, then *Show all N*; nothing is searched before a word
+is typed, and a long group is built as it is scrolled; a plan or report held
+from before draws first, then a fresh read; a report's text is searched from three
 characters after a pause, only where the Mac supports it. A failed read says so
 in its own group with Retry. A card names its column as the Board does, Queue
 included (`SearchRules.column`). Nothing on the phone

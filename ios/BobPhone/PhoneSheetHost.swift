@@ -982,17 +982,17 @@ private enum SignalTabBar {
     }
 }
 
-/// The tab bar: on iOS 26 with glass on, the system's floating glass tab bar
-/// shows through; otherwise the opaque `bar`, by the new look's one rule
-/// (`LookRules.solid`).
+/// The tab bar before iOS 26: the opaque `bar`. From iOS 26 the floating bar
+/// draws no toolbar background, solid or not, so nothing is added there
+/// (`signalTabBarGround` lays the solid strip).
+///
+/// The branch is on the system alone, which never changes while the app runs.
+/// This stands around the whole `TabView`: a branch on a setting threw the
+/// tabs away when *Solid bars* or a system setting flipped, and with a search
+/// open that crashed UIKit.
 private struct SignalTabBarBackground: ViewModifier {
-    @Environment(\.signalGlassAllowed) private var allowed
-    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
-    @Environment(\.colorSchemeContrast) private var contrast
-
     func body(content: Content) -> some View {
-        if !SignalTabBar.solid(allowed: allowed, reduceTransparency: reduceTransparency,
-                               contrast: contrast) {
+        if Glass.systemHasGlass {
             content
         } else {
             content
