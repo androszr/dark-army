@@ -275,6 +275,10 @@ _ALLOWED = (
     # The check-loop wrapper's barred folders: the helper may never edit a
     # file under either state folder, old name included.
     "\".dark-army\", \".bob-companion\")",
+    # The test proof's sealed copy (the pack's `proof.py`): both key folders
+    # are barred from reading and never copied, old name included.
+    "PRIVATE_HOME = (",
+    "NEVER_COPIED = (",
 )
 
 

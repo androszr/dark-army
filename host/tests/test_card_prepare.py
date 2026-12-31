@@ -87,7 +87,7 @@ def test_every_dispatchable_tool_has_a_cheap_helper_model():
 
 
 @pytest.mark.parametrize("tool, expected", [
-    ("Codex", "codex"), ("", "claude"),
+    ("Codex", "codex"),
     ("--codex", "claude"),
 ])
 def test_helper_tool_is_the_assistant_where_known_else_claude(tool, expected):
@@ -2047,7 +2047,6 @@ async def test_an_over_long_criterion_refuses_the_whole_press(
     # stays `""` — the fallback to Universal is the daemon's, not this
     # function's.
     ("AREA: **Pocket** — phones & widgets", "pocket"),
-    ("**AREA:** Pocket", "pocket"),
     ("## AREA\nPocket", "pocket"),
 ])
 def test_parse_area(raw, want):

@@ -7764,6 +7764,11 @@ class BoardVerbsMixin:
             if await self._lacks_skill(cwd or str(card.get("root") or ""),
                                        card.get("tool"), skill):
                 prompt_card = dict(prompt_card, skill_missing=True)
+            if str(card.get("kind") or "") not in ("scout", goals.KIND_GOAL) \
+                    and await self._lacks_good_tests(
+                        cwd or str(card.get("root") or "")):
+                # A prompt-time key on a copy of the card, never stored.
+                prompt_card = dict(prompt_card, good_tests_missing=True)
             prompt = dispatch.start_prompt(prompt_card)
             rels = attachments.split_field(card.get("attachments"))
             if rels:
@@ -9585,6 +9590,12 @@ class BoardVerbsMixin:
             None, plain_prompts.has_skill, root, tool, name,
             str(account.get("config_dir") or ""), personal)
 
+    async def _lacks_good_tests(self, root: str) -> bool:
+        """The project has no page on what a good test is, so Start says the
+        rule itself. The look hops."""
+        return not await asyncio.get_running_loop().run_in_executor(
+            None, plain_prompts.has_good_tests, root)
+
     async def _implement_batch_prompt(self, cards: list) -> str:
         """`dispatch.implement_batch_prompt(cards)` plus what the daemon
         appends: each member's attachments under a line naming its place,
@@ -9596,6 +9607,8 @@ class BoardVerbsMixin:
         if await self._lacks_skill(str(head.get("root") or ""),
                                    head.get("tool"), "buildidea"):
             cards = [dict(c, skill_missing=True) for c in cards]
+        if await self._lacks_good_tests(str(head.get("root") or "")):
+            cards = [dict(c, good_tests_missing=True) for c in cards]
         prompt = dispatch.implement_batch_prompt(cards)
         for k, card in enumerate(cards, start=1):
             rels = attachments.split_field(card.get("attachments"))
@@ -18462,9 +18475,21 @@ class BoardVerbsMixin:
                     int(record.get("lines_added") or 0),
                     int(record.get("lines_removed") or 0),
                     int(record.get("shunt_delegations") or 0))
+        # The run's test proof, off its row in `ship-runs.jsonl`: numbers
+        # only, and a read that fails adds nothing.
+        try:
+            proven = await loop.run_in_executor(
+                None, work_record.read_test_proof, paths.SHIP_RUNS_PATH,
+                card_id, str((card or {}).get("title") or ""),
+                str((card or {}).get("plan_path") or ""), float(run_at))
+        except Exception:
+            logger.debug("test proof for card %s failed", card_id[:8],
+                         exc_info=True)
+            proven = {}
         self._log_card_event(
             card or {"id": card_id}, "card_work_recorded",
             session_id=session_id, verdict=verdict,
+            **proven,
             files=int(record.get("files_total") or 0),
             added=int(record.get("lines_added") or 0),
             removed=int(record.get("lines_removed") or 0),

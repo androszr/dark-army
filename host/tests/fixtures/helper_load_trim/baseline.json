@@ -1645,6 +1645,11 @@
    "home": ".claude/skills/buildidea/references/implement.md",
    "anchor": "an in-flight id names the other run's file or commit, theirs to fix",
    "why": "classify now also calls a test broken by a landed commit IN-FLIGHT, so the line names a commit too, in fewer words"
+  },
+  "74e6adf690df": {
+   "home": "AGENTS.md",
+   "anchor": "report a red test you did not cause, never work around it",
+   "why": "shortened to make room for the pointer to the page on what a good test is"
   }
  }
 }

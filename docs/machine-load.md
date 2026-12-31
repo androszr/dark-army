@@ -1124,6 +1124,16 @@ Data is in `~/.dark-army/test-quality/` (0700), written only from outside the
 box. Exit 1: a protected test failed or the run could not finish; exit 2: the
 seal did not hold.
 
+## Test proof runs
+
+`.claude/skills/buildidea/proof.py` (`docs/agents.md`, *Test proof*) is not suite
+time: it writes no row in the gate ledger and nothing to the test-time figures,
+so it does not count towards the limits above. A card gets at most five planted
+mistakes, one harmless change per test that reads source text, ten minutes of
+runs and two minutes per interpreted run; past a bound the rest is `NOT PROVEN
+time`. A compiled run (Swift, `xcodebuild`) waits its turn in the suite queue
+under the label `proof`.
+
 ## A test that failed on an overloaded Mac
 
 The merge check (`landing_check.second_chance`, 26 Dec 2026) runs a failed test

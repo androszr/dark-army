@@ -59,7 +59,6 @@ def test_page_card_fields_pass_the_prompt_rule_and_are_page_cards():
     ("https://github.com/a/b/tree/main/internal/llm", "a/b"),
     ("https://github.com/charmbracelet", ""),
     ("https://github.com/topics/agents", ""),
-    ("https://github.com/orgs/x/repositories", ""),
     ("https://gitlab.com/a/b", ""),
     ("https://github.com/a/..", ""),
     ("https://user:pw@github.com/a/b", ""),

@@ -210,6 +210,7 @@ def _projects_carry_the_pack(monkeypatch):
     orders name its skills. A test of the
     written-out orders puts the real look back."""
     monkeypatch.setattr(plain_prompts, "has_skill", lambda *_a: True)
+    monkeypatch.setattr(plain_prompts, "has_good_tests", lambda *_a: True)
 
 
 @pytest.fixture(autouse=True)

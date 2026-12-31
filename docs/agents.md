@@ -92,8 +92,13 @@ its own project's rows), `card`, `plan`, `dispatches`
 a gate and 300 characters an id, with `failed_tests_dropped` when ids were
 cut; `{}` is a run with no red test) and `tests_added` (`{functions, files}`:
 test functions added minus removed and new test files since the run's
-baseline commit, as `loop.py tests-added` prints). A row without `failed_tests`
-or `tests_added` means not recorded, never none; `tools/suite_cost.py failing`
+baseline commit, as `loop.py tests-added` prints; Python, Swift, JavaScript and
+Blood) and `test_proof` (`new`, `before`, `planted`, `weak`, `not_proven`,
+`mistakes`, `caught`, `seconds`, `first_weak`, `survived`, numbers from the `proof.json` that
+`proof.py report` wrote; `proof.py figures [--days 30]` prints a line per
+project and the retrospective's `tests_proven_share` folds it). A row without
+`failed_tests`, `tests_added` or `test_proof` means not recorded, never none or
+zero; `tools/suite_cost.py failing`
 lists the tests red on most cards, and a test that never fails is not thereby
 safe to delete. It is a persisted
 shape: readers ignore unknown keys and default missing ones. The event log
@@ -140,12 +145,51 @@ list of boxes a ready card holds is in `docs/context-board.md`,
 
 **Tests first.** An implement run writes the plan's tests before any product
 file and runs them once with `.claude/skills/buildidea/tests_first.py red`,
-which saves a record in the run's scratch (`tests-first.json`): the tests and
-that they failed. A plan with nothing testable says so with `none`. The
-verifier runs `check`, re-runs the tests itself and reports one line,
-`Tests first: RED BEFORE / NOT FIRST / NOT RECORDED / NONE / INHERITED`, that never
-fails the run. `INHERITED`: the card was started again and an earlier run had
+which saves a record in the run's scratch (`tests-first.json`): the tests and,
+where the runner prints names, which failed, which were already green and which
+never ran. A collection, import or compile error is *never ran*, not red. `check`
+says `CHANGED SINCE` when a test was edited after the record. A plan with nothing
+testable says so with `none`. The verifier runs `check`, re-runs the tests
+itself and reports one line,
+`Tests first: RED BEFORE / NEVER RAN / NOT FIRST / NOT RECORDED / NONE / INHERITED`,
+that never fails the run. It is the author's report, never a gate. `INHERITED`: the card was started again and an earlier run had
 left its product files, so no test can be shown to have failed before them. A finished card lists its tests first.
+
+**Test proof.** The standard is `.claude/skills/buildidea/references/good-tests.md`
+(shipped with the pack). The author of a test never proves it: the verifier does,
+with `.claude/skills/buildidea/proof.py`, in throwaway copies holding only what
+git lists. A Python test whose only change is rows taken out of its table (how
+the test budget is paid) is not one of them. `before` runs the card's test files against the code as it was;
+`plant` changes one text in a changed product file (never a test) and runs
+again, after an unplanted run that must be green. A verdict is `PROVEN before`,
+`PROVEN planted`, `WEAK` (`survived`, `wording`, `fixed_wait`, `own_copy`) or
+`NOT PROVEN` (`time`, `unreadable`, `no_build`, `no_safe_mistake`, `not_tried`).
+A test that reads source text is never proven by a red before: it needs one
+mistake that turns it red and one harmless change that leaves it green. A
+repaired or removed weak test stays counted (`first_weak`, and every planted
+mistake in `mistakes`, `caught` and `survived`). A
+`WEAK` test fails the first verify pass once; after that it is left to the
+review, which reads new tests first. `NOT PROVEN` fails nothing.
+
+The copy is sealed with `sandbox-exec`: it writes only inside itself, talks only
+to this Mac, and reads no key: not the person's private folders and not the
+checkout's own `.dark-army`, `.bob-companion` or `.env*` files. Dark Army's
+checkout uses `tools/fault_box.py` (the helper adds the checkout's own refusals
+to its profile) while that file is unchanged; a card that changed it gets
+`no_build`, never a weaker seal. A project without one gets a shorter profile
+with the same refusals. The helper proves only the checkout it sits in. It sits under the
+run's scratch folder when that path is short enough for a test's socket, else in
+the system's short temporary folder, and is removed after each run. Blood's cache
+is put beside the copied tree, because Blood refuses one inside it. **The Mac
+window's Swift tests cannot be built inside the seal** (SwiftPM writes to the
+user's temporary folder and `~/.swiftpm`): they are `NOT PROVEN no_build`, so no
+figure for them is claimed. The iPhone simulator cannot be sealed: only an
+`xcodebuild test` of a fixed shape runs, in the copy, through the copy's own
+`gate.sh simulator`, never planted in code that sends, deletes, stops, signs or
+pairs, only in an app `.swift` source, and not at all on a card that changed the
+project file, a scheme or a package manifest. That run builds and runs the
+card's own code unsealed. Fast tracks and the Delivery Agent's repairs have no second agent and no
+proof.
 
 ## Area leads and banners
 

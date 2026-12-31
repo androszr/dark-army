@@ -59,9 +59,11 @@ Run them as `CLAUDE.md`, *Build and test*, writes them: the covering files
 while you fix, then the whole suite once, queued, on eight workers (a card:
 at its merge).
 
-The suite is expected green. If a test fails and you did not cause it, report
-it rather than working around it; inside a `/buildidea` run `gate.sh classify`
-says whose a red test is (`.claude/skills/buildidea/references/implement.md`).
+Before you write or judge one, read
+`.claude/skills/buildidea/references/good-tests.md`.
+The suite is expected green: report a red test you did not cause, never work
+around it; in a `/buildidea` run `gate.sh classify` says whose it is
+(`.claude/skills/buildidea/references/implement.md`).
 
 ## Conventions
 
