@@ -2163,7 +2163,8 @@ are not in the queue, so the sentence names them beside it ("Also 1 question on
 screen: answer it on the Mac or phone.", `open_asks_for_person`). He never
 states a number himself. One wait is told once: a session still waiting is a
 new `⏳ NEEDS YOU` line only when what it is stopped on changed
-(`chief.ask_ids`). A permission wait's words are `asks permission for <tool>:
+(`chief.ask_ids`). A *may be waiting* line is a guess, not a listed question.
+A permission wait's words are `asks permission for <tool>:
 <command>` (the command on one line, clipped to 110 characters; on a
 channel-relayed ask it is read from `input_preview`, clipped or not, since that
 `description` is the model's own words, used only where no command can be

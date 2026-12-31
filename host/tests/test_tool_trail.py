@@ -289,7 +289,8 @@ def test_helper_journals_over_the_cap_is_no_list_never_a_cut_one(
 
 # --- run_failure_kind: the closed set a run's failures are sorted into ---
 
-@pytest.mark.parametrize("name,text,kind", [
+def test_run_failure_kind_one_case_per_kind():
+    cases = (
     ("Bash", "Permission for this action was denied by the user", "blocked"),
     ("Bash", "<tool_use_error>Blocked: sleep 60 is not allowed", "blocked"),
     ("Read", "<tool_use_error>InputValidationError: bad</tool_use_error>",
@@ -300,10 +301,10 @@ def test_helper_journals_over_the_cap_is_no_list_never_a_cut_one(
     ("Bash", "Exit code 1\nls: nothing: No such file", "shell_exit"),
     ("mcp__dark-army__x", "only Mission Control can file a card", "tool_server"),
     ("Read", "something else broke", "other"),
-])
-def test_run_failure_kind_one_case_per_kind(name, text, kind):
-    assert tt.run_failure_kind(name, text) == kind
-    assert tt.run_failure_kind(name, text) in tt.RUN_FAILURE_KINDS
+    )
+    kinds = [tt.run_failure_kind(name, text) for name, text, _ in cases]
+    assert kinds == [kind for _, _, kind in cases]
+    assert set(kinds) <= set(tt.RUN_FAILURE_KINDS)
 
 
 def test_run_failure_kinds_order_is_pinned_and_failure_class_is_unchanged():
