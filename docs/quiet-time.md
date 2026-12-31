@@ -71,7 +71,7 @@ merge already landing, and the deploy and branch-merge runs listed in
 time (`start_branch_merge`): press it again afterwards. An answer for a paused
 agent is kept and sent at the end.
 
-Dark Army's lines **typed** into a Lead, Support, Delivery or Scout tab (a
+Dark Army's lines **typed** into a Lead, Support, Delivery Agent or Scout Agent tab (a
 hand-off, an answer, a fresh start's notes) would read as the person's prompt,
 so none is typed until the end: a hand-off joins the tab's line without a
 `/clear`, its waiting time not counted (the covered time is taken off each
