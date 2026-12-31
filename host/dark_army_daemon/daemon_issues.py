@@ -157,8 +157,8 @@ class IssueVerbsMixin:
                  for form in _key_forms(str(getattr(api, name, "") or ""))]
         for entry in list((getattr(self, "_channels", None) or {}).values()):
             if isinstance(entry, dict):
-                found.append(entry.get("secret"))
-        return [str(s) for s in found if s]
+                found += _key_forms(str(entry.get("secret") or ""))
+        return found
 
     async def _issue_secrets(self) -> list:
         """The tokens in memory (read on the loop, which owns them) plus the

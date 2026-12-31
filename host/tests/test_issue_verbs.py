@@ -142,8 +142,8 @@ def _bug_cards(store):
 def _plant_keys(monkeypatch, d, root) -> dict:
     """Keys on disk as an agent could paste them: two folders of one project,
     a second project, the relay store, the device store and the analytics
-    file, and the session token in memory, each 32-byte one in every usual
-    spelling. Fake values."""
+    file, and the session token and another session's channel secret in memory,
+    each 32-byte one in every usual spelling. Fake values."""
     second = Path(root).parent / "second"
     planted = {"new": "fake-enrolment-key-new-0001",
                "old": "fake-enrolment-key-old-0002",
@@ -154,7 +154,8 @@ def _plant_keys(monkeypatch, d, root) -> dict:
                "analytics": "fake-analytics-personal-key-07"}
     raw = {name: bytes((i * step + 251) % 256 for i in range(32))
            for name, step in (("channel", 39), ("home", 57),
-                              ("other", 93), ("session", 101))}
+                              ("other", 93), ("session", 101),
+                              ("inbox", 107))}
     b64 = {k: base64.b64encode(v).decode() for k, v in raw.items()}
     assert all("+" in v and "/" in v for v in b64.values())
     for name, value in raw.items():
@@ -170,6 +171,8 @@ def _plant_keys(monkeypatch, d, root) -> dict:
     monkeypatch.setattr(d, "_api", SimpleNamespace(
         token="fake-desk-token-not-32-bytes-08",
         session_token=planted["session_urlsafe"]), raising=False)
+    d._channels[PORT + 1] = {"session_id": "s2",
+                             "secret": planted["inbox_urlsafe"]}
     for folder, rel, name in ((root, enrollment.KEY_RELATIVE, "new"),
                               (root, enrollment.LEGACY_KEY_RELATIVE, "old"),
                               (second, enrollment.KEY_RELATIVE, "other")):
