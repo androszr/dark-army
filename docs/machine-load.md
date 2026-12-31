@@ -209,6 +209,31 @@ taking `main` in conflicts with one, keep `main`'s side and fit the card to it.
   which stood another thread still for 589 ms of a 570 ms call (140 ms with
   the lock released). Not proven: why macOS was slow, or that the two longest
   pauses had this cause.
+- **The live picture asks the disk for nothing.** Each file-system call on the
+  daemon loop gives the interpreter lock away, and with busy helper threads the
+  loop waits up to 5 ms to get it back. Enrolled folders are remembered
+  (`_enrolled_paths`, refreshed off the loop with the checklist) and the three
+  ledgers answer from the held parse while the picture is drawn
+  (`paths.ledgers_held`). A gate reads neither: it looks at the disk afresh.
+  Held by `test_one_picture_asks_the_disk_for_nothing`.
+- **The readable copy is written on a helper** (`ApiServer._state_pretty`): the
+  indenting writer is pure Python. The board goes by reference, because it is
+  never edited in place; every other section leaves the loop as text.
+- Before and after those two, one Mac, 31 Dec 2026, made-up data, back to back
+  while it was busy, so compare the columns (median ms, longest in brackets).
+  File-system calls in one picture: 74 before, 0 after.
+
+  | Busy helpers | 0 | 1 | 2 | 3 |
+  |---|---|---|---|---|
+  | picture, before | 0.7 (1) | 353 (463) | 527 (724) | 373 (1,757) |
+  | picture, after | 0.3 (1) | 0.3 (0) | 0.3 (0) | 0.3 (0) |
+  | picture and frame, before | 4.5 (63) | 208 (416) | 487 (692) | 795 (1,257) |
+  | picture and frame, after | 3.7 (56) | 1.8 (19) | 1.9 (28) | 1.9 (3) |
+  | loop waits during the readable copy, before | 2 (57) | 229 (432) | 636 (872) | 315 (1,088) |
+  | loop waits during the readable copy, after | 4 (41) | 18 (30) | 25 (61) | 33 (85) |
+
+  Not proven: that these two explain every second of the longest freeze
+  (6.4 s), when several jobs ran at once.
 
 ## Two test runs at most
 
