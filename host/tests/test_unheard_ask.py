@@ -98,6 +98,7 @@ class _Machine:
             raise OSError("no table")
         row = daemon_mod.process_table.Row
         return {4242: row(4242, 1, 501, self.started, False),
+                999: row(999, 1, 501, self.started, False),
                 **{pid: row(pid, 4242, 501, self.base, False)
                    for pid in self.children}}
 
@@ -112,6 +113,17 @@ class _Machine:
     def helper_command(self, command="git push origin main"):
         _launched(self.path, "a")
         _call(self.path, "a", command, "t1")
+
+    def main_calls(self, *calls):
+        with (self.path / "s1.jsonl").open("a") as handle:
+            handle.write(json.dumps({
+                "type": "assistant",
+                "timestamp": time.strftime("%Y-%m-%dT%H:%M:%SZ",
+                                           time.gmtime(self.base)),
+                "message": {"content": [
+                    {"type": "tool_use", "id": f"m{i}", "name": name,
+                     "input": args} for i, (name, args) in enumerate(calls)]},
+            }) + "\n")
 
     def look(self, at):
         self.t = at
@@ -133,6 +145,10 @@ class _Machine:
 def test_a_missed_question_shows_and_leaves(tmp_path, monkeypatch):
     m = _Machine(tmp_path, monkeypatch)
     m.helper_command()
+    # Neither is a step: only the helper's own command may be waiting.
+    m.main_calls(("Agent", {"prompt": "push it"}),
+                 ("Bash", {"command": "make serve",
+                           "run_in_background": True}))
     m.daemon._session_states["s1"]["ask_note"] = "an old note"
     assert not m.shown(m.look(160.0))
     assert not m.shown(m.look(179.0))         # two looks, not yet three minutes
@@ -160,8 +176,11 @@ def test_a_missed_question_shows_and_leaves(tmp_path, monkeypatch):
     assert m.daemon._lead_asking("s1") is True
     assert m.daemon._goal_thread_gate_up("s1") is True
     assert asyncio.run(m.daemon._wrap_up_session_now("s1")) == (False, refusal)
+    assert asyncio.run(m.daemon._reply_by_typing("s1", "go")) == (
+        False, refusal)
     # A hand-off to it stays owed: these words are no report.
     m.daemon._agents_snapshot_cache = snapshot
+    assert m.daemon.open_asks_for_person() == (0, 0, 0)   # no known question
     handoffs = m.daemon._chief_state()
     handoffs["delegations"]["s1"] = {"at": time.time(), "tab": "x"}
     assert m.daemon._chief_answers(handoffs, time.time()) == []
@@ -193,6 +212,19 @@ def test_a_missed_question_shows_and_leaves(tmp_path, monkeypatch):
     assert m.events[0][1]["helper"] is True
     assert m.daemon._session_states["s1"]["state"] == "working"
 
+    # Two open steps are counted, never picked from; a long one is cut.
+    long = "git push origin " + "x" * 60
+    _call(tmp_path, "a", long, "t2")
+    _call(tmp_path, "a", "make", "t3")
+    [row] = m.two_looks(230.0)["waiting"]
+    assert row["last_summary"].startswith(
+        "One of its 2 open steps may be waiting for you")
+    _result(tmp_path, "a", "t3")
+    m.look(250.0)
+    [row] = m.look(251.0)["waiting"]
+    assert row["last_summary"].startswith(
+        f'"{long[:47]}…" may be waiting for you')
+
 
 def test_a_listed_question_never_shows_twice(tmp_path, monkeypatch):
     m = _Machine(tmp_path, monkeypatch)
@@ -217,6 +249,11 @@ def test_a_listed_question_never_shows_twice(tmp_path, monkeypatch):
         daemon._pending_questions["s1"] = {"id": "q1", "text": "Which?"}
         return lambda: daemon._pending_questions.pop("s1")
 
+    def notification_card():
+        daemon._active_notifications["s1"] = {
+            "session_id": "s1", "hook": "Notification", "message": "Look"}
+        return lambda: daemon._active_notifications.pop("s1")
+
     def stopped_state():
         state["state"] = "waiting"
         return lambda: state.update(state="working")
@@ -235,7 +272,11 @@ def test_a_listed_question_never_shows_twice(tmp_path, monkeypatch):
     silent(restored_row, 250.0)
     silent(held_question, 300.0)
     silent(stopped_state, 350.0)
-    assert m.shown(m.two_looks(400.0))
+    silent(notification_card, 400.0)
+    assert m.shown(m.two_looks(450.0))
+    daemon._forget_session("s1")
+    assert m.events[-1][0] == "unheard_ask_ended"
+    assert m.events[-1][1]["how"] == "session_ended"
 
 
 def test_doubt_shows_nothing(tmp_path, monkeypatch):
