@@ -66,6 +66,12 @@ _EITHER = frozenset(("one", "pick", "choose", "just"))
 _COURTESY = frozenset(("cheers", "go ahead", "that's it", "thats it",
                        "no rush", "no problem", "no worries", "don't worry",
                        "dont worry"))
+#: What a reply to "is that for question 5?" may hold beside its numbers.
+_CONFIRMING = (_YES | _DENY | _BULK | frozenset("""please pls thanks thank you
+    for to on and the of them it that this one ones just question questions
+    number do that's it's right correct""".split()))
+#: What a person does to a question they name loosely, listed or not.
+_ACTS = _VERBS | frozenset("leave stop cancel forget".split())
 #: Every character the word reader can account for. Anything else in a reply
 #: may change what it means, so no risky pick from it counts at once.
 _ACCOUNTED = frozenset(string.ascii_letters + string.digits +
@@ -394,19 +400,43 @@ def _unsound(line: _Line, listed: dict, named: list, pre: list,
     return False
 
 
-def _second(number: int, words: list, listed: dict) -> bool:
-    """`6 yes, not 5`: another listed number after a yes, a no or an also."""
-    turned = False
-    for word in words:
-        if turned and word.isdigit() and int(word) != number \
-                and int(word) in listed:
+def _chooses(after: list, entry: dict) -> bool:
+    """Whether the words after a number answer that question: a denial, one
+    of its choices in words, or a choice's letter."""
+    if after[:1] == ["option"]:
+        after = after[1:]
+    if not after:
+        return False
+    if after[0] in _DENY:
+        return True
+    options = entry.get("options") or []
+    parts = entry.get("questions") or []
+    # A bare "a" with more after it is the article: "wait 2 a day".
+    if re.fullmatch(r"[a-d]{1,4}", after[0]) and (
+            after[0] != "a" or all(w in _AFTER for w in after[1:])):
+        if parts and len(after[0]) == len(parts):
             return True
+        if len(after[0]) == 1 and ord(after[0]) - ord("a") < len(options):
+            return True
+    return bool(options) and any(_fit(after[:end], options)
+                                 for end in range(1, len(after) + 1))
+
+
+def _second(number: int, words: list, listed: dict) -> int:
+    """Another listed number inside one question's words that is meant for
+    itself: after a yes, a no or an also (`6 yes, not 5`), or followed by one
+    of its choices (`3 blue 1 no`). Else 0."""
+    turned = False
+    for index, word in enumerate(words):
+        if word.isdigit() and int(word) != number and int(word) in listed:
+            if turned or _chooses(words[index + 1:], listed[int(word)]):
+                return int(word)
         turned = turned or word in _YES or word in _DENY or word == "also"
-    return False
+    return 0
 
 
 def _numbered(line: _Line, listed: dict, named: list) -> tuple:
-    done, waiting = [], []
+    done, waiting, also = [], [], []
     pre = _tokens(line.low[:named[0][0]])
     extra = tuple(w for w in _content(pre) if w not in _BULK)
     if extra and all(w in ("ok", "okay") for w in extra) and re.search(
@@ -424,19 +454,21 @@ def _numbered(line: _Line, listed: dict, named: list) -> tuple:
     def settle(item, words, own, colon):
         start, end, number, letters, after = item
         entry = listed[number]
+        pick = ask = None
         if letters and not (entry.get("options") or entry.get("questions")):
             # Letters are never read out of a question without options.
             own = line.typed(after, bounds[start])
             words, letters = _tokens(own), ""
             if own:
-                done.append((number, _pick(number, text=own, stated=True,
-                                           words=own.lower()), None, words))
-                return
-        pick, ask = _for_question(
-            number, entry, letters=letters, words=lead + words, own=own,
-            colon=colon, extra=extra)
-        if _second(number, words, listed):
+                pick = _pick(number, text=own, stated=True, words=own.lower())
+        if pick is None:
+            pick, ask = _for_question(
+                number, entry, letters=letters, words=lead + words, own=own,
+                colon=colon, extra=extra)
+        other = _second(number, words, listed)
+        if other:
             pick, ask = None, _ask("choice", [number], own)
+            also.append(other)
         done.append((number, pick, ask, words))
 
     bounds = {item[0]: (named[i + 1][0] if i + 1 < len(named)
@@ -471,6 +503,9 @@ def _numbered(line: _Line, listed: dict, named: list) -> tuple:
             asks.append(ask or _ask("choice", [number]))
         # Words nothing took: no later number can be trusted.
         spoiled = spoiled or bool(ask and _content(words))
+    # The other number typed inside those words is asked about too.
+    asked = {n for a in asks for n in a["numbers"]}
+    asks += [_ask("choice", [n]) for n in sorted(set(also) - asked)]
     return picks, asks
 
 
@@ -581,23 +616,78 @@ def _one_line(text: str, listed: dict) -> Reading:
             asks = [_ask("which", _free(listed) or list(listed),
                          line.typed(0, len(line.low)))]
         return Reading(asks=asks, numbered=bool(named))
+    words = _tokens(line.low)
+
+    def about(numbers) -> Reading:
+        """"Is that for question 5?": a yes to it applies these words, so a
+        line that turns something down is never answered by a bare yes."""
+        return Reading(asks=[_ask("which", numbers,
+                                  line.typed(0, len(line.low)))],
+                       numbered=True)
+
     if named:
         picks, more = _numbered(line, listed, named)
+        pre = set(_tokens(line.low[:named[0][0]]))
+        # "do not merge question 2": turned down before the number.
+        if more and not picks and not asks and (
+                pre & (_DENY - _NO) or (pre & _NO and pre & _VERBS)):
+            return about(sorted({item[2] for item in named} | {
+                int(w) for w in words if w.isdigit() and int(w) in listed}))
         return Reading(picks=picks, asks=asks + more, numbered=True)
     if unknown:
         return Reading(asks=asks, numbered=True)
-    meant = _meant(_content(_tokens(line.low)), listed)
+    spoken = sorted({int(w) for w in words
+                     if w.isdigit() and int(w) in listed})
+    denies = bool(_DENY & set(words))
+    turned = denies or bool(words) and words[0] in _RETRACTS
+
+    meant = _meant(_content(words), listed)
     if meant:
+        if turned:
+            return about(spoken)
         # "skip 5": that question is meant, and nothing says what.
         return Reading(asks=[_ask("choice", [meant])], numbered=True)
     picks, more = _unnumbered(line, listed)
-    spoken = sorted({int(w) for w in _tokens(line.low)
-                     if w.isdigit() and int(w) in listed})
-    if spoken and more and not picks and _tokens(line.low)[0] in _RETRACTS:
-        # "leave 5 alone": the question it names is the one asked about.
-        return Reading(asks=[_ask("choice", [n]) for n in spoken],
-                       numbered=True)
+    targets = {p["number"] for p in picks} | {n for a in more
+                                              for n in a["numbers"]}
+    if spoken and targets:
+        # The number typed is the one asked about, never another question.
+        foreign = not _BULK & set(words) and targets - set(spoken)
+        if foreign or (turned and more and not picks):
+            return about(spoken)
+    elif turned and more and not picks:
+        for index, word in enumerate(words):
+            before = [w for w in words[:index] if w not in
+                      ("card", "number", "question", "the", "no", "pr", "do")]
+            if word.isdigit() and before and before[-1] in _ACTS | {"not"}:
+                # An unlisted number is never taken for another question.
+                return Reading(asks=[_ask("unknown", [int(word)])],
+                               numbered=True)
     return Reading(picks=picks, asks=more)
+
+
+def _reply_words(line: _Line) -> list:
+    """The words of a reply without the parts that only keep company."""
+    parts = [_tokens(part) for part in re.split(r"[\n,;.!]+", line.low)]
+    kept = [p for p in parts if p and " ".join(p) not in _COURTESY]
+    return [w for part in kept or parts for w in part]
+
+
+def _own_choice(line: _Line, listed: dict, numbers: list) -> bool:
+    """Whether a reply says for itself what to choose: a letter on a number,
+    a number with a no after it, or a word of the choices of a question asked
+    about or typed. `5 yes` is a yes to the question asked, not a choice."""
+    words = _tokens(line.low)
+    if any(item[3] for item in _codes(line, listed)[0]):
+        return True
+    if any(a.isdigit() and int(a) in listed and b in _NO
+           for a, b in zip(words, words[1:])):
+        return True
+    about = set(numbers) | {int(w) for w in words
+                            if w.isdigit() and int(w) in listed}
+    labels = {w for n in about for o in listed[n].get("options") or []
+              for w in _tokens(o.get("label"))}
+    return bool((labels - _CONFIRMING - _FILLER) & set(words))
 
 
 def _filled(text: str, listed: dict, pending: dict) -> Optional[Reading]:
@@ -609,19 +699,40 @@ def _filled(text: str, listed: dict, pending: dict) -> Optional[Reading]:
     if not numbers or not words:
         return None
     if pending["kind"] == "which":
-        digits = [int(w) for w in words if w.isdigit()]
-        left = [w for w in _content(words)
-                if not w.isdigit() and w not in _BULK]
-        if left:
+        words = _reply_words(line)
+        digits = {int(w) for w in words if w.isdigit()}
+        said = set(words)
+        yes, deny = bool(said & _YES), bool(said & _DENY)
+        bulk = said & _BULK
+        if ("?" in line.low or not (yes or deny or bulk or digits)
+                or _own_choice(line, listed, numbers)):
             return None
+        # A reply made only of these, or one that opens with a yes or a no,
+        # answers the question asked: "yes it is", "yes, that is for 5".
+        only = all(w in _CONFIRMING or w in _FILLER or w.isdigit()
+                   for w in words)
+        clear = only and digits <= set(numbers)
+        if not (yes or deny):
+            if not clear:
+                return None
+        elif not (only or words[0] in _YES | _NO):
+            return None
+        if deny:
+            return Reading()
         if digits:
             targets = [n for n in numbers if n in digits]
-        elif "both" in words:
+        elif "both" in bulk:
             targets = numbers if len(numbers) == 2 else []
+        elif bulk or len(numbers) == 1:
+            targets = numbers
         else:
-            targets = numbers if any(w in _BULK for w in words) else []
-        if not targets:
-            return None
+            targets = []
+        if not clear or not targets or (
+                len(targets) > 1 and said & _EITHER and not digits):
+            if not yes:
+                return None
+            again = sorted(set(numbers) | (digits & set(listed)))
+            return Reading(asks=[_ask("which", again, pending["words"])])
         before = _Line(pending["words"])
         out = Reading()
         for number in targets:
@@ -655,6 +766,39 @@ def _filled(text: str, listed: dict, pending: dict) -> Optional[Reading]:
     return Reading(asks=[ask])
 
 
+def _split(whole: str, listed: dict, pending: dict) -> Optional[Reading]:
+    """A reply of several lines where some answer the question asked back and
+    the others say more (`yes`, then `3 small`), else None."""
+    answers, others = [], []
+    if any(" ".join(_tokens(_Line(p).low)) in _TAKEBACK
+           for p in whole.splitlines()):
+        return Reading(takeback=True)      # "yes", then "hold on"
+    for part in whole.splitlines():
+        words = _tokens(_Line(part).low)
+        if not part.strip() or " ".join(words) in _COURTESY:
+            continue
+        fits = _filled(part, listed, pending) is not None
+        (answers if fits else others).append(part)
+    head = _filled("\n".join(answers), listed, pending) if answers else None
+    if head is None or not others:
+        return None
+    for part in others:
+        got = _one_line(part, listed)
+        if not (got.picks or got.numbered):
+            # "yes", then "but only tomorrow": nothing is applied.
+            return Reading(asks=[_ask(
+                "which", [n for n in pending["numbers"] if n in listed],
+                pending["words"])])
+    tail = read("\n".join(others), listed)
+    spoken = {p["number"] for p in tail.picks} | {
+        n for a in tail.asks for n in a["numbers"]}
+    tail.picks = [p for p in head.picks
+                  if p["number"] not in spoken] + tail.picks
+    tail.asks = head.asks + tail.asks
+    tail.numbered, tail.voids, tail.courtesy = True, False, False
+    return tail
+
+
 def read(text: str, listed: dict, pending: Optional[dict] = None) -> Reading:
     """The person's line(s) over `listed` (`{number: entry}`). `pending` is the
     one question asked back, for the next line only."""
@@ -662,9 +806,17 @@ def read(text: str, listed: dict, pending: Optional[dict] = None) -> Reading:
     folded = " ".join(_tokens(_Line(whole).low))
     if folded in _TAKEBACK:
         return Reading(takeback=True)
+    doubted = False
     if pending:
-        filled = _filled(whole, listed, pending)
+        which = pending["kind"] == "which"
+        # A yes to the question asked back never counts at once: the earlier
+        # words may have turned it down in any words at all.
+        doubted = which and bool(_YES & set(_tokens(whole)))
+        filled = _split(whole, listed, pending) if which else None
+        if filled is None:
+            filled = _filled(whole, listed, pending)
         if filled is not None:
+            filled.doubt = filled.doubt or doubted
             return filled
     out, order, clashed = Reading(), {}, set()
     out.doubt = (any(c not in _ACCOUNTED for c in whole)
@@ -674,6 +826,7 @@ def read(text: str, listed: dict, pending: Optional[dict] = None) -> Reading:
     out.courtesy = bool(lines) and all(
         " ".join(words) in _COURTESY for _part, words in lines)
     own_pick = retracting = unread = False
+    about: set = set()
     for part, words in lines:
         if " ".join(words) in _TAKEBACK:
             order.clear()
@@ -693,8 +846,11 @@ def read(text: str, listed: dict, pending: Optional[dict] = None) -> Reading:
             stood = set(order) | {n for a in out.asks for n in a["numbers"]}
             order.clear()
             clashed.clear()
-            out.asks = [_ask("choice", [n]) for n in sorted(stood)
-                        if n in listed]
+            # "Is that for question 5?" stays that question.
+            kept = [a for a in out.asks
+                    if a["kind"] == "which" and set(a["numbers"]) <= about]
+            out.asks = kept + [_ask("choice", [n])
+                               for n in sorted(stood - about) if n in listed]
             out.doubt = True
             continue
         own_pick = own_pick or (own and bool(got.picks or got.numbered))
@@ -705,9 +861,14 @@ def read(text: str, listed: dict, pending: Optional[dict] = None) -> Reading:
             out.doubt = True
         out.numbered = out.numbered or got.numbered
         out.asks += got.asks
+        if got.numbered:
+            about |= {n for a in got.asks if a["kind"] == "which"
+                      for n in a["numbers"]}
         for pick in got.picks:
             number = pick["number"]
             if not got.numbered:
+                if number in about:
+                    continue           # "do not merge 5", then "yes"
                 # A later answer with no number wins.
                 order[number] = pick
                 clashed.discard(number)
@@ -723,13 +884,13 @@ def read(text: str, listed: dict, pending: Optional[dict] = None) -> Reading:
         out.doubt = True               # "5A, 6A, pick one"
     out.voids = (not out.takeback and not own_pick
                  and (retracting or unread))
-    out.doubt = out.doubt or bool(out.asks or clashed)
+    out.doubt = out.doubt or doubted or bool(out.asks or clashed)
     asked = {n for a in out.asks if a["kind"] == "choice"
              for n in a["numbers"]}
     out.asks += [_ask("choice", [n]) for n in sorted(clashed - asked)]
     asked = {n for a in out.asks if a["kind"] == "choice"
              for n in a["numbers"]}
-    out.picks = [p for n, p in order.items() if n not in asked]
+    out.picks = [p for n, p in order.items() if n not in asked | about]
     return out
 
 

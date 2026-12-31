@@ -2058,7 +2058,10 @@ meant). Every word of a line with numbers has to belong to one question: words b
 before the first number and between numbers, a part ending in `to`, `for`,
 `on`, `not`, `but`, `unless`, `or` and the like before the next number, or a
 bare number with words inside an `N:` answer leave the whole line unread, and
-words one question could not take leave the later ones unread. A later line
+words one question could not take leave the later ones unread. Another listed
+number inside one question's words, followed by one of its choices or after a
+yes or a no, a letter or a denial (`3 blue 1 no`, `1 blue 2 b`), sends
+nothing and asks about both. A later line
 with no number that denies or cannot be read and answers nothing of its own
 turns the picks not yet done back into a question; held answers stay, and
 courtesy changes nothing. Only the exact whole-line takeback clears both. An
@@ -2082,13 +2085,24 @@ the words after its number verbatim. `all`, `both` and `every` cover each
 question shown (`both` needs exactly two, listed or fitting); a question without
 options takes "as you recommend" then only if it says "recommend". A card's
 question in such a reply takes the press. With no number, the one question
-listed or the one whose option fits; else *which*. Dark Army's own instructions
+listed or the one whose option fits; else *which*. A listed number typed loosely
+(`do not merge 5`) is the one asked about, never another question, and a line
+that turns something down is asked as *which*, so a bare yes applies those
+words rather than picking Yes. Dark Army's own instructions
 typed back are never an answer. One unclear part never voids the clear ones.
 
 **Asking back.** One short question for the whole reply, choices in words. The
 next line alone may fill it: `both`, `all` or numbers for *which*, `yes` or a
-letter for *choice*. If that is unclear too, the question stays open and one
-press on the Mac or iPhone answers it.
+letter for *choice*. A reply to *which* that opens with yes or no, or is made only of yes or no
+words, numbers, `both`, `all` and courtesy, answers that question and is never a
+new reply, unless it names its own choice (a letter, a number with no after it,
+a choice's word). A yes applies the earlier words to the question
+named (by its number or `both` where several were), a yes that says more or
+names none of several leaves them open, and a no answers nothing. Lines that
+answer the question are taken for it and the others read as usual. No reply to
+*which* holding a yes raises anything at once. If
+it is still unclear, the question stays open and one press on the Mac or iPhone
+answers it.
 
 **After every reply** one plain line per question says what was taken and what
 was done (`47. ...: “Yes, raise it”. Done.`), or what one press will do.

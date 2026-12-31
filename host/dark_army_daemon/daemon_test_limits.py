@@ -3,7 +3,7 @@
 `TestLimitsMixin` turns the line `tools/suite_budget.py ask-raise` prints into
 one question in the person's queue, in Dark Army's own words, and remembers a
 press on its first answer, or the person's own line in the Chief Agent's chat
-(`docs/chief-agent.md`, *A test limit in the chat*). A merge check is handed the raises of its own card
+(`docs/chief-agent.md`, *Risky ones*). A merge check is handed the raises of its own card
 from this memory, never from anything in the branch, and the tool there counts
 the change again: other tests, or more than was named, stay red. A landed
 branch uses its yes up. A branch without a card has no landing of Dark Army's,

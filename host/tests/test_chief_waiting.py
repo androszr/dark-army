@@ -2140,6 +2140,16 @@ async def test_the_same_replies_from_dark_armys_own_chat(
     assert c.card.await_args.args[:2] == ("c3", "A")
     await want("4 - go as your reco.", (4,))
     assert c.card.await_args.args[:2] == ("c4", "go as your reco.")
+    # A yes to the question asked back, after a refusal, raises nothing alone.
+    done, _held, text = await _outcome(
+        c, "do not raise 5", own=True, then="yes, that is for 5")
+    assert done == [], text
+    done, _held, text = await _outcome(
+        c, "leave 5", own=True, then="for 5, yes")
+    assert done == [], text
+    done, _held, text = await _outcome(
+        c, "hold off on that", own=True, then="5: yes")
+    assert done == [], text
     await asks("yes raise it", "question 5", "question 6", "or both")
     await want("both yes", (), (5, 6))
     await want("all as you recommend", (), (3, 4, 5, 6))
@@ -2320,6 +2330,82 @@ def test_plain_words_are_read_by_fixed_rules():
     unseen = "2: a\u17b4\u17b5\u180b\u180c\u180d\u180f\U0001d159b"
     assert read(unseen, many).picks[0]["text"] == "ab"
     silent("6 yes and also 5")
+
+    def asked(line, *numbers, listed=many):
+        got = read(line, listed)
+        assert not got.picks, (line, got.picks)
+        assert [a["numbers"] for a in got.asks] == [[n] for n in numbers], line
+
+    # Another number with one of its choices is never sent as words.
+    asked("3 blue 6 no", 3, 6)
+    asked("6 no 3 blue", 6, 3)
+    asked("3 Orion 5 yes", 3, 5)
+    asked("5 yes 3 Orion", 5, 3)
+
+    def then(line, reply, listed):
+        """The line, the one question asked back, and the reply to it."""
+        ask = read(line, listed).asks[0]
+        return ask["numbers"], read(reply, listed, {
+            "kind": ask["kind"], "numbers": ask["numbers"],
+            "words": ask["words"]})
+
+    archive = {1: ship, 2: free}
+    numbers, got = then("Archive", "yes", archive)
+    assert numbers == [2]
+    assert [(p["number"], p["text"]) for p in got.picks] == [(2, "Archive")]
+    _numbers, got = then("Archive", "no", archive)
+    assert got.picks == got.asks == []
+    merge = {5: _MORNING_LIST[6],
+             7: {"options": [], "question": "Merge it now?"}}
+    numbers, got = then("do not merge 5", "yes", merge)
+    assert numbers == [5] and got.picks == []
+    assert then("don't merge question 5", "yes", merge)[1].picks == []
+    assert then("do not raise 5", "yes, for 5\ncheers",
+                _MORNING_LIST)[1].picks == []
+    assert then("yes raise it", "yes, both", _MORNING_LIST)[1].picks[0][
+        "stated"] is False
+    got = then("yes raise it", "no, both\ngo ahead", _MORNING_LIST)[1]
+    assert got.picks == got.asks == []
+    assert read("do not merge 5\nyes", merge).asks[0]["numbers"] == [5]
+    assert read("do not merge 5\nno", merge).asks[0]["kind"] == "which"
+    for_2 = then("Archive", "yes it is", archive)[1].picks
+    assert then("Archive", "yes, go with it", archive)[1].picks == for_2
+    assert [p["number"] for p in for_2] == [2]
+    got = then("Archive", "yes\n2 later", archive)[1]
+    assert [p["text"] for p in got.picks] == ["later"]
+    got = then("Archive", "yes\nbut only tomorrow", archive)[1]
+    assert got.picks == [] and got.asks
+    three = {1: ship, 2: free, 3: {"options": [{"label": "Orion"}]}}
+    def numbers_of(reply):
+        return [p["number"] for p in then("Archive", reply, three)[1].picks]
+
+    assert numbers_of("yes\n3 Orion") == [2, 3]
+    assert numbers_of("3 Orion\nyes") == [2, 3]
+    assert numbers_of("no\n3 Orion") == [3]
+    assert then("Archive", "yes\nhold on", {**three, 1: ship})[1].picks == []
+    assert then("Archive", "yes\nno wait", three)[1].takeback
+    no = then("do not raise 5", "yes, that is for 5", _MORNING_LIST)[1]
+    also = then("do not raise 5", "yes, question 5 it is", _MORNING_LIST)[1]
+    assert no.picks == also.picks == []
+    got = then("don't raise it", "yes, 5 and 6", _MORNING_LIST)[1]
+    assert got.picks == [] and got.asks
+    assert then("do not raise 5", "actually yes", _MORNING_LIST)[1].doubt
+    assert [p["number"] for p in then(
+        "do not raise 5", "6 no", _MORNING_LIST)[1].picks] == [6]
+    assert read("7 wait 2 a day", {2: _MORNING_LIST[6], 7: free}).picks[0][
+        "text"] == "wait 2 a day"
+    assert read("do not merge 5 and 7", merge).asks[0]["numbers"] == [5, 7]
+    assert read("do not merge the 9", merge).asks[0]["kind"] == "unknown"
+    assert read("leave card 9 alone", merge).asks[0]["kind"] == "unknown"
+    asked("3 Orion 5 A", 3, 5)
+    assert read("do not merge 9", merge).asks[0] == {
+        "kind": "unknown", "numbers": [9], "words": ""}
+    assert read("5 yes\ndo not merge 5", merge).picks == []
+    numbers, got = then("yes raise it", "yes", _MORNING_LIST)
+    assert numbers == [5, 6] and got.picks == []
+    assert got.asks[0]["numbers"] == [5, 6]
+    _numbers, got = then("yes raise it", "no", _MORNING_LIST)
+    assert got.picks == got.asks == []
     assert read("2: a\ufe0f\u3164\u2800\u034fb", many).picks[0]["text"] == "ab"
     # A number named with nothing to say about it is asked about.
     assert read("ok 5", many).asks[0]["numbers"] == [5]
@@ -2528,6 +2614,7 @@ async def test_a_confirming_entry_survives_a_restart_and_no_agent_can_reach_it(
     suggested = "Just reply 6 yes and it is done."
     assert chief_waiting.named_words("yes", suggested, (), 6)
     assert not chief_waiting.named_words("yes", "yes, it is", (), 6)
+    await c.d._chief_saves_done()           # or a late save overwrites it
     (tmp_path / "queue.json").write_text('{"items": [], "confirm": 7}')
     assert chief.load_confirm(tmp_path / "queue.json") is None
     assert chief_confirm.clean({"at": 1, "members": [{"ask_id": 3}]}) is None
