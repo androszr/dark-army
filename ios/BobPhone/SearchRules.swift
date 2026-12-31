@@ -10,6 +10,11 @@ enum SearchRules {
     static let cap = 8
     static let weekSeconds: Double = 7 * 86400
 
+    /// Calls of `search` and titles asked whether they hold the words, for
+    /// the tests: an empty field searches nothing, and a sort asks each row once.
+    nonisolated(unsafe) static private(set) var searches = 0
+    nonisolated(unsafe) static private(set) var titlesAsked = 0
+
     enum Chip: String, CaseIterable {
         case everything, waiting, mine, week
 
@@ -73,6 +78,7 @@ enum SearchRules {
     static func search(query: String, chip: Chip, cards: [Card], agents: [Agent],
                        plans: [PlanRow], reports: [ScoutReportRow],
                        hits: ScoutReportIndex, now: Double) -> Results {
+        searches += 1
         guard ListSearch.isSearching(query) else { return Results() }
         let byId = Dictionary(cards.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
         let floor = now - weekSeconds
@@ -125,17 +131,22 @@ enum SearchRules {
             docs: ordered(docs, query: query, title: \.title, when: \.writtenAt))
     }
 
-    /// Title matches first, then the rest, newest first in each.
+    /// Title matches first, then the rest, newest first in each, then the
+    /// given order. Each row is asked once, before the sort: asked inside the
+    /// comparator, a thousand results took about forty thousand questions.
     private static func ordered<Row>(_ rows: [Row], query: String, title: (Row) -> String,
                                      when: (Row) -> Double) -> [Row] {
-        rows.enumerated().sorted { lhs, rhs in
-            let l = ListSearch.matches(query: query, fields: [title(lhs.element)])
-            let r = ListSearch.matches(query: query, fields: [title(rhs.element)])
-            if l != r { return l }
-            let a = when(lhs.element), b = when(rhs.element)
-            if a != b { return a > b }
+        rows.enumerated().map { offset, row in
+            titlesAsked += 1
+            return (offset: offset, row: row, when: when(row),
+                    titled: ListSearch.matches(query: query, fields: [title(row)]))
+        }
+        .sorted { lhs, rhs in
+            if lhs.titled != rhs.titled { return lhs.titled }
+            if lhs.when != rhs.when { return lhs.when > rhs.when }
             return lhs.offset < rhs.offset
-        }.map(\.element)
+        }
+        .map(\.row)
     }
 
     /// The column a result names, in the Board's own words: a queued card

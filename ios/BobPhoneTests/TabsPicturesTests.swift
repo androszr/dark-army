@@ -286,13 +286,15 @@ final class TabsPicturesTests: XCTestCase {
 
     // MARK: - a lock right after typing in Search
 
+    private final class GlassSwitch: ObservableObject { @Published var solid = false }
+
     /// The app's own root, cut to the two branches a lock moves between, on
     /// the real `LockGate`. Glass as shipped unless `DARK_ARMY_LOCK_LOOK` is
     /// `solid`.
     private struct AppLock: View {
         @ObservedObject var lock: LockGate
         let client: PhoneClient
-        let solid: Bool
+        @ObservedObject var glass: GlassSwitch
         @State private var decryptFeedback = DecryptFeedback()
 
         var body: some View {
@@ -304,7 +306,7 @@ final class TabsPicturesTests: XCTestCase {
                 }
             }
             .environment(\.decryptFeedback, decryptFeedback)
-            .environment(\.signalGlassAllowed, !solid)
+            .environment(\.signalGlassAllowed, !glass.solid)
             .preferredColorScheme(.dark)
             .background(Theme.bg)
         }
@@ -324,15 +326,29 @@ final class TabsPicturesTests: XCTestCase {
     }
 
     /// The app unlocked, on Search, three letters typed and the keyboard up.
-    private func typeInSearch(_ body: (LockGate, UIWindow, UISearchTextField) throws -> Void) throws {
+    /// The board holds 300 more made-up cards the three letters find. Nothing
+    /// is searched before the first letter, and each letter searches once or
+    /// twice.
+    private func typeInSearch(
+        _ body: (LockGate, UIWindow, UISearchTextField, GlassSwitch) throws -> Void) throws {
         let solid = ProcessInfo.processInfo.environment["DARK_ARMY_LOCK_LOOK"] == "solid"
         print("ZZLOCK look: \(solid ? "solid" : "glass")")
         let client = PhoneClient()
         client.snapshot = try DemoShotsTests.mainFrame()
         client.status = .live
+        let sample = try XCTUnwrap(client.snapshot.board.cards.first)
+        client.snapshot.board.cards += (0..<300).map { number in
+            var card = sample
+            card.id = "trail-\(number)"
+            card.title = "Trail \(number)"
+            return card
+        }
         let lock = LockGate()
         lock.unlocked = true
-        let window = try show(AppLock(lock: lock, client: client, solid: solid), scheme: .dark)
+        let glass = GlassSwitch()
+        glass.solid = solid
+        let unsearched = SearchRules.searches
+        let window = try show(AppLock(lock: lock, client: client, glass: glass), scheme: .dark)
         defer { close(window) }
         func fields(_ view: UIView) -> [UISearchTextField] {
             (view as? UISearchTextField).map { [$0] } ?? view.subviews.flatMap(fields)
@@ -348,17 +364,27 @@ final class TabsPicturesTests: XCTestCase {
         XCTAssertTrue(field.isFirstResponder || field.becomeFirstResponder())
         wait(upTo: 20) { field.isFirstResponder && searchIsOpen(window) }
         wait(1.0)
+        // A check-in that changed nothing draws the page again.
+        client.snapshot = client.snapshot
+        wait(0.3)
+        XCTAssertEqual(SearchRules.searches - unsearched, 0, "searched with nothing typed")
         for letter in ["t", "r", "a"] {
+            let before = SearchRules.searches
             field.insertText(letter)
+            // Until it is so: a CI runner is slower than a Mac. Then a moment
+            // for any further search the letter causes.
+            wait(upTo: 20) { SearchRules.searches > before }
             wait(0.15)
+            let made = SearchRules.searches - before
+            XCTAssertTrue((1...2).contains(made), "\(letter): \(made) searches")
         }
         XCTAssertTrue(field.isFirstResponder)
         XCTAssertTrue(field.text?.hasSuffix("tra") == true, "typed: \(field.text ?? "")")
-        try body(lock, window, field)
+        try body(lock, window, field, glass)
     }
 
     private func lockAfterTyping(dropKeyboard: Bool) throws {
-        try typeInSearch { lock, window, field in
+        try typeInSearch { lock, window, field, _ in
             if dropKeyboard {
                 field.resignFirstResponder()
                 wait(0.05)
@@ -372,27 +398,74 @@ final class TabsPicturesTests: XCTestCase {
         }
     }
 
+    /// The element a screen reader would press, by the start of its words.
+    private func spoken(_ prefix: String, in element: Any) -> NSObject? {
+        var found: NSObject?
+        BoardStageScreenTests.elements(element) { object in
+            if found == nil, object.accessibilityLabel?.hasPrefix(prefix) == true,
+               object.accessibilityTraits.contains(.button) { found = object }
+        }
+        return found
+    }
+
+    private func tabBar(under controller: UIViewController?) -> UITabBarController? {
+        guard let controller else { return nil }
+        if let found = controller as? UITabBarController { return found }
+        return controller.children.lazy.compactMap { self.tabBar(under: $0) }.first
+    }
+
+    /// Words typed over hundreds of results: *Show all* builds only the rows
+    /// near the screen. The bar turning solid leaves the tabs standing (built
+    /// anew under an open search, UIKit crashes). A lock then ends the search
+    /// in the same turn, and, though ending a search can send the tab bar back
+    /// to the earlier tab, the saved place still says Search.
     func testALockWhileTypingInSearch() throws {
-        try lockAfterTyping(dropKeyboard: false)
+        let place = PhonePlaceStore.shared
+        place.adopt(identity: "lock-from-search-test")
+        defer { place.forget() }
+        let wasSpoken = SpokenScreen.set(true)
+        defer { SpokenScreen.set(wasSpoken ?? false) }
+        try typeInSearch { lock, window, field, glass in
+            // The button stands under the eight rows, past the keyboard.
+            let page = try XCTUnwrap(scrolls(in: window)
+                .filter { $0.contentSize.height > $0.contentSize.width }
+                .max { $0.contentSize.height < $1.contentSize.height })
+            SpokenScreen.wait {
+                if spoken("Show all 3", in: window) != nil { return true }
+                let end = max(0, page.contentSize.height - page.bounds.height
+                              + page.adjustedContentInset.bottom)
+                page.setContentOffset(CGPoint(x: 0, y: min(end, page.contentOffset.y + 120)),
+                                      animated: false)
+                return false
+            }
+            wait(0.5)
+            let button = try XCTUnwrap(spoken("Show all 3", in: window), "no Show all")
+            let built = SearchView.rowsBuilt
+            XCTAssertTrue(button.accessibilityActivate())
+            wait(1.5)
+            let drawn = SearchView.rowsBuilt - built
+            XCTAssertGreaterThan(drawn, 8, "Show all drew nothing more")
+            XCTAssertLessThanOrEqual(drawn, 40, "rows built far off the screen")
+            let tabs = try XCTUnwrap(tabBar(under: window.rootViewController))
+            glass.solid.toggle()
+            wait(1.0)
+            XCTAssertTrue(tabBar(under: window.rootViewController) === tabs,
+                          "the tabs were built anew under an open search")
+            place.flushNow()
+            XCTAssertEqual(place.record?.tab, "search")
+            XCTAssertTrue(searchIsOpen(window), "no search was open to end")
+            XCTAssertTrue(field.isFirstResponder, "the keyboard was down before the lock")
+            lock.lock()
+            // No wait: the lock and the end of the search are one turn.
+            XCTAssertFalse(lock.unlocked)
+            XCTAssertFalse(searchIsOpen(window), "a search was still open when lock() returned")
+            wait(1.5)
+            XCTAssertEqual(place.record?.tab, "search")
+        }
     }
 
     func testALockJustAfterTheSearchKeyboardDrops() throws {
         try lockAfterTyping(dropKeyboard: true)
-    }
-
-    /// Ending a search can send the tab bar back to the earlier tab; the
-    /// saved place must still say Search.
-    func testALockFromSearchKeepsThePlace() throws {
-        let place = PhonePlaceStore.shared
-        place.adopt(identity: "lock-from-search-test")
-        defer { place.forget() }
-        try typeInSearch { lock, _, _ in
-            place.flushNow()
-            XCTAssertEqual(place.record?.tab, "search")
-            lock.lock()
-            wait(1.5)
-            XCTAssertEqual(place.record?.tab, "search")
-        }
     }
 
     // MARK: - where a project press lands

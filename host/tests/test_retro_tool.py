@@ -41,6 +41,10 @@ def test_figures_from_synthetic_inputs():
     assert fig["cost_per_phase"]["phases"]["build"]["USD"] == {"total": 6.0, "runs": 2}
     assert fig["cost_per_phase"]["coverage"] == {"complete": 1, "partial": 1}
     assert fig["rework_rate"] == {"value": 0.25, "n": 4}
+    assert retro.is_unavailable(fig["tests_proven_share"])
+    proven = {"new": 8, "before": 5, "planted": 1}
+    shown = _figs([dict(_row(), test_proof=proven), _row()])
+    assert shown["tests_proven_share"] == {"value": 0.75, "n": 8}
 
 
 def test_a_failed_outcomes_fetch_is_unavailable_never_zero():

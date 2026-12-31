@@ -42,11 +42,15 @@ never a failed close, so nothing here raises past `main`.
   `{"functions", "files"}`: test functions added minus removed, and new test
   files, between `pre-ship-head.txt` and the tree. A row without either key
   means "not recorded", never "none".
+* `test_proof` is what `proof.py report` wrote in the scratch folder, numbers
+  only (`new`, `before`, `planted`, `weak`, `not_proven`, `mistakes`,
+  `caught`, `seconds`, plus `first_weak` and `survived` over the whole run); absent when the card had no proof, never zeros.
 """
 
 from __future__ import annotations
 
 import argparse
+import importlib.util
 import json
 import os
 import re
@@ -315,8 +319,26 @@ def fold_failed(scratch):
 
 # --- added tests -----------------------------------------------------------
 
+def _test_rule():
+    """`is_test_path` from the tests-first helper beside this file."""
+    spec = importlib.util.spec_from_file_location(
+        "loop_tests_first", os.path.join(
+            os.path.dirname(os.path.abspath(__file__)), "tests_first.py"))
+    module = importlib.util.module_from_spec(spec)
+    was, sys.dont_write_bytecode = sys.dont_write_bytecode, True
+    try:
+        spec.loader.exec_module(module)
+    finally:
+        sys.dont_write_bytecode = was
+    return module.is_test_path
+
+
+JS_ENDINGS = (".js", ".jsx", ".ts", ".tsx", ".mjs", ".cjs")
+
+
 def is_test_file(path):
-    """A Python or Swift file that holds tests, by name or folder."""
+    """A Python, Swift, JavaScript or Blood file that holds tests, by name or
+    folder."""
     parts = path.split("/")
     name = parts[-1]
     if name.endswith(".py"):
@@ -325,15 +347,23 @@ def is_test_file(path):
     if name.endswith(".swift"):
         return any(p.endswith("Tests") for p in parts[:-1]) \
             or name.endswith("Tests.swift")
+    if name.endswith(JS_ENDINGS + (".blood",)):
+        return _test_rule()(path)
     return False
 
 
 def count_tests(path, lines):
-    """Test functions among `lines`: Python `def test_`; Swift `func test`
-    and `@Test`, an `@Test` and the function under it counted once."""
+    """Test functions among `lines`: Python `def test_`; JavaScript `it(` and
+    `test(`; Blood `test "`; Swift `func test` and `@Test`, an `@Test` and the
+    function under it counted once."""
     if path.endswith(".py"):
         return sum(1 for ln in lines
                    if re.match(r"\s*(async\s+)?def\s+test_", ln))
+    if path.endswith(JS_ENDINGS):
+        return sum(1 for ln in lines if re.match(
+            r"\s*(it|test)(\.(only|each|skip|concurrent)(\(.*\))?)?\s*\(", ln))
+    if path.endswith(".blood"):
+        return sum(1 for ln in lines if re.match(r'\s*test\s+"', ln))
     found, marked = 0, False
     for ln in lines:
         if re.match(r"\s*//", ln):
@@ -416,6 +446,24 @@ def tests_added_line(scratch, root=None):
         return "TESTS ADDED: unknown (%s)" % (str(exc) or exc.__class__.__name__)
     return "TESTS ADDED: %d in %d new file(s)" % (found["functions"],
                                                   found["files"])
+
+
+PROOF_KEYS = ("new", "before", "planted", "weak", "not_proven", "mistakes",
+              "caught", "seconds")
+
+
+def test_proof(scratch):
+    """The numbers `proof.py report` left, or `None`: not recorded."""
+    try:
+        with open(os.path.join(scratch, "proof.json"), "r",
+                  encoding="utf-8") as fh:
+            found = json.load(fh)
+        row = {k: int(found[k]) for k in PROOF_KEYS}
+        row.update({k: int(found[k]) for k in ("first_weak", "survived")
+                    if k in found})
+        return row
+    except (OSError, ValueError, KeyError, TypeError):
+        return None
 
 
 def append_row(path, row):
@@ -598,6 +646,9 @@ def close(args, env, out):
         row["tests_added"] = tests_added(args.scratch, args.root)
     except (OSError, ValueError, subprocess.SubprocessError):
         pass  # not recorded
+    proven = test_proof(args.scratch)
+    if proven is not None:
+        row["test_proof"] = proven
     path = ship_runs_path(env)
     try:
         if not (again and replace_row(path, at, args.card, args.plan, row)):

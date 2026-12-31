@@ -428,8 +428,40 @@ def test_the_diff_names_what_changed_and_what_is_urgent():
         {"session_id": "a", "question": {"id": "q"}, "waiting_reason": "question"},
         {"session_id": "b", "question": {"id": "q"}},
         {"session_id": "c", "waiting_reason": "failure"},
-        {"session_id": "d"}]}, {"b": {"request_id": "p"}}) == {
+        {"session_id": "d"}]}, {"b": [{"request_id": "p"}]}) == {
             "a": "q", "b": "p", "c": "failure"}
+    # Permission questions: the card and the command, each new one told.
+    stopped = {"waiting": [{"session_id": "s", "project": "p",
+                            "origin_title": "Fix the pump"}]}
+    one = {"request_id": "r2", "session_id": "s", "tool_name": "Bash",
+           "description": "make\n\x1b[2Jdeploy"}
+    two = {**one, "request_id": "r1", "description": "rm -rf build"}
+    asks = chief.asks_by_session([one])
+    first = chief.waiting_marks(stopped, asks=asks)
+    assert first["s"] == ("Fix the pump", "p",
+                          "asks permission for Bash: make [2Jdeploy")
+    # A channel relay (no `via`): the command comes from its arguments,
+    # whole or cut short; a hook row's description already is the command.
+    def said(preview, via=""):
+        row = {**one, "description": "Run tests", "input_preview": preview,
+               "via": via}
+        asks = chief.asks_by_session([row])
+        words = chief.waiting_marks(stopped, asks=asks)["s"][2]
+        return words.removeprefix("asks permission for Bash: ")
+    assert said('{"command": "make\\ndeploy", "description": "x"}') == "make deploy"
+    assert said('{"command": "rm -rf \\"a b\\" \\u00\u2026') == 'rm -rf "a b" \u2026'
+    assert said('{"command": "ls -la') == "ls -la\u2026"
+    assert said('{"url": "x"}') == "Run tests"
+    assert said('{"command": "other"}', "hook") == "Run tests"
+    both = chief.asks_by_session([one, two])
+    second = chief.waiting_marks(stopped, asks=both)
+    assert second["s"][2] == (
+        "asks permission for Bash: rm -rf build (and 1 more)")
+    assert chief.ask_ids(stopped, both) == {"s": "r1|r2"}
+    lines, urgent = chief.diff(after, after, first, second, (),
+                               chief.ask_ids(stopped, asks),
+                               chief.ask_ids(stopped, both))
+    assert urgent and "Fix the pump" in lines[0] and "rm -rf build" in lines[0]
     worrying = chief.card_marks([_card("a", "in_progress", "worrying")])
     lines, urgent = chief.diff(after, worrying, {}, {})
     assert urgent and any("Worrying" in line for line in lines)

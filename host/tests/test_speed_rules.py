@@ -118,6 +118,7 @@ def test_the_board_sleeps_out_of_sight():
     board = _code(PANEL / "BoardView.swift")
     assert "NearbyLines(height:" in board and "BoardVisible.near(" in board, RULES
     assert _code(PANEL / "BoardBeside.swift").count("func explicitAlignment(") == 2, RULES
+    assert _code(PANEL / "ShipPanel.swift").count("func explicitAlignment(") == 2, RULES
     # A queued card that did not change is not redrawn, and comparing it works
     # out no column it is not part of.
     queue = _code(PANEL / "BoardQueueRow.swift")
