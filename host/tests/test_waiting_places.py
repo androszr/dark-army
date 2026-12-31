@@ -321,6 +321,10 @@ def test_no_hold_when(tmp_path, monkeypatch, why):
                 "user", "now this", 2.0, isMeta=True,
                 origin={"kind": "coordinator"})) + "\n")
         assert _held(tmp_path, monkeypatch, hook)[1] > 0
+        # A helper never told to hand its report in is not held.
+        own = tmp_path / "helper.jsonl"
+        own.write_text(own.read_text().replace("SubagentHandback", "a file"))
+        assert _held(tmp_path, monkeypatch, hook)[1] == 0
 
 
 @pytest.mark.slow
