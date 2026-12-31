@@ -14,6 +14,8 @@ the row is reaped, or the verdict is not collectable.
 """
 
 import asyncio
+import json
+import os
 import time
 from pathlib import Path
 
@@ -676,3 +678,294 @@ def test_a_tool_call_past_the_sibling_window_still_ends_the_wait():
     _tool_use(daemon)
     assert daemon._session_states["s1"]["state"] == "working"
     assert daemon._permission_snapshot() == []
+
+
+# ── a helper's question stays ────────────────────────────────────────────────
+
+_STAMP = "%Y-%m-%dT%H:%M:%S.000Z"
+
+
+def _now_stamp(shift=0.0):
+    return time.strftime(_STAMP, time.gmtime(time.time() + shift))
+
+
+def _record(path, record):
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with path.open("a", encoding="utf-8") as f:
+        f.write(json.dumps(record) + "\n")
+
+
+def _call(tmp_path, agent, command, call_id, sid="s1", shift=0.0):
+    _record(tmp_path / sid / "subagents" / f"agent-{agent}.jsonl", {
+        "type": "assistant", "isSidechain": True,
+        "timestamp": _now_stamp(shift),
+        "message": {"content": [{
+            "type": "tool_use", "id": call_id, "name": "Bash",
+            "input": {"command": command}}]}})
+
+
+def _result(tmp_path, agent, call_id, sid="s1", shift=0.0, text="ok"):
+    _record(tmp_path / sid / "subagents" / f"agent-{agent}.jsonl", {
+        "type": "user", "isSidechain": True, "timestamp": _now_stamp(shift),
+        "message": {"content": [{
+            "type": "tool_result", "tool_use_id": call_id,
+            "content": text}]}})
+
+
+def _launched(tmp_path, agent, sid="s1"):
+    _record(tmp_path / f"{sid}.jsonl", {
+        "type": "user", "timestamp": _now_stamp(-60),
+        "toolUseResult": {"status": "async_launched", "agentId": agent},
+        "message": {"content": "launched"}})
+
+
+def _reported(tmp_path, agent, note="", sid="s1"):
+    _record(tmp_path / f"{sid}.jsonl", {
+        "type": "queue-operation", "operation": "enqueue",
+        "timestamp": _now_stamp(5),
+        "content": f"<task-notification>\n<task-id>{agent}</task-id>\n"
+                   f"<status>completed</status>\n{note}\n</task-notification>"})
+
+
+def _held(tmp_path, sid="s1"):
+    daemon = _daemon()
+    _known(daemon, sid)
+    path = tmp_path / f"{sid}.jsonl"
+    path.touch()
+    daemon._session_states[sid]["transcript_path"] = str(path)
+    daemon._session_states[sid]["tool_name"] = "Task"
+    return daemon
+
+
+def _hook(daemon, event, sid="s1", **extra):
+    return asyncio.run(daemon._handle_message(
+        {"event": event, "session_id": sid, "cwd": "/x/proj", **extra}))
+
+
+def _helper_ask(daemon, agent, command, *, sid="s1", request_id=None,
+                claim=None, **extra):
+    return _hook(daemon, "permission_ask", sid,
+                 request_id=request_id or f"hook-{agent}",
+                 claim=claim or f"claim-{agent}", tool_name="Bash",
+                 description=command,
+                 input_preview=json.dumps({"command": command}),
+                 agent_id=agent, **extra)
+
+
+def _helper_poll(daemon, agent, claim=None):
+    return _poll(daemon, request_id=f"hook-{agent}",
+                 claim=claim or f"claim-{agent}")
+
+
+def _open(daemon):
+    return {row["request_id"]: row for row in daemon._permission_snapshot()}
+
+
+def _nameless(daemon):
+    _hook(daemon, "permission", tool_name="")
+
+
+def _report_back(daemon):
+    _hook(daemon, "dismiss", hook="UserPromptSubmit", machine_prompt=True)
+
+
+def _helper_failed(daemon, agent="c"):
+    _hook(daemon, "tool_failed", tool_name="Bash", agent_id=agent)
+
+
+@pytest.mark.parametrize("night", ["30 December", "31 December"])
+def test_helper_asks_outlive_the_recorded_evening(tmp_path, night):
+    daemon = _held(tmp_path)
+    raised, ended = [], []
+    begin, close = daemon._begin_wait, daemon._end_needs_you
+
+    def begin_wait(sid, cause, msg=None):
+        if sid not in daemon.__dict__.get("_card_raised_at", {}):
+            raised.append(cause)
+        return begin(sid, cause, msg)
+
+    def end_wait(sid, outcome):
+        had = daemon._wait_cause(sid)
+        close(sid, outcome)
+        if had and not daemon._wait_cause(sid):
+            ended.append(outcome)
+
+    daemon._begin_wait, daemon._end_needs_you = begin_wait, end_wait
+    _helper_ask(daemon, "a", "make a")
+    _helper_ask(daemon, "b", "make b")
+    if night == "30 December":
+        _report_back(daemon)
+        _nameless(daemon)
+        _nameless(daemon)
+        _helper_failed(daemon)
+        _report_back(daemon)
+    else:
+        _nameless(daemon)
+        _helper_ask(daemon, "c", "make c")
+        _nameless(daemon)
+        assert asyncio.run(daemon.answer_permission("hook-c", "allow"))[0]
+        assert _helper_poll(daemon, "c") == {"verdict": "allow"}
+        _report_back(daemon)
+    _hook(daemon, "add", hook="Stop", text="waiting for my helpers")
+    _hook(daemon, "tool_use", tool_name="Bash")
+
+    rows = _open(daemon)
+    assert sorted(rows) == ["hook-a", "hook-b"]
+    assert [rows[r]["description"] for r in sorted(rows)] == ["make a", "make b"]
+    assert all(row["answerable"] for row in rows.values())
+    assert daemon._prompts_by_session()["s1"]["request_id"] == "hook-a"
+    assert daemon._session_states["s1"]["state"] == "waiting"
+    daemon._session_states["s1"]["wait_stood_monotonic"] -= 60  # hysteresis
+    assert daemon._reconciled_categories()["s1"] == "waiting"
+    assert raised == ["permission"]
+    assert ended == []
+
+
+def test_each_helper_ask_takes_only_its_own_verdict(tmp_path):
+    daemon = _held(tmp_path)
+    _helper_ask(daemon, "a", "make a")
+    _helper_ask(daemon, "b", "make b")
+    assert asyncio.run(daemon.answer_permission("hook-a", "allow"))[0]
+    assert asyncio.run(daemon.answer_permission("hook-b", "deny"))[0]
+    assert _helper_poll(daemon, "a", "claim-b") == {"verdict": "gone"}
+    assert _helper_poll(daemon, "a") == {"verdict": "allow"}
+    assert sorted(_open(daemon)) == ["hook-b"]
+    assert daemon._session_states["s1"]["state"] == "waiting"
+    assert _helper_poll(daemon, "a") == {"verdict": "gone"}
+    assert _helper_poll(daemon, "b") == {"verdict": "deny"}
+    assert _open(daemon) == {}
+
+
+def test_the_last_helper_answer_gives_the_state_back(tmp_path):
+    daemon = _held(tmp_path)
+    ended = []
+    close = daemon._end_needs_you
+    daemon._end_needs_you = lambda sid, outcome: (
+        ended.append(outcome) if daemon._wait_cause(sid) else None,
+        close(sid, outcome))[-1]
+
+    def helper_answered():
+        asyncio.run(daemon.answer_permission("hook-a", "allow"))
+        _helper_poll(daemon, "a")
+        state = daemon._session_states["s1"]
+        return state["state"], "under_ask" in state, daemon._wait_cause("s1")
+
+    given_back = ("working", False, "")
+    _helper_ask(daemon, "a", "make a")
+    assert helper_answered() == given_back
+    assert ended == ["person"]
+
+    # Beside the main thread's dialog, which leaves first: pressed here, left
+    # unpolled, or only past its hold, which proves no answer.
+    def main_then_helper(leaves):
+        _ask(daemon, tool_name="Bash", description="make main")
+        _helper_ask(daemon, "a", "make a")
+        row = daemon._permission_requests["hook-abc"]
+        if leaves == "answered":
+            asyncio.run(daemon.answer_permission("hook-abc", "allow"))
+            _poll(daemon)
+        elif leaves == "lapsed":
+            row["last_poll_at"] -= HOOK_PROMPT_POLL_LAPSE_SECONDS + 1
+        else:
+            row["hold_until"] = time.time() - 1
+        assert sorted(_open(daemon)) == ["hook-a"], leaves
+        return helper_answered()
+
+    assert main_then_helper("answered") == given_back
+    assert main_then_helper("lapsed") == given_back
+    assert main_then_helper("held out") == ("waiting", False, "permission")
+    assert ended == ["person"] * 3
+
+
+def test_only_a_helpers_own_record_ends_its_ask(tmp_path):
+    daemon = _held(tmp_path)
+    for agent in ("a", "b"):
+        _launched(tmp_path, agent)
+        _call(tmp_path, agent, "make it", f"toolu_{agent}", shift=-7200)
+        _helper_ask(daemon, agent, "make it")
+    daemon.detailed_snapshot()
+    for row in daemon._permission_requests.values():
+        row["asked_at"] -= 7200
+    # More than one read window, written by siblings of the waiting call.
+    for n in range(3):
+        _result(tmp_path, "a", f"toolu_{n}", shift=-7200, text="x" * 300_000)
+    # A start or an end that names a helper is not the session's own.
+    _hook(daemon, "session_start", agent_id="c", source="startup")
+    _hook(daemon, "dismiss", hook="SessionEnd", agent_id="c")
+    # A prompt typed under the ask joins the turn that is really going on.
+    daemon._session_states["s1"]["under_ask"] = "working"
+    _hook(daemon, "dismiss", hook="UserPromptSubmit")
+    assert daemon._turn_prompt["s1"][2] is True
+    _reported(tmp_path, "b", "Agent is waiting on its own background work")
+    daemon.detailed_snapshot()
+    assert sorted(_open(daemon)) == ["hook-a", "hook-b"]
+    assert "call_id" not in _open(daemon)["hook-a"]
+    _result(tmp_path, "a", "toolu_a")
+    daemon.detailed_snapshot()
+    assert sorted(_open(daemon)) == ["hook-b"]
+    _reported(tmp_path, "b")
+    daemon.detailed_snapshot()
+    assert _open(daemon) == {}
+
+
+def test_a_hold_that_ran_out_leaves_the_ask_for_the_terminal(tmp_path):
+    daemon = _held(tmp_path)
+    _call(tmp_path, "a", "make a", "toolu_a")
+    _helper_ask(daemon, "a", "make a")
+    daemon.detailed_snapshot()
+    assert asyncio.run(daemon.answer_permission("hook-a", "allow"))[0]
+    row = daemon._permission_requests["hook-a"]
+    row["last_poll_at"] -= HOOK_PROMPT_POLL_LAPSE_SECONDS + 1
+    drawn = _open(daemon)["hook-a"]
+    assert not drawn["answerable"]
+    assert drawn["answer_note"].startswith("Answer this in its terminal.")
+    ok, words = asyncio.run(daemon.answer_permission("hook-a", "allow"))
+    assert (ok, words) == (False, drawn["answer_note"])
+    assert _helper_poll(daemon, "a") == {"verdict": None}
+    row["hold_until"] = time.time() - 1
+    assert not _open(daemon)["hook-a"]["answerable"]
+    daemon.detailed_snapshot()
+    assert sorted(_open(daemon)) == ["hook-a"]
+    assert daemon._standing_unquiet([]) == "prompt"
+
+
+def test_an_ask_without_a_readable_record_keeps_todays_limits(tmp_path):
+    daemon = _held(tmp_path)
+    _helper_ask(daemon, "a", "make a")
+    _helper_ask(daemon, "b", "make b")
+    daemon.detailed_snapshot()
+    assert sorted(_open(daemon)) == ["hook-a", "hook-b"]
+    daemon._permission_requests["hook-a"]["last_poll_at"] -= (
+        HOOK_PROMPT_POLL_LAPSE_SECONDS + 1)
+    daemon.detailed_snapshot()
+    assert sorted(_open(daemon)) == ["hook-b"]
+    daemon._permission_requests["hook-b"]["asked_at"] -= 30
+    _hook(daemon, "subagent_stop", agent_id="b")
+    daemon.detailed_snapshot()
+    assert _open(daemon) == {}
+
+
+def test_a_helpers_failure_leaves_the_main_threads_prompt_up(tmp_path):
+    daemon = _held(tmp_path)
+    _ask(daemon, tool_name="Bash", description="make main")
+    _helper_failed(daemon)
+    _hook(daemon, "subagent_start", agent_id="c")
+    assert daemon._session_states["s1"]["state"] == "waiting"
+    assert sorted(_open(daemon)) == ["hook-abc"]
+
+
+def test_a_helper_with_an_open_ask_is_never_called_gone(tmp_path):
+    daemon = _held(tmp_path)
+    _launched(tmp_path, "a")
+    _call(tmp_path, "a", "make a", "toolu_a")
+    _helper_ask(daemon, "a", "make a")
+    state = daemon._session_states["s1"]
+    state["subagent_event_at"] = time.time() - 31 * 60
+    child = tmp_path / "s1" / "subagents" / "agent-a.jsonl"
+    silent = time.time() - 31 * 60
+    os.utime(child, (silent, silent))
+    assert daemon._async_subagent_reason("s1") == "1 subagent(s) still out"
+    assert daemon._held_cause("s1", state, "helper") == ""
+    assert daemon._wait_cause("s1") == "permission"
+    daemon._permission_requests.clear()
+    assert daemon._held_cause("s1", state, "helper") == "unsure_helper"

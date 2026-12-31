@@ -338,15 +338,20 @@ def running_tasks(transcript_path: str, now: Optional[float] = None,
     ]
 
 
-def _open_calls(transcript_path: str, ceiling: Optional[float] = None
-                ) -> "dict[str, tuple]":
+def _open_calls(transcript_path: str, ceiling: Optional[float] = None,
+                helper: bool = False) -> "Optional[dict[str, tuple]]":
     """`{tool id: (when, tool_use block)}` for every call in the transcript's
-    tail still waiting on its result (`open_tool_call`'s rules)."""
+    tail still waiting on its result (`open_tool_call`'s rules).
+
+    With `helper` the file is a helper's own, whose records are all sidechain
+    ones, and an unreadable or empty file is None: it must not look like a
+    file with no open call."""
+    unread = None if helper else {}
     if not transcript_path or "\x00" in transcript_path:
-        return {}
+        return unread
     tail = _read_window(transcript_path, ceiling=ceiling)
     if not tail:
-        return {}
+        return unread
     open_calls: "dict[str, tuple]" = {}
     for line in tail.split(b"\n"):
         if b"tool_use" not in line and b'"user"' not in line:
@@ -355,8 +360,8 @@ def _open_calls(transcript_path: str, ceiling: Optional[float] = None
             record = json.loads(line)
         except ValueError:
             continue
-        if not isinstance(record, dict) or record.get("isSidechain") \
-                or record.get("isMeta"):
+        if not isinstance(record, dict) or record.get("isMeta") \
+                or (record.get("isSidechain") and not helper):
             continue
         kind = record.get("type")
         content = (record.get("message") or {}).get("content")
