@@ -516,7 +516,7 @@ A whole run also counts and times itself against the test budget
   appended without it and not trimmed). A
   recognised whole suite's row also says `"suite"` (`host`, `panel` or `phone`)
   and a phone test's `"phone": true`; a row without `phone` counts as a phone
-  test when `device` is set. An
+  test when `device` is set. A look picture run's says `"pictures": true`. An
   app build's row also says `"build": "lane"` or `"line"`, and the holder line
   of one in the lane says `"short": true`. Kept to 2,000 lines past
   3,000. A merge check's rows also carry `"front": true`, read by the report's

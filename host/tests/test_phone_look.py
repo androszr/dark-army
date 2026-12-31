@@ -105,16 +105,19 @@ def test_the_picture_tool_asks_the_helper_for_a_phone_of_its_own(
 def test_the_picture_tool_uses_the_phone_it_was_given(monkeypatch, tmp_path):
     tool = _picture_tool()
     monkeypatch.setenv("DARK_ARMY_SIMULATOR_OWN", "OWN-9")
-    ran = []
+    ran, drawn = [], []
 
     def fake(argv, **kwargs):
         ran.append(list(argv))
-        return subprocess.CompletedProcess(argv, 0, stdout="large\n")
+        if "test-without-building" in argv:
+            drawn.append(kwargs["env"]["TEST_RUNNER_DARK_ARMY_LOOK_VARIANT"])
+        return subprocess.CompletedProcess(argv, 0)
 
     monkeypatch.setattr(tool.subprocess, "run", fake)
     assert tool.main(_argv(tmp_path)[2:]) == 0
     tests = [a for a in ran if "test-without-building" in a]
-    assert len(tests) == len(tool.VARIANTS)
+    # One run a look, each told which one it draws.
+    assert drawn == ["glass", "solid", "contrast", "text"]
     assert all("platform=iOS Simulator,id=OWN-9" in a for a in tests)
     # No setting of the phone is read or changed: the builds and no more.
     assert {a[0] for a in ran} == {"xcodebuild"}
@@ -133,16 +136,3 @@ def test_the_picture_index_keeps_its_own_copy_of_each_drawing(tmp_path):
     link = tool.keep_drawing(drawings / "a.webp", out)
     (drawings / "a.webp").unlink()
     assert link == "drawn/a.webp" and (out / link).read_bytes() == b"drawing"
-
-
-def test_every_picture_set_dresses_its_own_window():
-    """The tool changes no setting of the phone, so a set that forgets the
-    helper draws its `contrast` and `text` pictures at the ordinary look."""
-    tool = _picture_tool()
-    classes = [name.split("/", 1)[1] for entry in tool.TESTS
-               for name in tool.TARGETS.get(entry, (f"BobPhoneTests/{entry}",))
-               if name.startswith("BobPhoneTests/")]
-    forgot = [name for name in classes if "LookVariant.dress(" not in "\n".join(
-        line.split("//")[0] for line in
-        (ROOT / "ios/BobPhoneTests" / f"{name}.swift").read_text().splitlines())]
-    assert not forgot
