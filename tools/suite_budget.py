@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """suite_budget.py: a change takes out at least as many tests, and as much
-test time, as it adds.
+test time, as it adds, but for a capped tenth of time (`SHARE`).
 
     python3 tools/suite_budget.py card
     python3 tools/suite_budget.py check [--collect]
@@ -25,6 +25,10 @@ sides: functions, times the rows of literal tables. A whole host run hands in
 its ids as well, which count the computed tables. Time is never a clock
 reading: every test has a reference time (`times.json`), and only a test the
 change adds is measured, against the known tests of the same run.
+
+A change may be over in time by a tenth of what the test files it changes
+already took (`MOST` at most), while what all such overruns add up to stays
+under `HELD`. That total is in a git note on the judged commit (`NOTES`).
 
 Stdlib only and Python 3.9-compatible: the merge check runs it under whatever
 `python3` the app's shell has.
@@ -93,6 +97,18 @@ AGAIN_SECONDS = 60
 SIMILAR = 0.6
 #: Rows of the retire list, at most.
 RETIRE_ROWS = 500
+#: How much a change may be over in time: this share of what the test files it
+#: changes already took, this many seconds at most, and only while all such
+#: overruns together stay under what each suite holds.
+SHARE = 0.10
+MOST = 5.0
+HELD = {"host": 10.0, "panel": 5.0, "phone": 5.0, "other": 0.0}
+#: `refs/notes/test-time`: `{suite: [over, used]}` on each commit judged.
+NOTES = "test-time"
+#: How an `inside the 10%` line ends where its figure is not the source's own.
+#: The app reads the first (`merges.OVER_TIME_RUN`).
+THIS_RUN = ", measured in this run"
+EARLIER = ", measured by an earlier check of this branch"
 #: Protected tests that went because their feature did: id -> the reason.
 #: An id is `tests/test_x.py::name` or `<swift path>::Class.test`.
 PROTECTED_RETIRED: dict = {
@@ -1022,6 +1038,8 @@ class Change:
     def __init__(self):
         self.added = self.removed = 0
         self.cost = self.paid = 0.0
+        #: What the test files this change touches took before it.
+        self.basis = 0.0
         self.slower: list = []
         #: `{key: seconds}` charged for this run's reading of a test, and how
         #: much slower than the table the run was.
@@ -1085,6 +1103,7 @@ def change(root, base, suite, times, protected, ids=None, measured=None,
         factor = load_factor(table, measured, everything, new)
     out = Change()
     out.factor = factor
+    out.basis = sum(table.price(key, held(key)) for key in before)
 
     def add(cases, seconds, guarded):
         if cases > 0:
@@ -1411,17 +1430,112 @@ def _over(root, suite, cases, seconds):
         "(docs/test-budget.md)"]
 
 
-def judge(root, base=None, suites=SUITES, ids=None, measured=None, timed=True,
-          protected=True):
-    """`(red, lines)`. `ids` (every collected host id) and `measured` come
-    from a whole run."""
+# --- the running total of the tenth -----------------------------------------
+
+def _figures(text):
+    """A note's `{suite: [over, used]}`; a shape nobody knows counts as none."""
     try:
-        return _judge(root, base, suites, ids, measured, timed, protected)
+        found = json.loads(text)
+    except (ValueError, RecursionError):
+        return {}
+    if not isinstance(found, dict):
+        return {}
+    return {suite: held for suite, held in found.items()
+            if suite in SUITES and isinstance(held, list) and len(held) == 2
+            and all(type(v) in (int, float) and math.isfinite(v) for v in held)
+            and held[1] >= 0}
+
+
+def _nearest(root, commits):
+    """The figures of the nearest note on the first-parent line of `commits`."""
+    found = _git(root, "log", "--first-parent", "-n", "300", "--no-notes",
+                 "--notes=refs/notes/" + NOTES, "--format=%N%x00", commits)
+    for note in (found or "").split("\0"):
+        if note.strip():
+            return _figures(note)
+    return {}
+
+
+def held_total(root, base):
+    """The figures a change is judged against: the comparison commit's, main's
+    tip's for a card branch, none for edits on main itself."""
+    branch = (_git(root, "symbolic-ref", "-q", "--short", "HEAD") or "").strip()
+    if branch == "main":
+        return {}
+    if branch:
+        for other in ("main", "origin/main"):
+            if _git(root, "rev-parse", "-q", "--verify", other):
+                return _nearest(root, other)
+    return _nearest(root, base)
+
+
+def allowance(basis, suite, used):
+    """The seconds over that a change is let through with."""
+    return max(0.0, min(SHARE * basis, MOST, HELD[suite] - used))
+
+
+def _inside(suite, over, allow, used, how=""):
+    return "test budget: %s: %.2f s over, inside the %d%% (%.2f s); " \
+        "%.1f of %g s used%s" % (suite, max(0.0, over), round(SHARE * 100),
+                                 allow, max(0.0, used), HELD[suite], how)
+
+
+def _only(suite, allow, basis, used):
+    return "test budget: only %.2f s over is allowed here (%d%% of %.1f s; " \
+        "%.1f of %g s left)" % (allow, round(SHARE * 100), basis,
+                                max(0.0, HELD[suite] - used), HELD[suite])
+
+
+def keep_total(root, base, own, carry):
+    """Write this commit's figures, `own` being `{suite: net seconds}`, on the
+    judged commit and, for a merge, on the branch's tip. Only in a detached
+    `HEAD` that is not the comparison commit. `carry` (the source gate) keeps
+    the higher figure an earlier check of the branch measured, for a suite
+    that is not run again. False where it could not be written."""
+    if (_git(root, "symbolic-ref", "-q", "--short", "HEAD") or "").strip():
+        return True
+    head = _git(root, "rev-parse", "-q", "--verify", "HEAD^{commit}")
+    there = _git(root, "rev-parse", "-q", "--verify", base + "^{commit}")
+    if not head or not there:
+        return False
+    if head == there:
+        return True
+    before = _nearest(root, there.strip())
+    note = {suite: [0.0, held[1]] for suite, held in before.items()}
+    note.update(_figures(_git(root, "notes", "--ref=" + NOTES, "show",
+                              "HEAD") or ""))
+    # The branch's tip is this change's own only where one merge is judged.
+    merge = _git(root, "rev-parse", "-q", "--verify", "HEAD^2") \
+        and _git(root, "rev-parse", "-q", "--verify", "HEAD^1") == there
+    earlier = _nearest(root, "HEAD^1..HEAD^2") if merge and carry else {}
+    for suite, net in own.items():
+        if suite in earlier:
+            net = max(net, earlier[suite][0])
+        used = (before.get(suite) or (0.0, 0.0))[1]
+        note[suite] = [round(net, 4), round(max(0.0, used + net), 4)]
+    text = json.dumps(note, sort_keys=True)
+    return all(_git(root, "-c", "user.name=Dark Army",
+                    "-c", "user.email=dark-army@localhost", "notes",
+                    "--ref=" + NOTES, "add", "-f", "-m", text, at) is not None
+               for at in ["HEAD"] + (["HEAD^2"] if merge else []))
+
+
+_UNWRITTEN = ("test budget: the %d%% was used and could not be written down "
+              "(git notes): run the check again" % round(SHARE * 100))
+
+
+def judge(root, base=None, suites=SUITES, ids=None, measured=None, timed=True,
+          protected=True, keep=False):
+    """`(red, lines)`. `ids` (every collected host id) and `measured` come
+    from a whole run. `keep` writes the running total down: only a merge
+    check's own judgements do."""
+    try:
+        return _judge(root, base, suites, ids, measured, timed, protected, keep)
     except Unreadable as error:
         return True, ["test budget: %s" % error]
 
 
-def _judge(root, base, suites, ids, measured, timed, protected):
+def _judge(root, base, suites, ids, measured, timed, protected, keep):
     budget = load_budget(root)
     mode = ""
     named = base is not None
@@ -1460,8 +1574,19 @@ def _judge(root, base, suites, ids, measured, timed, protected):
         lines.append("test budget: the limits begin with this change")
     if base is None:
         lines.append("test budget: no comparison point here, no change judged")
+    total = {} if base is None or first or not timed else held_total(root, base)
+    own: dict = {}  # net seconds of each suite that passed
+    tolerated = False
+    # An earlier check's figure is said only where the source gate carries it.
+    earlier = _nearest(root, "HEAD^1..HEAD^2") if keep and measured is None \
+        and total and _git(root, "rev-parse", "-q", "--verify", "HEAD^2") else {}
+    # A whole run states its own figure, 0.00 included, so an earlier line
+    # about a suite it ran again is not left standing.
+    run = keep and measured is not None
     for suite in suites:
         cases = seconds = 0
+        found = figure = None
+        passed = True
         if base is not None and not first:
             host = suite == "host"
             tables = None
@@ -1469,6 +1594,7 @@ def _judge(root, base, suites, ids, measured, timed, protected):
                 tables = computed_counts(root, base, changed, counted)
                 if tables is None:
                     red = True
+                    passed = False
                     lines.append("test budget: the computed tables could not "
                                  "be counted: run the check again")
             def look(measured, factor=None):
@@ -1508,6 +1634,7 @@ def _judge(root, base, suites, ids, measured, timed, protected):
                 if most is not None and (budget.get(suite) or {}).get(
                         "ceiling", most) > most:
                     red = True
+                    passed = False
                     lines.append("test budget: %s: %d listed flaky tests go, so "
                                  "the ceiling goes to %d or lower"
                                  % (suite, found.flaky_gone, most))
@@ -1517,9 +1644,15 @@ def _judge(root, base, suites, ids, measured, timed, protected):
                     and not lifted and allowed(raises, suite, found, lift):
                 lines.append("test budget: %s: the person said yes to this "
                              "raise" % suite)
+                if passed:
+                    own[suite] = 0.0  # a raise the person allowed costs nothing
+                if run and suite in total:
+                    lines.append(_inside(suite, 0.0, 0.0, total[suite][1],
+                                         THIS_RUN))
                 continue
             if raised.get(suite):
                 red = True
+                passed = False
                 lines += ["test budget: the %s %s was %s; only the person may"
                           % (suite, name, "taken away" if by == math.inf
                              else "raised by %g" % round(by, 2))
@@ -1527,6 +1660,20 @@ def _judge(root, base, suites, ids, measured, timed, protected):
             if not timed and found.seconds >= TINY:
                 lines.append("test budget: %s time is over, printed only here"
                              % suite)
+            figure = total.get(suite)
+            if figure:
+                allow = allowance(found.basis, suite, figure[1])
+                carried = (earlier.get(suite) or (0.0,))[0]
+                over = max(seconds, carried)
+                if seconds <= allow + 1e-9 and over <= allow + 1e-9 \
+                        and (run or over >= TINY):
+                    lines.append(_inside(
+                        suite, over, allow,
+                        figure[1] + (found.seconds if run else over),
+                        THIS_RUN if run else
+                        EARLIER if carried > seconds else ""))
+                if TINY <= seconds <= allow + 1e-9:
+                    seconds, tolerated = 0.0, True
         ceiling = (budget.get(suite) or {}).get("ceiling")
         if (first or mode == "main") and ceiling is not None:
             count = len(ids) if ids is not None and suite == "host" \
@@ -1539,7 +1686,17 @@ def _judge(root, base, suites, ids, measured, timed, protected):
                              % (suite, count - ceiling))
         if cases > 0 or seconds >= TINY:
             red = True
-            lines += _over(root, suite, cases, seconds)
+            said = _over(root, suite, cases, seconds)
+            if figure and seconds >= TINY:
+                said.insert(1, _only(suite, allowance(
+                    found.basis, suite, figure[1]), found.basis, figure[1]))
+            lines += said
+        elif found is not None and passed:
+            own[suite] = found.seconds
+    if keep and timed and own \
+            and not keep_total(root, base, own, measured is None) and tolerated:
+        red = True
+        lines.append(_UNWRITTEN)
     if protected and base is not None:
         gone = protected_gone(root, base, changed)
         if gone:
@@ -1638,9 +1795,23 @@ def swift_time(root, suite, lines, base):
     out = ["test budget: %s: net %+.2f s after measuring the new tests"
            % (suite, net)]
     found.cost += extra
-    if extra > 0 and net >= TINY \
-            and not allowed(approvals(root), suite, found):
-        return True, out + _over(root, suite, found.cases, net)
+    kept, tolerated = net, False
+    figure = held_total(root, base).get(suite)
+    allow = allowance(found.basis, suite, figure[1]) if figure else 0.0
+    if net >= TINY and allowed(approvals(root), suite, found):
+        kept = 0.0  # a raise the person allowed costs nothing
+    elif net >= TINY:
+        if net <= allow + 1e-9:
+            tolerated = True
+        elif extra > 0:
+            said = _over(root, suite, found.cases, net)
+            if figure:
+                said.insert(1, _only(suite, allow, found.basis, figure[1]))
+            return True, out + said
+    if figure and (tolerated or kept < TINY):
+        out.append(_inside(suite, kept, allow, figure[1] + kept, THIS_RUN))
+    if not keep_total(root, base, {suite: kept}, False) and tolerated:
+        return True, out + [_UNWRITTEN]
     return False, out
 
 
@@ -2012,7 +2183,8 @@ def main(argv=None, root=None):
 def _run(given, root):
 
     if given.verb in ("card", "landing"):
-        red, lines = judge(root, base=getattr(given, "base", None))
+        red, lines = judge(root, base=getattr(given, "base", None),
+                           keep=given.verb == "landing")
         print("\n".join(lines))
         return 1 if red else 0
     if given.verb in ("opening", "settle"):

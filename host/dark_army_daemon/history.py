@@ -1537,6 +1537,45 @@ class HistoryStore:
                 entry["cost_usd"] = None
         return ranked
 
+    def agent_costs(self, agent_ids: list) -> dict:
+        """Per helper: `cost` at list prices, `unpriced` turns and the
+        `models` it replied on. A helper with no stored turn is absent.
+        Blocking; call it from an executor."""
+        from . import pricing
+
+        ids = [str(a) for a in agent_ids if a]
+        if not ids:
+            return {}
+        marks = ",".join("?" * len(ids))
+        rows = self._query(
+            "SELECT agent_id, model, day, COUNT(*) AS turns,"
+            " SUM(input_tokens) AS input_tokens,"
+            " SUM(output_tokens) AS output_tokens,"
+            " SUM(cache_read) AS cache_read,"
+            f" SUM(cache_creation) AS cache_creation, {WRITE_SPLIT_SQL}"
+            f" FROM turns WHERE agent_id IN ({marks})"
+            " GROUP BY agent_id, model, day",
+            tuple(ids),
+        )
+        out: dict[str, dict] = {}
+        for row in rows:
+            entry = out.setdefault(row["agent_id"], {
+                "cost": 0.0, "unpriced": 0, "models": []})
+            tokens = sum(row[k] or 0 for k in (
+                "input_tokens", "output_tokens", "cache_read",
+                "cache_creation"))
+            if not tokens:
+                continue  # a synthetic record: nothing billed, no model ran
+            model = row["model"] or "?"
+            if model not in entry["models"]:
+                entry["models"].append(model)
+            priced = self._price_row(pricing, row)
+            if priced is None:
+                entry["unpriced"] += row["turns"]
+            else:
+                entry["cost"] += priced
+        return out
+
     def top_dispatches(self, days: Optional[int] = None,
                        limit: int = 20) -> list[dict]:
         """The heaviest individual dispatches, dearest first.

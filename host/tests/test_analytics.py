@@ -394,7 +394,8 @@ def test_a_terminal_keeper_stop_sends_its_cause_and_nothing_private(reason, sent
 
 
 def test_a_merge_check_says_how_much_it_did_not_repeat():
-    assert {"rerun_tests", "carried_suites"} <= analytics.DIARY_DETAIL_KEYS
+    assert {"rerun_tests", "carried_suites",
+            "over_seconds"} <= analytics.DIARY_DETAIL_KEYS
 
 
 def test_session_moved_early_is_mapped():

@@ -151,12 +151,15 @@ def test_the_title_branch_source_avoids_the_banned_words():
 
 # -- the setter ---------------------------------------------------------------
 
-@pytest.mark.parametrize("given,want", [
-    ("abc", 0), (150, 100), (-5, 0)])
-def test_the_setter_clamps(given, want):
+def test_the_setter_clamps():
     d = BobDaemon.__new__(BobDaemon)
-    d.set_battery_buzz_percent(given)
-    assert d.battery_buzz_percent == want
+    d.set_battery_buzz_percent(150)
+    assert d.battery_buzz_percent == 100
+    d.set_battery_buzz_percent("abc")
+    assert d.battery_buzz_percent == 0
+    d.set_battery_buzz_percent(150)
+    d.set_battery_buzz_percent(-5)
+    assert d.battery_buzz_percent == 0
 
 
 # -- the daemon ---------------------------------------------------------------

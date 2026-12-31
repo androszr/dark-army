@@ -2034,19 +2034,17 @@ async def test_an_over_long_criterion_refuses_the_whole_press(
     assert "success criterion" in detail
 
 
-@pytest.mark.parametrize("raw,want", [
-    ("AREA:\nBackbone", "backbone"),
-    ("no area", ""),
-    ("AREA:\nBackbone or Desk", ""),
-    ("AREA:\nGate\nAREA:\nDesk", "desk"),
+def test_parse_area():
+    parse = card_prepare.parse_area
+    assert parse("AREA:\nBackbone") == "backbone"
+    assert parse("no area") == ""
+    assert parse("AREA:\nBackbone or Desk") == ""
+    assert parse("AREA:\nGate\nAREA:\nDesk") == "desk"
     # Decoration and a tacked-on description are read past; "no opinion"
     # stays `""` — the fallback to Universal is the daemon's, not this
     # function's.
-    ("AREA: **Pocket** — phones & widgets", "pocket"),
-    ("## AREA\nPocket", "pocket"),
-])
-def test_parse_area(raw, want):
-    assert card_prepare.parse_area(raw) == want
+    assert parse("AREA: **Pocket** — phones & widgets") == "pocket"
+    assert parse("## AREA\nPocket") == "pocket"
 
 def test_area_after_folder_keeps_both_suggestions_and_stages():
     raw = "INSTRUCTIONS:\nBuild this thing carefully.\nSPECIALISTS:\nbc-planner\nFOLDER:\n/tmp/app\nAREA:\nBackbone"

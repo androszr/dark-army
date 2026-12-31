@@ -14,6 +14,7 @@ import sys
 import tempfile
 import threading
 import time
+from concurrent.futures import ThreadPoolExecutor
 
 import pytest
 
@@ -300,7 +301,7 @@ def test_notify_script_does_not_treat_the_grok_leader_as_a_session():
     every live Grok hook started stamping the leader pid again.
     """
     assert "agent\\s+leader" in NOTIFY_SCRIPT
-    assert "2026-12-31-quiet-time" in NOTIFY_SCRIPT
+    assert "2026-12-31-builder-trial" in NOTIFY_SCRIPT
     # Walking past the leader onto its parent TUI is the bug that stamped
     # one tab's pid on every Grok session.
     assert "if prefer_grok:" in NOTIFY_SCRIPT
@@ -1461,13 +1462,51 @@ def test_the_broker_runs_with_the_preference_off_on_disk(tmp_path):
     assert daemon.received[0]["event"] == "permission_ask"
 
 
-def test_the_broker_never_asks_for_a_permission_rule():
-    """An allow from Dark Army is an allow *once*. A rule update from a surface
-    showing a clamped preview is the wrong affordance, so the string that
-    would carry one is not in the script at all."""
+def test_the_broker_never_asks_for_a_permission_rule(tmp_path):
+    """An allow from Dark Army is an allow *once*: no rule update and no
+    rewritten input in what the broker prints."""
     assert "updatedPermissions" not in NOTIFY_SCRIPT
-    assert "updatedInput" not in NOTIFY_SCRIPT
-    assert "hookSpecificOutput" in NOTIFY_SCRIPT
+    port = _free_port()
+    with _BrokerDaemon(port, [{"hold": 570}, {"verdict": "allow"}]):
+        proc = _run_broker(_ask_payload(tmp_path), port,
+                           script=_brisk_script())
+    assert b'"behavior":"allow"' in proc.stdout
+    assert b"updatedInput" not in proc.stdout
+
+
+def test_a_builder_spawn_is_given_the_model_dark_army_answers(tmp_path):
+    (tmp_path / ".dark-army").mkdir()
+    (tmp_path / ".dark-army" / "key").write_text("k")
+    cli = {"CLAUDE_CODE_ENTRYPOINT": "cli"}
+    asked = {"subagent_type": "bc-implementer", "prompt": "fix it in "
+             "/r/.worktrees/card-a.", "run_in_background": True}
+
+    def run(tool_input, replies, port):
+        payload = {"hook_event_name": "PreToolUse", "session_id": "s",
+                   "cwd": str(tmp_path), "tool_name": "Agent",
+                   "tool_use_id": "toolu_1", "tool_input": tool_input}
+        with _BrokerDaemon(port, replies) as daemon:
+            proc = _run_broker(payload, port, env_extra=cli)
+        return proc.stdout, [m for m in daemon.received
+                             if m["event"] == "builder_spawn"]
+
+    answer = [None, {"model": "opus"}]
+    # Each starts a Python, so they run side by side.
+    with ThreadPoolExecutor() as pool:
+        added, named, other, unheard = pool.map(run, (
+            asked, dict(asked, model="sonnet"),
+            dict(asked, subagent_type="general-purpose"), asked),
+            (answer, answer, answer, [None, None]),
+            [_free_port() for _ in range(4)])
+    out, sent = added
+    assert json.loads(out)["hookSpecificOutput"] == {
+        "hookEventName": "PreToolUse",
+        "updatedInput": dict(asked, model="opus")}
+    assert sent[0]["folders"] == ["card-a"]
+    assert "prompt" not in sent[0]
+    assert named == other == (b"", [])
+    # Dark Army gives no answer: the spawn goes ahead as written.
+    assert unheard[0] == b"" and unheard[1]
 
 
 # --- The address rule: the private socket, the bridge port, and silence ---
