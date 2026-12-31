@@ -73,6 +73,7 @@ from . import codex_input
 from . import channel_server
 from . import conversation
 from . import devices
+from . import dictation
 from . import dispatch
 from . import enrollment
 from . import event_log
@@ -2108,6 +2109,15 @@ class DaemonObserver(Protocol):
     # Receives the rebuild's facts (`BobDaemon.rebuild_snapshot`) whenever the
     # menu-bar app reports a change. Optional, like `on_board_change`.
     def on_rebuild_change(self, facts: dict) -> None: ...
+    # A paired device's voice clip for the panel to turn into words
+    # (`dictation.py`): a one-off id, the raw 16 kHz mono samples and the
+    # language the header named (`""` for none). Called on an executor
+    # thread; `True` means it was taken. The answer comes back through
+    # `BobDaemon.dictation.answered`. Optional.
+    def on_dictation_clip(self, ident: str, pcm: bytes, lang: str) -> bool: ...
+    # That clip's words are no longer wanted: let go of the sound. Arrives on
+    # the loop thread. Optional.
+    def on_dictation_drop(self, ident: str) -> None: ...
 
 
 #: The app bundle a daemon can run from, as a whole path component.
@@ -2522,6 +2532,8 @@ class BobDaemon(BoardVerbsMixin, CardSizeMixin, IssueVerbsMixin,
         self._shutdown_done = asyncio.Event()
         self._lock: Optional[FileLock] = None
         self._observers: list["DaemonObserver"] = [observer] if observer is not None else []
+        # The one voice clip in progress (`dictation.py`).
+        self.dictation = dictation.Desk(self)
         # Ground truth from `claude agents --json`, keyed by session id. Additive:
         # it enriches and extends what the hooks tell us, and never evicts.
         self._agent_records: dict[str, agents_poll.AgentRecord] = {}

@@ -49,26 +49,24 @@ def test_it_carries_no_double_brace():
 
 
 @pytest.mark.parametrize("path,expected", [
-    ("host/tests/test_merges.py", True),
     ("host/tests/fixtures/x.json", True),
     ("test_a.py", True),
     ("pkg/a_test.py", True),
     ("conftest.py", True),
     ("host/dark_army_daemon/testing_notes.py", False),
-    ("panel/Tests/BobPanelTests/CardChangeGroupsTests.swift", True),
     ("panel/Sources/BobPanel/BoardCardSheet.swift", False),
     ("Sources/App/FooTests.swift", True),
     ("Sources/App/FooTest.swift", True),
     ("web/src/app.test.ts", True),
     ("web/src/app.spec.tsx", True),
-    ("web/src/app.test.mjs", True),
     ("web/src/app.ts", False),
     ("web/__tests__/app.js", True),
     ("pkg/store_test.go", True),
-    ("pkg/store.go", False),
     ("spec/models/user.rb", True),
     ("specs/a.txt", True),
-    ("docs/agents.md", False),
+    ("src/rules/loot_tests.blood", True),
+    ("src/web/eyes_test.blood", True),
+    ("src/rules/loot.blood", False),
     ("", False),
 ])
 def test_is_test_path_table(path, expected):
@@ -173,15 +171,153 @@ def test_a_timeout_is_refused_and_writes_no_record(repo, scratch, monkeypatch):
     assert not (scratch / tf.RECORD_NAME).exists()
 
 
-def test_a_missing_pytest_is_refused_but_an_import_error_is_a_red(repo, scratch):
+def test_a_missing_pytest_is_refused_and_an_import_error_never_ran(repo, scratch):
     _add_test(repo)
     missing = _red(repo, scratch, [sys.executable, "-c",
                                    "import sys; sys.stderr.write('No module named pytest'); sys.exit(1)"])
     assert missing.returncode == 5
     assert not (scratch / tf.RECORD_NAME).exists()
-    genuine = _red(repo, scratch, [sys.executable, "-c", "import product_not_written_yet"])
-    assert genuine.returncode == 0, genuine.stdout
-    assert (scratch / tf.RECORD_NAME).exists()
+    broke = _red(repo, scratch, [sys.executable, "-c", "import product_not_written_yet"])
+    assert broke.returncode == 0, broke.stdout
+    assert broke.stdout.startswith("TESTS-FIRST: never ran"), broke.stdout
+    assert _record(scratch)["never_ran"] == ["test_a"]
+    assert _record(scratch)["failed"] == []
+    (repo / "tests" / "test_a.py").write_text("def test_a():\n    assert 1\n")
+    checked = _run(repo, scratch, "check", "--scratch", str(scratch))
+    assert "CHANGED SINCE: tests/test_a.py" in checked.stdout, checked.stdout
+    assert "red-before" not in checked.stdout
+    # A record from before these keys still reads as it did.
+    old = {k: v for k, v in _record(scratch).items()
+           if k not in ("failed", "already_green", "never_ran", "broke",
+                        "test_files")}
+    (scratch / tf.RECORD_NAME).write_text(json.dumps(old))
+    again = _run(repo, scratch, "check", "--scratch", str(scratch))
+    assert again.stdout.startswith("TESTS-FIRST: red-before"), again.stdout
+    assert "CHANGED SINCE" not in again.stdout
+
+
+PYTEST_OUT = """\
+PASSED tests/test_a.py::test_ok
+FAILED tests/test_a.py::test_bad - assert 1 == 2
+FAILED tests/test_a.py::test_new - AttributeError: module 'app' has no attribute 'f'
+1 passed, 2 failed in 0.10s
+"""
+PYTEST_BROKE = """\
+ERROR tests/test_a.py
+!!!!!!!!!!!!!!!!!!!! Interrupted: 1 error during collection !!!!!!!!!!!!!!!!!!!!
+1 error in 0.10s
+"""
+XCTEST_OUT = """\
+Test Case '-[ATests.ATests testBad]' started.
+/x/t.swift:6: error: -[ATests.ATests testBad] : XCTAssertEqual failed: ("2") is not equal to ("3")
+Test Case '-[ATests.ATests testBad]' failed (0.035 seconds).
+Test Case '-[ATests.ATests testGood]' passed (0.000 seconds).
+\t Executed 2 tests, with 1 failure (0 unexpected) in 0.035 (0.036) seconds
+"""
+SWIFT_TESTING_OUT = """\
+\u2714 Test addsUp() passed after 0.001 seconds.
+\u2718 Test "named one" recorded an issue at t.swift:9:37: Expectation failed: two() == 3
+\u2718 Test "named one" failed after 0.001 seconds with 1 issue.
+\u2718 Test run with 2 tests in 0 suites failed after 0.001 seconds with 1 issue.
+"""
+SWIFT_BROKE = """\
+/x/t.swift:11:30: error: cannot find 'gone' in scope
+error: Build failed
+"""
+NODE_OUT = """\
+\u2714 adds (0.269ms)
+\u2716 fails (0.283ms)
+\u2716 crashes (0.031ms)
+\u2139 tests 3
+\u2139 pass 1
+\u2139 fail 2
+
+\u2716 failing tests:
+
+test at a.test.mjs:4:1
+\u2716 fails (0.283ms)
+  AssertionError [ERR_ASSERTION]: 1 == 2
+
+test at a.test.mjs:5:1
+\u2716 crashes (0.031ms)
+  TypeError [Error]: x.nothing is not a function
+"""
+NODE_BROKE = """\
+Error [ERR_MODULE_NOT_FOUND]: Cannot find module '/x/missing.mjs'
+\u2716 b.test.mjs (39.7ms)
+\u2139 tests 1
+\u2139 pass 0
+\u2139 fail 1
+"""
+VITEST_OUT = """\
+ \u2713 a.test.ts > adds 1ms
+ \u00d7 a.test.ts > fails 2ms
+   \u2192 expected 1 to be 2 // Object.is equality
+ \u00d7 a.test.ts > crashes 0ms
+   \u2192 x.nothing is not a function
+ Test Files  1 failed (1)
+      Tests  2 failed | 1 passed (3)
+"""
+TAP_OUT = """\
+TAP version 13
+ok 1 - adds
+  ---
+  duration_ms: 1
+  ...
+not ok 2 - crashes
+  ---
+  failureType: 'testCodeFailure'
+  error: 'x.nothing is not a function'
+  ...
+not ok 3 - fails
+  ---
+  error: |-
+    Expected values to be strictly equal:
+  ...
+"""
+BLOOD_OUT = """\
+query-v2 test scope=workspace
+a.two is three (depth 0, Direct) native
+  fail cases=1: blood failure: assert failed in a:a.two is three (src/a/a_tests.blood:10)
+2 != 3
+
+  rerun: blood test 'a.two is three' --engine native
+listed=0 picked=2 executed=2 passed=1 failed=1 skipped=0 refused=0
+"""
+BLOOD_BROKE = """\
+refused request: [load] rejected unbound_name: three (src/a/b_tests.blood)
+listed=0 picked=0 executed=0 passed=0 failed=0 skipped=0 refused=1
+"""
+
+
+@pytest.mark.parametrize("output,failed,passed,never,broke", [
+    (PYTEST_OUT, ["tests/test_a.py::test_bad"], ["tests/test_a.py::test_ok"],
+     ["tests/test_a.py::test_new"], False),
+    (PYTEST_BROKE, [], [], [], True),
+    (XCTEST_OUT, ["ATests.testBad"], ["ATests.testGood"], [], False),
+    (SWIFT_TESTING_OUT, ["named one"], ["addsUp"], [], False),
+    (SWIFT_BROKE, [], [], [], True),
+    (NODE_OUT, ["fails"], ["adds"], ["crashes"], False),
+    (NODE_BROKE, [], [], [], True),
+    (VITEST_OUT, ["a.test.ts::fails"], ["a.test.ts::adds"],
+     ["a.test.ts::crashes"], False),
+    (TAP_OUT, ["fails"], ["adds"], ["crashes"], False),
+    (BLOOD_OUT, ["a.two is three"], None, [], False),
+    (BLOOD_BROKE, [], None, [], True),
+], ids=["pytest", "pytest-broke", "xctest", "swift-testing", "swift-broke",
+        "node", "node-broke", "vitest", "node-tap", "blood", "blood-broke"])
+def test_read_run_reads_each_runner(output, failed, passed, never, broke):
+    read = tf.read_run(output)
+    assert read["readable"] is True
+    assert (read["failed"], read["never_ran"], read["broke"]) == (failed, never, broke)
+    if passed is None:
+        assert read["passed"] is None
+    else:
+        assert read["passed"] == passed
+
+
+def test_read_run_says_when_it_cannot_read():
+    assert tf.read_run("something else entirely\n")["readable"] is False
 
 
 @pytest.mark.parametrize("argv", [

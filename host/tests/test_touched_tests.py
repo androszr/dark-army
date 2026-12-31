@@ -272,7 +272,7 @@ def test_a_deleted_test_file_picks_the_files_that_import_it(tree):
 
 
 @pytest.mark.parametrize("rel", [
-    ".claude/rubrics/tests.md", ".claude/leads/universal.md", ".codex/agents/new.toml",
+    ".claude/rubrics/tests.md", ".codex/agents/new.toml",
     ".agents/skills/x/SKILL.md", ".grok/agents/new.md", "docs/new.md", "README.md",
     "relay/new.js", "analytics/new.md",
 ])

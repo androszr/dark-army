@@ -406,7 +406,8 @@ its submodules, and the session state model. `board.py`, `dispatch.py` and
     bot is gated by `relay.bot_grant_valid` instead, on every door it
     reaches (`docs/transport-contract.md`, *The bot's access is two
     grants*). `POST
-    /api/upload` is LAN-only with its own body rule (`_lan_body_rule`);
+    /api/upload` is LAN-only with its own body rule (`_lan_body_rule`),
+    `dictate` voice clips too;
     `/api/action`'s cap is pinned. The sealed `state` read's `unchanged:
     true` and `sections_unchanged` are **present keys**,
     not omissions. No key,

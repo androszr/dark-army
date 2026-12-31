@@ -80,12 +80,16 @@ enum CommComplete {
     }
 
     /// The "/" list's rows: a command typed in full, then the phrases, then
-    /// the other commands, eight at most.
+    /// the other commands, eight at most. A command a phrase already names
+    /// is left out: the phrase stands for it, and is sent rather than
+    /// inserted.
     static func merged(phrases: [CommCompletionItem], commands: [CommCompletionItem],
                        query: String) -> [CommCompletionItem] {
         let typed = "/" + query.lowercased()
-        let exact = query.isEmpty ? [] : commands.filter { $0.name.lowercased() == typed }
-        let rest = commands.filter { !exact.contains($0) }
+        let named = Set(phrases.map { $0.name.lowercased() })
+        let others = commands.filter { !named.contains($0.name.lowercased()) }
+        let exact = query.isEmpty ? [] : others.filter { $0.name.lowercased() == typed }
+        let rest = others.filter { !exact.contains($0) }
         return Array((exact + phrases + rest).prefix(8))
     }
 

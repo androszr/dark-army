@@ -283,6 +283,7 @@ enum MessageFieldDesk {
 
     private static let about = [
         "status": "What is moving and what waits",
+        "waiting": CommRules.waitingAbout,
         "go": "Take the step he recommends",
         "fix": "Puts the words in the field to finish",
         "leads": "Whether a lead is stuck or idle",
@@ -299,7 +300,7 @@ enum MessageFieldDesk {
         let wanted = query.lowercased()
         return phrases(chat: chat).filter { phrase in
             wanted.isEmpty || phrase.label.lowercased().split(separator: " ")
-                .contains { $0.hasPrefix(wanted) }
+                .contains { $0.drop(while: { $0 == "/" }).hasPrefix(wanted) }
         }
     }
 

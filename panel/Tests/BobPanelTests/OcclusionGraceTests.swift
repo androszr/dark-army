@@ -14,13 +14,6 @@ final class OcclusionGraceTests: XCTestCase {
         XCTAssertEqual(OcclusionGrace.seconds, 4)
     }
 
-    func testACoverArmsFourSecondsOut() {
-        var grace = OcclusionGrace()
-        XCTAssertEqual(grace.observe(seen: false, now: t0),
-                       .armed(t0.addingTimeInterval(4)))
-        XCTAssertEqual(grace.deadline, t0.addingTimeInterval(4))
-    }
-
     func testAnUncoverInsideTheGraceOpensAndALaterFireDoesNothing() {
         var grace = OcclusionGrace()
         _ = grace.observe(seen: false, now: t0)
@@ -39,7 +32,8 @@ final class OcclusionGraceTests: XCTestCase {
 
     func testASecondCoverDoesNotExtendTheFirst() {
         var grace = OcclusionGrace()
-        _ = grace.observe(seen: false, now: t0)
+        XCTAssertEqual(grace.observe(seen: false, now: t0),
+                       .armed(t0.addingTimeInterval(4)))
         XCTAssertEqual(grace.observe(seen: false, now: t0.addingTimeInterval(3)), .unchanged)
         XCTAssertEqual(grace.deadline, t0.addingTimeInterval(4))
         XCTAssertTrue(grace.expired())

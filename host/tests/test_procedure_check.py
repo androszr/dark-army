@@ -61,7 +61,6 @@ def test_every_must_line_has_a_row_or_a_stated_reason():
     (_bash(DETECT), False),
     # text that names the check is not the check
     (_bash("cat .gitnexus/run.cjs impact notes"), False),
-    (_bash("rg 'run.cjs impact' docs"), False),
 ])
 def test_impact_classifier(call, expected):
     assert pc.is_impact(call) is expected

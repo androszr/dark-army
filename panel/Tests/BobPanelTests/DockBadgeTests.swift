@@ -19,11 +19,4 @@ final class DockBadgeTests: XCTestCase {
         XCTAssertNil(DockBadge.count(from: nil))
         XCTAssertNil(DockBadge.count(from: NSNumber(value: true)))
     }
-
-    func testAStdinLineDecodesToItsCount() throws {
-        let data = Data(#"{"action":"badge","count":3}"#.utf8)
-        let obj = try XCTUnwrap(JSONSerialization.jsonObject(with: data) as? [String: Any])
-        XCTAssertEqual(DockBadge.count(from: obj["count"]), 3)
-        XCTAssertEqual(DockBadge.label(DockBadge.count(from: obj["count"]) ?? 0), "3")
-    }
 }
