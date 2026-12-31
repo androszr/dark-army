@@ -56,6 +56,18 @@ nothing is sent again by itself:
   part-taken line) "may only partly have landed", never "not typed". The
   judge's `_lead_words_dropped` marks the act `told`, so it is said once.
 
+**A pop-up answer at its turn** asks whether the question is really open, not
+what the row is labelled (`_question_proof`): the transcript read fresh for
+that very ask (`session_stats.ask_standing`), the same live process
+(`_same_process`), no hook against it, no permission prompt, no key of the
+person's within `KEYS_FRESH_SECONDS` and no unsent words in the box; all of it
+compared again on the loop, and (same ask, no prompt) before every key, the
+first included, once the journal is written. An ask the transcript does not know is answered
+only on a `waiting` row that holds no doubt about it (`_ask_doubt`), as are a Grok row and an ask without an id by their
+own rule. **Not sure types nothing** and says so. A refusal and the list agree
+(`_question_refused`): still open goes back under Needs you, answered takes the
+leftover with it, unsure changes nothing.
+
 A note to the Chief Agent is held (`held_notes`), so the first look after a
 launch keeps it. A Grok Allow or Deny ends when Grok records it
 (`Entry.confirm`), not when the key is pressed. In `chief_queue_answer` a

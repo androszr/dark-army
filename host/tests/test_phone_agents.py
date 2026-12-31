@@ -175,3 +175,9 @@ def test_an_undo_takes_the_row_over_before_the_menu_lets_go():
     fleet = _code(FLEET)
     shut = fleet[fleet.index("menuShown: {"):]
     assert shut.index("holdUndo(presses.current?.id)") < shut.index('pins["menu"] = nil')
+    # A hold that was never reported closed runs out by time alone: the watch
+    # behind the list reads the held order and the words at the rows' ends.
+    assert "StandingWatch(client: client, every: 10, read: standingNow" in fleet
+    read = fleet.split("private func standingNow(", 1)[1].split("\n    }\n", 1)[0]
+    assert "steadied(makeRoster(), now: now)" in read and "end.words" in read
+    assert "anchors: anchors(at: now))" in fleet

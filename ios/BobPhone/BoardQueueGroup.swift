@@ -120,7 +120,8 @@ struct PhoneQueueGroup: View {
             if let figures {
                 Text(BoardQueueLine.headline(
                     queued: figures.queued, limit: figures.queueLimit,
-                    taken: figures.taken, places: figures.places))
+                    taken: figures.taken, places: figures.places,
+                    waiting: figures.waiting))
                     .lookFont(.fine)
                     .foregroundStyle(Look.muted)
                     .fixedSize(horizontal: false, vertical: true)

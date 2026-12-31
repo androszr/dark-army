@@ -32,7 +32,7 @@ pinned next door in `test_phone_card_write_feedback.py`.
   card held it there) but lost its `question`, and the AnswerBox changed
   shape under the user's picks. Fixed 1 Sep 2026: an `add` whose hook is
   "Notification" names no tool and may not clear the slot.
-  `test_an_idle_prompt_leaves_the_standing_question_alone` pins the fix.
+  `test_no_event_hides_an_open_question` (test_session_state.py) pins the fix.
 
 The app-wide sweep at the bottom is the standing floor: every phone view that
 draws an acting control must say a press was received. Recorded here because
@@ -337,30 +337,6 @@ async def _asked_daemon():
 
 
 @pytest.mark.asyncio
-async def test_waiting_holds_at_poll_cadence_while_the_question_pends():
-    """Flap path (i) from the plan: if the row left `waiting` for one poll,
-    the phone's List would drop the row's subtree and the `@State` picks
-    with it. It does not — the events that arrive while a dialog stands
-    (the named permission companion, its nameless Notification twin, and
-    the statusline on every assistant message) all leave the bucket at
-    `waiting` by the time the next poll can look."""
-    d = await _asked_daemon()
-    assert _at_poll_cadence(d) == "waiting"
-    assert SID in d._pending_questions
-
-    # The permission companion Claude Code sends milliseconds behind the
-    # PreToolUse, then its nameless Notification twin a few seconds later.
-    await d._handle_message({"event": "permission", "session_id": SID,
-                             "tool_name": "AskUserQuestion"})
-    assert _at_poll_cadence(d) == "waiting"
-    assert SID in d._pending_questions
-
-    await d._handle_message({"event": "permission", "session_id": SID})
-    assert _at_poll_cadence(d) == "waiting"
-    assert SID in d._pending_questions
-
-
-@pytest.mark.asyncio
 async def test_a_statusline_neither_moves_the_bucket_nor_restarts_the_clock():
     """The statusline fires on every assistant message; if it stamped
     `last_event_monotonic`, the waiting hysteresis would veto the bucket to
@@ -369,6 +345,7 @@ async def test_a_statusline_neither_moves_the_bucket_nor_restarts_the_clock():
     d = await _asked_daemon()
     assert _at_poll_cadence(d) == "waiting"
     stamp = d._session_states[SID]["last_event_monotonic"]
+    assert _question_row(d)["question"]["id"] == "tu_1"
     await d._handle_message({"event": "statusline", "session_id": SID,
                              "data": {"session_id": SID}})
     assert d._session_states[SID]["last_event_monotonic"] == stamp
@@ -376,54 +353,7 @@ async def test_a_statusline_neither_moves_the_bucket_nor_restarts_the_clock():
     # snapshot still reads `waiting`.
     assert d._reconciled_categories()[SID] == "waiting"
     assert SID in d._pending_questions
-
-
-@pytest.mark.asyncio
-async def test_the_question_id_is_stable_across_those_snapshots():
-    """Flap path (ii): if `agent.question.id` moved between polls, the
-    phone's `.onChange` would wipe the picks. The id is the tool_use id and
-    nothing that arrives while the dialog stands rewrites it."""
-    d = await _asked_daemon()
     assert _question_row(d)["question"]["id"] == "tu_1"
-    await d._handle_message({"event": "permission", "session_id": SID,
-                             "tool_name": "AskUserQuestion"})
-    assert _question_row(d)["question"]["id"] == "tu_1"
-    await d._handle_message({"event": "statusline", "session_id": SID,
-                             "data": {"session_id": SID}})
-    assert _question_row(d)["question"]["id"] == "tu_1"
-
-
-@pytest.mark.asyncio
-async def test_another_pre_tool_use_is_the_sanctioned_clear():
-    """A PreToolUse for a different tool means the dialog was answered and
-    the model moved on — that clear is correct, and it is the boundary of
-    the stability pinned above."""
-    d = await _asked_daemon()
-    await d._handle_message(hook_payload_to_daemon_message({
-        "hook_event_name": "PreToolUse", "session_id": SID, "cwd": "/x/p",
-        "tool_name": "Bash", "tool_input": {"command": "ls"},
-    }))
-    assert SID not in d._pending_questions
-
-
-@pytest.mark.asyncio
-async def test_an_idle_prompt_leaves_the_standing_question_alone():
-    """The finding, fixed (1 Sep 2026): an idle_prompt Notification ~60s into
-    a standing dialog arrives as an `add` event, and it used to drop the
-    pending question while the dialog was still on the terminal — the phone's
-    AnswerBox changed shape under the user's picks. The predecessor of this
-    test pinned that wipe and said its failure would be the fix landing;
-    `_track_pending_question` now ignores an `add` whose hook is
-    "Notification" (evidence about no tool), so the question survives and the
-    row keeps both its category and its dialog."""
-    d = await _asked_daemon()
-    assert _at_poll_cadence(d) == "waiting"
-    await d._handle_message(hook_payload_to_daemon_message({
-        "hook_event_name": "Notification", "session_id": SID, "cwd": "/x/p",
-        "notification_type": "idle_prompt", "message": "Waiting for input",
-    }))
-    assert SID in d._pending_questions          # the fix: no wipe
-    assert _at_poll_cadence(d) == "waiting"     # the card still holds the row
 
 
 def test_codex_hide_uses_existing_scope_and_waits_for_snapshot_removal():

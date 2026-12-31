@@ -376,6 +376,7 @@
       "ios/BobPhoneTests/PretendMac.swift",
       "ios/BobPhoneTests/HomeAddressTests.swift",
       "host/tests/test_phone_away_connect.py",
+      "host/tests/test_costs_sealed_read.py",
       "host/tests/test_deny_rows_livefire.py",
       "host/tests/test_destructive_git_rows.py",
       "host/tests/test_ci_phone_gate.py",

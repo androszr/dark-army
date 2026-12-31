@@ -1151,7 +1151,8 @@ never a Start. `chief.due_spells` holds the bookkeeping, in memory only.
 open projects (the published `_board_state["projects"]`, matched by root) are
 named or counted in the run queue (`chief.in_open_projects`); no list means no
 line. There is none at all, from any project, while any open project's queue
-holds `MAX_QUEUED_PER_PROJECT` cards (`chief.queue_full`). That silence uses up
+holds `MAX_QUEUED_PER_PROJECT` cards using a place, waiting ones not counted
+(`chief.queue_full`). That silence uses up
 nothing: the stretch is not marked told, so the line comes once a place opens
 and the Lead is still idle. A line gathered but not yet delivered is taken
 back, and its tabs re-armed, when the queue fills or a card it names is no
@@ -1161,14 +1162,18 @@ longer one to suggest; no other line is touched.
 `work_active` is true holds one of its project's run places. When its session
 is idle (bucket `sleeping`, not parked) for `chief.HELD_SLOT_MINUTES` (10), or
 mid-turn with no helper, no park and no event for `chief.HELD_STALL_MINUTES`
-(90), the next briefing names the card,
+(90), or has a question open while it is not under Needs you, the next briefing
+names the card,
 its agent, the time and the cards waiting behind it, once per card and session
 stretch; it re-arms when the agent works again, the card moves or the run
 changes. Why it happens: a session in a terminal Dark Army hosts is never
 evicted while that terminal runs (`_hosted_and_running`), so a finished card
 run that leaves its terminal open keeps its claim. The line offers the
 person Done, Close its terminal or Send back, never an action of Dark Army's
-own. A session waiting on the person, an answer not yet arrived (kept, or
+own. For an open question (`question`, timed from the ask) it says
+"<agent>'s question has waited N min and needs an answer", offers "Answer it,
+or bring it to the person" instead of those three, and never carries the
+question's words. A session waiting on the person, an answer not yet arrived (kept, or
 under Needs you) and a card with no session row are left out. A run stopped by
 something outside its card parks a question instead and holds no place
 (`.claude/skills/buildidea/references/implement-questions.md`).

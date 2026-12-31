@@ -125,10 +125,11 @@ struct BoardQueueRow: View {
         "\(figures.queued) of \(figures.queueLimit) queued"
     }
 
-    /// "2 working \u{00B7} 4 places".
+    /// "2 working \u{00B7} 4 places", then "\u{00B7} 5 waiting" where any do.
     static func placeWords(_ figures: QueueLine) -> String {
         "\(figures.taken) working \u{00B7} \(figures.places) "
             + (figures.places == 1 ? "place" : "places")
+            + BoardQueueLine.waitingWords(figures.waiting)
     }
 
     /// One project's cards as drawn, top to bottom, each with the place it

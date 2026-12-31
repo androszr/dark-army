@@ -79,7 +79,7 @@ enum DashboardDense {
         // sparkline's total. While today's records are unread, or nothing is
         // composed yet, the tile says so instead.
         let spendLine = spend.line == "still counting" ? spend.line
-            : spend.empty ? "not measured yet" : spend.live ? "live only"
+            : spend.empty ? "not measured yet"
             : spend.bars.count > 1 ? "today · \(spend.bars.count)d" : "today"
         // Two large counts take the shorter noun: the cell is narrower beside
         // the sidebar than it was beside the old rail.
