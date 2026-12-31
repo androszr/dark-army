@@ -1151,7 +1151,8 @@ never a Start. `chief.due_spells` holds the bookkeeping, in memory only.
 open projects (the published `_board_state["projects"]`, matched by root) are
 named or counted in the run queue (`chief.in_open_projects`); no list means no
 line. There is none at all, from any project, while any open project's queue
-holds `MAX_QUEUED_PER_PROJECT` cards (`chief.queue_full`). That silence uses up
+holds `MAX_QUEUED_PER_PROJECT` cards using a place, waiting ones not counted
+(`chief.queue_full`). That silence uses up
 nothing: the stretch is not marked told, so the line comes once a place opens
 and the Lead is still idle. A line gathered but not yet delivered is taken
 back, and its tabs re-armed, when the queue fills or a card it names is no

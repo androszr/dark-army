@@ -78,10 +78,11 @@ struct BoardProjectFacts: Equatable {
     /// What the last *Start* came to, in the daemon's words.
     var report = ""
 
-    /// "1 working \u{00B7} 3 of 20 queued".
+    /// "1 working \u{00B7} 3 of 20 queued", then "\u{00B7} 5 waiting" where any do.
     var words: String {
         guard let figures else { return "" }
         return "\(figures.taken) working \u{00B7} " + BoardQueueRow.queuedWords(figures)
+            + BoardQueueLine.waitingWords(figures.waiting)
     }
 
     @MainActor

@@ -275,6 +275,15 @@ def test_the_queue_is_full_only_while_it_is():
     assert body_of(cards, wanted=["c"])["full"] == 0
     cards += [queued(f"q{i}", f"Q{i}", i) for i in range(20)]
     assert body_of(cards, wanted=["c"])["full"] == 20
+    cards[-1]["dependencies"] = [dep("x", "X")]
+    assert body_of(cards, wanted=["c"])["full"] == 0
+    # A waiting card is judged by the waiting limit, never by the ready one.
+    cards = [card("c", "C", plan_path="p", dependencies=[dep("x", "X")])]
+    ready = [queued(f"q{i}", f"Q{i}", i) for i in range(20)]
+    assert body_of(cards + ready, wanted=["c"])["full"] == 0
+    for row_ in ready:
+        row_["dependencies"] = [dep("x", "X")]
+    assert body_of(cards + ready, wanted=["c"])["full"] == 20
 
 
 def test_being_planned():

@@ -78,6 +78,10 @@ final class BoardQueueLineTests: XCTestCase {
                        "8 of 20 queued · 4 of 4 places taken")
         XCTAssertEqual(BoardQueueLine.headline(queued: 1, limit: 20, taken: 0, places: 1),
                        "1 of 20 queued · 0 of 1 place taken")
+        XCTAssertEqual(BoardQueueLine.headline(queued: 3, limit: 20, taken: 4, places: 4,
+                                               waiting: 5),
+                       "3 of 20 queued · 5 waiting · 4 of 4 places taken")
+        XCTAssertEqual(BoardQueueLine.waitingWords(0), "")
         XCTAssertEqual(BoardQueueLine.moreLine(14), "Show 14 more, later in line")
         XCTAssertEqual(BoardQueueLine.spoken(place: 1, ready: true, title: "T", wait: ""),
                        "Next, T")

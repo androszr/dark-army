@@ -3899,9 +3899,13 @@ def queued_count(cards, project=None) -> int:
 
 
 def queue_full(cards, projects, limit: int) -> bool:
-    """True when any of `projects` has `limit` cards queued, counted by
-    project name as the board store counts its queue. Pure."""
-    return any(queued_count(cards, p.get("name")) >= limit
+    """True when any of `projects` has `limit` queued cards using a place,
+    counted by project name as the board store counts its queue: a card
+    waiting on another card uses none. Pure."""
+    ready = [card for card in cards or ()
+             if isinstance(card, dict)
+             and not board_queue.waits_on_a_card(card)]
+    return any(queued_count(ready, p.get("name")) >= limit
                for p in projects or ()
                if isinstance(p, dict) and p.get("name"))
 

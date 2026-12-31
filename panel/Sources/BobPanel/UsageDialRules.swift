@@ -194,6 +194,17 @@ enum UsageDialRules {
         return "resets " + formatter.string(from: date)
     }
 
+    // MARK: - staying open
+
+    /// How many looks in a row must find the pointer away before the details close.
+    static let awayLooks = 2
+
+    /// Whether details that are not pinned stay open: the pointer is on the
+    /// dial, on the details, or within a few points of either.
+    static func keepsOpen(pointer: CGPoint, dial: CGRect?, details: CGRect?) -> Bool {
+        [dial, details].compactMap { $0?.insetBy(dx: -4, dy: -4) }.contains { $0.contains(pointer) }
+    }
+
     // MARK: - the top bar's rings
 
     /// Where a usage dial or ring is drawn, for the analytics event.

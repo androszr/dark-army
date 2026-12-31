@@ -22,6 +22,8 @@ hold a place in the line either: `eligible` drops it before `slot_head` picks
 and before the "no overtaking" rung counts who is ahead. Otherwise A, waiting
 on B and queued first, would hold B for ever — the 23 Aug deadlock argument
 one rung on. Among eligible cards the order is `queue_key`, unchanged.
+Nor does it use one of the queue's places: a waiting card is counted against a
+limit of its own (`board.MAX_WAITING_PER_PROJECT`, `waits_on_a_card`).
 
 **A scout card has its own lane.** It edits no tree, so it holds no place,
 waits for none and is never "queued ahead" of a code card; a queued scout
@@ -60,6 +62,23 @@ class InLine(str):
     stands) in line. `dispatch_card` still answers `(False, words)`, because
     True means a terminal opened; a door that has to tell this from a refusal
     asks `isinstance`."""
+
+
+class QueueFull(str):
+    """The store's refusal of a card joining a full queue, in words. `waiting`
+    says which limit was met: the waiting cards' or the ready ones'. A caller
+    asks `isinstance`, so the string is passed on as it is, never re-wrapped."""
+
+    def __new__(cls, words: str, waiting: bool = False) -> "QueueFull":
+        made = super().__new__(cls, words)
+        made.waiting = bool(waiting)
+        return made
+
+
+def waits_on_a_card(card: Mapping) -> bool:
+    """Whether a published card carries an unmet entry in `dependencies`. Pure."""
+    return any(isinstance(entry, Mapping) and not entry.get("met")
+               for entry in card.get("dependencies") or ())
 
 
 def in_open_projects(cards, projects) -> list:

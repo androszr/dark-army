@@ -290,25 +290,50 @@ async def test_a_backlog_of_24_with_four_places_taken_queues_20_in_order(
 async def test_the_walk_stops_at_the_stores_own_queue_ceiling(
         daemon, project, monkeypatch):
     """More planned cards than one place and a full queue take: one is
-    dispatching, the queue fills, and the next meets `MAX_QUEUED_PER_PROJECT`. The walk stops there,
-    the reply names the ceiling in the store's own words, and the cards
-    behind it are untouched."""
+    dispatching, the queue fills, and the next meets `MAX_QUEUED_PER_PROJECT`.
+    The reply names the ceiling in the store's own words, no further ready
+    card is tried, and the walk goes on to the cards that only wait."""
     d, store = daemon
     opened: list = []
     _stub_spawn(d, monkeypatch, opened, project)
     cap = board.MAX_QUEUED_PER_PROJECT
-    cards = _planned(store, project, cap + 4)
+    cards = _planned(store, project, cap + 10)
+    dep = _make(store, root=str(project), title="open work",
+                column_name="in_progress")
+    waiter, past_bound = cards[cap + 3], cards[-1]
+    for card in (waiter, past_bound):
+        store.update(card["id"], {"blocked_by": dep["id"]})
+    # Refused for another reason, behind the first full-queue refusal.
+    monkeypatch.setitem(dispatch._UNSUPPORTED, "grok", "grok is switched off")
+    store.update(cards[cap + 2]["id"], {"tool": "grok"})
 
     ok, detail = await d.start_project(str(project))
     assert ok
     assert opened == ["card 0"]
-    assert _queued_ids(store) == [c["id"] for c in cards[1:cap + 1]]
-    assert f"{board.MAX_QUEUED_PER_PROJECT} cards queued" in detail
-    assert "queue is full" in detail
+    # A card that only waits still has room, so the walk carries on to it.
+    assert _queued_ids(store) == [c["id"] for c in cards[1:cap + 1] + [waiter]]
+    assert f"{cap} cards are queued and ready to start" in detail
+    assert "grok is switched off" not in detail
+    # Only one limit is met: the card past the bound that waits was left for
+    # the bound, the others for the full queue.
+    assert detail.splitlines()[-2:] == [
+        "5 more Backlog cards left where they were: this project's queue is "
+        "full",
+        "2 more Backlog cards left where they were: one press walks at most "
+        "28"]
     # Everything past the refusal is exactly as it was.
     for card in cards[cap + 1:]:
+        if card is waiter:
+            continue
         got = store.get(card["id"])
         assert got["queue_state"] == "" and got["dispatch_error"] == ""
+
+    # With nothing left that waits, one reason covers every card left.
+    store.update(past_bound["id"], {"blocked_by": ""})
+    _ok, detail = await d.start_project(str(project))
+    assert "grok is switched off" not in detail
+    assert detail.splitlines()[-1].endswith("this project's queue is full")
+    assert "walks at most" not in detail
 
 
 @pytest.mark.asyncio
