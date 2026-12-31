@@ -1692,6 +1692,22 @@ LIFE_SAMPLE_FROM_SECONDS = 80 * 60
 HAND_OFF_PROMPT_SECONDS = 60
 #: Read a transcript as far back as a proven command may be.
 _WIDE = SimpleNamespace(wide=True)
+#: How long a question must be seen open and unlisted before the regular pass
+#: puts it back (`_apply_question_facts`).
+ASK_RELIST_SECONDS = 10.0
+#: The verdicts of `_question_news` under which the question stays.
+QUESTION_STAYS = ("holds", "ask_transcript")
+QUESTION_ANSWERED_REFUSAL = "That question has already been answered."
+QUESTION_UNSURE_REFUSAL = (
+    "Dark Army cannot tell whether that question is still open, so nothing "
+    "was typed. Look in its terminal.")
+QUESTION_TYPING_REFUSAL = "You are typing in that terminal."
+QUESTION_UNTYPED_REFUSAL = ("The question closed before anything was "
+                            "typed.")
+QUESTION_UNSENT_REFUSAL = (
+    "There are unsent words in that terminal. Send or clear them first.")
+QUESTION_PROMPT_REFUSAL = (
+    "That session is waiting on a permission prompt — answer it first.")
 #: What a row says when a held turn is given up on without a report.
 _HELD_NOTES = {
     "stuck_command": "Its background command is still open but has stopped "
@@ -2237,6 +2253,8 @@ class _HookStep(NamedTuple):
     peer_prompt: bool = False
     #: A `StopFailure`'s machine token (`rate_limit`, ...).
     error_kind: str = ""
+    #: The session's question stays up through this event (`_question_news`).
+    question_held: bool = False
 
 
 #: How often a port somebody else holds is looked at, how long it must then
@@ -2320,21 +2338,18 @@ class BobDaemon(BoardVerbsMixin, CardSizeMixin, IssueVerbsMixin,
         # The same thing, learned a different way and *earlier*: the question a
         # session is blocked on as its PreToolUse hook reported it. The
         # transcript is the better source — it carries the real tool_use id —
-        # but it is not a timely one, because Claude Code writes the asking
-        # turn only when the answer arrives (see
-        # `session_stats.question_from_tool_input`). So the row spent the whole
-        # wait saying "Waiting" and nothing else, on exactly the sessions that
-        # had a question with named options to draw. Held on the loop, where
-        # the hook events land, and read by the enrichment pass as the fallback
-        # under `stats.question`. Cleared by anything that says the dialog is
-        # gone: the PostToolUse that answers it, any other tool call, a typed
-        # prompt, the session ending.
+        # but it may write the asking turn late, so the hook is the first
+        # source and "the transcript does not know this ask" never means
+        # answered. Held on the loop, where the hook events land, and read by
+        # the enrichment pass as the fallback under `stats.question`. Cleared
+        # only by what proves the dialog is gone: `_question_news` for the
+        # events, `_apply_question_facts` for what the transcript records.
         #
         # And **persisted**, alongside the session states themselves, which is
         # not the belt-and-braces it looks like. Every other in-memory map here
         # can be rebuilt from a source that outlives the process; this one
-        # cannot, because the transcript gains the asking turn only when the
-        # answer does. A menu-bar restart — which the panel's own Rebuild row
+        # cannot always, because the transcript may not hold the asking turn
+        # yet. A menu-bar restart — which the panel's own Rebuild row
         # invites, and an auto-update performs unasked — therefore erased the
         # single thing the blocked row had to say, and it stayed erased for as
         # long as the human took to walk past: measured on a live session, a
@@ -2343,6 +2358,8 @@ class BobDaemon(BoardVerbsMixin, CardSizeMixin, IssueVerbsMixin,
         # Restored in `_restore_pending_questions` under two conditions, since
         # a question is only news while its dialog is up.
         self._pending_questions: dict[str, dict] = {}
+        #: When this process began, to tell an ask older than it.
+        self._wall_started = time.time()
         # The fleet activity map's per-session call rings: memory only, loop
         # only, never in sessions.json (`fleet_map.py`, `docs/fleet-map-contract.md`).
         self._fleet_calls: dict[str, deque] = {}
@@ -4793,13 +4810,23 @@ class BobDaemon(BoardVerbsMixin, CardSizeMixin, IssueVerbsMixin,
                 if event == "permission" and parent in self._session_states:
                     self._session_states[parent]["ask_note"] = (
                         "Raised inside a helper agent — answer it in the terminal.")
+        # What this event proves about an open question, asked once, before
+        # anything can act on it.
+        news = (self._question_news(event, hook, session_id, msg)
+                if session_id else "none")
+        question_held = news in QUESTION_STAYS
+        closing_ask = (str(self._held_ask(session_id).get("id") or "")
+                       if news == "ends" else "")
+        if news == "ask_transcript":
+            self.__dict__.setdefault("_ask_doubt", {})[session_id] = (
+                str(self._held_ask(session_id).get("id") or ""), time.time())
         # A helper's own traffic beside a turn that asked and is held on it.
         helper_beside_ask = (
             (event in ("subagent_start", "subagent_stop")
              or (bool(msg.get("agent_id"))
                  and event in ("tool_use", "tool_done", "tool_failed")))
             and self._held_ask_stands(session_id))
-        if session_id and not helper_beside_ask and (
+        if session_id and not (helper_beside_ask or question_held) and (
                 event in ("add", "tool_failed", "subagent_start", "permission")
                 or (event == "tool_use"
                     and not is_ask_user_question(msg.get("tool_name", "")))
@@ -4902,7 +4929,7 @@ class BobDaemon(BoardVerbsMixin, CardSizeMixin, IssueVerbsMixin,
             # tool call's own clearing or the policy's `continue` ends it.
             logger.info("Keeping the usage-limit card for %s over its %s",
                         session_id[:12], hook)
-        elif event == "add":
+        elif event == "add" and not question_held:
             # Enrich with the Claude session name (ai-title) so the card shows
             # WHICH session is asking. Cached, mtime-invalidated.
             msg["session_title"] = self._session_title(
@@ -4941,7 +4968,7 @@ class BobDaemon(BoardVerbsMixin, CardSizeMixin, IssueVerbsMixin,
                             session_id[:12], CARD_GRACE_SECONDS)
             else:
                 self._raise_card(session_id, msg)
-        elif event == "dismiss":
+        elif event == "dismiss" and not question_held:
             if hook == "SessionEnd":
                 outcome = "ended"
             elif msg.get("machine_prompt") is True:
@@ -4959,7 +4986,7 @@ class BobDaemon(BoardVerbsMixin, CardSizeMixin, IssueVerbsMixin,
             # a subagent just came alive, so the parent isn't idle after all.
             # Dismiss the stale card. (A session can only spawn a subagent while
             # running, so this never clears a legitimately idle session's card.)
-            if not helper_beside_ask:
+            if not (helper_beside_ask or question_held):
                 self._drop_waiting_card(session_id, "a subagent started")
         elif event in ("tool_use", "tool_done", "tool_failed"):
             # The same argument as subagent_start above, with a much wider proof:
@@ -4978,13 +5005,13 @@ class BobDaemon(BoardVerbsMixin, CardSizeMixin, IssueVerbsMixin,
             # API error the human still wants to see, and the retry after it is a
             # tool call — hence PARKED_CARD_HOOKS only. And AskUserQuestion is a
             # tool call that *starts* a wait rather than ending one.
-            if not (helper_beside_ask or (
+            if not (helper_beside_ask or question_held or (
                     event == "tool_use"
                     and is_ask_user_question(msg.get("tool_name", "")))):
                 self._drop_waiting_card(
                     session_id, f"the session resumed ({event})")
 
-        self._track_pending_question(event, session_id, msg)
+        self._track_pending_question(event, session_id, msg, news)
         self._note_fleet_call(event, hook, session_id, msg.get("tool_name", ""))
         if (event == "tool_use" and msg.get("tool_name") in TIMER_TOOLS
                 and not msg.get("agent_id")):
@@ -5041,7 +5068,27 @@ class BobDaemon(BoardVerbsMixin, CardSizeMixin, IssueVerbsMixin,
                           else str(msg.get("origin") or "")),
             machine_prompt=msg.get("machine_prompt") is True,
             error_kind=str(msg.get("error_kind") or ""),
+            question_held=question_held,
         )
+
+        entry = self._session_states.get(session_id)
+        if entry is not None:
+            if event == "session_start":
+                entry["started_floor"] = time.time()
+                changed = True
+            if closing_ask:
+                entry["ask_closed"] = closing_ask
+                changed = True
+                # The turn ended over the pop-up: a row still parked on a
+                # helper is at work, not waiting on words no longer there.
+                if (event == "add" and hook == "Stop" and parked
+                        and entry.get("state") == "waiting"
+                        and session_id not in self._prompts_by_session()):
+                    entry["state"] = "working"
+            if (event == "tool_use" and not msg.get("agent_id")
+                    and is_ask_user_question(msg.get("tool_name", ""))):
+                entry["ask_at"] = time.time()
+                changed = True
 
         entry = self._session_states.get(session_id) or {}
         if event == "permission" and entry.get("state") == "waiting":
@@ -5052,7 +5099,7 @@ class BobDaemon(BoardVerbsMixin, CardSizeMixin, IssueVerbsMixin,
         elif event == "add" and self._staff_asks(session_id, entry):
             self._begin_wait(session_id, "asked", msg)
         elif (event in ("tool_use", "tool_done", "tool_failed")
-              and not msg.get("agent_id")
+              and not (msg.get("agent_id") or question_held)
               and entry.get("state") != "waiting"
               and self._wait_cause(session_id)
               in ("permission", "question", "asked")):
@@ -7737,6 +7784,7 @@ class BobDaemon(BoardVerbsMixin, CardSizeMixin, IssueVerbsMixin,
             # (`OWN_WORDS_*`). Only present when given, so every existing
             # steering row and replay keeps its shape.
             payload["other_text"] = other_text
+        self._note_answer_door(session_id)
         return await self._steer("answer", session_id, payload)
 
     def _own_words_refused(self, other_text: str, detail: str) -> tuple[bool, str]:
@@ -7779,44 +7827,22 @@ class BobDaemon(BoardVerbsMixin, CardSizeMixin, IssueVerbsMixin,
             # and worse here: a relayed tool-approval dialog owns the input
             # line, and our Enter would confirm the *permission* dialog's
             # highlighted choice instead of ours.
-            return self._own_words_refused(other_text, (
-                "That session is waiting on a permission prompt — "
-                "answer it first."))
+            await self._prompt_over_question(session_id)
+            return self._own_words_refused(other_text, QUESTION_PROMPT_REFUSAL)
 
-        # And the state at the instant of the act, which is the house rule for
-        # every verb here that reaches into a session: `stop_session` re-checks
-        # process identity, `delete_abandoned_agent` re-reads the category,
-        # `dispatch_card` re-reads the card out of `board.db`. This route is in
-        # the same family and had no such check — it is a *keystroke*, not a
-        # message, so a question whose dialog has closed sends a digit onto an
-        # idle input line, where it is submitted as an ordinary prompt and the
-        # agent reads a bare "2" as an instruction from
-        # the human. The id check does not catch that: the panel sends back the
-        # very id being held, so it matches.
-        #
-        # Holding a question the dialog no longer owns is not hypothetical
-        # since `_restore_pending_questions` — the hook that would have said
-        # "answered" is dropped while the daemon is down (`dark-army-notify`
-        # exits 0 with nothing listening), so a restart can bring back a
-        # question the human dealt with seconds earlier. The slot self-corrects
-        # on that session's next hook event, which makes the window short
-        # rather than absent, and short is not a property worth betting
-        # somebody's session on.
-        #
-        # `waiting` is the right test for a hook-tracked session: the
-        # `tool_use` branch sets it for `AskUserQuestion` and the
-        # `PermissionRequest` companion re-asserts it. Grok also flushes the
-        # asking turn to chat_history while the dialog is up, so a row the
-        # hooks have not stamped can still be blocked — `_questions` is that
-        # live reading, and a matching tool_result clears it. A session with
-        # no state *and* no live Grok question is refused for the reason the
-        # `permission` branch never creates one — a late verb must not act
-        # on a session that has ended.
-        if not self._session_waiting_on_question(session_id):
-            return self._own_words_refused(
-                other_text, "That session is no longer waiting on a question.")
+        # Whether the question is really open, proven at the instant of the
+        # act, the house rule for every verb that reaches into a session.
+        # This is a *keystroke*: typed at a dialog that has closed it is an
+        # ordinary prompt, and the agent reads a bare "2" as an instruction.
+        # The session's label is no proof either way; `_question_proof`
+        # reads the transcript for this very ask and refuses what it cannot
+        # tell.
+        verdict, refusal = await self._question_proof(session_id)
+        if refusal:
+            await self._question_refused(session_id, verdict)
+            return self._own_words_refused(other_text, refusal)
 
-        q = self._questions.get(session_id)
+        q = self._answer_reading(session_id)
         if not q:
             return self._own_words_refused(
                 other_text, "That session is not waiting on a question.")
@@ -7947,6 +7973,8 @@ class BobDaemon(BoardVerbsMixin, CardSizeMixin, IssueVerbsMixin,
         payload = {"question_id": question_id, "option_indexes": option_indexes}
         if lead is not None:
             payload["lead"] = lead
+        if lead is None:
+            self._note_answer_door(session_id)
         return await self._steer("answer", session_id, payload)
 
     async def _answer_questions_now(self, session_id: str, question_id: str,
@@ -7973,15 +8001,19 @@ class BobDaemon(BoardVerbsMixin, CardSizeMixin, IssueVerbsMixin,
             # Same trap `answer_question` documents: a relayed tool-approval
             # dialog owns the input line, and our Enter would confirm *its*
             # highlighted choice instead of ours.
-            return False, ("That session is waiting on a permission prompt — "
-                           "answer it first.")
-        # The state at the instant of the act — `answer_question`'s argument,
-        # made longer: this burst is up to 37 keystrokes, and every one of
-        # them lands as an ordinary prompt if the dialog has closed.
-        if not self._session_waiting_on_question(session_id):
-            return False, "That session is no longer waiting on a question."
+            await self._prompt_over_question(
+                session_id, "lead" if lead is not None else "")
+            return False, QUESTION_PROMPT_REFUSAL
+        # `answer_question`'s proof, made longer: this burst is up to 37
+        # keystrokes, and every one of them lands as an ordinary prompt if
+        # the dialog has closed.
+        verdict, refusal = await self._question_proof(session_id)
+        if refusal:
+            await self._question_refused(
+                session_id, verdict, "lead" if lead is not None else "")
+            return False, refusal
 
-        q = self._questions.get(session_id)
+        q = self._answer_reading(session_id)
         if not q:
             return False, "That session is not waiting on a question."
         held_id = str(q.get("id") or "")
@@ -8089,6 +8121,19 @@ class BobDaemon(BoardVerbsMixin, CardSizeMixin, IssueVerbsMixin,
         """
         capture = getattr(self, "_decisions", None)
         episode_id = capture.session_items.get(session_id) if capture else None
+        # Asked before every key after the first (the summary's Enter too):
+        # the same ask, not closed by a hook, no prompt on top, the row there.
+        ask_id = ("" if session_id in self._grok_records
+                  else str((questions[0] or {}).get("id") or ""))
+        watched = bool(ask_id) and session_id in self._session_states
+
+        def closed_now() -> bool:
+            return watched and (
+                session_id not in self._session_states
+                or str(self._held_ask(session_id).get("id") or "") != ask_id
+                or session_id in self._prompts_by_session())
+
+        door = "lead" if still_clear is not None else ""
         self._answering.add(session_id)
         # Written before the first keystroke; resolved in the `finally`.
         burst_intent = await self._journal_intent(
@@ -8102,6 +8147,10 @@ class BobDaemon(BoardVerbsMixin, CardSizeMixin, IssueVerbsMixin,
             # A Lead's pick, asked right before the keys.
             if still_clear is not None and not still_clear():
                 return False, lead_route.refusal_words("changed")
+            # The journal was awaited since the press was proven.
+            if closed_now():
+                own_outcome = "not_sent"
+                return False, QUESTION_UNTYPED_REFUSAL
             if other_text:
                 # The person's own words, typed into the free-text row. See
                 # `OWN_WORDS_*`: Down steps confirmed on the hosted screen,
@@ -8117,9 +8166,14 @@ class BobDaemon(BoardVerbsMixin, CardSizeMixin, IssueVerbsMixin,
                     own_outcome = "row_not_shown"
                     return False, OWN_WORDS_ROW_NOT_SHOWN_REFUSAL
                 steps = 0
+                closed_typing = ("The question closed while typing; "
+                                 "finish it in the terminal.")
                 while reading is False and steps < len(options) + 2:
                     if steps:
                         await asyncio.sleep(QUESTION_KEY_GAP_SECONDS)
+                        if closed_now():
+                            own_outcome = "not_sent"
+                            return False, closed_typing
                     result = await session_io.send_text(
                         pid, "", OWN_WORDS_STEP_KEY, newline=False)
                     if not (result and result.get("sent")):
@@ -8140,6 +8194,9 @@ class BobDaemon(BoardVerbsMixin, CardSizeMixin, IssueVerbsMixin,
                 for start in range(0, len(other_text), TERMINAL_WRITE_CHUNK):
                     if start:
                         await asyncio.sleep(TERMINAL_WRITE_CHUNK_GAP_SECONDS)
+                    if (start or steps) and closed_now():
+                        own_outcome = "not_sent"
+                        return False, closed_typing
                     result = await session_io.send_text(
                         pid, "", other_text[start:start + TERMINAL_WRITE_CHUNK],
                         newline=False)
@@ -8162,6 +8219,9 @@ class BobDaemon(BoardVerbsMixin, CardSizeMixin, IssueVerbsMixin,
                     return False, OWN_WORDS_NOT_SENT_REFUSAL
                 for keystroke in OWN_WORDS_SUBMIT_KEYS:
                     await asyncio.sleep(QUESTION_KEY_GAP_SECONDS)
+                    if closed_now():
+                        own_outcome = "not_sent"
+                        return False, closed_typing
                     result = await session_io.send_text(
                         pid, "", keystroke, newline=False)
                     if not (result and result.get("sent")):
@@ -8205,11 +8265,19 @@ class BobDaemon(BoardVerbsMixin, CardSizeMixin, IssueVerbsMixin,
                 for offset, keystroke in enumerate(sequence):
                     if sent_any:
                         await asyncio.sleep(QUESTION_KEY_GAP_SECONDS)
+                        if closed_now():
+                            burst_outcome, burst_reached = "partial", reached
+                            return False, (
+                                f"Answered {reached} of {len(questions)}: the "
+                                "question closed while typing; "
+                                f"{steering.BURST_REST_TAIL}")
                     result = await session_io.send_text(
                         pid, "", keystroke, newline=False)
                     if not (result and result.get("sent")):
                         burst_reached = reached
                         if not sent_any:
+                            await self._question_refused(
+                                session_id, "no_window", door)
                             return False, _typed_nothing_refusal(result) or NO_TYPING_WINDOW_REFUSAL
                         burst_outcome = "partial"
                         return False, (f"Answered {reached} of "
@@ -8235,6 +8303,12 @@ class BobDaemon(BoardVerbsMixin, CardSizeMixin, IssueVerbsMixin,
             # does have it, and used to be left standing on it.
             if _dialog_has_summary(questions):
                 await asyncio.sleep(QUESTION_KEY_GAP_SECONDS)
+                if closed_now():
+                    burst_outcome, burst_reached = "partial", reached
+                    return False, (
+                        f"Answered {reached} of {len(questions)}: the "
+                        "question closed while typing; "
+                        f"{steering.BURST_REST_TAIL}")
                 result = await session_io.send_text(
                     pid, "", "\r", newline=False)
                 if not (result and result.get("sent")):
@@ -8524,6 +8598,151 @@ class BobDaemon(BoardVerbsMixin, CardSizeMixin, IssueVerbsMixin,
                            "an answer — check the terminal.")
         finally:
             self._answering.discard(sid)
+
+    def _answer_reading(self, session_id: str) -> Optional[dict]:
+        """The question a press is aimed at: the snapshot's, unless the hook
+        already holds a newer ask (or the only copy)."""
+        drawn = self._questions.get(session_id)
+        hooked = self._pending_questions.get(session_id)
+        if hooked and (not drawn or (
+                hooked.get("id") and drawn.get("id") != hooked.get("id"))):
+            return hooked
+        return drawn
+
+    def _note_answer_door(self, session_id: str) -> None:
+        self.__dict__.setdefault("_answer_doors", {})[session_id] = (
+            steering.pressing().source)
+
+    async def _question_proof(self, session_id: str) -> tuple[str, str]:
+        """`(verdict, refusal)` for a press on this session's question, read
+        fresh: an empty refusal means type. `open` needs the very ask,
+        unanswered on file, in the same live process, with no hook saying it
+        closed. A Grok row and an ask without an id keep the label's rule, as
+        does a `waiting` row whose ask the transcript does not know. Every
+        other doubt is `unsure` and nothing is typed. A row proven open is
+        put back under Needs you before the first key."""
+        gone = "That session is no longer waiting on a question."
+        row = self._session_states.get(session_id)
+        reading = self._answer_reading(session_id) or {}
+        held = str(reading.get("id") or "")
+        if (not held or session_id in self._grok_records
+                or (row or {}).get("provider") in ("grok", "codex")):
+            if self._session_waiting_on_question(session_id):
+                return "open", ""
+            return "gone", gone
+        if row is None:
+            return "gone", gone
+        if held == row.get("ask_closed"):
+            return "closed", QUESTION_ANSWERED_REFUSAL
+        path = str(row.get("transcript_path") or "")
+        process = self._session_process(session_id)
+
+        def read() -> tuple:
+            standing, asked_at = ss.ask_standing(path, held)
+            return standing, (standing == "open" and self._same_process(
+                session_id, asked_at, process))
+
+        standing, same = await asyncio.get_running_loop().run_in_executor(
+            None, read)
+        # Compared again on the loop, before the first key: an event may have
+        # come during the reading.
+        if self._session_states.get(session_id) is not row:
+            return "gone", gone
+        if str((self._answer_reading(session_id) or {}).get("id") or "") != held:
+            return "moved", QUESTION_ANSWERED_REFUSAL
+        if standing == "settled" or row.get("ask_closed") == held:
+            return "closed", QUESTION_ANSWERED_REFUSAL
+        # A row left waiting on a doubt proves nothing: the session's own
+        # call or a machine prompt came, and the file does not know the ask.
+        doubted = self.__dict__.get("_ask_doubt", {}).get(session_id)
+        if (standing == "open" and not same) or (standing != "open" and (
+                row.get("state") != "waiting"
+                or (doubted or ("",))[0] == held)):
+            return "unsure", QUESTION_UNSURE_REFUSAL
+        if session_id in self._prompts_by_session():
+            return "permission", QUESTION_PROMPT_REFUSAL
+        if session_id in self._answering:
+            return "busy", ("Already typing an answer into that session — "
+                            "wait for it to finish.")
+        terminal = self._question_terminal_busy(session_id)
+        if terminal is not None:
+            return terminal
+        if row.get("state") != "waiting":
+            self._hold_question_again(session_id, reading, "press")
+        return "open", ""
+
+    def _question_terminal_busy(self, session_id: str) -> Optional[tuple]:
+        """The two looks at a hosted terminal before a digit: a key of the
+        person's just now, and unsent words that would take it."""
+        handle = self._pty_handle_for(session_id)
+        if not handle:
+            return None
+        keys = self.__dict__.get("_terminal_keys", {}).get(handle)
+        if keys and time.monotonic() - keys.at < input_draft.KEYS_FRESH_SECONDS:
+            return "typing", QUESTION_TYPING_REFUSAL
+        try:
+            screen = self._pty.screen(handle)
+            unsent = (screen is not None and hasattr(screen, "lines")
+                      and input_draft.answer_hint(screen))
+        except Exception:
+            logger.debug("could not look for unsent words", exc_info=True)
+            unsent = True
+        if unsent:
+            return "unsent_words", QUESTION_UNSENT_REFUSAL
+        return None
+
+    async def _prompt_over_question(self, session_id: str,
+                                    door: str = "") -> None:
+        """A press refused for a permission prompt: a question proven open
+        under it that is not listed goes back under Needs you."""
+        row = self._session_states.get(session_id)
+        reading = self._answer_reading(session_id) or {}
+        held = str(reading.get("id") or "")
+        if row is None or not held or held == row.get("ask_closed"):
+            return
+        path = str(row.get("transcript_path") or "")
+
+        process = self._session_process(session_id)
+
+        def read() -> bool:
+            standing, asked_at = ss.ask_standing(path, held)
+            return standing == "open" and self._same_process(
+                session_id, asked_at, process)
+
+        if not await asyncio.get_running_loop().run_in_executor(None, read):
+            return
+        if self._session_states.get(session_id) is row:
+            await self._question_refused(session_id, "permission", door)
+
+    async def _question_refused(self, session_id: str, verdict: str,
+                                door: str = "") -> None:
+        """A refusal and the list agree: an open question goes back under
+        Needs you, one that is over takes its leftover with it, and an unsure
+        one changes nothing."""
+        if verdict in ("gone", "busy"):
+            return
+        row = self._session_states.get(session_id)
+        reading = self._answer_reading(session_id) or {}
+        if row is not None and reading:
+            if verdict == "closed":
+                self._settle_question(session_id, row,
+                                      str(reading.get("id") or ""), "answered")
+                self._persist_sessions()
+            elif (verdict in ("permission", "typing", "unsent_words",
+                              "no_window")
+                    and row.get("state") != "waiting"):
+                self._hold_question_again(session_id, reading, "press")
+        try:
+            self.track_event("question_answer_refused", {
+                "why": "closed" if verdict == "moved" else verdict,
+                "still_open": (verdict not in ("closed", "moved")
+                               and self._question_open(session_id)),
+                "door": door or (
+                    "phone" if self.__dict__.get("_answer_doors", {}).get(
+                        session_id) == "phone" else "mac")})
+        except Exception:
+            logger.debug("refused answer not counted", exc_info=True)
+        await self._wake_surfaces()
 
     async def answer_permission(self, request_id: str,
                                 behavior: str) -> tuple[bool, str]:
@@ -9019,16 +9238,6 @@ class BobDaemon(BoardVerbsMixin, CardSizeMixin, IssueVerbsMixin,
             entry = self._session_states[session_id] = {}
         entry.update(state=state, tool_name=tool_name, last_event=now)
 
-    # Events that prove the dialog is no longer on screen. Everything else a
-    # session can emit mid-wait — a subagent finishing, a compact — says
-    # nothing about the question, and dropping it on those would blank the row
-    # for the rest of the wait. `tool_use` is on the list and also the thing
-    # that *sets* it: the ask tool is filtered out before the pop.
-    QUESTION_CLEARING_EVENTS = frozenset({
-        "tool_use", "tool_done", "tool_failed", "permission", "add", "dismiss",
-        "session_start",
-    })
-
     @staticmethod
     def _clamped_reading(raw) -> dict:
         """One dialog, re-cut, in the shape `_pending_questions` holds.
@@ -9062,10 +9271,9 @@ class BobDaemon(BoardVerbsMixin, CardSizeMixin, IssueVerbsMixin,
         was down; nothing can, since the event that would have said so was
         delivered to a socket that was not listening. That is the same
         best-effort the whole hook path runs on, and it self-corrects on the
-        next event the session emits: every clearing event in
-        `QUESTION_CLEARING_EVENTS` pops the slot. A stale question for one tool
-        call is a smaller wrong than a blank row for the length of a wait,
-        which is what this replaces. Re-clamped on the way in for
+        next event the session emits (`_question_news`) and on the regular
+        pass's reading of the transcript (`_apply_question_facts`), which
+        also relists a row restored in any other state. Re-clamped on the way in for
         `clamp_question`'s stated reason — what is on disk was cut by whichever
         copy of the hook handler wrote it.
         """
@@ -9113,18 +9321,80 @@ class BobDaemon(BoardVerbsMixin, CardSizeMixin, IssueVerbsMixin,
         delegations = chief_state()["delegations"] if callable(chief_state) else {}
         return fleet_map.compose(self._fleet_calls, rows, handoffs=delegations)
 
+    def _held_ask(self, session_id: str) -> dict:
+        """The question standing on the session, the hook's copy before the
+        snapshot's, less an ask already known to be closed. `{}` for none."""
+        row = (getattr(self, "_session_states", None) or {}).get(session_id)
+        closed = str((row or {}).get("ask_closed") or "")
+        for held in (getattr(self, "_pending_questions", None),
+                     getattr(self, "_questions", None)):
+            reading = (held or {}).get(session_id)
+            if reading and not (closed and str(reading.get("id") or "") == closed):
+                return reading
+        return {}
+
+    def _question_news(self, event: str, hook: str, session_id: str,
+                       msg: dict) -> str:
+        """What one hook event proves about an open question: `none` (no
+        question, or no row), `ends`, `replaces`, `holds`, or
+        `ask_transcript` (another call of the session's own: the transcript
+        decides). An event not named here holds, so a new one cannot hide a
+        question by being forgotten."""
+        row = self._session_states.get(session_id)
+        if row is None or not self._held_ask(session_id):
+            return "none"
+        # A helper's traffic is never the parent's dialog leaving.
+        if msg.get("agent_id") or event in ("subagent_start", "subagent_stop"):
+            return "holds"
+        tool = str(msg.get("tool_name") or "")
+        asks = is_ask_user_question(tool)
+        if event == "tool_use":
+            verdict = "replaces" if asks else "ask_transcript"
+        elif event in ("tool_done", "tool_failed"):
+            verdict = "ends" if asks else "ask_transcript"
+        elif event == "permission":
+            verdict = "holds" if (not tool or asks) else "ask_transcript"
+        elif event == "dismiss" and hook == "UserPromptSubmit":
+            # Nobody typed a hand-back or another session's message, and
+            # `session_stats._ask_ending` ends no ask on either.
+            verdict = ("ask_transcript" if msg.get("machine_prompt") is True
+                       or msg.get("peer_prompt") is True else "ends")
+        elif event == "dismiss" and hook == "SessionEnd":
+            verdict = "ends"
+        elif event == "add" and hook in ("Stop", "StopFailure"):
+            verdict = "ends"
+        elif event == "session_start":
+            verdict = "ends"
+        else:
+            verdict = "holds"
+        if verdict != "ask_transcript":
+            return verdict
+        # Only Claude's transcript can decide; anyone else's event ends it.
+        claude = (msg.get("provider") not in ("grok", "codex")
+                  and row.get("provider") not in ("grok", "codex")
+                  and session_id not in self._grok_records)
+        # An ask without an id is one the transcript cannot be asked about.
+        if (claude and row.get("transcript_path")
+                and self._held_ask(session_id).get("id")):
+            return verdict
+        return "ends"
+
     def _track_pending_question(self, event: str, session_id: str,
-                                msg: dict) -> None:
+                                msg: dict, news: str = "") -> None:
         """Hold the question a PreToolUse just reported, until it is answered.
 
-        The hook is the only source that has it *while it matters* — the
-        transcript gets the asking turn when the answer does. Kept as its own
+        The hook is the first source: the transcript may write the asking turn
+        late, so a transcript that does not know the ask proves nothing. What
+        ends a question is `_question_news`' judgement. Kept as its own
         pass rather than folded into `_update_session_state`, which already
         turns this same event into the `waiting` state: that method is the
         state machine, and one more dict keyed on the same event does not
         belong inside it.
         """
-        if not session_id or event not in self.QUESTION_CLEARING_EVENTS:
+        # The router passes the verdict it already acted on.
+        news = news or self._question_news(
+            event, str(msg.get("hook") or ""), session_id, msg)
+        if not session_id or news in QUESTION_STAYS:
             return
         tool_name = msg.get("tool_name", "")
         if event == "tool_use" and is_ask_user_question(tool_name):
@@ -9136,6 +9406,10 @@ class BobDaemon(BoardVerbsMixin, CardSizeMixin, IssueVerbsMixin,
             question = self._clamped_reading(msg)
             if question:
                 self._pending_questions[session_id] = question
+            row = self._session_states.get(session_id)
+            if row is not None and not msg.get("agent_id"):
+                # Whose `ask_at` the router has just stamped.
+                row["ask_at_id"] = str((question or {}).get("id") or "")
             # Before the state moves to `waiting`; an unreadable payload is
             # still a pop-up, and the person's.
             self._lead_route_dialog(session_id, msg)
@@ -9154,46 +9428,6 @@ class BobDaemon(BoardVerbsMixin, CardSizeMixin, IssueVerbsMixin,
             # that is not on disk before the next restart is the whole bug.
             if question or had:
                 self._persist_sessions()
-            return
-        # PermissionRequest fires for AskUserQuestion too — Claude Code sends
-        # it as a companion to the very same PreToolUse, milliseconds behind
-        # (see `_update_session_state`'s `permission` branch, which reuses the
-        # ask-question `waiting` semantics for exactly this reason). That is
-        # not proof the dialog left the screen; treating it as such was
-        # popping the question `tool_use` had just set, so the row sat under
-        # "Needs you" showing a stale card or last-said line for the entire
-        # wait instead of the question — observed on a live session: 8 minutes
-        # with the right answer typed 50ms too early. A permission event for
-        # any *other* tool still clears, per the class docstring above.
-        #
-        # And Claude Code sends it *twice*: `PermissionRequest` names the tool,
-        # but the `Notification` that follows a few seconds later
-        # (`notification_type=permission_prompt`, converted in `protocol.py`)
-        # has no tool field in its payload at all, so it arrives here naming
-        # nothing. That second event is what re-opened this bug — measured on
-        # a live session: question recorded at 11:15:10.856, popped at
-        # 11:15:16.933 by the nameless companion, and never restored, because
-        # the transcript only carries the asking turn once the answer does. A
-        # permission event that names no tool is evidence about no tool: it
-        # cannot contradict the question standing in the slot, so it is not
-        # allowed to clear it.
-        if event == "permission" and (not tool_name
-                                      or is_ask_user_question(tool_name)):
-            return
-        # The idle_prompt Notification converts to an `add` too (protocol.py
-        # stamps it `hook="Notification"`), and Claude Code fires it ~60s into
-        # any quiet spell — a standing AskUserQuestion dialog is exactly that,
-        # so the reminder was popping the question a minute into every wait.
-        # Same reasoning as the nameless permission companion above: an event
-        # that names no tool is evidence about no tool and cannot contradict
-        # the question in the slot. A Stop's or StopFailure's `add` still
-        # clears — those mark the turn ending, which takes the dialog with it.
-        if event == "add" and msg.get("hook") == "Notification":
-            return
-        # A helper's tool call does not take a routed pop-up off the screen.
-        if (msg.get("agent_id") and event.startswith("tool_") and any(
-                r.kind == "question"
-                for r in self._lead_session_routes(session_id))):
             return
         if (event == "add" and msg.get("hook") == "Stop"
                 and session_id in self._pending_questions
@@ -9217,7 +9451,7 @@ class BobDaemon(BoardVerbsMixin, CardSizeMixin, IssueVerbsMixin,
         parked: bool = False, quiet: bool = False, subagent_type: str = "",
         origin_stamp: str = "", machine_prompt: bool = False,
         source: str = "", own_prompt: bool = False, error_kind: str = "",
-        peer_prompt: bool = False,
+        peer_prompt: bool = False, question_held: bool = False,
     ) -> bool:
         """Apply one hook event to the state Dark Army keeps for `session_id`.
 
@@ -9253,13 +9487,32 @@ class BobDaemon(BoardVerbsMixin, CardSizeMixin, IssueVerbsMixin,
                          now=time.time(), now_mono=time.monotonic(),
                          machine_prompt=machine_prompt, source=source,
                          own_prompt=own_prompt, error_kind=error_kind,
-                         peer_prompt=peer_prompt)
+                         peer_prompt=peer_prompt, question_held=question_held)
+        # What an open question keeps: the step still runs for the rest.
+        kept = ({key: before.get(key)
+                 for key in ("state", "tool_name", "tool_snag")}
+                if question_held and before is not None else None)
         if (before is not None or event != "compact") and self._compactions().note(
                 session_id, event, hook, agent_id, step.now):
             self._push_when_compaction_lapses()
         apply = self._STATE_STEPS.get(event)
+        # No helper's start or end replaces or forgets a parent with a
+        # question up.
+        if question_held and agent_id and event in ("session_start", "dismiss"):
+            apply = None
         if apply is not None and apply(self, session_id, step) is False:
             return False
+        if kept is not None:
+            entry = self._session_states.get(session_id)
+            if entry is not None:
+                # A permission prompt is a wait of its own and stands.
+                if event == "permission" and entry.get("state") == "waiting":
+                    kept.pop("state")
+                for key, value in kept.items():
+                    if value is None:
+                        entry.pop(key, None)
+                    else:
+                        entry[key] = value
         after = self._after_state_step(session_id, step, pid, origin_stamp)
         if after is None:
             return before is not None
@@ -9267,8 +9520,10 @@ class BobDaemon(BoardVerbsMixin, CardSizeMixin, IssueVerbsMixin,
         # tool call beside it, must not make the row leave Needs you and come
         # back as new. Every other event ends the stretch. Only the waiting
         # hysteresis reads it (`_quiet_for`).
-        if was_since is not None and self._wait_stood(
-                session_id, event, step, was_state, after["state"]):
+        if was_since is not None and (
+                (question_held and was_state == "waiting" == after["state"])
+                or self._wait_stood(
+                    session_id, event, step, was_state, after["state"])):
             after["wait_stood_monotonic"] = was_since
         else:
             after.pop("wait_stood_monotonic", None)
@@ -9569,7 +9824,8 @@ class BobDaemon(BoardVerbsMixin, CardSizeMixin, IssueVerbsMixin,
             if not machine and not own and (
                     policy is None or session_id not in policy.sending()):
                 self.__dict__.get("_limit_stops", {}).pop(session_id, None)
-            self._step_prompt(session_id, step.now, machine=machine)
+            self._step_prompt(session_id, step.now, machine=machine,
+                              held=getattr(step, "question_held", False))
             self._lead_note_started(session_id, who)
             if not machine:
                 peer = bool(getattr(step, "peer_prompt", False))
@@ -9578,7 +9834,7 @@ class BobDaemon(BoardVerbsMixin, CardSizeMixin, IssueVerbsMixin,
             self._touch_session(session_id, step.now)
 
     def _step_prompt(self, session_id: str, now: float,
-                     machine: bool = False) -> None:
+                     machine: bool = False, held: bool = False) -> None:
         """A `UserPromptSubmit`: the session is thinking again.
 
         A *machine* prompt (a helper's hand-back, a background task's
@@ -9625,7 +9881,8 @@ class BobDaemon(BoardVerbsMixin, CardSizeMixin, IssueVerbsMixin,
         # that was dismissed (or settled from a card) is over, so the next
         # one must list and buzz.
         store = getattr(self, "_inbox_acks", None)
-        if store is not None:
+        # A hand-back beside an open question moved nothing on.
+        if store is not None and not held:
             try:
                 store.forget_waiting(session_id)
             except Exception:  # pragma: no cover - a hide never fails a hook
@@ -9848,6 +10105,173 @@ class BobDaemon(BoardVerbsMixin, CardSizeMixin, IssueVerbsMixin,
                     sid in self._active_notifications) == "waiting":
                 current[sid] = reason
         self._waiting_reasons_seen = current
+
+    def _apply_question_facts(self, snapshot: dict) -> None:
+        """Settle and relist open questions against the transcripts this pass
+        read. Loop only; every row's private tag is popped, applied or not."""
+        seen = self.__dict__.setdefault("_ask_seen", {})
+        changed = False
+        facts = [(entry.get("session_id"), entry.pop("_question_fact"))
+                 for rows in snapshot.values() if isinstance(rows, list)
+                 for entry in rows if "_question_fact" in entry]
+        for sid, fact in facts:
+            row = self._session_states.get(sid)
+            if fact is not None and row is not None:
+                changed = self._apply_question_fact(sid, row, fact,
+                                                    seen) or changed
+        if not changed:
+            return
+        self._persist_sessions()
+        self._notify_activity()
+        if self._observers:
+            self._notify_observers("on_notification_change",
+                                   self._notification_snapshot())
+
+    def _apply_question_fact(self, sid: str, row: dict, fact: dict,
+                             seen: dict) -> bool:
+        """One session's reading; whether anything moved."""
+        pending = self._pending_questions.get(sid) or {}
+        held = str(pending.get("id") or "")
+        doubt = self.__dict__.setdefault("_ask_doubt", {})
+        if held and fact["settled"] == held:
+            doubt.pop(sid, None)
+            seen.pop(sid, None)
+            self._settle_question(sid, row, held, fact["how"])
+            return True
+        if sid in doubt:
+            asked, since = doubt[sid]
+            if asked != held or fact["open"] == asked:
+                del doubt[sid]
+            elif fact["started"] > since:
+                # A pass begun after the event does not know the ask at all:
+                # the event meant what it always did.
+                del doubt[sid]
+                self._drop_doubted_question(sid, row, held)
+                return True
+        ask = fact["open"]
+        listed = row.get("state") == "waiting" and bool(pending)
+        if (not ask or listed or ask == row.get("ask_closed")
+                or row.get("state") == "error"
+                or limit_resume.is_limit_card(
+                    self._active_notifications.get(sid))):
+            seen.pop(sid, None)
+            return False
+        first = seen.get(sid)
+        if first is None or first[0] != ask:
+            first = seen[sid] = (ask, time.monotonic())
+        if (time.monotonic() - first[1] < ASK_RELIST_SECONDS
+                or not self._same_process(sid, fact["at"])):
+            return False
+        seen.pop(sid, None)
+        why = ("restart" if fact["at"] < getattr(self, "_wall_started", 0.0)
+               else "hidden")
+        self._hold_question_again(sid, fact["words"], why, fact["at"])
+        return True
+
+    def _drop_doubted_question(self, sid: str, row: dict, held: str) -> None:
+        # Not known is never answered: an ask written late is still open, so
+        # nothing marks it closed and the file can list it again.
+        self._clear_question_words(sid, row, held, closed=False)
+        self._drop_waiting_card(sid, "the session resumed")
+        if (row.get("state") == "waiting"
+                and sid not in self._prompts_by_session()):
+            row["state"] = "working"
+            self._end_needs_you(sid, "self_resumed")
+        # A routed pop-up follows the question, however it left.
+        self._lead_route_state(sid)
+        logger.info("Question dropped for %s: the transcript does not know it",
+                    sid[:12])
+
+    def _clear_question_words(self, sid: str, row: dict, ask_id: str,
+                              closed: bool = True) -> None:
+        self._pending_questions.pop(sid, None)
+        if str((self._questions.get(sid) or {}).get("id") or "") == ask_id:
+            self._questions.pop(sid, None)
+        if ask_id and closed:
+            row["ask_closed"] = ask_id
+        capture = getattr(self, "_decisions", None)
+        if capture is not None:
+            capture.question_clear(sid)
+
+    def _settle_question(self, sid: str, row: dict, ask_id: str,
+                         how: str) -> None:
+        """The transcript says the ask is over: the words go, its wait ends,
+        and a row waiting on it moves on."""
+        waiting = row.get("state") == "waiting"
+        self._clear_question_words(sid, row, ask_id)
+        prompted = sid in self._prompts_by_session()
+        if self._wait_cause(sid) == "question":
+            self._end_needs_you(sid, "person")
+        if waiting and prompted:
+            # A permission prompt still holds the row.
+            self._begin_wait(sid, "permission")
+        elif waiting:
+            row["state"] = "idle" if how == "dropped" else "working"
+        self._lead_route_state(sid)
+        logger.info("Question settled for %s: %s", sid[:12], how or "answered")
+
+    def _process_started(self, pid: int,
+                         provider: Optional[str]) -> Optional[float]:
+        """When the session's process was created, or None when it is not the
+        session's or cannot be read."""
+        if not _pid_is_session_now(pid, provider):
+            return None
+        try:
+            return psutil.Process(pid).create_time()
+        except (psutil.Error, OSError, SystemError):
+            return None
+
+    def _session_process(self, sid: str) -> tuple:
+        """`(pid, provider)` of the row. Loop only: finding the pid writes it
+        to the row."""
+        row = self._session_states.get(sid)
+        if row is None:
+            return None, None
+        return (self._ensure_session_pid(sid, row),
+                self._session_provider(sid))
+
+    def _same_process(self, sid: str, asked_at: float,
+                      process: Optional[tuple] = None) -> bool:
+        """Whether the process that showed this dialog is still the one: a
+        killed and resumed session does not show the one that died with it.
+        Not readable is no. Off the loop, pass `process` as read on it."""
+        row = self._session_states.get(sid)
+        if row is None or not asked_at:
+            return False
+        floor = row.get("started_floor")
+        if floor and asked_at < floor:
+            return False
+        pid, provider = process or self._session_process(sid)
+        if not pid:
+            return False
+        started = self._process_started(pid, provider)
+        return started is not None and started <= asked_at
+
+    def _hold_question_again(self, sid: str, reading: dict, why: str,
+                             asked_at: float = 0.0) -> None:
+        """Put an open question back under Needs you. `_begin_wait` does
+        nothing while its wait record is open, so nobody is called twice."""
+        row = self._session_states.get(sid)
+        held = self._clamped_reading(reading)
+        if row is None or not held:
+            return
+        self._pending_questions[sid] = held
+        row.update(state="waiting", tool_name="AskUserQuestion")
+        row.pop("tool_snag", None)
+        # The age is this ask's own, never an earlier one's.
+        ask = str(held.get("id") or "")
+        if not row.get("ask_at") or row.get("ask_at_id") != ask:
+            row.update(ask_at=asked_at or time.time(), ask_at_id=ask)
+        self._begin_wait(sid, "question")
+        since = max(0.0, time.time() - float(row["ask_at"]))
+        try:
+            self.track_event("question_relisted", {
+                "why": why, "seconds": 5 * int(since // 5),
+                "helpers": bool(row.get("subagents"))})
+        except Exception:
+            logger.debug("relisted question not counted", exc_info=True)
+        logger.info("Question relisted for %s: %s", sid[:12], why)
+        self._persist_sessions()
 
     def _apply_grok_finished_demote(self, snapshot: dict) -> None:
         """Idle hook state and drop leftover Stop cards for finished Grok.
@@ -10542,7 +10966,9 @@ class BobDaemon(BoardVerbsMixin, CardSizeMixin, IssueVerbsMixin,
     # disagree about whether a row belongs in "Needs you".
 
     def _session_waiting_on_question(self, session_id: str) -> bool:
-        """True when an answer burst may still reach this session's dialog.
+        """The label's answer to "is a dialog up": `can_type`'s gate, and the
+        press's own rule for Grok, an ask without an id and an ask the
+        transcript does not know (`_question_proof`).
 
         Hook-tracked sessions enter `waiting` on the ask's PreToolUse. Grok
         writes the asking turn to chat_history while the dialog is up, so a
@@ -13280,6 +13706,8 @@ class BobDaemon(BoardVerbsMixin, CardSizeMixin, IssueVerbsMixin,
         from . import grok_events
         from . import grok_usage
 
+        #: When this pass began reading, for the question facts it tags.
+        read_at = time.time()
         cache = self.__dict__.setdefault("_stats_cache", ss.StatsCache())
         grok_usage_cache = self.__dict__.setdefault(
             "_grok_usage_cache", grok_usage.UsageCache())
@@ -13509,11 +13937,9 @@ class BobDaemon(BoardVerbsMixin, CardSizeMixin, IssueVerbsMixin,
             # session that is not stopped on a question, which is nearly all.
             # Two sources, transcript first. It is the better one — it carries
             # the real tool_use id, so an answer aimed at a question the
-            # terminal has already dealt with can miss — but it is empty for
-            # the whole time the dialog is up, because Claude Code writes the
-            # asking turn only alongside the answer. The hook's copy fills
-            # exactly that gap and is superseded the moment the transcript
-            # catches up.
+            # terminal has already dealt with can miss — but it may not hold
+            # the asking turn yet. The hook's copy fills exactly that gap and
+            # is superseded the moment the transcript catches up.
             # The whole dialog beside the flat first question, from one
             # source at a time — pairing a transcript's flat question with a
             # hook-held list could describe two different dialogs. The flat
@@ -13526,12 +13952,20 @@ class BobDaemon(BoardVerbsMixin, CardSizeMixin, IssueVerbsMixin,
             if capture:
                 for result in results:
                     capture.submit("observed_question_result", sid, **result)
-            if stats.question:
+            # An ask the hooks or the transcript have closed is not drawn,
+            # whichever source still holds its words.
+            closed = str((self._session_states.get(sid) or {})
+                         .get("ask_closed") or "")
+            if stats.question and not (
+                    closed and stats.question.get("id") == closed):
                 question = stats.question
                 questions = list(stats.questions)
             else:
                 pending = self._pending_questions.get(sid, {})
-                if any(result["source_id"] == pending.get("id") for result in results):
+                over = {closed, getattr(stats, "question_settled", "")} - {""}
+                if pending.get("id") in over or any(
+                        result["source_id"] == pending.get("id")
+                        for result in results):
                     pending = {}
                 question = {k: v for k, v in pending.items()
                             if k != "questions"}
@@ -13540,6 +13974,20 @@ class BobDaemon(BoardVerbsMixin, CardSizeMixin, IssueVerbsMixin,
                 questions = [dict(question, index=0)]
             entry["question"] = question
             entry["questions"] = questions
+            if (stub.get("provider") or "claude") == "claude" and (
+                    self._pending_questions.get(sid) or stats.question):
+                # Observed here, applied and popped on the loop
+                # (`_apply_question_facts`).
+                entry["_question_fact"] = {
+                    "open": str(stats.question.get("id") or ""),
+                    "words": dict(stats.question,
+                                  questions=list(stats.questions))
+                    if stats.question else {},
+                    "at": getattr(stats, "question_at", 0.0),
+                    "settled": getattr(stats, "question_settled", ""),
+                    "how": getattr(stats, "question_settled_how", ""),
+                    "started": read_at,
+                }
             # And the freshest reading, kept for `answer_question` and
             # `answer_questions` to check a verdict against — the daemon
             # caches no snapshot, and an action handler must not re-parse a
@@ -15819,9 +16267,9 @@ class BobDaemon(BoardVerbsMixin, CardSizeMixin, IssueVerbsMixin,
 
     def _question_open(self, session_id: str) -> bool:
         """Whether a question dialog is up on the session, by the snapshot's
-        record or the hook's own (which the snapshot trails)."""
-        return bool(self._questions.get(session_id)
-                    or self._pending_questions.get(session_id))
+        record or the hook's own (which the snapshot trails), less an ask
+        already known to be closed."""
+        return bool(self._held_ask(session_id))
 
     # --- the person's draft -------------------------------------------------
 
@@ -17028,6 +17476,7 @@ class BobDaemon(BoardVerbsMixin, CardSizeMixin, IssueVerbsMixin,
         snapshot = self._enrich_agent_stubs(self._collect_agent_stubs())
         self._apply_grok_live_subagents(snapshot)
         self._apply_grok_finished_demote(snapshot)
+        self._apply_question_facts(snapshot)
         self._collaboration = collaboration.build(
             snapshot, (getattr(self, "_board_state", None) or {}).get("cards", []))
         self._mesh = collaboration.legacy_mesh(self._collaboration)
@@ -17455,6 +17904,10 @@ class BobDaemon(BoardVerbsMixin, CardSizeMixin, IssueVerbsMixin,
             )
             self._apply_grok_live_subagents(snapshot)
             self._apply_grok_finished_demote(snapshot)
+            try:
+                self._apply_question_facts(snapshot)
+            except Exception:
+                logger.warning("the question pass failed", exc_info=True)
             try:
                 self._note_waiting_reasons(snapshot)
             except Exception:
@@ -19621,6 +20074,8 @@ class BobDaemon(BoardVerbsMixin, CardSizeMixin, IssueVerbsMixin,
         self._ai_title_cache.pop(sid, None)
         self._last_metric_sample.pop(sid, None)
         self._pending_questions.pop(sid, None)
+        for memory in ("_ask_doubt", "_ask_seen", "_answer_doors"):
+            self.__dict__.get(memory, {}).pop(sid, None)
         # `getattr`, like `_decisions` below: half-built daemons in tests.
         getattr(self, "_fleet_calls", {}).pop(sid, None)
         # A Dark Army-owned terminal outlives the session id it was named for:

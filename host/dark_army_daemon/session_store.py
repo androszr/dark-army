@@ -126,14 +126,14 @@ def load_pending_questions(path: Path = SESSIONS_PATH) -> dict[str, dict]:
     into the state dict would hand the state machine a key it has no opinion
     about.
 
-    Why persist at all: an `AskUserQuestion` exists in the transcript only once
-    it has been *answered* (see `session_stats.question_from_tool_input`), so
-    the `PreToolUse` hook is the sole source of the text while the dialog is
-    actually up. Held in memory alone, a menu-bar restart — which the rebuild
-    row in the panel invites — erased the one thing the row had to say, and the
-    session went on blocking for as long as the human took to notice. Measured:
-    a question raised at 00:23:19 and still standing at 00:31, drawn as the
-    prose of the turn before it, because the app restarted at 00:26:40.
+    Why persist at all: the transcript may hold the asking turn late (see
+    `session_stats.ask_standing`), so the `PreToolUse` hook is the first
+    source of the text while the dialog is up. Held in memory alone, a
+    menu-bar restart — which the rebuild row in the panel invites — erased the
+    one thing the row had to say, and the session went on blocking for as long
+    as the human took to notice. Measured: a question raised at 00:23:19 and
+    still standing at 00:31, drawn as the prose of the turn before it, because
+    the app restarted at 00:26:40.
 
     Returns `{}` on anything unreadable; a missing or malformed key is a panel
     one line poorer, never a daemon that will not start.

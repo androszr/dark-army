@@ -3979,7 +3979,9 @@ def held_slot_line(due: list, details: dict) -> str:
             d = details.get(key) or {}
             who = str(d.get("who") or "its agent")
             mins = int(minutes)
-            sat = (f"{who} silent {mins} min mid-turn"
+            sat = (f"{who}'s question has waited {mins} min and needs an "
+                   "answer" if d.get("reason") == "question"
+                   else f"{who} silent {mins} min mid-turn"
                    if d.get("reason") == "stalled"
                    else f"{who} idle {mins} min")
             text = (f"\u201c{_one_line(d.get('title'), room)}\u201d "
@@ -3998,10 +4000,19 @@ def held_slot_line(due: list, details: dict) -> str:
                 + "; ".join(parts))
         if more > 0:
             line += f"; and {more} more"
-        line += (". A place frees only when its card moves on: in your Next "
-                 "question offer the person Done, Close its terminal or Send "
-                 "back (on their pick a Lead with your hand-off can press "
-                 "Done or close) \u2014 never on your own.")
+        asked = [(details.get(key) or {}).get("reason") == "question"
+                 for key, _, _ in due[:HELD_SLOT_CARDS]]
+        if all(asked):
+            line += (". Answer it, or bring it to the person \u2014 never on "
+                     "your own.")
+        else:
+            line += (". A place frees only when its card moves on: in your "
+                     "Next question offer the person Done, Close its terminal "
+                     "or Send back (on their pick a Lead with your hand-off "
+                     "can press Done or close) \u2014 never on your own.")
+            if any(asked):
+                line += (" Not for a waiting question: answer it or bring it "
+                         "to the person.")
         if len(line) <= 700:
             break
     return _clip(line, 700)
