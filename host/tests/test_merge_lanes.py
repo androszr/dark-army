@@ -341,6 +341,20 @@ async def test_a_terminal_that_will_not_close_does_not_hold_the_next(side):
     await side.flush()
     assert side.row(b)["merge_state"] == "merged"
     assert a["id"] in side.d._review_merge_pending
+    # The reviewer adds nothing to the landing line; anybody else is named.
+    assert "It lands once" not in side.line(a)
+    side.d._agents_snapshot_cache = {"running": [
+        {"session_id": "other", "cwd": a["worktree_path"],
+         "nickname": "Rook"}]}
+    await side.flush()
+    assert side.line(a).endswith(
+        " It lands once Rook has left the card's folder.")
+    # A wait whose clock is forgotten forgets the name too.
+    side.d._agents_snapshot_cache = {}
+    side.d._merging = {"x": {"root": a["root"], "since": time.time(),
+                             "token": "t"}}
+    await side.flush()
+    assert "Rook" not in side.line(a)
 
 
 @pytest.mark.asyncio

@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import os
 import time
+from types import SimpleNamespace
 from unittest.mock import AsyncMock
 
 import pytest
@@ -320,42 +321,71 @@ async def _armed(d, store, repo, monkeypatch):
     return card
 
 
+def _lead_tab(d, path, monkeypatch, sid="lead-1", state="idle"):
+    """A Lead's tab standing in `path`, Bravo, its turn in hook `state`."""
+    term = SimpleNamespace(exited=False, session_id=sid)
+    monkeypatch.setattr(d._pty, "get",
+                        lambda h: term if h == "h-lead" else None)
+    d._mission = {"handle": "h-lead", "session_id": sid}
+    d._nicknames_shown = {sid: "Bravo"}
+    d._session_states[sid] = {"state": state, "cwd": path}
+    d._agents_snapshot_cache = {"sleeping": [{"session_id": sid,
+                                              "cwd": path}]}
+
+
 @pytest.mark.asyncio
-async def test_the_pending_merge_waits_for_the_terminal_then_fires_once(
+async def test_a_resting_lead_in_the_folder_does_not_hold_the_merge(
         daemon, repo, monkeypatch):
     d, store = daemon
     card = await _armed(d, store, repo, monkeypatch)
-    tip = d._review_merge_pending[card["id"]]["tip"]
-    # The reviewer's terminal is still inside the folder: nothing fires.
-    monkeypatch.setattr(d, "_session_inside", lambda p: True)
-    await d._flush_review_merge_pending()
-    assert card["id"] in d._review_merge_pending
-    assert store.get(card["id"])["merge_state"] == ""
-    # It closes: the merge fires once with the reviewed tip.
-    monkeypatch.setattr(d, "_session_inside", lambda p: False)
+    cid, path = card["id"], card["worktree_path"]
+    tip = d._review_merge_pending[cid]["tip"]
+    # The folder's release is already queued behind whoever stands in it.
+    d._worktree_release_queue = [cid]
     calls: list = []
     real = d.merge_card
 
-    async def spy(cid, expected_tip=None):
-        calls.append((cid, expected_tip))
-        return await real(cid, expected_tip=expected_tip)
+    async def spy(card_id, expected_tip=None):
+        calls.append((card_id, expected_tip))
+        return await real(card_id, expected_tip=expected_tip)
 
     monkeypatch.setattr(d, "merge_card", spy)
+    _lead_tab(d, path, monkeypatch, state="working")
+    await d._flush_review_merge_pending()
+    assert calls == [] and cid in d._review_merge_pending
+    line = d._merge_line(store.get(cid))
+    assert "Bravo (Lead Agents) has left the card's folder" in line
+    assert "reviewer" not in line.split("merging once")[1]
+    d._session_states["lead-1"]["state"] = "idle"
+    assert d._finished_card_sessions_sync(store.get(cid)) == []
+    assert d._merge_gate_sync(store.get(cid), landing_ok=True)[0] == ""
     await d._flush_review_merge_pending()
     await _settle(d)
-    assert calls == [(card["id"], tip)]
-    assert card["id"] not in d._review_merge_pending
-    assert store.get(card["id"])["merge_state"] == "merged"
+    assert calls == [(cid, tip)]
+    assert cid not in d._review_merge_pending
+    assert store.get(cid)["merge_state"] == "merged"
+    assert os.path.isdir(path)
     await d._flush_review_merge_pending()
     assert len(calls) == 1
+    # The Lead steps out: the folder goes.
+    d._agents_snapshot_cache = {}
+    await d._maybe_release_worktree({"id": cid})
+    assert not os.path.isdir(path)
 
 
 @pytest.mark.asyncio
-async def test_the_pending_merge_drops_when_the_tip_moved(
+async def test_the_pending_merge_drops_when_the_card_left_done(
         daemon, repo, monkeypatch):
     d, store = daemon
     card = await _armed(d, store, repo, monkeypatch)
-    monkeypatch.setattr(d, "_session_inside", lambda p: False)
+    entry = dict(d._review_merge_pending[card["id"]])
+    store.update(card["id"], {"column_name": "backlog"})
+    await d._flush_review_merge_pending()
+    assert d._review_merge_pending == {}
+    assert store.get(card["id"])["merge_state"] == ""
+    # Back in Done with the SHIP armed, then the branch moves: it drops too.
+    store.update(card["id"], {"column_name": "done"}, bump=False)
+    d._review_merge_pending = {card["id"]: entry}
     wt = card["worktree_path"]
     with open(os.path.join(wt, "late.txt"), "w") as fh:
         fh.write("late\n")
@@ -368,31 +398,54 @@ async def test_the_pending_merge_drops_when_the_tip_moved(
     assert row["merge_note"] == merges.REVIEW_MERGE_TIP_MOVED_NOTE
 
 
+def _timed_out(d, cid):
+    entry = dict(d._review_merge_pending[cid])
+    entry["since"] = time.time() - merges.REVIEW_MERGE_WAIT_SECONDS - 5
+    d._review_merge_pending = {cid: entry}
+
+
+def _events(d, monkeypatch):
+    sent: list = []
+    monkeypatch.setattr(d.analytics(), "track",
+                        lambda e, p=None, **kw: sent.append((e, p)))
+    return sent
+
+
 @pytest.mark.asyncio
-async def test_the_pending_merge_drops_when_the_card_left_done(
+async def test_the_stop_blames_the_reviewer_when_it_is_the_reviewer(
         daemon, repo, monkeypatch):
     d, store = daemon
     card = await _armed(d, store, repo, monkeypatch)
-    store.update(card["id"], {"column_name": "backlog"})
-    await d._flush_review_merge_pending()
-    assert d._review_merge_pending == {}
-    assert store.get(card["id"])["merge_state"] == ""
-
-
-@pytest.mark.asyncio
-async def test_the_pending_merge_times_out_in_words(daemon, repo, monkeypatch):
-    d, store = daemon
-    card = await _armed(d, store, repo, monkeypatch)
-    monkeypatch.setattr(d, "_session_inside", lambda p: True)
-    entry = dict(d._review_merge_pending[card["id"]])
-    entry["since"] = time.time() - merges.REVIEW_MERGE_WAIT_SECONDS - 5
-    d._review_merge_pending = {card["id"]: entry}
+    sent = _events(d, monkeypatch)
+    d._agents_snapshot_cache = {"running": [
+        {"session_id": "rm-3", "cwd": card["worktree_path"]}]}
+    _timed_out(d, card["id"])
     await d._flush_review_merge_pending()
     assert d._review_merge_pending == {}
     row = store.get(card["id"])
     assert row["merge_state"] == "blocked"
     assert row["merge_note"] == merges.REVIEW_MERGE_TIMEOUT_NOTE
     assert "close it and press MERGE" in row["merge_note"]
+    assert [p for e, p in sent if e == "merge_wait_timed_out"] == [
+        {"holder": "reviewer", "joined": False}]
+
+
+@pytest.mark.asyncio
+async def test_the_stop_names_the_building_session(daemon, repo, monkeypatch):
+    d, store = daemon
+    card = await _armed(d, store, repo, monkeypatch)
+    sent = _events(d, monkeypatch)
+    store.update(card["id"], {"session_id": "own-1"}, bump=False)
+    d._agents_snapshot_cache = {"sleeping": [
+        {"session_id": "own-1", "cwd": card["worktree_path"],
+         "nickname": "Rook"}]}
+    _timed_out(d, card["id"])
+    await d._flush_review_merge_pending()
+    note = store.get(card["id"])["merge_note"]
+    assert "Rook, which built this card" in note
+    assert "reviewer" not in note
+    assert [p for e, p in sent if e == "merge_wait_timed_out"] == [
+        {"holder": "builder", "joined": False}]
 
 
 def test_origin_and_title_know_the_new_press():
