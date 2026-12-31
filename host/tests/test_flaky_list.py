@@ -8,6 +8,7 @@ import os
 import subprocess
 import sys
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 
@@ -148,6 +149,8 @@ def test_red_under_load_and_green_alone_is_proven_until_edited(tree):
     (root / "host/tests/test_safe.py").unlink()
     data = fl.gather(root, data, home, NOW + 600)
     assert {r["id"]: r["state"] for r in data["tests"]}[GUARDED] == "taken out"
+    data = fl.gather(root, fl.load(fault), home, NOW + 600)
+    assert {r["id"]: r["state"] for r in data["tests"]}[GUARDED] == "taken out"
     watched = [s for _, k, s, _w in fl.SEED if "memory_over" in k
                or "while_xcodebuild_hangs" in k]
     assert watched == ["watched", "watched"]
@@ -273,7 +276,9 @@ def test_two_builds_that_did_not_touch_it_make_a_suspect(tree, monkeypatch):
         == fl.parse_id("BobPhoneTests/JumpTests/testFar") \
         == ("phone", "JumpTests.testFar")
     loads = iter([9.0, 30.0, 4.0])
-    monkeypatch.setattr(suite_lock.os, "getloadavg", lambda: (next(loads), 0, 0))
+    # The queue's own copy: another thread that asks the load would use one up.
+    monkeypatch.setattr(suite_lock, "os", SimpleNamespace(
+        **{**vars(os), "getloadavg": lambda: (next(loads), 0, 0)}))
     watch = suite_lock.Watch(1, 0, 0, 0, started=0.0)
     watch.look(None, 1.0)
     watch.look(None, 2.0)

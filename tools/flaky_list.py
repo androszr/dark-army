@@ -400,15 +400,16 @@ def evidence(root: Path, home: Path, now: float) -> list:
 
 
 def gather(root: Path, data: dict, home: Path, now: float) -> dict:
-    """The list with what the records say now: new suspects, a proven test
-    that is gone marked taken out, and an edited one starting again. A suspect
+    """The list with what the records say now: new suspects, a proven or
+    faulty test that is gone marked taken out, and an edited one starting again. A suspect
     no record supports any more goes, or says so where it was listed once."""
     tree = Tree(root)
     held = entries(data)
     for one in held.values():
         if one["state"] == "suspect":
             one["load"] = None  # only what the records still say can prove it
-        if one["state"] == "proven" and tree.gone(one["suite"], one["id"]):
+        if one["state"] in ("proven", "fault") \
+                and tree.gone(one["suite"], one["id"]):
             one.update(state="taken out")
         elif one.get("text") and tree.item(one["suite"], one["id"]) \
                 and tree.text(one["suite"], one["id"]) != one["text"]:

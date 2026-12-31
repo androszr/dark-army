@@ -266,7 +266,7 @@ included; the night check's line in Settings says the count. Newly proven tests
 make one Prep card, at most one a week and one open at a time, holding as many
 rows as its prompt takes and leaving the rest for the next. An edited test
 leaves the list and starts again: it comes back only if it fails again. A
-proven test that is gone from the tree is marked taken out.
+proven or faulty test that is gone from the tree is marked taken out.
 
 **A listed test pays nothing** when it is taken out, is never offered by
 `suggest`, and lowers the ceiling as it goes: a change that takes out listed
