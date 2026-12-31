@@ -389,6 +389,8 @@ final class CommPlaceKeeper {
     private var seen: [CGFloat] = []
     /// The chat follows its end: `settle` puts it there.
     private var wantsEnd = false
+    /// Where the view stood when the end was first asked for.
+    private var askedAt: CGFloat = 0
     /// Whether the reader's own moves have reached the end
     /// (`CommChat.reachedEnd`), and where the chat was last seen.
     private var reachedEnd = false
@@ -435,11 +437,19 @@ final class CommPlaceKeeper {
     /// the middle of it is worked out with the old height and lands short by
     /// as much as the field grew. False with no scroll view to move.
     func followEnd() -> Bool {
-        guard scroll?.window != nil else { return false }
+        guard let scroll, scroll.window != nil else { return false }
+        if !wantsEnd { askedAt = scroll.contentView.bounds.origin.y }
         wantsEnd = true
         // A turn of the run loop, in case this one has already settled.
         DispatchQueue.main.async {}
         return true
+    }
+
+    /// The end is asked for and the view has not moved since: a gap that
+    /// opens now is the content's, not the reader's.
+    var owesEndUnmoved: Bool {
+        guard wantsEnd, let scroll else { return false }
+        return abs(scroll.contentView.bounds.origin.y - askedAt) <= 0.25
     }
 
     private func standAtEnd(_ scroll: NSScrollView) {
@@ -681,6 +691,10 @@ struct CommFollowsBottom: ViewModifier {
                      frame: Double(g.containerSize.height))
             } action: { old, new in
                 guard !jumping() else { return }
+                // SwiftUI can report one growth twice, the second time with
+                // nothing resized: skip it while the end is still owed.
+                if atBottom, new.height == old.height, new.frame == old.frame,
+                   keeper.owesEndUnmoved { return }
                 switch Self.step(old: old, new: new, following: atBottom) {
                 case .follow:
                     follow()
