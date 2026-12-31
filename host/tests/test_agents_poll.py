@@ -419,7 +419,10 @@ async def test_poller_loop_survives_a_failing_poll(monkeypatch):
     seen = []
     poller = AgentsPoller(on_records=seen.append, interval=0.05)
     poller.start()
-    await asyncio.sleep(0.2)
+    # Wait for the recovered poll itself, however busy the machine is.
+    until = time.monotonic() + 30
+    while not seen and time.monotonic() < until:
+        await asyncio.sleep(0.01)
     await poller.stop()
     assert len(calls) >= 2, "loop died on the first failure"
     assert seen, "recovered polls never reached the callback"

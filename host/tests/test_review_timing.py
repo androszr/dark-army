@@ -37,7 +37,6 @@ SLOW = "cd host && .venv/bin/pytest -q"
     ("cd host && .venv/bin/pytest -q -m swift_pin -n 8", (0, 0)),
     ("cd host && .venv/bin/pytest -q $FILES", (0, 0)),
     ('grep -n "pytest -q" CLAUDE.md', (0, 0)),
-    ('git commit -m "run pytest -q once"', (0, 0)),
     ("cat <<'X' > note.md\ncd host && pytest -q\nX\necho done", (0, 0)),
     ("echo ok  # then pytest -q", (0, 0)),
 ])

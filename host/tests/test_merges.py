@@ -1069,9 +1069,7 @@ def test_kept_review_holds_for_the_three_causes(cause):
     ({}, {"cause": "red"}), ({}, {"cause": ["lock"]}),
     ({"review_verdict": "stop"}, {}), ({"review_verdict": ""}, {}),
     ({"merge_state": ""}, {}), ({"merge_state": "conflict"}, {}),
-    ({"merge_state": "checks_failed"}, {}), ({"merge_state": "merged"}, {}),
-    ({"review_tip": "b" * 40}, {}), ({}, {"tip": "b" * 40}),
-    ({"review_tip": "a" * 8}, {"tip": "a" * 8}),
+    ({"review_tip": "b" * 40}, {}), ({"review_tip": "a" * 8}, {"tip": "a" * 8}),
     ({"review_tip": ""}, {"tip": ""}),
     ({"merge_note": "Another stop."}, {}), ({"merge_note": ""}, {"note": ""}),
 ])

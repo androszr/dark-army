@@ -549,9 +549,10 @@ several-question answer draw none). Daemon side and refusals:
 
 On the Mac only **Status & next** stands above his message field, while the
 field is empty and he asks nothing (`MessageFieldDesk.showsStatus`). Typing "/" in the box lists **Status &
-next** first, then **Go**, **Fix it**, **Leads?** and **Lineup**; letters
-after the slash narrow the list to the labels with a word starting with them
-("l" leaves Leads? and Lineup). The rule is `CommRules.phraseQuery(in:)`
+next** first, then **/waiting**, **Go**, **Fix it**, **Leads?** and
+**Lineup**; letters after the slash narrow the list to the labels with a word
+starting with them, a label's own "/" aside ("l" leaves Leads? and Lineup,
+"wa" leaves /waiting). The rule is `CommRules.phraseQuery(in:)`
 (the whole box must be that one word, so a pick never throws other words
 away) and `CommRules.chiefPhrases(matching:)`, over `CommRules.chiefChips`
 (`(key, label, question)`), byte-pinned across the Mac and the phone and
@@ -562,15 +563,18 @@ box, except **Fix it** on the Mac, which puts its line in the field to finish
 Continue, any other agent's Continue (`MessageFieldDesk.phrases(chat:)`).
 
 - **Mac.** The phrases join the `/` list above the commands, eight rows in
-  all (`CommComplete.merged`); a command typed in full stands above them.
+  all (`CommComplete.merged`); a command typed in full stands above them,
+  and a command a phrase already names is left out, so `/waiting` is listed
+  once and sent rather than inserted.
   Phrases and commands arrive together, and the foot reads "send" while
   a phrase that goes at once is selected.
 - **Phone.** A list floats over the chat with its bottom edge on the dock's
   top edge (`CommView.phraseList`), so the chat does not move; a tap sends,
   and staged photos stay staged. The phone has no command or file completion.
 
-Keys: `status`, `go`, `fix`,
-`leads`, `lineup`. Lines: Go "Proceed with your recommendation."; Fix it
+Keys: `status`, `waiting`,
+`go`, `fix`, `leads`, `lineup`. Lines: /waiting is the command itself, "Show
+every question that waits for you" beside it (`CommRules.phraseAbout`); Go "Proceed with your recommendation."; Fix it
 "Find the root cause of what I just showed you, fix it directly from here,
 then commit on main, rebuild and restart."; Leads? "Are any Lead Agents
 stuck or idle? Say which, why, and give idle ones queued work."; Lineup

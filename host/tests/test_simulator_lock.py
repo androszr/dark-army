@@ -493,7 +493,9 @@ def test_a_wait_that_runs_out_runs_nothing(gate, tmp_path, hold):
 
 @HELPERS
 def test_a_lock_timeout_under_run_is_not_an_attempt(gate, tmp_path, hold, repo):
-    hold("iphone-17")
+    # Held until the test is over: a holder that lets go after 30 s hands the
+    # iPhone to a helper a busy Mac was slow to start.
+    hold("iphone-17", until=tmp_path / "test-over")
     done = _run(gate, tmp_path, "run", "sim", "1", "--",
                 *_script(f"touch '{tmp_path}/ran'"), cwd=repo.path,
                 env=_env(tmp_path, DARK_ARMY_SIMULATOR_LOCK_TIMEOUT="1"))
@@ -1344,7 +1346,8 @@ def test_a_looping_report_read_with_the_exit_does_not_end_an_ended_run(
 def test_a_looping_phone_beside_our_own_crash_is_counted(gate, how, code, tmp_path):
     _devices(tmp_path, "iPhone 17")
     _twice(tmp_path / "staged")
-    _report(tmp_path / "staged", "BobPhone", ident="com.robertandrosz.bobphone")
+    # As far ahead as the two above: a slow start of the helper is never after it.
+    _report(tmp_path / "staged", "BobPhone", ident="com.robertandrosz.bobphone", at=65)
     if how == "sleep 30":
         done = _watched(gate, tmp_path, _lands(tmp_path, how))
     else:

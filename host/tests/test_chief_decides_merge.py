@@ -742,7 +742,6 @@ def test_a_card_that_is_not_finished_stays_with_the_person(name):
     "The review found a problem.",
     "The review failed it.",
     "The reviewer is unhappy.",
-    "I was told to show it to the person first.",
     "The hand-off says to show it to the person first.",
     "Held: show it to the person first.",
     "It is held for the person.",

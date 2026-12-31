@@ -682,6 +682,31 @@ def last_whole_run(rows: list) -> Optional[dict]:
     return {**whole[-1], "seen_at": seen}
 
 
+def load_flaky(path) -> dict:
+    """`tools/flaky_list.py`'s record: `listed` (a count, None while there is
+    no readable record), `proved_at`, the last proof's `counts`, and the
+    `proven` and `fault` rows. **Blocking**: executor."""
+    out: dict = {"listed": None, "proved_at": 0.0, "counts": {},
+                 "proven": [], "fault": []}
+    try:
+        data = json.loads(Path(str(path)).read_text(encoding="utf-8"))
+        rows = [r for r in data["tests"]
+                if isinstance(r, dict) and isinstance(r.get("id"), str)]
+    except (OSError, ValueError, KeyError, TypeError):
+        return out
+    out.update({state: [r for r in rows if r.get("state") == state
+                        and isinstance(r.get(state + "_at"), (int, float))]
+                for state in ("proven", "fault")})
+    out["listed"] = sum(r.get("state") == "proven" for r in rows)
+    counts = data.get("last")
+    if isinstance(data.get("proved_at"), (int, float)) \
+            and isinstance(counts, dict):
+        out["proved_at"] = float(data["proved_at"])
+        out["counts"] = {k: int(v) for k, v in counts.items()
+                         if isinstance(v, (int, float))}
+    return out
+
+
 def full_run_words(row: Mapping) -> str:
     said = {"green": "passed", "red": "failed",
             "not_proved": "nothing proved"}.get(str(row.get("status")), "unknown")
@@ -692,7 +717,8 @@ def full_run_words(row: Mapping) -> str:
 
 
 def line(chore: Chore, ledger: Mapping, hold: str,
-         full: Optional[Mapping] = None, running: bool = False) -> str:
+         full: Optional[Mapping] = None, running: bool = False,
+         listed: Optional[int] = None) -> str:
     """The one sentence both clients draw verbatim: when the chore last ran
     and what happened, then why it is waiting (or that it is ready). Clock
     times are absolute; no relative words."""
@@ -715,6 +741,9 @@ def line(chore: Chore, ledger: Mapping, hold: str,
         outcome = said if said else "opened its session"
         head = f"Last ran {stamp} — {outcome}"
     tail = hold if hold else "Ready — starts at the next check"
+    if chore.script and listed is not None:
+        head += (f", {listed} test{'' if listed == 1 else 's'} on the flaky "
+                 "list")
     return f"{head}. {tail}"[:240]
 
 
@@ -734,13 +763,15 @@ _BARE_PATH = re.compile(r"[/\\]")
 
 
 def snapshot(prefs_: Mapping, ledger: Mapping, holds: Mapping,
-             full: Optional[Mapping] = None, running: bool = False) -> dict:
+             full: Optional[Mapping] = None, running: bool = False,
+             listed: Optional[int] = None) -> dict:
     """The `maintenance` section: whether the schedule is on, the start hour
     and one entry per chore — `{id, title, enabled, line}`. Keyed by chore
     id, prose in `line`; never a handle, a path or a run id."""
     chores = []
     for chore in CHORES:
-        said = line(chore, ledger, str(holds.get(chore.id, "")), full, running)
+        said = line(chore, ledger, str(holds.get(chore.id, "")), full, running,
+                    listed)
         chores.append({
             "id": chore.id,
             "title": chore.title,

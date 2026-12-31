@@ -13,6 +13,8 @@ from pathlib import Path
 
 import pytest
 
+from dark_army_daemon import work_record
+
 REPO = Path(__file__).resolve().parents[2]
 LOOP = REPO / ".claude/skills/buildidea/loop.py"
 IMPLEMENT = REPO / ".claude/skills/buildidea/references/implement.md"
@@ -144,6 +146,10 @@ def test_close_prints_rule_lines(tmp_path, monkeypatch):
 
 def test_the_row_is_folded_from_the_scratch_ledger(tmp_path):
     scratch = _scratch(tmp_path)
+    proven = {"new": 7, "before": 5, "planted": 1, "weak": 1, "first_weak": 2,
+              "not_proven": 0,
+              "mistakes": 5, "caught": 4, "seconds": 61}
+    (scratch / "proof.json").write_text(json.dumps(dict(proven, v=1, tests=[])))
     out, home = _close(tmp_path, scratch, "--friction", "none")
     assert out[-1].startswith("RECORDED ")
     row = json.loads((home / ".dark-army" / "ship-runs.jsonl").read_text())
@@ -154,6 +160,17 @@ def test_the_row_is_folded_from_the_scratch_ledger(tmp_path):
     assert row["pre_existing"] == 2 and row["in_flight"] == 0
     assert row["closed"] is True and row["check_file"] is False
     assert row["rules"] == []
+    assert row["test_proof"] == proven
+    # What the card's record sends on: this run's row, found by the card's
+    # title or plan, numbers only; an older row is not this run's.
+    ledger = home / ".dark-army" / "ship-runs.jsonl"
+    sent = work_record.read_test_proof(ledger, "c1", "A card", "", row["at"])
+    assert sent == {"tests_new": 7, "tests_proven": 6, "tests_weak": 2,
+                    "mistakes": 5, "caught": 4}
+    assert work_record.read_test_proof(ledger, "c1", "other", "/p/plan.md",
+                                       row["at"]) == sent
+    assert work_record.read_test_proof(ledger, "c1", "A card", "",
+                                       row["at"] + 60) == {}
 
 
 def test_the_row_folds_each_gates_processor_and_wall_seconds(tmp_path):
@@ -450,6 +467,7 @@ def test_no_ledger_means_the_failures_were_not_recorded(tmp_path):
     _, home = _close(tmp_path, scratch, "--friction", "none")
     row = _recorded(home)
     assert "failed_tests" not in row and "tests_added" not in row
+    assert "test_proof" not in row
 
 
 @pytest.mark.slow
@@ -473,11 +491,14 @@ def test_tests_added_counts_the_diff_and_untracked_files(tmp_path):
     # untracked: Swift, both spellings, `@Test` on its own line counted once
     (proj / "AppTests/FooTests.swift").write_text(
         "func testA() {}\n@Test func b() {}\n@Test\nfunc testC() {}\n")
+    # a Vitest file and a Blood file count too
+    (proj / "web.test.ts").write_text('it("a", () => {})\ntest("b", () => {})\n')
+    (proj / "loot_tests.blood").write_text('test "a find" {\n}\n')
     # not a test file, so its names are not tests
     (proj / "probe.py").write_text("def test_connection():\n    pass\n")
     out = _run(["tests-added", "--scratch", str(scratch), "--root", str(proj)])
-    assert out == ["TESTS ADDED: 5 in 1 new file(s)"]
-    assert loop.tests_added(str(scratch), str(proj)) == {"functions": 5, "files": 1}
+    assert out == ["TESTS ADDED: 8 in 3 new file(s)"]
+    assert loop.tests_added(str(scratch), str(proj)) == {"functions": 8, "files": 3}
 
 
 def test_tests_added_without_a_baseline_is_unknown(tmp_path):

@@ -42,16 +42,14 @@ final class MarkdownBlocksTests: XCTestCase {
         let grouped = pieces(broken)
         XCTAssertEqual(grouped.count, 1)
         XCTAssertTrue(isCode(grouped[0]))
+        // A fence still being written is broken too.
+        let unclosed = pieces("```checklist\n- [ ] still being written")
+        XCTAssertEqual(unclosed.count, 1)
+        XCTAssertTrue(isCode(unclosed[0]))
     }
 
     func testAnUnknownKindStaysAnOrdinaryCodeBlock() {
         let grouped = pieces("```choice\n- [ ] a\n- [ ] b\n```")
-        XCTAssertEqual(grouped.count, 1)
-        XCTAssertTrue(isCode(grouped[0]))
-    }
-
-    func testAnUnclosedFenceIsNeverNative() {
-        let grouped = pieces("```checklist\n- [ ] still being written")
         XCTAssertEqual(grouped.count, 1)
         XCTAssertTrue(isCode(grouped[0]))
     }

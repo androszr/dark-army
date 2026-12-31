@@ -1653,7 +1653,7 @@ page that found the room kept with nobody typing.
 
 The **round button** is Talk when the field is empty and he is ready, Stop while
 he works and it is empty, Send once something is in it, and Stop dictating while
-a tap's dictation runs. The **plus** holds the phrases (the Chief Agent's five,
+a tap's dictation runs. The **plus** holds the phrases (the Chief Agent's six,
 "Fix it" filling the field; a lead's `CommRules.menuLines`), Add a photo, Take a
 picture, New card and Clear chat…; "/" still lists his phrases. A picture goes
 to the Mac as it is picked and wears its own thumbnail; one that did not go says
