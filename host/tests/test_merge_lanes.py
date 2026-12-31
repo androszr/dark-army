@@ -41,6 +41,7 @@ if read("vanish"): os.remove(os.path.join(root, ".dark-army", read("vanish")))
 if read("move"): git("commit", "-q", "--allow-empty", "-m", "moved")
 print("merge check: 1 gate(s) to check")
 print("merge check: host_tests", flush=True)
+print(read("say"))
 code = int(read("exit", "0"))
 if read("only") and not os.path.exists(
         os.path.join(os.environ["DARK_ARMY_WORKTREE"], read("only"))): code = 0
@@ -618,6 +619,8 @@ async def test_a_plain_merge_with_a_busy_queue_says_nothing_was_tested(side):
 @pytest.mark.asyncio
 async def test_the_landing_is_measured(side, caplog):
     a, _b = await _both_shipped(side)
+    side.set("say", "test budget: host: 1.01 s over, inside the 10% (2.68 s); "
+                    "6.2 of 10 s used")
     with caplog.at_level("INFO"):
         await side.flush()
     merged = next(d for k, c, d in side.events
@@ -626,6 +629,8 @@ async def test_the_landing_is_measured(side, caplog):
     assert merged["ready_seconds"] >= 0 and merged["review_seconds"] >= 0
     check = next(d for k, _c, d in side.events if k == "card_merge_check")
     assert (check["status"], check["mode"]) == ("passed", "landing")
+    assert check["over_seconds"] == 1.01
+    assert any("1.01 s over" in m["text"] for m in side.store.messages(a["id"]))
     assert "landing timing: card=" in caplog.text
     assert "check=passed" in caplog.text
     assert side.d._review_merge_landing == {}

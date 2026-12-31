@@ -81,7 +81,9 @@ means no tenth.
   (`budget_watch.py`) and the Swift time rule, only in a detached merge commit,
   only for a suite that passed and only where time is judged. A later one
   overwrites its suite's figure. A merge's note is also written on the branch's
-  tip, so a suite a repeated check skips keeps what it measured. A tenth that
+  tip, so a suite a repeated check skips keeps what it measured: that figure is
+  charged to the total in full, also past what is left by then, and is never red
+  by itself. A tenth that
   was used and cannot be written down is red.
 - **A train** notes each card's commit in turn, so the next card sees what the
   one before used. Its joint runs are judged as one change: one tenth, one cap.
