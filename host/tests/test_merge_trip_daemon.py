@@ -551,8 +551,16 @@ def test_only_a_merges_main_or_mac_tests_hold_starts(
     assert look()[1]
     lock.write_text("not json\n")
     assert not look()[1] and words() == merge_trip.LANDING_REASON
+    # The iPhone run ends that hold, so the next one is the line's own.
+    _line(lock, "phone")
+    assert look()[1]
     _line(lock, "")
     assert not look()[1]
+    _line(lock, "phone")
+    assert look()[1]
+    # A line whose process is gone (no Mac process has this number).
+    _line(lock, "host", pid=99999999)
+    assert look()[1]
     _line(lock, "host")
     d._merging = {}
     assert look()[1]

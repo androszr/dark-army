@@ -81,7 +81,7 @@ PAUSE_WHOLE_FLAG = "pause-starts-whole-merge"
 #: The gap between two sets of a merge's tests still counts as testing.
 BETWEEN_SUITES_SECONDS = 60
 
-#: How all three words of a merge's pause begin (`finished_hold` finds them).
+#: How all three sentences of a merge's pause begin (`finished_hold` finds them).
 LANDING_OPENING = "Queued — paused while a finished card"
 _TESTS_REASON = (
     LANDING_OPENING + "'s {} tests run for its merge. Dark Army starts it "
