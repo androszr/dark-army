@@ -14,6 +14,13 @@ A restarted card may hold product files an earlier run left
 (`pre-ship-inherited.txt`, written by `gate.sh snapshot`): no test can be
 shown to have failed before those, and the record says so (`inherited`).
 
+`read_run` is the one reader of a test runner's output (pytest, XCTest,
+Swift Testing, Node, Vitest, Blood) and `list_tests` the one reader of the
+tests a file holds; `proof.py` uses both. A red run that broke before a test
+ran (a collection, import or compile error) is recorded as *never ran*, not as
+red, and the record names the tests that failed, that were already green and
+that never ran, where the runner prints names.
+
 The CLI (`red`, `none`, `check`) is the implementer's and the verifier's
 helper: the implementer runs the plan's tests before any product code and
 saves a record that they failed; the verifier reads the record. The line it
@@ -23,6 +30,7 @@ prints is a report, never a gate.
 from __future__ import annotations
 
 import argparse
+import ast
 import fnmatch
 import hashlib
 import json
@@ -45,7 +53,7 @@ TAIL_LINES = 20
 
 _TEST_DIRS = ("tests", "test", "__tests__", "spec", "specs")
 _TEST_NAMES = ("test_*.py", "*_test.py", "conftest.py", "*_test.go",
-               "*Tests.swift", "*Test.swift")
+               "*Tests.swift", "*Test.swift", "*_tests.blood", "*_test.blood")
 _JS_EXTS = ("js", "jsx", "ts", "tsx", "mjs", "cjs")
 #: A shell that stopped on the command itself: `bash: line 1: syntax error …`.
 _SHELL_ERROR = re.compile(
@@ -70,6 +78,239 @@ def is_test_path(path) -> bool:
             and pieces[-2] in ("test", "spec"):
         return True
     return False
+
+
+# --- the runners' output -------------------------------------------------------
+
+#: A red test that could not start is not one that failed its own check.
+_CANNOT_START = re.compile(
+    r"^(?:E\s+)?(?:ImportError|ModuleNotFoundError|AttributeError|NameError|"
+    r"SyntaxError|IndentationError|UnboundLocalError|ReferenceError|"
+    r"FixtureLookupError)\b"
+    r"|TypeError\b.*(?:unexpected keyword argument|positional argument)"
+    r"|is not a function|is not defined|ERR_MODULE_NOT_FOUND|Cannot find module")
+_ANSI = re.compile(r"\x1b\[[0-9;]*m")
+_PY_LINE = re.compile(r"^(PASSED|FAILED|ERROR) (.+?)(?: - (.*))?$")
+_PY_VERBOSE = re.compile(r"^(\S+::\S+) (PASSED|FAILED|ERROR)\b")
+_PY_COUNT = re.compile(r"\b(\d+) (passed|failed|errors?)\b.* in [\d.]+s")
+_PY_TRACE = re.compile(r"^(?:ModuleNotFoundError|ImportError|SyntaxError):", re.M)
+_XCTEST = re.compile(r"^Test Case '-\[(?:\w+\.)?(\w+) (\w+)\]' (passed|failed)")
+_SWIFT_TESTING = re.compile(
+    r'^\S+ Test (?:"([^"]+)"|(\w+)\(.*?\))(?: with \d+ test cases?)? '
+    r"(passed|failed) after")
+_SWIFT_BROKE = re.compile(
+    r"^.+:\d+:\d+: error: |^error: (?:Build failed|fatalError)"
+    r"|\*\* (?:TEST )?BUILD FAILED \*\*", re.M)
+_NODE = re.compile(r"^\s*([\u2714\u2716]) (.+?) \([\d.]+ms\)(?: #.*)?$")
+_TAP = re.compile(r"^\s*(not ok|ok) \d+ - (.+?)(?: # .*)?$")
+_VITEST = re.compile(
+    r"^\s*([\u2713\u00d7])\s+(\S+\.[cm]?[jt]sx?) > (.+?)(?:\s+[\d.]+m?s)?$")
+_VITEST_FAIL = re.compile(r"^\s*FAIL\s+(\S+\.[cm]?[jt]sx?) > (.+?)(?:\s+[\d.]+m?s)?$")
+_BLOOD_TEST = re.compile(r"^(\S+?\..+?) \(depth \d+, \w+\)(?: \w+)?$")
+_BLOOD_SUM = re.compile(
+    r"^(?:ok )?listed=\d+ picked=\d+ executed=\d+ passed=(\d+) failed=(\d+) "
+    r"skipped=\d+ refused=(\d+)")
+
+
+def _tap_error(lines, at) -> str:
+    """The `error:` of the YAML block under a TAP `not ok` line."""
+    for i in range(at + 2, len(lines)):
+        line = lines[i].strip()
+        if line == "...":
+            break
+        if line.startswith("error:"):
+            value = line[len("error:"):].strip()
+            if value in ("|", "|-", ">", ">-") and i + 1 < len(lines):
+                value = lines[i + 1].strip()
+            return value.strip("'\"")
+    return ""
+
+
+def read_run(output) -> dict:
+    """What a test run's output says.
+
+    `failed` (by the test's own check), `never_ran` (could not start) and
+    `passed` (`None` where the runner prints no names) hold the runner's own
+    names; `broke` says the run broke before a test ran; `ran` is how many
+    ran, `None` when unknown; `readable` is false for output nobody here
+    knows."""
+    lines = _ANSI.sub("", str(output or "")).splitlines()
+    text = "\n".join(lines)
+    failed, passed, never = {}, {}, {}
+    broke = readable = nameless = False
+    blood = None
+    node_word = ""
+
+    def red(name, message):
+        if _CANNOT_START.search(message.strip()):
+            failed.pop(name, None)
+            never[name] = True
+        elif name not in never:
+            failed[name] = True
+
+    for i, line in enumerate(lines):
+        after = lines[i + 1].strip() if i + 1 < len(lines) else ""
+        m = _PY_LINE.match(line)
+        if m and ("::" in m.group(2) or m.group(2).endswith(".py")):
+            readable = True
+            word, name, message = m.group(1), m.group(2), m.group(3) or ""
+            if word == "PASSED":
+                passed[name] = True
+            elif "::" not in name:
+                broke = True
+            elif word == "ERROR":
+                never[name] = True
+            else:
+                red(name, message)
+            continue
+        m = _PY_VERBOSE.match(line)
+        if m:
+            readable = True
+            if m.group(2) == "PASSED":
+                passed[m.group(1)] = True
+            continue
+        counts = _PY_COUNT.search(line)
+        if counts:
+            readable = True
+            if counts.group(2) == "passed" or " passed" in line:
+                nameless = True
+        if "error during collection" in line or "errors during collection" in line:
+            readable = broke = True
+        m = _XCTEST.match(line)
+        if m:
+            readable = True
+            name = "%s.%s" % (m.group(1), m.group(2))
+            if m.group(3) == "passed":
+                passed[name] = True
+            else:
+                failed[name] = True
+            continue
+        m = _SWIFT_TESTING.match(line)
+        if m:
+            readable = True
+            name = m.group(1) or m.group(2)
+            (passed if m.group(3) == "passed" else failed)[name] = True
+            continue
+        m = _NODE.match(line) or _TAP.match(line)
+        if m:
+            readable = True
+            node_word, name = m.group(1), m.group(2)
+            if re.search(r"\.[cm]?[jt]sx?$", name) and node_word != "ok":
+                continue  # a whole file that failed to load
+            if node_word in ("\u2714", "ok"):
+                passed[name] = True
+            else:
+                red(name, _tap_error(lines, i) if after == "---" else after)
+            continue
+        m = _VITEST.match(line) or _VITEST_FAIL.match(line)
+        if m:
+            readable = True
+            groups = m.groups()
+            path, name = groups[-2], groups[-1]
+            full = "%s::%s" % (path, name)
+            if len(groups) == 3 and groups[0] == "\u2713":
+                passed[full] = True
+            else:
+                red(full, after.lstrip("\u2192 "))
+            continue
+        if re.search(r"Failed Suites \d+|^\s*(?:Test Files|Tests)\s+\d+ ", line):
+            readable = True
+            if "Failed Suites" in line:
+                broke = True
+            elif re.search(r"\d+ passed", line):
+                nameless = True
+        m = _BLOOD_TEST.match(line)
+        if m and after.startswith("fail"):
+            failed[m.group(1)] = True
+            continue
+        m = _BLOOD_SUM.match(line)
+        if m:
+            readable = True
+            done = int(m.group(1)) + int(m.group(2))
+            blood = max(blood or 0, done)
+            if int(m.group(3)) and not done:
+                broke = True
+    nothing = not (failed or passed or never)
+    if nothing and blood is None:
+        if _PY_TRACE.search(text) or _SWIFT_BROKE.search(text) \
+                or "ERR_MODULE_NOT_FOUND" in text:
+            readable = broke = True
+    elif "ERR_MODULE_NOT_FOUND" in text and node_word:
+        broke = broke or not (failed or passed)
+    names = list(passed)
+    if blood is not None or (nameless and not passed):
+        names = None
+    ran = blood if blood is not None else len(failed) + len(passed) or None
+    return {"failed": list(failed), "passed": names, "never_ran": list(never),
+            "broke": broke, "readable": readable, "ran": ran}
+
+
+def short_name(test) -> str:
+    """A test's own name out of a runner's id: no path, class or parameters."""
+    name = str(test)
+    if ".py::" in name:
+        # Parameters may hold anything, `::` and ` - ` too.
+        return name.split("[", 1)[0].split("::")[-1]
+    name = name.split("::")[-1]
+    return re.sub(r"\[.*\]$", "", name)
+
+
+# --- the tests a file holds ----------------------------------------------------
+
+_SWIFT_TEST = re.compile(
+    r'@Test(?:\s*\(\s*(?:"(?P<shown>[^"]*)")?[^\n]*?\))?[\s\w]*?\bfunc\s+(?P<a>\w+)'
+    r"|\bfunc\s+(?P<b>test\w*)\s*[(<]")
+_JS_TEST = re.compile(
+    r"^[ \t]*(?:it|test)(?:\.(?:only|skip|concurrent|each\([^\n]*?\)))?\(\s*"
+    r"(?P<q>['\"`])(?P<name>(?:\\.|(?!(?P=q)).)*)(?P=q)", re.M)
+_BLOOD_NAME = re.compile(r'^test "(?P<name>(?:\\.|[^"\\])*)"', re.M)
+
+
+def _slices(text, matches, name_of):
+    """`{name: the text from that test to the next one}`."""
+    found = {}
+    for i, m in enumerate(matches):
+        end = matches[i + 1].start() if i + 1 < len(matches) else len(text)
+        found[name_of(m)] = text[m.start():end].rstrip()
+    return found
+
+
+def list_tests(path, text) -> dict:
+    """`{name: body}` for every test in a Python, Swift, JavaScript or Blood
+    test file; `{}` for any other file."""
+    ext = str(path).rsplit(".", 1)[-1]
+    if ext == "py":
+        try:
+            tree = ast.parse(text)
+        except (SyntaxError, ValueError):
+            return _slices(text, list(re.finditer(
+                r"^[ \t]*(?:async )?def (test_\w+)", text, re.M)),
+                lambda m: m.group(1))
+        lines = text.split("\n")
+        found = {}
+
+        def walk(body, prefix):
+            for node in body:
+                if isinstance(node, ast.ClassDef):
+                    walk(node.body, prefix + node.name + "::")
+                elif isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)) \
+                        and node.name.startswith("test_"):
+                    first = min([node.lineno] + [d.lineno for d in
+                                                 node.decorator_list])
+                    found[prefix + node.name] = "\n".join(
+                        lines[first - 1:node.end_lineno])
+        walk(tree.body, "")
+        return found
+    if ext == "swift":
+        return _slices(text, list(_SWIFT_TEST.finditer(text)),
+                       lambda m: m.group("shown") or m.group("a") or m.group("b"))
+    if ext in _JS_EXTS:
+        return _slices(text, list(_JS_TEST.finditer(text)),
+                       lambda m: m.group("name"))
+    if ext == "blood":
+        return _slices(text, list(_BLOOD_NAME.finditer(text)),
+                       lambda m: m.group("name"))
+    return {}
 
 
 # --- git and files -------------------------------------------------------------
@@ -174,6 +415,28 @@ def _digest(root, tests) -> str:
     return h.hexdigest()[:16]
 
 
+def _new_tests(root, tests) -> list:
+    """The names of the tests the changed test files hold and `HEAD` did not."""
+    found = []
+    for path in tests:
+        try:
+            with open(os.path.join(root, path), encoding="utf-8",
+                      errors="replace") as fh:
+                now = list_tests(path, fh.read())
+        except OSError:
+            continue
+        was = list_tests(path, _git(root, "show", "HEAD:" + path))
+        found += [short_name(name) for name in now if name not in was]
+    return found
+
+
+def _with_names(argv) -> list:
+    """A pytest run asked to name what passed (`-rA`); any other as given."""
+    if any(os.path.basename(word) == "pytest" for word in argv):
+        return list(argv) + ["-rA"]
+    return list(argv)
+
+
 def _now() -> str:
     return datetime.now().astimezone().isoformat(timespec="seconds")
 
@@ -231,8 +494,9 @@ def cmd_red(args) -> int:
         pass
     never = ""
     try:
-        done = subprocess.run(argv, capture_output=True, text=True,
-                              timeout=timeout)
+        done = subprocess.run(_with_names(argv), capture_output=True, text=True,
+                              timeout=timeout,
+                              env=dict(os.environ, COLUMNS="1000"))
         code, output = done.returncode, (done.stdout or "") + (done.stderr or "")
         if "No module named pytest" in output:
             never = "the test runner is not installed"
@@ -257,19 +521,41 @@ def cmd_red(args) -> int:
               "not test the change yet")
         return 4
     cwd = os.path.relpath(os.getcwd(), root)
+    read = read_run(output)
+    new = _new_tests(root, tests)
+    failed = [short_name(n) for n in read["failed"]]
+    never_ran = [short_name(n) for n in read["never_ran"]]
+    green = [n for n in new
+             if n in {short_name(p) for p in read["passed"] or []}]
+    broke = not failed and (read["broke"] or bool(never_ran))
+    if broke and read["broke"]:
+        never_ran = sorted(set(never_ran) | set(new))
     record = {
         "v": RECORD_VERSION, "kind": "red", "at": _now(),
         "head": _git(root, "rev-parse", "HEAD").strip(),
         "cwd": cwd, "command": argv, "exit": code, "log": log,
         "tests": tests, "tests_digest": _digest(root, tests),
         "others": others, "tail": output.splitlines()[-TAIL_LINES:],
-        "reason": "",
+        "reason": "", "failed": sorted(set(failed)),
+        "already_green": sorted(set(green)),
+        "never_ran": sorted(set(never_ran)), "broke": broke,
+        "test_files": {path: file_digest(root, path) for path in tests},
     }
     if left:
         record["inherited"] = left
     _write_record(scratch, record)
-    print("TESTS-FIRST: recorded - %d test file(s) red (exit %d)"
-          % (len(tests), code))
+    if broke:
+        print("TESTS-FIRST: never ran - %d test file(s) could not start (exit "
+              "%d), which is not red; write the smallest stub, or let the "
+              "proof decide" % (len(tests), code))
+        return 0
+    notes = ""
+    if record["already_green"]:
+        notes += "; already green: %s" % ", ".join(record["already_green"])
+    if record["never_ran"]:
+        notes += "; never ran: %s" % ", ".join(record["never_ran"])
+    print("TESTS-FIRST: recorded - %d test file(s) red (exit %d)%s"
+          % (len(tests), code, notes))
     return 0
 
 
@@ -379,6 +665,9 @@ def cmd_check(args) -> int:
     code = record.get("exit")
     if first:
         print("TESTS-FIRST: not-first — %s" % ", ".join(first))
+    elif record.get("broke") is True:
+        print("TESTS-FIRST: never-ran — %d test file(s) could not start (exit "
+              "%s) at %s; nothing was shown red" % (len(tests), code, at))
     elif _field(record, "inherited", []):
         print("%s ; %d new test file(s) failed first"
               % (_inherited_line(record), len(tests)))
@@ -387,6 +676,15 @@ def cmd_check(args) -> int:
               "at %s; no planned file had changed" % (len(tests), code, at))
     for test in tests:
         print("TESTS: %s" % test)
+    was = _field(record, "test_files", {})
+    changed = [t for t in tests if t in was and file_digest(root, t) != was[t]]
+    if changed:
+        print("CHANGED SINCE: %s" % ", ".join(changed))
+    for key, label in (("already_green", "ALREADY GREEN"),
+                       ("never_ran", "NEVER RAN")):
+        names = [str(n) for n in _field(record, key, [])]
+        if names:
+            print("%s: %s" % (label, ", ".join(names)))
     command = [str(c) for c in _field(record, "command", [])]
     print("RERUN: cd %s && %s" % (shlex.quote(_field(record, "cwd", ".") or "."),
                                   " ".join(shlex.quote(c) for c in command)))

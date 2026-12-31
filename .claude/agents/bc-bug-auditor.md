@@ -67,6 +67,11 @@ reviewer reads by itself, never through a summary.
   iteration**; an out-of-scope row that would have been a FUNC blocker is
   marked `ESCALATE` so the orchestrator asks the person.
 
+A weak new test, judged by
+`.claude/skills/buildidea/references/good-tests.md`, is a
+**FUNC Minor**, never a blocker, and a row only when the test proof has not
+named it already (`$SCRATCH/proof.json`).
+
 ## Scope
 
 Every finding carries `In scope: yes` or `In scope: no`, judged against the

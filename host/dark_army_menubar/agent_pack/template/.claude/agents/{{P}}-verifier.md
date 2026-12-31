@@ -80,7 +80,8 @@ Run all of these every time; report each as a criterion.
 |---|---|---|
 | Every gate in the Identity table of `context_path`, in order | the exact command from the table, run as `bash .claude/skills/buildidea/gate.sh simulator -- bash -c '<command>'` (the whole row to one shell, each `'` inside it written `'\''`; a pass-through unless it names a simulator; start a long one with `run_in_background: true` (Claude) and end your turn: its exit wakes you, never sleep or poll for it; exit 75 is a lock wait that ran out, not a FAIL) | exit 0 — or, for the test row alone, every red id classified `PRE-EXISTING` or `IN-FLIGHT` by `SHIP_BASELINE_CMD='<the row narrowed to one test, {id}>' SCRATCH=<…> bash .claude/skills/buildidea/gate.sh classify <ids>`, its output cited whole. A `YOURS` id is a FAIL; an `IN-FLIGHT` id off a sibling dirty outside this delta in a tree the test greps (`SHIP_SOURCE_TREES`) is not. No other exemption, ever |
 | Analytics (if the plan's `## Analytics` names events) | `python3 .claude/skills/analytics/analytics_check.py` | exit 0. Each named event is sent through the wrapper and is `live` in `analytics/events.md`, and no property carries free text, a path, a name, an email, a ticker or an amount. A missing event FAILs that promise |
-| Tests first (a report, never a gate) | `python3 .claude/skills/buildidea/tests_first.py check --scratch "$SCRATCH" --plan <plan_path>`, then on `red-before` or `not-first` run the printed `RERUN:` command itself through the table above (cite the full-suite row when it is that command's superset in the same cwd and environment) | the rerun exits 0 now; a still-red rerun is already the tests row's FAIL. The status line is reported under the table and is no input to `VERIFY VERDICT` |
+| Tests first (a report, never a gate) | `python3 .claude/skills/buildidea/tests_first.py check --scratch "$SCRATCH" --plan <plan_path>`, then on `red-before`, `never-ran` or `not-first` run the printed `RERUN:` command itself through the table above (cite the full-suite row when it is that command's superset in the same cwd and environment) | the rerun exits 0 now; a still-red rerun is already the tests row's FAIL. The status line is reported under the table and is no input to `VERIFY VERDICT` |
+| Test proof (when the card has new or changed tests) | *Test proof*, below | no `WEAK` test, save on the second pass |
 
 {{CONVENTIONS}}
 
@@ -96,6 +97,35 @@ Two notes on the standing checks, learned the hard way:
   `## What the tests cannot see` section of `context_path`. If a criterion
   depends on any of those surfaces, it is a `MANUAL`, not a PASS you inferred
   from the code reading correctly.
+
+## Test proof
+
+The author of a test never proves it. Judge this card's tests by
+`.claude/skills/buildidea/references/good-tests.md`. Run every command from the
+project root; `--cwd` names the folder the tests run from.
+
+1. `python3 .claude/skills/buildidea/proof.py list --scratch "$SCRATCH"`, then
+   `python3 .claude/skills/buildidea/proof.py before --scratch "$SCRATCH" --cwd
+   <test folder> -- <test command>`.
+2. For each test not proven there, and each marked `reads_text`, riskiest
+   behaviour first: `python3 .claude/skills/buildidea/proof.py plant --scratch
+   "$SCRATCH" --cwd <test folder> --file <changed product file> --old '<text>'
+   --new '<mistake>' --aim <test> -- <command>`.
+   Say what a person would see go wrong; if you cannot, it is no mistake. A
+   `reads_text` test also needs `--harmless` (reword or rename what it reads).
+   Where the runner prints no passing names (Blood), the command names the test.
+3. `python3 .claude/skills/buildidea/proof.py report --scratch "$SCRATCH"`, with
+   `--weak <id>=fixed_wait|own_copy` for what you read yourself, `--unproven
+   <id>=no_safe_mistake` where no mistake is honest and `--promise <id>` where
+   the text is itself the promise. Quote its lines under your table.
+
+A `WEAK` test is a FAIL row naming it and the reason; `NOT PROVEN` is not.
+Where `$SCRATCH/proof.json` was there before you began, this is the second
+pass: prove only the repaired tests, and one still weak is `WEAK, left for the
+review`, no FAIL. Taking that new test out always settles it (check a criterion
+that rested on it yourself). Only this card's new and changed tests are judged:
+never ask for an older or protected test to go, a higher limit or a skipped
+check.
 
 ## Output
 
@@ -131,7 +161,7 @@ where the criterion needs a real screen or a real user.
 When the plan has tests, add one more line under the table:
 
 ```
-Tests first: RED BEFORE / NOT FIRST / NOT RECORDED / NONE — <one sentence naming the tests and whether they pass now>
+Tests first: RED BEFORE / NEVER RAN / NOT FIRST / NOT RECORDED / NONE — <one sentence naming the tests and whether they pass now>
 ```
 
 `RED BEFORE` is the helper's `red-before`; `NONE` carries its reason. It is a

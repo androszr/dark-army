@@ -76,6 +76,29 @@ def has_skill(root: str, tool: str, name: str, config_dir: str = "",
                for base in claude_homes)
 
 
+#: Where the page on what a good test is lives in a project carrying it.
+GOOD_TESTS_PAGE = os.path.join("skills", "buildidea", "references",
+                               "good-tests.md")
+
+#: The page's rule in Dark Army's own words, for a project without it: at most
+#: 500 characters.
+GOOD_TESTS_ORDERS = (
+    "Tests: write one only where it would fail if what it names broke. Test "
+    "what a person or a caller sees, never a private part. Check no source or "
+    "document wording, unless that text is itself the promise. No fixed waits: "
+    "wait for the thing itself, with an upper bound. See each new test fail "
+    "for the right reason, its own check, before the change. No test is "
+    "better than a weak one: say why you wrote none.")
+
+
+def has_good_tests(root: str) -> bool:
+    """Whether the project at `root` carries the page. **Blocking** (a few
+    stats); executor only."""
+    return any(os.path.isfile(os.path.join(base, folder, GOOD_TESTS_PAGE))
+               for base in _project_folders(str(root or ""))
+               for folder in (".claude", ".agents"))
+
+
 _PLAN_SHAPE = (
     "Write the plan to plans/<today's date>-<short-name>.md in this project. "
     "Open it with what the change does and why, in plain words; then the "
@@ -151,6 +174,7 @@ def build_orders(path: str) -> str:
         "Read that plan first, then build it. It carries its own acceptance "
         "criteria: implement it, do not re-plan it.\n"
         + _BUILD_RULES + "\n"
+        + GOOD_TESTS_ORDERS + "\n"
         "Then call dark_army_close_card with one sentence saying what was done "
         f"and how it was checked, and {_COMMIT}. If a criterion is not met, "
         "leave the card open, commit nothing and say why. " + _HAND_CHECK

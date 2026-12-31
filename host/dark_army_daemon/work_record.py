@@ -588,6 +588,52 @@ def helper_tally_since(folder, since, *, max_files: int = 200) -> dict:
     return tally
 
 
+#: A run's proof numbers (`loop.py`'s `test_proof`) as the events name them.
+_PROOF_PROPS = ("tests_new", "tests_proven", "tests_weak", "mistakes",
+                "caught")
+MAX_SHIP_RUNS_BYTES = 16 << 20
+
+
+def read_test_proof(path, card_id: str, title: str, plan: str,
+                    since: float) -> dict:
+    """The test proof of the card's newest run record in `ship-runs.jsonl`,
+    as the five numbers `card_work_recorded` carries; `{}` when this run left
+    none. A row is the card's by id, title or plan path, and this run's when it
+    was written after the run began. Runs on the executor."""
+    try:
+        with open(path, "rb") as fh:
+            fh.seek(max(0, os.fstat(fh.fileno()).st_size - MAX_SHIP_RUNS_BYTES))
+            raw = fh.read()
+    except (OSError, TypeError, ValueError):
+        return {}
+    names = {n for n in (card_id, title) if n}
+    for line in reversed(raw.decode("utf-8", "replace").splitlines()):
+        try:
+            row = json.loads(line)
+        except ValueError:
+            continue
+        if not isinstance(row, dict) or not (
+                row.get("card") in names
+                or (plan and row.get("plan") == plan)):
+            continue
+        at, proof = row.get("at"), row.get("test_proof")
+        if not isinstance(at, (int, float)) or at < int(since) \
+                or not isinstance(proof, dict):
+            return {}
+        found = [proof.get(k) for k in ("new", "before", "planted", "weak",
+                                        "mistakes", "caught")]
+        if not all(type(v) is int for v in found):
+            return {}
+        new, before, planted, weak, mistakes, caught = found
+        # The first pass's figure where recorded: a repaired or removed weak
+        # test was still written.
+        if type(proof.get("first_weak")) is int:
+            weak = proof["first_weak"]
+        return dict(zip(_PROOF_PROPS,
+                        (new, before + planted, weak, mistakes, caught)))
+    return {}
+
+
 def research_delegations(path) -> int:
     """How many distinct delegations on one session's ledger were research
     hand-offs (`mode == "research"`): the subset of `read_shunt_ledger`'s

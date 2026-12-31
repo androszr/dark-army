@@ -22,6 +22,7 @@ from dark_army_daemon import daemon as daemon_mod
 from dark_army_daemon import agent_models
 from dark_army_daemon import board
 from dark_army_daemon import dispatch
+from dark_army_daemon import plain_prompts
 from dark_army_daemon import session_io
 from dark_army_daemon.board import BoardStore
 from dark_army_daemon.daemon import BobDaemon
@@ -456,10 +457,13 @@ async def test_an_accepted_spawn_marks_the_card_dispatching(daemon, monkeypatch)
         return True, "bob", None
 
     monkeypatch.setattr(dispatch, "spawn_local", accept)
+    # This project has no page on what a good test is, so Start says the rule.
+    monkeypatch.setattr(plain_prompts, "has_good_tests", lambda *_a: False)
     ok, detail = await d.dispatch_card(card["id"], allow_unplanned=True)
     assert ok, detail
     assert seen["argv"] == ["/bin/claude", "--remote-control=",
-                            "--name", "do the thing", "go"]
+                            "--name", "do the thing",
+                            "go\n\n" + dispatch.GOOD_TESTS_ORDERS]
     got = store.get(card["id"])
     assert got["link_state"] == "dispatching"
     assert got["dispatched_at"] is not None
@@ -516,6 +520,17 @@ async def test_a_planned_card_dispatches_implement_not_the_leftover_idea(
     assert "dark_army_attach_plan" in planning
     every = "\n".join((built, scout, together, planning))
     assert "/buildidea" not in every and "/scout " not in every
+    # A project without the page on what a good test is hears it at Start;
+    # with the page the prompt is what it always was.
+    orders = dispatch.GOOD_TESTS_ORDERS
+    assert len(orders) <= 500 and built.count(orders) == 1
+    packed = {"tool": "claude", "prompt": "x", "plan_path": str(plan)}
+    missing = dict(packed, good_tests_missing=True)
+    assert orders not in dispatch.start_prompt(packed)
+    assert dispatch.start_prompt(missing) == dispatch.start_prompt(packed) + "\n\n" + orders
+    assert dispatch.start_prompt(dict(plain, good_tests_missing=True)) == built
+    assert orders in dispatch.implement_batch_prompt([missing, missing])
+    assert orders not in dispatch.implement_batch_prompt([packed, packed])
 
 
 def test_a_matching_session_binds_and_moves_the_card(daemon):

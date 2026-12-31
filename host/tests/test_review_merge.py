@@ -133,6 +133,9 @@ async def test_the_press_records_unchecked_spawns_and_names_the_orders(
         dispatch.review_batch_prompt([], branch="batch/x", trunk="master",
                                      worktree=str(repo), skill_missing=True)]
     every = "\n".join(written)
+    # Each review reads the new tests first, packed or not.
+    assert every.count(dispatch.NEW_TESTS_ORDERS) == 3
+    assert prompt.count(dispatch.NEW_TESTS_ORDERS) == 1
     assert every.count("against master (`git diff master...HEAD`)") == 3
     assert "/review " not in every and "SKILL.md" not in every
     assert "no tests is no reason to STOP" in written[0]
