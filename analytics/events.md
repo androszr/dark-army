@@ -370,6 +370,12 @@ An enum, a count and a duration only; never a link, a question or an answer
 | `fast_track_ended` | a fast track lands, goes back to Prep or is stopped | `outcome` (`landed` / `returned` / `stopped`), `reason` (`area` / `size` / `words` / `tests_weakened` / `file_kind` / `daily_cap` / `time` / `tests` / `reader` / `conflict` / `unsaved` / `waited` / `person` / `none`), `minutes`, `check_seconds`, `wait_seconds`, `product_lines`, `attempts` | Does a small change reach main in about 15 minutes, and why does one not? | live |
 | `fast_track_taken_back` | a take back lands or is refused | `outcome` (`landed` / `refused`), `hours_since` | How often is a fast change undone, and how soon? | live |
 
+### Builder trial
+
+| Event | When it fires | Properties | Question it answers | Status |
+|---|---|---|---|---|
+| `builder_trial_ended` | the result card of the own-terminal builder trial is filed, once (daemon) | `outcome` (`cheaper` / `dearer`), `reason` (`passed` / `too_few` / `not_landed` / `no_reviews` / `cost_unknown` / `more_stops` / `not_cheaper`), `builds`, `landed_cheaper`, `landed_dearer`, `stops_cheaper`, `stops_dearer` | Does the cheaper model do as well for builders sent from the person's own terminals? | live |
+
 ### Planned (from backlog plans)
 
 | Event | When it fires | Properties | Question it answers | Status |

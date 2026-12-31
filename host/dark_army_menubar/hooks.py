@@ -125,7 +125,7 @@ NOTIFY_SCRIPT = textwrap.dedent('''\
     daemon message, and forwards it through Dark Army's private hook socket.
     No external dependencies.
     """
-    # NOTIFY_SCRIPT_VERSION: 2026-12-31-quiet-time
+    # NOTIFY_SCRIPT_VERSION: 2026-12-31-builder-trial
 
     import hashlib
     import json
@@ -1303,6 +1303,43 @@ NOTIFY_SCRIPT = textwrap.dedent('''\
             "permissionDecisionReason": WAIT_REFUSAL}})
 
 
+    def _builder_model(hook, msg):
+        """The model Dark Army names for a builder this terminal is about to
+        send, as hook output, or None. Only a `bc-implementer` with no model
+        named, from the person's interactive Claude session itself. Folder
+        names are sent, never a word of the prompt (docs/agents.md)."""
+        if (msg.get("event") != "tool_use"
+                or msg.get("tool_name") not in ("Agent", "Task")
+                or msg.get("provider") != "claude" or not msg.get("key")
+                or _get(hook, "agent_id", "agentId")
+                or os.environ.get("CLAUDE_CODE_ENTRYPOINT") != "cli"):
+            return None
+        asked = _get(hook, "tool_input", "toolInput", default=None)
+        if (not isinstance(asked, dict) or "model" in asked
+                or asked.get("subagent_type") != "bc-implementer"):
+            return None
+        folders = []
+        for name in re.findall(r"\\.worktrees/([A-Za-z0-9][A-Za-z0-9._-]*)",
+                               str(asked.get("prompt") or "")):
+            name = name.rstrip(".")[:80]
+            if name not in folders:
+                folders.append(name)
+        ask = dict((k, msg[k]) for k in ("session_id", "provider", "pid",
+                                         "key", "cwd", "origin") if k in msg)
+        ask["event"] = "builder_spawn"
+        ask["tool_use_id"] = str(_get(hook, "tool_use_id", "toolUseId") or "")
+        ask["folders"] = folders[:8]
+        reply = _broker_exchange(ask)
+        if not reply or reply.get("model") != "opus":
+            return None
+        # No permission decision: the whole input back, with the model added.
+        changed = dict(asked)
+        changed["model"] = "opus"
+        return json.dumps({"hookSpecificOutput": {
+            "hookEventName": "PreToolUse",
+            "updatedInput": changed}})
+
+
     # session_stats.quiet_report's rule, byte for byte in behaviour: a work
     # report or the close-out "left open" line as the last line, and neither
     # the bob-tldr nor the bob-actions marker. A parity test pins the two.
@@ -2405,6 +2442,11 @@ NOTIFY_SCRIPT = textwrap.dedent('''\
         refusal = pause or _wait_refusal(hook, msg)
         if refusal:
             print(refusal)
+            return
+
+        spawn = _builder_model(hook, msg)
+        if spawn:
+            print(spawn)
             return
 
         # The second place this script waits: a helper waiting on its own

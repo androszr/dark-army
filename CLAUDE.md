@@ -345,6 +345,8 @@ build it now** outranks the default — say in one sentence that the usual route
 the card, then do it. And **questions, explanations, one-line reads and anything
 that changes no code** are not requests for a change.
 
+A helper sent to write the code is `bc-implementer`, never `general-purpose`.
+
 A Lead may fast-track: `docs/fast-track.md`.
 
 ## Reviewing a change
