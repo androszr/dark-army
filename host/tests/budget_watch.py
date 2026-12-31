@@ -3,7 +3,9 @@
 
 It acts in the controlling process only, on the ids and reports xdist already
 hands it, and only when the run is the whole suite: a run of chosen files is
-not judged. It writes nothing to the repository. With
+not judged. It writes no file in the repository; in a merge check's detached
+commit, `judge` writes the measured overrun down in that commit's git note
+(`refs/notes/test-time`). With
 `DARK_ARMY_BUDGET_TIMES=<path>` it also writes the run's ids and seconds
 there, which is what `suite_budget.py ratchet --times` reads.
 
@@ -73,7 +75,8 @@ class Watch:
             red, self.said = _budget().judge(
                 REPO, base=os.environ.get("DARK_ARMY_BUDGET_BASE"),
                 suites=("host",), ids=sorted(self.ids),
-                measured=dict(self.seconds), timed=timed, protected=False)
+                measured=dict(self.seconds), timed=timed, protected=False,
+                keep=True)
         except Exception as error:  # never the reason a run cannot report
             red, self.said = True, ["test budget: could not be judged: %r" % error]
         if red:

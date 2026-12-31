@@ -247,6 +247,13 @@ def argv_subjects(root: str, codes: list) -> list:
                               "--format=%H%x1f%s", *codes, "--"]
 
 
+def argv_main_since(root: str, since: int) -> list:
+    """The time and first line of each commit on `main` made since then
+    (`builder_trial.py`)."""
+    return _git_read(root) + ["log", "main", f"--since=@{since}",
+                              "--format=%ct%x1f%s", "--"]
+
+
 def git_env(base=None) -> dict:
     """The environment every one of those runs under.
 

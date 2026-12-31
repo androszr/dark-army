@@ -1,15 +1,16 @@
 # The test budget
 
 The number of tests, and the time they take, only go down. A change takes out
-at least as many tests, and at least as much test time, as it adds, in each of
+at least as many tests, and at least as much test time, as it adds (but for the
+capped tenth of time below), in each of
 the suites: host, panel and phone, and `other`, every test file outside those
 three by its name. `tools/suite_budget.py` holds the rule.
 
 ## The rule
 
 A change is red when, in any suite, it adds more cases than it removes, or
-more reference seconds than it removes. The total, and any room under a limit,
-do not matter. There is no margin.
+more reference seconds than it removes, past the 10% below. The suite's total,
+and any room under a limit, do not matter. The number of tests gets no margin.
 
 What is worth adding is what `.claude/skills/buildidea/references/good-tests.md`
 says: a test that fails when the thing it names breaks. A card's new tests are
@@ -52,6 +53,53 @@ one always settles it.
 - A shallow checkout without a comparison commit is reported and nothing fails.
   At a merge the first parent is always there, so there it is red, as it is
   wherever git cannot say what changed.
+
+## The 10% on time
+
+A card may be over in time by up to a tenth of the time that the test files it
+changes already took, by the price list of the comparison commit, but never by
+more than 5 seconds. A new file adds nothing to that, so a card with only new
+test files gets no tenth. Time only: a test too many is red as before, no test
+is dropped or skipped, and no limit moves.
+
+All such overruns together stay under **10 s for the host, 5 s for the panel,
+5 s for the phone and none for `other`**. A change may be over by the smallest
+of its tenth, 5 s and what is left. Inside that, the check is green and says
+`test budget: host: 1.01 s over, inside the 10% (2.68 s); 6.2 of 10 s used`.
+Over it, the whole sum is owed as before, with a
+`test budget: only 0.39 s over is allowed here (...)` line.
+
+**The running total** is a git note, `refs/notes/test-time`, on each commit a
+merge check judged: `{suite: [over, used]}`, where `over` is the change's net
+seconds and `used` is the earlier `used` plus `over`, never below 0. Time taken
+out pays it back. A raise the person allowed counts as 0. A change is judged
+against the nearest note on the first-parent line of its comparison commit, so
+a merge that never landed is never read. No note, or one that cannot be read,
+means no tenth.
+
+- **Who writes:** the source gate (`landing`), the whole host run
+  (`budget_watch.py`) and the Swift time rule, only in a detached merge commit,
+  only for a suite that passed and only where time is judged. A later one
+  overwrites its suite's figure. A merge's note is also written on the branch's
+  tip, so a suite a repeated check skips keeps what it measured: that figure is
+  charged to the total in full, also past what is left by then, and is never red
+  by itself. A tenth that
+  was used and cannot be written down is red.
+- **A train** notes each card's commit in turn, so the next card sees what the
+  one before used. Its joint runs are judged as one change: one tenth, one cap.
+- **A suite that ran again** states its own figure, `0.00` too, ending in
+  `measured in this run`; that line replaces what the source gate said. A
+  figure the gate took from an earlier check says so.
+- **The card** carries those lines after a merge: in a train every card does,
+  worded as the cards tested together, and a suite that was not run adds up
+  the gate's line for each card. The log's trim keeps them.
+- **A ratchet** leaves the total alone. Taking tests out pays it back.
+- **Other machines.** Notes are not pushed or fetched, so another Mac and
+  GitHub have no tenth; GitHub only prints time, and a run on another Mac is
+  judged here by `card`.
+- **`card`** on a branch reads main's tip and says what the merge will say; it
+  writes nothing. Edits on main itself get no tenth.
+- A commit on main by hand has no note; the nearest earlier one counts.
 
 ## The files
 
@@ -324,7 +372,7 @@ changed what the test asserts.
 |---|---|
 | `card` | this change's cost, early |
 | `check [--collect]` | each suite's count, ceiling and promise |
-| `landing --base <commit>` | the rule, one line a suite, exit 1 when red |
+| `landing --base <commit>` | the rule, one line a suite, exit 1 when red; writes the note in a merge check |
 | `ask-raise --suite S --reason "…" --asked "…"` | the wish for a higher limit the person asked for, for their press |
 | `suggest --cases N --seconds S` | tests that could go |
 | `suggest --refresh [--record <file>]` | rebuild `retire_next.json` from `tools/fault_check.py record` |

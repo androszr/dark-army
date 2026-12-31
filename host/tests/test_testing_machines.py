@@ -22,6 +22,7 @@ from dark_army_daemon import api_server, paths, setting_asks
 from dark_army_daemon import daemon_test_machines as dtm
 from dark_army_daemon import machine_link as link
 from dark_army_daemon.api_server import ApiServer, _Request
+from tests import waits
 
 REPO = Path(__file__).resolve().parents[2]
 REAL_KEY = dtm.make_key
@@ -386,9 +387,10 @@ async def test_there_one_helper_answers_and_goes_with_the_machine(desk, monkeypa
     key = await _ready(desk)
     desk.reconcile(time.time())
     watch = desk.watches[key]
-    for _ in range(4000):  # a busy Mac starts the helper slowly
-        if key in link.read_state(desk.folder) and watch.shown:
-            break
+    # The helper starts a second Python and measures for a second first.
+    until = time.monotonic() + waits.PROCESS_WAIT_S
+    while not (key in link.read_state(desk.folder) and watch.shown):
+        assert time.monotonic() < until, watch.dropped or "no reading came"
         await asyncio.sleep(0.005)
     proc = watch.proc
     desk.refresh()

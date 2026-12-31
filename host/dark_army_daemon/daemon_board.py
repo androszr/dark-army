@@ -17,6 +17,7 @@ and a monkeypatch on `dark_army_daemon.daemon.<name>` must keep biting.
 exactly what the same bare name did when the code lived there.
 """
 import asyncio
+import collections
 import contextvars
 import contextlib
 import ctypes
@@ -20090,8 +20091,19 @@ class BoardVerbsMixin:
             if size > worktrees.MAX_SETUP_LOG_BYTES:
                 rfd = os.open(log_path, os.O_RDONLY | os.O_NOFOLLOW)
                 with os.fdopen(rfd, "rb") as handle:
-                    handle.seek(size - worktrees.MAX_SETUP_LOG_BYTES)
-                    tail = handle.read()
+                    cut = size - worktrees.MAX_SETUP_LOG_BYTES
+                    # The test time a check let through is said near the top.
+                    said, at = collections.deque(maxlen=64), 0
+                    while at < cut:
+                        line = handle.readline(65536)
+                        if not line:
+                            break
+                        at += len(line)
+                        if merges.OVER_TIME_LINE.match(line):
+                            said.append(line)
+                            cut = max(cut, at)
+                    handle.seek(cut)
+                    tail = b"".join(said) + handle.read()
                 wfd = os.open(log_path, self._SETUP_LOG_FLAGS, 0o600)
                 with os.fdopen(wfd, "wb") as handle:
                     handle.write(tail)
@@ -22102,6 +22114,9 @@ class BoardVerbsMixin:
             reruns, needs_card = await loop.run_in_executor(
                 None, self._lane_reruns_sync, log) \
                 if check_landing and status == "passed" and log else ([], [])
+            over_said, over_seconds = await loop.run_in_executor(
+                None, self._lane_over_time_sync, log) \
+                if check_landing and status == "passed" and log else ([], 0)
             self._log_card_event(
                 card, "card_merge_check", status=status,
                 mode="landing" if check_landing else "project",
@@ -22109,8 +22124,10 @@ class BoardVerbsMixin:
                 carried_suites=await loop.run_in_executor(
                     None, self._lane_carried_sync, log)
                 if check_landing and log else 0,
-                train=len(job.riders) + 1)
+                train=len(job.riders) + 1, over_seconds=over_seconds)
             await self._lane_note_reruns(card, reruns, needs_card)
+            await self._lane_note_over_time(
+                [card, *(rider.card for rider in job.riders)], over_said)
             if busy:
                 if lanes:
                     self._lane_landing_set(cid, ("busy", "lock"))
