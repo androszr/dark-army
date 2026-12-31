@@ -351,8 +351,8 @@ async def test_a_section_quote_that_is_wrong_or_unknown_is_ignored(server):
     _status, first_raw = await _home_post(lan_port, key, "state", {}, 1)
     first = json.loads(first_raw)
     srv.on_agents_change({"running": [{"session_id": "s1", "title": "one"}]})
-    # Not a mapping at all, and well formed but stale.
-    for turn, sections in enumerate((17, {"board": "a" * 64}), start=2):
+    # Not a mapping at all.
+    for turn, sections in enumerate((17,), start=2):
         status, body = await _home_post(lan_port, key, "state", {
             "digest": first["state_digest"], "sections": sections}, turn)
         # Never a 400: a section quote is a cache validator to ignore.

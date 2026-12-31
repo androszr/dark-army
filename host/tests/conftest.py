@@ -410,6 +410,8 @@ def _isolate_sessions(tmp_path, monkeypatch, request):
     # pass records them, and no test may write the machine's own.
     monkeypatch.setattr(paths, "LOOP_READINGS_PATH",
                         tmp_path / "loop-readings.json")
+    monkeypatch.setattr(paths, "BUILDER_TRIAL_PATH",
+                        tmp_path / "builder-trial.json", raising=False)
     # Crew check's grades ledger (`crew_check.py`): never the machine's own.
     monkeypatch.setattr(paths, "CREW_GRADES_PATH",
                         tmp_path / "crew-grades.json", raising=False)

@@ -1408,13 +1408,46 @@ def test_the_broker_runs_with_the_preference_off_on_disk(tmp_path):
     assert daemon.received[0]["event"] == "permission_ask"
 
 
-def test_the_broker_never_asks_for_a_permission_rule():
-    """An allow from Dark Army is an allow *once*. A rule update from a surface
-    showing a clamped preview is the wrong affordance, so the string that
-    would carry one is not in the script at all."""
+def test_the_broker_never_asks_for_a_permission_rule(tmp_path):
+    """An allow from Dark Army is an allow *once*: no rule update and no
+    rewritten input in what the broker prints."""
     assert "updatedPermissions" not in NOTIFY_SCRIPT
-    assert "updatedInput" not in NOTIFY_SCRIPT
-    assert "hookSpecificOutput" in NOTIFY_SCRIPT
+    port = _free_port()
+    with _BrokerDaemon(port, [{"hold": 570}, {"verdict": "allow"}]):
+        proc = _run_broker(_ask_payload(tmp_path), port,
+                           script=_brisk_script())
+    assert b'"behavior":"allow"' in proc.stdout
+    assert b"updatedInput" not in proc.stdout
+
+
+def test_a_builder_spawn_is_given_the_model_dark_army_answers(tmp_path):
+    (tmp_path / ".dark-army").mkdir()
+    (tmp_path / ".dark-army" / "key").write_text("k")
+    cli = {"CLAUDE_CODE_ENTRYPOINT": "cli"}
+    asked = {"subagent_type": "bc-implementer", "prompt": "fix it in "
+             "/r/.worktrees/card-a.", "run_in_background": True}
+
+    def run(tool_input, replies):
+        payload = {"hook_event_name": "PreToolUse", "session_id": "s",
+                   "cwd": str(tmp_path), "tool_name": "Agent",
+                   "tool_use_id": "toolu_1", "tool_input": tool_input}
+        port = _free_port()
+        with _BrokerDaemon(port, replies) as daemon:
+            proc = _run_broker(payload, port, env_extra=cli)
+        return proc.stdout, [m for m in daemon.received
+                             if m["event"] == "builder_spawn"]
+
+    out, sent = run(asked, [None, {"model": "opus"}])
+    assert json.loads(out)["hookSpecificOutput"] == {
+        "hookEventName": "PreToolUse",
+        "updatedInput": dict(asked, model="opus")}
+    assert sent[0]["folders"] == ["card-a"]
+    assert "prompt" not in sent[0]
+    for other in (dict(asked, model="sonnet"),
+                  dict(asked, subagent_type="general-purpose")):
+        assert run(other, [None, {"model": "opus"}]) == (b"", [])
+    # No daemon to answer: the spawn goes ahead as written.
+    assert run(asked, [None, None])[0] == b""
 
 
 # --- The address rule: the private socket, the bridge port, and silence ---

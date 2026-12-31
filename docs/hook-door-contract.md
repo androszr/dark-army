@@ -279,6 +279,14 @@ no `sandbox-exec` of its own. It reads the typed command alone: it cannot see a
 script written with the Write tool or one already on disk. It is a pointer,
 not a wall, and any error allows.
 
+**The one spawn the handler may rewrite.** On `PreToolUse` for a
+`bc-implementer` with no model named, from the person's own interactive Claude
+session, it asks `builder_spawn` and, only on `{"model": "opus"}`, prints
+`updatedInput` (the whole input plus the model) with no `permissionDecision`
+(`docs/agents.md`, *Own-terminal builders: the trial*). Any other reply, or
+none, prints nothing. The broker above is unchanged: it never sends
+`updatedInput`.
+
 ## A helper's ask
 
 A broker row with an `agent_id` (clamped, `subagent_watch.SAFE_ID`, else none;

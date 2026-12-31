@@ -42,6 +42,7 @@ its submodules, and the session state model. `board.py`, `dispatch.py` and
   first), stamped onto every message in `_with_common`; an unkeyed message is
   turned away (`enrollment.py`). It does **not** start the daemon: if nothing
   is listening it exits 0 and the event is dropped.
+  One spawn it may rewrite: `docs/agents.md`, *Own-terminal builders*.
 
   **The pid walk is memoised per session.** `_session_pid_cached` keeps the
   answer under `~/.dark-army/hook-pids/` (0600 in a 0700 dir,

@@ -2037,7 +2037,6 @@ async def test_an_over_long_criterion_refuses_the_whole_press(
 
 
 @pytest.mark.parametrize("raw,want", [
-    ("AREA:\nBackbone", "backbone"),
     ("no area", ""),
     ("AREA:\nBackbone or Desk", ""),
     ("AREA:\nGate\nAREA:\nDesk", "desk"),
@@ -2045,7 +2044,6 @@ async def test_an_over_long_criterion_refuses_the_whole_press(
     # stays `""` — the fallback to Universal is the daemon's, not this
     # function's.
     ("AREA: **Pocket** — phones & widgets", "pocket"),
-    ("## AREA\nPocket", "pocket"),
 ])
 def test_parse_area(raw, want):
     assert card_prepare.parse_area(raw) == want

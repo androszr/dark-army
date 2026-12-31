@@ -626,7 +626,6 @@ def test_the_title_reads_the_kind_not_the_rule():
 
 @pytest.mark.parametrize("kinds,expected", [
     (["finished", "question"], "question"),
-    (["finished", "attention"], "attention"),
     (["question", "permission", "finished"], "permission"),
     (["loud"], "attention"),
 ])

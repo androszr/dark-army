@@ -192,6 +192,7 @@ from .daemon_fast_track import FastTrackMixin
 from .daemon_factory import FactoryMixin
 from .daemon_factory_fix import FactoryFixMixin
 from .daemon_finished_hold import FinishedHoldMixin
+from .daemon_builder_trial import BuilderTrialMixin
 from .daemon_test_limits import TestLimitsMixin
 from .daemon_goal_thread import GoalThreadMixin
 from .daemon_setting_asks import SettingAsksMixin
@@ -1864,6 +1865,9 @@ LIFECYCLE_EVENTS = frozenset({
     # routers already allow for (they return Optional[dict] and
     # `socket_server` writes any dict back).
     "permission_ask", "permission_poll",
+    # A builder about to be sent from the person's own terminal: answered
+    # with a model or nothing (`daemon_builder_trial.py`).
+    "builder_spawn",
 })
 
 # How long a reading of which session the panel is drawing is trusted for. The
@@ -2327,7 +2331,7 @@ class BobDaemon(BoardVerbsMixin, CardSizeMixin, IssueVerbsMixin,
                 FactoryMixin, FactoryFixMixin, TestLimitsMixin,
                 ChiefWaitsMixin, BrokerStopMixin, ReviewLimitsMixin,
                 ReviewBatchMixin, WorkRoadMixin, MachineDeskMixin,
-                MergeTrainMixin, FinishedHoldMixin):
+                MergeTrainMixin, FinishedHoldMixin, BuilderTrialMixin):
     def __init__(
         self,
         observer: Optional["DaemonObserver"] = None,
@@ -4811,6 +4815,9 @@ class BobDaemon(BoardVerbsMixin, CardSizeMixin, IssueVerbsMixin,
         # logging of a session's life, no surface wake. Answered and done.
         if event == "permission_poll":
             return self._handle_permission_poll(msg)
+        # Likewise the trial's question: an answer and no state effect.
+        if event == "builder_spawn":
+            return self._builder_trial_spawn(msg)
         # Its ask, on the other hand, *is* a permission event — the same one
         # the legacy handler has always sent. So the hold is decided here and
         # the message then runs the whole `permission` path below unchanged:
@@ -21619,7 +21626,8 @@ class BobDaemon(BoardVerbsMixin, CardSizeMixin, IssueVerbsMixin,
                          "_maintenance_task", "_factory_task", "_scout_task",
                          "_recheck_task", "_standing_open_task", "_backup_task",
                          "_offsite_task",
-                         "_analytics_review_task", "_stall_task")
+                         "_analytics_review_task", "_stall_task",
+                         "_builder_trial_task")
 
     #: Stores closed at shutdown, after the decision log, each then cleared.
     _CLOSED_AT_SHUTDOWN = ("_event_log", "_access_log", "_buzz_ledger", "_board")
@@ -21932,6 +21940,8 @@ class BobDaemon(BoardVerbsMixin, CardSizeMixin, IssueVerbsMixin,
         # Asleep until a Chief Agent is started; a start of Dark Army itself
         # opens nobody.
         self._standing_open_task = asyncio.create_task(self._standing_watch())
+        self._builder_trial_task = asyncio.create_task(
+            self._builder_trial_keeper())
         self._test_machines_start()
         # Magpie's first look (installed or not), so the first state a phone
         # reads already says; never blocks start-up.

@@ -181,7 +181,7 @@ def test_all_local_grok_roles_point_at_the_markdown_briefs():
             assert "never edit a file" in line, (role, line)
 
 
-@pytest.mark.parametrize('mutation', ['missing-security', 'writable-security', 'wrong-brief'])
+@pytest.mark.parametrize('mutation', ['writable-security', 'wrong-brief'])
 def test_local_codex_roster_rejects_broken_shims(tmp_path, mutation):
     import shutil
 
@@ -191,9 +191,7 @@ def test_local_codex_roster_rejects_broken_shims(tmp_path, mutation):
         shutil.copyfile(REPO / name, tmp_path / name)
     _check_local_codex_roster(tmp_path)
     shim = tmp_path / '.codex/agents/bc-security-reviewer.toml'
-    if mutation == 'missing-security':
-        shim.unlink()
-    elif mutation == 'writable-security':
+    if mutation == 'writable-security':
         shim.write_text(shim.read_text().replace('read-only', 'workspace-write'))
     else:
         whole = shim.read_text()

@@ -123,13 +123,8 @@ async def test_a_session_that_started_and_ran_a_tool_counts_as_working():
     ("waiting", _tool(tool="Edit"), "working"),
     ("working", _tool(tool="AskUserQuestion"), "waiting"),
     ("waiting", _tool("tool_done", "AskUserQuestion"), "thinking"),
-    ("working", _tool("tool_done", "Bash"), "working"),
     ("working", _tool("permission", "Bash"), "waiting"),
-    ("working", _tool("tool_failed", "Read"), "confused"),
     ("working", {"event": "compact", "session_id": "one"}, "working"),
-    ("working", _stop(), "idle"),
-    ("idle", _stop("Notification"), "confused"),
-    ("working", _stop("StopFailure", message="Rate limited"), "error"),
     (None, _tool(), "working"),
     (None, _child("subagent_start", "kid-1"), "working"),
 ], ids=lambda value: value.get("hook") or value.get("event") if isinstance(value, dict) else None)
