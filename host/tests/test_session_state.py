@@ -417,6 +417,8 @@ def test_what_is_damaged_is_left_out_and_the_rest_comes_back(tmp_path, caplog):
             "tool": _now("working", tool_name=[1]),
             "lead": _now("idle", asked_on=[None]),
             "parked": _now("working", subagent_event_at=10 ** 400),
+            "since": _now("waiting", ask_at="noon"),
+            "rests": _now("idle", quiet_paused_at="noon"),
             "nul": _now("idle", transcript_path="/tmp/a\x00b"),
             "half": _now("idle", cwd="/tmp/\ud800"),
             long_id: _now("idle", provider="grok"),
@@ -424,7 +426,7 @@ def test_what_is_damaged_is_left_out_and_the_rest_comes_back(tmp_path, caplog):
             "asked": _now("waiting"),
             "garbled": _now("waiting"),
             "mangled": _now("waiting"),
-            "busy": _now("working"),
+            "busy": _now("working", project="STRAY"),
             "old": {"state": "idle", "last_event": time.time() - 86400},
         },
         "pending_questions": {
@@ -434,7 +436,8 @@ def test_what_is_damaged_is_left_out_and_the_rest_comes_back(tmp_path, caplog):
         },
     })
     path = tmp_path.joinpath("sessions.json")
-    path.write_text(text)
+    # One stray byte costs one letter, not the list.
+    path.write_bytes(text.encode().replace(b"STRAY", b"\xff"))
 
     d = BobDaemon(sessions_path=path)
 
@@ -442,9 +445,9 @@ def test_what_is_damaged_is_left_out_and_the_rest_comes_back(tmp_path, caplog):
     assert set(d._pending_questions) == {"asked"}
     d.detailed_snapshot()
     kept = json.loads((tmp_path / "sessions-damaged.json").read_text())
-    assert kept["file"] == text
+    assert kept["file"] == text.replace("STRAY", "\ufffd")
     left_out = ["kids", "folder", "clock", "count", "nan", "tool", "lead",
-                "parked", "nul", "half", long_id[:40], "deep"]
+                "parked", "since", "rests", "nul", "half", long_id[:40], "deep"]
     assert kept["damaged"] == left_out + [
         "garbled (its question)", "mangled (its question)"]
     assert f"sessions left out: {', '.join(left_out)} " in caplog.text
