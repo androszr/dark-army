@@ -750,6 +750,7 @@ EXPECTED_PREFERENCE_KEYS = {
     "chief_rebuilds",
     "fast_track",
     "factory_fixes",
+    "deploy_repairs",
     "board_dispatch",
     "board_autostart",
     "board_epics",

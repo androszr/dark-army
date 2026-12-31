@@ -71,13 +71,14 @@ async def test_the_picture_block_keeps_both_options_to_the_last_word(
     ('Keep "an open: quote', 'Keep "an open: quote', ""),
     ("Keep `a: b`", "Keep `a: b`", ""),
     ("Recommended: keep it", "Recommended: keep it", ""),
-    ("Stand by: wait for Monday", "Stand by: wait for Monday", ""),
     ("Stand by for now \u2014 until Monday",
      "Stand by for now \u2014 until Monday", ""),
     ("n" * 81 + ": why", "n" * 81 + ": why", ""),
 ])
 def test_split_table(text, name, rest):
     assert chief.split_option(text) == (name, rest)
+    whole = "Stand by: wait for Monday"           # the bare name too
+    assert chief.split_option(whole) == (whole, "")
 
 
 def test_a_given_explanation_is_never_split_again():

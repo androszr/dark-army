@@ -4308,6 +4308,10 @@ def test_the_delivery_leads_switch_is_off_until_pressed_saved_and_fed(monkeypatc
     assert saved == {"factory_fixes": True}
     assert app._daemon.factory_fixes_enabled is True
     assert A.preferences.DEFAULTS["factory_fixes"] is False
+    app.PANEL_ACTIONS["set_deploy_repairs"](app, True)
+    assert saved["deploy_repairs"] is True
+    assert app._daemon.deploy_repairs_enabled is True
+    assert A.preferences.DEFAULTS["deploy_repairs"] is False
 
 
 # --- the early move switch (plans/2026-12-28-early-account-move-chief-lead) ---

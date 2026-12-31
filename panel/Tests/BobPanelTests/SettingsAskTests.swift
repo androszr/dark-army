@@ -232,7 +232,7 @@ final class SettingsAskTests: XCTestCase {
     func testTheHandOffNeverPressesRestoreDeskKeyOrTheTwoSwitches() {
         for id in [SettingsMenuModel.restoreRowId, SettingsMenuModel.deskTokenRowId,
                    "toggle:set_chief_rebuilds", "toggle:set_fast_track",
-                   "toggle:set_factory_fixes"] {
+                   "toggle:set_factory_fixes", "toggle:set_deploy_repairs"] {
             XCTAssertFalse(actions.pressRow(id: id, wanted: true), id)
         }
         XCTAssertNil(state.ask)
