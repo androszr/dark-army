@@ -567,6 +567,7 @@ async def test_deploy_all_starts_the_offered_project(
     assert ok, detail
     daemon.deploy_repairs_enabled = True
     monkeypatch.setattr(dispatch, "DISPATCH_COOLDOWN", 0.0)
+    monkeypatch.setattr(daemon, "_launch_inflight", lambda cards: [])
     ok, run_id = await daemon.start_deploy(str(project), pressed={
         "tab": "main", "terminal": "h-lead", "label": "Alpha"})
     assert ok, run_id
