@@ -342,6 +342,8 @@ def test_queue_lines_follow_the_limit(daemon, root, monkeypatch):
                         lambda: [{"name": "bob", "root": str(root)},
                                  {"name": "empty", "root": str(root / "e")}])
     _board_mixed(store, root)
+    _queued(store, root, "w", 4, blocked_by=[_open_dep(store, root)])
+    _queued(store, root, "m", 5, blocked_by=[_merge_pending_dep(store, root)])
     monkeypatch.setattr(board, "MAX_QUEUED_PER_PROJECT", 7)
     running = _make(store, title="running", root=str(root))
     store.update(running["id"], {"link_state": "live", "session_id": "s1",
@@ -349,7 +351,7 @@ def test_queue_lines_follow_the_limit(daemon, root, monkeypatch):
     _hear(d, "s1")
     lines = {e["project"]: e for e in _frame(d)["queue_lines"]}
     assert lines["bob"] == {"project": "bob", "root": str(root), "queued": 3,
-                            "queue_limit": 7, "taken": 1,
+                            "waiting": 2, "queue_limit": 7, "taken": 1,
                             "places": d._parallel_limit_for(str(root))}
     assert lines["empty"]["queued"] == 0 and lines["empty"]["taken"] == 0
 

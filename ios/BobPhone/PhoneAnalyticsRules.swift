@@ -25,7 +25,7 @@ enum PhoneScreen: String, CaseIterable {
     case menuYourMac = "menu_your_mac"
     case roadStage = "road_stage"
     case menuMagpie = "menu_magpie"
-    case usage, profile
+    case usage, profile, costs
     case needsYou = "needs_you"
     case chiefQuestions = "chief_questions"
     case composer
@@ -221,7 +221,7 @@ enum PhoneAnalyticsRules {
         "conversation", "done", "knowledge", "access_log", "bearings",
         "scout_reports", "scout_report", "autopilot", "manual_checks", "plans",
         "plan", "image", "history_week", "card_changes", "review_offer",
-        "worktrees", "project_git",
+        "worktrees", "project_git", "costs",
     ]
 
     static func requestKind(_ kind: String) -> String {

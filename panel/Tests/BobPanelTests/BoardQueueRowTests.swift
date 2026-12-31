@@ -351,6 +351,11 @@ final class BoardQueueRowTests: XCTestCase {
         let figures = QueueLine(project: "alpha", queued: 3, queueLimit: 7, taken: 2, places: 4)
         XCTAssertEqual(BoardQueueRow.queuedWords(figures), "3 of 7 queued")
         XCTAssertEqual(BoardQueueRow.placeWords(figures), "2 working \u{00B7} 4 places")
+        var held = figures
+        held.waiting = 5
+        XCTAssertEqual(BoardQueueRow.queuedWords(held), "3 of 7 queued")
+        XCTAssertEqual(BoardQueueRow.placeWords(held),
+                       "2 working \u{00B7} 4 places \u{00B7} 5 waiting")
         XCTAssertEqual(BoardQueueRow.groups([]), [])
         XCTAssertEqual(BoardQueueRow.groups(queue(2)).count, 1)
         let cards = Array(queue(3).reversed())
@@ -478,6 +483,11 @@ final class BoardQueueRowTests: XCTestCase {
                     "queue_ready": false, "queue_wait": "Waits for \\"A\\""}]}
         """.utf8))
         XCTAssertEqual(new.queueLines.first?.queueLimit, 20)
+        XCTAssertEqual(new.queueLines.first?.waiting, 0)
+        let split = try decoder.decode(Board.self, from: Data("""
+        {"queue_lines": [{"project": "p", "queued": 3, "waiting": 5}]}
+        """.utf8))
+        XCTAssertEqual(split.queueLines.first?.waiting, 5)
         XCTAssertEqual(new.cards.first?.queuePlace, 2)
         XCTAssertEqual(new.cards.first?.queueReady, false)
     }

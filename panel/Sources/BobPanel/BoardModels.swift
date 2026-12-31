@@ -2591,9 +2591,11 @@ struct QueueLine: Decodable, Equatable {
     var queueLimit = 0
     var taken = 0
     var places = 0
+    /// Queued cards that only wait on others; `queued` does not count them.
+    var waiting = 0
 
     enum CodingKeys: String, CodingKey {
-        case project, root, queued, taken, places
+        case project, root, queued, taken, places, waiting
         case queueLimit = "queue_limit"
     }
 
@@ -2605,16 +2607,19 @@ struct QueueLine: Decodable, Equatable {
         queueLimit = c.value(.queueLimit, 0)
         taken = c.value(.taken, 0)
         places = c.value(.places, 0)
+        waiting = c.value(.waiting, 0)
     }
 
     init(project: String = "", root: String = "", queued: Int = 0,
-         queueLimit: Int = 0, taken: Int = 0, places: Int = 0) {
+         queueLimit: Int = 0, taken: Int = 0, places: Int = 0,
+         waiting: Int = 0) {
         self.project = project
         self.root = root
         self.queued = queued
         self.queueLimit = queueLimit
         self.taken = taken
         self.places = places
+        self.waiting = waiting
     }
 }
 

@@ -1420,7 +1420,8 @@ class BoardVerbsMixin:
         enters any of it. Executor only; writes on the frame's copies.
 
         The lines are one per open project and per project with a queued
-        card: how many are queued of the limit, and how many of its places
+        card: how many ready cards are queued of the limit, how many more
+        wait on another card, and how many of its places
         are taken (the count the drain compares with the limit).
         """
         by_project: dict = {}
@@ -1429,6 +1430,7 @@ class BoardVerbsMixin:
                 by_project.setdefault(str(card.get("project") or ""),
                                       []).append(card)
         split = self._split_held(cards)
+        waiting: dict = {}
         roots: dict = {}
         for entry in projects or ():
             name = str(entry.get("name") or "")
@@ -1441,6 +1443,7 @@ class BoardVerbsMixin:
                            if not e.get("met")]
                 if missing:
                     unmet[str(card.get("id") or "")] = missing
+            waiting[name] = len(unmet)
             line = board_queue.line_order(rows, set(unmet) | set(split),
                                           self._scout_usage_holds)
             for place, (card, ready) in enumerate(line, 1):
@@ -1457,7 +1460,9 @@ class BoardVerbsMixin:
                             unmet.get(cid))
             roots.setdefault(name, str(rows[0].get("root") or ""))
         return [{"project": name, "root": root,
-                 "queued": len(by_project.get(name, ())),
+                 "queued": (len(by_project.get(name, ()))
+                            - waiting.get(name, 0)),
+                 "waiting": waiting.get(name, 0),
                  "queue_limit": board.MAX_QUEUED_PER_PROJECT,
                  "taken": int(running_by_project.get(name, 0)),
                  "places": self._parallel_limit_for(root)}
@@ -1615,6 +1620,9 @@ class BoardVerbsMixin:
             # The sealed `history_insights` read, on the same argument: an older
             # daemon sends no key and the phone draws no insights section.
             "history_insights_supported": True,
+            # The sealed `costs` read: the phone opens its costs page only
+            # where this is stated; absent, its spend line is plain text.
+            "costs_supported": True,
             # And on the same argument once more: this daemon admits the
             # three objective text fields on a sealed `board_create`, and an
             # older one answers 403 for the *whole* create — so the phone
@@ -7153,9 +7161,10 @@ class BoardVerbsMixin:
     #: `board.MAX_QUEUED_PER_PROJECT` plus the parallel clamp's ceiling
     #: (`board_queue.PARALLEL_CHOICES[-1]`, the number
     #: `daemon.BOARD_PARALLEL_MAX` is), so the bound can never
-    #: truncate a batch that would otherwise have fitted — by the last card
-    #: either the queue is full (the walk stops on the store's own refusal)
-    #: or every place is taken. It is also the
+    #: truncate a batch of ready cards that would otherwise have fitted — by
+    #: the last of them either the queue is full or every place is taken. The
+    #: walk tries no card whose queue limit (ready or waiting) is met, so a
+    #: Backlog holding both kinds may need a second press. It is also the
     #: bound on how long `_dispatch_lock` is held: each card pays a
     #: `_known_project_roots()` and a `_claiming_session_ids()` hop, and no
     #: other Start may land meanwhile. If a batch is ever measured over a
@@ -7206,7 +7215,6 @@ class BoardVerbsMixin:
         wanted = dispatch.normalise_root(root)
         if not wanted:
             return False, "no folder named"
-        loop = asyncio.get_running_loop()
         async with self._dispatch_lock:
             # Already in the board's own order (`column_name, position,
             # created_at`), so the batch needs no sort of its own — the line
@@ -7227,8 +7235,19 @@ class BoardVerbsMixin:
             started = 0
             queued = 0
             skips: list = []
-            for index, card in enumerate(walk):
+            #: The queue limits already met (`QueueFull.waiting`), who in
+            #: `todo` waits on another card (read at the first limit met), and
+            #: how many of the walk were left because their limit is met.
+            full: set = set()
+            waits: set = set()
+            left_full = 0
+            for card in walk:
                 cid = str(card.get("id") or "")
+                # A card whose limit is met is left, counted and not tried;
+                # the walk goes on to the cards the other limit has room for.
+                if full and (cid in waits) in full:
+                    left_full += 1
+                    continue
                 # No `allow_unplanned`, and no `queued_replay`: this is a
                 # person's press repeated, and a truthy `queued_replay`
                 # would make `_enqueue_card` return silently *without
@@ -7246,40 +7265,51 @@ class BoardVerbsMixin:
                 if str(fresh.get("queue_state") or "") == "queued":
                     queued += 1
                     continue
+                # The store's own ceiling, told by the refusal's type: listed
+                # once for each limit, counted after that.
+                if isinstance(detail, board_queue.QueueFull):
+                    if detail.waiting in full:
+                        left_full += 1
+                        continue
+                    if not full:
+                        waits = await asyncio.get_running_loop(
+                            ).run_in_executor(None, self._waiting_among, todo)
+                    full.add(detail.waiting)
                 skips.append((str(card.get("title") or ""), detail))
-                # The store's own ceiling, asked as a number rather than read
-                # out of a sentence. Once a project's queue is full every card
-                # behind this one would earn the same refusal, so the walk
-                # stops and the rest are reported as left where they were.
-                project = str(card.get("project") or "")
-                full = await loop.run_in_executor(
-                    None, functools.partial(self._queue_is_full, project))
-                if full:
-                    remaining += len(walk) - index - 1
-                    remaining_reason = "queue_full"
-                    break
+            # The cards past the bound are the queue's to explain only when
+            # every one of them would meet a limit already met; otherwise the
+            # bound is why they were left.
+            tail = todo[self.START_PROJECT_MAX_CARDS:]
+            if full and all((str(c.get("id") or "") in waits) in full
+                            for c in tail):
+                remaining += left_full
+                left_full = 0
+                remaining_reason = "queue_full" if remaining else ""
             logger.info("start project %s: %d started, %d queued, %d skipped, "
                         "%d left", wanted, started, queued, len(skips),
-                        remaining)
+                        remaining + left_full)
             return (started + queued > 0,
                     _D._start_project_report(
                         started, queued, len(already), skips,
                         remaining=remaining,
                         remaining_reason=remaining_reason,
-                        max_cards=self.START_PROJECT_MAX_CARDS))
+                        max_cards=self.START_PROJECT_MAX_CARDS,
+                        left_full=left_full))
 
-    def _queue_is_full(self, project: str) -> bool:
-        """Whether this project's queue is at `MAX_QUEUED_PER_PROJECT`.
-        Blocking (it reads the store); handed to the executor by its one
-        caller. The number, never the store's refusal sentence."""
-        if self._board is None:
-            return False
+    def _waiting_among(self, cards: list) -> set:
+        """The ids in `cards` that wait on another card: which queue limit
+        each would join under. Blocking; executor only."""
         try:
-            return (self._board.queued_count(project)
-                    >= board.MAX_QUEUED_PER_PROJECT)
+            by_id = {c["id"]: c for c in self._board.cards() if c.get("id")}
+            active = self._claiming_session_ids()
+            running_ids = self._dependency_running_ids(
+                self._agents_snapshot_cache)
+            return {str(c.get("id") or "") for c in cards
+                    if self._unmet_dependencies(c, by_id, running_ids, active,
+                                                fetch=False)}
         except Exception:
-            logger.warning("could not read the queue depth", exc_info=True)
-            return False
+            logger.warning("could not judge the queue", exc_info=True)
+            return set()
 
     def _launcher_for(self, card_id: str,
                       own_terminal: Optional[bool]) -> str:
@@ -8138,10 +8168,18 @@ class BoardVerbsMixin:
         start never stands in another's way. Executor only. Both callers
         hand the whole board (`BoardStore.cards()`), so no id is outside it
         and the store is not asked again — this runs on every reconcile."""
-        by_id = {c["id"]: c for c in cards or () if c.get("id")}
         # A card being split, and a too-big one behind it, are held the same
         # way (`docs/card-size.md`): never replayed, never in anybody's way.
-        held = set(self._split_held(cards or []))
+        return (set(self._split_held(cards or []))
+                | self._dependency_waiting_ids(cards, running_ids, active))
+
+    def _dependency_waiting_ids(self, cards: list, running_ids: Optional[set],
+                                active: Optional[set]) -> set:
+        """The ids of the queued cards in `cards` that wait on another card.
+        `_dependency_held_ids` without the split cards: these use no queue
+        place. Executor only."""
+        by_id = {c["id"]: c for c in cards or () if c.get("id")}
+        held: set = set()
         for card in cards or ():
             if str(card.get("queue_state") or "") != "queued":
                 continue
@@ -8574,6 +8612,61 @@ class BoardVerbsMixin:
                       if board_queue.queue_key(c) < mine_key]
         return bool(queued)
 
+    def _queue_join_facts(self, card: dict,
+                          active: Optional[set] = None) -> tuple:
+        """`(waiting_ids, ready, waiting)` for a card about to join its
+        project's queue: who waits on another card, the joining one included,
+        and the queue's two counts before the join. Blocking; executor only."""
+        if self._board is None:
+            return set(), 0, 0
+        try:
+            cards = self._board.cards()
+            if active is None:
+                active = self._claiming_session_ids()
+            running_ids = self._dependency_running_ids(
+                self._agents_snapshot_cache)
+            waiting_ids = self._dependency_waiting_ids(cards, running_ids,
+                                                       active)
+            # Asked for the joining card itself: not every caller has its
+            # unmet list.
+            by_id = {c["id"]: c for c in cards if c.get("id")}
+            if self._unmet_dependencies(card, by_id, running_ids, active,
+                                        fetch=False):
+                waiting_ids.add(str(card.get("id") or ""))
+            ready, waiting = self._board.queued_counts(
+                str(card.get("project") or ""), waiting_ids)
+            return waiting_ids, ready, waiting
+        except Exception:
+            logger.warning("could not judge the queue", exc_info=True)
+            return set(), 0, 0
+
+    async def _join_queue(self, card: dict,
+                          active: Optional[set] = None) -> tuple:
+        """Write `card` into its project's queue: `(row_or_None, detail)`.
+        The one write both joins share (`_enqueue_card`, `_split_run_locked`).
+        """
+        card_id = str(card.get("id") or "")
+        waiting_ids, ready, waiting = (
+            await asyncio.get_running_loop().run_in_executor(
+                None, self._queue_join_facts, card, active))
+        updated, detail = await self._board_call(
+            "update", card_id, {"queue_state": "queued",
+                                "queued_at": time.time(),
+                                "dispatch_error": ""},
+            waiting_ids=waiting_ids)
+        full = updated is None and isinstance(detail, board_queue.QueueFull)
+        if full:
+            # A full queue leaves no trace on the card, so it is remembered
+            # for the work card's *Ready to queue* (`daemon_work.py`).
+            self.__dict__.setdefault("_queue_wanted", {})[card_id] = time.time()
+        if ((updated is not None or full)
+                and ready + waiting >= board.MAX_QUEUED_PER_PROJECT):
+            self.analytics().track("queue_limit_met", {
+                "outcome": "refused" if full else "joined",
+                "kind": "waiting" if card_id in waiting_ids else "ready",
+                "ready": ready, "waiting": waiting})
+        return updated, detail
+
     async def _enqueue_card(self, card: dict, queued_replay: bool,
                             active: Optional[set] = None,
                             unmet: Optional[list] = None) -> tuple:
@@ -8625,20 +8718,11 @@ class BoardVerbsMixin:
                 return False, board_queue.InLine(self._scout_queue_reason(card))
             return False, board_queue.InLine(_D._already_queued_reason(
                 place, bool(self.board_autostart_enabled)))
-        fields = {"queue_state": "queued", "queued_at": time.time(),
-                  "dispatch_error": ""}
-        updated, detail = await self._board_call("update", card["id"], fields)
+        updated, detail = await self._join_queue(card, active)
         if updated is None:
-            # The store refused — `MAX_QUEUED_PER_PROJECT`, almost always.
-            # Refused rather than queued, and said in words: a queue that
-            # silently drops an enqueue is a card nobody will ever start.
-            # A full queue leaves no trace on the card, so it is remembered
-            # for the work card's *Ready to queue* (`daemon_work.py`).
-            if await asyncio.get_running_loop().run_in_executor(
-                    None, self._queue_is_full,
-                    str(card.get("project") or "")):
-                self.__dict__.setdefault("_queue_wanted", {})[
-                    str(card.get("id") or "")] = time.time()
+            # The store refused — a full queue, almost always. Refused rather
+            # than queued, and said in words: a queue that silently drops an
+            # enqueue is a card nobody will ever start.
             return False, detail
         await self._publish_board()
         if unmet:

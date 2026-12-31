@@ -161,6 +161,7 @@ from .daemon_steering import SteeringMixin
 from .daemon_maintenance import MaintenanceVerbsMixin
 from .daemon_magpie import MagpieMixin
 from .daemon_insights import InsightsMixin
+from .daemon_costs import CostsMixin
 from .daemon_chief import ChiefMixin
 from .daemon_lead_permission import LeadPermissionMixin
 from .daemon_lead_fresh import TIMER_TOOLS, LeadFreshMixin
@@ -1152,7 +1153,7 @@ START_PROJECT_MAX_LINES = board.MAX_QUEUED_PER_PROJECT
 def _start_project_report(started: int, queued: int, already: int,
                           skips: list, remaining: int = 0,
                           remaining_reason: str = "",
-                          max_cards: int = 0) -> str:
+                          max_cards: int = 0, left_full: int = 0) -> str:
     """What one press of START PROJECT answers, in words. Pure.
 
     `_queue_reason`'s rule one gesture up: the sentences a person reads about
@@ -1174,13 +1175,16 @@ def _start_project_report(started: int, queued: int, already: int,
     is composed here. `remaining_reason` is a token rather than prose for the
     same one-place reason — `"cap"` for the batch's own bound, `"queue_full"`
     for the store's ceiling — so an unwalked tail is explained in one voice.
+    `left_full` counts walked cards left for a full queue when `remaining` is
+    the batch's own bound: two reasons, two lines.
     """
     moving = max(0, int(started or 0)) + max(0, int(queued or 0))
     waiting = max(0, int(already or 0))
     skips = list(skips or [])
     left = len(skips)
     remaining = max(0, int(remaining or 0))
-    if not moving and not waiting and not left and not remaining:
+    left_full = max(0, int(left_full or 0))
+    if not moving and not waiting and not left and not remaining + left_full:
         return "nothing here to start"
     terms = []
     if moving:
@@ -1195,15 +1199,15 @@ def _start_project_report(started: int, queued: int, already: int,
         lines.append(f"{name} \u2014 {str(detail or '').strip()}")
     if left > START_PROJECT_MAX_LINES:
         lines.append(f"\u2026and {left - START_PROJECT_MAX_LINES} more")
-    if remaining:
-        cards = "card" if remaining == 1 else "cards"
-        if remaining_reason == "queue_full":
-            lines.append(f"{remaining} more Backlog {cards} left where they "
-                         "were: this project's queue is full")
-        else:
-            lines.append(f"{remaining} more Backlog {cards} left where they "
-                         "were: one press walks at most "
-                         f"{max(1, int(max_cards or 1))}")
+    tails = [(left_full, "queue_full"), (remaining, remaining_reason)]
+    for count, reason in tails:
+        if not count:
+            continue
+        cards = "card" if count == 1 else "cards"
+        why = ("this project's queue is full" if reason == "queue_full" else
+               f"one press walks at most {max(1, int(max_cards or 1))}")
+        lines.append(f"{count} more Backlog {cards} left where they were: "
+                     f"{why}")
     return "\n".join(lines)
 
 
@@ -1261,12 +1265,17 @@ def _already_queued_reason(position: int, autostart: bool) -> str:
     The position is the card's place in the drain's own ordering
     (`board_queue.line_order`, the number the Queue column draws), never a
     second count: a number the drain will
-    not act on is worse than no number. `MAX_QUEUED_PER_PROJECT` is 20, so the
-    words run out exactly where the queue does; the numeric tail beyond that
-    is defensive rather than expected.
+    not act on is worse than no number. The words run to
+    `MAX_QUEUED_PER_PROJECT`; a line may be longer (waiting cards, and waits
+    that ended), and past the words the number carries its own suffix.
     """
     n = max(1, int(position or 1))
-    ordinal = _ORDINALS[n - 1] if n <= len(_ORDINALS) else f"{n}th"
+    if n <= len(_ORDINALS):
+        ordinal = _ORDINALS[n - 1]
+    else:
+        suffix = ("th" if n % 100 in (11, 12, 13)
+                  else {1: "st", 2: "nd", 3: "rd"}.get(n % 10, "th"))
+        ordinal = f"{n}{suffix}"
     tail = ("Dark Army will start it when a place frees up" if autostart
             else "press Start when a place frees up")
     return f"Already queued — {ordinal} in line for this project; {tail}"
@@ -2249,7 +2258,7 @@ class BobDaemon(BoardVerbsMixin, CardSizeMixin, IssueVerbsMixin,
                 ScoutingVerbsMixin,
                 MergeTripMixin, MergeLanesMixin, GoalThreadMixin, LoopsMixin,
                 SettingAsksMixin, PilotLessonsMixin, LocalModelMixin, RouterModelMixin,
-                LocalSplitMixin, MagpieMixin, InsightsMixin, ChiefMixin,
+                LocalSplitMixin, MagpieMixin, InsightsMixin, CostsMixin, ChiefMixin,
                 ChiefCancelMixin, ChiefWaitingMixin, LeadPermissionMixin,
                 LeadFreshMixin,
                 HandoffVerbsMixin, SpeedUpMixin, WorkMixin, LeadRouteMixin,
@@ -12528,6 +12537,24 @@ class BobDaemon(BoardVerbsMixin, CardSizeMixin, IssueVerbsMixin,
         self._enrolled_memo = (key, now, memo)
         return memo
 
+    def _standing_roles(self) -> dict:
+        """`{session_id: role}` for the live Lead Agents tabs, the Chief, the
+        Delivery and the Scout Agent; a stronger role wins over `lead`."""
+        # The record and the terminal table alone: `_mission_session_ids`
+        # builds the `mission` snapshot, which unbinds and saves.
+        lead = set()
+        for _tab, entry, _term, sid in self._open_lead_tabs():
+            lead.update((sid, str(entry.get("session_id") or "")))
+        lead.discard("")
+        out = {sid: "lead" for sid in lead}
+        for sid in self._chief_session_ids():
+            out[sid] = "chief"
+        for sid in self._delivery_session_ids():
+            out[sid] = "delivery"
+        for sid in self._standing_session_ids("scout"):
+            out[sid] = "scout"
+        return out
+
     def _collect_agent_stubs(self) -> list[dict]:
         """Snapshot the live session fields into plain dicts. Cheap and must run
         on the event-loop thread so it never races with _session_states mutation;
@@ -12552,6 +12579,9 @@ class BobDaemon(BoardVerbsMixin, CardSizeMixin, IssueVerbsMixin,
         self._samples.keep_only(categories.keys())
         stubs: list[dict] = []
         seen: set[str] = set()
+        # Which conversations are a standing agent's right now, for the
+        # costs page: collected here on the loop, written by `_spend_refresh`.
+        self._standing_role_ids = self._standing_roles()
         enrolled_memo = self._enrolled_memo_for_pass()
 
         def enrolled(cwd: str) -> str:
@@ -13084,6 +13114,8 @@ class BobDaemon(BoardVerbsMixin, CardSizeMixin, IssueVerbsMixin,
         if store is None:
             self._spend = spend_today.unavailable()
             return self._spend
+        if self.__dict__.get("_standing_role_ids"):
+            self._note_standing_roles(store)
         cache = self.__dict__.get("_spend")
         at = self.__dict__.get("_spend_at")
         now = time.monotonic()
@@ -13111,8 +13143,24 @@ class BobDaemon(BoardVerbsMixin, CardSizeMixin, IssueVerbsMixin,
         self._spend_day = today
         return self._spend
 
+    def _note_standing_roles(self, store) -> None:
+        """Keep the roles `_collect_agent_stubs` saw, each id written once.
+        Executor-only."""
+        seen = self.__dict__.get("_standing_noted") or {}
+        fresh = {sid: role for sid, role in
+                 (self.__dict__.get("_standing_role_ids") or {}).items()
+                 if seen.get(sid) != role}
+        if not fresh:
+            return
+        try:
+            store.note_session_roles(fresh)
+        except Exception:
+            logger.debug("standing roles not noted", exc_info=True)
+            return
+        self._standing_noted = {**seen, **fresh}
+
     def spend_snapshot(self) -> dict:
-        """The `spend` section of `/api/state` (Mac panel only). On the
+        """The `spend` section of `/api/state`, on both apps. On the
         loop; a copy of the executor's memo. Before the first composition it
         is the last figure known for today (read once, only while the store
         is not open), marked `counting`, else `{"available": False}`."""

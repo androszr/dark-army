@@ -430,15 +430,8 @@ class CardSizeMixin:
                     card, dispatch.not_installed(tool),
                     queued_replay)
         if str(card.get("queue_state") or "") != "queued":
-            updated, detail = await self._board_call(
-                "update", card_id, {"queue_state": "queued",
-                                    "queued_at": time.time(),
-                                    "dispatch_error": ""})
+            updated, detail = await self._join_queue(card)
             if updated is None:
-                if await loop.run_in_executor(
-                        None, self._queue_is_full, project):
-                    self.__dict__.setdefault(
-                        "_queue_wanted", {})[card_id] = time.time()
                 return False, detail
             # Only the queue fields: the session opens on the row the guards
             # judged, never on a root edited during the press.

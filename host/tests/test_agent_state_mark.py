@@ -45,7 +45,8 @@ def _surfaces() -> list[Path]:
 # --- the byte-pinned pairs -------------------------------------------------------
 
 
-@pytest.mark.parametrize("name", ["AgentStateMark", "StateMarkView", "TerminalTabs"])
+@pytest.mark.parametrize("name", ["AgentStateMark", "StateMarkView", "TerminalTabs",
+                                  "CostBreakdown"])
 def test_the_two_copies_are_byte_equal(name):
     assert (MAC / f"{name}.swift").read_bytes() == (PHONE / f"{name}.swift").read_bytes(), (
         f"ios/BobPhone/{name}.swift has drifted from the panel's copy — "

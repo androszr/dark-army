@@ -2215,17 +2215,21 @@ def test_the_already_queued_sentence_cannot_collide_with_the_plan_gate():
             assert line.startswith("Already queued — ")
     assert daemon_mod._already_queued_reason(0, True).startswith(
         "Already queued — first in line")
-    assert "24th in line" in daemon_mod._already_queued_reason(24, True)
-
-
-def test_every_place_in_a_full_queue_has_a_word():
+    # Every place in a full queue has a word of its own.
     words = [daemon_mod._already_queued_reason(n, True).split(" — ")[1]
              .split(" in line")[0]
              for n in range(1, daemon_mod.board.MAX_QUEUED_PER_PROJECT + 1)]
     assert not [w for w in words if w[0].isdigit()]
     assert len(set(words)) == len(words)
-    assert words[8] == "ninth"
-    assert words[19] == "twentieth"
+    assert (words[8], words[19]) == ("ninth", "twentieth")
+    assert "21st in line" in daemon_mod._already_queued_reason(21, True)
+    assert "22nd in line" in daemon_mod._already_queued_reason(22, True)
+    assert "23rd in line" in daemon_mod._already_queued_reason(23, True)
+    assert "24th in line" in daemon_mod._already_queued_reason(24, True)
+    refusal = daemon_mod.board.queue_full_refusal
+    gate = daemon_mod.PLAN_GATE_REFUSAL[:28]
+    assert not refusal("bob", 20, False).startswith(gate)
+    assert not refusal("bob", 20, True).startswith(gate)
 
 
 # --- card dependencies: the three sentences both clients draw verbatim ------

@@ -1366,6 +1366,18 @@ and a failure is the Mac's own words. An agent whose row says
 two-press arm (`Arm.Slot.rebuild`). Pinned by `RebuildRulesTests.swift` and
 `test_phone_your_mac.py`.
 
+**Spend today opens Costs.** Where the Mac sends `spend`, the Dashboard has a
+row between the limits and the Mac, "Spend today, $1,015" over "List prices,
+not money charged" (or "Still counting"), and Limits shows the same figure.
+Against a Mac that publishes `costs_supported` either opens `CostsView`: Today
+/ 24 hours / 7 days, the total, the roles, a pushed page per role and one per
+card or terminal with *By step* and *By helper*, *Open card*, and each
+account's limit bars with no dollar amount. It reads the sealed `costs` kind on
+appear, on a change of range and on a pull, never on the poll, the background
+refresh or a widget. An older Mac sends neither: no row without `spend`, a
+plain line without `costs_supported`. Words and models are `CostBreakdown`,
+byte-pinned with the Mac.
+
 **History is one page under one choice of time.** Against a Mac that
 publishes `history_week_supported` the Menu's History tile is lit
 (`MenuSection.lit(…, historyWeek:)`) and pushes `HistoryWeekView`

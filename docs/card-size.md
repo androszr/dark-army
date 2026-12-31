@@ -90,7 +90,7 @@ unless raised), or for a standing loop its open-card and weekly caps.
 
 A **queued** card may be split: every stage takes its `queue_state`,
 `queued_at` and `queue_rank` in the same transaction, so the stages stand where
-the whole card stood and the queue may hold up to five more than
+the whole card stood and the queue may hold up to five more ready cards than
 `MAX_QUEUED_PER_PROJECT`, one press's worth of work. `refine_state` is cleared
 and `refine_session_id` stays the session that split it.
 
