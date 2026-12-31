@@ -69,6 +69,27 @@ final class UsageDialLayoutTests: XCTestCase {
         XCTAssertTrue(stays(20, 100, card: card))
         XCTAssertFalse(stays(20, 340, card: card))
         XCTAssertFalse(stays(20, 100, card: nil))
+        // Two sets of details open at once, one pinned: a dial under either
+        // is covered, and one under neither, or under closed ones, is not.
+        func open(_ x: CGFloat) -> (UsageDialSpots, NSWindow) {
+            let window = NSWindow(contentRect: CGRect(x: x, y: 100, width: 100, height: 100),
+                                  styleMask: .borderless, backing: .buffered, defer: false)
+            window.isReleasedWhenClosed = false
+            window.alphaValue = 0
+            window.orderFrontRegardless()
+            let spots = UsageDialSpots()
+            spots.details = window.contentView
+            return (spots, window)
+        }
+        let first = open(100), second = open(300)
+        defer { first.1.close(); second.1.close() }
+        withExtendedLifetime((first, second)) {
+            XCTAssertTrue(UsageDialSpots.covered(CGPoint(x: 150, y: 150)))
+            XCTAssertTrue(UsageDialSpots.covered(CGPoint(x: 350, y: 150)))
+            XCTAssertFalse(UsageDialSpots.covered(CGPoint(x: 250, y: 150)))
+            second.1.orderOut(nil)
+            XCTAssertFalse(UsageDialSpots.covered(CGPoint(x: 350, y: 150)))
+        }
     }
 
     private func fitting<V: View>(_ view: V) -> NSSize {

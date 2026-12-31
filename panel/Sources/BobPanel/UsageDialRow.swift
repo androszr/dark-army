@@ -129,7 +129,6 @@ struct UsageDialButton<Label: View>: View {
     /// dial and them. It asks where the pointer is rather than trusting the
     /// dial's own hover, which ends the moment the hand moves down to read.
     private func watch() {
-        UsageDialSpots.open = spots
         watchTask?.cancel()
         watchTask = Task { @MainActor in
             var away = 0
@@ -165,9 +164,12 @@ struct UsageDialButton<Label: View>: View {
 @MainActor
 final class UsageDialSpots {
     weak var dial: NSView?
-    weak var details: NSView?
-    /// The dial whose details opened last.
-    static weak var open: UsageDialSpots?
+    /// Set by the details themselves, so hovered and pinned ones both count.
+    weak var details: NSView? {
+        didSet { if details != nil { Self.opened.add(self) } }
+    }
+    /// Every dial whose details have been drawn.
+    private static let opened = NSHashTable<UsageDialSpots>.weakObjects()
 
     var dialFrame: CGRect? {
         guard let dial, let window = dial.window else { return nil }
@@ -180,17 +182,23 @@ final class UsageDialSpots {
         return window.frame
     }
 
+    /// Whether any open details, pinned ones included, lie under the pointer.
     static func covered(_ pointer: CGPoint) -> Bool {
-        open?.detailsFrame?.contains(pointer) ?? false
+        opened.allObjects.contains { $0.detailsFrame?.contains(pointer) ?? false }
     }
 }
 
-/// An empty view behind another, handed over so its place can be read.
+/// An empty view behind another, handed over so its place can be read. It
+/// never takes a click: the press belongs to the dial in front of it.
 private struct UsageDialSpot: NSViewRepresentable {
+    private final class Place: NSView {
+        override func hitTest(_ point: NSPoint) -> NSView? { nil }
+    }
+
     let found: (NSView) -> Void
 
     func makeNSView(context: Context) -> NSView {
-        let view = NSView()
+        let view = Place()
         found(view)
         return view
     }
