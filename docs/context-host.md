@@ -223,7 +223,8 @@ its submodules, and the session state model. `board.py`, `dispatch.py` and
 
     `GET /api/hard-rules?root=` (desk token, loopback only, cache only, on no
     sealed door) serves a project's hard rules and what keeps each:
-    `docs/goal-readiness.md`, *Hard rules: enforced or only asked for*.
+    `docs/goal-readiness.md`, *Hard rules: enforced or only asked for*. A
+    permission rule that keeps asking: *An ask row that also stops reading*.
 
     `GET /api/claude-accounts` (loopback only): `docs/launch-accounts.md`,
     *Other apps on this Mac ask which account*.

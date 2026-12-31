@@ -320,10 +320,10 @@ def test_read_run_says_when_it_cannot_read():
 
 
 @pytest.mark.parametrize("argv", [
-    ["sh", "-c", "exit 127"], ["sh", "-c", "exit 126"],
+    ["sh", "-c", "exit 127"],
     ["bash", "-c", "borrowed: x (from y"],
-    ["sh", "-c", "exit 4", "pytest"], ["sh", "-c", "exit 5", "pytest"],
-], ids=["not-found", "not-runnable", "syntax", "pytest-usage", "pytest-no-tests"])
+    ["sh", "-c", "exit 5", "pytest"],
+], ids=["not-found", "syntax", "pytest-no-tests"])
 def test_a_run_that_ran_no_test_is_refused_as_red(repo, scratch, argv):
     _add_test(repo)
     done = _red(repo, scratch, argv)

@@ -772,9 +772,9 @@ def test_every_git_call_in_the_daemon_goes_through_the_three_pure_modules():
     root = os.path.dirname(os.path.dirname(daemon_board.__file__))
     pkg = os.path.join(root, "dark_army_daemon")
     allowed = {"work_record.py", "worktrees.py", "merges.py"}
-    # `procedure_check.py` names `git` only to classify a run's recorded
-    # commands as text (`git commit`); it runs nothing, which is pinned here.
-    readers = {"procedure_check.py"}
+    # These name `git` only to classify a command as text (`git commit`,
+    # `git diff`); they run nothing, which is pinned here.
+    readers = {"procedure_check.py", "ask_rows.py"}
     for name in readers:
         with open(os.path.join(pkg, name)) as handle:
             assert "subprocess" not in handle.read(), name

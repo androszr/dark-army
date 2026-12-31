@@ -738,6 +738,7 @@ def test_the_tests_first_helper_renders_mirrors_and_is_allowed(profile):
     originals = {
         "tests_first.py": (_REPO / "host/dark_army_daemon/tests_first.py").read_bytes(),
         "proof.py": (_REPO / own / "proof.py").read_bytes(),
+        "ask_rows.py": (_REPO / "host/dark_army_daemon/ask_rows.py").read_bytes(),
         "references/good-tests.md":
             (_REPO / own / "references/good-tests.md").read_bytes()}
     keys = {tree + name: name for name in originals
@@ -747,7 +748,8 @@ def test_the_tests_first_helper_renders_mirrors_and_is_allowed(profile):
     assert not set(keys) & set(pack_render.executable_keys(mapping))
     rows = pack_render.settings_allow_rows(mapping[pack_render.SETTINGS_KEY])
     assert {"Bash(python3 .claude/skills/buildidea/tests_first.py:*)",
-            "Bash(python3 .claude/skills/buildidea/proof.py:*)"} <= set(rows)
+            "Bash(python3 .claude/skills/buildidea/proof.py:*)",
+            "Bash(python3 .claude/skills/buildidea/ask_rows.py:*)"} <= set(rows)
     assert len(originals["references/good-tests.md"]) <= 2000
 
 

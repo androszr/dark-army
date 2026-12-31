@@ -109,6 +109,7 @@ from . import relay
 from . import rebuild_state
 from .daemon_rebuild import StandingRebuildMixin
 from .daemon_broker_stop import BrokerStopMixin
+from .daemon_ask_rule import AskRuleMixin
 from . import relay_client
 from . import relay_ws
 from . import review_run
@@ -2342,7 +2343,7 @@ API_BLOCKED_WORDS = ("Another program holds Dark Army's port, usually Dark "
 
 
 class BobDaemon(BoardVerbsMixin, CardSizeMixin, IssueVerbsMixin,
-                ReviewVerbsMixin,
+                ReviewVerbsMixin, AskRuleMixin,
                 MaintenanceVerbsMixin, DeployVerbsMixin,
                 AnalyticsReviewMixin, RepoEconomyMixin, RecoveryMixin,
                 SteeringMixin, AnswerEndingMixin, FlagsMixin, HandoffMixin, ScoutAgentMixin,
@@ -11205,6 +11206,8 @@ class BobDaemon(BoardVerbsMixin, CardSizeMixin, IssueVerbsMixin,
         the row and never the row itself: the broker's row carries `claim`
         (a secret) and the channel's carries `port` (internal), and
         `EventLog.append` would refuse either — this is the first fence."""
+        if kind == "permission_ask" and isinstance(row, dict):
+            self._watch_ask_rule(row)
         capture = getattr(self, "_decisions", None)
         if capture is not None and isinstance(row, dict):
             root, project = self._session_place(str(row.get("session_id") or ""))

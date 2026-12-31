@@ -261,7 +261,8 @@ after a confirmed press per project.
   write:** no `hooks` key — the guard is machine-wide through
   `~/.claude/settings.json`, `~/.grok/hooks/` and `~/.codex/hooks.json`
   like every Dark Army hook, and arms itself per project on the skill file's
-  presence — and no `env` key: a project's own `env.BOB_SHUNT_MIN_LINES` is
+  presence (a project's own `ask` rows are kept and tried,
+  `docs/goal-readiness.md`, *An ask row that also stops reading*) — and no `env` key: a project's own `env.BOB_SHUNT_MIN_LINES` is
   a foreign key `merge_settings` keeps. Dark Army's own checkout keeps its
   copies in step through `tools/sync_shunt_skill.py` (`--check`), pinned by
   `test_shunt_skill.py`; the settings window's **Worker** row is drawn only

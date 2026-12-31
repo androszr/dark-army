@@ -222,7 +222,9 @@ def test_a_check_that_reads_standard_input_does_not_swallow_the_next(tmp_path):
 def test_a_second_list_beside_the_first_runs_too(tmp_path):
     script = _install(tmp_path)
     (script.parent / "PREFLIGHT-x.md").write_text(
-        _check("1. Extra", 'echo "BLOCK: extra"'))
+        _check("1. Extra", 'echo "BLOCK: extra"; '
+               'test -f "$PREFLIGHT_DIR/preflight.sh" '
+               '|| echo "BLOCK: folder not exported"'))
     code, out = _run(script, _plan(tmp_path), cwd=tmp_path)
     assert code == 1
     assert out.splitlines() == ["CHECK 1. Extra", "BLOCK: extra",

@@ -1,0 +1,43 @@
+{"claude_code": "2.1.352", "measured": "2026-12-31", "sets": [
+{"ask": [
+  "Bash(*h1.py *)", "Bash(python3 h2.py:*)", "Bash(*/h3 *)", "Bash(h4:*)"],
+ "asks": [
+  "sed -n 1,2p h1.py notes.txt", "cd sub; sed -n 1p ../h1.py ../notes.txt", "ls && wc -l h1.py notes.txt", 
+  "wc -l h1.py notes.txt | head -1", "V=1; wc -l h1.py notes.txt", "echo $(wc -l h1.py notes.txt)", 
+  "V=1 python3 h1.py a", "grep -c x h1.py notes.txt > out.txt", "echo \"about h1.py here\"", "python3 h2.py", 
+  "V=1 python3 h2.py a", "cd sub; python3 h2.py a", "timeout 5 python3 h2.py a", "env python3 h2.py a", 
+  "nohup python3 h2.py a", "cat /nowhere/h3 notes.txt", "echo a | h4 b"],
+ "runs": [
+  "sed -n 1,2p h1.py", "echo one ; # h1.py in a comment", "python3 h2.pyx", "bash -c \"python3 h2.py a\"", 
+  "echo python3 h2.py a", "ls /nowhere/h3", "grep h4 notes.txt"]},
+{"ask": [
+  "Bash(*h1.py *)", "Bash(python3 h2.py:*)", "Bash(*foo*bar*)", "Bash(*h5.txt)", "Bash(h6 *)", 
+  "Bash(echo q[1] z?*)", "Bash(*h7.py*)", "Bash(cat *h8.py *)"],
+ "asks": [
+  "echo foo bar", "echo one\npython3 h2.py a", "python3  h2.py a", "for f in h1.py notes.txt; do cat $f; done", 
+  "h6", "echo q[1] z?b", "echo $(python3 h2.py a)", "cat h7.py", "cat notes.txt h8.py notes.txt", 
+  "head -1 notes.txt | cat - h8.py notes.txt", "ls 2>/dev/null; true || python3 h2.py a", 
+  "if true; then python3 h2.py a; fi", "echo a &\npython3 h2.py a", "\"python3\" h2.py a", "python3 h2.py\ta", 
+  "/usr/bin/python3 h2.py a", "grep \"h1.py\" notes.txt", "grep 'h1.py' notes.txt", "grep h1\\.py notes.txt", 
+  "echo a; (cat h1.py notes.txt)", "time python3 h2.py a", "xargs python3 h2.py a < /dev/null", "V=h1.py ls sub", 
+  "find . -name h1.py -print", "git log --oneline -- h1.py notes.txt", "python3 -c 'print(1) # h1.py x'", 
+  "! python3 h2.py a", "{ python3 h2.py a; }", "stdbuf -o0 python3 h2.py a", "nice python3 h2.py a", 
+  "command python3 h2.py a", "exec python3 h2.py a", "cat `echo h1.py x`"],
+ "runs": [
+  "echo foo; echo bar", "cat notes.txt > h5.txt", "echo 'a; python3 h2.py a'", "cat <<'E'\nsee h1.py here\nE", 
+  "echo q1 zab", "cat notes.txt # h7.py", "python3 - <<'E'\nprint('h7.py')\nE", "ls h1.py; ls h2.py", 
+  "cat notes.txt h1.py 2>/dev/null", "V='h1.py x'; ls sub"]},
+{"ask": [
+  "Bash(python* h1.py)", "Bash(python* h1.py *)", "Bash(python* */h1.py)", "Bash(python* */h1.py *)", 
+  "Bash(bash *h1.py*)", "Bash(sh *h1.py*)", "Bash(zsh *h1.py*)"],
+ "asks": [
+  "python3 h1.py", "python3 h1.py a", "python3 tools/h1.py a", "python3 tools/h1.py", 
+  "/usr/bin/python3 tools/h1.py a", "python3 -I tools/h1.py a", "cd tools && python3 h1.py a", 
+  "V=1 python3 tools/h1.py a", "env V=1 python3 tools/h1.py a", "timeout 5 python3 tools/h1.py a", 
+  "bash -c 'python3 tools/h1.py a'", "sh -c 'python3 tools/h1.py a'", "echo a | xargs python3 tools/h1.py", 
+  "echo $(python3 tools/h1.py a)", "python3 \"tools/h1.py\" a"],
+ "runs": [
+  "cat tools/h1.py", "sed -n 1,20p tools/h1.py", "sed -n 1,20p tools/h1.py notes.txt", "grep -n x tools/h1.py", 
+  "grep -n h1.py notes.txt", "ls -l tools/h1.py notes.txt", "wc -l tools/h1.py notes.txt", 
+  "cmp tools/h1.py copy.txt", "diff tools/h1.py copy.txt", "cd sub; head -5 ../tools/h1.py ../notes.txt", 
+  "python3 -m unittest tools/test_h1.py"]}]}

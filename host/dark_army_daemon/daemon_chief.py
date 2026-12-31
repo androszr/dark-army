@@ -2705,6 +2705,7 @@ class ChiefMixin:
                 "queued": queued,
                 "delivered": dict(state.get("delivered") or {}),
                 "stops_told": dict(state.get("stops_told") or {}),
+                "ask_rules_told": dict(state.get("ask_rules_told") or {}),
                 "told": {sid: list(ds) for sid, ds in
                          (state.get("told") or {}).items() if ds},
                 "coordinating": {cid: dict(rec) for cid, rec in
@@ -2770,6 +2771,7 @@ class ChiefMixin:
         state["delivered"] = got["delivered"]
         state["told"] = got["told"]
         state["stops_told"] = got["stops_told"]
+        state["ask_rules_told"] = got["ask_rules_told"]
         state["coordinating"] = got["coordinating"]
         state["cancelled"] = got["cancelled"]
         state["grants"] = got["grants"]
