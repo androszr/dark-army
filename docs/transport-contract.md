@@ -482,7 +482,7 @@ Otherwise `{"ok": false, "reason": …, "detail": <one sentence>}`:
 | `nothing_heard` | 409 | no words in the sound |
 | `not_on_device` | 409 | this Mac cannot do that language by itself |
 | `mic_consent` | 409 | speech recognition is not allowed for Dark Army |
-| `not_ready` | 409 | no panel to listen, or it went away |
+| `not_ready` | 409 | no panel to listen, it went away, or listening broke off midway |
 | `too_long` | 413 | the header says over 60 s, or over 2,000 characters |
 | `busy` | 429 | one clip is already in hand, or the person is talking at the Mac |
 | `timed_out` | 504 | no words within 40 s |

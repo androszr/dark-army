@@ -83,6 +83,16 @@ final class ClipWordsTests: XCTestCase {
                                          code: 1110), "nothing_heard")
         XCTAssertEqual(ClipRules.failure(domain: "kAFAssistantErrorDomain",
                                          code: 203), "not_ready")
+        // Silence after the words keeps them; a break midway never passes
+        // half a sentence on as the whole.
+        func ends(_ text: String, _ failed: String?) -> ClipOutcome {
+            ClipRules.outcome(text: text, lang: "en-US", failed: failed)
+        }
+        XCTAssertEqual(ends("yes", nil), .words("yes", lang: "en-US"))
+        XCTAssertEqual(ends("yes", "nothing_heard"), .words("yes", lang: "en-US"))
+        XCTAssertEqual(ends("yes", "not_ready"), .refused("not_ready"))
+        XCTAssertEqual(ends("", nil), .refused("nothing_heard"))
+        XCTAssertEqual(ends("", "not_ready"), .refused("not_ready"))
     }
 
     func testTheBufferHoldsTheSameSamples() throws {

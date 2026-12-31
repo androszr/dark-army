@@ -58,11 +58,21 @@ enum ClipRules {
         return nil
     }
 
-    /// The reason for a recognition that failed with no words. 1110 is
-    /// Apple's "No speech detected".
+    /// The reason for a recognition that failed. 1110 is Apple's "No speech
+    /// detected".
     static func failure(domain: String, code: Int) -> String {
         domain == "kAFAssistantErrorDomain" && code == 1110
             ? "nothing_heard" : "not_ready"
+    }
+
+    /// What a finished recognition comes to. Words stand after silence at the
+    /// end of a clip; after any other failure they may be only its first half,
+    /// and half a sentence is refused, never passed on as the whole.
+    static func outcome(text: String, lang: String,
+                        failed: String?) -> ClipOutcome {
+        if text.isEmpty { return .refused(failed ?? "nothing_heard") }
+        if let failed, failed != "nothing_heard" { return .refused(failed) }
+        return .words(text, lang: lang)
     }
 
     /// The samples (16 kHz, mono, 16-bit) as one buffer; nil for no sound or
@@ -180,9 +190,9 @@ final class OnDeviceClipRecogniser: ClipRecognising {
                                    utteranceEnded: utteranceEnded)
         }
         guard final || failed != nil else { return }
-        let outcome: ClipOutcome = text.isEmpty
-            ? .refused(failed ?? "nothing_heard")
-            : .words(text, lang: language)
+        // A final result is the whole clip, whatever else came with it.
+        let outcome = ClipRules.outcome(text: text, lang: language,
+                                        failed: final ? nil : failed)
         cancel()
         done(outcome)
     }
