@@ -105,7 +105,7 @@ def test_the_vendored_skill_and_licence_are_cloudflares():
 
 
 def test_nothing_vendored_trips_the_pack_scans():
-    for path in [*UPSTREAM.iterdir(), TEMPLATE / "SKILL.md"]:
+    for path in [*UPSTREAM.iterdir(), *TEMPLATE.glob("*.md")]:
         text = path.read_text(encoding="utf-8")
         assert not pack_render._PLACEHOLDER.search(text), path.name
         assert "/Users/" not in text and "/home/" not in text, path.name
