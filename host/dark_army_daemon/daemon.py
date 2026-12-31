@@ -143,7 +143,8 @@ from . import card_priority
 from . import attachments
 from . import worktrees
 from . import trust_marks
-from .session_store import save_sessions, load_sessions, load_pending_questions
+from .session_store import (save_sessions, load_sessions,
+                            load_pending_questions, load_open_asks)
 from .paths import PID_PATH, LOCK_PATH, STATE_DIR, ensure_state_dir
 from .daemon_board import BoardVerbsMixin
 from .daemon_card_size import CardSizeMixin
@@ -833,9 +834,29 @@ HOOK_PROMPT_POLL_LAPSE_SECONDS = 15.0
 # stayed drawn and took a cursor key mid-hold, and whichever side answered
 # first won. **A CLI bump re-runs `tools/permission_hold_livefire.py`** and
 # this figure follows its VERDICT line. The record does not speak for a
-# subagent's ask, which `_handle_permission_ask` refuses outright.
+# subagent's ask, which is held all the same (docs/hook-door-contract.md).
 HOOK_PROMPT_HOLD_SECONDS = PERMISSION_STALE_SECONDS
 CODEX_HOLD_ENABLED = False  # Flipped only after a live CONCURRENT verdict.
+#: How long a saved question's script has to offer it again after a start,
+#: where the question is not listed meanwhile.
+ASK_TICKET_SECONDS = 120.0
+
+
+def _claim_digest(claim: str) -> str:
+    return hashlib.sha256(claim.encode("utf-8", "replace")).hexdigest()
+
+
+def _same_claim(record: dict, claim: object) -> bool:
+    """Whether `claim` is the one whose digest was saved. An empty claim or
+    digest is never compared: two empty strings are equal."""
+    saved = str(record.get("claim_sha") or "")
+    claim = str(claim or "")
+    if not saved or not claim:
+        return False
+    return hmac.compare_digest(saved.encode("utf-8"),
+                               _claim_digest(claim).encode("utf-8"))
+
+
 PROMPT_NOT_HOSTED_NOTE = (
     "Answer this in its terminal — Dark Army did not open that terminal.")
 GROK_ANSWER_CONFIRM_SECONDS = 10.0
@@ -2353,6 +2374,15 @@ class BobDaemon(BoardVerbsMixin, CardSizeMixin, IssueVerbsMixin,
         # a permission prompt would leave the session blocked with nothing on
         # screen to say why.
         self._permission_requests: dict[str, dict] = {}
+        # Questions saved by the last run that are not listed until their
+        # script offers them again, request id -> the saved ids and digest.
+        self._ask_tickets: dict[str, dict] = {}
+        # `(request id, call id)` of the asks in the last file written
+        # without an error: the ones a restart cannot lose.
+        self._saved_asks: set[tuple[str, str]] = set()
+        # `(session id, request id)` the person heard of before a restart,
+        # for the alert policy, which is built later.
+        self._told_asks: set[tuple[str, str]] = set()
         # The words first shown for each Grok request, mark -> (log path,
         # (tool, description, preview, exact command)). Keyed on the mark alone, which a
         # message cannot vary; only a request its log no longer holds open is
@@ -2807,6 +2837,8 @@ class BobDaemon(BoardVerbsMixin, CardSizeMixin, IssueVerbsMixin,
         # After the prune, so a question whose session did not survive it
         # goes with the session.
         self._restore_pending_questions(load_pending_questions(self._sessions_path))
+        self._restore_open_asks(load_open_asks(
+            self._sessions_path, HOOK_PROMPT_HOLD_SECONDS, time.time()))
 
         # Debounced/coalesced notification chime (see _schedule_notification_sound).
         # Muting is checked when the timer *fires*, not when it is armed, so
@@ -4806,6 +4838,10 @@ class BobDaemon(BoardVerbsMixin, CardSizeMixin, IssueVerbsMixin,
         # logging of a session's life, no surface wake. Answered and done.
         if event == "permission_poll":
             return self._handle_permission_poll(msg)
+        # A question offered again after a restart was already heard of: no
+        # state effect, no diary line, no count, no buzz.
+        if event == "permission_ask" and msg.get("again") is True:
+            return self._offer_ask_again(msg)
         # Its ask, on the other hand, *is* a permission event — the same one
         # the legacy handler has always sent. So the hold is decided here and
         # the message then runs the whole `permission` path below unchanged:
@@ -5255,7 +5291,7 @@ class BobDaemon(BoardVerbsMixin, CardSizeMixin, IssueVerbsMixin,
 
         await self._wake_surfaces()
 
-        if changed:
+        if changed or (broker_reply or {}).get("hold"):
             self._persist_sessions()
 
         # None for every hook event but the broker's ask, which is waiting on
@@ -8491,7 +8527,8 @@ class BobDaemon(BoardVerbsMixin, CardSizeMixin, IssueVerbsMixin,
             why = "no request id"
         elif child_of or (provider == "codex" and msg.get("agent_type")):
             why = "a subagent's dialog is not answerable from here"
-        elif request_id in self._permission_requests:
+        elif (request_id in self._permission_requests
+              or self._ask_ticket(request_id) is not None):
             why = "that request id is already open"
         elif not claim:
             # Fail closed, `channel_server.listen()`'s discipline: the claim is
@@ -8527,6 +8564,8 @@ class BobDaemon(BoardVerbsMixin, CardSizeMixin, IssueVerbsMixin,
         # `_reap_permissions` checks it, so a row already carrying a staged
         # answer does not write a false "lapsed" diary line.
         spent_why = "the session asked about something else"
+        if not agent_id:
+            self._drop_ask_tickets(sid, main_only=True)
         for spent_rid in [] if agent_id else [
                 rid for rid, other in self._permission_requests.items()
                 if other.get("via") in ("hook", "codex-hook")
@@ -8571,6 +8610,133 @@ class BobDaemon(BoardVerbsMixin, CardSizeMixin, IssueVerbsMixin,
                              "permission_ask")
         self._schedule_display_push()
         return {"hold": 0 if provider == "codex" else int(HOOK_PROMPT_HOLD_SECONDS)}
+
+    # --- Open asks across a restart ----------------------------------------
+    # `sessions.json` keeps who asked and the digest of its claim. The hook
+    # script outlives a restart and offers its question again under the same
+    # claim; only that claim is let back in.
+
+    def _open_asks_for_disk(self) -> dict:
+        asks: dict[str, dict] = {}
+        for rid, ticket in list(getattr(self, "_ask_tickets", {}).items()):
+            if time.monotonic() < ticket["forget_at"]:
+                asks[rid] = ticket
+        for rid, row in list(
+                (getattr(self, "_permission_requests", None) or {}).items()):
+            if row.get("via") != "hook":
+                continue
+            digest = row.get("claim_sha") or (
+                _claim_digest(str(row["claim"])) if row.get("claim") else "")
+            if digest:
+                asks[rid] = {**row, "claim_sha": digest}
+        return {rid: {"request_id": rid,
+                      **{key: ask.get(key) or "" for key in (
+                          "session_id", "agent_id", "call_id", "tool_name",
+                          "claim_sha")},
+                      "asked_at": ask.get("asked_at") or 0.0}
+                for rid, ask in asks.items()}
+
+    def _restore_open_asks(self, stored: dict[str, dict]) -> None:
+        """A helper's ask matched to its call is listed at once, terminal-only;
+        the first pass reads its words or ends it. Any other is a ticket,
+        unlisted until its script offers it again. Only for a session that
+        survived."""
+        for rid, ask in (stored or {}).items():
+            sid = ask["session_id"]
+            if sid not in self._session_states:
+                continue
+            if ask["agent_id"] and ask["call_id"]:
+                self._permission_requests[rid] = {
+                    "request_id": rid, "session_id": sid,
+                    "tool_name": ask["tool_name"], "description": "",
+                    "input_preview": "", "asked_at": ask["asked_at"],
+                    "via": "hook", "provider": "claude",
+                    "agent_id": ask["agent_id"], "call_id": ask["call_id"],
+                    "claim_sha": ask["claim_sha"],
+                    "hold_until": ask["asked_at"] + HOOK_PROMPT_HOLD_SECONDS,
+                    "last_poll_at": 0.0}
+                self._saved_asks.add((rid, ask["call_id"]))
+                self._told_asks.add((sid, rid))
+            else:
+                self._ask_tickets[rid] = {
+                    **ask,
+                    "forget_at": time.monotonic() + ASK_TICKET_SECONDS}
+        for sid, entry in self._session_states.items():
+            if "under_ask" in entry and not self._helper_asks(sid):
+                under = entry.pop("under_ask")
+                entry["state"] = (under if under and isinstance(under, str)
+                                  else "working")
+
+    def _ask_ticket(self, request_id: str) -> Optional[dict]:
+        tickets = getattr(self, "_ask_tickets", {})
+        ticket = tickets.get(request_id)
+        if ticket is not None and time.monotonic() >= ticket["forget_at"]:
+            tickets.pop(request_id, None)
+            return None
+        return ticket
+
+    def _drop_ask_tickets(self, session_id: str,
+                          main_only: bool = False) -> None:
+        tickets = getattr(self, "_ask_tickets", {})
+        for rid in [rid for rid, ticket in tickets.items()
+                    if ticket["session_id"] == session_id
+                    and not (main_only and ticket["agent_id"])]:
+            tickets.pop(rid, None)
+
+    def _offer_ask_again(self, msg: dict) -> dict:
+        """The script whose question was saved sends it once more. Accepted
+        only where request id, claim digest, session and helper id all match;
+        anything else changes nothing."""
+        request_id = str(msg.get("request_id") or "")
+        sid = str(msg.get("session_id") or "")
+        claim = str(msg.get("claim") or "")
+        agent_id = str(msg.get("agent_id") or "")[:64]
+        if not subagent_watch.SAFE_ID.match(agent_id):
+            agent_id = ""
+        row = self._permission_requests.get(request_id)
+        if row is None:
+            record = self._ask_ticket(request_id)
+        else:
+            record = (row if row.get("via") == "hook" and not row.get("claim")
+                      else None)
+        if (record is None or not _same_claim(record, claim)
+                or record["session_id"] != sid
+                or (record.get("agent_id") or "") != agent_id
+                or sid not in self._session_states):
+            return {"hold": 0}
+        now = time.time()
+        asked_at = record["asked_at"]
+        self._ask_tickets.pop(request_id, None)
+        self._permission_requests[request_id] = {
+            "request_id": request_id,
+            "session_id": sid,
+            "tool_name": str(msg.get("tool_name") or "") or record["tool_name"],
+            "description": clip(str(msg.get("description") or ""),
+                                MAX_PROMPT_DESCRIPTION_CHARS),
+            "input_preview": clip(str(msg.get("input_preview") or ""),
+                                  MAX_PROMPT_INPUT_CHARS),
+            "asked_at": asked_at,
+            "via": "hook",
+            "provider": "claude",
+            **({"agent_id": agent_id} if agent_id else {}),
+            **({"call_id": record["call_id"]} if record.get("call_id") else {}),
+            "claim": claim,
+            "hold_until": asked_at + HOOK_PROMPT_HOLD_SECONDS,
+            "last_poll_at": now,
+            "offered_again": True,
+        }
+        self._told_asks.add((sid, request_id))
+        entry = self._session_states[sid]
+        if not agent_id:
+            if "under_ask" in entry:
+                entry["under_ask"] = "waiting"
+        elif "under_ask" not in entry:
+            self._cover_with_ask(sid)
+        logger.info("Permission prompt %s offered again", request_id)
+        self._persist_sessions()
+        self._notify_activity()
+        self._schedule_display_push()
+        return {"hold": int(HOOK_PROMPT_HOLD_SECONDS)}
 
     # --- A helper's ask ----------------------------------------------------
     # A broker row carrying `agent_id` is one helper's own dialog. Several
@@ -8662,7 +8828,8 @@ class BobDaemon(BoardVerbsMixin, CardSizeMixin, IssueVerbsMixin,
                 "how": how,
                 "seconds": max(0, int(now - float(row.get("asked_at") or now))),
                 "open_together": together,
-                "terminal_only": terminal_only})
+                "terminal_only": terminal_only,
+                "offered_again": bool(row.get("offered_again"))})
         except Exception:  # pragma: no cover - a count never breaks a hook
             logger.debug("helper_ask_ended not counted", exc_info=True)
         if not self._helper_asks(sid):
@@ -8690,6 +8857,7 @@ class BobDaemon(BoardVerbsMixin, CardSizeMixin, IssueVerbsMixin,
             self._end_needs_you(session_id, "person")
 
     def _end_session_asks(self, session_id: str) -> None:
+        self._drop_ask_tickets(session_id)
         for row in self._helper_asks(session_id):
             self._end_helper_ask(row["request_id"], "session_ended")
 
@@ -8734,7 +8902,8 @@ class BobDaemon(BoardVerbsMixin, CardSizeMixin, IssueVerbsMixin,
                     logger.debug("helper asks unread", exc_info=True)
 
     def _read_helper_asks(self, session_id: str, asks: list) -> dict:
-        """`{request_id: (open | closed | returned | unknown, call id)}`."""
+        """`{request_id: (open | closed | returned | unknown, call id, input)}`,
+        the input only for an ask restored without its words."""
         path = str(self._claude_transcript(session_id) or "")
         taken = {row["call_id"] for row in asks if row.get("call_id")}
         facts: dict = {}
@@ -8750,7 +8919,12 @@ class BobDaemon(BoardVerbsMixin, CardSizeMixin, IssueVerbsMixin,
             if verdict != "closed" and self._spawn_reader().returned(
                     path, row["agent_id"], float(row.get("asked_at") or 0)):
                 verdict = "returned"
-            facts[row["request_id"]] = (verdict, call_id)
+            words = None
+            if verdict == "open" and not row.get("description"):
+                words = subagent_watch.call_input(
+                    path, row["agent_id"], call_id,
+                    float(row.get("asked_at") or 0))
+            facts[row["request_id"]] = (verdict, call_id, words)
         return facts
 
     def _apply_helper_ask_facts(self, snapshot: dict) -> None:
@@ -8764,6 +8938,7 @@ class BobDaemon(BoardVerbsMixin, CardSizeMixin, IssueVerbsMixin,
                 facts.update(entry.pop("_helper_ask_facts", None) or {})
         self._settle_left_prompts()
         now = time.time()
+        learned = False
         for rid, row in list(
                 (getattr(self, "_permission_requests", None) or {}).items()):
             if not row.get("agent_id"):
@@ -8771,18 +8946,28 @@ class BobDaemon(BoardVerbsMixin, CardSizeMixin, IssueVerbsMixin,
             # A press the script never collected must not apply later.
             if row.get("verdict") and not self._ask_answerable(row, now):
                 row.pop("verdict", None)
-            verdict, call_id = facts.get(rid, ("unknown", ""))
+            verdict, call_id, words = facts.get(rid, ("unknown", "", None))
             if verdict == "closed":
                 self._end_helper_ask(rid, "elsewhere")
             elif verdict == "returned":
                 self._end_helper_ask(rid, "helper_ended")
             else:
-                if call_id:
-                    row.setdefault("call_id", call_id)
+                if call_id and not row.get("call_id"):
+                    row["call_id"] = call_id
+                    learned = True
+                if words is not None and not row.get("description"):
+                    row["description"] = _ask_words(words)
+                    row["input_preview"] = clip(
+                        json.dumps(words, separators=(",", ":"),
+                                   ensure_ascii=False, default=str),
+                        MAX_PROMPT_INPUT_CHARS)
+                    self._schedule_display_push()
                 if (verdict == "unknown" and not row.get("call_id")
                         and (row.get("helper_moved_at")
                              or not self._ask_answerable(row, now))):
                     self._end_helper_ask(rid, "no_record")
+        if learned:
+            self._persist_sessions()
 
     def _handle_permission_poll(self, msg: dict) -> dict:
         """The broker asking whether anyone has answered yet.
@@ -8795,7 +8980,13 @@ class BobDaemon(BoardVerbsMixin, CardSizeMixin, IssueVerbsMixin,
         """
         request_id = str(msg.get("request_id") or "")
         row = self._permission_requests.get(request_id)
-        if row is None or row.get("via") != "hook":
+        if row is None or (row.get("via") == "hook" and not row.get("claim")):
+            # Saved by the last run: its script is told to offer it again.
+            record = row or self._ask_ticket(request_id)
+            if record is not None and _same_claim(record, msg.get("claim")):
+                return {"verdict": "again"}
+            return {"verdict": "gone"}
+        if row.get("via") != "hook":
             return {"verdict": "gone"}
         if not hmac.compare_digest(str(row.get("claim") or ""),
                                    str(msg.get("claim") or "")):
@@ -8815,6 +9006,7 @@ class BobDaemon(BoardVerbsMixin, CardSizeMixin, IssueVerbsMixin,
                 self._permission_requests.pop(request_id, None)
                 self._note_main_row_left(row)
                 self._settle_left_prompts()
+                self._persist_sessions()
                 self._schedule_display_push()
             return {"verdict": verdict}
         return {"verdict": None}
@@ -9432,7 +9624,7 @@ class BobDaemon(BoardVerbsMixin, CardSizeMixin, IssueVerbsMixin,
             for private in ("claim", "verdict", "last_poll_at", "hold_until",
                             "events_path", "channel_digest", "ask_mark",
                             "ask_command", "agent_id", "call_id",
-                            "helper_moved_at"):
+                            "helper_moved_at", "claim_sha", "offered_again"):
                 entry.pop(private, None)
             via = row.get("via")
             entry["provider"] = row.get("provider") or (
@@ -10807,8 +10999,11 @@ class BobDaemon(BoardVerbsMixin, CardSizeMixin, IssueVerbsMixin,
             self._notify_observers("on_notification_change", self._notification_snapshot())
 
     def _persist_sessions(self) -> None:
-        save_sessions(self._session_states, self._sessions_path,
-                      self._pending_questions)
+        asks = self._open_asks_for_disk()
+        if save_sessions(self._session_states, self._sessions_path,
+                         self._pending_questions, asks):
+            self._saved_asks = {(rid, ask["call_id"])
+                                for rid, ask in asks.items() if ask["call_id"]}
 
     # --- History (see history.py) ---
 
@@ -14964,6 +15159,9 @@ class BobDaemon(BoardVerbsMixin, CardSizeMixin, IssueVerbsMixin,
         if policy is None:
             policy = self._alert_policy = alerting.AlertPolicy(
                 started_at=getattr(self, "_started_wall", 0.0))
+        told = self.__dict__.get("_told_asks")
+        while told:
+            policy.already_told(*told.pop(), time.time())
         cards = {sid: card for sid, card in
                  list(self._active_notifications.items())
                  if not self._limit_will_resume(sid)}
@@ -20527,6 +20725,7 @@ class BobDaemon(BoardVerbsMixin, CardSizeMixin, IssueVerbsMixin,
         capture = getattr(self, "_decisions", None)
         if capture is not None:
             capture.question_clear(sid, forget=True)
+        self._drop_ask_tickets(sid)
         # A prompt outlives the session it blocked only as a row nobody can
         # answer. `_reap_permissions` would get it once the channel expired;
         # this is the same fact known sooner and for certain.

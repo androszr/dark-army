@@ -1298,7 +1298,10 @@ checkout; switched off; a rebuild under way; the running version unknown; the
 folder not on main's tip, or the running build not behind it; nothing new in
 the app's paths; the same work already failed to build; under an hour since
 the last attempt; unsaved edits in the app's paths; a permission prompt open.
-A passing one is offered again.
+A passing one is offered again. One open prompt does not count, here or at
+step 4: a helper's that can only be answered in its terminal and is saved, so
+it is listed again after the restart (`docs/hook-door-contract.md`, *A
+helper's ask*).
 
 **The press**, accepted and not yet done:
 
