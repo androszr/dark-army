@@ -18,7 +18,8 @@ import time
 import pytest
 
 from dark_army_daemon import (daemon_merge_lanes, dispatch, enrollment,
-                              merge_overlap, merges, paths, project_scripts)
+                              merge_overlap, merges, paths, project_scripts,
+                              worktrees)
 from tests.test_merge_card import (  # noqa: F401  (fixtures and helpers)
     _done_card, _git, _rev, _settle, _stub_spawn, _template_repo, _trust,
     daemon, repo)
@@ -969,7 +970,7 @@ async def test_a_card_that_could_not_be_compared_is_passed_while_it_only_waits(s
 
 @pytest.mark.asyncio
 async def test_a_landing_that_ran_tests_again_says_so_and_files_one_card(side):
-    a, _b = await _two(side)
+    a, b = await _two(side)
     said: list = []
     real = side.d._board_call
 
@@ -979,27 +980,41 @@ async def test_a_landing_that_ran_tests_again_says_so_and_files_one_card(side):
         return await real(name, *args, **kw)
 
     side.monkeypatch.setattr(side.d, "_board_call", spy)
-    log = os.path.join(side.repo, "check.log")
-    with open(log, "w") as handle:
-        handle.write("test budget: host: 4.00 s over, inside the 10% (5.00 s); 9 of 10 s used\n"
-                     "test budget: host: 1.01 s over, inside the 10% (2.68 s); 6.2 of 10 s used\n"
-                     "merge check: test budget: phone: 0.50 s over, inside the 10% (5.00 s); 0.5 of 5 s used\n"
+    log, script = (os.path.join(side.repo, n) for n in ("check.log", "check.sh"))
+    used = "s over, inside the 10% (5.00 s); 9 of 10 s used"
+    with open(script + ".out", "w") as handle:
+        handle.write(f"test budget: host: 4.00 {used}\n"  # a train's two cards
+                     f"test budget: host: 1.01 {used}\n"
+                     f"test budget: panel: 2.00 {used}\n"  # then run again
+                     f"merge check: test budget: panel: 0.00 {used}, measured in this run\n"
+                     f"merge check: test budget: phone: 0.50 {used}\n"
                      + "x" * daemon_merge_lanes._LOG_TAIL_BYTES + "\n"
                      "merge check: timing test failed, not counted: tests/test_a.py::test_c\n"
                      "merge check: passed on rerun: tests/test_a.py::test_b\n"
                      "merge check: needs its own card: tests/test_a.py::test_b\n")
+    with open(script, "w") as handle:
+        handle.write(f"cat '{script}.out'\n")
+    # A log this long is cut to its end before anybody reads it.
+    side.monkeypatch.setattr(worktrees, "MAX_SETUP_LOG_BYTES",
+                             daemon_merge_lanes._LOG_TAIL_BYTES + 100)
+    side.monkeypatch.setattr(side.d, "_setup_script_file_check", lambda *_: "")
+    side.monkeypatch.setattr(side.d, "_setup_script_git_refusal", lambda *_: "")
+    side.monkeypatch.setattr(worktrees, "setup_script_path", lambda *_: script)
+    side.d._exec_setup_script(side.repo, side.repo, a["id"], "", log_path=log)
     passed, needs = side.d._lane_reruns_sync(log)
     assert needs == ["tests/test_a.py::test_b"]
     assert passed == [*needs, "tests/test_a.py::test_c (a timing test)"]
     lines, over = side.d._lane_over_time_sync(log)
-    assert over == 1.51
+    assert over == 5.51  # both cards' lines; the panel's run again found none
     for _ in range(2):
         await side.d._lane_note_reruns(a, passed, needs)
-        await side.d._lane_note_over_time(a, lines)
+        await side.d._lane_note_over_time([a, b], lines)
     assert "tests/test_a.py::test_b" in said[0][2]
-    timed = [m[2] for m in said if "inside the 10%" in m[2]]
-    assert len(timed) == 1 and "1.01 s over" in timed[0]
-    assert "4.00 s over" not in timed[0] and "phone: 0.50 s" in timed[0]
+    timed = [m for m in said if "inside the 10%" in m[2]]
+    assert [m[0] for m in timed] == [a["id"], b["id"]]
+    note = timed[0][2]
+    assert "cards tested together" in note and "panel" not in note
+    assert "4.00 s over" in note and "1.01 s over" in note
     filed = [c for c in side.store.cards()
              if c["title"].startswith("Test that fails when the Mac is busy")]
     assert len(filed) == 1 and filed[0]["column_name"] == "prep"

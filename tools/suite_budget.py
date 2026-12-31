@@ -24,7 +24,7 @@ A change is measured from the source of the test files it touched, on both
 sides: functions, times the rows of literal tables. A whole host run hands in
 its ids as well, which count the computed tables. Time is never a clock
 reading: every test has a reference time (`times.json`), and only a test the
-change add is measured, against the known tests of the same run.
+change adds is measured, against the known tests of the same run.
 
 A change may be over in time by a tenth of what the test files it changes
 already took (`MOST` at most), while what all such overruns add up to stays
@@ -98,6 +98,10 @@ MOST = 5.0
 HELD = {"host": 10.0, "panel": 5.0, "phone": 5.0, "other": 0.0}
 #: `refs/notes/test-time`: `{suite: [over, used]}` on each commit judged.
 NOTES = "test-time"
+#: How an `inside the 10%` line ends where its figure is not the source's own.
+#: The app reads the first (`merges.OVER_TIME_RUN`).
+THIS_RUN = ", measured in this run"
+EARLIER = ", measured by an earlier check of this branch"
 #: Protected tests that went because their feature did: id -> the reason.
 #: An id is `tests/test_x.py::name` or `<swift path>::Class.test`.
 PROTECTED_RETIRED: dict = {
@@ -1441,10 +1445,10 @@ def allowance(basis, suite, used):
     return max(0.0, min(SHARE * basis, MOST, HELD[suite] - used))
 
 
-def _inside(suite, over, allow, used):
+def _inside(suite, over, allow, used, how=""):
     return "test budget: %s: %.2f s over, inside the %d%% (%.2f s); " \
-        "%.1f of %g s used" % (suite, over, round(SHARE * 100), allow,
-                               used, HELD[suite])
+        "%.1f of %g s used%s" % (suite, max(0.0, over), round(SHARE * 100),
+                                 allow, max(0.0, used), HELD[suite], how)
 
 
 def _only(suite, allow, basis, used):
@@ -1547,6 +1551,9 @@ def _judge(root, base, suites, ids, measured, timed, protected, keep):
     # An earlier check's figure is said only where the source gate carries it.
     earlier = _nearest(root, "HEAD^1..HEAD^2") if keep and measured is None \
         and total and _git(root, "rev-parse", "-q", "--verify", "HEAD^2") else {}
+    # A whole run states its own figure, 0.00 included, so an earlier line
+    # about a suite it ran again is not left standing.
+    run = keep and measured is not None
     for suite in suites:
         cases = seconds = 0
         found = figure = None
@@ -1600,6 +1607,9 @@ def _judge(root, base, suites, ids, measured, timed, protected, keep):
                              "raise" % suite)
                 if passed:
                     own[suite] = 0.0  # a raise the person allowed costs nothing
+                if run and suite in total:
+                    lines.append(_inside(suite, 0.0, 0.0, total[suite][1],
+                                         THIS_RUN))
                 continue
             if raised.get(suite):
                 red = True
@@ -1614,10 +1624,15 @@ def _judge(root, base, suites, ids, measured, timed, protected, keep):
             figure = total.get(suite)
             if figure:
                 allow = allowance(found.basis, suite, figure[1])
-                over = max(seconds, (earlier.get(suite) or (0.0,))[0])
-                if seconds <= allow + 1e-9 and TINY <= over <= allow + 1e-9:
-                    lines.append(_inside(suite, over, allow,
-                                         max(0.0, figure[1] + over)))
+                carried = (earlier.get(suite) or (0.0,))[0]
+                over = max(seconds, carried)
+                if seconds <= allow + 1e-9 and over <= allow + 1e-9 \
+                        and (run or over >= TINY):
+                    lines.append(_inside(
+                        suite, over, allow,
+                        figure[1] + (found.seconds if run else over),
+                        THIS_RUN if run else
+                        EARLIER if carried > seconds else ""))
                 if TINY <= seconds <= allow + 1e-9:
                     seconds, tolerated = 0.0, True
         ceiling = (budget.get(suite) or {}).get("ceiling")
@@ -1742,19 +1757,20 @@ def swift_time(root, suite, lines, base):
            % (suite, net)]
     found.cost += extra
     kept, tolerated = net, False
+    figure = held_total(root, base).get(suite)
+    allow = allowance(found.basis, suite, figure[1]) if figure else 0.0
     if net >= TINY and allowed(approvals(root), suite, found):
         kept = 0.0  # a raise the person allowed costs nothing
     elif net >= TINY:
-        figure = held_total(root, base).get(suite)
-        allow = allowance(found.basis, suite, figure[1]) if figure else 0.0
         if net <= allow + 1e-9:
-            out.append(_inside(suite, net, allow, max(0.0, figure[1] + net)))
             tolerated = True
         elif extra > 0:
             said = _over(root, suite, found.cases, net)
             if figure:
                 said.insert(1, _only(suite, allow, found.basis, figure[1]))
             return True, out + said
+    if figure and (tolerated or kept < TINY):
+        out.append(_inside(suite, kept, allow, figure[1] + kept, THIS_RUN))
     if not keep_total(root, base, {suite: kept}, False) and tolerated:
         return True, out + [_UNWRITTEN]
     return False, out

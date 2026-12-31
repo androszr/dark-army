@@ -80,6 +80,12 @@ means no tenth.
   was used and cannot be written down is red.
 - **A train** notes each card's commit in turn, so the next card sees what the
   one before used. Its joint runs are judged as one change: one tenth, one cap.
+- **A suite that ran again** states its own figure, `0.00` too, ending in
+  `measured in this run`; that line replaces what the source gate said. A
+  figure the gate took from an earlier check says so.
+- **The card** carries those lines after a merge: in a train every card does,
+  worded as the cards tested together, and a suite that was not run adds up
+  the gate's line for each card. The log's trim keeps them.
 - **A ratchet** leaves the total alone. Taking tests out pays it back.
 - **Other machines.** Notes are not pushed or fetched, so another Mac and
   GitHub have no tenth; GitHub only prints time, and a run on another Mac is

@@ -65,11 +65,6 @@ _TIMING_RED = re.compile(r"^merge check: timing test failed, not counted: "
 _RERUN_CARD = re.compile(r"^merge check: needs its own card: (\S.*)$",
                          re.MULTILINE)
 _RERUNS_MOST = 20
-#: The test gate's line for time it let through (`tools/suite_budget.py`);
-#: the Swift suites' own reaches the log behind `merge check: `.
-_OVER_TIME = re.compile(rb"^(?:merge check: )?test budget: "
-                        rb"((host|panel|phone|other): "
-                        rb"(\d+(?:\.\d+)?) s over, inside the 10% [^\r\n]*)")
 
 
 def _without(table, key) -> dict:
@@ -1274,33 +1269,45 @@ class MergeLanesMixin:
     def _lane_over_time_sync(log_path: str) -> tuple:
         """`(what the test gate said of each suite it let run over, those
         seconds together)`. The whole log is read, since the gate prints near
-        its top; a suite's last line wins. **Executor.**"""
-        last: dict = {}
+        its top. A suite that was run is told by its last measured line; one
+        that was not, by the gate's line for each card judged. **Executor.**"""
+        gate: dict = {}
+        run: dict = {}
         try:
             fd = os.open(log_path, os.O_RDONLY | os.O_NOFOLLOW)
             with os.fdopen(fd, "rb") as handle:
                 for line in handle:
-                    found = _OVER_TIME.match(line)
-                    if found:
-                        last[found.group(2)] = (
-                            found.group(1).decode("utf-8", "replace"),
-                            float(found.group(3)))
+                    found = merges.OVER_TIME_LINE.match(line)
+                    if not found:
+                        continue
+                    said = found.group(1).decode("utf-8", "replace")
+                    row = (said, float(found.group(3)))
+                    if said.endswith(merges.OVER_TIME_RUN):
+                        run[found.group(2)] = [row]
+                    else:
+                        gate.setdefault(found.group(2), []).append(row)
         except OSError:
             return [], 0
-        return ([said for said, _over in last.values()],
-                round(sum(over for _said, over in last.values()), 2))
+        rows = [row for held in {**gate, **run}.values() for row in held
+                if row[1] > 0]
+        return ([said for said, _over in rows],
+                round(sum(over for _said, over in rows), 2))
 
-    async def _lane_note_over_time(self, card: dict, said: list) -> None:
-        """The card says by how much its tests ran over, once. Never the
-        reason a landing fails."""
+    async def _lane_note_over_time(self, cards: list, said: list) -> None:
+        """Each card of the landing says by how much its tests ran over, once.
+        Never the reason a landing fails."""
         if not said:
             return
         try:
-            cid = str(card.get("id") or "")
-            note = merges.OVER_TIME_NOTE.format(". ".join(said))
-            thread = await self._board_call("messages", cid) or []
-            if all(m.get("text") != note for m in thread):
-                await self._board_call("add_message", cid, "bob", note, "note")
+            words = merges.OVER_TIME_TRAIN_NOTE if len(cards) > 1 \
+                else merges.OVER_TIME_NOTE
+            note = words.format(". ".join(said))
+            for card in cards:
+                cid = str(card.get("id") or "")
+                thread = await self._board_call("messages", cid) or []
+                if all(m.get("text") != note for m in thread):
+                    await self._board_call(
+                        "add_message", cid, "bob", note, "note")
         except Exception:
             logger.warning("could not note the test time over", exc_info=True)
 
