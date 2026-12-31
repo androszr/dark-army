@@ -748,7 +748,17 @@ def _run(box, argv, cwd, root, head, seconds):
 
 def _same(runner_name, test):
     """Whether a runner's name is this test (XCTest and Blood prefix theirs
-    with a class or a namespace)."""
+    with a class or a namespace). Where the runner names the file, and for
+    Python the class, those must be this test's too: two tests may share a
+    name."""
+    path, _, own = test["id"].partition("::")
+    where, named, rest = str(runner_name).partition("::")
+    if named and re.search(r"\.(?:py|[cm]?[jt]sx?)$", where):
+        # The runner counts its paths from its own folder.
+        if path != where and not path.endswith("/" + where):
+            return False
+        if where.endswith(".py"):
+            return rest.split("[", 1)[0] == own
     short, name = tf.short_name(runner_name), tf.short_name(test["name"])
     # Vitest puts the `describe` in front, with ` > `; a name may hold one too.
     return short == name or short.endswith(("." + name, " > " + name))
@@ -1002,6 +1012,12 @@ def cmd_plant(args, out):
         if not red and _among(read["never_ran"], test):
             _entry(state, test)["reason"] = "no_safe_mistake"
             lines.append("NOT PROVEN no_safe_mistake: %s" % test["id"])
+            continue
+        if not red and read["passed"] is not None \
+                and not _among(read["passed"], test):
+            # Stopped at another test (`-x`), say: green was never seen.
+            _entry(state, test)["reason"] = "unreadable"
+            lines.append("NOT PROVEN unreadable: %s (it did not run)" % test["id"])
             continue
         if args.harmless:
             results[test["id"]] = "red" if red else "green"

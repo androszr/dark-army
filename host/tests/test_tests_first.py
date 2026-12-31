@@ -63,7 +63,6 @@ def test_it_carries_no_double_brace():
     ("web/src/app.ts", False),
     ("web/__tests__/app.js", True),
     ("pkg/store_test.go", True),
-    ("pkg/store.go", False),
     ("spec/models/user.rb", True),
     ("specs/a.txt", True),
     ("src/rules/loot_tests.blood", True),

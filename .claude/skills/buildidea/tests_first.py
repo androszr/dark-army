@@ -247,7 +247,11 @@ def read_run(output) -> dict:
 
 def short_name(test) -> str:
     """A test's own name out of a runner's id: no path, class or parameters."""
-    name = str(test).split("::")[-1]
+    name = str(test)
+    if ".py::" in name:
+        # Parameters may hold anything, `::` and ` - ` too.
+        return name.split("[", 1)[0].split("::")[-1]
+    name = name.split("::")[-1]
     return re.sub(r"\[.*\]$", "", name)
 
 

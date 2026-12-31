@@ -35,10 +35,12 @@ PYTEST = [sys.executable, "-m", "pytest", "-q", "-p", "no:cacheprovider",
 BEFORE = "def total(xs):\n    return 0\n"
 AFTER = "def total(xs):\n    # the sum of the items\n    return sum(xs)\n"
 TESTS = '''import pathlib
+import pytest
 from app import total
 
 
-def test_total_adds():
+@pytest.mark.parametrize("why", ["1 - 2::3"])
+def test_total_adds(why):
     assert total([1, 2]) == 3
 
 
@@ -52,6 +54,11 @@ def test_names_the_argument():
 
 def test_nothing_is_nothing():
     assert total([]) == 0
+
+
+class TestNothing:
+    def test_total_adds(self):  # shares its name with the first one
+        assert total([]) == 0
 '''
 
 
@@ -117,7 +124,7 @@ def _plant(root, scratch, old, new, aim, *more, **kwargs):
 
 def _verdicts(scratch):
     data = json.loads((scratch / "proof.json").read_text())
-    return data, {t["id"].split("::")[-1]: t for t in data["tests"]}
+    return data, {t["id"].split("::", 1)[1]: t for t in data["tests"]}
 
 
 def _tree(root):
@@ -146,13 +153,15 @@ def test_a_test_that_stays_green_when_the_feature_breaks_is_weak(project):
     assert "RED on a harmless change" in renamed.stdout, renamed.stdout
     done = _cli(root, scratch, "report")
     assert done.stdout.strip().splitlines()[-1] == (
-        "Test proof: 4 new, 1 proven, 2 weak, 1 not proven; 0 of 1 mistakes caught")
+        "Test proof: 5 new, 1 proven, 2 weak, 2 not proven; 0 of 1 mistakes caught")
     data, by = _verdicts(scratch)
     assert by["test_total_adds"]["verdict"] == "PROVEN before"
     assert by["test_mentions_sum"]["verdict"] == "WEAK survived"
     assert by["test_names_the_argument"]["verdict"] == "WEAK wording"
     assert by["test_nothing_is_nothing"]["verdict"] == "NOT PROVEN not_tried"
-    assert (data["new"], data["before"], data["weak"]) == (4, 1, 2)
+    # Its namesake failed before; this one was green.
+    assert by["TestNothing::test_total_adds"]["verdict"] == "NOT PROVEN not_tried"
+    assert (data["new"], data["before"], data["weak"]) == (5, 1, 2)
     assert _tree(root) == real, "the real folder was written"
 
 
@@ -181,9 +190,17 @@ def test_a_planted_mistake_is_caught_and_bad_plants_are_refused(project):
         [sys.executable, str(PROOF), "list", "--scratch", str(scratch)],
         cwd=str(root), capture_output=True, text=True)
     assert "only the checkout it sits in" in elsewhere.stdout
-    assert proof._same("a.test.ts::math > adds", {"name": "adds"})
+    adds = {"id": "web/a.test.ts::adds", "name": "adds"}
+    assert proof._same("a.test.ts::math > adds", adds)
+    assert not proof._same("b.test.ts::math > adds", adds)
     assert proof._same("a.test.ts::math > warns when n > 5",
-                       {"name": "warns when n > 5"})
+                       {"id": "a.test.ts::warns when n > 5",
+                        "name": "warns when n > 5"})
+    # The run stopped at another test, so this one was never seen green.
+    stopped = _cli(root, scratch, "plant", "--file", "app.py", "--old",
+                   "return sum(xs)", "--new", "return 7", "--aim",
+                   "test_mentions_sum", argv=PYTEST + ["-x"])
+    assert "NOT PROVEN unreadable" in stopped.stdout, stopped.stdout
     late = _plant(root, scratch, "return sum(xs)", "return 7",
                   "test_nothing_is_nothing", env={"PROOF_RUN_SECONDS": "0.01"})
     assert "NOT PROVEN time" in late.stdout, late.stdout
