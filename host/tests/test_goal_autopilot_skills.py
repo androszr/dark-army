@@ -99,6 +99,7 @@ def test_the_never_rules_survive():
         assert "never start, merge, push, tag or release" in flat
         assert "Never answer a permission prompt" in flat
         assert "Never file a plan the preflight BLOCKs" in flat
+        assert "Never `cd` into a card's folder, not even to look" in flat
     for path in GOAL.values():
         assert "autopilot never pushes" in _flat(path)
 

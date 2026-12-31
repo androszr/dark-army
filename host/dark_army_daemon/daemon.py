@@ -6269,6 +6269,8 @@ class BobDaemon(BoardVerbsMixin, CardSizeMixin, IssueVerbsMixin,
         goal card (`goals.KIND_GOAL`) on the last published board, bound to
         this session by an active link, with `goal_on` set
         (`_decorate_goal`). Pure over `self._board_state`; reads no file.
+        It does not look at the turn, so "idle" here says nothing about
+        whether the pilot is at work (`_goal_pilot_at_rest` does).
         Like `_mission_reply` it only *withholds* a card."""
         from . import goals
         if not session_id:
@@ -6281,6 +6283,33 @@ class BobDaemon(BoardVerbsMixin, CardSizeMixin, IssueVerbsMixin,
                     and card.get("goal_on")):
                 return True
         return False
+
+    async def _goal_pilot_at_rest(self, session_id: str) -> bool:
+        """Whether this is a running goal's pilot whose turn has ended, with
+        nothing of its own still out: no parked turn, permission prompt,
+        question, helper or background command. Any doubt is False. The files
+        are read on the executor over a copy of the state, so the rest is
+        asked again after the reading."""
+
+        def resting() -> bool:
+            state = self._session_states.get(session_id) or {}
+            return (self._goal_pilot_idle(session_id)
+                    and state.get("state") == "idle"
+                    and not state.get("turn_parked_at")
+                    and session_id not in self._prompts_by_session()
+                    and not self._question_open(session_id))
+
+        try:
+            if not resting():
+                return False
+            look = {key: copy.copy(value) for key, value
+                    in self._session_states[session_id].items()}
+            _mark, held = await asyncio.get_running_loop().run_in_executor(
+                None, self._released_look, session_id, look, None)
+            return not held and resting()
+        except Exception:
+            logger.debug("could not tell whether a pilot rests", exc_info=True)
+            return False
 
     def _finished_quietly(self, session_id: str,
                           msg: Optional[dict] = None) -> bool:

@@ -319,7 +319,11 @@ async def test_the_block_is_last_even_after_a_resume_note(
 
     monkeypatch.setattr(d, "_wants_worktree", lambda _cwd: True)
     monkeypatch.setattr(d, "_reusable_worktree", reusable)
-    monkeypatch.setattr(d, "_folder_occupant_sync", lambda *_a: "")
+
+    async def nobody(*_a):
+        return ""
+
+    monkeypatch.setattr(d, "_folder_occupant", nobody)
     monkeypatch.setattr(d, "_sync_pack_copies", lambda *_a: None)
     monkeypatch.setattr(d, "_resume_note", resume)
     seen = _capture(d, monkeypatch, project)

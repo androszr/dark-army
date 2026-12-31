@@ -103,6 +103,40 @@ def scheduling(base):
                     self.workqueue.move_to_end(unit)
             super()._assign_work_unit(node)
 
+        # xdist 3.8.0: a worker starts a test only once it holds a second one
+        # or is told to stop, and a dead worker's unit went back with the test
+        # that killed it. Its replacement then waited for ever on one test
+        # (31 Dec 2026), or ran the killer again and died too.
+        def remove_node(self, node):
+            work = self.assigned_work.pop(node)
+            crashed = next(((unit, test) for unit in work.values()
+                            for test, done in unit.items() if not done), None)
+            if crashed is None:
+                return None
+            crashed[0][crashed[1]] = True  # reported failed, never run again
+            self.workqueue.update(
+                (scope, unit) for scope, unit in work.items() if not all(unit.values()))
+            for other in self.assigned_work:
+                self._reschedule(other)
+            return crashed[1]
+
+        def add_node_collection(self, node, collection):
+            super().add_node_collection(node, collection)
+            if node not in self.registered_collections:  # it could be given nothing
+                raise RuntimeError("a replacement worker found other tests than the first ones")
+
+        def _reschedule(self, node):
+            # Workers that die together: one replacement is ready while another
+            # still reads its tests. That one gets work when it has read them;
+            # xdist would end the whole run on a KeyError here.
+            if node not in self.registered_collections:
+                return
+            super()._reschedule(node)
+            # Each turn hands out a unit or tells the worker to stop.
+            while (not node.shutting_down
+                   and self._pending_of(self.assigned_work[node]) < 2):
+                super()._reschedule(node)
+
     return SharedLongFiles
 
 

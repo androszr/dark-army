@@ -166,6 +166,10 @@ async def test_refinement_dispatches_the_card_tool(
     extra = {"model": "grok-4.5"} if tool == "grok" else {}
     card = _make(store, tool=tool, **extra)
     resolved = []
+    # The board's snapshot looks up every assistant once its 30 s memory is
+    # old; only Refine's own look belongs in `resolved`.
+    monkeypatch.setattr(dispatch, "installed_tools",
+                        lambda: dict.fromkeys(("claude", "codex", "grok"), True))
     spawns = []
     monkeypatch.setenv("HOME", str(tmp_path / "home"))
     monkeypatch.setattr(plain_prompts, "has_skill", REAL_HAS_SKILL)
