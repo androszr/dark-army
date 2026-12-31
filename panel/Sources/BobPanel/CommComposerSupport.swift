@@ -772,7 +772,7 @@ struct CommWorkingRow: View {
                     .truncationMode(.middle)
             }
             TimelineView(AnimationTimelineSchedule(minimumInterval: Self.tick, paused: !ticking)) { context in
-                let t = context.date.timeIntervalSince(start)
+                let t = Self.past(context.date.timeIntervalSince(start))
                 if step.line.isEmpty {
                     Self.words(t, still: reduceMotion)
                 } else {
@@ -807,7 +807,7 @@ struct CommWorkingRow: View {
     /// Lit every other tick; always lit with reduced motion.
     private static func caret(_ ctx: inout GraphicsContext, x: CGFloat, y: CGFloat,
                               t: Double, still: Bool) {
-        guard still || Int(t / tick) % 2 == 0 else { return }
+        guard still || Int(past(t) / tick) % 2 == 0 else { return }
         ctx.fill(Path(CGRect(x: x, y: y - 6.5, width: 6, height: 13)),
                  with: .color(CommChatLook.cyber))
     }
@@ -846,11 +846,16 @@ struct CommWorkingRow: View {
         .accessibilityHidden(true)
     }
 
-    static func verb(at t: Double) -> String { verbs[Int(t / 4) % verbs.count] }
+    /// Seconds gone by, never below zero. A paused timeline keeps its old date
+    /// while a newer message moves the start past it, and a negative time took
+    /// the whole window down (31 Dec 2026).
+    static func past(_ t: Double) -> Double { t.isFinite ? min(max(0, t), 1e9) : 0 }
 
-    static func dots(at t: Double) -> String { String(repeating: ".", count: Int(t * 2) % 4) }
+    static func verb(at t: Double) -> String { verbs[Int(past(t) / 4) % verbs.count] }
 
-    static func clock(_ t: Double) -> String { MessageFieldDesk.spell(t) }
+    static func dots(at t: Double) -> String { String(repeating: ".", count: Int(past(t) * 2) % 4) }
+
+    static func clock(_ t: Double) -> String { MessageFieldDesk.spell(past(t)) }
 }
 
 // MARK: where the chat stands
