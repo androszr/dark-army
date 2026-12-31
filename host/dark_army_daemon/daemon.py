@@ -188,6 +188,7 @@ from .daemon_merge_train import MergeTrainMixin
 from .daemon_merge_trip import MergeTripMixin
 from .daemon_test_machines import MachineDeskMixin
 from .daemon_work_road import WorkRoadMixin
+from .daemon_card_flow import CardFlowMixin
 from .daemon_pilot_lessons import PilotLessonsMixin
 from .daemon_fast_track import FastTrackMixin
 from .daemon_factory import FactoryMixin
@@ -2352,7 +2353,7 @@ class BobDaemon(BoardVerbsMixin, CardSizeMixin, IssueVerbsMixin,
                 FactoryMixin, FactoryFixMixin, TestLimitsMixin,
                 ChiefWaitsMixin, BrokerStopMixin, ReviewLimitsMixin,
                 ReviewBatchMixin, WorkRoadMixin, MachineDeskMixin,
-                MergeTrainMixin, FinishedHoldMixin):
+                MergeTrainMixin, FinishedHoldMixin, CardFlowMixin):
     def __init__(
         self,
         observer: Optional["DaemonObserver"] = None,

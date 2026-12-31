@@ -165,7 +165,10 @@ class MergeTrainMixin:
         rider = Rider(cid, card, tip, entry, f"{host['token']}-{cid[:8]}")
         self._merging = {**self._merging, cid: {
             "root": job.root, "since": host["since"], "token": rider.token,
-            "lanes": True, "title": str(card.get("title") or "")}}
+            "lanes": True, "title": str(card.get("title") or ""),
+            # Its own press's clock, not the host's (the Flow view).
+            **({"review_since": entry["review_since"]}
+               if entry.get("review_since") else {})}}
         self._review_merge_landing = {
             **(self._review_merge_landing or {}), cid: dict(entry)}
         self._review_merge_auto = {

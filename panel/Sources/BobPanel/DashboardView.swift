@@ -744,8 +744,35 @@ struct DashboardView: View {
             },
             count: { stage, verb in countRoad(stage, verb, road) },
             onExpand: { mapExpanded.toggle() },
-            team: AnyView(orgChart(mapExpanded ? side : mapWidth > 0 ? mapWidth : 640)))
+            team: AnyView(orgChart(mapExpanded ? side : mapWidth > 0 ? mapWidth : 640)),
+            flow: AnyView(flowPane))
             .id("dash.map")
+    }
+
+    /// The Map's Flow side. A press reads the card again when it lands: the
+    /// pane is equatable and keeps the closure it was first handed.
+    private var flowPane: some View {
+        CardFlowPane(client: client, projects: scope.sorted(), visible: client.visible) { lane in
+            PanelAnalytics.track("work_road_pressed", [
+                "stage": Self.flowStage(lane.column), "verb": "lane",
+                "slow": ["slow", "stopped", "retrying"].contains(lane.state)])
+            if let card = client.snapshot.board.cards.first(where: { $0.id == lane.id }) {
+                onCardVerb(card, .refine)
+            } else {
+                onBoard()
+            }
+        }
+        .equatable()
+    }
+
+    /// The road stage a Flow column counts as.
+    private static func flowStage(_ column: String) -> String {
+        switch column {
+        case "start": return "queue"
+        case "wait", "merge": return "merge"
+        case "main": return "main"
+        default: return "building"
+        }
     }
 
     /// The verbs a road row may carry; every other card only opens.

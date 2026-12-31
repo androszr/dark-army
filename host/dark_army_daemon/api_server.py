@@ -244,6 +244,23 @@ HISTORY_INSIGHTS_TOKEN_DAY_KEYS = ("day", "label", "tokens_k", "text")
 #: The sealed answer's bound before sealing.
 HISTORY_INSIGHTS_MAX_BYTES = 64 * 1024
 
+# The sealed `card_flow` read is a **closed** projection of
+# `card_flow.compose`: these keys and nothing else, so no session id, project
+# folder or path rides it (`docs/sealed-reads-contract.md`).
+CARD_FLOW_BODY_KEYS = ("available", "reason", "now", "truncated", "say",
+                       "columns", "waiting", "lanes", "more", "since_start")
+CARD_FLOW_SAY_KEYS = ("tone", "line", "lane")
+CARD_FLOW_COLUMN_KEYS = ("id", "name", "short", "half")
+CARD_FLOW_WAITING_KEYS = ("count", "more", "oldest", "line")
+CARD_FLOW_LANE_KEYS = ("id", "title", "project", "column", "step", "state",
+                       "since", "known", "half", "slow_at", "doing", "line",
+                       "note", "face", "past", "skipped")
+CARD_FLOW_PAST_KEYS = ("column", "seconds")
+CARD_FLOW_SINCE_KEYS = ("since", "merged", "stopped", "repairs",
+                        "failed_tests", "in_test_line")
+CARD_FLOW_MAX_BYTES = 64 * 1024
+CARD_FLOW_MAX_PROJECTS = 20
+
 # The `costs` read is a **closed** projection of `costs_report(range)`, the
 # same on the loopback door and both sealed doors (`docs/sealed-reads-contract.md`,
 # *`costs` is a sealed read*): every row rebuilt from these tuples, so no
@@ -1841,6 +1858,19 @@ class ApiServer:
                     return
                 status, ctype, body = await self._history_insights_loopback(
                     request.query)
+                await self._respond(writer, status, ctype, body)
+                return
+            if request.path == "/api/flow" and request.method == "GET":
+                # The Flow view's read for the panel: the desk token, and the
+                # same bytes the sealed `card_flow` kind answers.
+                if not self._authorised(request):
+                    await self._respond(writer, 403, "application/json",
+                                        b'{"error":"forbidden"}')
+                    return
+                params = parse_qs(request.query or "")
+                names = ",".join(params.get("projects", [])).split(",")
+                status, ctype, body = await self._card_flow_for(
+                    {"projects": names})
                 await self._respond(writer, status, ctype, body)
                 return
             if request.path == "/api/costs" and request.method == "GET":
@@ -4412,6 +4442,14 @@ class ApiServer:
                                     json.dumps(
                                         {"error": HOME_UPDATE_REFUSAL}).encode())
                 return
+            if request.path == "/api/flow" and request.method == "GET":
+                # Flow rides the sealed `card_flow` kind on `/api/home`,
+                # never plaintext.
+                self._record_access("lan", peer, "plaintext")
+                await self._respond(writer, 426, "application/json",
+                                    json.dumps(
+                                        {"error": HOME_UPDATE_REFUSAL}).encode())
+                return
             if request.path == "/api/history-week" and request.method == "GET":
                 # The week rides the sealed `history_week` kind on
                 # `/api/home`, never plaintext. `/api/history` is not listed
@@ -4665,7 +4703,8 @@ class ApiServer:
                     "terminal", "conversation", "done", "open_cards", "knowledge",
                     "access_log", "bearings", "scout_reports",
                     "scout_report", "autopilot", "manual_checks", "plans", "plan", "image",
-                    "history_week", "history_insights", "costs", "card_changes", "scouting",
+                    "history_week", "history_insights", "card_flow", "costs", "card_changes",
+                    "scouting",
                     "review_offer",
                     "worktrees", "project_git", "analytics", "action"):
             status, ctype, out = await self._sealed_run(
@@ -7028,6 +7067,11 @@ class ApiServer:
             # branch like `history_week` — neither action tuple, no lease
             # check, no `remote_activity` record. Only `range` is read.
             return await self._history_insights_for(payload)
+        if kind == "card_flow":
+            # The Map's Flow view: a **read**, above the `action` branch like
+            # `history_week` — neither action tuple, no lease check, no
+            # `remote_activity` record. Only `projects` is read.
+            return await self._card_flow_for(payload)
         if kind == "costs":
             # Where the money went: a **read**, above the `action` branch like
             # `history_week` — neither action tuple, no lease check, no
@@ -8189,6 +8233,50 @@ class ApiServer:
             body["chart"]["markers"] = []
             out = json.dumps(body, allow_nan=False, default=str).encode()
         return 200, "application/json", out
+
+    async def _card_flow_for(self, payload=None):
+        """The `card_flow` read on all three doors: only `payload["projects"]`
+        is read (at most 20 names; none is every project) and the answer is
+        rebuilt from the `CARD_FLOW_*_KEYS` tuples, never passed through. Over
+        64 KB lanes go from the end and `truncated` says so."""
+        names = payload.get("projects") if isinstance(payload, dict) else None
+        names = [n[:200] for n in names if isinstance(n, str) and n] \
+            if isinstance(names, list) else []
+        handler = getattr(self._daemon, "card_flow_report", None)
+        report = None
+        if handler is not None:
+            report = await handler(names[:CARD_FLOW_MAX_PROJECTS])
+        if not isinstance(report, dict) or not report.get("available"):
+            reason = report.get("reason") if isinstance(report, dict) else ""
+            body = {"available": False,
+                    "reason": str(reason or "the flow of work could not be read")}
+            return 200, "application/json", json.dumps(body).encode()
+
+        def pick(row, keys):
+            row = row if isinstance(row, dict) else {}
+            return {name: row[name] for name in keys if row.get(name) is not None}
+
+        def rows(items, keys):
+            return [pick(r, keys) for r in items or () if isinstance(r, dict)]
+
+        body = pick(report, CARD_FLOW_BODY_KEYS)
+        body["say"] = pick(report.get("say"), CARD_FLOW_SAY_KEYS)
+        body["columns"] = rows(report.get("columns"), CARD_FLOW_COLUMN_KEYS)
+        body["waiting"] = pick(report.get("waiting"), CARD_FLOW_WAITING_KEYS)
+        body["since_start"] = pick(report.get("since_start"), CARD_FLOW_SINCE_KEYS)
+        body["lanes"] = []
+        for lane in report.get("lanes") or ():
+            out = pick(lane, CARD_FLOW_LANE_KEYS)
+            out["past"] = rows(out.get("past"), CARD_FLOW_PAST_KEYS)
+            out["skipped"] = [str(c) for c in out.get("skipped") or ()]
+            body["lanes"].append(out)
+        raw = json.dumps(body, allow_nan=False).encode()
+        while len(raw) > CARD_FLOW_MAX_BYTES and body["lanes"]:
+            body["lanes"].pop()
+            body["more"] = int(body.get("more") or 0) + 1
+            body["truncated"] = True
+            raw = json.dumps(body, allow_nan=False).encode()
+        return 200, "application/json", raw
 
     async def _costs_for(self, payload=None):
         """The `costs` read on all three doors: only `payload["range"]` is

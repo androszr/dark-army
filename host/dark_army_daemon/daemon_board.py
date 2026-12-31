@@ -1624,6 +1624,9 @@ class BoardVerbsMixin:
             # The sealed `history_insights` read, on the same argument: an older
             # daemon sends no key and the phone draws no insights section.
             "history_insights_supported": True,
+            # The sealed `card_flow` read: a phone draws Flow only where this
+            # is stated.
+            "card_flow_supported": True,
             # The sealed `costs` read: the phone opens its costs page only
             # where this is stated; absent, its spend line is plain text.
             "costs_supported": True,
@@ -12510,6 +12513,10 @@ class BoardVerbsMixin:
                 win = win or (None, None)
                 changed |= self._record_card_stages(
                     cid, sid, since=win[0], until=win[1], shared=shared)
+                try:
+                    self._flow_note_helpers(card, sid, win[0], win[1])
+                except Exception:
+                    logger.debug("flow helpers failed for %s", cid, exc_info=True)
                 continue
             first_missing = self._board_missing_since.setdefault(cid, now)
             if state != "ended" and now - first_missing >= self.BOARD_SESSION_GRACE:
@@ -12578,6 +12585,10 @@ class BoardVerbsMixin:
         # for `_flush_merge_trip_landings` (`daemon_merge_trip.py`).
         self._consider_merge_trips(cards)
         changed |= self._bind_consults(snapshot, now)
+        try:
+            self._flow_note_reviews(cards)
+        except Exception:
+            logger.debug("flow reviews failed", exc_info=True)
         changed |= self._manual_due_drifted(cards, snapshot, active=active)
         changed |= self._needs_you_drifted(cards, active=active)
         changed |= self._being_worked_drifted(cards, snapshot, active)
@@ -21303,6 +21314,9 @@ class BoardVerbsMixin:
         token = secrets.token_hex(8)
         merging = dict(getattr(self, "_merging", None) or {})
         merging[cid] = {"root": root, "since": time.time(), "token": token}
+        pressed = (getattr(self, "_flow_press", None) or {}).get(cid)
+        if pressed:
+            merging[cid]["review_since"] = pressed
         landing = (getattr(self, "_review_merge_landing", None) or {}).get(cid)
         if landing and landing.get("lanes"):
             merging[cid].update(lanes=True,
@@ -23633,6 +23647,14 @@ class BoardVerbsMixin:
             "line_since": line_since,
             **(extra or {}),
         }
+        # One press, one clock (the Flow view): a round Dark Army starts, or a
+        # reviewer it opens again, keeps the first reviewer's start. A person's
+        # new press empties this record first (`_lane_note_press`).
+        first = self._lane_meta(cid).get("review_since") or now
+        self._consults[cid]["review_since"] = first
+        for one in (self._batch_of(cid) or {}).get("cards") or (cid,):
+            if not self._lane_meta(one).get("review_since"):
+                self._lane_meta_set(one, review_since=first)
         if again_sid:
             # Known by its id, so never bound by elimination. The grace is
             # the time it has to appear.
@@ -23853,6 +23875,11 @@ class BoardVerbsMixin:
                             "since": time.time(),
                             "round": int((entry or {}).get("round") or 0),
                             "root": root}
+        # When this press's review began: the Flow view's one clock for it.
+        pressed = (entry or {}).get("review_since") \
+            or (entry or {}).get("started")
+        if pressed:
+            pending[card_id]["review_since"] = pressed
         if lanes:
             pending[card_id].update(lanes=True,
                                     title=str(card.get("title") or ""))
@@ -23899,7 +23926,8 @@ class BoardVerbsMixin:
                 consults[str(cid)].update(
                     lanes=True, title=str(entry.get("title") or ""))
             if entry.get("purpose") == "review_merge":
-                for key in ("line_since", "ended", "continued", "batch"):
+                for key in ("line_since", "review_since", "ended", "continued",
+                            "batch"):
                     if entry.get(key) is not None:
                         consults[str(cid)][key] = entry[key]
                 stop = stops.get(str(entry.get("session_id") or ""))
@@ -24038,6 +24066,9 @@ class BoardVerbsMixin:
                     self._consults[str(cid)].update(
                         lanes=True, title=str(entry.get("title") or ""))
                 if entry["purpose"] == "review_merge":
+                    if isinstance(entry.get("review_since"), (int, float)):
+                        self._consults[str(cid)]["review_since"] = float(
+                            entry["review_since"])
                     if isinstance(entry.get("line_since"), (int, float)):
                         self._consults[str(cid)]["line_since"] = float(
                             entry["line_since"])
@@ -24384,7 +24415,16 @@ class BoardVerbsMixin:
                     **(getattr(self, "_review_merge_landing", None) or {}),
                     cid: dict(entry)}
                 await self._save_review_merge_state()
-            ok, detail = await self.merge_card(cid, expected_tip=tip)
+            # `_merge_start` puts it on the merging entry it makes.
+            if entry.get("review_since"):
+                self._flow_press = {**(getattr(self, "_flow_press", None) or {}),
+                                    cid: entry["review_since"]}
+            try:
+                ok, detail = await self.merge_card(cid, expected_tip=tip)
+            finally:
+                self._flow_press = {
+                    k: v for k, v in (getattr(self, "_flow_press", None)
+                                      or {}).items() if k != cid}
             if lanes and cid not in (getattr(self, "_merging", None) or {}):
                 self._review_merge_landing = {
                     k: v for k, v in self._review_merge_landing.items()

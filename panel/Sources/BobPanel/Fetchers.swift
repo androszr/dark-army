@@ -28,6 +28,24 @@ extension DaemonClient {
         return try? JSONDecoder().decode(ManualChecksReport.self, from: data)
     }
 
+    /// The Flow view's answer for these project names (none is all), or nil
+    /// where it could not be read (`CardFlow.swift`).
+    func cardFlow(projects: [String]) async -> CardFlow.Answer? {
+        let names = projects.compactMap {
+            $0.addingPercentEncoding(withAllowedCharacters: Self.knowledgeRootUnreserved)
+        }
+        var req = request("/api/flow"
+            + (names.isEmpty ? "" : "?projects=" + names.joined(separator: ",")))
+        req.timeoutInterval = 15
+        guard let (data, response) = try? await URLSession.shared.data(for: req) else {
+            return nil
+        }
+        let code = (response as? HTTPURLResponse)?.statusCode ?? 0
+        noteAuthRefused(code)
+        guard code == 200 else { return nil }
+        return try? JSONDecoder().decode(CardFlow.Answer.self, from: data)
+    }
+
     /// One check file's text. The daemon re-checks the place and the shape;
     /// outside an enrolled project's folder the answer is `available: false`
     /// with the reason in words.

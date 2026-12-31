@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import os
 import time
+from unittest.mock import AsyncMock
 
 import pytest
 
@@ -191,6 +192,7 @@ async def test_ship_arms_the_pending_merge_with_the_fresh_tip_and_closes(
     assert ok
     old_tip = d._consults[card["id"]]["tip"]
     d._consults[card["id"]]["session_id"] = "rm-1"
+    started = d._consults[card["id"]]["review_since"] = time.time() - 1200
     # The helper committed a fix before answering.
     wt = card["worktree_path"]
     with open(os.path.join(wt, "fix.txt"), "w") as fh:
@@ -212,6 +214,11 @@ async def test_ship_arms_the_pending_merge_with_the_fresh_tip_and_closes(
     # A second press is refused while the merge waits.
     assert (await d.review_merge_card(card["id"]))[1] \
         == merges.REVIEW_MERGE_PENDING_REFUSAL
+    # The press's first start travels to the merge: the Flow view's clock.
+    assert pending["review_since"] == started
+    monkeypatch.setattr(d, "_merge_card_task", AsyncMock())
+    await d._flush_review_merge_pending()
+    assert d._merging[card["id"]]["review_since"] == started
 
 
 @pytest.mark.asyncio

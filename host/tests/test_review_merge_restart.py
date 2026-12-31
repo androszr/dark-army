@@ -45,6 +45,7 @@ async def test_a_bound_reviewer_comes_back_and_its_ship_still_merges(
     ok, _ = await d.review_merge_card(card["id"])
     assert ok
     d._consults[card["id"]]["session_id"] = "rm-1"
+    d._consults[card["id"]]["review_since"] = 5.0
     await d._save_review_merge_state()
     saved = json.loads(paths.REVIEW_MERGE_STATE_PATH.read_text())
     assert saved["consults"][card["id"]]["session_id"] == "rm-1"
@@ -53,6 +54,7 @@ async def test_a_bound_reviewer_comes_back_and_its_ship_still_merges(
     assert not _running(d, store, card["id"])   # the bug: offered again
     d._restore_review_merge_state()
     assert _running(d, store, card["id"])
+    assert d._consults[card["id"]]["review_since"] == 5.0
 
     _, detail = await d.answer_card_by_session("rm-1", _SHIP)
     assert detail == "answered"
