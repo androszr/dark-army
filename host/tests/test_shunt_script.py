@@ -530,7 +530,6 @@ def test_a_tail_byte_count_is_judged_by_the_lines_in_the_last_bytes(project):
 @pytest.mark.parametrize("rel", [
     ".agents/skills/buildidea/references/implement.md",
     "AGENTS.md",
-    "CLAUDE.md",
 ])
 def test_an_instruction_file_is_read_whole_whatever_its_length(project, rel):
     """A skill, an agent brief, a plan or the root contract is the text an
@@ -546,6 +545,9 @@ def test_an_instruction_file_is_read_whole_whatever_its_length(project, rel):
     assert _run(_bash(root, "cat " + rel), home) == ("", 0)
     assert _run(_bash(root, ["bash", "-lc", "cat " + rel], tool="shell"), home) == ("", 0)
     assert _run(_bash(root, "cat " + rel, tool="bash"), home) == ("", 0)
+    if rel == "AGENTS.md":  # the root contract's other name
+        (root / "CLAUDE.md").write_text("- step\n" * 400)
+        assert _run(_read(root, "CLAUDE.md", **writer), home) == ("", 0)
 
 
 @pytest.mark.parametrize("rel", [

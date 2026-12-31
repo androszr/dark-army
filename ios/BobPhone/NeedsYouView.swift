@@ -71,7 +71,9 @@ struct NeedsYouView: View {
         // once.
         page(silent: standing?.silent ?? MacSilent.now(client, at: Date()))
         .background {
-            StandingWatch(client: client, read: standingNow, standing: $standing)
+            StandingWatch(client: client, every: 5,
+                          read: { standingNow(silent: MacSilent.now(client, at: $0)) },
+                          standing: $standing)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .background(Look.canvas)
@@ -399,22 +401,21 @@ struct NeedsYouView: View {
     }
 }
 
-/// The page's 5 s clock, alone behind it. It draws nothing and writes
-/// `standing` only when the reading differs, so the page is redrawn by a
-/// change and not by a tick.
-private struct StandingWatch<Value: Equatable>: View {
+/// A page's own clock, drawn behind the page: it reads what time alone
+/// changes and writes it down only when it differs, so the page is drawn
+/// again then and at no other tick. Needs you and Agents stand on it.
+struct StandingWatch<Value: Equatable>: View {
     let client: PhoneClient
-    /// The reading, given whether the Mac is silent now.
-    let read: (Bool) -> Value
+    /// Seconds between two readings.
+    let every: Double
+    /// The reading, given the time it is taken at.
+    let read: (Date) -> Value
     @Binding var standing: Value?
 
     var body: some View {
         ClockReader(clock: client.clock) {
-            TimelineView(.periodic(from: .now, by: 5)) { context in
-                Color.clear.onChange(
-                    of: read(MacSilent.now(client, at: context.date)),
-                    initial: true
-                ) { _, found in
+            TimelineView(.periodic(from: .now, by: every)) { context in
+                Color.clear.onChange(of: read(context.date), initial: true) { _, found in
                     if standing != found { standing = found }
                 }
             }

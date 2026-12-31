@@ -236,6 +236,14 @@ merges since the last green run, cut to the board's prompt limit (*and N
 more*). No card while an open one of either title holds every name this one would
 write. A card the board refuses is logged and the row is passed.
 
+**After a green night run** the script runs `tools/flaky_list.py prove` as its
+child, output in the same log; its result never changes the run's verdict
+(`docs/test-budget.md`, *Tests that fail on a busy Mac*). The daemon reads the
+record each tick (`_flaky_refresh`): the chore's line says how many tests are on
+the list, a proof that ended is counted once (`flaky_tests_listed`), a new real
+fault files a Prep card, and the newly proven file at most one a week, one open
+at a time, as many as the card's prompt holds whole.
+
 **A release asks it** (`full_run.py green --commit <sha>`, the releasing
 skill). Suite by suite: the newest completed GitHub Tests verdict for it on
 that commit is a success, or the

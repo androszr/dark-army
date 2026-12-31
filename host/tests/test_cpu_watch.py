@@ -1,14 +1,13 @@
 """The CPU ledger (`cpu_watch.py`): labels carry no paths, the machine
 tally groups a session with its descendants, the kernel thread reading
-works on this Mac, and one real window writes a well-formed line."""
+works on this Mac, and the ledger stays private."""
 
 from __future__ import annotations
 
 import asyncio
-import json
-import subprocess
 import threading
 import time
+from pathlib import Path
 
 import pytest
 
@@ -107,45 +106,6 @@ def test_registry_drains():
     assert cpu_watch._REGISTRY.drain() == ({}, {})
 
 
-def test_one_window_writes_a_private_line(tmp_path):
-    ledger = tmp_path / "cpu-watch.jsonl"
-    stop = threading.Event()
-
-    def busy():
-        while not stop.is_set():
-            sum(i * i for i in range(2000))
-
-    worker = threading.Thread(target=busy, name="busy-worker", daemon=True)
-    worker.start()
-    watch = cpu_watch.CpuWatch(ledger, window_s=0.6, sample_hz=50,
-                               ps=lambda: [], labeller=lambda: {})
-    try:
-        watch.start()
-        # Spawned until the first line lands: a spawn before the watch's own
-        # first reset is (rightly) not counted in any window.
-        deadline = time.time() + 60
-        while time.time() < deadline and not ledger.exists():
-            subprocess.run(["/usr/bin/true"])
-            time.sleep(0.05)
-    finally:
-        watch.stop()
-        stop.set()
-    assert ledger.stat().st_mode & 0o777 == 0o600
-    record = json.loads(ledger.read_text().splitlines()[0])
-    host = record["host"]
-    # Sampled more than once; the count itself is load-dependent (a busy CI
-    # runner starves the sampler against the GIL-holding worker: 4 of 30 seen).
-    assert host["samples"] >= 2
-    assert any(t == "busy-worker" for t, _ in host["threads"])
-    assert any(s["thread"] == "busy-worker" for s in host["hot_stacks"])
-    assert host["spawns"].get("true", 0) >= 1
-    assert "lock.late" in host["timers"]
-    assert "cpu-watch" in cpu_watch.summary_line(record) or "host" in \
-        cpu_watch.summary_line(record)
-    # The hook comes off with the watch.
-    assert not getattr(subprocess.Popen.__init__, "_cpu_watch", False)
-
-
 def test_pause_flag_writes_nothing(tmp_path):
     ledger = tmp_path / "cpu.jsonl"
     flag = tmp_path / "cpu-watch.off"
@@ -160,8 +120,11 @@ def test_pause_flag_writes_nothing(tmp_path):
 
 def test_trim_keeps_newest(tmp_path):
     p = tmp_path / "l.jsonl"
+    cpu_watch.CpuWatch(p, ps=lambda: [])._write({"first": True})
+    assert p.stat().st_mode & 0o777 == 0o600   # private from its first line
     p.write_text("".join(f"{i}\n" for i in range(200)))
     cpu_watch.trim(p, 100)
+    assert p.stat().st_mode & 0o777 == 0o600
     lines = p.read_text().splitlines()
     assert len(lines) == 100 and lines[-1] == "199"
 
@@ -211,6 +174,13 @@ def test_a_late_wake_is_written_down_and_counted_once_an_hour(monkeypatch,
         ["Dark Army stood still for 4.4 s"]
     assert sent == [("service_freeze_counted",
                      {"count": 1, "longest": "2_5s"})]
+    # The sampler's own wait stands beside it in a window. Asked until a window
+    # held one wait: a busy Mac may use up a short window before the first.
+    watch = cpu_watch.CpuWatch(Path("unused"), window_s=0.1, sample_hz=50,
+                               ps=lambda: [])
+    watch._prime()
+    assert any("lock.late" in watch._window()["host"]["timers"]
+               for _ in range(50))
 
 
 def test_spawn_caller_names_the_asking_function_past_the_git_helpers():

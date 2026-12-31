@@ -170,6 +170,17 @@ def test_a_renamed_test_owes_nothing(repo, monkeypatch):
 
 
 def test_a_protected_test_is_no_equal_cost_payment(repo, monkeypatch):
+    listed = repo.parent / (repo.name + "-flaky.json")
+    listed.write_text(json.dumps({"tests": [
+        {"suite": "host", "id": "tests/test_a.py::test_one", "state": "proven"}]}))
+    monkeypatch.setenv(sb.FLAKY_ENV, str(listed))
+    _write(repo, {A: _tests("test_two", "test_slow"),
+                  "host/tests/test_b.py": _tests("test_new")})
+    said = "\n".join(sb.judge(repo)[1])
+    assert "1 tests added, 0 taken out" in said  # a flaky test pays nothing
+    assert "1 listed flaky tests go, so the ceiling goes to 9 or lower" in said
+    monkeypatch.setenv(sb.FLAKY_ENV, str(repo / "none"))
+    _write(repo, {A: BASE[A], "host/tests/test_b.py": None})
     _write(repo, {SAFE: None, "host/tests/test_b.py": _tests("test_new")})
     red, lines = sb.judge(repo)
     assert red
@@ -295,7 +306,22 @@ def test_suggest_never_offers_a_protected_test(repo, monkeypatch):
     assert len(first) == 2
 
 
-def test_a_ratchet_never_raises_a_limit(repo):
+def test_a_ratchet_never_raises_a_limit(repo, monkeypatch):
+    queue = repo.parent / (repo.name + "-queue")
+    queue.mkdir()
+    monkeypatch.setenv("DARK_ARMY_SUITE_LOCK", str(queue / "l"))
+
+    def checked(seconds):
+        (queue / "suite-runs.jsonl").write_text("not json\n" + json.dumps(
+            {"suite": "host", "front": True, "code": 0, "held_s": seconds}))
+        sb.ratchet(repo)
+        return sb.load_budget(repo)["host"]["merge_minutes"]
+
+    assert [checked(n) for n in (600, 240, 600)] == [5.5, 4.0, 4.0]
+    with monkeypatch.context() as held:  # and a rise is the person's to allow
+        held.setattr(sb, "base_budget", lambda *a: {"host": {"merge_minutes": 4.0}})
+        assert sb.limits_raised(repo, "HEAD", {"host": {"merge_minutes": 9.0}}) \
+            == {"host": {"merge_minutes": 5.0}}
     sb.ratchet(repo)
     lowered = sb.load_budget(repo)["host"]
     assert (lowered["ceiling"], lowered["promise"]) == (4, 3)
@@ -448,12 +474,21 @@ def test_only_the_persons_yes_to_exactly_this_lets_it_grow(repo, monkeypatch):
     assert red(yes)  # a limit above what was asked for
     _write(repo, {new: None})
     assert red(yes)  # and no limit without the tests
-    # Both sides of a merge moved it: main's numbers and this branch's raise.
+    # Both sides of a merge moved it: main's numbers and this branch's raise,
+    # and the lower of two medians, never a sum of what each took off.
     sides = {"merge-base": "x", "x": 10, "HEAD": 12, "MERGE_HEAD": 9}
+    minutes = {"x": 6.0, "HEAD": 5.0, "MERGE_HEAD": 4.0}
+
+    def side(root, at, rel):
+        held = json.loads(_budget(sides[at]))
+        held["suites"]["host"]["merge_minutes"] = minutes[at]
+        return json.dumps(held)
+
     monkeypatch.setattr(sb, "_git", lambda root, *args: sides.get(args[0]))
-    monkeypatch.setattr(sb, "_at", lambda root, at, rel: _budget(sides[at]))
+    monkeypatch.setattr(sb, "_at", side)
     assert sb.settle(repo)[0] == 0
-    assert sb.load_budget(repo)["host"] == {"ceiling": 11, "promise": 3, "seconds": 100}
+    assert sb.load_budget(repo)["host"] == {
+        "ceiling": 11, "promise": 3, "seconds": 100, "merge_minutes": 4.0}
 
 
 def test_the_opening_numbers_are_set_only_before_main_has_any(

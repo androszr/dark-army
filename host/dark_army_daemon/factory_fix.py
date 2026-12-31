@@ -94,6 +94,8 @@ _NEVER = (
     "tools/other_mac_projects.py", "host/dark_army_daemon/machine_wall.py",
     "host/dark_army_daemon/machine_projects.py",
     "tools/train_blame.py",
+    # What says a test may be taken out and pay for nothing.
+    "tools/flaky_list.py",
     "host/tests/guard_tier.py", "host/tests/slow_tier.py",
     "host/tests/ui_counts.py", "host/tests/swift_pin_keep.py",
     "tools/suite_budget.py", "host/tests/budget/",

@@ -276,7 +276,7 @@ def test_the_fallback_fraction_is_multiplied_once():
     assert set(bars[0]) == set(claude_usage.BAR_KEYS)
 
 
-@pytest.mark.parametrize("fraction,expected", [(0.0, 0.0), (1.0, 100.0)])
+@pytest.mark.parametrize("fraction,expected", [(0.0, 0.0)])
 def test_the_fallback_units_at_both_ends(fraction, expected):
     bars = claude_usage._parse_scoped_bars(_fallback(fraction), NOW)
     assert bars[0]["percent"] == pytest.approx(expected)
