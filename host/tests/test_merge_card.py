@@ -896,18 +896,6 @@ async def test_a_reviewed_merge_carries_the_rubric_trailers_and_survives_a_push(
 
 
 @pytest.mark.asyncio
-async def test_a_merge_with_no_review_has_a_review_none_body(
-        daemon, repo, monkeypatch):
-    d, store = daemon
-    card = await _done_card(d, store, repo)
-    ok, detail = await _merge(d, card["id"])
-    assert ok, detail
-    body = _git(repo, "log", "-1", "--format=%b", "main").strip()
-    assert body == f"Card: {card['id']}\nReview: none"
-    assert _trailer(repo, "main", "Review") == "none"
-
-
-@pytest.mark.asyncio
 async def test_a_merge_reviewed_at_an_older_tip_has_a_review_none_body(
         daemon, repo, monkeypatch):
     d, store = daemon

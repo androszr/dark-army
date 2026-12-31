@@ -3,8 +3,10 @@ last gate in front of a new process (`docs/quiet-time.md`)."""
 
 import ast
 import asyncio
+import inspect
 import json
 import re
+import textwrap
 import time
 from datetime import datetime
 from pathlib import Path
@@ -12,6 +14,7 @@ from pathlib import Path
 import pytest
 
 from dark_army_daemon import dispatch, paths, ptyhost, quiet_time, steering
+from dark_army_daemon.daemon import BobDaemon
 from dark_army_menubar.hooks import NOTIFY_SCRIPT
 
 DAEMON = Path(quiet_time.__file__).parent
@@ -72,29 +75,31 @@ def test_every_choice_ends_at_the_right_local_instant(monkeypatch):
         time.tzset()
 
 
+SPAWNS = ("create_subprocess_exec", "create_subprocess_shell", "Popen")
+
+
 def _starters_in_the_code() -> set:
-    tree = ast.parse((DAEMON / "daemon.py").read_text())
-    found = set()
-    for node in ast.walk(tree):
-        if not isinstance(node, ast.AsyncFunctionDef):
-            continue
-        if node.name == "_push_agents_snapshot":
-            found |= set(re.findall(
-                r"self\.(_flush\w+|_settle\w+|_close\w+|_\w+_tick)",
-                ast.unparse(node)))
-        elif node.name == "run":
-            found |= set(re.findall(
-                r"create_task\(self\.(\w+)\(", ast.unparse(node)))
+    found = set(re.findall(
+        r"self\.(_flush\w+|_settle\w+|_close\w+|_\w+_tick)",
+        _code(BobDaemon._push_agents_snapshot)))
+    found |= set(re.findall(r"create_task\(self\.(\w+)\(", _code(BobDaemon.run)))
     for path in DAEMON.glob("*.py"):
-        for node in ast.walk(ast.parse(path.read_text())):
+        text = path.read_text()
+        if not any(f".{name}(" in text for name in SPAWNS):
+            continue    # parsing every module took two seconds
+        for node in ast.walk(ast.parse(text)):
             if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)) and any(
                     isinstance(call, ast.Call)
                     and isinstance(call.func, ast.Attribute)
-                    and call.func.attr in ("create_subprocess_exec",
-                                           "create_subprocess_shell", "Popen")
+                    and call.func.attr in SPAWNS
                     for call in ast.walk(node)):
                 found.add(f"{path.stem}.{node.name}")
     return found | {f"steer:{kind}" for kind in steering.KINDS}
+
+
+def _code(function) -> str:
+    """Its code alone: no comment, and every call on one line."""
+    return ast.unparse(ast.parse(textwrap.dedent(inspect.getsource(function))))
 
 
 def test_the_table_of_starters_matches_the_code():
