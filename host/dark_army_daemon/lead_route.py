@@ -622,7 +622,8 @@ _PILOT_NOTHING_RE = re.compile(
 #: A goal pilot's summary that opens as an order to the reader.
 _PILOT_ORDER_RE = re.compile(
     r"[ \t*_`>-]{0,8}(?:approve|pick|choose|decide|sign[- ]off|give me|"
-    r"authori[sz]e|permission to)\b", re.I)
+    r"authori[sz]e|permission to|answer|select|allow|grant|provide|send me|"
+    r"go ahead|ok(?:ay)? (?:the|this|that|it))\b", re.I)
 
 
 def _pilot_words(words: str) -> str:

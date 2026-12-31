@@ -805,10 +805,11 @@ pilot of a goal that is on, with no decision parked on the goal or a step),
 since its skill forbids it to ask in words. On an ended turn a `bob-tldr`
 comment is words like any other, not a `mark`, unless it opens as an order
 (approve, pick, choose, decide, sign off, give me, authorise, "permission
-to"); a "none has failed or is waiting for your decision" sentence that ends
-there, with no exception after it, is not read; and nothing is `risky`. A question, `asks` and `held` words, a `bob-actions` line and a
-closing question block still leave it open, and a parked pilot is judged like
-anybody else.
+to", answer, select, allow, grant, provide, send me, go ahead, okay the …); a
+"none has failed or is waiting for your decision" sentence that ends there,
+with no exception after it, is not read; and nothing is `risky`. A question,
+`asks` and `held` words, a `bob-actions` line and a closing question block
+still leave it open, and a parked pilot is judged like anybody else.
 
 `open_ask` is set by a stop that leaves something open, with the sentence in
 `open_ask_words` and its kind in `open_ask_rule`; also by a pop-up the turn
