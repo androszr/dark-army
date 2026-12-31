@@ -125,7 +125,7 @@ NOTIFY_SCRIPT = textwrap.dedent('''\
     daemon message, and forwards it through Dark Army's private hook socket.
     No external dependencies.
     """
-    # NOTIFY_SCRIPT_VERSION: 2026-12-31-deploy-lines
+    # NOTIFY_SCRIPT_VERSION: 2026-12-31-ask-again
 
     import hashlib
     import json
@@ -481,8 +481,7 @@ NOTIFY_SCRIPT = textwrap.dedent('''\
     # nothing. The CLI also has an `awaitAutomatedChecksBeforeDialog` mode
     # (set in its `requestDialog` branch, and in the async-subagent spawn
     # context) that awaits the hooks *before* drawing the dialog — and there
-    # a hold is a freeze with nothing on screen to answer. The subagent case
-    # is refused daemon-side; for the ordinary path the concurrency was
+    # a hold is a freeze with nothing on screen to answer. For the ordinary path the concurrency was
     # unproven, so this used to be set to what was survivable if it were
     # false.
     #
@@ -498,9 +497,13 @@ NOTIFY_SCRIPT = textwrap.dedent('''\
     # re-runs `tools/permission_hold_livefire.py`** and this figure follows
     # its VERDICT line. The record covers the ordinary PermissionRequest path
     # on that version only; an ask raised inside a subagent is not covered
-    # and is refused daemon-side.
+    # by it, and is held all the same (docs/hook-door-contract.md).
     BROKER_POLL_SECONDS = 2.0
     BROKER_WAIT_SECONDS = 1800.0
+    #
+    # How long a held ask goes on looking for a Dark Army that stopped
+    # replying (a restart) before it lets the terminal have the dialog.
+    BROKER_AWAY_SECONDS = 60.0
     BROKER_SOCKET_TIMEOUT = 3.0
     MAX_BROKER_DESCRIPTION_CHARS = 300
     MAX_BROKER_INPUT_CHARS = 400
@@ -1873,9 +1876,12 @@ NOTIFY_SCRIPT = textwrap.dedent('''\
         answers first.
 
         The terminal's dialog is up the whole time and either answer wins,
-        so every failure here is silence: no reply, a refused hold, a socket
-        that went away, or the deadline — all of them exit 0 having printed
+        so every failure here is silence: no reply, a refused hold, a Dark
+        Army away for BROKER_AWAY_SECONDS, or the deadline — all of them exit 0 having printed
         nothing, and the person at the desk never knows Dark Army was asked.
+
+        A Dark Army that restarted answers a poll with `again`: the ask is
+        sent once more, under the same id and claim.
 
         Returns True where Dark Army answered the ask — a hold, a refusal, a
         verdict, a lost socket mid-poll — and False only where **nothing**
@@ -1916,6 +1922,7 @@ NOTIFY_SCRIPT = textwrap.dedent('''\
         poll["event"] = "permission_poll"
         poll["request_id"] = request_id
         poll["claim"] = claim
+        heard = time.monotonic()
         while True:
             remaining = deadline - time.monotonic()
             if remaining <= 0:
@@ -1924,8 +1931,23 @@ NOTIFY_SCRIPT = textwrap.dedent('''\
             if time.monotonic() >= deadline:
                 return True
             answer = _broker_exchange(poll)
+            if answer is not None and answer.get("verdict") == "again":
+                heard = time.monotonic()
+                offer = dict(ask)
+                offer["again"] = True
+                answer = _broker_exchange(offer)
+                if answer is not None:
+                    try:
+                        hold = float(answer.get("hold") or 0)
+                    except (TypeError, ValueError):
+                        return True
+                    if hold <= 0:
+                        return True
             if answer is None:
-                return True
+                if time.monotonic() - heard >= BROKER_AWAY_SECONDS:
+                    return True
+                continue
+            heard = time.monotonic()
             verdict = answer.get("verdict")
             if verdict in ("allow", "deny"):
                 sys.stdout.write(_broker_decision(verdict))
