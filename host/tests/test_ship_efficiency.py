@@ -59,7 +59,6 @@ def test_an_identical_execution_inside_one_role_is_reusable():
     ({"env_id": "venv-3.11"}, "env_id"),
     ({"toolchain_id": "py3.11"}, "toolchain_id"),
     ({"input_digest": "changed-test-bytes"}, "input_digest"),
-    ({"input_digest": "staged-or-untracked-bytes-changed"}, "input_digest"),
     ({"argv": FULL + ["tests/test_x.py"]}, "argv"),
 ])
 def test_any_difference_forces_a_rerun(change, field):

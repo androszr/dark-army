@@ -189,6 +189,7 @@ from .daemon_merge_train import MergeTrainMixin
 from .daemon_merge_trip import MergeTripMixin
 from .daemon_test_machines import MachineDeskMixin
 from .daemon_work_road import WorkRoadMixin
+from .daemon_card_flow import CardFlowMixin
 from .daemon_pilot_lessons import PilotLessonsMixin
 from .daemon_fast_track import FastTrackMixin
 from .daemon_factory import FactoryMixin
@@ -2359,7 +2360,7 @@ class BobDaemon(BoardVerbsMixin, CardSizeMixin, IssueVerbsMixin,
                 ChiefWaitsMixin, BrokerStopMixin, ReviewLimitsMixin,
                 ReviewBatchMixin, WorkRoadMixin, MachineDeskMixin,
                 MergeTrainMixin, FinishedHoldMixin, QuietTimeMixin,
-                BuilderTrialMixin):
+                BuilderTrialMixin, CardFlowMixin):
     def __init__(
         self,
         observer: Optional["DaemonObserver"] = None,
@@ -9867,7 +9868,14 @@ class BobDaemon(BoardVerbsMixin, CardSizeMixin, IssueVerbsMixin,
             state = self._session_states.get(sid)
             if state is None or state.get("state") != "waiting":
                 continue
-            question = self._clamped_reading(raw)
+            try:
+                question = self._clamped_reading(raw)
+            except Exception:
+                # A damaged question costs the question, never its session.
+                session_store.set_aside(self._sessions_path,
+                                        [f"{sid[:25]} (its question)"],
+                                        what="question")
+                continue
             if question:
                 self._pending_questions[sid] = question
         if self._pending_questions:

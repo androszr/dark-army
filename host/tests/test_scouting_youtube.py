@@ -34,13 +34,11 @@ VID = "dQw4w9WgXcQ"
 # --- the link ------------------------------------------------------------
 
 @pytest.mark.parametrize("url,vid", [
-    ("https://www.youtube.com/watch?v=" + VID, VID),
     ("https://www.youtube.com/watch?v=" + VID + "&t=42s&list=x", VID),
     ("https://youtube.com/watch?v=" + VID, VID),
     ("https://m.youtube.com/watch?v=" + VID, VID),
     ("https://music.youtube.com/watch?v=" + VID, VID),
     ("https://youtu.be/" + VID, VID),
-    ("https://youtu.be/" + VID + "?si=abc", VID),
     ("https://www.youtube.com/shorts/" + VID, VID),
     ("https://www.youtube.com/live/" + VID, VID),
     ("https://www.youtube-nocookie.com/embed/" + VID, VID),

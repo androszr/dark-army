@@ -4065,6 +4065,9 @@ class BoardStore(KnowledgeStoreMixin, LifecycleStoreMixin, OutcomeStoreMixin,
         starting over). No `revision` step: it is Dark Army's record, not a
         person's edit.
 
+        A change to stopped or landed is also written down as a moment on the
+        card's way to main (`flow_history`).
+
         A landed merge (`merged`) also stamps `reviewed_at` on an agent's
         close that is not yet stamped: MERGE is a person's press on a card
         they have looked at, so the close no longer waits for a separate
@@ -4076,14 +4079,26 @@ class BoardStore(KnowledgeStoreMixin, LifecycleStoreMixin, OutcomeStoreMixin,
         note = "" if not state else str(note or "")[:self.MAX_MERGE_NOTE_CHARS]
         now = time.time()
         with self._lock:
+            before = self._conn.execute(
+                "SELECT id, root, title, merge_state FROM cards WHERE id = ?",
+                (str(card_id),)).fetchone()
             cur = self._conn.execute(
                 "UPDATE cards SET merge_state = ?, merge_note = ?,"
                 " reviewed_at = CASE WHEN ? = 'merged' AND closed_by != ''"
                 "  AND reviewed_at IS NULL THEN ? ELSE reviewed_at END,"
                 " updated_at = ? WHERE id = ? AND column_name = 'done'",
                 (state, note, state, now, now, str(card_id)))
-            self._conn.commit()
             changed = cur.rowcount
+            # A moment on a change of state, not on every call: a press clears
+            # the state first, and `merged` is recorded again and again. In a
+            # SAVEPOINT, so a failed note leaves the merge record standing.
+            if changed and state and state != before["merge_state"]:
+                kind = "flow_merged" if state == "merged" else "flow_merge_stopped"
+                self._lifecycle_try(
+                    self._flow_moment_locked, dict(before), kind, now, "merge",
+                    f"{kind}:{before['id']}:{now!r}",
+                    "" if state == "merged" else state)
+            self._conn.commit()
         if not changed:
             return None, "that card is gone or not in Done"
         return self.get(card_id), "recorded"
