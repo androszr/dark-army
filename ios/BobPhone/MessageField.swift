@@ -629,7 +629,7 @@ struct MessageField: View {
                                 .contentShape(Rectangle())
                         }
                         .buttonStyle(.plain)
-                        .accessibilityHint(chip.question)
+                        .accessibilityHint(CommRules.phraseAbout(chip.question))
                     }
                 }
                 .background(RoundedRectangle(cornerRadius: Look.Radius.option, style: .continuous)

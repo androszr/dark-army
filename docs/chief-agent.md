@@ -1880,7 +1880,9 @@ The person often talks to him from the Claude app, where the queue is not
 drawn (`plans/2026-12-22-waiting-command.md`). `/waiting`
 (`.claude/skills/waiting/SKILL.md`, `disable-model-invocation: true`, this
 checkout only, never in the agent pack), or any line asking what waits, makes
-him call `dark_army_waiting` with `action` `show`, `more` or `answer`.
+him call `dark_army_waiting` with `action` `show`, `more` or `answer`. In his
+chat on the Mac and the iPhone it is also the second row of the "/" list, sent
+at one press (`docs/comm-composer.md`).
 **There is no field for an answer.** `ChiefWaitingMixin`
 (`daemon_chief_waiting.py`, the pure half in `chief_waiting.py`) serves his
 session alone, proved by the channel's secret.
