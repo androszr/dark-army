@@ -430,12 +430,12 @@ def test_phone_tab_is_named_cases():
 
 def test_usage_report_rows_are_navigation_links_not_inline_sections():
     view = _read(USAGE_VIEW)
-    assert view.count("NavigationLink") == 2
+    assert view.count("NavigationLink") == 3
     code = re.sub(r"//[^\n]*", "", view)
     links = list(re.finditer(
         r"\bNavigationLink(?:\([^\n]*?\))?\s*\{\s*(\w+)\(", code))
     assert [m.group(1) for m in links] == [
-        "PhoneAgentReport", "PhoneLifecycleReport"]
+        "CostsView", "PhoneAgentReport", "PhoneLifecycleReport"]
     assert view.count("PhoneAgentReport(client:") == 1
     assert view.count("PhoneLifecycleReport(client:") == 1
 

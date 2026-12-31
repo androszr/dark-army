@@ -22,6 +22,8 @@ struct Snapshot: Decodable {
     /// The Mac's fleet cost and tokens, read verbatim. Absent decodes as
     /// no figures — nil, never zero.
     var fleetFigures = FleetFigures()
+    /// Today's spend at list prices, the Mac's own figure.
+    var spend = SpendSection()
     var agents = Agents()
     var board = Board()
     var collaboration: Collaboration?
@@ -114,6 +116,7 @@ struct Snapshot: Decodable {
         case generatedAt = "generated_at"
         case counts, agents, board, notifications, permissions, devices, collaboration
         case fleetFigures = "fleet_figures"
+        case spend
         case enrollment, inbox, security, mission, power, vitals, rebuild, review, flags, accounts
         case maintenance, magpie, factory
         case needsYou = "needs_you"
@@ -129,6 +132,7 @@ struct Snapshot: Decodable {
         generatedAt = c.value(.generatedAt, 0)
         counts = c.value(.counts, Counts())
         fleetFigures = c.value(.fleetFigures, FleetFigures())
+        spend = c.value(.spend, SpendSection())
         agents = c.value(.agents, Agents())
         board = c.value(.board, Board())
         collaboration = c.maybe(.collaboration)
@@ -173,6 +177,7 @@ struct Snapshot: Decodable {
         case needs_you
         case fleet_activity
         case work_road
+        case spend
     }
 
     /// Take one section, named on the wire, from the picture already held.
@@ -208,6 +213,7 @@ struct Snapshot: Decodable {
         case .local_model: localModel = held.localModel
         case .fleet_activity: fleetActivity = held.fleetActivity
         case .work_road: workRoad = held.workRoad
+        case .spend: spend = held.spend
         }
         return true
     }
@@ -1815,6 +1821,39 @@ struct Counts: Decodable {
     init() {}
 }
 
+/// The `spend` section (`spend_today.py`): today's spend priced from every
+/// recorded turn at list prices. Absent decodes unavailable.
+struct SpendSection: Decodable, Equatable {
+    var available = false
+    /// Nil when today has turns but none could be priced.
+    var todayUsd: Double? = nil
+    var todayTurns = 0
+    /// Today's records are still being read: the figure can still rise.
+    var counting = false
+
+    enum CodingKeys: String, CodingKey {
+        case available, counting
+        case todayUsd = "today_usd"
+        case todayTurns = "today_turns"
+    }
+
+    init(available: Bool = false, todayUsd: Double? = nil, todayTurns: Int = 0,
+         counting: Bool = false) {
+        self.available = available
+        self.todayUsd = todayUsd
+        self.todayTurns = todayTurns
+        self.counting = counting
+    }
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        available = c.value(.available, false)
+        todayUsd = c.maybe(.todayUsd)
+        todayTurns = c.value(.todayTurns, 0)
+        counting = c.value(.counting, false)
+    }
+}
+
 /// The live fleet's cost and tokens, as the Mac composed them
 /// (`fleet_figures`). Every figure is optional: a missing key is unknown,
 /// never zero. `costMeasured` / `costRows` ride along so a reader can see
@@ -2771,9 +2810,11 @@ struct QueueLine: Decodable, Equatable {
     var queueLimit = 0
     var taken = 0
     var places = 0
+    /// Queued cards that only wait on others; `queued` does not count them.
+    var waiting = 0
 
     enum CodingKeys: String, CodingKey {
-        case project, root, queued, taken, places
+        case project, root, queued, taken, places, waiting
         case queueLimit = "queue_limit"
     }
 
@@ -2785,16 +2826,19 @@ struct QueueLine: Decodable, Equatable {
         queueLimit = c.value(.queueLimit, 0)
         taken = c.value(.taken, 0)
         places = c.value(.places, 0)
+        waiting = c.value(.waiting, 0)
     }
 
     init(project: String = "", root: String = "", queued: Int = 0,
-         queueLimit: Int = 0, taken: Int = 0, places: Int = 0) {
+         queueLimit: Int = 0, taken: Int = 0, places: Int = 0,
+         waiting: Int = 0) {
         self.project = project
         self.root = root
         self.queued = queued
         self.queueLimit = queueLimit
         self.taken = taken
         self.places = places
+        self.waiting = waiting
     }
 }
 
@@ -3010,6 +3054,9 @@ struct Board: Decodable {
     /// Whether this Mac serves the sealed `history_insights` read. Absent
     /// means **false**: the History screen draws no insights section.
     var historyInsightsSupported = false
+    /// Whether this Mac serves the sealed `costs` read. Absent means
+    /// **false**: the spend line is plain text and opens nothing.
+    var costsSupported = false
     /// Whether this Mac stamps `run_figures` — cost so far, working minutes,
     /// live context, attempts — on every card that has had a run. Absent
     /// means **false**: an older Mac sends no key, and the figures line on
@@ -3291,6 +3338,7 @@ struct Board: Decodable {
         case lifecycleAllSupported = "lifecycle_all_supported"
         case historyWeekSupported = "history_week_supported"
         case historyInsightsSupported = "history_insights_supported"
+        case costsSupported = "costs_supported"
         case runFiguresSupported = "run_figures_supported"
         case dependenciesSupported = "dependencies_supported"
         case liveActivitySupported = "live_activity_supported"
@@ -3401,6 +3449,7 @@ struct Board: Decodable {
         lifecycleAllSupported = c.value(.lifecycleAllSupported, false)
         historyWeekSupported = c.value(.historyWeekSupported, false)
         historyInsightsSupported = c.value(.historyInsightsSupported, false)
+        costsSupported = c.value(.costsSupported, false)
         runFiguresSupported = c.value(.runFiguresSupported, false)
         dependenciesSupported = c.value(.dependenciesSupported, false)
         liveActivitySupported = c.value(.liveActivitySupported, false)

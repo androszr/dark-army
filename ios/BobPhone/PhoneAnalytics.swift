@@ -633,6 +633,15 @@ final class PhoneAnalytics {
         ])
     }
 
+    /// A row, a range or a way out pressed on the Costs pages. Words from
+    /// closed lists only, never an amount or a name.
+    func costsPressed(verb: String, level: String?, role: String?, range: String) {
+        var props: [String: PhoneAnalyticsValue] = ["verb": .word(verb), "range": .word(range)]
+        if let level { props["level"] = .word(level) }
+        if let role { props["role"] = .word(role) }
+        track("phone_costs_pressed", props)
+    }
+
     /// The same choice made on the Dashboard's strip.
     func dashboardProjectChosen(scope: String) {
         track("phone_board_project_chosen", [

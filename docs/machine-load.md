@@ -120,6 +120,29 @@ taking `main` in conflicts with one, keep `main`'s side and fit the card to it.
   30 times a second, 23% of the window's work.
 - **A closed Settings window is empty**, and the list published for Lead Agents
   is looked at 2 s after a setting moved but 15 s after any other live update.
+- **On the phone, a clock never stands around a list.** A `TimelineView`
+  that encloses a `List` whose rows hold clocks of their own locks SwiftUI's
+  layout on every update. How often it ticks does not matter: Needs you had
+  one 5 s clock, and with 11 made-up entries the tap took 10,199 ms and every
+  answer from the Mac 4,515 ms; with the clock beside the list the tap from
+  a drawn Dashboard took 168 ms and an answer 9 ms (30 Dec 2026, simulator,
+  optimised build). The clock stands
+  behind the list and writes state only when what it reads has changed
+  (`StandingWatch` in `NeedsYouView.swift`). A fixed start in place of `.now`
+  does not help. No page is an exception. Agents' one clock was a 10 s one and
+  its rows hold none but the line shown during a pull, and that was enough:
+  with 22 made-up agents, 11 s pulled and at rest took 32,726 million
+  instructions with the clock around the list and 336 million with it beside,
+  and an unchanged answer while pulled 2,228 and 25 million (31 Dec 2026,
+  simulator, optimised build; three fresh starts after, two before). The first time the line appears in a freshly
+  started app is still heavy, 3,268 million before and 2,350 after; a second
+  appearance took 2,378 and 232. That the rest is a one-off first draw is an
+  inference from those two readings, not profiled. A view body count does not
+  see this fault, so instructions are counted:
+  `PhoneInboxTests.testMixedListRendersAtAccessibilityXXXL` for an unchanged
+  answer on Needs you, and
+  `AgentsListDrawnTests.testAnAbandonedAgentAndAnAbandonedLeadReachADrawnRow`
+  for an Agents list pulled a second time.
 - **A quiet phone check-in is one short line.** Moving figures travel together
   twice a minute and a board that did not change is not prepared again: under
   300 bytes quiet, under 70,000 for one changed agent

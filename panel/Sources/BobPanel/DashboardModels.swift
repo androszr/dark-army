@@ -164,10 +164,10 @@ struct FleetFigures: Decodable, Equatable {
     }
 }
 
-/// The `spend` section (`spend_today.py`, loopback-only): today's spend
-/// priced from every recorded turn at API prices, and the last five local
-/// days, oldest first. `available` is stated by the daemon; absent decodes
-/// false and the spend tile falls back to `fleet_figures`.
+/// The `spend` section (`spend_today.py`): today's spend priced from every
+/// recorded turn at list prices, and the last five local days, oldest first.
+/// `available` is stated by the daemon; absent decodes false and the spend
+/// tile is a dash.
 struct SpendSection: Decodable, Equatable {
     struct Day: Decodable, Equatable {
         var day = ""
@@ -626,8 +626,6 @@ enum DashboardRules {
         let line: String
         /// The last five local days, oldest first; empty draws no sparkline.
         let bars: [Double]
-        /// Not today's figure: nothing has been composed for today.
-        var live = false
         /// Nothing measured: the tile is drawn as empty.
         var empty: Bool { value == "—" }
     }
@@ -642,12 +640,12 @@ enum DashboardRules {
         n >= 1000 ? String(format: "%.1fk turns", Double(n) / 1000) : "\(n) turns"
     }
 
-    /// Today's spend at API prices (`spend`), with the five-day sparkline.
+    /// Today's spend at list prices (`spend`), with the five-day sparkline.
     /// Never the live fleet's running total (`fleet_figures`): that is a
     /// different figure, and larger, so without today's the tile is a dash.
-    static func spend(_: FleetFigures, section: SpendSection = SpendSection()) -> Spend {
+    static func spend(_ section: SpendSection = SpendSection()) -> Spend {
         guard section.available else {
-            return Spend(value: "—", line: "still counting", bars: [], live: true)
+            return Spend(value: "—", line: "still counting", bars: [])
         }
         let bars = section.days.map(\.costUsd)
         guard let today = section.todayUsd else {
@@ -656,7 +654,7 @@ enum DashboardRules {
             return Spend(value: "—", line: line, bars: bars)
         }
         let line = section.counting ? "still counting"
-            : "API-priced · " + turns(section.todayTurns)
+            : "list prices · " + turns(section.todayTurns)
         return Spend(value: money(today), line: line, bars: bars)
     }
 }

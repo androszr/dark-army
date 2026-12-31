@@ -5817,6 +5817,9 @@ extension PhoneClient {
     func heldHistoryWeek() -> HistoryWeekReport? {
         readMemo.held(ReadMemo.key("history_week"))
     }
+    func heldCosts(range: String) -> CostReport? {
+        readMemo.held(ReadMemo.key("costs", ["range": range]))
+    }
     func heldHistoryInsights(range: String) -> Insights.Report? {
         readMemo.held(ReadMemo.key("history_insights", ["range": range]))
     }
@@ -5865,6 +5868,32 @@ extension PhoneClient {
         guard let decoded = try? JSONDecoder().decode(HistoryWeekReport.self, from: answer.body)
         else { return nil }
         readMemo.hold(decoded, for: ReadMemo.key("history_week"))
+        return decoded
+    }
+
+    /// Where the money went — `historyWeek`'s shape and rule: a **read** on
+    /// the sealed home/away route, asked only when the Costs page appears,
+    /// changes range or is pulled, never on the poll, the background refresh
+    /// or a widget.
+    func costs(range: String) async -> CostReport? {
+        guard let record, !backgroundRun else { return nil }
+        let body: [String: Any] = ["range": range]
+        let answer: RelayChannel.Answer?
+        if knowsItIsAway, let channel {
+            answer = await channel.request(kind: "costs", body: body,
+                                           timeout: Self.relayLegCap)
+        } else if let home = homeChannel {
+            answer = await home.request(kind: "costs", body: body,
+                                        host: record.host, port: record.port,
+                                        timeout: 15)
+        } else { return nil }
+        guard record.token == self.record?.token, let answer,
+              answer.failure.isEmpty, answer.status == 200 else { return nil }
+        guard let decoded = try? JSONDecoder().decode(CostReport.self, from: answer.body)
+        else { return nil }
+        if decoded.available {
+            readMemo.hold(decoded, for: ReadMemo.key("costs", ["range": range]))
+        }
         return decoded
     }
 

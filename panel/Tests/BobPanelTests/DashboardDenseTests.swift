@@ -397,21 +397,6 @@ final class DashboardDenseTests: XCTestCase {
         XCTAssertTrue(DashboardDense.landed([card]).isEmpty)
     }
 
-    func testTheSpendCellNeverReadsAsAWindowTotal() {
-        let day = DashboardRules.spend(FleetFigures(), section: SpendSection(
-            available: true, todayUsd: 3, todayTurns: 9,
-            days: [.init(day: "a", costUsd: 1), .init(day: "b", costUsd: 3)]))
-        XCTAssertTrue(DashboardRules.spend(FleetFigures()).live)
-        let live = DashboardRules.Spend(value: "$4.00", line: "live sessions only",
-                                    bars: [], live: true)
-        func line(_ spend: DashboardRules.Spend) -> String {
-            DashboardDense.cells(waiting: 0, elsewhere: 0, anyWaiting: false, sessions: 0,
-                                 helpers: 0, review: 0, spend: spend, gauges: [],
-                                 narrowed: false)[3].subtitle
-        }
-        XCTAssertEqual(line(day), "today · 2d")
-        XCTAssertEqual(line(live), "live only")
-    }
 
     // MARK: - rules
 

@@ -137,6 +137,8 @@ final class DaemonClient: ObservableObject {
     /// seen before shows at once while it is read again (`historyHeld`'s rule
     /// and limit).
     var insightsHeld: [(key: String, report: Insights.Report, at: Date)] = []
+    /// The Costs page's last answer per range (`CostsPage.swift`).
+    var costsHeld: [String: CostReport] = [:]
     /// The History page's narrow feed (`HistoryFeed`): the page observes
     /// this, never the client.
     lazy var historyFeed = HistoryFeed(client: self)
@@ -446,6 +448,7 @@ final class DaemonClient: ObservableObject {
         usage = []
         historyHeld = []
         insightsHeld = []
+        costsHeld = [:]
         historyLoad = .idle
         insightsLoad = .idle
     }

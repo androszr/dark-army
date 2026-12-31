@@ -36,6 +36,9 @@ final class BoardLinesTests: XCTestCase {
         let facts = BoardProjectFacts.read("alpha", board: board, report: { $0 },
                                            planned: { _ in true })
         XCTAssertEqual(facts.words, "1 working \u{00B7} 3 of 20 queued")
+        var waiting = facts
+        waiting.figures?.waiting = 5
+        XCTAssertEqual(waiting.words, "1 working \u{00B7} 3 of 20 queued \u{00B7} 5 waiting")
         XCTAssertEqual(facts.root, "/w/alpha")
         XCTAssertEqual(facts.planned, 0)
         XCTAssertEqual(facts.report, "/w/alpha")

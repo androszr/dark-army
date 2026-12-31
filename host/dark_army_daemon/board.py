@@ -332,6 +332,23 @@ LIVE_RUN_DELETE_REFUSAL = (
     "This card still has a live run — stop it first, then delete the card.")
 
 
+def queue_full_refusal(project: str, count: int,
+                       waiting: bool) -> "board_queue.QueueFull":
+    """The one sentence a full queue answers with, on every screen. `count`
+    is the real number, which may be above the limit."""
+    if waiting:
+        words = (f"{project} has no room for another waiting card: {count} "
+                 "queued cards already wait for other cards, and the limit is "
+                 f"{MAX_WAITING_PER_PROJECT} for each project. Room comes "
+                 "when one no longer has to wait or is taken out of the queue.")
+    else:
+        words = (f"{project} has no free place in its queue: {count} cards "
+                 "are queued and ready to start, and the limit is "
+                 f"{MAX_QUEUED_PER_PROJECT} for each project. A place comes "
+                 "free when one starts or is taken out of the queue.")
+    return board_queue.QueueFull(words, waiting)
+
+
 def has_live_run(card) -> bool:
     """Whether `card` has an assistant on it, starting up or planning it."""
     card = card or {}
@@ -376,7 +393,9 @@ def live_run_clear_refusal(n: int) -> str:
 #: `board_reset`'s clear-never-set precedent.
 QUEUE_STATES = ("", "queued")
 
-#: How many cards one project may hold in its queue. Refused at the store, so
+#: How many cards that are ready to start one project may hold in its queue.
+#: Cards waiting on another card are counted apart
+#: (`MAX_WAITING_PER_PROJECT`). Refused at the store, so
 #: every route inherits it. Past twenty queued cards a person is batching, and
 #: Backlog is the surface for a batch — the queue is a live pipeline, not a
 #: second backlog. It also sizes the press that walks a whole Backlog
@@ -384,6 +403,10 @@ QUEUE_STATES = ("", "queued")
 #: (`START_PROJECT_MAX_LINES`) and the ordinal words for a place in the line
 #: (`daemon._ORDINALS`): move those with it.
 MAX_QUEUED_PER_PROJECT = 20
+
+#: How many queued cards of one project may wait on other cards at once. A
+#: waiting card cannot start, so it uses none of the places above.
+MAX_WAITING_PER_PROJECT = 20
 
 #: How many cards one batch press may hand one session (`refine_cards`; the
 #: batch-implement sibling shares it). It bounds one batch interview, not the
@@ -1774,7 +1797,7 @@ class BoardStore(KnowledgeStoreMixin, LifecycleStoreMixin, OutcomeStoreMixin,
         self._path = Path(path)
         self._conn: Optional[sqlite3.Connection] = None
         # Reentrant, so a verb can hold it across its own read-then-write
-        # while still calling `get`/`queued_count`, which
+        # while still calling `get`/`queued_counts`, which
         # each take it too. `update` and `bind_session` rely on that: the
         # daemon calls them from the executor while a person's drag lands on
         # the loop, and a read outside the lock let `bind_session` overwrite
@@ -2806,15 +2829,18 @@ class BoardStore(KnowledgeStoreMixin, LifecycleStoreMixin, OutcomeStoreMixin,
                 (str(card_id), str(words)))
         return bool(cur.rowcount)
 
-    def queued_count(self, project: str) -> int:
-        """How many cards this project already holds. `MAX_QUEUED_PER_PROJECT`
-        is refused at the store, so the caller asks here rather than counting a
-        list it fetched a moment ago."""
+    def queued_counts(self, project: str, waiting_ids=()) -> tuple:
+        """`(ready, waiting)`: this project's queued cards, split by whether
+        the id is in `waiting_ids`. The daemon judges who waits (the store
+        knows nothing about sessions); the store counts, under its own lock,
+        who is queued."""
         with self._lock:
-            row = self._conn.execute(
-                "SELECT COUNT(*) FROM cards WHERE queue_state = 'queued'"
-                " AND project = ?", (str(project or ""),)).fetchone()
-        return int(row[0]) if row else 0
+            rows = self._conn.execute(
+                "SELECT id FROM cards WHERE queue_state = 'queued'"
+                " AND project = ?", (str(project or ""),)).fetchall()
+        wanted = set(waiting_ids or ())
+        waiting = sum(1 for row in rows if row[0] in wanted)
+        return len(rows) - waiting, waiting
 
     def done_since(self, since: float, limit: int = 50) -> list:
         """Recently finished cards, newest first. The board snapshot carries
@@ -3312,7 +3338,8 @@ class BoardStore(KnowledgeStoreMixin, LifecycleStoreMixin, OutcomeStoreMixin,
             return None, refusal
         return card, ""
 
-    def update(self, card_id: str, fields: dict, *, bump: bool = True) -> tuple:
+    def update(self, card_id: str, fields: dict, *, bump: bool = True,
+               waiting_ids=None) -> tuple:
         """Change some of a card's fields. `(card_or_None, detail)`.
 
         `bump=False` is **Dark Army's own move**, and it is daemon-internal: no
@@ -3325,6 +3352,11 @@ class BoardStore(KnowledgeStoreMixin, LifecycleStoreMixin, OutcomeStoreMixin,
         `REVISED_COLUMNS`' own docstring says it avoids. It never suppresses
         a write, only the counter.
 
+        `waiting_ids` are the ids the daemon knows to be waiting on another
+        card, read only when this write joins a queue: it picks which of the
+        two limits the card is counted against. None means nothing is known to
+        wait.
+
         Only the named columns are written. That is the forward-compatibility
         half of the contract: a build that does not know about a column cannot
         blank it by writing a whole row it composed itself.
@@ -3336,10 +3368,11 @@ class BoardStore(KnowledgeStoreMixin, LifecycleStoreMixin, OutcomeStoreMixin,
         longer exists. `_lock` is reentrant, so the `get` calls inside are fine.
         """
         with self._lock:
-            return self._update_locked(card_id, fields, bump=bump)
+            return self._update_locked(card_id, fields, bump=bump,
+                                       waiting_ids=waiting_ids)
 
     def _update_locked(self, card_id: str, fields: dict, *,
-                       bump: bool = True) -> tuple:
+                       bump: bool = True, waiting_ids=None) -> tuple:
         current = self.get(card_id)
         if current is None:
             return None, "no such card"
@@ -3483,9 +3516,12 @@ class BoardStore(KnowledgeStoreMixin, LifecycleStoreMixin, OutcomeStoreMixin,
             # *joining* the queue, so a re-stamp of a card already in it can
             # never be refused by the count it is itself part of.
             project = str(updates.get("project", current.get("project")) or "")
-            if self.queued_count(project) >= MAX_QUEUED_PER_PROJECT:
-                return None, (f"{project} already has "
-                              f"{MAX_QUEUED_PER_PROJECT} cards queued")
+            waits = current["id"] in set(waiting_ids or ())
+            ready, waiting = self.queued_counts(project, waiting_ids or ())
+            count, limit = ((waiting, MAX_WAITING_PER_PROJECT) if waits
+                            else (ready, MAX_QUEUED_PER_PROJECT))
+            if count >= limit:
+                return None, queue_full_refusal(project, count, waits)
             # A re-queue cannot inherit a stale rank if a clear path was
             # ever missed. Belt and braces on join.
             updates.setdefault("queue_rank", None)
@@ -4433,7 +4469,7 @@ class BoardStore(KnowledgeStoreMixin, LifecycleStoreMixin, OutcomeStoreMixin,
 
         A **queued** card may be split: every stage takes its place in the
         queue (`queue_state`, `queued_at`, `queue_rank`) in the same
-        transaction, so the queue may pass `MAX_QUEUED_PER_PROJECT` by at most
+        transaction, so the ready cards may pass `MAX_QUEUED_PER_PROJECT` by at most
         five — the stages of one press. `refine_state` is cleared, the
         splitting session's `refine_session_id` stays."""
         stages = list(stages or [])
@@ -5087,7 +5123,7 @@ class BoardStore(KnowledgeStoreMixin, LifecycleStoreMixin, OutcomeStoreMixin,
         Append → `tail_key + 1e-3`, never `+ 1.0`: a one-second step on
         an enqueue stamp can land up to a second in the future, and a
         Start in that window would jump the card just put last. A
-        millisecond step cannot: the cap is 8, 8 ms is still inside one
+        millisecond step cannot: even a few dozen are still inside one
         human gesture, and a later Start carries a later stamp.
         """
         if not others:

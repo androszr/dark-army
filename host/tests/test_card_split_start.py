@@ -292,7 +292,7 @@ async def test_the_stages_may_pass_a_full_queue(world, launches):
     made, words = await world.d.split_card_by_session(
         "s2", world.stages(3, steps=3))
     assert made, words
-    assert world.store.queued_count("bob") == MAX_QUEUED_PER_PROJECT + 2
+    assert world.store.queued_counts("bob") == (MAX_QUEUED_PER_PROJECT + 2, 0)
 
 
 @pytest.mark.asyncio
@@ -304,7 +304,7 @@ async def test_a_full_queue_refuses_and_opens_nothing(world, launches):
     card = big(world)
     world.d._slot_refusal = lambda *a, **k: False
     ok, detail = await press(world, card)
-    assert not ok and "cards queued" in detail
+    assert not ok and "no free place in its queue" in detail
     assert len(launches) == 0
     assert world.get(card["id"])["refine_state"] == ""
 

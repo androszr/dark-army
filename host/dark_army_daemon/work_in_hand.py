@@ -193,8 +193,7 @@ def _drain_order(queued: list) -> list:
     placed = []
     for project, rows in lines.items():
         held = {str(c.get("id") or "") for c in rows
-                if any(isinstance(e, dict) and not e.get("met")
-                       for e in c.get("dependencies") or ())}
+                if board_queue.waits_on_a_card(c)}
         line = board_queue.line_order(
             rows, held, lambda c: c.get("queue_ready") is False)
         since = _number(line[0][0].get("queued_at"))
@@ -286,6 +285,26 @@ def _ready(cards: list, rows: dict, coordinating: dict, wanted: set) -> list:
     return out
 
 
+def _full_queue(cards: list, ready: list) -> int:
+    """The limit a ready row's Start would meet, 0 when none would: each row
+    is judged against its own kind's limit, waiting or ready."""
+    queued: dict = {}
+    waits: dict = {}
+    for card in cards:
+        waits[str(card.get("id") or "")] = board_queue.waits_on_a_card(card)
+        if card.get("queue_state") == "queued":
+            key = (_text(card.get("project")),
+                   board_queue.waits_on_a_card(card))
+            queued[key] = queued.get(key, 0) + 1
+    for row in ready:
+        waiting = waits.get(str(row.get("card_id") or ""), False)
+        limit = (board.MAX_WAITING_PER_PROJECT if waiting
+                 else board.MAX_QUEUED_PER_PROJECT)
+        if queued.get((row.get("project", ""), waiting), 0) >= limit:
+            return limit
+    return 0
+
+
 def _planning(cards: list, rows: dict, coordinating: dict) -> list:
     out = []
     for card in cards:
@@ -351,14 +370,7 @@ def compose(facts: dict) -> dict:
     ready = _ready(cards, rows, coordinating, set(facts.get("wanted") or ()))
     planning = _planning(cards, rows, coordinating)
 
-    per_project: dict = {}
-    for card in cards:
-        if card.get("queue_state") == "queued":
-            project = _text(card.get("project"))
-            per_project[project] = per_project.get(project, 0) + 1
-    full = board.MAX_QUEUED_PER_PROJECT if any(
-        per_project.get(r.get("project", ""), 0)
-        >= board.MAX_QUEUED_PER_PROJECT for r in ready) else 0
+    full = _full_queue(cards, ready)
 
     body = {
         "needs": needs[:NEEDS_ROWS],
