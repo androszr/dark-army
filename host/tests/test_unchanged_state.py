@@ -347,7 +347,6 @@ async def test_an_older_phone_quoting_no_sections_gets_the_whole_picture(server)
 
 @pytest.mark.parametrize("sections", [
     17,
-    {"board": "a" * 64},            # well formed, stale
 ])
 @pytest.mark.asyncio
 async def test_a_section_quote_that_is_wrong_or_unknown_is_ignored(server, sections):

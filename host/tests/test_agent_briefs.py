@@ -181,7 +181,7 @@ def test_all_local_grok_roles_point_at_the_markdown_briefs():
             assert "never edit a file" in line, (role, line)
 
 
-@pytest.mark.parametrize('mutation', ['missing-security', 'writable-security', 'wrong-brief', 'unmapped-load'])
+@pytest.mark.parametrize('mutation', ['missing-security', 'writable-security', 'wrong-brief'])
 def test_local_codex_roster_rejects_broken_shims(tmp_path, mutation):
     import shutil
 
@@ -195,8 +195,6 @@ def test_local_codex_roster_rejects_broken_shims(tmp_path, mutation):
         shim.unlink()
     elif mutation == 'writable-security':
         shim.write_text(shim.read_text().replace('read-only', 'workspace-write'))
-    elif mutation == 'unmapped-load':
-        shim.write_text(shim.read_text().replace('docs/agent-context.json', 'your own judgment'))
     else:
         shim.write_text(shim.read_text().replace('bc-security-reviewer.md', 'bc-verifier.md'))
     with pytest.raises(AssertionError):

@@ -235,7 +235,9 @@ handler's `ps` listing is read with the bad bytes replaced.
 > (`tools/permission_hold_livefire.py`, which **a CLI bump re-runs**). Not
 > universal: `awaitAutomatedChecksBeforeDialog` awaits the hooks *before*
 > the dialog on the `requestDialog` branch and in the **async-subagent
-> spawn** context, so **an ask raised inside a subagent is never held**.
+> spawn** context. **A helper's ask is held all the same** (*A helper's ask*,
+> below): Claude's helpers send the parent's `session_id` beside their own
+> `agent_id`.
 > Bounds: 3s per socket op, a 2s poll, an **1800s** deadline under the
 > `"timeout": 1860` on the hook entry — **the two move together or not at
 > all**, a raised deadline under the old timeout capping the hold silently
@@ -251,7 +253,8 @@ handler's `ps` listing is read with the bad bytes replaced.
 > a Claude-shaped `hookSpecificOutput` is not Grok's stdout contract;
 > Grok's hooks file carries no `timeout` key at all (`grok_hooks_config()`
 > strips it); Codex asks arrive by its PermissionRequest
-> (`docs/cli-permission-modes.md`). Refused for a **subagent's ask**, for
+> (`docs/cli-permission-modes.md`). Refused for an ask whose `session_id` is
+> **a child's own** (Grok, Codex), for
 > **AskUserQuestion**, for a session with a **live channel that proves its asks**, for a session
 > Dark Army has no state for, and for a **request id already open** — a refused
 > hold still runs the ordinary `permission` event, so the row goes to
@@ -273,6 +276,34 @@ reading programs with no heredoc passes, as does a `boxed_browser.py` call with
 no `sandbox-exec` of its own. It reads the typed command alone: it cannot see a
 script written with the Write tool or one already on disk. It is a pointer,
 not a wall, and any error allows.
+
+## A helper's ask
+
+A broker row with an `agent_id` (clamped, `subagent_watch.SAFE_ID`, else none;
+never published) is one helper's own dialog. It is held like the session's own,
+several stand side by side, and nothing another helper or the main thread does
+removes it: it evicts nothing, is evicted by nothing, and `_reap_permissions`
+skips it whole. While one is open the row reads `waiting`
+(`docs/session-state-contract.md`, *A helper's question stays*).
+
+**What ends it** (`_end_helper_ask`, on the loop, counted as
+`helper_ask_ended`): the verdict is collected (`here`); its own record, the
+helper's transcript (`subagent_watch.ask_call`), no longer shows the call open
+(`elsewhere`); the parent recorded its return after the ask
+(`BackgroundSpawns.returned`, `helper_ended`; a parked note is no return);
+the session is forgotten or starts again other than by a compaction
+(`session_ended`). The transcript is read by the regular pass, at once after an
+event of the same helper. A row never matched to a call keeps the older
+limits (the script stopped polling, the hold ran out, or that helper's
+`subagent_stop` or a later tool call past `HOOK_PROMPT_SIBLING_GRACE_SECONDS`;
+`no_record`). Silence alone ends nothing.
+
+**Terminal-only.** Once a verdict can no longer reach the script (no claim, the
+poll lapsed or `hold_until` passed) the row stays, publishes
+`answerable: false` with "Answer this in its terminal. Dark Army can no longer
+answer it from here.", a press is refused in those words and a verdict staged
+but never collected is thrown away. It still holds back Rebuild & restart, and
+a restart of Dark Army still loses the row.
 
 ## Who may write an ask
 

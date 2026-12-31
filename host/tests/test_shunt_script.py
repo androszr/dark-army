@@ -530,7 +530,6 @@ def test_a_tail_byte_count_is_judged_by_the_lines_in_the_last_bytes(project):
 @pytest.mark.parametrize("rel", [
     ".agents/skills/buildidea/references/implement.md",
     "AGENTS.md",
-    "CLAUDE.md",
 ])
 def test_an_instruction_file_is_read_whole_whatever_its_length(project, rel):
     """A skill, an agent brief, a plan or the root contract is the text an

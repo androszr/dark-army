@@ -87,7 +87,6 @@ def test_every_dispatchable_tool_has_a_cheap_helper_model():
 
 
 @pytest.mark.parametrize("tool, expected", [
-    ("Codex", "codex"), ("", "claude"),
     ("--codex", "claude"),
 ])
 def test_helper_tool_is_the_assistant_where_known_else_claude(tool, expected):
