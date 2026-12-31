@@ -23,9 +23,10 @@ logger = logging.getLogger("dark-army")
 
 #: Keys that mean nothing once the writing process is gone. The first line
 #: is never written; all are dropped from an older file on read.
-_PROCESS_ONLY = ("last_event_monotonic", "wait_stood_monotonic")
+_PROCESS_ONLY = ("last_event_monotonic", "wait_stood_monotonic",
+                 "under_ask")
 _DROPPED_ON_READ = ("pid", "last_event_monotonic", "wait_stood_monotonic",
-                    "async_park_at")
+                    "async_park_at", "under_ask")
 
 _UNREADABLE = (FileNotFoundError, json.JSONDecodeError, OSError, ValueError)
 
