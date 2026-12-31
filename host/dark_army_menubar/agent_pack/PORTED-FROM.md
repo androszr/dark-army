@@ -22,8 +22,8 @@ read-back treat "no `aps-environment`, no keychain group" as consistent.
 starter-pack. It is Cloudflare's `security-audit-skill`
 (https://github.com/cloudflare/security-audit-skill, MIT) at the commit
 `template/.claude/skills/security-audit/upstream-pin.json` names. A re-port of
-starter-pack must leave that folder, the pin and the adapter `SKILL.md` beside
-it alone.
+starter-pack must leave that folder, the pin, and the adapter `SKILL.md` and
+Dark Army's own `OWN-CHECKS.md` beside it alone.
 
 `template/.claude/skills/taste/` is **not** from starter-pack. It is Dark
 Army's own, adapted from the method of ibelick/skills `extract-taste`

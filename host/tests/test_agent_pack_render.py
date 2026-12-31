@@ -768,8 +768,8 @@ def test_the_security_audit_skill_renders_mirrors_and_is_allowed(profile):
     mapping = _mapping(profile)
     claude = [k for k in mapping if k.startswith(".claude/skills/security-audit/")]
     pin = json.loads(mapping[".claude/skills/security-audit/upstream-pin.json"])
-    # The pinned files, plus the adapter and the pin itself.
-    assert len(claude) == len(pin["files"]) + 2
+    # The pinned files, plus the adapter, our own checks and the pin itself.
+    assert len(claude) == len(pin["files"]) + 3
     executable = pack_render.executable_keys(mapping)
     for key in claude:
         twin = ".agents" + key[len(".claude"):]

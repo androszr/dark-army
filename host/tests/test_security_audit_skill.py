@@ -52,7 +52,7 @@ def _tree(base: Path) -> dict[str, bytes]:
 
 def test_the_template_carries_exactly_the_adapter_the_pin_and_21_files():
     top = sorted(p.name for p in TEMPLATE.iterdir())
-    assert top == ["SKILL.md", "upstream", "upstream-pin.json"]
+    assert top == ["OWN-CHECKS.md", "SKILL.md", "upstream", "upstream-pin.json"]
     # Counted against the pin, not a literal: an upstream commit that adds
     # or drops a file must not fail the update by construction.
     pinned = json.loads(PIN.read_text(encoding="utf-8"))["files"]
@@ -105,7 +105,7 @@ def test_the_vendored_skill_and_licence_are_cloudflares():
 
 
 def test_nothing_vendored_trips_the_pack_scans():
-    for path in [*UPSTREAM.iterdir(), TEMPLATE / "SKILL.md"]:
+    for path in [*UPSTREAM.iterdir(), *TEMPLATE.glob("*.md")]:
         text = path.read_text(encoding="utf-8")
         assert not pack_render._PLACEHOLDER.search(text), path.name
         assert "/Users/" not in text and "/home/" not in text, path.name
