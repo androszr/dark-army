@@ -47,13 +47,19 @@ executable is resolved:
    `.worktrees/`, a directory, and named by `git worktree list --porcelain` —
    a reset or a second Start keeps the folder and the branch. A reused
    folder with a live session in it or below it (the agents snapshot,
-   `_session_id_inside`, or Dark Army's own helper receipt in its bind
-   window: `_folder_occupant_sync`) is refused with
+   `_session_ids_inside`, or Dark Army's own helper receipt in its bind
+   window: `_folder_occupant`) is refused with
    `dispatch.FOLDER_OCCUPIED_REFUSAL`, read before anything touches the
    folder, so one agent works there at a time. The refusal is **hard**, never
    transient: a queued or goal start is dequeued and carries the words as
    `dispatch_error`, because a stray terminal can sit idle there for good and
-   a held queue would park the card silently behind it. When the
+   a held queue would park the card silently behind it. **One session does
+   not count: a running goal's pilot at rest** (`_goal_pilot_at_rest`: idle,
+   not parked, no permission prompt or question, no helper or background
+   command of its own out), which plans and never builds; every session
+   beside it is still asked. The merge gate counts a resting pilot too (it
+   passes only a standing chat at rest, *Who holds a merge*), and the
+   folder's release counts everybody. When the
    reused folder holds earlier work — commits the trunk lacks, or anything
    `git status` lists — the Start prompt ends with `dispatch.resume_block`,
    telling the session to read that work and continue it, never redo or
@@ -2096,12 +2102,27 @@ refusal would dequeue the card or refuse a person's press.
 cards=None, unmerged=None) -> str` (empty when free). The trip is its first
 rung and its words win. Then: more than `merge_trip.WAITING_MOST` (4) of the
 project's cards waiting to merge (in the line, or reviewed and not yet landed)
-hold that project; a landing of Dark Army's own checkout under way holds every
-project, to keep the Mac clear for its tests. Those two end by themselves and
-never hold a person's Start. A later rung goes after them, never inline at a
+hold that project; a landing of Dark Army's own checkout holds every project
+only while its main or Mac app tests run, to keep the Mac clear for them.
+Those two end by themselves and never hold a person's Start. A later rung goes after them, never inline at a
 call site. It reads `self._merge_trips`, one dict
 **replaced, never mutated**, with no git and no file read, so the executor's
 decisions and the snapshot's decoration may call it freely.
+
+**Which tests a merge runs.** While a landing is under way, each full board
+pass reads the test line's two holder lines (`suite_line.merge_run`, only
+`front` runs whose process lives) just before it decides the queue
+(`_merge_tests_drifted`). Main and Mac app tests hold, and the card's words
+name them; a merge that only waits for its turn, or runs its iPhone tests,
+holds nothing, so waiting cards start on that pass. A minute with no run
+after main or Mac app tests (`BETWEEN_SUITES_SECONDS`) still counts as
+testing, ended at once by the iPhone run. Doubt means paused: an unreadable
+line, or a merge check that names no kind. Not covered: the seconds between a
+run beginning and the next look, and the host's second chance, which takes no
+turn in the line. **The way back** needs no rebuild: in the Flags window
+(Shift-Command-F) a person presses New flag, names it
+`pause-starts-whole-merge`, switches it on and leaves projects and audiences
+empty; every merge under way then holds again.
 
 **The reason.** `_decorate_card_for_snapshot` sets a queued card's
 `queue_reason` last (after the load ceiling and the dependency sentence) while

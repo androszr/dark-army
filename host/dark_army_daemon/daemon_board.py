@@ -1629,6 +1629,9 @@ class BoardVerbsMixin:
             # The sealed `history_insights` read, on the same argument: an older
             # daemon sends no key and the phone draws no insights section.
             "history_insights_supported": True,
+            # The sealed `card_flow` read: a phone draws Flow only where this
+            # is stated.
+            "card_flow_supported": True,
             # The sealed `costs` read: the phone opens its costs page only
             # where this is stated; absent, its spend line is plain text.
             "costs_supported": True,
@@ -7685,8 +7688,7 @@ class BoardVerbsMixin:
                 # One agent per folder, read before anything below touches
                 # it: a refused start leaves the folder as the other session
                 # sees it.
-                occupant = await loop.run_in_executor(
-                    None, self._folder_occupant_sync,
+                occupant = await self._folder_occupant(
                     str(head.get("id") or ""), reuse)
                 if occupant:
                     logger.info(
@@ -12554,6 +12556,10 @@ class BoardVerbsMixin:
                 win = win or (None, None)
                 changed |= self._record_card_stages(
                     cid, sid, since=win[0], until=win[1], shared=shared)
+                try:
+                    self._flow_note_helpers(card, sid, win[0], win[1])
+                except Exception:
+                    logger.debug("flow helpers failed for %s", cid, exc_info=True)
                 continue
             first_missing = self._board_missing_since.setdefault(cid, now)
             if state != "ended" and now - first_missing >= self.BOARD_SESSION_GRACE:
@@ -12601,6 +12607,7 @@ class BoardVerbsMixin:
         # — the decision and the drift check re-computing it could disagree
         # inside one reconcile, and the walk is not free.
         active = self._claiming_session_ids()
+        changed |= self._merge_tests_drifted()
         self._decide_queue_dispatches(cards, active=active, snapshot=snapshot)
         # Autopilot, after the queue: it names a goal's next card for
         # `_flush_goal_starts`, which presses Start on it through
@@ -12622,6 +12629,10 @@ class BoardVerbsMixin:
         # for `_flush_merge_trip_landings` (`daemon_merge_trip.py`).
         self._consider_merge_trips(cards)
         changed |= self._bind_consults(snapshot, now)
+        try:
+            self._flow_note_reviews(cards)
+        except Exception:
+            logger.debug("flow reviews failed", exc_info=True)
         changed |= self._manual_due_drifted(cards, snapshot, active=active)
         changed |= self._needs_you_drifted(cards, active=active)
         changed |= self._being_worked_drifted(cards, snapshot, active)
@@ -20274,26 +20285,45 @@ class BoardVerbsMixin:
         self._merge_holders = {k: v for k, v in held.items() if k != cid}
         return True
 
+    def _session_ids_inside(self, path: str) -> list:
+        """Every live session working in `path` or below it, each once, in
+        snapshot order. Blocking; executor."""
+        ids: list = []
+        for row in self._rows_inside(path):
+            sid = str(row.get("session_id") or "") or "?"
+            if sid not in ids:
+                ids.append(sid)
+        return ids
+
     def _session_id_inside(self, path: str) -> str:
         """The first live session working in `path` or below it, or `""`.
         Names the session so a caller can point at its terminal.
         Blocking; executor."""
-        rows = self._rows_inside(path)
-        if not rows:
-            return ""
-        return str(rows[0].get("session_id") or "") or "?"
+        ids = self._session_ids_inside(path)
+        return ids[0] if ids else ""
 
-    def _folder_occupant_sync(self, card_id: str, path: str) -> str:
-        """The start's reading of "somebody already works here": the session
-        working in the card's folder or below it, else `"helper"` while Dark
-        Army's own helper receipt for the card is in its bind window, else
-        `""`. The merge gate's busy rung for one folder. Blocking (realpaths);
-        executor."""
-        sid = self._session_id_inside(path)
-        if sid:
-            return sid
+    async def _folder_occupant(self, card_id: str, path: str) -> str:
+        """The start's reading of "somebody already works here": the first
+        session in the card's folder or below it that is not a running goal's
+        pilot at rest (a pilot plans and never builds), else `"helper"` while
+        Dark Army's own helper receipt for the card is in its bind window,
+        else `""`. Every session is asked, so a pilot hides nobody behind it.
+        The loop; the walk over the rows runs on the executor."""
+        inside = await asyncio.get_running_loop().run_in_executor(
+            None, self._session_ids_inside, path)
+        resting: list = []
+        for sid in inside:
+            if not await self._goal_pilot_at_rest(sid):
+                return sid
+            resting.append(sid)
         entry = (getattr(self, "_merge_helpers", None) or {}).get(card_id)
-        return "helper" if self._helper_receipt_holds(entry) else ""
+        if self._helper_receipt_holds(entry):
+            return "helper"
+        for sid in resting:
+            logger.info("card %s: the goal's resting pilot %s is in its "
+                        "folder; starting all the same", card_id[:8], sid[:8])
+            self.track_event("resting_pilot_passed", {})
+        return ""
 
     def _merge_fixer(self, card_id: str, path: str) -> tuple:
         """`(at_work, session_id)`: whether Dark Army's own Fix helper for
@@ -20886,10 +20916,11 @@ class BoardVerbsMixin:
 
     def _bind_merge_helpers(self, cards) -> None:
         """Mark each helper receipt whose card's folder now has a live
-        session in it (never a standing chat) as `bound`. A helper is only ever started with nobody
-        in the folder, so the first session seen there after the receipt is
-        the helper. Start keeps the same promise now
-        (`_folder_occupant_sync`). **Executor** (realpaths); replaced, never mutated."""
+        session in it (never a standing chat) as `bound`. A helper is only
+        ever started with nobody else in the folder, so the first other
+        session seen there after the receipt is the helper. Start refuses every session there but a running goal's
+        resting pilot (`_folder_occupant`). **Executor** (realpaths);
+        replaced, never mutated."""
         held = getattr(self, "_merge_helpers", None) or {}
         if not held:
             return
@@ -21493,6 +21524,9 @@ class BoardVerbsMixin:
         token = secrets.token_hex(8)
         merging = dict(getattr(self, "_merging", None) or {})
         merging[cid] = {"root": root, "since": time.time(), "token": token}
+        pressed = (getattr(self, "_flow_press", None) or {}).get(cid)
+        if pressed:
+            merging[cid]["review_since"] = pressed
         landing = (getattr(self, "_review_merge_landing", None) or {}).get(cid)
         if landing and landing.get("lanes"):
             merging[cid].update(lanes=True,
@@ -23853,6 +23887,14 @@ class BoardVerbsMixin:
             "line_since": line_since,
             **(extra or {}),
         }
+        # One press, one clock (the Flow view): a round Dark Army starts, or a
+        # reviewer it opens again, keeps the first reviewer's start. A person's
+        # new press empties this record first (`_lane_note_press`).
+        first = self._lane_meta(cid).get("review_since") or now
+        self._consults[cid]["review_since"] = first
+        for one in (self._batch_of(cid) or {}).get("cards") or (cid,):
+            if not self._lane_meta(one).get("review_since"):
+                self._lane_meta_set(one, review_since=first)
         if again_sid:
             # Known by its id, so never bound by elimination. The grace is
             # the time it has to appear.
@@ -24073,6 +24115,11 @@ class BoardVerbsMixin:
                             "since": time.time(),
                             "round": int((entry or {}).get("round") or 0),
                             "root": root}
+        # When this press's review began: the Flow view's one clock for it.
+        pressed = (entry or {}).get("review_since") \
+            or (entry or {}).get("started")
+        if pressed:
+            pending[card_id]["review_since"] = pressed
         if lanes:
             pending[card_id].update(lanes=True,
                                     title=str(card.get("title") or ""))
@@ -24119,7 +24166,8 @@ class BoardVerbsMixin:
                 consults[str(cid)].update(
                     lanes=True, title=str(entry.get("title") or ""))
             if entry.get("purpose") == "review_merge":
-                for key in ("line_since", "ended", "continued", "batch"):
+                for key in ("line_since", "review_since", "ended", "continued",
+                            "batch"):
                     if entry.get(key) is not None:
                         consults[str(cid)][key] = entry[key]
                 stop = stops.get(str(entry.get("session_id") or ""))
@@ -24258,6 +24306,9 @@ class BoardVerbsMixin:
                     self._consults[str(cid)].update(
                         lanes=True, title=str(entry.get("title") or ""))
                 if entry["purpose"] == "review_merge":
+                    if isinstance(entry.get("review_since"), (int, float)):
+                        self._consults[str(cid)]["review_since"] = float(
+                            entry["review_since"])
                     if isinstance(entry.get("line_since"), (int, float)):
                         self._consults[str(cid)]["line_since"] = float(
                             entry["line_since"])
@@ -24613,7 +24664,16 @@ class BoardVerbsMixin:
                     **(getattr(self, "_review_merge_landing", None) or {}),
                     cid: dict(entry)}
                 await self._save_review_merge_state()
-            ok, detail = await self.merge_card(cid, expected_tip=tip)
+            # `_merge_start` puts it on the merging entry it makes.
+            if entry.get("review_since"):
+                self._flow_press = {**(getattr(self, "_flow_press", None) or {}),
+                                    cid: entry["review_since"]}
+            try:
+                ok, detail = await self.merge_card(cid, expected_tip=tip)
+            finally:
+                self._flow_press = {
+                    k: v for k, v in (getattr(self, "_flow_press", None)
+                                      or {}).items() if k != cid}
             if lanes and cid not in (getattr(self, "_merging", None) or {}):
                 self._review_merge_landing = {
                     k: v for k, v in self._review_merge_landing.items()

@@ -394,7 +394,7 @@ place, one press) and Do next are stated there too:
 **A project whose merges keep stopping starts nothing by itself** until the
 cards that stopped have merged and stops are rare again, or a person's Resume,
 nor while more than four of its cards wait to merge or a
-landing is being tested (`_auto_start_hold`, asked by every automatic start):
+landing's main or Mac app tests run (`_auto_start_hold`, asked by every automatic start):
 `docs/card-worktrees.md`, *Merges that keep stopping*.
 
 **One press gets a whole project moving.** `board_start_project` →

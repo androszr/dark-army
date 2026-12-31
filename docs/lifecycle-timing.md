@@ -143,6 +143,18 @@ ids, no evidence text — composed by `card_timeline.compose` into the
 `timeline` the two on-open card reads carry (the *card timeline* plan).
 Nothing here rides SSE, and the phone's background sweep never asks for it.
 
+**The Flow view adds five moments** (`docs/fleet-map-contract.md`, *Flow*), each
+a `lifecycle_boundaries` row with no `episode_id`, so, like `plan_attached`, the
+replays skip it and the prune never takes it: `flow_checking` and
+`flow_repairing` (the reconcile, from a run's timed helper starts),
+`flow_merge_review` (the reconcile, while a card's Review & merge runs; a later
+round of the same press carries that press's start as its reason),
+`flow_merge_stopped` (with the state as its reason) and `flow_merged` (both from
+`record_merge`, on a change of state only). Each is written once, by its
+`request_key`, and a failed write never refuses the act it notes. `flow_history`
+reads them in one lock. They exist from the day the card first ran under this
+build; earlier runs have none.
+
 **A build run's own path rides the same read, declared and not observed.**
 `card_run_steps` rows (`board_run_steps_store.py`, written by
 `dark_army_report_step`) are read in the same `card_timeline_facts` lock and

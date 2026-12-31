@@ -1150,8 +1150,10 @@ class ReviewBatchMixin:
                 batch, "blocked", merges.REVIEW_MERGE_TIP_UNREAD_NOTE)
             return
         head = batch["head"]
+        pressed = entry.get("review_since") or entry.get("started")
         self._review_merge_pending = {
             **(self._review_merge_pending or {}), head: {
+                **({"review_since": pressed} if pressed else {}),
                 "tip": tip,
                 "session_id": str(entry.get("session_id") or ""),
                 "since": time.time(),
@@ -1337,8 +1339,9 @@ class ReviewBatchMixin:
         """Put every member under one merge and start the landing task. False
         when another merge of the project got in first."""
         root, head = batch["root"], batch["head"]
-        reviewed = str(((self._review_merge_landing or {}).get(head) or {})
-                       .get("tip") or "")
+        landed = (self._review_merge_landing or {}).get(head) or {}
+        reviewed = str(landed.get("tip") or "")
+        pressed = landed.get("review_since")
         if any(self._merging_refusal(cid, root) for cid in batch["cards"]):
             return False
         token = secrets.token_hex(8)
@@ -1348,6 +1351,8 @@ class ReviewBatchMixin:
             merging[cid] = {"root": root, "since": now, "token": token,
                             "lanes": True, "batch": batch["token"],
                             "title": str(batch["titles"].get(cid) or "")}
+            if pressed:
+                merging[cid]["review_since"] = pressed
         self._merging = merging
         auto = dict(getattr(self, "_review_merge_auto", None) or {})
         for cid in batch["cards"]:

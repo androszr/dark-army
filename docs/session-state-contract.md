@@ -40,7 +40,9 @@ raises the card. **What the agent has asked** is saved the same way:
 something is held for them, never by a topic word: a turn parked on its own
 background work (`turn_parked_at`) only by a marker or a question
 (`lead_route.asks_person`), every other stop also by held or risky words
-(`closing_asks`). `open_ask_words`, the sentence that matched, and
+(`closing_asks`). A running goal's pilot with no parked decision is read with
+a summary comment taken as words and no risky reading (`docs/chief-agent.md`,
+*What leaves something open*). `open_ask_words`, the sentence that matched, and
 `open_ask_rule`, its kind (`mark` / `asks` / `held` / `risky`, absent counted
 as `none`), are saved beside it, published on no snapshot and removed whenever
 `open_ask` goes. A mark

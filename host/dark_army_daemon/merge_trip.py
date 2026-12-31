@@ -76,9 +76,41 @@ WAITING_MOST = 4
 WAITING_REASON = (
     "Queued — paused: {n} finished cards are waiting to merge. Dark Army "
     "starts it when {most} or fewer wait, or press Start yourself.")
+#: The feature flag that brings back the pause for the whole of a merge.
+PAUSE_WHOLE_FLAG = "pause-starts-whole-merge"
+#: The gap between two sets of a merge's tests still counts as testing.
+BETWEEN_SUITES_SECONDS = 60
+
+#: How all three sentences of a merge's pause begin (`finished_hold` finds them).
+LANDING_OPENING = "Queued — paused while a finished card"
+_TESTS_REASON = (
+    LANDING_OPENING + "'s {} tests run for its merge. Dark Army starts it "
+    "when they end, or press Start yourself.")
+_SUITE_REASONS = {"host": _TESTS_REASON.format("main"),
+                  "panel": _TESTS_REASON.format("Mac app")}
+#: Said when the tests under way are unknown, or with the switch on.
 LANDING_REASON = (
-    "Queued — paused for a few minutes: a finished card is being tested for "
-    "its merge. Dark Army starts it after that, or press Start yourself.")
+    LANDING_OPENING + " is tested for its merge. Dark Army starts it when "
+    "that ends, or press Start yourself.")
+
+
+def tests_seen(before, found: str, now: float) -> tuple:
+    """`(kind, at)` after one look found `found` (`suite_line.merge_run`):
+    main, Mac app and unreadable runs are held as seen now; nothing found
+    keeps the last one for `BETWEEN_SUITES_SECONDS`; iPhone tests end it."""
+    if found in ("host", "panel", "unknown"):
+        return found, now
+    if not found and before[0] and now - before[1] < BETWEEN_SUITES_SECONDS:
+        return before
+    return "", 0.0
+
+
+def landing_reason(kind: str, whole: bool) -> str:
+    """What a start waits for while a merge is under way, or `""`. `whole`
+    is the switch: every merge under way holds, tests or none."""
+    if kind in _SUITE_REASONS:
+        return _SUITE_REASONS[kind]
+    return LANDING_REASON if kind == "unknown" or whole else ""
 
 
 def _results(entry) -> list:

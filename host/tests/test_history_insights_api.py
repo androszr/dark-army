@@ -216,3 +216,59 @@ async def test_the_lan_door_refuses_the_plain_address_and_records_it(stub):
 
 def test_the_marker_rides_the_pipeline_flags():
     assert BobDaemon()._pipeline_writable()["history_insights_supported"] is True
+
+
+@pytest.mark.asyncio
+async def test_card_flow_is_a_closed_sealed_read_on_both_doors(stub, monkeypatch):
+    api, daemon, port, _calls, _ = stub
+    asked = []
+    lane = {key: "" for key in api_mod.CARD_FLOW_LANE_KEYS}
+    lane.update(id="c1", past=[{"column": "build", "seconds": 9, "root": "/Users/me/x"}],
+                skipped=["check"], session_id="s-secret", root="/Users/me/x")
+
+    async def card_flow_report(projects):
+        asked.append(projects)
+        return {**{key: 0 for key in api_mod.CARD_FLOW_BODY_KEYS},
+                "available": True, "reason": "", "path": "/Users/me/x",
+                "say": {"tone": "calm", "line": "1", "lane": "", "root": "/x"},
+                "columns": [{"id": "start", "name": "Start", "short": "Start",
+                             "half": 0, "root": "/x"}],
+                "waiting": {"count": 0, "more": 0, "oldest": 0, "line": ""},
+                "since_start": {key: 1 for key in api_mod.CARD_FLOW_SINCE_KEYS},
+                "lanes": [dict(lane) for _ in range(60)] if projects == ["big"]
+                else [lane]}
+
+    daemon.card_flow_report = card_flow_report
+    phone = await pair_plain(port)
+    did = devices.device_for_home_channel(
+        relay.channel_id(phone["key"], ns=relay.HOME))
+    monkeypatch.setattr(relay, "lease_valid", lambda _: False)
+    status, home = await inner(port, phone["key"], "card_flow",
+                               {"projects": ["a", "b"]}, 1)
+    assert status == 200
+    status, _ctype, away = await api._remote_run(
+        "card_flow", {"projects": ["a", "b"]}, did)
+    assert status == 200 and home == away.decode()
+    assert asked == [["a", "b"], ["a", "b"]]
+    body = json.loads(home)
+    assert set(body) == set(api_mod.CARD_FLOW_BODY_KEYS)
+    assert set(body["lanes"][0]) == set(api_mod.CARD_FLOW_LANE_KEYS)
+    assert set(body["lanes"][0]["past"][0]) == set(api_mod.CARD_FLOW_PAST_KEYS)
+    assert "/Users/me" not in home and "s-secret" not in home
+
+    status, out = await fetch("/api/flow?projects=a,b", port=api._port,
+                              headers={"X-Bob-Token": api.token})
+    assert status == 200 and json.loads(out) == body
+    status, _out = await fetch("/api/flow", port=api._port)
+    assert status == 403
+    lane["title"] = "x" * 3000
+    _s, _c, raw = await api._card_flow_for({"projects": ["big"]})
+    big = json.loads(raw)
+    assert len(raw) <= api_mod.CARD_FLOW_MAX_BYTES and big["truncated"] is True
+    assert 0 < len(big["lanes"]) < 60 and big["more"] == 60 - len(big["lanes"])
+
+    assert not {"card_flow"} & (set(ApiServer.LAN_ACTIONS) | set(ApiServer.REMOTE_ACTIONS))
+    status, out = await fetch("/api/flow", port=port)
+    assert status == 426
+    assert json.loads(out)["error"] == api_mod.HOME_UPDATE_REFUSAL
+    assert BobDaemon()._pipeline_writable()["card_flow_supported"] is True

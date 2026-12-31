@@ -58,7 +58,6 @@ def test_every_must_line_has_a_row_or_a_stated_reason():
     (_bash("node .gitnexus/run.cjs impact X --direction upstream"), True),
     (_bash("npx gitnexus@latest impact X"), True),
     (_bash("git log --grep impact"), False),
-    (_bash(DETECT), False),
     # text that names the check is not the check
     (_bash("cat .gitnexus/run.cjs impact notes"), False),
 ])

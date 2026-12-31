@@ -320,11 +320,13 @@ PANEL_EVENTS: dict = {
         "verb": _set(("open", "list", "scroll", "answer", "review_merge",
                       "done", "start", "hover"))},
     # A press on the Dashboard's road (`docs/fleet-map-contract.md`, *The
-    # road*); `slow` says the stage was the one its headline named.
+    # road*); `slow` says the stage was the one its headline named. `flow` is
+    # the Flow view chosen and `lane` a lane pressed (`slow`: it was in
+    # trouble).
     "work_road_pressed": {
         "stage": _set(("map", "prep", "queue", "building", "tests", "merge", "main")),
         "verb": _set(("open", "close", "work", "team", "board", "card", "row_verb",
-                      "review_merge_all")),
+                      "review_merge_all", "flow", "lane")),
         "slow": bool},
     # The fleet's tiles in the right column while his conversation is in the
     # middle (`plans/2026-12-22-fleet-tiles-in-chief-column.md`): once each

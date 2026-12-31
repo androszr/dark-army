@@ -3,6 +3,7 @@
 
     python3 tools/suite_lock.py [--timeout SECONDS] [--label NAME] [--front]
         [--idle-limit S] [--run-limit S] [--memory-limit GB] -- <command...>
+    python3 tools/suite_lock.py --watch-only [--idle-limit S] -- <pytest...>
 
 Takes an exclusive ``fcntl.flock`` on a place, ``~/.dark-army/heavy-suite.lock``
 (``$DARK_ARMY_SUITE_LOCK`` overrides it) or the second one, ``<lock>.2``,
@@ -63,6 +64,11 @@ WAITING`: that is no failure.
 
 A whole host run from a work folder may go to another Mac of the person's
 instead of standing here (`tools/other_mac.py`, `docs/testing-machines.md`).
+
+``--watch-only`` is for a small pytest run that does not queue (`gate.sh`'s
+touched and guard runs): no place, ticket, allowance or row, and the stuck rule
+alone, so a frozen one ends as exit 76 and a slow one that works is left alone.
+It refuses any command but `pytest`.
 
 Exit 75 means the wait ran out (default 3600 s) or the waiter was told to
 leave: nothing ran. Exit 77 means nothing ran either: the command was not queued,
@@ -1896,6 +1902,11 @@ def run_child(argv: List[str], holder_pid: Optional[int], limits=None,
     return (128 - code if code < 0 else code), reason, watch, bool(signalled)
 
 
+def say_proved_nothing() -> None:
+    print("suite lock: this run proved nothing — not a pass and not a failure; "
+          "start it again once", file=sys.stderr, flush=True)
+
+
 def run_limit_for(command: "List[str]") -> float:
     if any(tool in word for word in command for tool in LONG_TOOLS):
         return LONG_RUN_LIMIT
@@ -1947,8 +1958,7 @@ def take_turn(command: "List[str]", holder_pid: Optional[int], label: str, args,
                   file=sys.stderr, flush=True)
             command, device = renamed(command, device, other), other
         if reason is not None:
-            print("suite lock: this run proved nothing — not a pass and not a failure; "
-                  "start it again once", file=sys.stderr, flush=True)
+            say_proved_nothing()
             code = EXIT_STUCK
         # Switched off, the row says nothing: the report counts it without.
         calm = (hold.figures() if hold is not None and _quiet().switched_on(path)
@@ -2019,6 +2029,8 @@ def main(argv: Optional[List[str]] = None) -> int:
     parser.add_argument("--timeout", type=float, default=default_timeout,
                         help="seconds to wait for another suite (default 3600)")
     parser.add_argument("--label", default=None, help="name written on the holder line")
+    parser.add_argument("--watch-only", action="store_true",
+                        help="do not queue a pytest run: only end it when it is stuck")
     parser.add_argument("--front", action="store_true",
                         help="stand at the front of the line: for the merge check only")
     parser.add_argument("--idle-limit", type=float, default=IDLE_LIMIT,
@@ -2043,6 +2055,18 @@ def main(argv: Optional[List[str]] = None) -> int:
 
     if _already_held():
         return run_child(command, None)[0]
+
+    if args.watch_only:
+        # Only pytest: this must never carry a phone or app run past the line.
+        if os.path.basename(command[0]) != "pytest":
+            parser.error("--watch-only is for pytest runs only")
+        # No time or memory limit: a slow run that still works is left alone.
+        code, reason = run_child(command, None, (max(0.0, args.idle_limit), 0.0, 0.0),
+                                 time.monotonic(), label, None, lock_path())[:2]
+        if reason is None:
+            return code
+        say_proved_nothing()
+        return EXIT_STUCK
 
     path = lock_path()
     _undo_left(path)

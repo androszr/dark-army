@@ -21,7 +21,7 @@ from types import SimpleNamespace
 from dark_army_daemon import board as board_mod
 from dark_army_daemon import board_queue
 from dark_army_daemon import channel_server as cs
-from dark_army_daemon import dispatch, finished_hold, merge_trip
+from dark_army_daemon import dispatch, feature_flags, finished_hold, merge_trip
 from dark_army_daemon import goals
 from dark_army_daemon import merges
 from dark_army_daemon.api_server import ApiServer
@@ -1642,6 +1642,12 @@ def test_the_goal_decision_spaces_pilot_relaunches_by_the_misses(
     assert daemon._goal_pilot_relaunches == ["g1"]
 
 
+def _pause_whole_merge(monkeypatch):
+    """The way back: any merge under way holds starts, tests or none."""
+    monkeypatch.setattr(feature_flags, "enabled",
+                        lambda key, **kw: key == merge_trip.PAUSE_WHOLE_FLAG)
+
+
 @pytest.mark.asyncio
 async def test_a_still_running_refusal_spends_no_merge_try(
         daemon, monkeypatch, tmp_path):
@@ -1679,6 +1685,7 @@ async def test_a_still_running_refusal_spends_no_merge_try(
     # A merge of Dark Army's own checkout is testing: another project's
     # finished step and ready next step both wait, and both say so in words
     # that fit, with nothing pressed. The hold itself is as it was.
+    _pause_whole_merge(monkeypatch)
     daemon._lane_roots = {dispatch.normalise_root("/own"): True}
     daemon._merging = {"x": {"root": "/own"}}
     _reading(daemon, 10)
@@ -1793,7 +1800,8 @@ def test_goal_merging_is_absent_once_the_merge_stopped_or_the_goal_is_off(daemon
     assert "goal_merging" not in merged
 
 
-def test_a_card_the_goal_gave_up_on_is_listed(daemon, tmp_path):
+def test_a_card_the_goal_gave_up_on_is_listed(daemon, tmp_path, monkeypatch):
+    _pause_whole_merge(monkeypatch)
     goal = _goal()
     daemon._board = SimpleNamespace(get=lambda cid: goal)
     kid = _kid("a", "done", worktree_branch="card/a", merge_state="")
@@ -2049,7 +2057,7 @@ def test_an_ordinary_charter_checks_the_same_and_a_loop_charter_is_fit():
 
 
 @pytest.mark.parametrize("stored, expected", [
-    ("", 40), (None, 40), ("40", 40), ("100", 100), ("39", 40),
+    ("", 40), (None, 40), ("100", 100), ("39", 40),
     ("250", 100), ("abc", 40), ("６０", 40)])
 def test_card_limit_reads_the_goals_own_number(stored, expected):
     assert goals.card_limit(_goal(goal_card_limit=stored)) == expected

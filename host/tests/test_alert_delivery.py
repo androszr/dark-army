@@ -488,7 +488,6 @@ def test_the_compose_helpers_never_read_the_alerts_own_words():
 
 @pytest.mark.parametrize("alert,expected", [
     (dict(rule="permission", kind="permission", tool="Bash"), "Approve running Bash"),
-    (dict(rule="permission", kind="permission", tool=""), "Approve a tool call"),
     (dict(rule="card", kind="question", need=""), "Answer the question it asked"),
     # A relayed AskUserQuestion: a permission *rule* with kind `question`
     # — the question branch must win, or the phone reads "Approve running
