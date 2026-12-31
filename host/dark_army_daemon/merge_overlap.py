@@ -37,8 +37,9 @@ MAX_FILES = 1000
 #: The most of a card's `-U0` diff that is read. The git reader's own cap
 #: (256,000 bytes) threw big cards away; the largest seen is 718,105.
 MAX_DIFF_BYTES = 4_000_000
-#: What may be put into the map's query.
-_QUERY_SAFE = re.compile(r"^[A-Za-z0-9_./+ -]+$")
+#: What may be put into the map's query. The text sits between single quotes
+#: there, where curly brackets are plain text.
+_QUERY_SAFE = re.compile(r"^[A-Za-z0-9_./+ {}-]+$")
 
 _DECLARED = re.compile(
     r"^[ \t]*(?:[A-Za-z@_]+[ \t]+)*?"
