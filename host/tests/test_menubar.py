@@ -1915,11 +1915,12 @@ def test_every_action_the_panel_offers_has_a_handler():
     # source tree (`_push_panel_context` → `dev_build.check_staleness`) every
     # beat. It has a handler; it just is not a table row. See
     # test_panel_visibility.py.
-    # `panel_visibility`, `panel_terminal` and `context_refresh` (a 403 asking
-    # for the desk token again) are handled before the table
-    # (`_on_panel_action`), so none has a row in it.
+    # `panel_visibility`, `panel_terminal`, `context_refresh` (a 403 asking
+    # for the desk token again) and `clip_words_done` (a voice clip's words)
+    # are handled before the table (`_on_panel_action`), so none has a row.
     assert sent <= set(BobCompanionApp.PANEL_ACTIONS) | {
-        "panel_visibility", "panel_terminal", "context_refresh"}
+        "panel_visibility", "panel_terminal", "context_refresh",
+        "clip_words_done"}
 
 
 def test_an_unknown_panel_action_is_ignored():

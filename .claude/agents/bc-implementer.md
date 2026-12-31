@@ -63,8 +63,10 @@ experimental:
    be stated that way ("the card stays in Done after a restart"). Then run
    `python3 .claude/skills/buildidea/tests_first.py red --scratch "$SCRATCH" --
    <the targeted test command for those files>` (`.venv/bin/` is the folder
-   `gate.sh venv` prints in a card worktree; a compile failure is a legitimate
-   red). Exit 4: the tests already pass, so sharpen them. A plan with nothing a
+   `gate.sh venv` prints in a card worktree). Read
+   `.claude/skills/buildidea/references/good-tests.md`
+   before you write one; `never ran` is not red: write the smallest stub.
+   Exit 4: the tests already pass, so sharpen them. A plan with nothing a
    test can check gets `tests_first.py none --scratch "$SCRATCH" --reason '…'`.
    On `INHERITED:`, record this run's new tests only.
    On a re-dispatch the record exists and is never redone. It is not a gate,

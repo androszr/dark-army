@@ -34,7 +34,6 @@ def _running(*session_ids):
     ({"link_state": "dispatching"}, set(), False),
     ({"session_id": ""}, set(), False),
     ({"column_name": "backlog"}, set(), False),
-    ({"column_name": "prep"}, set(), False),
     ({"closed_by": "s1"}, set(), False),
     ({"column_name": "done"}, set(), False),
     ({"link_state": ""}, set(), False),

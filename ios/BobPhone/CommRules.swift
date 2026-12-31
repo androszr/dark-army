@@ -53,6 +53,7 @@ enum CommRules {
     /// host's `chief.CHIEF_CHIPS` word for word (`test_comm_rules.py`).
     static let chiefChips: [(key: String, label: String, question: String)] = [
         (key: "status", label: chiefStatus.label, question: chiefStatus.question),
+        (key: "waiting", label: "/waiting", question: "/waiting"),
         (key: "go", label: "Go", question: "Proceed with your recommendation."),
         (key: "fix", label: "Fix it", question: "Find the root cause of what I just showed you, fix it directly from here, then commit on main, rebuild and restart."),
         (key: "leads", label: "Leads?", question: "Are any Lead Agents stuck or idle? Say which, why, and give idle ones queued work."),
@@ -77,14 +78,24 @@ enum CommRules {
         return rest
     }
 
+    /// What `/waiting` does, said beside its name.
+    static let waitingAbout = "Show every question that waits for you"
+
+    /// A phrase's row detail: its line, except where the line is its name.
+    static func phraseAbout(_ question: String) -> String {
+        question == "/waiting" ? waitingAbout : question
+    }
+
     /// The phrases "/" lists: all of them in order for `""`, otherwise
-    /// those with a word of the label that starts with `query`.
+    /// those with a word of the label (its leading "/" aside) that starts
+    /// with `query`.
     static func chiefPhrases(matching query: String)
         -> [(key: String, label: String, question: String)] {
         guard !query.isEmpty else { return chiefChips }
         let wanted = query.lowercased()
         return chiefChips.filter { chip in
-            chip.label.lowercased().split(separator: " ").contains { $0.hasPrefix(wanted) }
+            chip.label.lowercased().split(separator: " ")
+                .contains { $0.drop(while: { $0 == "/" }).hasPrefix(wanted) }
         }
     }
 
