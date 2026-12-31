@@ -76,6 +76,7 @@ from . import (access_log, agent_report, attachments, bearings, board,
                terminal_stream,
                vtgrid,
                work_record, workspace)
+from . import paths as paths_mod
 from .daemon_test_machines import ACTIONS as test_machine_actions
 from .paths import STATE_DIR, ensure_state_dir
 
@@ -917,6 +918,20 @@ def _phone_thread(rows: list) -> dict:
             "more": len(mine) > len(kept), "reason": ""}
 
 
+def _indented(order: list, board, rest: str) -> bytes:
+    """`/api/state/pretty`'s writing half, off the loop.
+
+    ``rest`` is every section but the board, already text, because those are
+    live loop state. The board comes by reference: it is replaced whole and
+    never edited in place (`held_board.py`). ``order`` puts it back where it
+    was, so the bytes are those of ``json.dumps(state, indent=2)``.
+    """
+    with cpu_watch.timed("state_pretty.write"):
+        state = json.loads(rest)
+        state["board"] = board
+        return json.dumps({k: state[k] for k in order}, indent=2).encode()
+
+
 class ApiServer:
     """Serves the panel and streams daemon state. Registers itself as a
     DaemonObserver, so it is a peer of the menu bar rather than a hanger-on."""
@@ -1272,7 +1287,7 @@ class ApiServer:
             # from an empty `enrolled` list: an older daemon sends no section
             # at all, and an empty list decoding as "nothing is enrolled" would
             # draw the enrolment prompt over a working fleet.
-            "enrollment": self._daemon.enrollment_snapshot()
+            "enrollment": self._enrollment_section()
             if hasattr(self._daemon, "enrollment_snapshot") else {},
             # Paired phones, and whether the LAN door is actually listening.
             # `available` is stated by the daemon rather than inferred from an
@@ -2357,6 +2372,20 @@ class ApiServer:
                 await self._respond(writer, 200, "application/json",
                                     json.dumps(reply).encode())
                 return
+            # The same picture as `/api/state`, indented, for a reader that
+            # works in lines. `/api/state` is one line of ~100 KB, which Lead
+            # Agents' `Read` refuses whole (a token ceiling, not a permission)
+            # and whose only `Grep` hit is "[Omitted long matching line]"; the
+            # brief's pre-approved curl (`mission.CURL_RULE`) cannot carry a
+            # `?` (zsh globs it unquoted, the rule denies it quoted), so the
+            # newline-bearing form is a **path**, not a query. Loopback only
+            # (past `_loopback_host`, unknown to the LAN and relay doors), and
+            # the SSE frame stays one line (`_serve_events` is untouched).
+            # Answered here because it is written on a helper.
+            if request.path == "/api/state/pretty" and request.method == "GET":
+                status, ctype, body = await self._state_pretty()
+                await self._respond(writer, status, ctype, body)
+                return
             route_started = time.perf_counter()
             status, ctype, body = self._route(request)
             cpu_watch.record_time(
@@ -2548,6 +2577,20 @@ class ApiServer:
             return self._daemon.vitals_history_snapshot()
         return {"interval_s": 15, "samples": []}
 
+    async def _state_pretty(self):
+        """``GET /api/state/pretty``: the picture is taken on the loop, the
+        indented copy is written on a helper (`_indented`), because the
+        indenting writer is pure Python and would hold the loop. The timer
+        under the route's name measures the loop's part alone."""
+        started = time.perf_counter()
+        state = self.state()
+        rest = json.dumps({k: v for k, v in state.items() if k != "board"})
+        cpu_watch.record_time("api GET /api/state/pretty",
+                              time.perf_counter() - started)
+        body = await asyncio.get_running_loop().run_in_executor(
+            None, _indented, list(state), state["board"], rest)
+        return 200, "application/json", body
+
     def _route(self, request: _Request):
         if request.path == "/api/state" and request.method == "GET":
             return 200, "application/json", json.dumps(self.state()).encode()
@@ -2601,18 +2644,6 @@ class ApiServer:
             if not callable(read):
                 return 404, "application/json", b'{"error":"not found"}'
             return 200, "application/json", json.dumps(read()).encode()
-        if request.path == "/api/state/pretty" and request.method == "GET":
-            # The same picture, indented — for a reader that works in lines.
-            # `/api/state` is one line of ~100 KB, which Lead Agents'
-            # `Read` refuses whole (a token ceiling, not a permission) and
-            # whose only `Grep` hit is "[Omitted long matching line]"; the
-            # brief's pre-approved curl (`mission.CURL_RULE`) cannot carry a
-            # `?` (zsh globs it unquoted, the rule denies it quoted), so the
-            # newline-bearing form is a **path**, not a query. Loopback
-            # only — `_loopback_host` runs above the routing table — and the
-            # SSE frame stays one line (`_serve_events` is untouched).
-            body = json.dumps(self.state(), indent=2).encode()
-            return 200, "application/json", body
         if request.path == "/api/action":
             if request.method != "POST":
                 return 405, "application/json", b'{"error":"method not allowed"}'
@@ -7241,12 +7272,20 @@ class ApiServer:
         except Exception:  # noqa: BLE001 — a timer, never a refusal path
             logger.exception("could not set the bot grant timer")
 
+    def _enrollment_section(self) -> dict:
+        """`state()`'s enrolment section, drawn from the held ledger."""
+        with paths_mod.ledgers_held():
+            return self._daemon.enrollment_snapshot()
+
     def _devices_section(self) -> dict:
         """`state()`'s devices section, plus one timer at the moment the
         earliest running bot grant ends, so a lapsed timer is redrawn (and
         the bot's streams closed) when it lapses rather than at the next
         unrelated frame."""
-        section = self._daemon.devices_snapshot()
+        with paths_mod.ledgers_held():
+            section = self._daemon.devices_snapshot()
+        # After the block: `call_later` copies the context, so a timer made
+        # inside it would fire with the switch still on.
         self._arm_bot_expiry(section)
         return section
 

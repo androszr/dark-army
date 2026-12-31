@@ -2947,6 +2947,10 @@ class BobDaemon(BoardVerbsMixin, CardSizeMixin, IssueVerbsMixin,
         # "stale"}, memory only and replaced, never mutated; the root the
         # reconcile named for the next measurement; the one detached task.
         self._readiness_by_root: dict = {}
+        # Enrolled root -> the same folder with its links resolved, for
+        # drawing only (`_observe_checklist` replaces it off the loop, so a
+        # picture walks no folder). A gate never reads it.
+        self._enrolled_paths: dict = {}
         # The hard rules' list per root (`hard_rules_report`), replaced never
         # mutated; `_hard_rules_pending` carries one measurement's rows from
         # the executor to `_measure_readiness_task`.
@@ -3631,9 +3635,8 @@ class BobDaemon(BoardVerbsMixin, CardSizeMixin, IssueVerbsMixin,
         self._unenrolled_other = min(self._unenrolled_other + 1, 10 ** 6)
 
     def enrollment_snapshot(self) -> dict:
-        """What the panel is shown about enrolment. One function, called from
-        both `detailed_snapshot()` and the API's `state()`, so the two surfaces
-        cannot disagree. **No key and no digest ever appears here.**"""
+        """What the panel is shown about enrolment, for the API's `state()`.
+        **No key and no digest ever appears here.**"""
         out = enrollment.snapshot()
         # Filtered again at publication, not only at insertion: enrolling a
         # folder must clear its banner on the *next frame*, without waiting for
@@ -3667,7 +3670,11 @@ class BobDaemon(BoardVerbsMixin, CardSizeMixin, IssueVerbsMixin,
         # beyond the root and the relative kit paths the pack row's
         # kept-files note names.
         cached = getattr(self, "_readiness_by_root", None) or {}
-        keyed = {dispatch.normalise_root(r) for r in enrolled_now}
+        # Each folder as `_observe_checklist` last resolved it, for drawing
+        # only: a root the map does not hold yet is used as the ledger spells
+        # it, and a moved folder is followed one pass later.
+        known = getattr(self, "_enrolled_paths", None) or {}
+        keyed = {known.get(r, r) for r in enrolled_now}
         out["readiness"] = {
             "available": True,
             "roots": [dict(hit["summary"]) for key, hit in sorted(
@@ -3685,7 +3692,15 @@ class BobDaemon(BoardVerbsMixin, CardSizeMixin, IssueVerbsMixin,
         history, not a session somebody just started. Dark Army's own
         checkout is marked from `enrollment.self_root()`, memoised per
         process, so this cycle walks no ancestors and reads no stamp.
+
+        Also the look at the disk a picture does not take: the enrolled
+        folders are resolved and the device and relay ledgers read, so a
+        change made outside Dark Army is drawn after the next pass.
         """
+        self._enrolled_paths = {r: dispatch.normalise_root(r)
+                                for r in enrollment.enrolled_roots()}
+        devices.load()
+        relay.load()
         rows = []
         for bucket in ("running", "sleeping", "waiting"):
             for row in (snapshot or {}).get(bucket, []) or []:
@@ -21596,7 +21611,11 @@ class BobDaemon(BoardVerbsMixin, CardSizeMixin, IssueVerbsMixin,
                 # First sight of a bot paired before the grants existed:
                 # make its grants explicit and end its day lease, so what
                 # is drawn is what is enforced and nothing re-arms it.
-                relay.materialise_bot_grants(did)
+                if not relay.bot_grants_settled(did):
+                    # A write starts from the file as it is, never from the
+                    # held parse a picture is drawn from.
+                    with paths_mod.ledgers_held(False):
+                        relay.materialise_bot_grants(did)
                 access = {}
                 for side in relay.BOT_ACCESS_SIDES:
                     mode, until = relay.bot_grant(did, side)
