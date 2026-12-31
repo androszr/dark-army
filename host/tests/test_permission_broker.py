@@ -1060,6 +1060,64 @@ def test_a_restart_lists_a_helpers_ask_and_its_script_makes_it_answerable(
     assert counted[-1][0] == "helper_ask_ended"
     assert counted[-1][1]["offered_again"] is True
 
+    # A helper's question never matched to a call: unlisted, and the session
+    # has its own state back, until the script is there again.
+    new._session_states["s1"]["state"] = "working"
+    _helper_ask(new, "c", "make c")
+    new = _daemon(sessions)
+    assert _open(new) == {}
+    assert new._session_states["s1"]["state"] == "working"
+    assert _helper_ask(new, "c", "make c", again=True)["hold"] > 0
+    assert _open(new)["hook-c"]["answerable"]
+    assert new._session_states["s1"]["state"] == "waiting"
+
+
+def _main_offer(daemon, request_id):
+    return _hook(daemon, "permission_ask", request_id=request_id,
+                 claim="cl41m", tool_name="Bash", description="make main",
+                 input_preview="{}", again=True)
+
+
+def test_a_main_prompt_is_listed_after_a_restart_once_its_script_is_back(
+        tmp_path):
+    sessions = tmp_path / "sessions.json"
+    again, gone = {"verdict": "again"}, {"verdict": "gone"}
+    old = _held(tmp_path, sessions=sessions)
+    _ask(old, request_id="hook-old")
+    _ask(old, request_id="hook-main")  # no state moves, and it is saved
+
+    new = _daemon(sessions)
+    assert _open(new) == {}
+    assert _poll(new, request_id="hook-old") == gone
+    assert _poll(new, request_id="hook-main") == again
+    assert _main_offer(new, "hook-main")["hold"] > 0
+    assert _open(new)["hook-main"]["answerable"]
+    assert asyncio.run(new.answer_permission("hook-main", "deny"))[0]
+    assert _poll(new, request_id="hook-main") == {"verdict": "deny"}
+    # Collected, so the next start knows nothing of it.
+    assert _poll(_daemon(sessions), request_id="hook-main") == gone
+
+    # What takes a saved prompt away before its script is back: a newer
+    # question of the same thread, the end of the session, two minutes.
+    _ask(new, request_id="hook-late")
+    asked = _daemon(sessions)
+    _ask(asked, request_id="hook-newer")
+    assert _poll(asked, request_id="hook-late") == gone
+    _ask(asked, request_id="hook-late2")
+    ended, slow = _daemon(sessions), _daemon(sessions)
+    ended._forget_session("s1", "closed")
+    assert _poll(ended, request_id="hook-late2") == gone
+    assert _poll(slow, request_id="hook-late2") == again
+    slow._ask_tickets["hook-late2"]["forget_at"] = 0.0
+    assert _poll(slow, request_id="hook-late2") == gone
+    assert _main_offer(slow, "hook-late2") == {"hold": 0}
+
+    # Past its half hour it is not taken back at all.
+    saved = json.loads(sessions.read_text())
+    saved["open_asks"]["hook-late2"]["asked_at"] -= HOOK_PROMPT_HOLD_SECONDS
+    sessions.write_text(json.dumps(saved))
+    assert _poll(_daemon(sessions), request_id="hook-late2") == gone
+
 
 def test_only_the_script_that_asked_may_offer_again(tmp_path):
     sessions = tmp_path / "sessions.json"

@@ -353,19 +353,21 @@ def test_haiku_family_alias_means_the_latest_release():
 # Published short-tier input and output per million, standard tier: xAI's
 # model list and OpenAI's pricing page, both read on 2026-09-28.
 
-PUBLISHED = {
-    "gpt-5.6-luna": (0.20, 1.20),
-    "gpt-5.5": (5.00, 30.00),
-}
-
-
-@pytest.mark.parametrize("model", sorted(PUBLISHED))
-def test_each_grok_and_codex_id_resolves_to_its_published_short_tier(model):
+def _short_tier(model):
     rate = resolve_rate(model)
-    assert (rate.input, rate.output) == PUBLISHED[model]
-    assert rate.provider == ("grok" if model.startswith("grok") else "codex")
-    assert cost_usd(model, input_tokens=1_000_000, output_tokens=1_000_000,
-                    prompt_tokens=1_000) == pytest.approx(sum(PUBLISHED[model]))
+    return rate.provider, rate.input, rate.output
+
+
+def test_each_grok_and_codex_id_resolves_to_its_published_short_tier():
+    assert _short_tier("gpt-6-astra") == ("codex", 10.00, 50.00)
+    assert _short_tier("gpt-6-sol") == ("codex", 2.00, 10.00)
+    assert _short_tier("gpt-6-luna") == ("codex", 0.10, 0.50)
+    assert _short_tier("gpt-5.6-luna") == ("codex", 0.20, 1.20)
+    assert _short_tier("gpt-5.5") == ("codex", 5.00, 30.00)
+    assert _short_tier("grok-4.7") == ("grok", 2.00, 6.00)
+    assert _short_tier("grok-4.5") == ("grok", 2.00, 6.00)
+    assert cost_usd("gpt-5.5", input_tokens=1_000_000, output_tokens=1_000_000,
+                    prompt_tokens=1_000) == pytest.approx(35.00)
 
 
 def test_every_dispatchable_codex_and_grok_model_has_a_row():
