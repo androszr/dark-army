@@ -241,7 +241,8 @@ Each is stated in full where named. Standing no's: `docs/decisions/`.
   Review & merge in Done where offered, else Do next; every other verb is in its list, and an absent primary promotes nothing (`docs/context-panel.md`,
   `test_card_action_weight.py`, `test_phone_parity_verbs.py`).
 - **The daemon acts on a session in exactly eight places** — `autocompact`
-  (and `limit_resume` and its close), `alerts`, the question burst, the
+  (and `limit_resume`, its close and quiet time's carry-on line,
+  `docs/quiet-time.md`), `alerts`, the question burst, the
   account hand-off (`account_handoff`), the stuck-turn nudge, the
   goal-thread wake (`daemon_goal_thread.py`, one fixed line into a running
   goal's own card session), the Scout Agent's lines and the Chief Agent's briefing
@@ -343,6 +344,8 @@ not fit to file, so that one does end on a question. An **explicit instruction t
 build it now** outranks the default — say in one sentence that the usual route is
 the card, then do it. And **questions, explanations, one-line reads and anything
 that changes no code** are not requests for a change.
+
+A helper sent to write the code is `bc-implementer`, never `general-purpose`.
 
 A Lead may fast-track: `docs/fast-track.md`.
 

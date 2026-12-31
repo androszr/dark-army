@@ -11,13 +11,11 @@ final class BoardPicturesTests: XCTestCase {
     private struct Variant {
         let name: String
         var solid = false
-        var contrast = false
-        var large = false
     }
 
     private static let variants = [
         Variant(name: "glass"), Variant(name: "solid", solid: true),
-        Variant(name: "contrast", contrast: true), Variant(name: "text", large: true),
+        Variant(name: "contrast"), Variant(name: "text"),
     ]
 
     private func card(_ n: Int, _ column: String, _ title: String,
@@ -241,8 +239,8 @@ final class BoardPicturesTests: XCTestCase {
         defer {
             for (key, value) in before { UserDefaults.standard.set(value, forKey: key) }
         }
-        // One variant a run: the tool sets the simulator for it, and drawing
-        // the others here would overwrite their pictures.
+        // One variant a run, the one the tool asked for: drawing the others
+        // here would overwrite their pictures.
         let wanted = environment["DARK_ARMY_LOOK_VARIANT"] ?? "glass"
         for variant in Self.variants where variant.name == wanted {
             for light in [false, true] {
@@ -256,11 +254,7 @@ final class BoardPicturesTests: XCTestCase {
                     window.frame = CGRect(x: 0, y: 0, width: 402, height: 874)
                     window.windowLevel = .alert + 1
                     window.overrideUserInterfaceStyle = light ? .light : .dark
-                    if variant.contrast { window.traitOverrides.accessibilityContrast = .high }
-                    if variant.large {
-                        window.traitOverrides.preferredContentSizeCategory
-                            = .accessibilityExtraExtraExtraLarge
-                    }
+                    LookVariant.dress(window, variant.name)
                     window.rootViewController = UIHostingController(rootView: view)
                     window.makeKeyAndVisible()
                     RunLoop.current.run(until: Date().addingTimeInterval(0.5))

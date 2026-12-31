@@ -389,6 +389,8 @@ class GoalThreadMixin:
     async def _flush_goal_thread_wakes(self) -> None:
         """Each reconcile pass: land, give up or drop every held wake. Never
         raises past one entry."""
+        if self._quiet_hold():
+            return
         held = self._goal_thread_held_map()
         if not held or self._board is None:
             return

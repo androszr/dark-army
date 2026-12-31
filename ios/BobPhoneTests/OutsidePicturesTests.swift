@@ -83,6 +83,7 @@ final class OutsidePicturesTests: XCTestCase {
         let window = UIWindow(windowScene: scene)
         window.windowLevel = .alert + 1
         window.overrideUserInterfaceStyle = scheme
+        LookVariant.dress(window)
         window.rootViewController = UIHostingController(rootView: view
             .environment(\.lookOptions, LookOptions(solidBars: solid))
             .environment(\.signalGlassAllowed, !solid))

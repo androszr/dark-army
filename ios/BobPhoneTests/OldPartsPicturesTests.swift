@@ -139,10 +139,7 @@ final class OldPartsPicturesTests: XCTestCase {
         window.frame = CGRect(origin: .zero, size: Self.size)
         window.windowLevel = .alert + 1
         window.overrideUserInterfaceStyle = style
-        if variant == "text" {
-            window.traitOverrides.preferredContentSizeCategory = .accessibilityExtraExtraExtraLarge
-        }
-        if variant == "contrast" { window.traitOverrides.accessibilityContrast = .high }
+        LookVariant.dress(window, variant)
         let solid = variant == "solid"
         let sized = variant == "text"
             ? AnyView(view.environment(\.dynamicTypeSize, .accessibility5)) : view

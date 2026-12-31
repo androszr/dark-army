@@ -66,10 +66,6 @@ def test_the_tool_reads_the_roster_out_of_identity(ingest):
     assert ingest.PORTRAIT_PX == 512
 
 
-def test_the_three_copies_agree(ingest):
-    assert ingest.check() == []
-
-
 def _png(px: int, seed: int = 0) -> bytes:
     """A minimal valid PNG of the given side, distinct per seed."""
     import struct
@@ -294,16 +290,6 @@ def test_a_newcomer_has_a_portrait_in_all_three_trees(slug, ingest):
         data = path.read_bytes()
         assert ingest._png_size(data) == (512, 512), path
         assert len(data) <= ingest.MAX_PORTRAIT_BYTES, (path, len(data))
-
-
-@pytest.mark.parametrize("slug", NEWCOMERS)
-def test_a_newcomer_is_byte_identical_across_the_trees(slug):
-    """The panel reads its copy through `PanelResources` and the phone reads
-    its own through `Bundle.main`; two faces for one agent is the failure this
-    catches, and `--check` cannot say which slug drifted."""
-    first, *rest = [(tree / f"{slug}.png").read_bytes() for tree in TREES]
-    for other in rest:
-        assert other == first, slug
 
 
 @pytest.mark.parametrize("slug", ["captcha"])

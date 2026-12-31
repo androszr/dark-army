@@ -11,7 +11,9 @@ from pathlib import Path
 
 import pytest
 
-from dark_army_daemon import enrollment, paths
+from dark_army_daemon import devices, enrollment, paths, relay
+from dark_army_daemon.api_server import ApiServer
+from dark_army_daemon.daemon import BobDaemon
 
 
 @pytest.fixture(autouse=True)
@@ -469,3 +471,35 @@ def test_migrate_says_a_differing_new_key_is_what_the_project_sends(tmp_path):
     (line,) = enrollment.migrate_key_folders()
     assert "now sends .dark-army/key" in line
     assert "may be refused" in line
+
+
+def test_a_picture_lends_no_held_answer_to_a_gate(tmp_path, ledger):
+    root = _project(tmp_path)
+    other = _project(tmp_path, "other")
+    assert enrollment.enroll(str(root))[0]
+    key = (root / enrollment.KEY_RELATIVE).read_text().strip()
+    devices.save({"version": 1, "devices": [
+        {"id": "phone1", "name": "iPhone", "digest": devices.digest("tok")}]})
+    relay.create_channel("phone1")
+    link = tmp_path / "link"
+    link.symlink_to(root)
+    daemon = BobDaemon(sessions_path=tmp_path / "s.json")
+    ApiServer(daemon).state()
+    assert enrollment.resolve(key) == os.path.realpath(root)
+    assert devices.resolve("tok") == "phone1"
+    assert relay.channel_key("phone1") is not None
+    assert enrollment.root_enrolled(str(link / "src"))
+
+    # Changed from outside: no `save`, no `invalidate`, no pass.
+    ledger.write_text(json.dumps({"version": 1, "projects": []}))
+    paths.DEVICES_PATH.write_text(json.dumps({"version": 1, "devices": []}))
+    paths.RELAY_PATH.write_text(json.dumps({"version": 1, "channels": {}}))
+
+    assert enrollment.resolve(key) == ""
+    assert devices.resolve("tok") == ""
+    assert relay.channel_key("phone1") is None
+    ledger.write_text(json.dumps({"version": 1, "projects": [
+        {"root": os.path.realpath(root), "label": "proj", "digest": "x"}]}))
+    link.unlink()
+    link.symlink_to(other)
+    assert not enrollment.root_enrolled(str(link / "src"))

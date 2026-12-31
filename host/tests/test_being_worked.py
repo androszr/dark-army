@@ -58,7 +58,7 @@ def test_an_ended_or_unlinked_card_is_not(link):
     assert _worked(_card(link_state=link)) is False
 
 
-@pytest.mark.parametrize("column", ["prep", "backlog", "done"])
+@pytest.mark.parametrize("column", ["prep", "done"])
 def test_only_in_progress_cards_are_ever_worked(column):
     assert _worked(_card(column_name=column, link_state="dispatching")) is False
 

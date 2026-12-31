@@ -166,6 +166,8 @@ class FactoryMixin:
             await asyncio.sleep(TICK_SECONDS)
 
     async def _factory_look(self, now: float) -> None:
+        if self._quiet_hold():
+            return
         state = self._factory_state()
         if self.factory_fixes_enabled and not state["first_on"]:
             # The two weeks in which the person says yes start here, once.
@@ -417,6 +419,8 @@ class FactoryMixin:
             del lines[:-MAX_LINES]
 
     async def _flush_factory(self) -> None:
+        if self._quiet_hold():
+            return
         lines = self.__dict__.get("_delivery_lines") or []
         # The watch's own lines wait while nobody has written in the tab.
         line = next((t for t in lines if not (

@@ -3,11 +3,58 @@ import UIKit
 import XCTest
 @testable import BobPhone
 
+/// The looks a picture set takes, set on its own window, so no setting of the
+/// simulated phone is changed: `simctl ui` breaks CoreSimulator on a busy Mac.
+/// Every set behind the picture tool calls `dress` before it shows a window.
+@MainActor
+enum LookVariant {
+    nonisolated static var name: String {
+        ProcessInfo.processInfo.environment["DARK_ARMY_LOOK_VARIANT"] ?? "glass"
+    }
+
+    static func dress(_ window: UIWindow, _ variant: String = name) {
+        if variant == "contrast" { window.traitOverrides.accessibilityContrast = .high }
+        if variant == "text" {
+            window.traitOverrides.preferredContentSizeCategory = .accessibilityExtraExtraExtraLarge
+            large = window
+            _ = swapMetrics
+        }
+    }
+
+    private static weak var large: UIWindow?
+
+    /// A large window is up: the next test's windows get the real sizes.
+    fileprivate static var isLargeUp: Bool { large.map { !$0.isHidden } ?? false }
+
+    /// `Theme.prose` and `Theme.mono` size themselves by
+    /// `UIFontMetrics.scaledValue(for:)`, which follows the device's setting
+    /// and not a window's, so it is swapped, once, for the whole test run.
+    private static let swapMetrics: Void = {
+        let real = #selector(
+            UIFontMetrics.scaledValue(for:) as (UIFontMetrics) -> (CGFloat) -> CGFloat)
+        guard let from = class_getInstanceMethod(UIFontMetrics.self, real),
+              let to = class_getInstanceMethod(
+                UIFontMetrics.self, #selector(UIFontMetrics.lookScaledValue(for:)))
+        else { return }
+        method_exchangeImplementations(from, to)
+    }()
+}
+
+private extension UIFontMetrics {
+    /// After the swap the call to itself below reaches the real one.
+    @objc func lookScaledValue(for value: CGFloat) -> CGFloat {
+        guard Thread.isMainThread, MainActor.assumeIsolated({ LookVariant.isLargeUp })
+        else { return lookScaledValue(for: value) }
+        return scaledValue(for: value, compatibleWith: UITraitCollection(
+            preferredContentSizeCategory: .accessibilityExtraExtraExtraLarge))
+    }
+}
+
 /// Pictures of the New look page, for judging it beside the drawings
 /// (`tools/phone_look_pictures.py`). Skipped unless `DARK_ARMY_LOOK_OUT` is
 /// set (as `TEST_RUNNER_DARK_ARMY_LOOK_OUT`); `DARK_ARMY_LOOK_VARIANT` names
 /// the run: `glass`, `solid`, `contrast` or `text`. The last two are set on
-/// the simulator by the tool. The page takes no client and no pairing, so
+/// the window (`LookVariant`). The page takes no client and no pairing, so
 /// nothing leaves the simulator.
 @MainActor
 final class LookPicturesTests: XCTestCase {
@@ -45,7 +92,7 @@ final class LookPicturesTests: XCTestCase {
         guard let outPath = env["DARK_ARMY_LOOK_OUT"], !outPath.isEmpty else {
             throw XCTSkip("Set DARK_ARMY_LOOK_OUT to draw the New look page.")
         }
-        let variant = env["DARK_ARMY_LOOK_VARIANT"] ?? "glass"
+        let variant = LookVariant.name
         let out = URL(fileURLWithPath: outPath, isDirectory: true)
         try FileManager.default.createDirectory(at: out, withIntermediateDirectories: true)
         let scene = try XCTUnwrap(UIApplication.shared.connectedScenes
@@ -62,6 +109,7 @@ final class LookPicturesTests: XCTestCase {
                 let window = UIWindow(windowScene: scene)
                 window.windowLevel = .alert + 1
                 window.rootViewController = UIHostingController(rootView: Presenter(page: page))
+                LookVariant.dress(window, variant)
                 window.makeKeyAndVisible()
                 defer {
                     window.rootViewController?.dismiss(animated: false)

@@ -2243,32 +2243,47 @@ def resolve_transcript(session_id: str, projects_dir: Path = CLAUDE_PROJECTS_DIR
     return found
 
 
-#: A project folder changed this recently is probed again whatever its
-#: signature says: two changes inside one timestamp step would leave it as it was.
+#: A project folder changed this recently is asked by name whatever a listing
+#: says: two changes inside one timestamp step would leave it as it was.
 _RACY_FOLDER_NS = 2_000_000_000
 
 
 class TranscriptIndex:
-    """What one sweep pass has already found in every projects folder, so that
-    a repeated search (before each delete) costs one `stat` per folder instead
-    of one per folder and session.
+    """The transcript names one sweep pass has listed in every projects
+    folder: each folder is listed once, however many sessions are asked for,
+    and a repeated search (before each delete) costs one `stat` per folder.
 
-    A folder is probed for every asked id when it is new, when its
-    ``(dev, inode, mtime_ns, ctime_ns)`` moved (a file added or removed moves
-    the mtime, a permission change the ctime), when it was changed just before
-    the last look, or when that look failed; otherwise only for ids not asked
-    last time. The first search of a fresh index probes everything."""
+    A folder is listed again when it is new, when its ``(dev, inode, mtime_ns,
+    ctime_ns)`` moved (a file added or removed moves the mtime, a permission
+    change the ctime), when it was changed just before the last look, or when
+    that look failed. A listing is believed only when it could be read whole
+    and the folder stood still before and meanwhile; otherwise every asked id
+    is looked for by name. A listed name is still looked at by name, so a
+    listing can only rule out a file that is not there."""
 
     def __init__(self) -> None:
-        self._sids: frozenset = frozenset()
-        # project folder -> (signature, {sid: path found}) from the last search
+        # project folder -> (signature or None, its transcript names or None)
         self._folders: dict = {}
+
+    @staticmethod
+    def _names(folder: str, signature: tuple) -> Optional[frozenset]:
+        """The ``*.jsonl`` names in `folder`, case folded as macOS compares
+        them, or None when a listing cannot answer for it. The second look goes
+        through the folder, so one that may not be searched is refused here."""
+        try:
+            names = frozenset(name.casefold() for name in os.listdir(folder))
+            st = os.stat(os.path.join(folder, "."))
+        except (OSError, ValueError):
+            return None
+        if (st.st_dev, st.st_ino, st.st_mtime_ns, st.st_ctime_ns) != signature:
+            return None
+        return frozenset(n for n in names if n.endswith(".jsonl"))
 
     def search(self, sids: Iterable, dirs: Iterable) -> tuple[dict, bool]:
         """`find_transcripts` over what this index already holds."""
-        sids = frozenset(sids)
-        new = sids - self._sids
+        wanted = {(sid + ".jsonl").casefold(): sid for sid in frozenset(sids)}
         seen: dict = {}
+        found: dict[str, list[str]] = {}
         complete = True
         for root in dirs:
             try:
@@ -2296,12 +2311,15 @@ class TranscriptIndex:
                              st.st_ctime_ns)
                 old = self._folders.get(entry.path)
                 if old is not None and old[0] == signature:
-                    probe, hits = new, {s: p for s, p in old[1].items()
-                                        if s in sids}
+                    names = old[1]
+                elif max(st.st_mtime_ns, st.st_ctime_ns) \
+                        >= looked - _RACY_FOLDER_NS:
+                    names = None                # too fresh for a listing
                 else:
-                    probe, hits = sids, {}
-                clean = max(st.st_mtime_ns, st.st_ctime_ns) < looked - _RACY_FOLDER_NS
-                for sid in probe:
+                    names = self._names(entry.path, signature)
+                clean = names is not None
+                for name in wanted if names is None else wanted.keys() & names:
+                    sid = wanted[name]
                     path = os.path.join(entry.path, sid + ".jsonl")
                     try:
                         os.stat(path)
@@ -2310,13 +2328,9 @@ class TranscriptIndex:
                     except (OSError, ValueError):
                         complete = clean = False
                         continue
-                    hits[sid] = path
-                seen[entry.path] = (signature if clean else None, hits)
-        self._folders, self._sids = seen, sids
-        found: dict[str, list[str]] = {}
-        for _, hits in seen.values():
-            for sid, path in hits.items():
-                found.setdefault(sid, []).append(path)
+                    found.setdefault(sid, []).append(path)
+                seen[entry.path] = (signature if clean else None, names)
+        self._folders = seen
         return {sid: tuple(paths) for sid, paths in found.items()}, complete
 
 
@@ -2329,9 +2343,11 @@ def find_transcripts(sids: Iterable, dirs: Iterable,
 
     Answers ``({sid: (path, ...)}, complete)``. Not complete when a folder that
     exists cannot be listed or searched; a missing folder is empty. Each
-    projects folder is listed once and ``<folder>/<sid>.jsonl`` checked by
-    name. With the `index` of an earlier search, only what may have changed is
-    checked. `sids` must be session ids already whitelisted by the caller."""
+    projects folder is listed once and each project folder in it once;
+    ``<folder>/<sid>.jsonl`` is checked by name where the listing holds it, or
+    where no listing can answer. With the `index` of an earlier search, a
+    folder that did not move is not listed again. `sids` must be session ids
+    already whitelisted by the caller."""
     return (index or TranscriptIndex()).search(sids, dirs)
 
 
@@ -2398,6 +2414,7 @@ WAITING_HYSTERESIS_SECONDS = 3.0
 def categorize(
     state_name: Optional[str], subagents_count: int, has_notification: bool,
     *, seconds_since_event: Optional[float] = None, with_who: bool = False,
+    paused: bool = False,
 ) -> str:
     """Bucket a session for the menu: waiting (needs the human) > running
     (actively working) > sleeping (idle).
@@ -2417,7 +2434,12 @@ def categorize(
 
     `with_who`: the session's question is with a Lead or the Chief Agent
     (`lead_route.py`), so it asks nobody else for anything — quiet unless it
-    is working. A permission prompt is the caller's to except."""
+    is working. A permission prompt is the caller's to except.
+
+    `paused`: quiet time stopped it at its next step (`docs/quiet-time.md`);
+    it rests until Dark Army carries it on."""
+    if paused:
+        return "sleeping"
     if with_who and state_name not in ("working", "thinking"):
         return "sleeping"
     if has_notification or state_name in ("waiting", "error"):

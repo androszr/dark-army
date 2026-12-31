@@ -95,6 +95,9 @@ anonymous `distinct_id`.
 | `merge_trip_raised` | a project's merges keep stopping and its automatic starts pause (diary `merge_trip`) | `count`, `state` | How often does a project pause because its merges keep conflicting, and is it conflicts or failed checks? | mapped |
 | `merge_trip_resumed` | a person presses Resume on a paused project (diary `merge_trip_resumed`) | `duration_seconds`, `count` | How long does a paused project wait for Resume? | mapped |
 | `merge_trip_healed` | a paused project's automatic starts resume by themselves (diary `merge_trip_healed`) | `duration_seconds`, `count` | How often does a pause end by itself, after how long, and does the project pause again soon after? | mapped |
+| `quiet_time_started` | a person turns quiet time on (daemon) | `length` (`1h` / `2h` / `4h` / `8h` / `morning` / `between`), `by` (`mac`), `later` (bool) | How long do people ask for quiet, and do they set it ahead? | live |
+| `quiet_time_ended` | quiet time ends (daemon) | `why` (`time` / `ended_early` / `damaged`), `minutes`, `paused` | Is it ended early, and how many agents was it resting? | live |
+| `quiet_time_resumed` | the last agent paused by quiet time has been dealt with (daemon) | `resumed`, `unreachable`, `minutes` | Does every paused agent carry on by itself, and how long does that take? | live |
 | `branch_merge_all_started` | a person presses Review & merge all on a project's unmerged branches (diary `branch_merge_all`) | `count` | Do people clear a pile of loose branches in one press, and how big is the pile? | mapped |
 | `autopilot_merge_started` | a running goal presses Review & merge itself | — | How much merging does autopilot do? | mapped |
 | `autopilot_merge_refused` | autopilot's merge is refused | `reason` | Why does autopilot stall on merges? | mapped |
@@ -367,6 +370,12 @@ An enum, a count and a duration only; never a link, a question or an answer
 | `fast_track_ended` | a fast track lands, goes back to Prep or is stopped | `outcome` (`landed` / `returned` / `stopped`), `reason` (`area` / `size` / `words` / `tests_weakened` / `file_kind` / `daily_cap` / `time` / `tests` / `reader` / `conflict` / `unsaved` / `waited` / `person` / `none`), `minutes`, `check_seconds`, `wait_seconds`, `product_lines`, `attempts` | Does a small change reach main in about 15 minutes, and why does one not? | live |
 | `fast_track_taken_back` | a take back lands or is refused | `outcome` (`landed` / `refused`), `hours_since` | How often is a fast change undone, and how soon? | live |
 
+### Builder trial
+
+| Event | When it fires | Properties | Question it answers | Status |
+|---|---|---|---|---|
+| `builder_trial_ended` | the result card of the own-terminal builder trial is filed, once (daemon) | `outcome` (`cheaper` / `dearer`), `reason` (`passed` / `too_few` / `not_landed` / `no_reviews` / `cost_unknown` / `more_stops` / `not_cheaper`), `builds`, `landed_cheaper`, `landed_dearer`, `stops_cheaper`, `stops_dearer` | Does the cheaper model do as well for builders sent from the person's own terminals? | live |
+
 ### Planned (from backlog plans)
 
 | Event | When it fires | Properties | Question it answers | Status |
@@ -383,7 +392,7 @@ An enum, a count and a duration only; never a link, a question or an answer
 | `review_ended_unjudged` | a Review & merge ends with no verdict, once per end (daemon) | `cause` (`usage_limit` / `other` / `slow_line`), `outcome` (`requeued` / `stopped` / `left_to_goal`), `repeats` | How often does a review lose its verdict to a limit, and does the second try finish the card? | live |
 | `settings_restore_pressed` | a person confirms Settings ▸ Advanced ▸ Restore settings from the last-good copy | `outcome` (restored / refused_busy / refused_missing / refused_unreadable / refused_empty / refused_same / refused_changed / failed), `keys_restored`, `consent_returned` | Do people need a one-press settings restore, and does it work when they press it? | live |
 | `card_run_step_recorded` | the daemon accepts a build run's own report of a finished step (`dark_army_report_step`) | `step`, `verdict`, `round`, `cause`, `reason`, `repairs`, `gate_attempts` | Which checks block most often, how often is a door review skipped, how many repair rounds does a build take, and do runs report at all? | live |
-| `merge_check_ran` | a merge's checks end on the merge commit, before main moves (diary `card_merge_check`) | `status` (`passed` / `failed` / `timed_out` / `lock_wait`), `mode` (`landing` in Dark Army's own checkout, else `project`), `duration_seconds`, `rerun_tests` (how many failed and did not stop the merge: on an overloaded Mac, passed three times alone, or a timing test), `carried_suites` (how many were not run whole, having run whole on the branch before), `train` (cards tested together) | Does a merge run a check, how long, how often does it fail, and how often was the test queue too busy to run it? | mapped |
+| `merge_check_ran` | a merge's checks end on the merge commit, before main moves (diary `card_merge_check`) | `status` (`passed` / `failed` / `timed_out` / `lock_wait`), `mode` (`landing` in Dark Army's own checkout, else `project`), `duration_seconds`, `rerun_tests` (how many failed and did not stop the merge: on an overloaded Mac, passed three times alone, or a timing test), `carried_suites` (how many were not run whole, having run whole on the branch before), `train` (cards tested together), `over_seconds` (seconds of test time over that the 10% margin let through, all suites together; 0 when none) | Does a merge run a check, how long, how often does it fail, and how often was the test queue too busy to run it? | mapped |
 | `card_pr_flagged` | a card's pull request first goes failing or gains comments (diary `card_pr_flagged`) | `state`, `count` | How often do card pull requests fail or draw comments? | planned |
 | `pr_feedback_sent` | Send to agent hands a PR's failures and comments to the card (diary `card_pr_feedback`) | `status`, `count`, `comments` | Do people send PR feedback to the agent? | planned |
 | `jump_palette_opened` | ⌘J opens the jump palette | — | Do people jump between sessions with ⌘J? | planned |

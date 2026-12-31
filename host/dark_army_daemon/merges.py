@@ -561,6 +561,21 @@ RERUN_NOTE = (
     "The merge check had failed tests that did not stop the merge. On an "
     "overloaded Mac each passed three times when run again alone, except a "
     "timing test, which is never counted: {0}")
+#: A passed check let test time through (`tools/suite_budget.py`'s 10%):
+#: `.format(` what the check said of each suite `)`. The second is a train's,
+#: whose lines are not one card's.
+OVER_TIME_NOTE = ("The merge check let this card's tests through although "
+                  "they run a little longer: {0}.")
+OVER_TIME_TRAIN_NOTE = ("The merge check let the cards tested together "
+                        "through although their tests run a little longer: "
+                        "{0}.")
+#: The test gate's line for that time; the Swift suites' own reaches the log
+#: behind `merge check: `.
+OVER_TIME_LINE = re.compile(
+    rb"^(?:merge check: )?test budget: ((host|panel|phone|other): "
+    rb"(\d+(?:\.\d+)?) s over, inside the 10% [^\r\n]*)")
+#: How a line measured by running the tests ends (`suite_budget.THIS_RUN`).
+OVER_TIME_RUN = ", measured in this run"
 RERUN_CARD_TITLE = "Test that fails when the Mac is busy: {0}"
 RERUN_CARD_SUMMARY = (
     "It failed three times in a week in merge checks on a busy Mac and passed "
@@ -1932,6 +1947,11 @@ HELD_FOR_RESTART_NOTE = ("Dark Army is about to rebuild and restart; this "
 HELD_FOR_RESTART_LINE = "Waiting for Dark Army's restart"
 BATCH_HELD_REFUSAL = ("Dark Army is rebuilding and will restart; press Merge "
                       "again once it is back.")
+# The same hold while quiet time is on (`docs/quiet-time.md`).
+HELD_FOR_QUIET_NOTE = "Quiet time: this merge runs right after it ends."
+HELD_FOR_QUIET_LINE = "Waiting for quiet time to end"
+QUIET_BATCH_REFUSAL = ("Quiet time is on; press Merge again once it has "
+                       "ended.")
 
 
 # --- several cards as one review and one landing -----------------------------

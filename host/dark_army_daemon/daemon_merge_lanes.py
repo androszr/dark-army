@@ -25,6 +25,7 @@ import shutil
 import subprocess
 import time
 
+from . import quiet_time
 from . import (card_source, dispatch, enrollment, git_fingerprint,
                goals, merge_order, merge_overlap, merges, papercut, project_scripts,
                subprocess_env, work_record)
@@ -854,7 +855,13 @@ class MergeLanesMixin:
 
     def _merge_why(self, cid: str) -> str:
         """Why a pressed card still waits, in a few words, or `""`."""
-        if self._restart_hold():
+        held_by = self._restart_hold()
+        if held_by == "quiet":
+            record = self._quiet_record
+            return ("waits until " + quiet_time.clock(record["until"])
+                    if self._quiet_hold() == "quiet"
+                    else "waits for quiet time to end")
+        if held_by:
             return "waits for the restart"
         held = (getattr(self, "_card_press_waiting", None) or {}).get(cid) or {}
         if held.get("room"):
@@ -1264,6 +1271,52 @@ class MergeLanesMixin:
                                   if line.startswith(_CARRIED)))
         except OSError:
             return 0
+
+    @staticmethod
+    def _lane_over_time_sync(log_path: str) -> tuple:
+        """`(what the test gate said of each suite it let run over, those
+        seconds together)`. The whole log is read, since the gate prints near
+        its top. A suite that was run is told by its last measured line; one
+        that was not, by the gate's line for each card judged. **Executor.**"""
+        gate: dict = {}
+        run: dict = {}
+        try:
+            fd = os.open(log_path, os.O_RDONLY | os.O_NOFOLLOW)
+            with os.fdopen(fd, "rb") as handle:
+                for line in handle:
+                    found = merges.OVER_TIME_LINE.match(line)
+                    if not found:
+                        continue
+                    said = found.group(1).decode("utf-8", "replace")
+                    row = (said, float(found.group(3)))
+                    if said.endswith(merges.OVER_TIME_RUN):
+                        run[found.group(2)] = [row]
+                    else:
+                        gate.setdefault(found.group(2), []).append(row)
+        except OSError:
+            return [], 0
+        rows = [row for held in {**gate, **run}.values() for row in held
+                if row[1] > 0]
+        return ([said for said, _over in rows],
+                round(sum(over for _said, over in rows), 2))
+
+    async def _lane_note_over_time(self, cards: list, said: list) -> None:
+        """Each card of the landing says by how much its tests ran over, once.
+        Never the reason a landing fails."""
+        if not said:
+            return
+        try:
+            words = merges.OVER_TIME_TRAIN_NOTE if len(cards) > 1 \
+                else merges.OVER_TIME_NOTE
+            note = words.format(". ".join(said))
+            for card in cards:
+                cid = str(card.get("id") or "")
+                thread = await self._board_call("messages", cid) or []
+                if all(m.get("text") != note for m in thread):
+                    await self._board_call(
+                        "add_message", cid, "bob", note, "note")
+        except Exception:
+            logger.warning("could not note the test time over", exc_info=True)
 
     async def _lane_note_reruns(self, card: dict, passed: list,
                                 needs_card: list) -> None:

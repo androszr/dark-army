@@ -280,6 +280,44 @@ header lines, `test_the_real_briefs_keep_the_one_hour_memory` and this paragraph
 
 A helper on the five-minute memory that ends its turn on its own background command is kept awake by the hook handler for up to 34 minutes; one that has handed in its report, or stores for an hour, is not (`docs/session-state-contract.md`, *A waiting helper is held awake*). Creating the empty file `~/.dark-army/waiting-helpers-off` turns that off for every helper within seconds, and deleting it turns it on.
 
+### Own-terminal builders: the trial
+
+**Cause.** A terminal that sends a `general-purpose` helper to write code gives
+it the terminal's own model, which is the dearer one; the project's
+`bc-implementer` brief pins the cheaper one, and nothing said which to send.
+The root rules now name `bc-implementer`.
+
+**Who is in it.** A `bc-implementer` sent with no model named, by the person's
+own interactive Claude terminal in Dark Army's own checkout. Card sessions,
+the Lead, Chief, Delivery and Scout Agents, reviewers and other projects are
+not asked about; a named model is used and not counted.
+
+**Turns.** Six builds, cheaper then dearer. Before the spawn the hook asks
+Dark Army (`builder_spawn`); for the dearer arm it adds `model: opus`, for the
+cheaper one nothing (`sonnet` resolves to an older model). A helper naming a
+build's `.worktrees/` folder joins it, keeps its model and adds to its cost.
+A build whose helper never appears, or replies on another model, is void and
+gives its turn back. Only builds under the same review rules are compared: a
+change of rules starts the six again.
+
+**Following a build.** Landed: a commit subject on `main` appears in the
+builder's own commit commands or written files. Review stops: the verdict
+words of the reviewers' reports. Cost: the builder's and its repairs', at list
+prices from `history.db`. A build closes 6 hours after it landed and fell
+quiet, or after 72 quiet hours.
+
+**The rule.** When six are closed, or after 21 days, the cheaper model stays
+only if each model has three builds, two landed and two with a readable
+review, every cost is known, reviews stopped the cheaper builds no more often
+and each landed cheaper build cost at least 30% less. Otherwise every such
+builder runs on the dearer model from then on. One Prep card says which, with
+the numbers; Dark Army follows the answer by itself. State:
+`~/.dark-army/builder-trial.json` (`builder_trial.py`,
+`daemon_builder_trial.py`).
+
+**To undo it,** remove the `_builder_model` call in the hook script: spawns
+then run as written.
+
 ## Running a card with a partner
 
 A card has a switch, **Run with a partner** (`with_partner`, off by default,

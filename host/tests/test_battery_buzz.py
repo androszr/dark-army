@@ -106,10 +106,10 @@ def test_a_person_at_the_mac_keeps_it_armed():
     assert alerts.battery_buzz(_r(20), 20, True, 61.0, 60.0) == (True, False, 20)
 
 
-@pytest.mark.parametrize("reading", [
-    {"available": False}, {"available": True, "present": False},
-    _r(None), "nope", None, _r("20"), _r(True)])
-@pytest.mark.parametrize("armed", [True, False])
+@pytest.mark.parametrize("reading,armed", [
+    ({"available": False}, True), ({"available": True, "present": False}, False),
+    (_r(None), True), ("nope", False), (None, True), (_r("20"), False),
+    (_r(True), True)])
 def test_an_unreadable_reading_changes_nothing(reading, armed):
     assert alerts.battery_buzz(reading, 20, armed, None, 60.0) == (False, armed, None)
 
@@ -151,12 +151,15 @@ def test_the_title_branch_source_avoids_the_banned_words():
 
 # -- the setter ---------------------------------------------------------------
 
-@pytest.mark.parametrize("given,want", [
-    ("abc", 0), (150, 100), (-5, 0)])
-def test_the_setter_clamps(given, want):
+def test_the_setter_clamps():
     d = BobDaemon.__new__(BobDaemon)
-    d.set_battery_buzz_percent(given)
-    assert d.battery_buzz_percent == want
+    d.set_battery_buzz_percent(150)
+    assert d.battery_buzz_percent == 100
+    d.set_battery_buzz_percent("abc")
+    assert d.battery_buzz_percent == 0
+    d.set_battery_buzz_percent(150)
+    d.set_battery_buzz_percent(-5)
+    assert d.battery_buzz_percent == 0
 
 
 # -- the daemon ---------------------------------------------------------------

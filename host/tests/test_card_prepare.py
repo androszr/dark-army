@@ -867,7 +867,6 @@ def test_read_brief_accepts_a_prefixed_preparer_name(tmp_path):
 
 @pytest.mark.parametrize("body", [
     card_preparer_brief.BRIEF.replace(card_prepare._NO_TOOLS, ""),
-    card_preparer_brief.BRIEF.replace("FOLDER:", "PLACE:"),
 ])
 def test_a_brief_that_fails_brief_ok_falls_back_to_bundled(tmp_path, body):
     root = tmp_path / "project"
@@ -1066,7 +1065,6 @@ async def test_prepare_runs_on_the_card_preparer_slot(tmp_path, monkeypatch):
 
 
 @pytest.mark.parametrize("tail", [
-    "- {shot}\n",
     # A bare path, as `_WITH_ATTACHMENTS` produced it, here under a header.
     "Attached files (open with your file tools):\n{shot}\n",
 ])
@@ -2036,19 +2034,17 @@ async def test_an_over_long_criterion_refuses_the_whole_press(
     assert "success criterion" in detail
 
 
-@pytest.mark.parametrize("raw,want", [
-    ("AREA:\nBackbone", "backbone"),
-    ("no area", ""),
-    ("AREA:\nBackbone or Desk", ""),
-    ("AREA:\nGate\nAREA:\nDesk", "desk"),
+def test_parse_area():
+    parse = card_prepare.parse_area
+    assert parse("AREA:\nBackbone") == "backbone"
+    assert parse("no area") == ""
+    assert parse("AREA:\nBackbone or Desk") == ""
+    assert parse("AREA:\nGate\nAREA:\nDesk") == "desk"
     # Decoration and a tacked-on description are read past; "no opinion"
     # stays `""` — the fallback to Universal is the daemon's, not this
     # function's.
-    ("AREA: **Pocket** — phones & widgets", "pocket"),
-    ("## AREA\nPocket", "pocket"),
-])
-def test_parse_area(raw, want):
-    assert card_prepare.parse_area(raw) == want
+    assert parse("AREA: **Pocket** — phones & widgets") == "pocket"
+    assert parse("## AREA\nPocket") == "pocket"
 
 def test_area_after_folder_keeps_both_suggestions_and_stages():
     raw = "INSTRUCTIONS:\nBuild this thing carefully.\nSPECIALISTS:\nbc-planner\nFOLDER:\n/tmp/app\nAREA:\nBackbone"

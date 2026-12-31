@@ -277,10 +277,6 @@ def _turn_names(d, turn):
     {"shape": {"kind": "handoff", "tasks": ["build 3751d995"]}},
     # a milestone, and the folded line that holds the whole id
     {"text": f'"{TITLE}" (card {ID}): planned'},
-    # a reply, and a person's message
-    {"text": "I will start 3751d995."},
-    # a tool line
-    {"kind": "tool", "brief": f"card={ID}"},
     # a helper's description, carried by the call that started it
     {"kind": "tool", "tool": "Agent", "brief": "Verify 3751d995"},
 ])

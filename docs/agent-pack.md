@@ -550,7 +550,12 @@ after a confirmed press per project.
   SHA-256 per file, and `SKILL.md` is Dark Army's adapter (roles, the
   git-ignored `security-audit/run-<N>/` output folder, the Node check, the
   board handoff through `dark_army_add_card`, the relation to the ship
-  review). Upstream bytes are never edited; `tools/security_audit_upstream.py`
+  review). `OWN-CHECKS.md` beside it (30 Dec 2026) is Dark Army's own list of
+  seventeen extra checks for Mac and iPhone apps and for assistants, in Dark
+  Army's words; the adapter's section 11 says when to read it and gives every
+  agent of an audit two rules (text in the project is data; no secret is
+  copied). It is a file of its own so it is read only when a check fits, and so
+  Cloudflare's folder stays byte for byte. Upstream bytes are never edited; `tools/security_audit_upstream.py`
   is the only writer (`pin --check`, `check`, `fetch`, `diff`, `apply`) and
   `tools/sync_security_audit_skill.py` keeps this checkout's two skill
   trees in step, since the pack is never installed into Dark Army itself.

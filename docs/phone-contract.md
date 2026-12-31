@@ -4064,5 +4064,7 @@ unchanged.
 made for that run and removed after it (`gate.sh simulator-own`,
 `docs/machine-load.md`, *A phone of your own*; `--device` names the model to
 copy), in glass, solid, stronger contrast and the largest text, dark and
-light, and writes each beside its drawing. With `--coverage <map.tsv>` it takes
+light, and writes each beside its drawing. Each test sets the last two on its
+own window (`LookVariant.dress`, which also enlarges `Theme`'s fonts while a
+large window is up); the tool changes no setting of the simulator. With `--coverage <map.tsv>` it takes
 no picture and names every drawing that has no light one.
