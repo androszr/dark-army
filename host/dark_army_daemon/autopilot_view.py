@@ -154,9 +154,11 @@ def _is_goal(card: Mapping) -> bool:
     return str(card.get("kind") or "") == goals.KIND_GOAL
 
 
-def goal_state(goal: Mapping, children: list, lapsed: bool = False) -> tuple:
+def goal_state(goal: Mapping, children: list, lapsed: bool = False,
+               permission: bool = False) -> tuple:
     """`(state, words)` for a goal card. States: `running`, `waiting`
-    (its own pilot parked a question), `paused`, `idle` (not started yet),
+    (its own pilot parked a question, or `permission`: its own agent has an
+    open permission question), `paused`, `idle` (not started yet),
     `finished`, and `lapsed` (a standing loop whose week ran out and waits
     for **Keep going for a week**)."""
     column = str(goal.get("column_name") or "")
@@ -165,7 +167,7 @@ def goal_state(goal: Mapping, children: list, lapsed: bool = False) -> tuple:
     if lapsed:
         return "lapsed", "Paused \u2014 renew to resume"
     if column == "in_progress":
-        if board_queue.decision_pending(goal):
+        if permission or board_queue.decision_pending(goal):
             return "waiting", "Waiting on you"
         return "running", "Running"
     if children:
@@ -263,12 +265,15 @@ def _card_row(card: Mapping, number: int, chip: str) -> dict:
 # ── the list ───────────────────────────────────────────────────────────
 
 def goal_list(cards: Iterable[Mapping], now: Optional[float] = None,
-              loop_info: Optional[Mapping] = None) -> list:
+              loop_info: Optional[Mapping] = None,
+              permission_ids: Iterable[str] = ()) -> list:
     """Every goal card as a list row, newest first. Never raises on a
     damaged card. `loop_info` maps a standing loop's goal id to
     `{"lapsed": bool}` (the daemon read its charter); a goal not in it is no
-    loop."""
+    loop. `permission_ids` are the cards whose agent waits for a permission
+    answer."""
     loop_info = loop_info or {}
+    permission_ids = set(permission_ids or ())
     now = time.time() if now is None else now
     cards = [c for c in cards or () if isinstance(c, Mapping)]
     rows = []
@@ -277,8 +282,9 @@ def goal_list(cards: Iterable[Mapping], now: Optional[float] = None,
             continue
         kids = goals.goal_children(str(goal.get("id") or ""), cards)
         loop = loop_info.get(str(goal.get("id") or ""))
-        state, words = goal_state(goal, kids,
-                                  lapsed=bool(loop and loop.get("lapsed")))
+        state, words = goal_state(
+            goal, kids, lapsed=bool(loop and loop.get("lapsed")),
+            permission=str(goal.get("id") or "") in permission_ids)
         # A step a later route replaced is left out of both counts.
         kids = [k for k in kids if not goals.route_replaced(k)]
         done = sum(1 for k in kids
@@ -386,7 +392,8 @@ def goal_detail(goal: Mapping, children: Iterable[Mapping],
     is_loop = loops.is_loop(charter)
     loop_lapsed = bool(is_loop and charter_ok
                        and loops.lapsed(goal, charter, now))
-    state, state_words = goal_state(goal, kids, lapsed=loop_lapsed)
+    state, state_words = goal_state(goal, kids, lapsed=loop_lapsed,
+                                    permission=gid in permission_ids)
     on = goals.goal_running(goal)
     readings = list(loop_readings or ())
     line = str(goal.get("goal_line") or "")
@@ -733,7 +740,10 @@ def _needs_you(goal, kids, rows, chips, permission_ids, state,
                     "card_id": card_id, "verb": "open_card"})
 
     gid = str(goal.get("id") or "")
-    if state == "waiting":
+    if gid in permission_ids:
+        item("permission", "The goal's own agent waits for a permission answer",
+             gid)
+    if state == "waiting" and board_queue.decision_pending(goal):
         item("goal_decision",
              "The pilot parked a question for you on the goal card", gid)
     if state == "paused":

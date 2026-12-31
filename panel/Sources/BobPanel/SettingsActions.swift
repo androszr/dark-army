@@ -504,6 +504,8 @@ final class SettingsActions {
         // Whether a Lead may commit on main is the person's alone.
         if case .toggle("set_fast_track", _) = row.kind { return false }
         if case .toggle("set_factory_fixes", _) = row.kind { return false }
+        // And whether a deploy may repair and push by itself.
+        if case .toggle("set_deploy_repairs", _) = row.kind { return false }
         switch row.kind {
         case .toggle(let action, let isOn):
             sendToggle(action: action,

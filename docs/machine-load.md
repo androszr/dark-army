@@ -97,14 +97,29 @@ taking `main` in conflicts with one, keep `main`'s side and fit the card to it.
 - **A far tray is empty space.** Every lazy stack costs something on every
   scrolled frame, however far away, and the board has one per epic tray. A
   tray of closed lines more than a screen away is `NearbyLines`' blank of
-  exactly its height. On a board of 796 cards and 105 epics, in instructions:
+  exactly its height. **A drawn tray stays while one project is chosen**, and
+  leaves otherwise: with one project the whole length down, up and down again
+  is 3,477 / 2,177 / 2,815 million instructions against 3,595 / 2,416 / 3,089
+  where trays leave; with all projects shown, kept trays made a long scroll
+  down 90,136 against 69,747 (30 Dec 2026, scratch builds). The Queue comes in
+  fives (`BoardQueueRow.trayLines`): a project's whole line in one step was
+  1,423, in fives 704. On a board of 796 cards and 105 epics, in instructions:
   opening Backlog 56% cheaper, clearing a search 54%, a scroll step 36%. The
-  Queue's lines too, but once drawn they stay: on a board of 828 cards with 20
+  Queue's lines too, but once drawn they stay, however many projects are
+  shown: on a board of 828 cards with 20
   queued, opening again cost 2,960 million instructions against 4,276 and
   switching project 3,937 against 6,000; leaving again made ten scroll steps
   2,845 against 2,283 (29 Dec 2026, scratch builds).
-- **A custom layout answers for its alignment.** `BoardBeside` returns nil;
-  SwiftUI's default measured the whole Board to answer.
+- **The board's type stays short.** Every view property is spliced into one
+  nested generic type, which the Swift runtime reads from its name at the first
+  opening: 175,898 letters made that opening 8,445 million instructions against
+  6,835 before the redesign (30 Dec 2026, 828 cards, lines, one project). Six
+  `AnyView` boundaries in `BoardView` make it 2,786 letters and the opening
+  6,790 to 6,831. A wrapped place always holds the same type.
+  `BoardVisibleTests` holds the length under 20,000.
+- **A custom layout answers for its alignment.** `BoardBeside` and
+  `ShipLayout` return nil; SwiftUI's default measured the whole Board to
+  answer.
 - **A refused press waits for a change.** A held Review & merge press is tried
   again when its project moved, or after 60 seconds, not on every pass.
 - **Git is asked once per change.** The merge lanes remember branch tips by the
@@ -159,6 +174,15 @@ taking `main` in conflicts with one, keep `main`'s side and fit the card to it.
   changed. Held by counts, not a stopwatch:
   `BoardStageScreenTests.testFourHundredCardsBuildOnlyWhatIsDrawnAndTheListEndsAtTheLast`
   on the phone, not by `test_speed_rules.py`.
+- **A sort asks each row its question once, before sorting.** The phone's
+  Search asked both titles inside the sort's comparator: with 996 made-up
+  cards, about 40,000 times a letter. Asked once, a typed key went from 38 to
+  24 ms of the main thread and from 388 to 121 million instructions; *Show
+  all*, which now builds only the rows near the screen, from 592 ms and 1,004
+  rows to 41 ms and 15 (31 Dec 2026, simulator, optimised build, three fresh
+  starts). Held by counts, not a stopwatch:
+  `SearchRulesTests.testTitleMatchesComeFirstThenNewest` and
+  `TabsPicturesTests.testALockWhileTypingInSearch` on the phone.
 - **The panel suite is split and its windows stay hidden**, below.
 - **The phone's chat holds to the same rules** (30 Dec 2026). A message row
   (`ChatRow`, `ios/BobPhone/CommChatView.swift`) is drawn again only when

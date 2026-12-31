@@ -89,7 +89,7 @@ def cause_of(text: str, origin: str = "", meta: bool = False,
         return "peer"
     if text.startswith(chief.BRIEFING_HEAD + " from Dark Army"):
         return "briefing"
-    if text.startswith(chief._MILESTONE_HEAD):
+    if text.startswith(chief._MILESTONE_HEADS):
         return "milestone"
     if _queue_answered(text):
         return "queue_answer"

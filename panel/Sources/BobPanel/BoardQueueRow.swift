@@ -143,6 +143,18 @@ struct BoardQueueRow: View {
         return zip(BoardVisible.arranged(cards, order), places).map { ($0, $1) }
     }
 
+    /// The lines one `QueueLinesNear` builds at once.
+    static let trayLines = 5
+
+    /// A project's drawn line in runs of `trayLines`, top to bottom, the last
+    /// one shorter.
+    static func trays(_ drawn: [(card: BoardCard, place: Int)])
+    -> [[(card: BoardCard, place: Int)]] {
+        stride(from: 0, to: drawn.count, by: trayLines).map {
+            Array(drawn[$0..<min($0 + trayLines, drawn.count)])
+        }
+    }
+
     var body: some View {
         VStack(alignment: .leading, spacing: lines ? 0 : 6) {
             ForEach(Self.groups(cards), id: \.self) {
@@ -156,18 +168,25 @@ struct BoardQueueRow: View {
         let whole = Self.line(project, in: board)
         if project != singleProject { groupHeading(project) }
         let mine = cards.filter { $0.project == project }
+        let drawn = Self.drawn(mine, held: held[project])
         if lines {
-            QueueLinesNear(height: trayHeight(mine), wanted: wanted(mine)) {
-                cells(mine, in: whole, held: held[project])
+            // By index, never by a first card's id: a card joining on top
+            // would make every run new and blank for one layout.
+            let runs = Self.trays(drawn)
+            ForEach(runs.indices, id: \.self) { at in
+                let run = runs[at].map(\.card)
+                QueueLinesNear(height: trayHeight(run), wanted: wanted(run)) {
+                    cells(runs[at], in: whole)
+                }
             }
         } else {
-            cells(mine, in: whole, held: held[project])
+            cells(drawn, in: whole)
         }
     }
 
-    private func cells(_ mine: [BoardCard], in whole: [BoardQueueLine.Member],
-                       held: BoardQueueRules.Held?) -> some View {
-        ForEach(Self.drawn(mine, held: held), id: \.card.id) { one in
+    private func cells(_ run: [(card: BoardCard, place: Int)],
+                       in whole: [BoardQueueLine.Member]) -> some View {
+        ForEach(run, id: \.card.id) { one in
             let card = one.card
             BoardQueueCell(
                 card: card, place: one.place,
@@ -190,7 +209,7 @@ struct BoardQueueRow: View {
         }
     }
 
-    /// The room a project's lines take, or nil where a refusal makes one
+    /// The room a run of lines takes, or nil where a refusal makes one
     /// taller than its line (`BoardRowDensity.trayHeight`).
     private func trayHeight(_ mine: [BoardCard]) -> CGFloat? {
         if mine.contains(where: { !(refusals[$0.id] ?? "").isEmpty }) { return nil }
@@ -293,9 +312,11 @@ struct BoardQueueRow: View {
     }
 }
 
-/// One project's queued lines, built only within a screen of the view
-/// (`BoardVisible.near`, the other columns' rule); until then an empty space
-/// of exactly their height. Once near they stay: leaving again made ten
+/// A run of one project's queued lines (`BoardQueueRow.trays`), built only
+/// within a screen of the view (`BoardVisible.near`, the other columns' rule);
+/// until then an empty space of exactly their height. A whole line at once was
+/// the dearest step of a scroll (1,423 million instructions, 704 in fives).
+/// Once near they stay, with all projects shown too: leaving again made ten
 /// scroll steps dearer (2,845 against 2,283 million instructions) and a fold
 /// too (1,457 against 545).
 private struct QueueLinesNear<Content: View>: View {

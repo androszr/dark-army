@@ -11,10 +11,12 @@ import inspect
 import json
 import time
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 
-from dark_army_daemon import deploys, dispatch, plain_prompts, review_run
+from dark_army_daemon import (deploys, dispatch, paths, plain_prompts,
+                              review_run)
 from dark_army_daemon.api_server import ApiServer
 
 from tests.test_review_run_api import (  # noqa: F401 — fixtures
@@ -119,15 +121,6 @@ def test_a_branch_name_is_checked_before_it_reaches_a_command(branch, ok):
     assert deploys.safe_branch(branch) is ok
 
 
-def test_a_merge_subject_names_its_card():
-    assert deploys.card_short_id("Merge card/8469feb3: Show the thing") == "8469feb3"
-    assert deploys.card_short_id(
-        "Merge card/4c7814f0-stop-the-mac-board: Mac board") == "4c7814f0"
-    assert deploys.card_short_id("Merge branch 'card/abcd1234-x'") == "abcd1234"
-    assert deploys.card_short_id("Fix the build") == ""
-    assert deploys.card_short_id("Merge branch 'main'") == ""
-
-
 @pytest.mark.slow
 def test_a_merge_commit_with_a_rubric_body_still_names_its_card(tmp_path):
     """Dark Army's merge commits carry the review as a body and trailers;
@@ -172,9 +165,7 @@ def test_the_entry_splits_cards_from_other_commits_and_says_how_many_more():
     assert entry["more"] == 43 and entry["changed"] == 2
     assert entry["remote_url"] == "https://h/r"
     assert entry["offered"] and entry["reason"] == ""
-
-
-def test_an_entry_with_nothing_is_not_offered():
+    # An entry with nothing is not offered.
     entry = deploys.build_entry(
         root="/p", project="p", branch="main", remote="origin", remote_url="",
         vis="unset", commits=[], total=0, changed=0, cards_by_short={})
@@ -247,30 +238,24 @@ def test_the_deploy_runs_every_ci_suite_whole_before_its_first_step():
     skill = (ROOT / ".claude/skills/review/SKILL.md").read_text()
     deploy_section = skill.split("### A deploy run", 1)[1].split("\n## ", 1)[0]
     assert "every suite the project" in deploy_section and "whole" in deploy_section
+    assert "Dark Army deploy run:" in skill and "### A deploy run" in skill
 
 
-def test_the_deploy_tests_go_through_the_one_command_and_never_one_core():
+def test_the_deploy_runs_its_tests_scan_and_phone_archive_before_the_push():
     words = deploys.FULL_SUITE
+    # The one tests command, never one core.
     assert "python3 tools/deploy_suites.py" in words
     assert ".venv/bin/pytest -q," not in words
     assert "a REUSED line counts as run" in words
     assert "WAITED OUT" in words and "after any change to a file" in words
     assert "a second STUCK is a BLOCK" in words
-    assert "tools/phone_archive_check.py" in words
-    assert "tools/semgrep_gate.py scan" in words
     assert (ROOT / "tools/deploy_suites.py").is_file()
-
-
-def test_the_deploy_scans_for_security_mistakes_before_the_push():
-    words = deploys.FULL_SUITE
+    # The security scan.
     assert "host/.venv/bin/python tools/semgrep_gate.py scan" in words
     assert "exit 4 is a BLOCK" in words
     assert "exit 3 does not stop the push" in words
     assert "NOT SCANNED line is repeated word for word in the STEP push line" in words
-
-
-def test_the_deploy_archives_the_phone_app_before_the_push():
-    words = deploys.FULL_SUITE
+    # The phone app's release build.
     assert ("python3 tools/suite_lock.py --timeout 1800 --label phone-archive "
             "-- python3 tools/phone_archive_check.py --since "
             "<remote>/<branch>") in words
@@ -305,13 +290,17 @@ def test_every_other_repository_keeps_the_count_and_waits_for_a_second_try():
     assert "at most 2 times per run" in rule
     assert "wait for that second attempt" in rule and "count it" in rule
     assert "uploads twice" in rule
-
-
-def test_with_re_runs_off_the_repositorys_own_try_is_still_looked_for():
+    # Re-runs off: the repository's own try is still looked for.
     off = deploys.rerun_rule(0)
     assert "may still try it once on its own" in off
     assert "check its attempt" in off and "before reporting" in off
     assert "gh run rerun" not in off
+    # The re-run workflow's own runs are not checks.
+    for reruns in (0, 2):
+        how = deploys.ci_how(reruns)
+        assert 'Runs of "Re-run dropped runs"' in how
+        assert "a skipped or failed one is never a red check" in how
+        assert "not watched with --exit-status" in how
 
 
 def test_own_testflight_reads_the_status_before_it_starts_a_build():
@@ -328,14 +317,6 @@ def test_own_testflight_reads_the_status_before_it_starts_a_build():
     assert "STEP testflight: failed" in unknown and "reason" in unknown
     assert how.index("says UNKNOWN") < how.index("gh workflow run testflight.yml")
     assert "STEP ci: waiting" not in how
-
-
-def test_the_re_run_workflows_own_runs_are_not_checks():
-    for reruns in (0, 2):
-        how = deploys.ci_how(reruns)
-        assert 'Runs of "Re-run dropped runs"' in how
-        assert "a skipped or failed one is never a red check" in how
-        assert "not watched with --exit-status" in how
 
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -472,6 +453,9 @@ async def test_deploy_opens_a_review_run_in_deploy_mode(
     assert ok, run_id
     rec = daemon._review_find(run_id)
     assert rec["mode"] == deploys.MODE and rec["remote"] == "origin"
+    # The person's own press, with the repair switch off: a red check asks.
+    assert rec["pressed_by"] == "person"
+    assert deploys.CI_ASK in rec["steps"][-1]["how"]
     # Every deploy is a numbered release: the version step leads, so the
     # security check reads the notes and the commit carries them.
     assert [s["id"] for s in rec["steps"]] == ["version", "security", "commit", "push", "ci"]
@@ -489,16 +473,43 @@ async def test_deploy_opens_a_review_run_in_deploy_mode(
     group = daemon.deploy_snapshot()["projects"][0]
     assert group["run"]["id"] == run_id and not group["offered"]
     assert group["reason"] == deploys.BUSY_REFUSAL
+    # A second Deploy of a busy project is refused.
+    ok, detail = await daemon.start_deploy(str(project))
+    assert not ok and detail == deploys.BUSY_REFUSAL
+    assert len(daemon.opened) == 1
 
 
 @pytest.mark.asyncio
-async def test_a_deploy_run_goes_from_findings_straight_to_fixing(daemon, project):
+async def test_a_deploy_run_goes_from_findings_straight_to_fixing(
+        daemon, project, monkeypatch):
+    events: list = []
+    monkeypatch.setattr(daemon, "analytics", lambda: SimpleNamespace(
+        track=lambda e, p=None, **kw: events.append((e, p))))
     ok, run_id = await daemon.start_deploy(str(project))
     assert ok, run_id
     _write(run_id, "findings.md", FINDINGS)
     _observe(daemon)
     rec = daemon._review_find(run_id)
     assert rec["state"] == "fixing"        # never `picks`: nobody is asked
+    # A red check asks: the step stays `started`, so the run stays open, is
+    # never closed by itself and survives a restart.
+    _write(run_id, "steps.md", "STEP push: done \u2014 pushed\n"
+           "STEP ci: started \u2014 waiting for an answer: the timing test\n")
+    _observe(daemon)
+    rec = daemon._review_find(run_id)
+    assert rec["state"] == "fixing" and review_run.asking(rec)
+    asked_at = rec["asked_at"]
+    assert asked_at > 0
+    _observe(daemon)
+    await daemon._flush_finished_deploys()
+    rec = daemon._review_find(run_id)
+    assert rec["asked_at"] == asked_at and rec["state"] == "fixing"
+    assert not daemon._pty.closed
+    daemon._review_save()
+    kept = next(r for r in review_run.load_records(paths.REVIEW_RUNS_PATH)
+                if r["id"] == run_id)
+    assert review_run.asking(kept) and kept["asked_at"] == asked_at
+    assert not events
     _write(run_id, "release.md", "# 0.1.0\n- Cards show a progress ring\n"
                                  "- Deploys carry a version\n")
     _write(run_id, "steps.md", "STEP version: done — 0.1.0\n"
@@ -508,6 +519,10 @@ async def test_a_deploy_run_goes_from_findings_straight_to_fixing(daemon, projec
                                "STEP ci: done — CI passed\nDONE\n")
     _observe(daemon)
     assert daemon._review_find(run_id)["state"] == "done"
+    _observe(daemon)
+    assert [e for e in events if e[0] == "deploy_question_ended"] == [(
+        "deploy_question_ended",
+        {"pressed_by": "person", "outcome": "passed", "waited_minutes": 0})]
     daemon._deploy_forget()
     daemon._reconcile_deploy()
     line = next(p for p in daemon.deploy_snapshot()["projects"]
@@ -523,15 +538,6 @@ async def test_a_deploy_run_goes_from_findings_straight_to_fixing(daemon, projec
 
 
 @pytest.mark.asyncio
-async def test_a_second_deploy_of_a_busy_project_is_refused(daemon, project):
-    ok, _run = await daemon.start_deploy(str(project))
-    assert ok
-    ok, detail = await daemon.start_deploy(str(project))
-    assert not ok and detail == deploys.BUSY_REFUSAL
-    assert len(daemon.opened) == 1
-
-
-@pytest.mark.asyncio
 async def test_nothing_to_deploy_is_refused_and_opens_nothing(daemon, project):
     (project / "c.txt").unlink()
     _git(project, "push", "-q", "origin", "HEAD:main")
@@ -544,10 +550,31 @@ async def test_nothing_to_deploy_is_refused_and_opens_nothing(daemon, project):
 
 
 @pytest.mark.asyncio
-async def test_deploy_all_starts_the_offered_project(daemon, project):
+async def test_deploy_all_starts_the_offered_project(
+        daemon, project, monkeypatch):
+    # With the launcher off nothing opens.
+    daemon.board_dispatch_enabled = False
+    ok, detail = await daemon.start_deploy(str(project))
+    assert not ok and "not allowed to start sessions" in detail
+    assert daemon.opened == []
+    daemon.board_dispatch_enabled = True
     ok, detail = await daemon.deploy_all()
     assert ok and detail.startswith(f"Deploying {project.name}")
     assert len(daemon.opened) == 1
+    # A Lead's press is written on the run, and the switch reaches its step.
+    rec = daemon._review_runs[-1]
+    ok, detail = await daemon.end_review(rec["id"])
+    assert ok, detail
+    daemon.deploy_repairs_enabled = True
+    monkeypatch.setattr(dispatch, "DISPATCH_COOLDOWN", 0.0)
+    monkeypatch.setattr(daemon, "_launch_inflight", lambda cards: [])
+    ok, run_id = await daemon.start_deploy(str(project), pressed={
+        "tab": "main", "terminal": "h-lead", "label": "Alpha"})
+    assert ok, run_id
+    rec = daemon._review_find(run_id)
+    assert [rec["pressed_" + k] for k in ("by", "tab", "terminal", "label")] \
+        == ["lead", "main", "h-lead", "Alpha"]
+    assert deploys.CI_REPAIR in rec["steps"][-1]["how"]
 
 
 @pytest.mark.asyncio
@@ -560,14 +587,6 @@ async def test_deploy_all_reaches_only_the_projects_shown(daemon, project, tmp_p
     ok, detail = await daemon.deploy_all(roots=[str(project)])
     assert ok and detail.startswith(f"Deploying {project.name}")
     assert len(daemon.opened) == 1
-
-
-@pytest.mark.asyncio
-async def test_deploy_is_refused_with_the_launcher_off(daemon, project):
-    daemon.board_dispatch_enabled = False
-    ok, detail = await daemon.start_deploy(str(project))
-    assert not ok and "not allowed to start sessions" in detail
-    assert daemon.opened == []
 
 
 def test_a_branch_off_an_unknown_trunk_is_refused_not_offered(
@@ -749,13 +768,6 @@ def test_a_dirty_project_keeps_its_row_until_it_is_read_again(
     assert root in daemon._deploy_dirty     # still owed a fresh reading
 
 
-def test_the_review_skill_knows_a_deploy_run():
-    import pathlib as _p
-    text = (_p.Path(__file__).resolve().parents[2]
-            / ".claude/skills/review/SKILL.md").read_text()
-    assert "Dark Army deploy run:" in text and "### A deploy run" in text
-
-
 # --- the doors --------------------------------------------------------------------
 
 
@@ -827,6 +839,11 @@ def test_the_setting_stores_the_remote_and_the_chip_strings(monkeypatch):
     assert app._settings["deploy_remote_by_root"] == {}
     assert app._daemon.set[-1] == ("/x", None)
     assert saved[-1] == {"deploy_remote_by_root": {}}
+    # And the startup feed hands the stored table to the daemon.
+    from dark_army_menubar import app as A
+    feed = inspect.getsource(A.BobCompanionApp._start_daemon_thread)
+    assert 'set_deploy_remotes(\n            self._settings.get("deploy_remote_by_root", {}))' in feed
+    assert A.BobCompanionApp.PANEL_ACTIONS["set_deploy_remote_root"]
 
 
 def test_a_remote_git_would_read_as_an_option_is_never_stored(monkeypatch):
@@ -838,13 +855,6 @@ def test_a_remote_git_would_read_as_an_option_is_never_stored(monkeypatch):
     app._set_deploy_remote_root("/x")
     app._set_deploy_remote_root({"remote": "origin"})
     assert saved == [] and app._daemon.set == []
-
-
-def test_the_startup_feed_hands_the_stored_table_to_the_daemon():
-    from dark_army_menubar import app as A
-    feed = inspect.getsource(A.BobCompanionApp._start_daemon_thread)
-    assert 'set_deploy_remotes(\n            self._settings.get("deploy_remote_by_root", {}))' in feed
-    assert A.BobCompanionApp.PANEL_ACTIONS["set_deploy_remote_root"]
 
 
 # --- the timed refresh reuses an unmoved repository's reading -------------------
@@ -927,12 +937,8 @@ def test_a_commit_or_an_edit_makes_the_timed_refresh_read_in_full(
     _age(daemon, root)
     daemon._reconcile_deploy()
     assert len(asked) > 2
-
-
-def test_a_forced_reading_never_reuses(daemon, project, monkeypatch):
-    root = dispatch.normalise_root(str(project))
-    daemon._reconcile_deploy()
-    asked = _spy_git(daemon, monkeypatch)
+    # A forced reading never reuses.
+    asked.clear()
     daemon._deploy_forget(root)
     daemon._reconcile_deploy()
     assert len(asked) > 2
@@ -970,9 +976,7 @@ def test_the_re_run_count_is_a_clamped_setting_shared_with_own_testflight():
     tf = next(s for s in own if s["id"] == "testflight")["how"]
     assert "gh workflow run testflight.yml" in tf
     assert "at most 1 times per run" in tf and "gh run watch" in tf
-
-
-def test_the_daemon_setter_clamps_and_the_deploy_reads_it():
+    # The daemon's setter clamps, and the deploy reads it.
     from dark_army_daemon.daemon_deploy import DeployVerbsMixin
 
     class D(DeployVerbsMixin):
@@ -986,18 +990,49 @@ def test_the_daemon_setter_clamps_and_the_deploy_reads_it():
 
 
 def test_a_red_run_after_the_push_gets_one_repair_round():
-    # 0.3.0 and 0.4.0 both went red on CI with tests that held on the Mac;
-    # the deploy now reads the failure, fixes it once and pushes again.
-    how = deploys.steps_for(remote="origin", branch="main", vis="private")[3]["how"]
-    assert deploys.CI_REPAIR in how
-    assert "gh run view <id> --log-failed" in how
-    assert "One repair round only" in how and "never --force" in how
-    assert "Reduce Motion" in how and "OCR" in how
+    # 0.3.0 and 0.4.0 both went red on CI with tests that held on the Mac.
+    # Off (the default) the deploy says what failed and asks; on, it reads
+    # the failure, fixes it once and pushes again.
+    kw = dict(remote="origin", branch="main", vis="private")
+    asks = deploys.steps_for(**kw)[3]["how"]
+    repairs = deploys.steps_for(repairs=True, **kw)[3]["how"]
+    assert deploys.CI_ASK in asks and deploys.CI_REPAIR not in asks
+    assert deploys.CI_REPAIR in repairs and deploys.CI_ASK not in repairs
+    both = asks + repairs
+    assert both.count(deploys.NO_CANCEL) == 2
+    assert both.count(deploys.TEST_RULE) == 2
+    assert both.count("gh run view <id> --log-failed") == 2
+    assert "never --force" in asks and "never --force" in repairs
+    assert "One repair round only" in repairs
+    assert "Reduce Motion" in repairs and "OCR" in repairs
+    # These words are the whole guard: nothing else stops the run's push.
+    assert "change, commit and push nothing" in deploys.CI_ASK
+    assert f"bob-actions: {deploys.CI_YES} | {deploys.CI_NO}" in deploys.CI_ASK
+    assert "STEP ci: started \u2014 waiting for an answer:" in deploys.CI_ASK
+    assert "is not a yes" in deploys.CI_ASK
+    # A second security pass that blocks leaves the repair unpushed and the
+    # first push's lines as they were.
+    assert "do not push the repair" in deploys.CI_ASK
+    assert "STEP ci: failed \u2014 <the BLOCK>, repair not pushed" in deploys.CI_ASK
+    assert ("never rewrite the first push's security, commit or push lines"
+            in deploys.CI_ASK)
+    assert "add to findings.md" in deploys.CI_ASK
+    # The prompt allows that one question, and only when the step asks.
+    for repairing in (False, True):
+        run = review_run.new_record(
+            run_id="abcd1234", root="/p", project="p", tool="claude",
+            scope="remote", scope_line="x", upstream="origin/main",
+            steps=deploys.steps_for(repairs=repairing, **kw), now=1.0)
+        run.update(mode=deploys.MODE, remote="origin", visibility="private")
+        text = deploys.prompt(run)
+        assert deploys.TEST_RULE in text
+        assert ("except the one question the `ci` step describes"
+                in text) is (not repairing)
     # Dark Army's own TestFlight step keeps the plain re-run rule.
     own = review_run.steps_for(own=True, after_steps=None, has_upstream=True,
                                ci_reruns=1)
     tf = next(s for s in own if s["id"] == "testflight")["how"]
-    assert deploys.CI_REPAIR not in tf
+    assert deploys.CI_REPAIR not in tf and deploys.CI_ASK not in tf
 
 
 def test_the_review_skill_checks_tests_that_hold_only_on_this_mac():
@@ -1027,6 +1062,26 @@ def test_a_batch_commit_names_every_card_it_carries():
     assert [r["id"] for r in entry["cards"]] == [a, b, c]
     assert {r["sha"] for r in entry["cards"]} == {"a" * 12}
     assert entry["other"] == []
+    # Only under the batch subject.
+    commits = deploys.parse_log(
+        f"{'a' * 40}\x1fTidy the docs\x1e".encode())
+    assert deploys.batch_shas(commits) == []
+    deploys.add_batch_cards(
+        commits, f"{'a' * 40}\x00Card: {'1' * 32}\x00".encode())
+    assert commits[0].get("cards", []) == []
+    entry = deploys.build_entry(
+        root="/p", project="p", branch="main", remote="origin", remote_url="",
+        vis="private", commits=commits, total=1, changed=0,
+        cards_by_short={"11111111": {"id": "1" * 32, "title": "one"}})
+    assert entry["cards"] == [] and len(entry["other"]) == 1
+    # Bodies are read apart from the subjects.
+    argv = deploys.argv_unpushed("/r", "origin", "main", True)
+    assert not any("%b" in part for part in argv)
+    bodies = deploys.argv_bodies("/r", ["a" * 40])
+    assert "-z" in bodies and "--format=%H%x00%b" in bodies
+    how = deploys.steps_for(remote="origin", branch="main",
+                            vis="private")[1]["how"]
+    assert "Merge batch/" in how
 
 
 def _entry(commits, cards):
@@ -1045,38 +1100,19 @@ def test_a_joint_landing_names_every_card_it_carries():
     assert [c["id"] for c in entry["cards"]] == [a["id"], b["id"]]
     assert entry["other"] == []
     assert deploys.commit_short_ids({"subject": "Land the plane: 11111111"}) == []
-
-
-def test_a_card_named_by_two_commits_is_listed_once():
+    # A single card's merge subject.
+    assert deploys.card_short_id("Merge card/8469feb3: Show the thing") == "8469feb3"
+    assert deploys.card_short_id(
+        "Merge card/4c7814f0-stop-the-mac-board: Mac board") == "4c7814f0"
+    assert deploys.card_short_id("Merge branch 'card/abcd1234-x'") == "abcd1234"
+    assert deploys.card_short_id("Fix the build") == ""
+    assert deploys.card_short_id("Merge branch 'main'") == ""
+    # A card named by two commits is listed once.
     card = {"id": "1" * 32, "title": "One", "done_at": 5}
     entry = _entry([{"sha": "b" * 40, "subject": "Merge card/11111111: again", "at": 9},
                     {"sha": "a" * 40, "subject": "Merge card/11111111: One", "at": 7}], [card])
     assert [(c["sha"], c["at"]) for c in entry["cards"]] == [("b" * 12, 9)]
     assert entry["other"] == [] and entry["ahead"] == 2
-
-
-def test_a_batch_commit_names_cards_only_under_the_batch_subject():
-    commits = deploys.parse_log(
-        f"{'a' * 40}\x1fTidy the docs\x1e".encode())
-    assert deploys.batch_shas(commits) == []
-    deploys.add_batch_cards(
-        commits, f"{'a' * 40}\x00Card: {'1' * 32}\x00".encode())
-    assert commits[0].get("cards", []) == []
-    entry = deploys.build_entry(
-        root="/p", project="p", branch="main", remote="origin", remote_url="",
-        vis="private", commits=commits, total=1, changed=0,
-        cards_by_short={"11111111": {"id": "1" * 32, "title": "one"}})
-    assert entry["cards"] == [] and len(entry["other"]) == 1
-
-
-def test_bodies_are_read_apart_from_the_subjects():
-    argv = deploys.argv_unpushed("/r", "origin", "main", True)
-    assert not any("%b" in part for part in argv)
-    bodies = deploys.argv_bodies("/r", ["a" * 40])
-    assert "-z" in bodies and "--format=%H%x00%b" in bodies
-    how = deploys.steps_for(remote="origin", branch="main",
-                            vis="private")[1]["how"]
-    assert "Merge batch/" in how
 
 
 def test_a_web_address_with_a_password_is_refused_and_an_old_one_still_works():

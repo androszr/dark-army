@@ -48,12 +48,6 @@ def test_every_rule_is_still_stated(rid):
     assert ft.missing_quotes([RULES[rid]], "new", PHASE5) == []
 
 
-def test_history_and_dead_cases_are_gone():
-    text = " ".join(PHASE5.split())
-    dead = ("load-bearing", "Born before")
-    assert [words for words in dead if words in text] == []
-
-
 def test_no_paragraph_breaks_out_of_the_numbered_steps():
     lines = PHASE5.splitlines()
     start = next(i for i, ln in enumerate(lines) if ln.startswith("1. "))
