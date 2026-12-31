@@ -59,6 +59,10 @@ def test_every_choice_ends_at_the_right_local_instant(monkeypatch):
         for choice, now, start, end, want_start, want_until in rows:
             assert quiet_time.until_from(choice, now, start, end) == (
                 want_start, want_until), (choice, now)
+        # Just after 08:00 before the longer day: still a time that is believed.
+        early = at(2026, 10, 24, 8, 10)
+        start, until = quiet_time.until_from("morning", early)
+        assert quiet_time.active({"start": start, "until": until}, early)
         assert quiet_time.until_from("morning", at(2027, 3, 27, 20, 0))[1] \
             - at(2027, 3, 27, 20, 0) == 11 * 3600
         assert quiet_time.until_from(

@@ -109,8 +109,13 @@ class QuietTimeMixin:
         now = time.time()
         if quiet_time.active(record, now):
             return "quiet"
+        if not record.get("ended"):
+            # Over on the clock, not yet looked at: nothing slips in ahead of
+            # the paused agents.
+            return ("easing" if now >= record["until"]
+                    and self._quiet_paused_ids() else "")
         since = record.get("easing_since")
-        if (record.get("ended") and since
+        if (since
                 and now - since < quiet_time.EASING_SECONDS
                 and self._quiet_paused_ids()):
             return "easing"
@@ -290,12 +295,16 @@ class QuietTimeMixin:
             return False
         if msg.get("quiet_paused") is True \
                 and self._quiet_may_rest(session_id, msg):
-            entry["quiet_paused_at"] = time.time()
-            entry.pop("quiet_tries", None)
             # A paused helper counts as ended.
             if msg.get("agent_id"):
                 entry.get("subagents", set()).discard(msg["agent_id"])
             self._quiet_forget_note(session_id)
+            if msg.get("agent_id") and self._question_open(session_id):
+                # Its own thread still asks the person: that stays under
+                # Needs you, and its next step after the answer rests.
+                return True
+            entry["quiet_paused_at"] = time.time()
+            entry.pop("quiet_tries", None)
             return True
         moved = (msg.get("event") == "session_start"
                  or msg.get("hook") == "UserPromptSubmit"
@@ -359,6 +368,8 @@ class QuietTimeMixin:
 
     async def _quiet_look(self, now: float, why: str) -> None:
         await self._quiet_uncount(now)
+        # The waiting merges' clock too, also while no window is open.
+        self._standing_hold_sync()
         if self._quiet_read_notes():
             self._persist_sessions()
         record = self._quiet_record
@@ -549,7 +560,8 @@ class QuietTimeMixin:
             if room <= 0:
                 return
             entry = self._session_states.get(sid)
-            if entry is None or sid in sending or sid in prompts:
+            if entry is None or sid in sending or sid in prompts \
+                    or self._question_open(sid):
                 continue
             if not self._quiet_may_rest(sid, {}):
                 entry.pop("quiet_paused_at", None)
@@ -617,6 +629,8 @@ class QuietTimeMixin:
             return False, "quiet again"
         if sid in self._prompts_by_session():
             return False, "a permission prompt owns the input line"
+        if self._question_open(sid):
+            return False, "a question owns the input line"
         pid = (entry.get("pid") or self._ensure_session_pid(sid, entry)
                or self._roster_pid(sid))
         if not await self._input_line_ready(sid):

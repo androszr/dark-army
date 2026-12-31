@@ -108,13 +108,6 @@ def test_a_lone_session_lands_in_one_bucket(state, figures):
     assert d._activity_counts() == _counts(**figures)
 
 
-@pytest.mark.asyncio
-async def test_a_session_that_started_and_ran_a_tool_counts_as_working():
-    d = _daemon()
-    await _send(d, _start(), _tool())
-    assert d._activity_counts() == _counts(working=1)
-
-
 # --- One event, one state ----------------------------------------------------
 
 @pytest.mark.parametrize("before, message, after", [

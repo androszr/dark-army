@@ -78,6 +78,9 @@ def test_others_are_left_to_work(tmp_path):
             ("review|run-9|deploy", {})):
         out, msg = _hook(home, root, stamp=stamp, **extra)
         assert (out, "quiet_paused" in msg) == ("", False), (stamp, extra)
+    # The Chief Agent's helper, whose calls name the helper's type instead.
+    _hook(home, root, agent_type="chief-agent")
+    assert _hook(home, root, agent_type="Explore", agent_id="h1")[0] == ""
     over = tmp_path / "over"
     home, root = _project(over, until=time.time() - 1)
     assert _hook(home, root)[0] == ""

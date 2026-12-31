@@ -26,7 +26,8 @@ menu hides "Between two times" then.
 The installed hook handler answers a `PreToolUse` with `continue: false` when
 the record is active, the session is Claude, the project is enrolled, the
 session carries Dark Army's origin stamp, it is not the Chief Agent, its run
-is not in `finishing` and it holds no pass. A prompt the person types gives
+is not in `finishing` and it holds no pass. The Chief Agent's own call
+gives his session a pass, so his helpers work too. A prompt the person types gives
 that session a pass until the quiet time ends; a machine's prompt or Dark
 Army's takes it back. The message carries `quiet_paused`, and a note goes to
 `quiet-sessions/<session>.json` for a daemon that was not listening. Any
@@ -40,7 +41,8 @@ Neither a paused session's Stop nor its idle reminder raises a card.
 
 A paused session is filed as sleeping ("Paused until 18:00"), keeps its
 card's place, is not evicted, judged stuck or buzzed about. A paused helper
-counts as ended. Codex and Grok finish their current turn.
+counts as ended; one paused beside its session's open question marks nothing,
+so the question stays under Needs you. Codex and Grok finish their current turn.
 
 **What was seen.** In `claude -p` the stop ends the turn (the parent plan's
 research). In an interactive terminal (Claude Code 2.1.352, 30 Dec 2026) the
@@ -52,7 +54,7 @@ took the keys. That is the plan's manual check.
 ## What is held
 
 `BobDaemon._quiet_hold()` answers `""`, `quiet` or `easing` (paused agents
-still being woken, at most 15 minutes). `quiet_time.STARTERS` lists
+still being woken, at most 15 minutes, from the moment the time is over). `quiet_time.STARTERS` lists
 everything that starts something by itself, `held` or `runs`, and
 `test_quiet_time.py` checks it against the code: **a new flush, task, helper
 process or steering kind needs a row there.** The last gate is
@@ -94,7 +96,7 @@ Paused agents are woken in board order, two every 45 seconds, only under the
 load ceiling, with one line typed into the session's steering lane and
 journalled: "Quiet time is over. Carry on where you stopped. A helper or
 command that came back empty or was ended had been paused, not finished: run
-it again." An open prompt or unsent words put it off; after six tries the row
+it again." An open prompt, an open question or unsent words put it off; after six tries the row
 asks the person. A session that was closed stays closed. Only then are the
 kept presses run. A press refused for a passing reason (cooldown, launcher
 busy) stays and is tried again, for up to 30 minutes; each leaves the record

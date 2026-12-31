@@ -153,6 +153,20 @@ async def test_a_paused_agent_sleeps_is_kept_and_raises_nothing(monkeypatch):
     d._quiet_note("s2", {"quiet_paused": True})
     d._quiet_note("s1", {"quiet_paused": "yes"})
     assert not d._session_states["s2"].get("quiet_paused_at")
+    # A helper paused beside its session's open question hides no question,
+    # and no line is ever typed into one.
+    _session(d, "s3", subagents={"h1"})
+    with monkeypatch.context() as m:
+        m.setattr(d, "_question_open", lambda sid: sid == "s3")
+        d._quiet_note("s3", {"quiet_paused": True, "agent_id": "h1"})
+        assert not d._session_states["s3"].get("quiet_paused_at")
+        assert d._session_states["s3"]["subagents"] == set()
+        d._session_states["s3"]["quiet_paused_at"] = time.time()
+        m.setattr(d, "_quiet_hold", lambda: "easing")
+        assert not (await d._quiet_resume_now("s3"))[0]
+        await d._quiet_wake(time.time(), ["s3"])
+        assert not d._quiet_woken
+    d._session_states.pop("s3")
     later = [time.strftime("%H:%M", time.localtime(time.time() + 3600 * h))
              for h in (2, 3)]
     ok, _detail = await d.quiet_time_set(
@@ -189,6 +203,7 @@ async def test_two_are_woken_at_a_time_and_a_restart_forgets_none(
     d._quiet_record["until"] = now - 1
     d._quiet_record["start"] = now - 14400
     d._quiet_save()
+    assert d._quiet_hold() == "easing"    # before any look at the clock
     # A hand-off waiting since before a four-hour quiet time.
     paths.CHIEF_LINES_PATH.write_text(json.dumps({"queued": {"t1": [
         {"text": "Build it", "at": now - 14460, "target": "mission"}]}}))

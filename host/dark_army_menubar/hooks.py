@@ -1991,7 +1991,15 @@ NOTIFY_SCRIPT = textwrap.dedent('''\
                 _quiet_note(folder, name + ".pass", {"quiet_id": quiet_id})
             return None
         stamp = _ORIGIN.split("|")
-        if not _ORIGIN or _get(hook, "agent_type") == "chief-agent":
+        if not _ORIGIN:
+            return None
+        if _get(hook, "agent_type") == "chief-agent":
+            # His helpers' calls carry the helper's own type, not his: they
+            # go by the session's pass.
+            try:
+                _quiet_note(folder, name + ".pass", {"quiet_id": quiet_id})
+            except OSError:
+                pass
             return None
         finishing = record.get("finishing")
         if (stamp[0] in ("review", "maintenance") and len(stamp) > 1

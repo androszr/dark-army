@@ -219,7 +219,8 @@ def until_from(choice: str, now: float, start: str = "", end: str = ""):
         until = _wall(now, 0, MORNING_HOUR, 0)
         if until <= now:
             until = _wall(now, 1, MORNING_HOUR, 0)
-        return now, until
+        # A night the clocks go back can make it a longer day than is believed.
+        return now, min(until, now + MAX_SECONDS)
     first, last = _hhmm(start), _hhmm(end)
     if choice != "between" or first is None or last is None:
         return None
