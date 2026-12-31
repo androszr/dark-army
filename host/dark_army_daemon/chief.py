@@ -354,11 +354,12 @@ STATUS_PLAIN_ENDING = (
     "number or press Go.")
 STATUS_LINE = STATUS_OPENING + STATUS_PLAIN_ENDING
 
-#: His other four phrases, `(key, label, line)`, in their list's order after
+#: His other five phrases, `(key, label, line)`, in their list's order after
 #: Status & next. `key` is the `chief_chip_pressed` analytics value; the
-#: lines are the person's own most repeated words, restated byte for byte in
-#: `CommRules.chiefChips` (`test_comm_rules.py`).
+#: lines are the `/waiting` command and the person's own most repeated words,
+#: restated byte for byte in `CommRules.chiefChips` (`test_comm_rules.py`).
 CHIEF_CHIPS = (
+    ("waiting", "/waiting", "/waiting"),
     ("go", "Go", "Proceed with your recommendation."),
     ("fix", "Fix it",
      "Find the root cause of what I just showed you, fix it directly from "

@@ -434,11 +434,13 @@ def test_the_chief_team_events_take_closed_values_only():
     assert admit("chief_team_shown", {"middle": "elsewhere"}) == {}
 
 
-def test_a_chief_chip_press_outside_the_four_is_dropped(tmp_path):
+def test_a_chief_chip_press_outside_the_list_is_dropped(tmp_path):
     daemon = _Daemon(tmp_path)
     server = _server(daemon)
     _send(server, "chief_chip_pressed", {"surface": "mac", "chip": "tidy"})
+    _send(server, "chief_chip_pressed", {"surface": "mac", "chip": "waiting"})
     rows = [r for r in daemon.rows() if r["event"] == "chief_chip_pressed"]
+    assert any(r["properties"].get("chip") == "waiting" for r in rows)
     assert all(r["properties"].get("chip") != "tidy" for r in rows)
 
 
