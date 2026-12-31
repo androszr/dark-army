@@ -1863,7 +1863,11 @@ LIFECYCLE_EVENTS = frozenset({
     # routers already allow for (they return Optional[dict] and
     # `socket_server` writes any dict back).
     "permission_ask", "permission_poll",
+    # A count alone: how a waiting helper's hold ended (`_count_helper_hold`).
+    "helper_hold",
 })
+# What `helper_hold` may say (the hook script's `_hold`).
+HELPER_HOLD_OUTCOMES = ("held", "finished", "message", "limit", "off")
 
 # How long a reading of which session the panel is drawing is trusted for. The
 # trust window is longer than the panel's heartbeat so one slow answer does not
@@ -4806,6 +4810,9 @@ class BobDaemon(BoardVerbsMixin, CardSizeMixin, IssueVerbsMixin,
         # logging of a session's life, no surface wake. Answered and done.
         if event == "permission_poll":
             return self._handle_permission_poll(msg)
+        # Nor is a hold's end an event in the session's life.
+        if event == "helper_hold":
+            return self._count_helper_hold(msg)
         # Its ask, on the other hand, *is* a permission event — the same one
         # the legacy handler has always sent. So the hold is decided here and
         # the message then runs the whole `permission` path below unchanged:
@@ -6103,6 +6110,17 @@ class BobDaemon(BoardVerbsMixin, CardSizeMixin, IssueVerbsMixin,
             })
         except Exception:  # pragma: no cover - a count never breaks a turn
             logger.debug("parked_turn_settled not counted", exc_info=True)
+
+    def _count_helper_hold(self, msg: dict) -> None:
+        """Count how one hold of a waiting helper ended. The hook socket
+        authenticates nothing, so only a listed outcome and a bounded whole
+        number of seconds are passed on."""
+        outcome, seconds = msg.get("outcome"), msg.get("seconds")
+        if (outcome not in HELPER_HOLD_OUTCOMES or type(seconds) is not int
+                or not 0 <= seconds <= 300):
+            return
+        self.analytics().track("helper_hold_ended",
+                               {"outcome": outcome, "seconds": seconds})
 
     def _mission_reply(self, session_id: str, message_stamp: str = "") -> bool:
         """Whether a Stop / Notification on this session is Lead Agents

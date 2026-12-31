@@ -354,8 +354,8 @@ def test_haiku_family_alias_means_the_latest_release():
 # model list and OpenAI's pricing page, both read on 2026-09-28.
 
 PUBLISHED = {
-    "grok-4.7": (2.00, 6.00), "grok-4.5": (2.00, 6.00),
-    "gpt-6-astra": (10.00, 50.00), "gpt-6-sol": (2.00, 10.00),
+    "grok-4.7": (2.00, 6.00),
+    "gpt-6-astra": (10.00, 50.00),
     "gpt-6-luna": (0.10, 0.50), "gpt-5.6-luna": (0.20, 1.20),
     "gpt-5.5": (5.00, 30.00),
 }

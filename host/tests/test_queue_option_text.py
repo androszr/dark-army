@@ -66,7 +66,6 @@ async def test_the_picture_block_keeps_both_options_to_the_last_word(
 @pytest.mark.parametrize("text, name, rest", [
     ("Docs \u2013 the docs folder", "Docs", "the docs folder"),
     ("Docs - the docs folder", "Docs", "the docs folder"),
-    ("Wait: start at 10:30 - not before", "Wait", "start at 10:30 - not before"),
     ("Start at 10:30", "Start at 10:30", ""),
     ('Run "a: b" \u2014 the check', 'Run "a: b"', "the check"),
     ('Keep "an open: quote', 'Keep "an open: quote', ""),

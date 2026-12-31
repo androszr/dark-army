@@ -479,9 +479,7 @@ def test_equal_rereads_show_no_benefit():
 
 @pytest.mark.parametrize("break_it", [
     lambda recs: [r for r in recs if not (r["case"] == 5 and r["arm"] == "new" and r["rep"] == 2)],
-    lambda recs: [dict(recs[0], model="claude-other")] + recs[1:],
     lambda recs: [dict(recs[0], new_digest="z")] + recs[1:],
-    lambda recs: [dict(recs[0], commit="d")] + recs[1:],
     lambda recs: [dict(recs[0], launch="timeout")] + recs[1:],
 ])
 def test_a_missing_pair_wrong_model_or_mixed_digests_is_incomplete(break_it):

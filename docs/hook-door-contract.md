@@ -84,6 +84,8 @@ paragraph as `3171734ffe6d`).
 An argument of another process that is not UTF-8 never costs an event: the
 handler's `ps` listing is read with the bad bytes replaced.
 
+Besides the `PermissionRequest` broker, the script may wait in one other place: at `SubagentStop`, up to 255 s, to keep a helper that is waiting on its own command awake, after the event has been sent (`docs/session-state-contract.md`, *A waiting helper is held awake*).
+
 > **It carries two standing hints into every Claude session.** On
 > `session_start`, for Claude only (never Grok), the handler prints
 > `TLDR_HINT` and `WORK_REPORT_HINT` on stdout, unconditionally; a third,
