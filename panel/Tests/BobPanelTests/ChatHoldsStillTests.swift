@@ -873,9 +873,13 @@ final class ChatHoldsStillTests: XCTestCase {
                 settle(chat.host, 3)
             }
         }
-        // A wheel turn in the same turn as a growing reply still lets them go.
+        // The reader moving while that follow is still owed lets them go.
         adopt(grown(list))
-        wheel(chat, 200)
+        chat.host.layoutSubtreeIfNeeded()
+        let clip = chat.scroll.contentView
+        clip.scroll(to: NSPoint(x: clip.bounds.origin.x, y: clip.bounds.origin.y - 200))
+        chat.scroll.reflectScrolledClipView(clip)
+        chat.host.layoutSubtreeIfNeeded()
         settle(chat.host, 30)
         XCTAssertGreaterThan(gap(chat.scroll), CGFloat(CommChat.bottomSlack),
                              "held at the end while scrolling up")
