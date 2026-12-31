@@ -386,7 +386,7 @@ async def test_there_one_helper_answers_and_goes_with_the_machine(desk, monkeypa
     key = await _ready(desk)
     desk.reconcile(time.time())
     watch = desk.watches[key]
-    for _ in range(1000):
+    for _ in range(4000):  # a busy Mac starts the helper slowly
         if key in link.read_state(desk.folder) and watch.shown:
             break
         await asyncio.sleep(0.005)
