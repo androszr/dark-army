@@ -78,10 +78,18 @@ def test_the_retired_slot_keys_are_not_written(store):
 
 # -- reading what someone else wrote ------------------------------------------
 
-@pytest.mark.parametrize("document", ["", "{ half a file", "[1, 2]", "null"])
+def _kept_aside(path):
+    return _written(path.parent / "sessions-damaged.json")
+
+
+@pytest.mark.parametrize("document", [
+    "", "{ half a file", "[1, 2]", "null",
+    pytest.param("[" * 200_000 + "]" * 200_000, id="nested-too-deep"),
+])
 def test_an_unreadable_or_foreign_file_reads_as_nothing(store, document):
     _raw(store, document)
     assert load_sessions(store) == {}
+    assert _kept_aside(store)["file"] == document
 
 
 def test_a_missing_file_reads_as_nothing(store):
@@ -111,6 +119,8 @@ def test_keys_an_older_daemon_wrote_are_read_past(store):
 def test_an_entry_that_is_not_a_restorable_session_is_left_out(store, entry):
     _raw(store, {"sessions": {"good": _session(), "bad": entry}})
     assert set(load_sessions(store)) == {"good"}
+    kept = _kept_aside(store)
+    assert (kept["damaged"], kept["file"]) == (["bad"], store.read_text())
 
 
 @pytest.mark.parametrize("key, value", [

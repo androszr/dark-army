@@ -9867,7 +9867,14 @@ class BobDaemon(BoardVerbsMixin, CardSizeMixin, IssueVerbsMixin,
             state = self._session_states.get(sid)
             if state is None or state.get("state") != "waiting":
                 continue
-            question = self._clamped_reading(raw)
+            try:
+                question = self._clamped_reading(raw)
+            except Exception:
+                # A damaged question costs the question, never its session.
+                session_store.set_aside(self._sessions_path,
+                                        [f"{sid[:25]} (its question)"],
+                                        what="question")
+                continue
             if question:
                 self._pending_questions[sid] = question
         if self._pending_questions:
