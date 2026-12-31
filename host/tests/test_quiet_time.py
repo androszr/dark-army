@@ -85,16 +85,22 @@ def _starters_in_the_code() -> set:
     found |= set(re.findall(r"create_task\(self\.(\w+)\(", _code(BobDaemon.run)))
     for path in DAEMON.glob("*.py"):
         text = path.read_text()
-        if not any(f".{name}(" in text for name in SPAWNS):
-            continue    # parsing every module took two seconds
-        for node in ast.walk(ast.parse(text)):
-            if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)) and any(
-                    isinstance(call, ast.Call)
-                    and isinstance(call.func, ast.Attribute)
-                    and call.func.attr in SPAWNS
-                    for call in ast.walk(node)):
-                found.add(f"{path.stem}.{node.name}")
+        calls = [at for at, line in enumerate(text.splitlines(), 1)
+                 if any(f".{name}(" in line for name in SPAWNS)]
+        if calls:    # parsing and walking every module took two seconds
+            found |= {f"{path.stem}.{name}"
+                      for name in _functions_around(ast.parse(text), calls)}
     return found | {f"steer:{kind}" for kind in steering.KINDS}
+
+
+def _functions_around(node, calls):
+    for child in ast.iter_child_nodes(node):
+        if hasattr(child, "lineno") and not any(
+                child.lineno <= at <= child.end_lineno for at in calls):
+            continue
+        if isinstance(child, (ast.FunctionDef, ast.AsyncFunctionDef)):
+            yield child.name
+        yield from _functions_around(child, calls)
 
 
 def _code(function) -> str:
