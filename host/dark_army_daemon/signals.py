@@ -210,8 +210,11 @@ def evaluate_agent(entry: dict, category: str) -> list[Signal]:
     # ── blocked on a human ───────────────────────────────────────────────────
     if category == "waiting" and idle >= WAITING_WARN_SECONDS:
         sev = CRIT if idle >= WAITING_CRIT_SECONDS else WARN
-        out.append(Signal("waiting", sev,
-                          f"blocked {_dur(idle)} — answer it or stop it", "reveal"))
+        # A guess (`unheard_ask`) is never worded as a fact.
+        text = (f"may be waiting for you for {_dur(idle)} — look at its terminal"
+                if entry.get("maybe_waiting")
+                else f"blocked {_dur(idle)} — answer it or stop it")
+        out.append(Signal("waiting", sev, text, "reveal"))
 
     # ── no cost and no context ───────────────────────────────────────────────
     # Said once, quietly. A Grok row always carries model_id, so "empty

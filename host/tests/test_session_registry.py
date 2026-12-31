@@ -29,12 +29,16 @@ def _write(dirpath, pid, **overrides):
 
 
 def test_reads_the_live_sessions(tmp_path):
-    _write(tmp_path, 41588)
+    _write(tmp_path, 41588, waitingFor="permission prompt",
+           statusUpdatedAt=1500)
     _write(tmp_path, 41106, sessionId="sid-other", cwd="/repos/stocks")
     found = read_registry(tmp_path)
     assert set(found) == {"sid-41588", "sid-other"}
     assert found["sid-41588"].pid == 41588
     assert found["sid-41588"].cwd == "/repos/bob"
+    assert found["sid-41588"].waiting_for == "permission prompt"
+    assert (found["sid-41588"].status_at, found["sid-other"].status_at) == (
+        1.5, 0.0)
 
 
 def test_derived_names_are_not_user_chosen(tmp_path):

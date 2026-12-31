@@ -273,6 +273,7 @@ class GoalThreadMixin:
 
     def _goal_thread_gate_up(self, sid: str) -> bool:
         return bool(sid in self._prompts_by_session()
+                    or self._unheard_shown(sid)
                     or self._questions.get(sid)
                     or self._pending_questions.get(sid))
 
@@ -334,6 +335,8 @@ class GoalThreadMixin:
             return False, self.GOAL_THREAD_GONE_REFUSAL
         if self._session_provider(sid) == "codex":
             return False, _D.CARD_MESSAGE_CODEX_REFUSAL
+        if self._unheard_shown(sid):
+            return False, self.GOAL_THREAD_BUSY_REFUSAL     # held, not dropped
         if sid in self._prompts_by_session():
             return False, _D.PROMPT_BLOCKED_REFUSAL
         # Both dialog readings, as `_message_card_now` does and for its
@@ -354,7 +357,9 @@ class GoalThreadMixin:
         # Never into a person's draft, and before the cap: a refusal spends
         # no wake. Clearing own words takes time, so the dialogs again.
         if not await self._input_line_ready(sid, route="wake"):
-            return False, _D.TERMINAL_DRAFT_REFUSAL
+            return False, (self.GOAL_THREAD_BUSY_REFUSAL
+                           if self._unheard_shown(sid)
+                           else _D.TERMINAL_DRAFT_REFUSAL)
         if sid in self._prompts_by_session():
             return False, _D.PROMPT_BLOCKED_REFUSAL
         if self._questions.get(sid) or self._pending_questions.get(sid):
