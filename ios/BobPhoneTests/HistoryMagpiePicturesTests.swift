@@ -304,6 +304,7 @@ final class HistoryMagpiePicturesTests: XCTestCase {
         let window = UIWindow(windowScene: scene)
         window.windowLevel = .alert + 1
         window.overrideUserInterfaceStyle = light ? .light : .dark
+        LookVariant.dress(window)
         window.rootViewController = UIHostingController(rootView: AnyView(
             Stage(shot: shot, client: client, preview: handed)
             .environmentObject(PhoneSheetRouter())

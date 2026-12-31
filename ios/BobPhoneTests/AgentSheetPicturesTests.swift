@@ -65,8 +65,6 @@ final class AgentSheetPicturesTests: XCTestCase {
             where variant == "glass" || Self.repeated.contains(name) {
                 let file = "\(name)--\(light ? "light" : "dark")--\(variant).png"
                 try render(kind, light: light, solid: variant == "solid",
-                           contrast: variant == "contrast",
-                           largest: variant == "text",
                            to: out.appendingPathComponent(file))
             }
         }
@@ -198,8 +196,7 @@ final class AgentSheetPicturesTests: XCTestCase {
         }
     }
 
-    private func render(_ kind: Kind, light: Bool, solid: Bool, contrast: Bool,
-                        largest: Bool, to url: URL) throws {
+    private func render(_ kind: Kind, light: Bool, solid: Bool, to url: URL) throws {
         let client = PhoneClient()
         client.receipts.forget()
         client.answerDrafts.prune(keeping: [])
@@ -265,8 +262,7 @@ final class AgentSheetPicturesTests: XCTestCase {
             .environment(\.lookOptions, LookOptions(solidBars: solid))
             .environment(\.signalGlassAllowed, !solid)
         }
-        let window = try show(host, scheme: light ? .light : .dark, contrast: contrast,
-                              largest: largest)
+        let window = try show(host, scheme: light ? .light : .dark)
         defer {
             router.close()
             wait(0.6)
@@ -330,19 +326,13 @@ final class AgentSheetPicturesTests: XCTestCase {
 
     // MARK: - the window
 
-    private func show(_ view: some View, scheme: UIUserInterfaceStyle,
-                      contrast: Bool, largest: Bool) throws -> UIWindow {
+    private func show(_ view: some View, scheme: UIUserInterfaceStyle) throws -> UIWindow {
         let scene = try XCTUnwrap(UIApplication.shared.connectedScenes
             .compactMap { $0 as? UIWindowScene }.first)
         let window = UIWindow(windowScene: scene)
         window.windowLevel = .alert + 1
         window.overrideUserInterfaceStyle = scheme
-        // Set here as well as on the phone: `simctl ui` is not answered by
-        // every simulator.
-        if contrast { window.traitOverrides.accessibilityContrast = .high }
-        if largest {
-            window.traitOverrides.preferredContentSizeCategory = .accessibilityExtraExtraExtraLarge
-        }
+        LookVariant.dress(window)
         window.rootViewController = UIHostingController(rootView: AnyView(view))
         window.makeKeyAndVisible()
         return window

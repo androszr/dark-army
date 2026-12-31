@@ -217,6 +217,11 @@ final class CardPicturesTests: XCTestCase {
             .environmentObject(PhoneSheetRouter())
         screens.append(("plan-reader", nil, AnyView(reader)))
         var heights: [String: CGFloat] = [:]
+        // `Theme`'s fonts are sized by this call, not by the window.
+        func measure() -> CGFloat {
+            UIFontMetrics(forTextStyle: .body).scaledValue(for: 17)
+        }
+        var prose: [String: CGFloat] = [:]
         for variant in ["glass", "text"] {
             for (name, shot, view) in screens {
                 if let verb = shot?.held {
@@ -235,6 +240,7 @@ final class CardPicturesTests: XCTestCase {
                 try show(probed, variant: variant, scheme: .dark, settle: 0.6) { shown in
                     window = shown.bounds
                     width = shown.bounds.width
+                    prose[variant] = measure()
                 }
                 let at = "\(name), \(variant)"
                 let bar = try XCTUnwrap(seen.all.last { $0.0 == "bar" }?.1, "no bar: \(at)")
@@ -251,10 +257,7 @@ final class CardPicturesTests: XCTestCase {
                     let button = try XCTUnwrap(askChange, "no Ask for a change: \(at)")
                     // At the largest text the page scrolls to reach it; at the
                     // normal size it is in view as the card opens.
-                    // The look pictures also run with the phone itself set
-                    // large, where "glass" is not the normal size.
-                    if variant == "glass", !UIApplication.shared
-                        .preferredContentSizeCategory.isAccessibilityCategory {
+                    if variant == "glass" {
                         XCTAssertTrue(window.insetBy(dx: -0.5, dy: -0.5).contains(button),
                                       "button \(button) outside \(window): \(at)")
                         XCTAssertLessThanOrEqual(button.maxY, bar.minY + 0.5,
@@ -274,9 +277,7 @@ final class CardPicturesTests: XCTestCase {
                 // nothing scrolled, and all four choices with it. A short
                 // screen (the iPhone Duo's outer one) has no room for both:
                 // there the first choice is whole and the rest scroll.
-                if name == "parked" && variant == "glass"
-                    && !UIApplication.shared
-                        .preferredContentSizeCategory.isAccessibilityCategory {
+                if name == "parked" && variant == "glass" {
                     for n in 0..<(window.height < 750 ? 1 : 4) {
                         let option = try XCTUnwrap(
                             seen.all.last { $0.0 == "option.\(n)" }?.1,
@@ -303,6 +304,10 @@ final class CardPicturesTests: XCTestCase {
         // The large size really reached the screen's own words.
         XCTAssertGreaterThan(try XCTUnwrap(heights["text"]),
                              try XCTUnwrap(heights["glass"]) * 1.3)
+        // And `Theme`'s, only while a large window was up.
+        let ordinary = try XCTUnwrap(prose["glass"])
+        XCTAssertGreaterThan(try XCTUnwrap(prose["text"]), ordinary * 1.3)
+        XCTAssertEqual(measure(), ordinary)
     }
 
     private final class Frames {
@@ -416,7 +421,8 @@ final class CardPicturesTests: XCTestCase {
     }
 
     /// The view in a window of its own, laid out, then handed over. The
-    /// variants are set on the window, so no simulator setting is changed.
+    /// variants are set on the window (`LookVariant`), so no simulator
+    /// setting is changed.
     private func show(_ view: AnyView, variant: String, scheme: UIUserInterfaceStyle,
                       settle: TimeInterval = DecryptMotion.screenDuration
                           + DecryptMotion.finalHold + 0.8,
@@ -427,10 +433,7 @@ final class CardPicturesTests: XCTestCase {
         let window = UIWindow(windowScene: scene)
         window.windowLevel = .alert + 1
         window.overrideUserInterfaceStyle = scheme
-        if variant == "text" {
-            window.traitOverrides.preferredContentSizeCategory = .accessibilityExtraExtraExtraLarge
-        }
-        if variant == "contrast" { window.traitOverrides.accessibilityContrast = .high }
+        LookVariant.dress(window, variant)
         let solid = variant == "solid"
         let sized = variant == "text"
             ? AnyView(view.environment(\.dynamicTypeSize, .accessibility5)) : view

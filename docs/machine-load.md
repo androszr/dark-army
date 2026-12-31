@@ -746,7 +746,9 @@ that ran, in every session and round: a red, stuck, over-time or one-second run
 counts. Rows ending `left`, `gave_up` or `refused` and the merge check's
 `front` rows do not. A run outside a card folder (the main checkout, CI, a
 release) has no allowance. A phone run that ends 75 (the simulator stayed taken,
-or was looping) does not count, including one a loop cut off part way. An unreadable record lets the
+or was looping) does not count, including one a loop cut off part way; nor does
+a look picture run that ends 75 (`gate.sh simulator-own`'s phone kept crashing
+and nothing of ours did). An unreadable record lets the
 run go ahead and prints `card runs: unknown`. A bad line in the grants file is
 skipped on its own; an unreadable grants file means no runs were added. Because
 the record is trimmed, a card's oldest runs are forgotten after about six

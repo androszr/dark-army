@@ -116,6 +116,8 @@ def test_the_picture_tool_uses_the_phone_it_was_given(monkeypatch, tmp_path):
     tests = [a for a in ran if "test-without-building" in a]
     assert len(tests) == len(tool.VARIANTS)
     assert all("platform=iOS Simulator,id=OWN-9" in a for a in tests)
+    # No setting of the phone is read or changed: the builds and no more.
+    assert {a[0] for a in ran} == {"xcodebuild"}
     words = [w for a in ran for w in a]
     for verb in ("boot", "bootstatus", "shutdown", "create", "delete"):
         assert verb not in words, verb
@@ -133,14 +135,14 @@ def test_the_picture_index_keeps_its_own_copy_of_each_drawing(tmp_path):
     assert link == "drawn/a.webp" and (out / link).read_bytes() == b"drawing"
 
 
-@pytest.mark.parametrize("variant", ["glass", "solid", "contrast", "text"])
-def test_a_set_that_sets_its_own_traits_never_asks_the_simulator(
-        monkeypatch, tmp_path, variant):
-    """`simctl ui increase_contrast` breaks CoreSimulator on some Macs."""
+def test_every_picture_set_dresses_its_own_window():
+    """The tool changes no setting of the phone, so a set that forgets the
+    helper draws its `contrast` and `text` pictures at the ordinary look."""
     tool = _picture_tool()
-    built = []
-    monkeypatch.setattr(tool, "read", lambda *a: pytest.fail(f"asked {a}"))
-    monkeypatch.setattr(tool, "run", lambda *a, **k: pytest.fail(f"ran {a}"))
-    monkeypatch.setattr(tool, "xcodebuild", lambda *a, **k: built.append(k["env"]))
-    tool.take("udid", tmp_path, tmp_path, variant, "AgentSheetPicturesTests")
-    assert [env["TEST_RUNNER_DARK_ARMY_LOOK_VARIANT"] for env in built] == [variant]
+    classes = [name.split("/", 1)[1] for entry in tool.TESTS
+               for name in tool.TARGETS.get(entry, (f"BobPhoneTests/{entry}",))
+               if name.startswith("BobPhoneTests/")]
+    forgot = [name for name in classes if "LookVariant.dress(" not in "\n".join(
+        line.split("//")[0] for line in
+        (ROOT / "ios/BobPhoneTests" / f"{name}.swift").read_text().splitlines())]
+    assert not forgot

@@ -155,10 +155,7 @@ final class DecidePicturesTests: XCTestCase {
         made.frame = CGRect(x: 0, y: 0, width: 402, height: 874)
         made.windowLevel = .alert + 1
         made.overrideUserInterfaceStyle = scheme
-        if variant == "text" {
-            made.traitOverrides.preferredContentSizeCategory = .accessibilityExtraExtraExtraLarge
-        }
-        if variant == "contrast" { made.traitOverrides.accessibilityContrast = .high }
+        LookVariant.dress(made, variant)
         let solid = variant == "solid"
         let page = NavigationStack { view }.environmentObject(PhoneSheetRouter())
         let sized = variant == "text"

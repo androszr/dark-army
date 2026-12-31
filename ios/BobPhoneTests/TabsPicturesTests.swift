@@ -78,8 +78,6 @@ final class TabsPicturesTests: XCTestCase {
     private func measureAsk(detail: String, largest: Bool) throws -> (gap: CGFloat, height: CGFloat) {
         let ask = LookAsk(id: "q", title: "Remove this card?", detail: detail,
                           act: "Remove card", keep: "Keep it") {}
-        // The size is set either way: the pictures' `text` run turns the
-        // simulator's own up.
         let window = try show(AskPage(ask: ask), scheme: .dark,
                               size: largest ? .accessibilityExtraExtraExtraLarge : .large)
         defer { close(window) }
@@ -110,10 +108,6 @@ final class TabsPicturesTests: XCTestCase {
     }
 
     func testTheQuestionSheetIsAsTallAsItsWords() throws {
-        // The pictures' `text` run turns the whole simulator up, and a sheet
-        // takes its size from there: this measures at an ordinary size only.
-        try XCTSkipIf(UIApplication.shared.preferredContentSizeCategory.isAccessibilityCategory,
-                      "measured at an ordinary text size")
         let short = try measureAsk(detail: "It leaves the board.", largest: false)
         let long = try measureAsk(detail: String(repeating: "It leaves the board for good. ",
                                                  count: 6), largest: false)
@@ -181,7 +175,7 @@ final class TabsPicturesTests: XCTestCase {
         wait(1.5)
         let image = picture(window)
         let want = rgb(Look.bar.color(scheme == .light ? .light : .dark,
-                                      moreContrast: UIAccessibility.isDarkerSystemColorsEnabled))
+                                      moreContrast: false))
         let bounds = window.bounds
         var furthest = 0
         // Down the left and right margins across the bar's own height, and
@@ -224,10 +218,7 @@ final class TabsPicturesTests: XCTestCase {
             throw XCTSkip("this iPhone's tabs stand in a clear strip beside the page: "
                           + "no list runs under them, so there is no bar to see through")
         }
-        // The pictures' `contrast` run makes every bar solid, so there is no
-        // glass to see the stripes through.
         let glassCanShow = Glass.systemHasGlass
-            && !UIAccessibility.isDarkerSystemColorsEnabled
             && !UIAccessibility.isReduceTransparencyEnabled
         for floating in [true, false] {
             for scheme in [UIUserInterfaceStyle.dark, .light] {
@@ -698,7 +689,8 @@ final class TabsPicturesTests: XCTestCase {
             .environment(\.lookOptions, LookOptions(solidBars: solid))
             .environment(\.signalGlassAllowed, !solid)
             .environment(\.phoneClassicTabs, solid)
-        let window = try show(content, scheme: light ? .light : .dark)
+        let window = try show(content, scheme: light ? .light : .dark,
+                              variant: LookVariant.name)
         defer { close(window) }
         wait(0.5)
         // The Dashboard is where a fresh root stands, and a link closes the
@@ -724,7 +716,8 @@ final class TabsPicturesTests: XCTestCase {
 
     // MARK: - the window
 
-    private func show(_ view: some View, scheme: UIUserInterfaceStyle,
+    /// At the ordinary look unless a picture names another.
+    private func show(_ view: some View, scheme: UIUserInterfaceStyle, variant: String = "glass",
                       size: UIContentSizeCategory? = nil) throws -> UIWindow {
         let scene = try XCTUnwrap(UIApplication.shared.connectedScenes
             .compactMap { $0 as? UIWindowScene }.first)
@@ -732,6 +725,7 @@ final class TabsPicturesTests: XCTestCase {
         window.windowLevel = .alert + 1
         window.overrideUserInterfaceStyle = scheme
         if let size { window.traitOverrides.preferredContentSizeCategory = size }
+        LookVariant.dress(window, variant)
         window.rootViewController = UIHostingController(rootView: AnyView(view))
         window.makeKeyAndVisible()
         return window

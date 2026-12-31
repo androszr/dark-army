@@ -370,6 +370,7 @@ final class ChiefPicturesTests: XCTestCase {
                               height: connected.screen.bounds.height)
         window.windowLevel = .alert + 1
         window.overrideUserInterfaceStyle = light ? .light : .dark
+        LookVariant.dress(window)
         window.rootViewController = UIHostingController(rootView: AnyView(content))
         window.makeKeyAndVisible()
         defer {
