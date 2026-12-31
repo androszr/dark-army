@@ -112,6 +112,11 @@ that opens the epic's own page, with **Start the N planned** behind
 `start_epic_supported`; it does not rename, move or regroup
 (`docs/phone-contract.md`, *The Board shows one stage at a time*).
 
+**Sorted by epic** (*Sort cards by*, `docs/panel-window-contract.md`, *The
+order inside a column*): the boxes are sorted by their epic's name and each
+keeps its cards best score first; hidden, an epic's cards stand together, each
+saying its name, and cards with no epic come last. `BoardEpics` is unchanged.
+
 **Shown or hidden** (Settings ▸ Board ▸ *Show cards in epics*, and the board's
 toolbar **View** menu; preference `board_show_epics`, on). Hidden, Prep and
 Backlog are one flat list, what waits for the person first and then the board's

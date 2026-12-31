@@ -4,10 +4,14 @@ works on this Mac, and the ledger stays private."""
 
 from __future__ import annotations
 
+import asyncio
 import threading
 import time
+from pathlib import Path
 
-from dark_army_daemon import cpu_watch
+import pytest
+
+from dark_army_daemon import cpu_watch, stall_watch
 
 
 def test_spawn_label_names_program_and_subcommand_only():
@@ -142,6 +146,41 @@ def test_read_ps_survives_non_ascii_command_lines(monkeypatch):
     rows = cpu_watch.read_ps()
     assert [r[0] for r in rows] == [10, 11, 12]
     assert rows[1][2] == 60.0
+
+
+def test_a_late_wake_is_written_down_and_counted_once_an_hour(monkeypatch,
+                                                              caplog):
+    """An injected clock and sleep: one wake 4.4 s late, then quiet for
+    several report periods."""
+    monkeypatch.setattr(stall_watch, "REPORT_S", 10.0)
+    now = [100.0]
+    lates = [4.4] + [0.0] * 100
+
+    async def sleep(seconds):
+        if not lates:
+            raise asyncio.CancelledError
+        now[0] += seconds + lates.pop(0)
+
+    sent = []
+    cpu_watch._REGISTRY.drain()
+    with pytest.raises(asyncio.CancelledError):
+        asyncio.run(stall_watch.watch(
+            lambda *event: sent.append(event), lambda: now[0], sleep))
+    counts, timers = cpu_watch._REGISTRY.drain()
+    assert counts["loop.stood_still"] == 1
+    assert timers["loop.late"]["n"] == 101
+    assert [r.getMessage() for r in caplog.records
+            if r.name == stall_watch.__name__] == \
+        ["Dark Army stood still for 4.4 s"]
+    assert sent == [("service_freeze_counted",
+                     {"count": 1, "longest": "2_5s"})]
+    # The sampler's own wait stands beside it in a window. Asked until a window
+    # held one wait: a busy Mac may use up a short window before the first.
+    watch = cpu_watch.CpuWatch(Path("unused"), window_s=0.1, sample_hz=50,
+                               ps=lambda: [])
+    watch._prime()
+    assert any("lock.late" in watch._window()["host"]["timers"]
+               for _ in range(50))
 
 
 def test_spawn_caller_names_the_asking_function_past_the_git_helpers():

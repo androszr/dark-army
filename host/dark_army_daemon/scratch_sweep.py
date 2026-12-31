@@ -70,6 +70,8 @@ from typing import Callable, Iterable, Optional
 
 import psutil
 
+from . import process_table
+
 from .session_registry import RegistryReading, read_registry_strict
 from .session_stats import TranscriptIndex
 
@@ -501,7 +503,7 @@ def held_paths() -> Optional[frozenset[str]]:
     uid = os.getuid()
     held: set[str] = set()
     try:
-        for proc in psutil.process_iter():
+        for proc in process_table.my_processes():
             try:
                 if proc.uids().real != uid:
                     continue
@@ -557,7 +559,7 @@ def claude_processes(commands: frozenset = frozenset()
     uid = os.getuid()
     found: dict[int, str] = {}
     try:
-        for proc in psutil.process_iter():
+        for proc in process_table.my_processes():
             session = False
             try:
                 if proc.uids().real != uid:

@@ -31,10 +31,8 @@ final class ProjectChoiceTests: XCTestCase {
         }
         let run = [b(0, .person, "hi"), b(1, .agent, "one"), b(2, .agent, "two"),
                    b(3, .person, "ok"), b(4, .agent, "three")]
-        XCTAssertEqual(CommChatView.runMarkdown(run, containing: 1), "one\n\ntwo")
-        XCTAssertEqual(CommChatView.runMarkdown(run, containing: 2), "one\n\ntwo")
-        XCTAssertEqual(CommChatView.runMarkdown(run, containing: 4), "three")
-        XCTAssertEqual(CommChatView.runMarkdown(run, containing: 0), "hi")
+        XCTAssertEqual(ChatReading.wholeRuns(run),
+                       [1: "one\n\ntwo", 2: "one\n\ntwo", 4: "three"])
     }
 
     func testTheChatFoldsToolRunsAndDropsResults() {

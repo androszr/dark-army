@@ -523,6 +523,10 @@ def test_the_process_scan_answers_a_frozenset_holding_our_cwd():
 
 
 
+def _unlistable():
+    raise OSError("no process table")
+
+
 def test_one_process_psutil_cannot_list_is_skipped_not_the_whole_scan(monkeypatch):
     """macOS psutil raises a bare RuntimeError (`proc_pidinfo(PROC_PIDLISTFDS)
     ... syscall failed`) for some processes; that one is skipped, its cwd kept,
@@ -545,11 +549,14 @@ def test_one_process_psutil_cannot_list_is_skipped_not_the_whole_scan(monkeypatc
             return [type("F", (), {"path": p})() for p in self._files]
 
     procs = [_Proc("/odd", [], boom=True), _Proc("/fine", ["/fine/open.txt"])]
-    monkeypatch.setattr(sw.psutil, "process_iter", lambda: iter(procs))
+    monkeypatch.setattr(sw.process_table, "my_processes", lambda: iter(procs))
     held = sw.held_paths()
     assert held is not None
     assert os.path.realpath("/odd") in held
     assert os.path.realpath("/fine/open.txt") in held
+    # The processes cannot be listed at all: nothing may be deleted.
+    monkeypatch.setattr(sw.process_table, "my_processes", _unlistable)
+    assert sw.held_paths() is None
 
 # ── the daemon wiring ───────────────────────────────────────────────────────
 
@@ -1639,7 +1646,7 @@ def test_a_running_session_no_list_shows_is_found_or_keeps_everything(
         _Proc(109, ["claude", "daemon", "run"], name="claude"),
         _Proc(110, ["/u/bin/claude", "--bg-pty-host", "x"], name="claude"),
     ]
-    monkeypatch.setattr(sw.psutil, "process_iter", lambda: iter(table))
+    monkeypatch.setattr(sw.process_table, "my_processes", lambda: iter(table))
     look = daemon_mod.BobDaemon()._scratch._unlisted
     assert look() == frozenset({other})
     # A crashed session's file under a pid since reused hides nothing.
@@ -1651,3 +1658,5 @@ def test_a_running_session_no_list_shows_is_found_or_keeps_everything(
     assert look() is None
     table[-1] = _Proc(108, [], name="claude")             # no arguments
     assert look() is None
+    monkeypatch.setattr(sw.process_table, "my_processes", _unlistable)
+    assert sw.claude_processes() is None

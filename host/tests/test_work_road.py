@@ -156,6 +156,10 @@ CARDS = [{"id": "x", "title": "X", "at": NOW - 9}]
     (reading(read_failed=True, cards=CARDS), "Could not be read"),
     (reading(branch="", remote="", offered=False, reason="no"), "Not on a branch"),
     (reading(remote="", offered=False, reason="no"), "No remote set"),
+    (reading(remote="", offered=False, reason="no", page="o/r", visibility="public"),
+     "Public on o/r"),
+    (reading(remote="", offered=False, reason="no", page="o/r", visibility="unset"),
+     "On o/r"),
     (reading(offered=False, reason="on another branch"), "Not on its main branch"),
     (reading(offered=False, reason="on another branch", cards=CARDS, other=[1], more=3),
      "Not on its main branch"),
@@ -181,6 +185,8 @@ def test_ready_for_deploy_lists_the_readings_cards_oldest_first():
         assert plain["main"][key] == with_it["main"][key]
     nothing = work_road.outgoing(reading(offered=False, reason=deploys.NOTHING_REFUSAL))
     assert (nothing["known"], nothing["count"], nothing["note"]) == (True, 0, "")
+    held = work_road.outgoing(reading(offered=False, reason="r", address_only=True))
+    assert (held["known"], held["note"]) == (False, "The page may have work this folder lacks")
 
 
 def test_a_closed_project_with_outgoing_cards_is_on_the_road(monkeypatch, tmp_path):

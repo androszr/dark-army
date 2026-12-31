@@ -369,14 +369,24 @@ Ready and Finished.
 
 **Order** (`BoardStageRule`, `BoardStage.swift`), outside Done: the cards that wait for the
 person first (`CardStateRule.read(...).waitsOnPerson`), then the others, each
-half in the Mac's order; nothing moves while a finger is on a card. Queue is
-never sorted. Done sorts newest first only when its menu asks, for this
+half in the Mac's order; nothing moves while a finger is on a card. In Queue
+nothing that waits is lifted out of its place. Done sorts newest first only when its menu asks, for this
 visit. Prep and Backlog fold an epic's cards into one row (`BoardEpics`,
 byte-pinned with the Mac); a card of it that waits is still listed first, and
 the row opens the epic's page: how much is done, its cards in order and
 **Start the N planned** (`board_start_epic`, sent with `post`). With epics hidden
 on the Mac (`board.show_epics`, absent is on) there is no epic row and no
 *Epics* page: every card is listed. The phone has no switch of its own.
+
+**The order inside a stage is the Mac's** (`board.sort_by`, `board.sort_turned`;
+absent is Score): `BoardSort`, byte-equal with the Mac's, sorts a stage's cards
+and, inside each project, the Queue's line, each card keeping its place number.
+It works through one memo per list, so a redraw compares and does not sort. The
+thin line says the order ("sorted by name"). Under another order the Queue has
+no ranking drag and no handle and opens at its top; the Queue's *Sooner* and the other named presses
+stay, while Prep and Backlog lose *Sooner* and the card screen its Move up and
+Move down. Done's *Sort by newest* wins there while it is on. The phone has no
+choice of its own.
 
 **One card** (`BoardTile`) is the card screen's own pieces: the state words
 of `CardStateRule`, the chip, the progress bar, the face (in Active the
@@ -518,7 +528,9 @@ is said in the Mac's words.
 A half-second hold on a Prep, Backlog or Done card, or the stage menu's
 **Select cards**, pushes `BoardSelectView` with that card ticked
 (`PhoneCardHold`: 0.5s, 10pt, only where the Mac takes the stage's batch verb
-and at least two cards could be ticked). Tick, open and barred differ in
+and at least two cards could be ticked). The page builds the rows near the screen,
+asks what is ticked once per pass, and redraws a row only where its facts
+(`BoardSelectRowFacts`) changed (`docs/machine-load.md`). Tick, open and barred differ in
 shape and are spoken; `PhoneRowSelection.admits` keeps Prep and Backlog to
 one folder. The bar's one button reads **Plan n together** (`board_refine_batch`,
 `enqueueHeld` under `batch:refine`), **Start n together** (`board_start_batch`,
@@ -1095,7 +1107,10 @@ read (`AskCards.swift`, `AskRules.swift`, `AskPress.swift`).
   failed the headline is "Your Mac is slow to answer" and the card says the
   answer is taking longer than usual. Needs you says the same with the same
   card, on the list and on the empty page, and a silent Mac is never "All
-  clear". Both pages count what they draw
+  clear". Needs you learns what time alone changes (the silence, a taken
+  answer's buttons, an old refusal) from a 5 s watch behind its list, never
+  from a clock around it (`docs/machine-load.md`, *Rules that keep Dark Army
+  quick*). Both pages count what they draw
   (`AskPress.waitingCount`): an entry a Dismiss hides is not counted.
 - **A held notification** (Catch up) whose ask is a permission or a single
   question draws that card at once, its buttons off and "Getting the
@@ -1593,6 +1608,9 @@ a message landing below, or the oldest row leaving above for it, moves no word.
 On iOS 18 and later every row of the drawn window is drawn (`ChatStack`), since
 a lazy column guesses the height of unbuilt rows and can leave the chat empty;
 iOS 17 keeps the lazy one.
+A row is drawn again only when something it shows changed (`ChatRowFacts`),
+and the chat's lights rest in another tab, while the app is not active and
+under Reduce Motion (`LayerLoop`).
 
 The **message field** is the foot (`MessageField.swift`, 23 Dec 2026; rules in
 `MessageFieldRules` and `FieldLines`, Foundation only, run under `swiftc` by
@@ -2849,7 +2867,7 @@ longer what keeps the dim clock honest. Foundation-only, run under
 **A state read may carry the usage bars** (21 Sep 2026): the phone sends
 `with_usage` on both `state` reads and the Mac folds `_usage_report_for`'s
 body in under a sibling `usage` key — on the full picture and the
-`unchanged` line alike, after `_state_digest`, so moving bars never change
+`unchanged` line alike, after the state digest, so moving bars never change
 the digest. `takeUsage(from:)` applies them as the `usage` read does; the
 separate leg runs only when nothing rode (an older Mac). **A press closes at
 the number the Mac names**: `accept(_:revision:)` lowers a `.cardRevision`

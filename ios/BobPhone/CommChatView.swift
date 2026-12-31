@@ -71,6 +71,11 @@ struct CommChatView: View {
     /// The chat's working-out (bubbles, receipts and the rest), counted for
     /// the tests: one set per new message.
     nonisolated(unsafe) static fileprivate(set) var worked = 0
+    /// One per message row drawn, counted for the tests.
+    nonisolated(unsafe) static var rowsDrawn = 0
+    /// One per wake of a clock in the chat's files, counted for the tests.
+    nonisolated(unsafe) static var ticks = 0
+    static func tick() { ticks += 1 }
 
     @State private var baseline = -1
     /// The session whose catch-up has returned in this appearance: until
@@ -127,6 +132,18 @@ struct CommChatView: View {
     /// "Copied", for a moment after a copy.
     @State private var copied = false
     @ObservedObject private var chrome = ChatChrome.shared
+    /// What a row's presses do, given again on every pass (`ChatRowDoors`).
+    @State private var doors = ChatRowDoors()
+    /// Settings a row draws from that SwiftUI cannot see it read
+    /// (`Theme.mono` asks `UIFontMetrics` itself): part of each row's facts.
+    @Environment(\.dynamicTypeSize) private var textSize
+    @Environment(\.colorScheme) private var scheme
+    @Environment(\.colorSchemeContrast) private var contrast
+    @Environment(\.legibilityWeight) private var boldText
+    @Environment(\.locale) private var locale
+    @Environment(\.calendar) private var calendar
+    @Environment(\.timeZone) private var timeZone
+    @Environment(\.scenePhase) private var scenePhase
 
     static let failedTitle = "This chat did not load"
     static let failedSafe = "Your messages are safe there."
@@ -158,33 +175,11 @@ struct CommChatView: View {
 
     /// The phone's own title for each card the names point at.
     private func titles(for names: [CommChat.NameRef]) -> [String: String] {
-        guard !names.isEmpty else { return [:] }
-        let ids = Set(names.map(\.id))
         var out: [String: String] = [:]
-        for card in client.snapshot.board.cards where ids.contains(card.id) {
-            out[card.id] = card.title
+        for name in names {
+            if let card = client.boardCard(id: name.id) { out[card.id] = card.title }
         }
         return out
-    }
-
-    /// A press on a card's name inside the words.
-    private func openName(_ url: URL) -> OpenURLAction.Result {
-        guard let id = CommChat.linkedCard(url) else { return .systemAction }
-        openCard(id, kind: "message", action: "open_name")
-        return .handled
-    }
-
-    /// Opens a pressed card, from the Mac when the board no longer holds it;
-    /// a press that opens nothing is said and not counted.
-    private func openCard(_ id: String, kind: String, action: String) {
-        Task {
-            if await sheets?.openCard(named: id, board: client.boardCard(id: id),
-                                     fetch: { await client.fetchCard($0)?.card }) == true {
-                PhoneAnalytics.shared.chatCardAction(kind: kind, action: action)
-            } else {
-                cardUnread = true
-            }
-        }
     }
 
     private var bubbles: [CommChat.Bubble] { reading.bubbles(session, conversation) }
@@ -286,6 +281,9 @@ struct CommChatView: View {
         // With no actions of its own the alert draws the system's OK.
         page.picturePopup($picture, client: client)
             .alert(CommChat.cardUnreadLine, isPresented: $cardUnread) {}
+            // The caret, the live dot and "Checking with the Mac" rest
+            // while this chat cannot be seen.
+            .environment(\.agentChatterRunning, selected && scenePhase == .active)
     }
 
     private var page: some View {
@@ -315,6 +313,10 @@ struct CommChatView: View {
                     let _ = held.drew(from: all.indices.contains(start) ? all[start].id : nil)
                     let edgedId = CommChat.edged(all, baseline: baseline)
                     let shownReceipts = receipts
+                    let _ = giveDoors(all)
+                    let runs = reading.runs(session, conversation)
+                    let revision = reading.revision(session, conversation)
+                    let nickname = row?.0.nickname ?? ""
                     if start > 0 {
                         // The button is the manual way; it also loads by
                         // itself when the reader scrolls up to it
@@ -343,11 +345,13 @@ struct CommChatView: View {
                             CommPhoneDayDivider(label: CommChat.dayLabel(
                                 bubble.ts, now: Date().timeIntervalSince1970))
                         }
-                        bubbleView(CommChat.folded(bubble, opening: opening),
-                                   opens: CommChat.opensRun(all, at: start + offset,
-                                                            firstShown: start),
-                                   edgedId: edgedId,
-                                   run: (all, start + offset))
+                        ChatRow(facts: facts(CommChat.folded(bubble, opening: opening),
+                                             opens: CommChat.opensRun(all, at: start + offset,
+                                                                      firstShown: start),
+                                             edgedId: edgedId, nickname: nickname,
+                                             runs: runs, revision: revision),
+                                doors: doors, client: client)
+                            .equatable()
                             .id(bubble.id)
                             .background(ChatPlaceMark(id: bubble.id, keeper: keeper))
                         if bubble.role == .person, let change = changeUnder(bubble) {
@@ -421,7 +425,7 @@ struct CommChatView: View {
             .background {
                 // The empty chat: a quiet matrix rain behind the welcome.
                 if !asksInField, settled, bubbles.isEmpty, nothingSent {
-                    CommMatrixRainPhone(paused: !selected)
+                    CommMatrixRainPhone(paused: !selected || scenePhase != .active)
                 }
             }
             .onAppear {
@@ -790,104 +794,85 @@ struct CommChatView: View {
         return isMission ? CommChat.emptyHint : quiet
     }
 
-    /// The Claude app's shape: the person's words in a soft bubble on the
-    /// right, the agent's as plain text across the page under its name,
-    /// drawn once per run of its turns.
-    @ViewBuilder
-    private func bubbleView(_ bubble: CommChat.Bubble, opens: Bool, edgedId: Int?,
-                            run: (bubbles: [CommChat.Bubble], at: Int)? = nil) -> some View {
-        switch bubble.role {
-        case .person where bubble.shape != nil:
-            cardView(bubble, shape: bubble.shape!, chat: run?.bubbles ?? [])
-        case .person where bubble.fold != nil:
-            ChatFoldRow(pill: asksInField, fold: bubble.fold!, text: bubble.text, ts: bubble.ts,
-                        open: unfolded.contains(bubble.id),
-                        names: bubble.names, titles: titles(for: bubble.names)) {
-                if unfolded.contains(bubble.id) {
-                    unfolded.remove(bubble.id)
-                } else {
-                    unfolded.insert(bubble.id)
-                    PhoneAnalytics.shared.chatFoldExpanded(kind: bubble.fold!.kind.rawValue)
-                }
-            }
-            .environment(\.openURL, OpenURLAction { openName($0) })
-        case .person:
-            VStack(alignment: .trailing, spacing: 6) {
-                ChatPersonMessage(client: client, sessionId: session, text: bubble.text,
-                                  names: bubble.names, titles: titles(for: bubble.names),
-                                  onTapWords: { revealTime(bubble.id) },
-                                  onOpen: { picture = $0 })
-                    .environment(\.openURL, OpenURLAction { openName($0) })
-                    .modifier(OwnMessageMenu(
-                        on: asksInField, text: bubble.text,
-                        copy: copy, reuse: reuse))
-                    .frame(maxWidth: asksInField && chatWidth > 0 ? chatWidth * 0.8 : nil,
-                           alignment: .trailing)
-                timeFoot(bubble, trailing: true)
-            }
-            .frame(maxWidth: .infinity, alignment: .trailing)
-        case .agent:
-            // The thumbnails sit outside the message's combined element, so
-            // each is its own button.
-            VStack(alignment: .leading, spacing: 6) {
-                VStack(alignment: .leading, spacing: 6) {
-                    // The Chief's and a lead's bar names the speaker.
-                    if opens, !asksInField { ChatAgentHeader(name: name) }
-                    if let shape = bubble.shape {
-                        // The card keeps the reply's own wrapper; a report's
-                        // words are drawn below it as any reply's are.
-                        cardView(bubble, shape: shape, chat: run?.bubbles ?? [], prose: shape.kind == .report
-                            ? AnyView(agentText(bubble, edged: bubble.id == edgedId)) : nil)
-                            .foregroundStyle(ChatInk.text)
-                    } else {
-                        agentText(bubble, edged: bubble.id == edgedId)
-                            .foregroundStyle(ChatInk.text)
-                            .frame(maxWidth: .infinity, alignment: .leading)
-                    }
-                }
-                .modifier(CommPhoneSpoken(label: "\(name): \(CommChat.named(bubble.text, names: bubble.names, titles: titles(for: bubble.names), full: true))",
-                                          combine: bubble.shape == nil))
-                .contentShape(Rectangle())
-                .onTapGesture { revealTime(bubble.id) }
-                .contextMenu {
-                    // A reply is its whole run of replies
-                    // (`CommChat.runMarkdown`), whichever of them is pressed.
-                    let markdown = run.map { Self.runMarkdown($0.bubbles, containing: $0.at) }
-                        ?? bubble.text
-                    DecryptButton(action: {
-                        copy(CommChat.plainText(markdown))
-                    }) { Label("Copy", systemImage: "doc.on.doc") }
-                    DecryptButton(action: { copy(markdown) }) {
-                        Label("Copy markdown", systemImage: "number")
-                    }
-                    ShareLink(item: markdown) { Label("Share", systemImage: "square.and.arrow.up") }
-                }
-                timeFoot(bubble, trailing: false)
-                thumbnails(bubble.text, trailing: false)
-            }
-            .padding(.top, opens ? 6 : 0)
-        case .steps:
-            // Left out of the chat (`CommChat.chatBubbles`).
-            EmptyView()
-        case .note:
-            Text(bubble.text)
-                .font(Theme.Text.micro.mono())
-                .foregroundStyle(ChatInk.faint)
-                .multilineTextAlignment(.center)
-                .fixedSize(horizontal: false, vertical: true)
-                .frame(maxWidth: .infinity)
-        }
+    /// Everything one message row draws, read on this pass.
+    private func facts(_ bubble: CommChat.Bubble, opens: Bool, edgedId: Int?,
+                       nickname: String, runs: [Int: String],
+                       revision: ChatReading.Key) -> ChatRowFacts {
+        ChatRowFacts(
+            bubble: bubble, opens: opens, edged: bubble.id == edgedId,
+            arrived: CommChat.animates(bubble, baseline: baseline) ? arrived[bubble.id] : nil,
+            showsTime: timeShown == bubble.id, unfolded: unfolded.contains(bubble.id),
+            chatWidth: chatWidth, replyBase: replyBase, asksInField: asksInField,
+            name: name, nickname: nickname, session: session,
+            titles: titles(for: bubble.names),
+            run: bubble.role == .agent ? runs[bubble.id] ?? bubble.text : "",
+            revision: bubble.shape == nil ? nil : revision,
+            textSize: textSize, scheme: scheme, contrast: contrast, boldText: boldText,
+            reduceMotion: reduceMotion, locale: locale.identifier,
+            calendar: "\(calendar.identifier)|\(calendar.timeZone.identifier)",
+            timeZone: timeZone.identifier)
     }
 
-    /// The whole run of the agent's replies the bubble at `index` belongs to:
-    /// from its first reply to the last, joined as `CommChat.runMarkdown` joins them.
-    static func runMarkdown(_ bubbles: [CommChat.Bubble], containing index: Int) -> String {
-        guard bubbles.indices.contains(index), bubbles[index].role == .agent else {
-            return bubbles.indices.contains(index) ? bubbles[index].text : ""
+    /// A row's presses, on today's state: the closures are made again on each
+    /// pass, so a row left as it was still acts on the draft and the sheets
+    /// there are now. They hold bindings, never this view: the doors are its
+    /// own state.
+    private func giveDoors(_ all: [CommChat.Bubble]) {
+        let client = client, sheets = sheets, asksInField = asksInField
+        let cardUnread = $cardUnread, unfolded = $unfolded, picture = $picture
+        let timeShown = $timeShown, timeStamp = $timeStamp, copied = $copied
+        // A press on a card: opens it, from the Mac when the board no longer
+        // holds it; a press that opens nothing is said and not counted.
+        let open: (String, String, String) -> Void = { id, kind, action in
+            Task {
+                if await sheets?.openCard(named: id, board: client.boardCard(id: id),
+                                          fetch: { await client.fetchCard($0)?.card }) == true {
+                    PhoneAnalytics.shared.chatCardAction(kind: kind, action: action)
+                } else {
+                    cardUnread.wrappedValue = true
+                }
+            }
         }
-        var last = index
-        while bubbles.indices.contains(last + 1), bubbles[last + 1].role == .agent { last += 1 }
-        return CommChat.runMarkdown(bubbles, endingAt: last)
+        doors.openCard = open
+        // A press on a card's name inside the words.
+        doors.openName = { url in
+            guard let id = CommChat.linkedCard(url) else { return .systemAction }
+            open(id, "message", "open_name")
+            return .handled
+        }
+        doors.toggleFold = { bubble in
+            if unfolded.wrappedValue.contains(bubble.id) {
+                unfolded.wrappedValue.remove(bubble.id)
+            } else {
+                unfolded.wrappedValue.insert(bubble.id)
+                if let fold = bubble.fold {
+                    PhoneAnalytics.shared.chatFoldExpanded(kind: fold.kind.rawValue)
+                }
+            }
+        }
+        // A tap shows the bubble's time under it for `CommChat.timeHold`
+        // seconds; a later tap elsewhere moves it.
+        doors.revealTime = { id in
+            timeStamp.wrappedValue += 1
+            let mine = timeStamp.wrappedValue
+            timeShown.wrappedValue = id
+            Task { @MainActor in
+                try? await Task.sleep(nanoseconds: UInt64(CommChat.timeHold * 1_000_000_000))
+                if timeStamp.wrappedValue == mine { timeShown.wrappedValue = nil }
+            }
+        }
+        doors.openPicture = { picture.wrappedValue = $0 }
+        doors.copy = { words in
+            CommClipboard.copy(words)
+            guard asksInField else { return }
+            copied.wrappedValue = true
+            Task { @MainActor in
+                try? await Task.sleep(nanoseconds: 1_500_000_000)
+                copied.wrappedValue = false
+            }
+        }
+        doors.reuse = reuse
+        doors.chat = { all }
     }
 
     /// Draws `CommChat.shownPerPress` more of the history, keeping the
@@ -909,79 +894,6 @@ struct CommChatView: View {
             // After the scroll has landed, one more beat for its layout.
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) { loadingEarlier = false }
         }
-    }
-
-    /// A tap shows the bubble's time under it for `CommChat.timeHold`
-    /// seconds; a later tap elsewhere moves it.
-    private func revealTime(_ id: Int) {
-        timeStamp += 1
-        let mine = timeStamp
-        timeShown = id
-        Task { @MainActor in
-            try? await Task.sleep(nanoseconds: UInt64(CommChat.timeHold * 1_000_000_000))
-            if timeStamp == mine { timeShown = nil }
-        }
-    }
-
-    @ViewBuilder
-    private func timeFoot(_ bubble: CommChat.Bubble, trailing: Bool) -> some View {
-        if timeShown == bubble.id, bubble.ts > 0 {
-            Text(CommChat.clock(bubble.ts))
-                .font(Theme.Text.micro.mono())
-                .foregroundStyle(ChatInk.subtle)
-                .frame(maxWidth: .infinity, alignment: trailing ? .trailing : .leading)
-                .padding(.horizontal, 6)
-        }
-    }
-
-    /// A turn the page read as one of the card kinds (`ChatCardPhoneView`).
-    private func cardView(_ bubble: CommChat.Bubble, shape: CommChat.Shape,
-                          chat: [CommChat.Bubble], prose: AnyView? = nil) -> some View {
-        let nick = row?.0.nickname ?? ""
-        return ChatCardPhoneView(
-            client: client, session: session, speaker: nick.isEmpty ? name : nick,
-            bubble: bubble, shape: shape, chat: chat, open: unfolded.contains(bubble.id), toggleOpen: {
-                if unfolded.contains(bubble.id) {
-                    unfolded.remove(bubble.id)
-                } else {
-                    unfolded.insert(bubble.id)
-                    if let fold = bubble.fold {
-                        PhoneAnalytics.shared.chatFoldExpanded(kind: fold.kind.rawValue)
-                    }
-                }
-            }, prose: prose,
-            openCard: { openCard($0, kind: $1, action: $2) })
-    }
-
-    /// The pictures a message names — the photos the person sent, and any
-    /// the agent points at — small under it; a tap opens one full screen.
-    @ViewBuilder
-    private func thumbnails(_ text: String, trailing: Bool) -> some View {
-        let paths = ImageLinks.paths(in: text)
-        if !paths.isEmpty {
-            ChatThumbnails(client: client, sessionId: session, paths: paths,
-                           trailing: trailing,
-                           onOpen: { picture = PicturePick(sessionId: session, path: $0) })
-        }
-    }
-
-    /// The reply in prose — system sans 15, four points between lines, code
-    /// blocks still mono — whole and selectable from its first frame; a new
-    /// one fades in (`CommPhoneArrival`).
-    private func agentText(_ bubble: CommChat.Bubble, edged: Bool) -> some View {
-        let names = bubble.names, own = titles(for: bubble.names)
-        return MarkdownText(source: bubble.text, base: asksInField ? replyBase : 15).equatable()
-            .environment(\.markdownNaming,
-                         MarkdownNaming(key: CommChat.namingKey(names, titles: own)) {
-                             CommChat.named($0, names: names, titles: own)
-                         })
-            .environment(\.openURL, OpenURLAction { openName($0) })
-            .lineSpacing(4)
-            .textSelection(.enabled)
-            .fixedSize(horizontal: false, vertical: true)
-            .modifier(CommPhoneArrival(
-                arrived: CommChat.animates(bubble, baseline: baseline) ? arrived[bubble.id] : nil,
-                edged: edged))
     }
 
     /// The mark for this bubble, unless the person said it is fine.
@@ -1182,16 +1094,6 @@ struct CommChatView: View {
         keeper.jumpToEnd(reduced: reduceMotion)
     }
 
-    private func copy(_ words: String) {
-        CommClipboard.copy(words)
-        guard asksInField else { return }
-        copied = true
-        Task { @MainActor in
-            try? await Task.sleep(nanoseconds: 1_500_000_000)
-            copied = false
-        }
-    }
-
     /// Why nothing can be shown (`failureWords`).
     private var failure: String? {
         Self.failureWords(reason: client.conversationUnavailable[session] ?? "",
@@ -1330,6 +1232,212 @@ struct CommChatView: View {
     }
 }
 
+// MARK: one message row
+
+/// Everything a message row draws. A row is drawn again only when one of
+/// these changed, so **a new thing a row draws goes in here**. The equality is
+/// the synthesized one: never write it by hand.
+struct ChatRowFacts: Equatable {
+    var bubble: CommChat.Bubble
+    var opens: Bool
+    var edged: Bool
+    /// The fade-in's start, only for a reply that arrived with the chat open.
+    var arrived: Date?
+    var showsTime: Bool
+    var unfolded: Bool
+    var chatWidth: Double
+    var replyBase: CGFloat
+    var asksInField: Bool
+    var name: String
+    var nickname: String
+    var session: String
+    /// The titles of the cards the words name.
+    var titles: [String: String]
+    /// The whole run of replies, as Copy and Share take it.
+    var run: String
+    /// A card reads the whole conversation: nil for every other row.
+    var revision: ChatReading.Key?
+    var textSize: DynamicTypeSize
+    var scheme: ColorScheme
+    var contrast: ColorSchemeContrast
+    var boldText: LegibilityWeight?
+    var reduceMotion: Bool
+    var locale: String
+    var calendar: String
+    var timeZone: String
+}
+
+/// What a row's presses do. One per chat, filled again on every pass of the
+/// chat; it publishes nothing.
+@MainActor
+final class ChatRowDoors {
+    var openName: (URL) -> OpenURLAction.Result = { _ in .systemAction }
+    /// A card, by id, with the shape's kind and the press counted.
+    var openCard: (String, String, String) -> Void = { _, _, _ in }
+    var toggleFold: (CommChat.Bubble) -> Void = { _ in }
+    var revealTime: (Int) -> Void = { _ in }
+    var openPicture: (PicturePick) -> Void = { _ in }
+    var copy: (String) -> Void = { _ in }
+    var reuse: (String) -> Void = { _ in }
+    /// The whole conversation, for a card.
+    var chat: () -> [CommChat.Bubble] = { [] }
+}
+
+/// One message of the conversation. It holds its facts, the chat's doors and
+/// the client, and nothing of the chat itself, so a forgotten input does not
+/// compile instead of going stale.
+///
+/// The Claude app's shape: the person's words in a soft bubble on the right,
+/// the agent's as plain text across the page under its name, drawn once per
+/// run of its turns.
+struct ChatRow: View, Equatable {
+    let facts: ChatRowFacts
+    let doors: ChatRowDoors
+    let client: PhoneClient
+
+    static func == (a: ChatRow, b: ChatRow) -> Bool {
+        a.facts == b.facts && a.doors === b.doors && a.client === b.client
+    }
+
+    private var bubble: CommChat.Bubble { facts.bubble }
+    private var asksInField: Bool { facts.asksInField }
+    private var session: String { facts.session }
+    private var name: String { facts.name }
+    private var replyBase: CGFloat { facts.replyBase }
+
+    private func openName(_ url: URL) -> OpenURLAction.Result { doors.openName(url) }
+
+    var body: some View {
+        let _ = CommChatView.rowsDrawn += 1
+        switch bubble.role {
+        case .person where bubble.shape != nil:
+            cardView(shape: bubble.shape!)
+        case .person where bubble.fold != nil:
+            ChatFoldRow(pill: asksInField, fold: bubble.fold!, text: bubble.text, ts: bubble.ts,
+                        open: facts.unfolded,
+                        names: bubble.names, titles: facts.titles) {
+                doors.toggleFold(bubble)
+            }
+            .environment(\.openURL, OpenURLAction { openName($0) })
+        case .person:
+            VStack(alignment: .trailing, spacing: 6) {
+                ChatPersonMessage(client: client, sessionId: session, text: bubble.text,
+                                  names: bubble.names, titles: facts.titles,
+                                  onTapWords: { doors.revealTime(bubble.id) },
+                                  onOpen: { doors.openPicture($0) })
+                    .environment(\.openURL, OpenURLAction { openName($0) })
+                    .modifier(OwnMessageMenu(
+                        on: asksInField, text: bubble.text,
+                        copy: { doors.copy($0) }, reuse: { doors.reuse($0) }))
+                    .frame(maxWidth: asksInField && facts.chatWidth > 0
+                               ? facts.chatWidth * 0.8 : nil,
+                           alignment: .trailing)
+                timeFoot(trailing: true)
+            }
+            .frame(maxWidth: .infinity, alignment: .trailing)
+        case .agent:
+            // The thumbnails sit outside the message's combined element, so
+            // each is its own button.
+            VStack(alignment: .leading, spacing: 6) {
+                VStack(alignment: .leading, spacing: 6) {
+                    // The Chief's and a lead's bar names the speaker.
+                    if facts.opens, !asksInField { ChatAgentHeader(name: name) }
+                    if let shape = bubble.shape {
+                        // The card keeps the reply's own wrapper; a report's
+                        // words are drawn below it as any reply's are.
+                        cardView(shape: shape, prose: shape.kind == .report
+                            ? AnyView(agentText()) : nil)
+                            .foregroundStyle(ChatInk.text)
+                    } else {
+                        agentText()
+                            .foregroundStyle(ChatInk.text)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                    }
+                }
+                .modifier(CommPhoneSpoken(label: "\(name): \(CommChat.named(bubble.text, names: bubble.names, titles: facts.titles, full: true))",
+                                          combine: bubble.shape == nil))
+                .contentShape(Rectangle())
+                .onTapGesture { doors.revealTime(bubble.id) }
+                .contextMenu {
+                    // A reply is its whole run of replies
+                    // (`CommChat.runMarkdown`), whichever of them is pressed.
+                    let markdown = facts.run
+                    DecryptButton(action: {
+                        doors.copy(CommChat.plainText(markdown))
+                    }) { Label("Copy", systemImage: "doc.on.doc") }
+                    DecryptButton(action: { doors.copy(markdown) }) {
+                        Label("Copy markdown", systemImage: "number")
+                    }
+                    ShareLink(item: markdown) { Label("Share", systemImage: "square.and.arrow.up") }
+                }
+                timeFoot(trailing: false)
+                thumbnails(bubble.text, trailing: false)
+            }
+            .padding(.top, facts.opens ? 6 : 0)
+        case .steps:
+            // Left out of the chat (`CommChat.chatBubbles`).
+            EmptyView()
+        case .note:
+            Text(bubble.text)
+                .font(Theme.Text.micro.mono())
+                .foregroundStyle(ChatInk.faint)
+                .multilineTextAlignment(.center)
+                .fixedSize(horizontal: false, vertical: true)
+                .frame(maxWidth: .infinity)
+        }
+    }
+
+    @ViewBuilder
+    private func timeFoot(trailing: Bool) -> some View {
+        if facts.showsTime, bubble.ts > 0 {
+            Text(CommChat.clock(bubble.ts))
+                .font(Theme.Text.micro.mono())
+                .foregroundStyle(ChatInk.subtle)
+                .frame(maxWidth: .infinity, alignment: trailing ? .trailing : .leading)
+                .padding(.horizontal, 6)
+        }
+    }
+
+    /// A turn the page read as one of the card kinds (`ChatCardPhoneView`).
+    private func cardView(shape: CommChat.Shape, prose: AnyView? = nil) -> some View {
+        ChatCardPhoneView(
+            client: client, session: session,
+            speaker: facts.nickname.isEmpty ? name : facts.nickname,
+            bubble: bubble, shape: shape, chat: doors.chat(), open: facts.unfolded,
+            toggleOpen: { doors.toggleFold(bubble) }, prose: prose,
+            openCard: { doors.openCard($0, $1, $2) })
+    }
+
+    /// The pictures a message names — the photos the person sent, and any
+    /// the agent points at — small under it; a tap opens one full screen.
+    @ViewBuilder
+    private func thumbnails(_ text: String, trailing: Bool) -> some View {
+        let paths = ImageLinks.paths(in: text)
+        if !paths.isEmpty {
+            ChatThumbnails(client: client, sessionId: session, paths: paths,
+                           trailing: trailing,
+                           onOpen: { doors.openPicture(PicturePick(sessionId: session, path: $0)) })
+        }
+    }
+
+    /// The reply in prose — system sans 15, four points between lines, code
+    /// blocks still mono — whole and selectable from its first frame; a new
+    /// one fades in (`CommPhoneArrival`).
+    private func agentText() -> some View {
+        let names = bubble.names, own = facts.titles
+        return MarkdownText(source: bubble.text, base: asksInField ? replyBase : 15).equatable()
+            .environment(\.markdownNaming,
+                         MarkdownNaming(key: CommChat.namingKey(names, titles: own)) {
+                             CommChat.named($0, names: names, titles: own)
+                         })
+            .environment(\.openURL, OpenURLAction { openName($0) })
+            .lineSpacing(4)
+            .textSelection(.enabled)
+            .fixedSize(horizontal: false, vertical: true)
+            .modifier(CommPhoneArrival(arrived: facts.arrived, edged: facts.edged))
+    }
+}
+
 // MARK: where the reader is
 
 /// The chat's working-out, held until the conversation changes: a press or a
@@ -1338,7 +1446,7 @@ struct CommChatView: View {
 @MainActor
 final class ChatReading {
     /// `apply` stamps `updatedAt` whenever a turn or the key lands.
-    private struct Key: Equatable {
+    struct Key: Equatable {
         var session = ""
         var updatedAt = 0.0
         var count = 0
@@ -1348,6 +1456,7 @@ final class ChatReading {
     private var heldTurns: [CommChat.Turn]?
     private var heldBubbles: [CommChat.Bubble]?
     private var heldNames: [CommChat.NameRef]?
+    private var heldRuns: [Int: String]?
     /// Receipts also move with an exchange closing and the phone's clock.
     private var heldReceipts: (open: Bool, clock: String, lines: [Int: String])?
 
@@ -1359,6 +1468,7 @@ final class ChatReading {
         heldTurns = nil
         heldBubbles = nil
         heldNames = nil
+        heldRuns = nil
         heldReceipts = nil
     }
 
@@ -1392,6 +1502,38 @@ final class ChatReading {
         let names = CommChat.allNames(turns)
         heldNames = names
         return names
+    }
+
+    /// Each reply's whole run of replies, by the bubble's id.
+    func runs(_ session: String, _ held: CachedConversation?) -> [Int: String] {
+        read(session, held)
+        if let runs = heldRuns { return runs }
+        let out = Self.wholeRuns(bubbles(session, held))
+        heldRuns = out
+        return out
+    }
+
+    /// From a run's first reply to its last, joined as `CommChat.runMarkdown`
+    /// joins them; the person's words have none.
+    nonisolated static func wholeRuns(_ all: [CommChat.Bubble]) -> [Int: String] {
+        var out: [Int: String] = [:]
+        var first = 0
+        while first < all.count {
+            var last = first
+            if all[first].role == .agent {
+                while last + 1 < all.count, all[last + 1].role == .agent { last += 1 }
+                let words = CommChat.runMarkdown(all, endingAt: last)
+                for index in first...last { out[all[index].id] = words }
+            }
+            first = last + 1
+        }
+        return out
+    }
+
+    /// Which conversation is held: it moves with every change of it.
+    func revision(_ session: String, _ held: CachedConversation?) -> Key {
+        read(session, held)
+        return key
     }
 
     func receipts(_ session: String, _ held: CachedConversation?, open: Bool) -> [Int: String] {
@@ -2206,24 +2348,16 @@ struct CommPhoneSweep: View {
     let phase: CommChat.Phase
     var ticking: Bool = true
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.scenePhase) private var scenePhase
 
     var body: some View {
         let tint = CommPhoneLook.tint(phase)
         switch phase {
-        case .working where !reduceMotion:
-            TimelineView(AnimationTimelineSchedule(minimumInterval: 1.0 / 30, paused: !ticking)) { context in
-                Canvas { ctx, size in
-                    let span: CGFloat = 140
-                    let t = context.date.timeIntervalSinceReferenceDate
-                    let x = CGFloat(t.truncatingRemainder(dividingBy: 1.6) / 1.6) * (size.width + span) - span
-                    ctx.fill(Path(CGRect(x: x, y: 0, width: span, height: size.height)),
-                             with: .linearGradient(Gradient(colors: [tint.opacity(0), tint, tint.opacity(0)]),
-                                                   startPoint: CGPoint(x: x, y: 0),
-                                                   endPoint: CGPoint(x: x + span, y: 0)))
-                }
-            }
-            .frame(height: 2)
-            .accessibilityHidden(true)
+        case .working where ticking && scenePhase == .active && !reduceMotion:
+            // A 140 pt glow crossing in 1.6 s (`LayerLoopView`).
+            LayerLoop(kind: .sweep, tint: tint, moving: true)
+                .frame(height: 2)
+                .accessibilityHidden(true)
         case .working:
             Rectangle().fill(tint.opacity(0.6)).frame(height: 2).accessibilityHidden(true)
         case .needsYou:
@@ -2242,6 +2376,7 @@ struct ChatWorkingLine: View {
     var ticking: Bool = true
     var name: String = CommChat.title
     @State private var appeared = Date()
+    @Environment(\.scenePhase) private var scenePhase
 
     private var start: Date {
         step.since > 0 ? Date(timeIntervalSince1970: step.since) : appeared
@@ -2256,12 +2391,16 @@ struct ChatWorkingLine: View {
                     .foregroundStyle(CommPhoneLook.cyber)
                     .fixedSize(horizontal: false, vertical: true)
             }
-            TimelineView(.periodic(from: .now, by: 1)) { context in
-                let t = context.date.timeIntervalSince(start)
-                Text(step.count > 0 ? "\(CommChat.stepCount(step.count)) · \(CommChat.duration(t))"
-                                    : CommChat.duration(t))
-                    .font(Theme.Text.micro.mono().monospacedDigit())
-                    .foregroundStyle(ChatInk.faint)
+            Group {
+                if ticking, scenePhase == .active {
+                    TimelineView(.periodic(from: .now, by: 1)) { context in
+                        let _ = CommChatView.tick()
+                        elapsed(at: context.date)
+                    }
+                } else {
+                    // Out of sight: no clock runs.
+                    elapsed(at: Date())
+                }
             }
             .padding(.leading, 15)
         }
@@ -2270,6 +2409,14 @@ struct ChatWorkingLine: View {
         .accessibilityLabel(step.line.isEmpty ? "\(name) is working"
                             : "\(name) is working: \(step.line), \(CommChat.stepCount(step.count))")
         .onAppear { appeared = Date() }
+    }
+
+    private func elapsed(at date: Date) -> some View {
+        let t = date.timeIntervalSince(start)
+        return Text(step.count > 0 ? "\(CommChat.stepCount(step.count)) · \(CommChat.duration(t))"
+                                   : CommChat.duration(t))
+            .font(Theme.Text.micro.mono().monospacedDigit())
+            .foregroundStyle(ChatInk.faint)
     }
 }
 
@@ -2369,16 +2516,15 @@ struct ChatReceiptLine: View {
 /// A green block caret that breathes; still under Reduce Motion.
 struct CommPhoneCaret: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.scenePhase) private var scenePhase
+    @Environment(\.agentChatterRunning) private var shown
+
     var body: some View {
-        TimelineView(AnimationTimelineSchedule(minimumInterval: 1.0 / 30, paused: reduceMotion)) { context in
-            let t = context.date.timeIntervalSinceReferenceDate
-            let pulse = reduceMotion ? 1 : 0.45 + 0.55 * (0.5 + 0.5 * sin(t * 2 * .pi / 1.1))
-            RoundedRectangle(cornerRadius: 1.5)
-                .fill(CommPhoneLook.cyber.opacity(pulse))
-                .frame(width: 7, height: 14)
-                .shadow(color: CommPhoneLook.cyber.opacity(0.7 * pulse), radius: 4)
-        }
-        .accessibilityHidden(true)
+        LayerLoop(kind: .breath(corner: 1.5, low: 0.45, seconds: 1.1, halo: true, sine: true),
+                  tint: CommPhoneLook.cyber,
+                  moving: shown && scenePhase == .active && !reduceMotion)
+            .frame(width: 7, height: 14)
+            .accessibilityHidden(true)
     }
 }
 
@@ -2396,6 +2542,11 @@ struct CommPhoneArrival: ViewModifier {
 
     private var elapsed: Double { arrived.map { Date().timeIntervalSince($0) } ?? .infinity }
 
+    private func fadeIn() {
+        guard arrived != nil, !shown else { return }
+        Motion.animate(.easeOut(duration: CommChat.fadeIn), reduced: reduceMotion) { shown = true }
+    }
+
     func body(content: Content) -> some View {
         content
             .opacity(arrived == nil || shown || elapsed >= CommChat.fadeIn ? 1 : 0)
@@ -2409,11 +2560,11 @@ struct CommPhoneArrival: ViewModifier {
                         .accessibilityHidden(true)
                 }
             }
-            .onAppear {
-                guard arrived != nil, !shown else { return }
-                Motion.animate(.easeOut(duration: CommChat.fadeIn), reduced: reduceMotion) { shown = true }
-            }
-            .task(id: edged) {
+            .onAppear { fadeIn() }
+            // Noted as new only after it was drawn: nothing draws the row
+            // again by itself, so the fade and the edge start from here.
+            .onChange(of: arrived) { _, _ in fadeIn() }
+            .task(id: edged ? arrived : nil) {
                 guard edged, arrived != nil else { return }
                 let wait = CommChat.edgeHold - elapsed
                 if wait > 0 { try? await Task.sleep(nanoseconds: UInt64(wait * 1_000_000_000)) }
@@ -2869,6 +3020,7 @@ struct CommMatrixRainPhone: View {
 
     var body: some View {
         TimelineView(.animation(minimumInterval: 1.0 / 15, paused: paused || reduceMotion)) { context in
+            let _ = CommChatView.tick()
             Canvas { ctx, size in
                 CommMatrixRain.paint(&ctx, size: size,
                                      time: reduceMotion ? 0 : context.date.timeIntervalSinceReferenceDate,

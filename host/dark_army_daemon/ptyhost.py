@@ -46,7 +46,8 @@ from typing import Optional
 
 import psutil
 
-from . import app_group, broker_stop, origin, subprocess_env, terminal_carrier
+from . import (app_group, broker_stop, origin, process_table, subprocess_env,
+               terminal_carrier)
 from .vtgrid import MAX_COLS, MAX_ROWS, MIN_COLS, MIN_ROWS, Screen
 
 logger = logging.getLogger("dark-army.ptyhost")
@@ -1345,8 +1346,8 @@ class PtyHost:
 
     def _sweep_strays(self) -> list:
         """The one-shot backstop for a broker too wedged to retire itself.
-        Sync, intended for a worker thread: `psutil.process_iter` is a
-        whole-machine walk.
+        Sync, intended for a worker thread: `process_table.my_processes`
+        is a whole-machine walk.
 
         The enabling condition is the hello pid and nothing else: the broker
         this daemon is connected to is the only one it positively
@@ -1362,7 +1363,7 @@ class PtyHost:
         live = self._live_broker_pids()
         entries = []
         me = os.getuid()
-        for proc in psutil.process_iter(["pid", "cmdline", "uids"]):
+        for proc in process_table.my_processes(["pid", "cmdline", "uids"]):
             try:
                 info = proc.info
                 uids = info.get("uids")

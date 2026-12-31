@@ -384,6 +384,10 @@ DEFAULTS = {
     # is a different switch. The panel reads it off the context push, the phone
     # off the board snapshot. The key is never renamed.
     "board_show_epics": True,
+    # How the cards stand inside each column (`daemon_board.BOARD_SORTS`), and
+    # whether that order is turned round. A view only.
+    "board_sort": "score",
+    "board_sort_turned": False,
     # Whether the phone's Magpie tile works (Magpie must also be installed).
     "magpie_enabled": True,
     # Whether a card arriving in Done disposes the session's terminal tab.
