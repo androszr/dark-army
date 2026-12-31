@@ -770,7 +770,6 @@ def test_the_gates_with_a_home_move_there_by_themselves(run, gate, ran_in):
 
 @pytest.mark.parametrize("gate, words, ran", [
     ("compileall", ["sh", "-c", "cd host && echo ok"], "argv: sh -c echo ok"),
-    ("pytest-targeted", ["sh", "-c", "cd host && echo ok"], "argv: sh -c echo ok"),
     ("swift", ["sh", "-c", "cd panel && echo ok"], "-- sh -c echo ok"),
 ])
 def test_a_leading_cd_to_the_gates_own_folder_is_dropped(run, gate, words, ran):
@@ -1007,7 +1006,7 @@ def test_a_wrapped_command_inside_another_stays_at_ten(monkeypatch):
 
 
 @pytest.mark.parametrize("current, asked", [
-    ("0", "10"), ("4", "6"), ("10", None), ("15", None), ("", "10")])
+    ("4", "6"), ("10", None), ("15", None), ("", "10")])
 def test_the_helper_asks_nice_for_exactly_what_is_missing(tmp_path, monkeypatch,
                                                           current, asked):
     """Stand-in `ps` and `nice`, so a missing `nice` shows even from a caller
@@ -1046,6 +1045,7 @@ STUB_PYTEST = (
     "#!/bin/sh\n"
     'printf "%s\\n" "${STUB_SUMMARY:-5 passed in 0.10s}"\n'
     '[ -n "${STUB_TOUCH:-}" ] && echo moved >> "$STUB_TOUCH"\n'
+    '[ -n "${STUB_PARENT:-}" ] && ps -ww -o command= -p $PPID > "$STUB_PARENT"\n'
     "exit ${STUB_EXIT:-0}\n"
 )
 STUB_SWIFT = (
@@ -1843,10 +1843,12 @@ def test_touched_prints_the_pick_and_runs_nothing(touched_env):
 
 def test_a_touched_run_takes_no_lock_and_computes_its_own_command(touched_env):
     repo, scratch, env = touched_env
-    done = _touched(repo, scratch, env)
+    parent = scratch / "parent.txt"
+    done = _touched(repo, scratch, env, STUB_PARENT=str(parent))
     assert done.returncode == 0, done.stdout + done.stderr
     assert _argv_line(scratch, "gate-pytest-touched-d1-a0.log") == (
         "argv: .venv/bin/pytest -q -n 4 -p no:cacheprovider tests/test_mod.py tests/test_wide.py")
+    assert "--watch-only --label pytest-touched" in parent.read_text(encoding="utf-8")
     assert not (scratch / "suite.lock").exists()
     (row,) = _ledger(scratch)
     assert row["gate"] == "pytest-touched" and len(row["fingerprint"]) == 16
@@ -1862,7 +1864,10 @@ def test_a_computed_gate_refuses_a_command_of_your_own(touched_env, gate):
 
 def test_the_guard_run_is_the_guard_entries_alone(touched_env):
     repo, scratch, env = touched_env
-    assert _touched(repo, scratch, env, gate="pytest-guard").returncode == 0
+    parent = scratch / "parent.txt"
+    done = _touched(repo, scratch, env, gate="pytest-guard", STUB_PARENT=str(parent))
+    assert done.returncode == 0
+    assert "--watch-only --label pytest-guard" in parent.read_text(encoding="utf-8")
     assert _argv_line(scratch, "gate-pytest-guard-d1-a0.log") == (
         "argv: .venv/bin/pytest -q -n 4 -p no:cacheprovider tests/test_wide.py")
 

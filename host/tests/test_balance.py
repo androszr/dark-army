@@ -130,15 +130,20 @@ def _sample_project(root: Path) -> Path:
     return root
 
 
-def _run_sample(root: Path, *args: str):
+def _pytest_sample(root: Path, *args: str, timeout: float = 120):
+    """The sample's run, and each (test, worker) it wrote down."""
     log = root / "ran.log"
     env = {k: v for k, v in os.environ.items() if not k.startswith("PYTEST")}
     env.update(SAMPLE_LOG=str(log), DARK_ARMY_TEST_WORKERS="2")
     done = subprocess.run([sys.executable, "-m", "pytest", "-q", "-p", "no:cacheprovider", *args],
-                          cwd=root, env=env, capture_output=True, text=True, timeout=120)
+                          cwd=root, env=env, capture_output=True, text=True, timeout=timeout)
+    return done, [line.split() for line in log.read_text().splitlines()]
+
+
+def _run_sample(root: Path, *args: str):
+    done, rows = _pytest_sample(root, *args)
     assert done.returncode == 0, done.stdout + done.stderr
     assert "%d passed" % len(NAMES) in done.stdout
-    rows = [line.split() for line in log.read_text().splitlines()]
     assert sorted(name for name, _ in rows) == NAMES
     return {worker for _, worker in rows}
 
@@ -151,3 +156,16 @@ def test_two_workers_share_one_listed_file_and_run_each_test_once(tmp_path):
 def test_the_project_runs_without_xdist(tmp_path):
     root = _sample_project(tmp_path)
     assert _run_sample(root, "-p", "no:xdist") == {"-"}
+
+
+def test_a_dead_worker_ends_the_run_with_its_test_named_and_the_rest_run(tmp_path):
+    root = _sample_project(tmp_path)
+    (root / "tests" / "test_dies.py").write_text(
+        "import os\nimport time\n\nfrom tests.test_long import note\n\n"
+        "def test_first():\n    note('first')\n\n"
+        "def test_last():\n    note('last')\n    time.sleep(0.5)\n    os._exit(1)\n")
+    done, rows = _pytest_sample(root, "-n", "2", "--dist", "loadfile", timeout=60)
+    assert done.returncode == 1, done.stdout + done.stderr
+    failed = [line for line in done.stdout.splitlines() if line.startswith("FAILED ")]
+    assert len(failed) == 1 and "tests/test_dies.py::test_last" in failed[0], done.stdout
+    assert sorted(name for name, _ in rows) == sorted(NAMES + ["first", "last"])

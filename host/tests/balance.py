@@ -103,6 +103,30 @@ def scheduling(base):
                     self.workqueue.move_to_end(unit)
             super()._assign_work_unit(node)
 
+        # xdist 3.8.0: a worker starts a test only once it holds a second one
+        # or is told to stop, and a dead worker's unit went back with the test
+        # that killed it. Its replacement then waited for ever on one test
+        # (31 Dec 2026), or ran the killer again and died too.
+        def remove_node(self, node):
+            work = self.assigned_work.pop(node)
+            crashed = next(((unit, test) for unit in work.values()
+                            for test, done in unit.items() if not done), None)
+            if crashed is None:
+                return None
+            crashed[0][crashed[1]] = True  # reported failed, never run again
+            self.workqueue.update(
+                (scope, unit) for scope, unit in work.items() if not all(unit.values()))
+            for other in self.assigned_work:
+                self._reschedule(other)
+            return crashed[1]
+
+        def _reschedule(self, node):
+            super()._reschedule(node)
+            # Each turn hands out a unit or tells the worker to stop.
+            while (not node.shutting_down
+                   and self._pending_of(self.assigned_work[node]) < 2):
+                super()._reschedule(node)
+
     return SharedLongFiles
 
 

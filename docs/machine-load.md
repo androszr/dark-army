@@ -547,6 +547,7 @@ A whole run also counts and times itself against the test budget
 - **What is locked.** Whole-suite runs and the panel's build-and-test, and
   `gate.sh run` wraps its `pytest-full`, `swift` and `phone` gates itself unless the argv
   already names `suite_lock.py` (the gate finds the tool from its own folder, however it was called, and warns when it is missing); the phone's simulator tests are locked too, whoever runs them. Not locked: a single test file, `gate.sh`'s
+  touched and guard runs (watched only, *Small runs do not queue*), its
   baseline replay and `classify` (by id), and CI. A lock that cannot be opened
   at all (a sandbox that refuses `~/.dark-army`) runs the command unlocked with
   a line saying so; the lock is never the reason a run cannot happen.
@@ -577,6 +578,13 @@ A whole run also counts and times itself against the test budget
   more than the overlap, and `host/tests/worker_share.py` already caps the
   workers of all runs together. A pick answers `full` only when the picker
   itself failed; that is an ordinary `pytest-full` and queues.
+  **The stuck rule still watches it**, and the guard run too: `gate.sh run`
+  starts both through `suite_lock.py --watch-only` (pytest commands only), which
+  takes no place or ticket, asks no allowance and writes no row. A run with no
+  processor work for five minutes is ended with exit 76, neither a pass nor a
+  failure, and is not an attempt. The 30-minute and memory limits do not apply,
+  so a slow run that still works is left alone (31 Dec 2026: a frozen touched
+  run held its place for over an hour).
 
 **What one run does to the Mac**, sampled every 10 s on 26 Dec 2026, other
 agents working:
@@ -748,6 +756,17 @@ a number of parts (1 names it for the order only), check
 three times on 4 workers through the queue. Tests that break when they run side
 by side go in one part by name in `PLACED`, or the file goes back to 1 part,
 with the reason written beside it. A file nobody lists runs as before.
+
+**A helper that dies** (a test past its 300 s ceiling ends the whole process)
+is replaced, and `SharedLongFiles` hands on what it had left: the test that was
+running is reported failed by name and not run again, and no helper is left
+holding a single test, which it would wait on for ever (xdist 3.8.0 starts a
+test only once it knows the next one). `--max-worker-restart 0` was not used: a
+helper dying before its first test then gives `no tests ran` with exit 0, and
+after a later death the rest never runs while the summary names one failure,
+which the merge check could run again alone and pass. A test going longer than
+four minutes (`faulthandler_timeout`, `host/pytest.ini`) writes its stack into
+the run's log and goes on.
 
 Whole host suite on one Mac, 25 Dec 2026, eight workers asked, other work going
 on; wall is pytest's own time, without the wait for the queue:

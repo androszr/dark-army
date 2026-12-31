@@ -597,6 +597,22 @@ def test_a_stuck_run_leaves_another_program_of_the_same_name_alone(lock, tmp_pat
         outside.wait()
 
 
+def test_watch_only_ends_a_stuck_run_as_76_and_takes_no_place(lock, tmp_path):
+    seen = tmp_path / "held"
+    script = tmp_path / "pytest"
+    script.write_text("#!/bin/sh\ntrap 'exit 0' TERM\n"
+                      'printf %%s "${DARK_ARMY_SUITE_LOCK_HELD-unset}" > %s\n'
+                      "sleep 60 &\nwait\n" % seen)
+    script.chmod(0o755)
+    with _hold(lock):  # a run that joined the line would wait here
+        done = _run("--watch-only", "--idle-limit", "1", "--", str(script))
+    assert done.returncode == 76, done.stderr
+    assert "ended a stuck run (pytest, pid " in done.stderr and "not a test failure" in done.stderr
+    assert "not a pass and not a failure" in done.stderr
+    assert seen.read_text() == "unset"
+    assert not (lock.parent / "suite-runs.jsonl").exists() and not _queue(lock).exists()
+
+
 def test_a_child_exiting_zero_on_sigterm_is_still_a_stuck_76(lock):
     done = _run("--idle-limit", "2", "--", sys.executable, "-c",
                 "import signal, sys, time; signal.signal(signal.SIGTERM, lambda *a: sys.exit(0)); "
