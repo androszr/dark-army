@@ -26,6 +26,7 @@ FAST_CLOCKS = {
 CLOCK = re.compile(r"TimelineView\((?:\.animation|AnimationTimelineSchedule\()"
                    r"(?:\(?minimumInterval:\s*([^,)]+))?")
 
+
 def _code(path: Path) -> str:
     return re.sub(r"^\s*//.*$", "", path.read_text(encoding="utf-8"), flags=re.M)
 

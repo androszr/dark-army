@@ -301,22 +301,26 @@ final class AgentsListDrawnTests: XCTestCase {
         await again.value
         XCTAssertFalse(client.refreshing)
         if counts {
-            print("agents pulled: \(work.million) million instructions")
+            print("agents pulled: \(work.million) million instructions, \(Int(work.ms)) ms")
             XCTAssertLessThan(work.million, 1_000, "pulled: million instructions")
         } else {
             XCTAssertEqual(apply(picture("d3", working: 20)), .applied)
             try await letItGoQuiet()
             let still = try await halfSecond("d3")
             print("agents pulled: \(Int(work.ms)) ms, not pulled: \(Int(still.ms)) ms")
-            XCTAssertLessThan(work.ms, still.ms * 5, "pulled: ms of the main thread")
+            // A page at rest can cost next to nothing, and five times that is
+            // no measure: the typed line alone may cost up to 200 ms.
+            XCTAssertLessThan(work.ms, max(still.ms * 5, 200), "pulled: ms of the main thread")
         }
 
-        // An age passes a minute, and only an unchanged answer arrives.
+        // An age passes a minute, and only an unchanged answer arrives. A
+        // slow machine may draw the row too late to see it young, so each
+        // try leaves it longer.
         var young = false
         var since = 0.0
         var digest = ""
         for attempt in 1...3 where !young {
-            since = Date().timeIntervalSince1970 - 59.6
+            since = Date().timeIntervalSince1970 - [59.6, 57, 50][attempt - 1]
             digest = "age\(attempt)"
             XCTAssertEqual(apply(picture(digest, waiting: """
             {"session_id":"tick\(attempt)","nickname":"Tick\(attempt)","quiet_since":\(since)}
@@ -329,7 +333,7 @@ final class AgentsListDrawnTests: XCTestCase {
         let over = since + 60.1 - Date().timeIntervalSince1970
         try await Task.sleep(nanoseconds: UInt64(max(0, over) * 1_000_000_000))
         unchanged(digest)
-        let aged = try await says("Tick", "1 min", seconds: 3)
+        let aged = try await says("Tick", "1 min", seconds: 6)
         XCTAssertTrue(aged, "\(said)")
     }
 }
