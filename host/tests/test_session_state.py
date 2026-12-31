@@ -117,6 +117,8 @@ def test_a_lone_session_lands_in_one_bucket(state, figures):
     ("waiting", _tool("tool_done", "AskUserQuestion"), "thinking"),
     ("working", _tool("permission", "Bash"), "waiting"),
     ("working", {"event": "compact", "session_id": "one"}, "working"),
+    ("working", _stop(), "idle"),
+    ("working", _stop("StopFailure", message="Rate limited"), "error"),
     (None, _tool(), "working"),
     (None, _child("subagent_start", "kid-1"), "working"),
 ], ids=lambda value: value.get("hook") or value.get("event") if isinstance(value, dict) else None)
