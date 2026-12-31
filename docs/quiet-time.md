@@ -28,7 +28,8 @@ the record is active, the session is Claude, the project is enrolled, the
 session carries Dark Army's origin stamp, it is not the Chief Agent, its run
 is not in `finishing` and it holds no pass. The Chief Agent's own call
 gives his session a pass, so his helpers work too. A prompt the person types gives
-that session a pass until the quiet time ends; a machine's prompt or Dark
+that session a pass until the quiet time ends, also when another length is
+chosen meanwhile; a machine's prompt or Dark
 Army's takes it back. The message carries `quiet_paused`, and a note goes to
 `quiet-sessions/<session>.json` for a daemon that was not listening. Any
 error in the hook is no pause.
@@ -97,8 +98,8 @@ load ceiling, with one line typed into the session's steering lane and
 journalled: "Quiet time is over. Carry on where you stopped. A helper or
 command that came back empty or was ended had been paused, not finished: run
 it again." An open prompt, an open question or unsent words put it off; after six tries the row
-asks the person. A session that was closed stays closed. Only then are the
-kept presses run. A press refused for a passing reason (cooldown, launcher
+asks the person. A session that was closed stays closed. The kept presses run
+once all are woken, or after the 15 minutes when one still cannot be. A press refused for a passing reason (cooldown, launcher
 busy) stays and is tried again, for up to 30 minutes; each leaves the record
 only once it has gone or been refused for good, and the record is removed when
 none is left.

@@ -4,6 +4,7 @@ each paused agent is carried on (`docs/quiet-time.md`)."""
 import asyncio
 import json
 import time
+from types import SimpleNamespace
 
 import pytest
 
@@ -61,6 +62,9 @@ async def test_nothing_starts_by_itself_and_no_try_is_spent(tmp_path,
     d._fast_tracks = {"c": {"card": "c", "stage": "working",
                             "working_since": time.time() - 7300}}
     await _quiet(d)
+    first = d._quiet_record["id"]
+    await _quiet(d, length="2h")
+    assert d._quiet_record["id"] == first    # a pass given for it still counts
     assert d._quiet_hold() == "quiet"
     assert d._auto_start_hold(str(tmp_path)).startswith("Quiet until ")
     assert d._restart_hold() == "quiet"
@@ -271,7 +275,7 @@ async def test_a_damaged_record_ends_it(tmp_path, monkeypatch):
     monkeypatch.setattr(d, "refine_cards", refine_many)
     monkeypatch.setattr(d, "start_deploy", deploy)
     monkeypatch.setattr(d, "refine_card", refine)
-    d._board = object()
+    d._board = SimpleNamespace(cards=list)
     d._quiet_load()
     assert [p["verb"] for p in d._quiet_record["held"]] == [
         "refine", "refine_cards"]
@@ -279,8 +283,20 @@ async def test_a_damaged_record_ends_it(tmp_path, monkeypatch):
     await _over(d, now)
     assert len(d._quiet_record["held"]) == 2 and ran == []
     assert d._quiet_deploys == ()
+    # One agent that still cannot be woken holds the presses up no longer than
+    # the easing, and is itself not forgotten.
+    _session(d, "s1", quiet_paused_at=now)
+    with monkeypatch.context() as m:
+        m.setattr(d, "_question_open", lambda sid: True)
+        await d._quiet_tick(now + 60)
+        assert refined and batch
+        d._quiet_record["easing_since"] = now - 1000
+        await d._quiet_tick(now + 1000)
+    assert refined == batch == []
+    assert d._quiet_paused_ids() == ["s1"] and d._quiet_record["ended"]
+    d._session_states.pop("s1")
     await d._quiet_tick(now + 3600)
-    assert d._quiet_record is None and refined == batch == []
+    assert d._quiet_record is None
 
     # A record that cannot be written is a refusal, never a quiet in memory.
     def full(*a, **k):

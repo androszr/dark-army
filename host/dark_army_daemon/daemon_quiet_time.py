@@ -193,7 +193,11 @@ class QuietTimeMixin:
                     "Agents are still being woken. Set it once they are all "
                     "carrying on")
             self._quiet_record = {
-                "version": 1, "id": secrets.token_hex(8),
+                "version": 1,
+                # Another length for the one that is on is the same quiet
+                # time: who holds a pass for it keeps it.
+                "id": (held_by == "quiet" and record.get("id")
+                       or secrets.token_hex(8)),
                 "start": window[0], "until": window[1], "by": "mac",
                 "set_at": now, "finishing": [] if later
                 else self._quiet_landing_runs(),
@@ -400,10 +404,12 @@ class QuietTimeMixin:
             await self._quiet_publish()
         if paused:
             await self._quiet_wake(now, paused)
-            return
         if self._quiet_hold():
             return
-        if record.get("woken") or record.get("unreached"):
+        # One still paused after the easing (an open prompt, a busy Mac) is
+        # tried on, and holds up nobody's kept press.
+        paused = self._quiet_paused_ids()
+        if not paused and (record.get("woken") or record.get("unreached")):
             self.track_event("quiet_time_resumed", {
                 "resumed": int(record.pop("woken", 0) or 0),
                 "unreachable": int(record.pop("unreached", 0) or 0),
@@ -417,8 +423,8 @@ class QuietTimeMixin:
                 # Refused for a passing reason: asked again on a later look.
                 self._quiet_retry_at = now + dispatch.DISPATCH_COOLDOWN
                 return
-        if self._quiet_record is not record:
-            return    # a new quiet time was set meanwhile
+        if paused or self._quiet_record is not record:
+            return    # one to wake yet, or a new quiet time was set meanwhile
         self._quiet_record = None
         self._quiet_remove()
         await self._quiet_publish()

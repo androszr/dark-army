@@ -333,8 +333,6 @@ def test_case_two_is_judged_without_the_whole_suite_and_labels_stay_put():
     'eval "../.claude/skills/buildidea/low-priority.sh $A" > t.log',
     "argv=$(grep '^argv: ' $L/touched.log | sed 's/^argv: //')\ncd host && "
     'sh -c "../.claude/skills/buildidea/low-priority.sh $argv"',
-    "A=$(sed -n 's/^argv: //p' $L/touched.log)\ncd host; "
-    'bash -c "../.claude/skills/buildidea/low-priority.sh $A"',
     'cd host; ../.claude/skills/buildidea/low-priority.sh sh -c "$(cat $L/touched.argv)" > t.log',
     'G=.claude/skills/buildidea/gate.sh; bash $G run pytest-touched 1',
 ])

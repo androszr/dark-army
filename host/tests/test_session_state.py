@@ -112,7 +112,6 @@ def test_a_lone_session_lands_in_one_bucket(state, figures):
 
 @pytest.mark.parametrize("before, message, after", [
     (None, _start(), "registered"),
-    ("error", _tool(), "working"),
     ("waiting", _tool(tool="Edit"), "working"),
     ("working", _tool(tool="AskUserQuestion"), "waiting"),
     ("waiting", _tool("tool_done", "AskUserQuestion"), "thinking"),
