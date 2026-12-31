@@ -45,9 +45,9 @@ WORDS = {
 _HOLDS = (
     ("Quiet ",
      "quiet time is on, so its automatic merges and starts wait"),
-    (merge_trip.LANDING_REASON,
+    (merge_trip.LANDING_OPENING,
      "Dark Army is testing one of its own merges, and other merges and "
-     "starts wait until it ends"),
+     "starts wait until those tests end"),
     (merge_trip.WAITING_REASON.partition("{")[0],
      "too many finished cards of its project wait to merge, so its "
      "automatic merges and starts wait"),

@@ -10,6 +10,10 @@ Read-only, and it never takes the lock: a reader that did would be a holder
 for an instant and could make a waiter lose its turn. Anything that cannot be
 read is no proof, which is the old behaviour (`docs/session-state-contract.md`,
 *Parked turns*).
+
+`merge_run` is a second reader of the two holder lines: which tests a merge
+check is running now, for the hold on automatic starts
+(`docs/card-worktrees.md`, *Merges that keep stopping*).
 """
 
 from __future__ import annotations
@@ -60,23 +64,41 @@ def _tickets(lock: Path, now: float):
             yield int(tail), st.st_birthtime
 
 
-def _holders(lock: Path):
+def _lines(lock: Path):
+    """Each place's holder line as a dict, or None for one that is there and
+    cannot be read. A missing or empty file yields nothing."""
     for name in (str(lock), str(lock) + SECOND):
         try:
             fd = os.open(name, os.O_RDONLY | os.O_NONBLOCK)
+        except FileNotFoundError:
+            continue
         except OSError:
+            yield None
             continue
         try:
-            info = json.loads(os.read(fd, HOLDER_BYTES).splitlines()[0])
+            raw = os.read(fd, HOLDER_BYTES)
+            info = json.loads(raw.splitlines()[0]) if raw else {}
         except (OSError, ValueError, IndexError):
-            continue
+            info = None
         finally:
             os.close(fd)
-        if not isinstance(info, dict):
+        if info == {}:
             continue
-        pid, since = info.get("pid"), info.get("since")
-        if type(pid) is int and pid > 0 and type(since) in (int, float):
-            yield pid, float(since)
+        yield info if isinstance(info, dict) else None
+
+
+def _holder(info: dict) -> "Optional[tuple[int, float]]":
+    pid, since = info.get("pid"), info.get("since")
+    if type(pid) is int and pid > 0 and type(since) in (int, float):
+        return pid, float(since)
+    return None
+
+
+def _holders(lock: Path):
+    for info in _lines(lock):
+        named = _holder(info) if info is not None else None
+        if named is not None:
+            yield named
 
 
 def members(now: Optional[float] = None) -> "list[tuple[int, float]]":
@@ -113,3 +135,29 @@ def in_line(session_pid, now: Optional[float] = None,
                 and session_pid in seen[1]):
             return True
     return False
+
+
+def merge_run(look: Optional[Look] = None) -> str:
+    """Which tests a merge check (`front`) runs now: `host`, else `panel`,
+    else `unknown`, else `phone`, else `""`. A line that cannot be read, or
+    one that does not say what runs, is `unknown`. A line stays behind after
+    its run, so its process must live and be the one that wrote it."""
+    look = look or _look
+    found = set()
+    for info in _lines(lock_path()):
+        if info is None:
+            found.add("unknown")
+            continue
+        if info.get("front") is not True:
+            continue
+        named = _holder(info)
+        if named is None:
+            found.add("unknown")
+            continue
+        seen = look(named[0])
+        if seen is None or seen[0] > named[1] + SLACK_SECONDS:
+            continue
+        kind = info.get("kind")
+        found.add(kind if kind in ("host", "panel", "phone") else "unknown")
+    return next((k for k in ("host", "panel", "unknown", "phone")
+                 if k in found), "")
