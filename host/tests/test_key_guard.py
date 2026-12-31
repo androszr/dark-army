@@ -150,7 +150,7 @@ def test_a_command_that_would_print_a_key_is_refused(box, command):
 
 
 ALLOWED = [
-    "grep -r FAKE .",
+    "grep -rl FAKE .",
     "grep -rn FAKE host docs",
     "command grep -r FAKE docs",
     "command grep -r FAKE . --exclude-dir=.dark-army",
@@ -209,9 +209,56 @@ def test_an_old_name_key_folder_is_protected(box, command):
     assert box.refusal(box.payload(command, cwd=box.old))
 
 
+@pytest.mark.slow
 def test_plain_grep_is_refused_where_the_key_folder_does_not_ignore_itself(box):
+    """Which `grep` a shell runs cannot be told, so it is taken to be the
+    Mac's own: run it on the made-up key and compare with what is refused."""
+    def mac_grep(*flags):
+        return subprocess.run(
+            ["/usr/bin/grep", *flags, "MADE", "."], cwd=box.root,
+            env=box.env(), capture_output=True, timeout=60,
+            stdin=subprocess.DEVNULL).stdout
+
+    assert str(box.root).startswith(str(box.tmp))
+    assert FAKE.encode() in mac_grep("-rn")
+    assert box.refusal(box.payload("grep -rn MADE ."))
+    # The words the refusal itself gives, for each key folder name.
+    first, second = re.findall(r"--exclude-dir=\.[\w-]+",
+                               shunt_hook.KEY_REASON)
+    assert FAKE.encode() not in mac_grep("-rn", first)
+    assert box.refusal(box.payload(f"grep -rn MADE . {first}")) is None
+    assert box.refusal(box.payload("grep -rn MADE .", cwd=box.old))
+    assert box.refusal(box.payload(f"grep -rn MADE . {second}",
+                                   cwd=box.old)) is None
+    assert box.refusal(box.payload("grep -rnZ MADE ."))
+    # An exclusion excuses only as the Mac's `grep` obeys it: with a slash,
+    # quoted braces or `[^` it still prints the key.
+    assert FAKE.encode() in mac_grep("-rn", f"{first}/")
+    assert box.refusal(box.payload(f"grep -rn MADE . {first}/"))
+    assert box.refusal(box.payload(f"grep -rn MADE . '{first}/*'"))
+    assert box.refusal(box.payload(f"grep -rn MADE . '{first}/**'"))
+    assert box.refusal(box.payload("grep -rn MADE . --exclude-dir=./.dark-army"))
+    assert FAKE.encode() in mac_grep("-rn", "--exclude-dir={.git,.dark-army}")
+    assert box.refusal(box.payload(
+        "grep -rn MADE . --exclude-dir='{.git,.dark-army}'"))
+    assert box.refusal(box.payload(
+        "grep -rn MADE . --exclude-dir='.[^d]ark-army'"))
+    assert FAKE.encode() in mac_grep("-rn", "--exclude=.dark-army/key")
+    assert box.refusal(box.payload(
+        "grep -rn MADE . --exclude=.dark-army/key"))
+    assert FAKE.encode() in mac_grep("-rn", "--exclude=KEY")
+    assert box.refusal(box.payload("grep -rn MADE . --exclude=KEY"))
+    assert box.refusal(box.payload("grep -rn MADE . --exclude='{key,x}'"))
+    assert box.refusal(box.payload("grep -rn MADE . --exclude='[^k]ey'"))
+    # File names and counts show no key.
+    assert FAKE.encode() not in mac_grep("-rl")
+    assert FAKE.encode() not in mac_grep("-rc")
+    assert box.refusal(box.payload("command grep -rc MADE .")) is None
+    assert box.refusal(box.payload("grep -rl MADE .dark-army"))
+    assert box.refusal(box.payload("grep -rl --no-ignore-files MADE ."))
     (box.folder / ".gitignore").write_text("key\n")
     assert box.refusal(box.payload("grep -r FAKE ."))
+    assert box.refusal(box.payload("grep -rl FAKE ."))
     (box.folder / ".gitignore").unlink()
     assert box.refusal(box.payload("grep -r FAKE ."))
 

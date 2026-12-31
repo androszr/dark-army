@@ -169,12 +169,15 @@ handler's `ps` listing is read with the bad bytes replaced.
 > ignore file does not hold it back (`-u`, `--no-ignore`, `--no-ignore-vcs`,
 > a `.gitignore` that is not exactly `*`, or no `.git` at or above it) and,
 > from above the folder, only with hidden search (`--hidden`, `-.`, `-uu`);
-> and `grep -r` naming the folder, or where it is not Claude's
-> ignore-skipping function (through `command` or a path, a tool not named
-> `Bash`, a Codex call told by its `turn_id`, `--no-ignore-files`, or a
-> `.gitignore` that is not exactly `*`). A search passes when `--exclude-dir`
+> and `grep -r` naming the folder, or from above it in every session,
+> because which `grep` a shell runs cannot be told: it is taken to be the
+> Mac's own, which reads ignored files. From above, `-l`, `-L`, `-c` and `-q`
+> pass while the folder's `.gitignore` is exactly `*` and `--no-ignore-files`
+> is absent. A search passes when `--exclude-dir`
 > (or an exclusion glob or pathspec) names the folder, or its `--include` /
-> `-g` globs cannot match `key`, or `grep --exclude` names `key`. **Dark
+> `-g` globs cannot match `key`, or `grep --exclude` names `key`; `grep`'s two
+> exclusions count only as the Mac's `grep` obeys them (no `/`, no `[^`,
+> the same letter case). **Dark
 > Army's own folder** has its own check, run before those early passes: a
 > recursive search (and, in a Claude session, its own `grep` naming the
 > folder without `-r`) is refused when a listed secret exists there, it prints
@@ -200,9 +203,7 @@ handler's `ps` listing is read with the bad bytes replaced.
 > variable, a script file the agent wrote, a heredoc fed to an interpreter,
 > an archive of the whole project, a search of a parent folder holding
 > several projects, or what an already-allowed
-> test or build runs. A plain `grep -r` also prints a project's key in a
-> Claude session whose shell has no `grep` function of Claude's own (the
-> Mac's own `grep` then runs, and it reads ignored files). These also still print a key: a path built by a
+> test or build runs. These also still print a key: a path built by a
 > substitution (`"$(pwd)/.dark-army/key"`), `find … -exec` or `| xargs` with
 > no key path spelled, `diff -r`, `grep -d recurse`, and `$(…)` inside an
 > unquoted heredoc.
