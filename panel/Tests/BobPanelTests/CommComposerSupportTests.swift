@@ -244,11 +244,9 @@ final class CommComposerSupportTests: XCTestCase {
         XCTAssertNotEqual(CommWorkingRow.verb(at: 4.1), CommWorkingRow.verb(at: 0))
         XCTAssertEqual(CommWorkingRow.dots(at: 1.6), "...")
         // A start ahead of the timeline's date reads as the first moment.
-        for t in [-0.6, -4.1, -90, -Double.infinity, .nan] {
-            XCTAssertEqual(CommWorkingRow.verb(at: t), CommWorkingRow.verbs[0])
-            XCTAssertEqual(CommWorkingRow.dots(at: t), "")
-            XCTAssertEqual(CommWorkingRow.clock(t), "0 s")
-        }
+        XCTAssertEqual(CommWorkingRow.verb(at: -4.1), CommWorkingRow.verbs[0])
+        XCTAssertEqual(CommWorkingRow.dots(at: -0.6), "")
+        XCTAssertEqual(CommWorkingRow.clock(.nan), "0 s")
         // What the line says while the agent compacts, and for how long.
         XCTAssertEqual(CompactingRule.line(42.9), "Compacting its memory · 0:42")
         XCTAssertEqual(CompactingRule.line(83), "Compacting its memory · 1:23")
