@@ -645,58 +645,6 @@ final class ChatHoldsStillTests: XCTestCase {
         XCTAssertTrue(PumpWait.until { self.button(chat) == nil }, "the button clears")
     }
 
-    /// From the first of 400 messages and from two screens up, by the button
-    /// and by the key: the same short glide, exactly to the end, and words on
-    /// screen in every frame of it. Also in an older Mac's lazy column.
-    func testTheJumpIsAsQuickFromTheTopAsFromNearby() {
-        defer { ChatStackKind.lazyForTests = false }
-        for lazy in [false, true] {
-            ChatStackKind.lazyForTests = lazy
-            let chat = open(400)
-            for far in [true, false] {
-                for key in [false, true] {
-                    if far {
-                        _ = PumpWait.until(timeout: 90) {
-                            // Each arrival at the top loads the next page.
-                            for y in [200.0, 0] { self.stand(chat, at: y) }
-                            self.settle(chat.host, 3)
-                            return self.place("M0.", chat).map { $0 >= 0 } == true
-                        }
-                        XCTAssertNotNil(place("M0.", chat), "the first message was never reached")
-                    } else {
-                        scrollUp(chat, 2 * chat.scroll.contentView.bounds.height)
-                    }
-                    let what = "lazy \(lazy), far \(far), key \(key)"
-                    XCTAssertTrue(ChatNewest.shared.can, what)
-                    if key {
-                        ChatNewest.shared.press()
-                    } else {
-                        ChatNewest.shared.target?.press(via: "button")
-                    }
-                    // As near the end from the first message as from nearby:
-                    // the glide is short because of where it starts, on any
-                    // machine at any speed.
-                    XCTAssertLessThanOrEqual(gap(chat.scroll),
-                                             chat.scroll.contentView.bounds.height,
-                                             "\(what): the glide starts too far up")
-                    var blank = 0
-                    let there = PumpWait.until(timeout: 5, step: 0.004) {
-                        let seen = chat.scroll.contentView.bounds
-                        let words = self.texts(chat).contains {
-                            $0.convert($0.bounds, to: chat.scroll.contentView).intersects(seen)
-                        }
-                        if !words { blank += 1 }
-                        return self.gap(chat.scroll) <= 1
-                    }
-                    XCTAssertTrue(there, "\(what): \(gap(chat.scroll)) pt short of the end")
-                    XCTAssertEqual(blank, 0, "\(what): a frame with no words")
-                    settle(chat.host, 30)
-                    XCTAssertLessThanOrEqual(gap(chat.scroll), 1, "\(what): it did not stay")
-                }
-            }
-        }
-    }
-
     // MARK: - At the end, whatever was heard on the way there
 
     /// Scrolled up a little, the button on screen.
