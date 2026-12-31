@@ -151,7 +151,7 @@ def figures(rows, outcomes, card_runs, events, window, readings=None,
     if is_unavailable(rows):
         reason = rows["unavailable"]
         for key in ("manual_check_rate", "verdict_mix", "repair_rounds",
-                    "friction", "rules") + TEST_WORK:
+                    "friction", "rules", "tests_proven_share") + TEST_WORK:
             out[key] = unavailable(reason)
     else:
         mine = [r for r in (rows or []) if isinstance(r, dict)
@@ -199,6 +199,13 @@ def figures(rows, outcomes, card_runs, events, window, readings=None,
                     ok += 1 if rule.get("ok") is True else 0
         out["rules"] = {"value": ok / float(named), "n": named} if named else \
             unavailable("no rules named in the window")
+        proofs = [r["test_proof"] for r in mine
+                  if isinstance(r.get("test_proof"), dict)]
+        new = sum(p["new"] for p in proofs if _num(p.get("new")))
+        shown = sum(p[k] for p in proofs for k in ("before", "planted")
+                    if _num(p.get(k)))
+        out["tests_proven_share"] = {"value": shown / float(new), "n": new} \
+            if new else unavailable("no card proved a new test in the window")
         out["full_runs_per_card"] = _per_card(
             [gate_runs(r, FULL_GATES) for r in mine],
             "no gate counts in the window")
@@ -322,6 +329,9 @@ def _scalars(fig):
     u = fig.get("rules")
     if isinstance(u, dict) and "value" in u:
         s["rules_missing_share"] = (1.0 - u["value"], u["n"])
+    q = fig.get("tests_proven_share")
+    if isinstance(q, dict) and "value" in q:
+        s["tests_unproven_share"] = (1.0 - q["value"], q["n"])
     p = fig.get("procedure")
     if isinstance(p, dict) and "value" in p and "missed" in p:
         s["procedure_missing_share"] = (1.0 - p["value"], p["n"])

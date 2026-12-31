@@ -11,6 +11,11 @@ A change is red when, in any suite, it adds more cases than it removes, or
 more reference seconds than it removes. The total, and any room under a limit,
 do not matter. There is no margin.
 
+What is worth adding is what `.claude/skills/buildidea/references/good-tests.md`
+says: a test that fails when the thing it names breaks. A card's new tests are
+proven by somebody else (`docs/agents.md`, *Test proof*); taking out a weak new
+one always settles it.
+
 - A case is one test as it runs: a table row counts. A loop over a list written
   out in the test's file, with a check in its body, counts every entry after the
   first against what the change took out, so folding a table into a loop pays

@@ -97,7 +97,13 @@ def test_joined_up_names_lose_their_values():
             'secretAccessKey: d4 {"dbPassword": "e5"}\n'
             'githubApiKey=f6 accessTokens: g7 pwd=h8\n'
             'awsSecretAccessKey=i9 ClientSecret: j1 AWSSecretKey=k2 '
-            'oauth2Token: l3')
+            'oauth2Token: l3\n'
+            'clientSECRET: m1 accessTOKEN=m2 client2Secret: m3 privateKEY: m5\n'
+            'pwd: token: m4\n'
+            'password:\nclient_secret: n5\n'
+            'password: "token: o6 p7"\n'
+            '{\\"clientSecret\\":\\"q8 r\\\\\\"9\\",\\"n\\":1}\n'
+            '{"token": "s\\"1 t2"}')
     assert _r(text) == (
         'clientSecret: [secret removed] accessToken=[secret removed] '
         'privateKey: [secret removed]\n'
@@ -105,7 +111,28 @@ def test_joined_up_names_lose_their_values():
         'githubApiKey=[secret removed] accessTokens: [secret removed] '
         'pwd=[secret removed]\n'
         'awsSecretAccessKey=[secret removed] ClientSecret: [secret removed] '
-        'AWSSecretKey=[secret removed] oauth2Token: [secret removed]', 12)
+        'AWSSecretKey=[secret removed] oauth2Token: [secret removed]\n'
+        'clientSECRET: [secret removed] accessTOKEN=[secret removed] '
+        'client2Secret: [secret removed] privateKEY: [secret removed]\n'
+        'pwd: token: [secret removed]\n'
+        'password:\nclient_secret: [secret removed]\n'
+        'password: [secret removed]\n'
+        '{\\"clientSecret\\":[secret removed],\\"n\\":1}\n'
+        '{"token": [secret removed]}', 21)
+    # Padding is no `name=value`, and a name hides no other field's value.
+    out = _r('api_key: secret_Zm9vYmFyYmF6cXV4== x\n'
+             'password=Hunter2Pwd== y\n'
+             'password=Hunter2Pwd=\nnext line\n'
+             'password=Hunter2Pwd= (old)\n'
+             'password: hunter2-secret\n=====\n'
+             'token="a\\" password="hunter2"\n'
+             "password='C:\\' user=x token='hunter2'\n"
+             'clientSECRET: (password: hunter2)\n'
+             'clientSECRET: password= hunter2\n'
+             '{\\"cmd\\":\\"login --password=Hunter2Pwd=\\"}\n'
+             'password: `Hunter2Pwd=` password=Hunter2Pwd=. '
+             '**password: Hunter2Pwd=** password=Hunter2Pwd=\\"')[0]
+    assert not re.search("(?i)zm9v|hunter2", out) and "next line" in out
 
 
 def test_a_curl_command_loses_only_its_credentials():
@@ -200,14 +227,21 @@ def test_a_long_dashed_run_redacts_in_linear_time():
                 + " Basic " + "A" * 20000 + " basic" * 4000
                 + " curl -" + "v" * 20000 + " curl -u $A" * 4000
                 + " token_" * 4000 + "token_" * 4000 + "aToken_" * 4000
-                + " " + "aB" * 20000 + " " + "A" * 20000)
-    assert time.monotonic() - start < 0.25 and n == 1
+                + " " + "aB" * 20000 + " " + "A" * 20000
+                + " " + "a1" * 9000 + " " + "token:" * 4000
+                + " token_a_b_c_d_e_f_g_h " * 2000)
+    assert time.monotonic() - start < 0.25 and n == 2
 
 
 def test_a_placeholder_value_is_not_counted_again():
     assert _r("token=[secret removed]") == ("token=[secret removed]", 0)
     assert _r("{token: [secret removed]}, x") == ("{token: [secret removed]}, x", 0)
     assert _r("token=[secret removed]hunter2") == ("token=[secret removed]", 1)
+    assert _r('token: [secret removed]"hunter2 a" pwd=[secret removed]\'b\'c') == (
+        "token: [secret removed] pwd=[secret removed]", 2)
+    clean = ('{"token": [secret removed],"n":1} (`token: [secret removed]`) '
+             '"pwd: [secret removed]" {\\"token\\": \\"<redacted>\\"}')
+    assert _r(clean) == (clean, 0)
 
 
 def test_paths_after_a_slash_scheme_or_in_other_prefixes_are_removed():

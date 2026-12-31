@@ -12,6 +12,8 @@ import plistlib
 import re
 from pathlib import Path
 
+import pytest
+
 from dark_army_daemon import panel_analytics
 from dark_army_menubar import app as A
 from dark_army_menubar.app import BobCompanionApp
@@ -302,6 +304,38 @@ def test_the_talk_windows_stay_out_of_the_sse_gate():
     body = body[:body.index("\n    }\n")]
     assert "Talk" not in body
     assert "seenNow" not in _read("TalkController.swift")
+
+
+# A paired device's clip (`ClipWords.swift`) ---------------------------------
+
+def test_a_clip_is_turned_into_words_on_the_device_and_asks_for_nothing():
+    clip = _read("ClipWords.swift")
+    assert clip.count("requiresOnDeviceRecognition = true") == 1
+    assert "supportsOnDeviceRecognition" in clip
+    banned = r"requestAuthorization|requestAccess|AVAudioEngine|URLSession|http|Trace"
+    assert re.findall(banned, clip) == []
+
+
+def test_a_clips_words_reach_the_desk_without_the_main_thread_or_a_push():
+    app = _action_app()
+    crossed, pushed = [], []
+    app._push_panel_context = lambda *a, **k: pushed.append(True)
+    app._loop = type("L", (), {
+        "call_soon_threadsafe": lambda self, fn, *a: crossed.append((fn, a))})()
+    app._daemon = type("D", (), {})()
+    app._daemon.dictation = type("K", (), {"answered": "answered",
+                                           "lost": "lost"})()
+    original = A.callAfter
+    A.callAfter = lambda fn, *a: pytest.fail("the AppKit thread was asked")
+    try:
+        app._on_panel_action("clip_words_done", {"id": "aa", "reason": "busy"})
+        app._daemon.note_panel_visible = lambda shown: None
+        app._on_panel_action("panel_visibility", False)
+    finally:
+        A.callAfter = original
+    assert crossed == [("answered", ({"id": "aa", "reason": "busy"},)),
+                       ("lost", ())]
+    assert pushed == []
 
 
 # (12) analytics --------------------------------------------------------------

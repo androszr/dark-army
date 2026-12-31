@@ -19,7 +19,7 @@ print one of those files by sweeping up Dark Army's own folder, whole or
 from above. Anything it cannot parse is an allow. It never opens a protected
 file. No external dependencies.
 """
-# SHUNT_SCRIPT_VERSION: 2026-12-29-browser-box
+# SHUNT_SCRIPT_VERSION: 2026-12-31-plain-grep-key-3
 # boxed-browser: this guard only reads the words of a typed command.
 
 import fnmatch
@@ -491,8 +491,9 @@ STATE_SECRETS = ("api-token", "relay.json", "devices.json", "grok-bot.json",
 CAPTURABLE = "api-token"
 KEY_REASON = (
     "Refused by Dark Army: this command would print a protected key file. "
-    "In a project, leave the key folder out of a search "
-    "(--exclude-dir=.dark-army) or use the built-in search tool. In "
+    "If this was a `grep -r` over a project, add --exclude-dir=.dark-army "
+    "and run it again (rg: -g '!.dark-army'; a folder with the old name: "
+    "--exclude-dir=.bob-companion). In "
     "~/.dark-army that does not help: search one file, one subfolder, or "
     "only the logs (--include='*.jsonl', rg -g '*.jsonl'). "
     "Do not try another spelling; if you truly need the file, ask the person.")
@@ -1167,9 +1168,11 @@ def _exclusions(texts):
 
 
 def _may_include_key(globs):
-    """Whether a search limited to these file globs can still read `key`."""
+    """Whether a search limited to these file globs can still read `key`.
+    A form the search tools read differently from `fnmatch` counts as yes."""
     return not globs or any(
-        fnmatch.fnmatchcase("key", os.path.basename(part).lower())
+        "\\" in part or "[^" in part or "[[" in part
+        or fnmatch.fnmatchcase("key", os.path.basename(part).lower())
         for glob_text in globs for part in _braces(glob_text))
 
 
@@ -1452,7 +1455,7 @@ def _git_pathspecs(words, cwd):
     return passes or [([_dot()], drops)], left_out
 
 
-def _search(family, words, command, cwd, real, captured, harness=False):
+def _search(family, words, command, cwd, captured, harness=False):
     """Whether a `grep`, `rg` or `git grep` would print a key: by naming one,
     or by sweeping up a key folder it would not skip."""
     shorts = {"grep": GREP_SHORT, "rg": RG_SHORT, "git": GIT_GREP_SHORT}[family]
@@ -1486,22 +1489,31 @@ def _search(family, words, command, cwd, real, captured, harness=False):
         if not _may_include_key([w.value for name, w in values
                                  if name == "--include"]):
             return False
-        left_out = [w.value for name, w in values if name == "--exclude"]
-        if left_out and "--include" not in flags and _may_include_key(left_out):
+        # An exclusion excuses only as the Mac's `grep` obeys it: taken as
+        # written (the shell's braces are expanded by now), case and all. A
+        # path matches nothing there, and `[^` negates only there.
+        obeyed = {name: [w.value for n, w in values
+                         if n == name and "/" not in w.value
+                         and "[^" not in w.value]
+                  for name in ("--exclude", "--exclude-dir")}
+        if "--include" not in flags and any(
+                fnmatch.fnmatchcase("key", g) for g in obeyed["--exclude"]):
             return False    # `--exclude=key` leaves the file out by name
-        excluded = _exclusions(w.value for name, w in values
-                               if name == "--exclude-dir")
+        excluded = obeyed["--exclude-dir"]
         targets = positionals or [_dot()]
+        names_only = bool({"-L"}.union(NAMES_ONLY_FLAGS).intersection(flags))
 
         def inside(folder):
             return True     # naming it is asking for it, ignore files or not
 
         def below(folder):
-            # The assistant's own `grep` is a function that skips ignored
-            # files; any other grep, or a key folder that does not ignore
-            # itself, reads the key.
-            return (real or "--no-ignore-files" in flags
-                    or not _self_ignoring(folder))
+            # Which `grep` a shell runs cannot be told from here, so it is
+            # taken to be the Mac's own, which reads ignored files. File
+            # names and counts show no key; the ignore file still has to
+            # hold, as the assistant's own `grep` has more ways to print a
+            # line.
+            return not (names_only and "--no-ignore-files" not in flags
+                        and _self_ignoring(folder))
     elif family == "rg":
         if not positionals and command.piped:
             return False    # it reads the pipe
@@ -1651,12 +1663,12 @@ def _command_refused(command, words, cwd, depth, real, captured):
         if sub in NAME_ONLY_GIT:
             return False
         if sub == "grep":
-            return _search("git", args[at + 1:], command, cwd, real, captured)
+            return _search("git", args[at + 1:], command, cwd, captured)
     if name in GREPS:
-        return _search("grep", args, command, cwd, real, captured,
+        return _search("grep", args, command, cwd, captured,
                        harness=name == "grep" and not real)
     if name == "rg":
-        return _search("rg", args, command, cwd, real, captured)
+        return _search("rg", args, command, cwd, captured)
     if name.rstrip("0123456789.") in INTERPRETERS:   # `python3.11` too
         for word in args:
             if _refused(_spelled_hits(word.value, cwd), captured):
@@ -1754,8 +1766,9 @@ def key_refusal(payload):
     workdir = _first(tool_input, "workdir", "cwd", "working_directory")
     if isinstance(workdir, str) and workdir.strip():
         cwd = _moved(workdir.strip(), cwd)
-    # Only Claude's own `Bash` has the ignore-skipping `grep` function. Codex
-    # names its shell `Bash` too; `turn_id` is a field only Codex sends.
+    # Only Claude's own `Bash` may have a `grep` function of its own, which
+    # reads a named folder without `-r`. Codex names its shell `Bash` too;
+    # `turn_id` is a field only Codex sends.
     real = tool != "Bash" or "turn_id" in payload
     if _text_refused(text, cwd, 0, real, False):
         return KEY_REASON
