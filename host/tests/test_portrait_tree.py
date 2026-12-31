@@ -308,6 +308,8 @@ def test_a_newcomer_is_byte_identical_across_the_trees(slug):
 
 @pytest.mark.parametrize("slug", ["captcha"])
 def test_a_newcomer_is_described_by_every_manifest(slug):
+    """Reading each tree's manifest also proves it ships one, which keeps the
+    two resource folders present for SwiftPM and Xcode."""
     for tree in TREES:
         manifest = json.loads(_read(tree / "manifest.json"))
         assert slug in manifest["cast"], tree
@@ -340,10 +342,3 @@ def test_the_portrait_tree_reaches_both_bundles_and_not_py2app():
     # Its `resources` list is `dark_army_menubar/icons` alone; a second
     # copy through py2app would drift from the panel's.
     assert "assets/portraits" not in _read(REPO / "host" / "setup.py")
-
-
-def test_every_shipped_tree_holds_a_manifest():
-    """An empty tree still ships its manifest, which is what keeps the two
-    resource folders present for SwiftPM and Xcode."""
-    for tree in TREES:
-        assert (tree / "manifest.json").is_file(), tree

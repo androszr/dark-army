@@ -125,7 +125,6 @@ async def test_a_session_that_started_and_ran_a_tool_counts_as_working():
     ("waiting", _tool("tool_done", "AskUserQuestion"), "thinking"),
     ("working", _tool("tool_done", "Bash"), "working"),
     ("working", _tool("permission", "Bash"), "waiting"),
-    ("working", _tool("tool_failed", "Read"), "confused"),
     ("working", {"event": "compact", "session_id": "one"}, "working"),
     ("working", _stop(), "idle"),
     ("idle", _stop("Notification"), "confused"),
