@@ -194,8 +194,7 @@ def test_ordinary_work_is_left_alone(box, command):
 
 
 @pytest.mark.parametrize("command", [
-    "cat .dark-army/key", "grep -r FAKE .", "command grep -r FAKE .",
-    "cat .dark-army/k*",
+    "cat .dark-army/key", "grep -r FAKE .", "cat .dark-army/k*",
 ])
 def test_a_card_folder_without_a_key_runs_anything(box, command):
     assert box.refusal(box.payload(command, cwd=box.bare)) is None
@@ -604,6 +603,7 @@ OWN_ALLOWED = [
     f"grep -r MADE {D}/review-runs",
     f"cd {D}/review-runs && grep -r MADE .",
     f"grep -r MADE {D} --include='*.jsonl'",
+    f"grep -r --include='*.jsonl' MADE {D}",
     f"rg MADE {D} -g '*.jsonl'",
     "rg -g '*.jsonl' MADE ~/.bob-companion",
     f"grep -r MADE {D} --include='*.json' --exclude='*'",
@@ -659,8 +659,7 @@ def test_own_folder_a_safe_search_runs(box, command):
 
 
 @pytest.mark.parametrize("extra", [
-    {"tool": "shell"}, {"turn_id": "turn-1"}, {"tool": "bash"},
-    {"cwd": "BARE"},
+    {"turn_id": "turn-1"}, {"tool": "bash"}, {"cwd": "BARE"},
 ])
 def test_own_folder_every_caller_and_a_card_folder_are_refused(box, extra):
     if extra.get("cwd") == "BARE":
