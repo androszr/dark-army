@@ -195,9 +195,58 @@ final class DashboardRenderTests: XCTestCase {
         """
         try html.write(to: out.appendingPathComponent("index.html"), atomically: true,
                        encoding: .utf8)
+        try drawFlow(to: out)
         let written = try FileManager.default.contentsOfDirectory(atPath: out.path)
             .filter { $0.hasSuffix(".png") }
         XCTAssertGreaterThanOrEqual(written.count, 30)
+    }
+
+    /// Thirty lanes in both looks, and `flow-opening.txt`: milliseconds from
+    /// handing the answer to a new window to the end of its first layout.
+    private func drawFlow(to out: URL) throws {
+        let now = Date().timeIntervalSince1970
+        let steps = CardFlow.columnIds
+        let states = ["moving", "waiting", "slow", "stopped", "merged"]
+        let faces = ["vex", "cipher", "relay", "nyx", ""]
+        let lanes: [[String: Any]] = (0..<30).map { index in
+            ["id": "c\(index)", "title": "Card \(index): keep the list in step",
+             "project": "inkwell", "column": steps[index % steps.count],
+             "state": states[index % states.count], "since": now - Double(index) * 420,
+             "known": index % 3 != 0, "half": 2160, "slow_at": 4000,
+             "doing": "Building", "face": faces[index % faces.count],
+             "line": index % 5 == 3 ? "Its changes clash with main" : "",
+             "past": [["column": "start", "seconds": 720]], "skipped": ["check"]]
+        }
+        let columns: [[String: Any]] = steps.map {
+            ["id": $0, "name": $0.capitalized, "short": $0.capitalized, "half": 900]
+        }
+        let data = try JSONSerialization.data(withJSONObject: [
+            "available": true, "columns": columns, "lanes": lanes,
+            "say": ["tone": "stopped", "line": "6 stopped, 6 slower than usual, 18 in the normal range"],
+            "waiting": ["count": 7, "more": 4, "oldest": now - 5000,
+                        "line": "4 more waiting to start"],
+            "since_start": ["since": now - 30_000, "merged": 3, "stopped": 1]])
+        let answer = try JSONDecoder().decode(CardFlow.Answer.self, from: data)
+        for dark in [true, false] {
+            let began = Date()
+            let window = DemoWindow(size: NSSize(width: 1000, height: 1800),
+                                    appearance: dark ? .darkAqua : .aqua) {
+                CardFlowBoard(answer: answer, now: now, press: { _ in })
+                    .padding(16)
+                    .frame(width: 1000, height: 1800, alignment: .top)
+                    .background(Look.card)
+            }
+            defer { window.window.close() }
+            window.window.contentView?.layoutSubtreeIfNeeded()
+            if dark {
+                try String(format: "%.0f\n", Date().timeIntervalSince(began) * 1000).write(
+                    to: out.appendingPathComponent("flow-opening.txt"),
+                    atomically: true, encoding: .utf8)
+            }
+            window.settle(0.6)
+            try window.write(to: out.appendingPathComponent(
+                "flow-30--\(dark ? "dark" : "light").png"))
+        }
     }
 
     private func draw(_ shot: Shot, dark: Bool, to url: URL) throws {

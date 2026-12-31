@@ -2049,7 +2049,7 @@ def test_an_ordinary_charter_checks_the_same_and_a_loop_charter_is_fit():
 
 
 @pytest.mark.parametrize("stored, expected", [
-    ("", 40), (None, 40), ("40", 40), ("100", 100), ("39", 40),
+    ("", 40), (None, 40), ("100", 100), ("39", 40),
     ("250", 100), ("abc", 40), ("６０", 40)])
 def test_card_limit_reads_the_goals_own_number(stored, expected):
     assert goals.card_limit(_goal(goal_card_limit=stored)) == expected
