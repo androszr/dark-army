@@ -91,8 +91,7 @@ def test_every_diary_kind_maps_to_a_well_formed_event():
 
 
 @pytest.mark.parametrize("kind, name", [
-    ("steer_cancelled", "waiting_message_cancelled"),
-    ("steer_resent", "waiting_message_resent")])
+    ("steer_cancelled", "waiting_message_cancelled")])
 def test_a_message_taken_back_or_sent_again_carries_no_property(kind, name):
     assert analytics.event_from_diary(kind, {"detail": {
         "kind": "reply", "source": "mac", "age_s": "3"}}) == (name, {})

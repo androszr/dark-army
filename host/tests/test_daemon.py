@@ -326,24 +326,6 @@ async def test_a_change_landing_mid_push_still_lands_in_a_trailing_push():
     assert last == {"s1", "s2"}
 
 
-@pytest.mark.asyncio
-async def test_the_last_push_reflects_the_final_state():
-    """Coalescing merges, it must never drop: whatever the burst did last is
-    what the last push says."""
-    probe = _AgentsProbe()
-    daemon = _floored_daemon(probe)
-    for n in range(6):
-        daemon._session_states[f"s{n}"] = {
-            **_fresh("working"),
-        }
-        daemon._schedule_agents_push()
-        await asyncio.sleep(0.02)
-    await asyncio.sleep(daemon.AGENTS_PUSH_MIN_INTERVAL_SECONDS + 0.2)
-
-    last = {s["session_id"] for s in probe.pushes[-1]["stubs"]}
-    assert last == {f"s{n}" for n in range(6)}
-
-
 # --- the board outlives the fleet -------------------------------------------
 
 

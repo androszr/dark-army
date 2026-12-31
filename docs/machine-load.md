@@ -129,11 +129,20 @@ taking `main` in conflicts with one, keep `main`'s side and fit the card to it.
   optimised build). The clock stands
   behind the list and writes state only when what it reads has changed
   (`StandingWatch` in `NeedsYouView.swift`). A fixed start in place of `.now`
-  does not help. The Agents page's clock stays around its list: its rows hold
-  no clock but the line shown during a pull, measured without a lock. A view
-  body count does not see this fault, so
-  `PhoneInboxTests.testMixedListRendersAtAccessibilityXXXL` counts the
-  instructions of an unchanged answer.
+  does not help. No page is an exception. Agents' one clock was a 10 s one and
+  its rows hold none but the line shown during a pull, and that was enough:
+  with 22 made-up agents, 11 s pulled and at rest took 32,726 million
+  instructions with the clock around the list and 336 million with it beside,
+  and an unchanged answer while pulled 2,228 and 25 million (31 Dec 2026,
+  simulator, optimised build; three fresh starts after, two before). The first time the line appears in a freshly
+  started app is still heavy, 3,268 million before and 2,350 after; a second
+  appearance took 2,378 and 232. That the rest is a one-off first draw is an
+  inference from those two readings, not profiled. A view body count does not
+  see this fault, so instructions are counted:
+  `PhoneInboxTests.testMixedListRendersAtAccessibilityXXXL` for an unchanged
+  answer on Needs you, and
+  `AgentsListDrawnTests.testAnAbandonedAgentAndAnAbandonedLeadReachADrawnRow`
+  for an Agents list pulled a second time.
 - **A quiet phone check-in is one short line.** Moving figures travel together
   twice a minute and a board that did not change is not prepared again: under
   300 bytes quiet, under 70,000 for one changed agent
@@ -1152,7 +1161,14 @@ counts them (`rerun_tests`), and each is a line in
 `~/.dark-army/overload-reruns.jsonl`. A test that needs it three times in a
 week gets one Prep card of its own (`_lane_note_reruns`).
 
+**What stopped, and how busy it was, is kept** for the flaky list
+(`docs/test-budget.md`, *Tests that fail on a busy Mac*): a suite that stops a
+merge adds its failed tests to `~/.dark-army/merge-stops.jsonl`, each marked as
+the card's own or not and with the card's branch, and a test run's row in `suite-runs.jsonl` carries
+`load_most`, the busiest load while it ran.
+
 **A timing test never stops a merge** (27 Dec 2026). `landing_check.TIMING`
+(empty since 30 Dec 2026: its four tests were repaired or taken out)
 names the tests whose verdict is a stopwatch's, each with what was seen. A red
 one is a line in the check's log and a name in the same note on the card, and
 the merge goes on, on a calm Mac too. It runs with its suite as before, since a

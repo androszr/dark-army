@@ -1629,6 +1629,14 @@ class BobCompanionApp(rumps.App, DaemonObserver):
         """An answer that waited was refused. Arrives on the daemon's loop."""
         callAfter(self._post_answer_lost, session_id, why)
 
+    def on_dictation_clip(self, ident: str, pcm: bytes, lang: str) -> bool:
+        """A paired device's clip for the panel. Arrives on an executor
+        thread and only queues a line: no AppKit, so no `callAfter`."""
+        return self._panel.clip_words(ident, pcm, lang)
+
+    def on_dictation_drop(self, ident: str) -> None:
+        self._panel.drop_clip(ident)
+
     def _post_answer_lost(self, session_id: str, why: str) -> None:
         if self._settings["notification_banners"]:
             self._notifier.post_failed(
@@ -5378,9 +5386,21 @@ class BobCompanionApp(rumps.App, DaemonObserver):
         change no settings, and EOF fires `dictate_up` after the panel is
         already dead — a push would `_send` → `_spawn` a hidden panel.
         """
+        if name == "clip_words_done":
+            # A voice clip's words: straight to the daemon's loop. Never the
+            # table, whose path runs on the AppKit thread and pushes the
+            # context, which can start a panel.
+            daemon, loop = self._daemon, self._loop
+            if daemon and loop:
+                loop.call_soon_threadsafe(daemon.dictation.answered, value)
+            return
         if name == "panel_visibility":
             if self._daemon:
                 self._daemon.note_panel_visible(bool(value))
+            loop = getattr(self, "_loop", None)
+            if not value and self._daemon and loop:
+                # A clip the panel held is lost with it.
+                loop.call_soon_threadsafe(self._daemon.dictation.lost)
             # False is the pipe's last word: the panel is gone, and with it
             # any answer it still held.
             if not value and getattr(self, "_panel_held", None):

@@ -17,6 +17,7 @@ import stat
 import sys
 import time
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 
@@ -26,7 +27,7 @@ from dark_army_daemon import daemon as dm
 from dark_army_daemon.daemon import BobDaemon
 from dark_army_daemon.ptyhost import PtyHost
 from tests.fixtures import real_claude
-from tests.test_draft_keeps_apart import BoxPty, _events, _lead
+from tests.test_draft_keeps_apart import BoxPty, _events, _journal, _lead
 from tests.test_input_draft import (model_list, noticed_list, offer_one,
                                     offer_two, paint, permission_prompt)
 from tests.test_mission_control import checkout, daemon  # noqa: F401 — fixtures
@@ -1485,3 +1486,134 @@ async def _the_persons_own_windows(d, run):
     run.host.write(run.handle, "\x0f")        # the full transcript
     await refused("\x0f")
     assert run.prompts() == []
+
+
+# --- the shared last look ------------------------------------------------------
+
+
+def _looking(daemon, monkeypatch):
+    """`_windowed` with no window, and the daemon's own reading of the open
+    prompts in place of the fixture's stand-in."""
+    d, pty, events = _windowed(daemon, monkeypatch)
+    monkeypatch.setattr(d, "_prompts_by_session",
+                        BobDaemon._prompts_by_session.__get__(d))
+    monkeypatch.setattr(d, "_permission_snapshot", lambda: [])
+    return d, pty, events
+
+
+def _report(d, monkeypatch, kind, sid="l1"):
+    if kind == "prompt":
+        monkeypatch.setattr(d, "_permission_snapshot",
+                            lambda: [{"session_id": sid}])
+    else:
+        d._pending_questions[sid] = {"q": 1}
+
+
+def _seen_by(events):
+    return [p["seen_by"] for e, p in events if e == "typed_line_prompt_met"]
+
+
+async def _account_move(d, monkeypatch):
+    async def unchecked(ep):
+        return "", None
+
+    async def journal(*a, **kw):
+        return ""
+
+    monkeypatch.setattr(d, "_handoff_card_check", unchecked)
+    monkeypatch.setattr(d, "_handoff_journal", journal)
+    monkeypatch.setattr(d, "_chief_collect_before_move", lambda sid: None)
+    return await d._handoff_ask_now("l1", SimpleNamespace())
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("sender,kind", [
+    ("account move", "prompt"), ("limit resume", "prompt"),
+    ("compact", "question"), ("low priority", "question")])
+async def test_last_look_a_prompt_that_opens_late_gets_no_key(
+        daemon, monkeypatch, sender, kind):
+    d, pty, events = _looking(daemon, monkeypatch)
+    _journal(d, monkeypatch)
+    monkeypatch.setattr(d, "_ensure_session_pid", lambda sid, st: 4242)
+    d._active_notifications["l1"] = {"hook": "StopFailure",
+                                     "error_kind": "rate_limit"}
+    ready = d._input_line_ready
+
+    async def opens(*a, **kw):
+        answer = await ready(*a, **kw)
+        _report(d, monkeypatch, kind)
+        # A dialog in a shape the screen reader does not know.
+        pty._draw = lambda sid: paint(pty.screens[sid], (
+            ["", " Run this command?", "  > Yes", "    No"], (2, 2)))
+        pty._draw("l1")
+        return answer
+
+    monkeypatch.setattr(d, "_input_line_ready", opens)
+    send = {
+        "account move": lambda: _account_move(d, monkeypatch),
+        "limit resume": lambda: d._limit_resume_now("l1", 4242),
+        "compact": lambda: d._auto_compact_now("l1", 4242, "claude"),
+        "low priority": lambda: d._low_priority_session_now("l1"),
+    }[sender]
+    assert not (await send())[0]
+    assert pty.writes == [] and pty.submitted == []
+    assert _seen_by(events) == ["record"]
+
+
+@pytest.mark.asyncio
+async def test_last_look_a_prompt_between_the_words_and_the_enter(
+        daemon, monkeypatch):
+    d, pty, events = _looking(daemon, monkeypatch)
+    pty.on_write = lambda sid, text: _report(d, monkeypatch, "prompt")
+    reply = await session_io.send_text(4242, "", "a hand-off")
+    assert reply["sent"] is False
+    assert [t for _, t in pty.writes] == ["a hand-off"]
+    assert _seen_by(events) == ["record"]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("why", ["the name trails a clear", "the check raises"])
+async def test_last_look_finds_the_session_or_types_nothing(
+        daemon, monkeypatch, why):
+    d, pty, events = _looking(daemon, monkeypatch)
+    if why == "the check raises":
+        def boom():
+            raise RuntimeError("no")
+
+        monkeypatch.setattr(d, "_prompts_by_session", boom)
+    else:
+        d._session_states["l1"]["pid"] = 4242
+        monkeypatch.setattr(pty, "get", lambda handle: SimpleNamespace(
+            exited=False, session_id="before", handle=handle, pid=4242))
+        _report(d, monkeypatch, "prompt")
+    reply = await session_io.send_text(4242, "", "a hand-off")
+    assert reply["sent"] is False and pty.writes == []
+    assert _seen_by(events) == [
+        "unsure" if why == "the check raises" else "record"]
+    if why == "the check raises":
+        # A screen that cannot be read blocks too, with the record check
+        # working and nothing on record, and is not called "screen".
+        monkeypatch.setattr(d, "_prompts_by_session", lambda: {})
+        monkeypatch.setattr(input_draft, "answer_hint", lambda screen: 1 / 0)
+        reply = await session_io.send_text(4242, "", "a hand-off")
+        assert reply["sent"] is False and pty.writes == []
+        assert _seen_by(events) == ["unsure", "unsure"]
+    else:
+        # The same reading holds a repeat Enter for a swallowed line.
+        d._session_states["before"] = {"state": "idle", "provider": "claude"}
+        line = typed_line.make("h-l1", "a hand-off", True)
+        line.session_id, line.enters = "before", 1
+        pty.type_draft("l1", "a hand-off\n")
+        assert not d._line_may_press(line)
+        monkeypatch.setattr(d, "_permission_snapshot", lambda: [])
+        assert d._line_may_press(line)
+
+
+@pytest.mark.asyncio
+async def test_last_look_leaves_an_answer_given_on_purpose(daemon,
+                                                           monkeypatch):
+    d, pty, events = _looking(daemon, monkeypatch)
+    _report(d, monkeypatch, "prompt")
+    reply = await session_io.send_text(4242, "", "1", newline=False)
+    assert reply["sent"] and [t for _, t in pty.writes] == ["1"]
+    assert _seen_by(events) == []

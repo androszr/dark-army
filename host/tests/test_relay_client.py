@@ -17,6 +17,7 @@ import time
 import urllib.request
 from collections import defaultdict, deque
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from types import SimpleNamespace
 
 import pytest
 import pytest_asyncio
@@ -611,22 +612,45 @@ async def test_a_quiet_channel_polls_cheaply_and_backs_off(
     asks out, doubling to a ceiling."""
     monkeypatch.setattr(relay_client, "IDLE_GAP_START", 0.1)
     monkeypatch.setattr(relay_client, "IDLE_GAP_MAX", 0.4)
+    # What the connector asks to wait for, not what a busy machine made of it:
+    # the idle gap is the wait on the phone's arrival, and no other wait
+    # belongs between two quiet polls.
+    asked, other, real = [], [], relay_client.asyncio
+
+    async def wait_for(waited, timeout):
+        if getattr(waited, "__qualname__", "") == "Event.wait":
+            asked.append(timeout)
+        return await real.wait_for(waited, timeout)
+
+    async def sleep(delay, *result):
+        if delay != relay_client.SUPERVISE_SECONDS:
+            other.append(delay)
+        return await real.sleep(delay, *result)
+
+    monkeypatch.setattr(relay_client, "asyncio", SimpleNamespace(
+        **{**vars(real), "wait_for": wait_for, "sleep": sleep}))
     conn, _srv, _daemon, _key = _build_connector(mailbox)
     _make_channel_idle()
     conn.start()
+
+    def quiet_polls():
+        with _Mailbox.lock:
+            return [g for g in _Mailbox.gets if "dir=to-mac" in g[1]]
+
     try:
-        await asyncio.sleep(1.5)
+        until = time.monotonic() + 30
+        while len(quiet_polls()) < 5 and time.monotonic() < until:
+            await asyncio.sleep(0.02)
     finally:
         await conn.stop()
-    with _Mailbox.lock:
-        gets = [g for g in _Mailbox.gets if "dir=to-mac" in g[1]]
-    assert len(gets) >= 4, gets
+    gets = quiet_polls()
+    assert len(gets) >= 5, gets
     assert all("wait=1" not in path for _, path in gets), gets
+    assert asked[:4] == [0.1, 0.2, 0.4, 0.4], asked  # doubles, then holds
+    assert other == [], other
+    # And the polls really are that far apart: a wait never ends early.
     gaps = [b[0] - a[0] for a, b in zip(gets, gets[1:])]
-    # 0.1, 0.2, 0.4, 0.4, … — the escalation is visible in the first three.
-    assert gaps[1] > gaps[0], gaps
-    assert gaps[2] > gaps[1], gaps
-    assert max(gaps) < 0.4 + 0.3, gaps  # the ceiling holds
+    assert all(gap >= wait - 0.02 for gap, wait in zip(gaps, asked)), gaps
 
 
 @pytest.mark.asyncio

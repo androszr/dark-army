@@ -129,8 +129,11 @@ class Port:
     may_press: Callable[[Line], bool]
     prompts: Callable[[str], int]
     done: Callable[[Line, str], None]
-    #: The screen says an answer is wanted first (`input_draft.answer_hint`),
-    #: or a window covers the box (`input_draft.window_over_box`).
+    #: An answer is wanted first: the screen says so
+    #: (`input_draft.answer_hint`), a window covers the box
+    #: (`input_draft.window_over_box`), or a permission prompt or question is
+    #: reported on the terminal's session. Unsure is yes
+    #: (`daemon._dialog_in_the_way`).
     hint: Callable[[], bool] = lambda: False
     #: Before a line's first byte: close the one window that may be closed.
     #: A word says one is still there.
@@ -372,8 +375,10 @@ async def put(port: Port, text: str, line: Optional[Line], *, chunk: int,
               entered: Optional[Callable[[], None]] = None) -> str:
     """Type `text` and Enter, under the handle's lock. `line` is the record of
     the words (None for a bare Enter). Unfenced tabs go out as spaces (`spell_tabs`).
-    `still_clear` is asked after the pause and right before the Enter, and
-    the answer hint before each piece and there. `port.way` goes first.
+    `port.hint` (a dialog reported or on the screen) is asked before the
+    first byte, before and after each piece and right before the Enter;
+    `still_clear`, what the caller asks beyond that, after the pause and
+    right before the Enter. `port.way` goes first.
     `entered` is called as soon as the first Enter is written."""
     if text and port.way is not None and await port.way():
         return WINDOW

@@ -295,6 +295,19 @@ def run(root: Path, record: Path, *, why: str = "night", suites=None,
     return {"green": 0, "red": EXIT_RED}.get(row["status"], EXIT_NOT_PROVED)
 
 
+def prove_flaky(root: Path) -> None:
+    """After a green night, try the tests suspected of failing only on a busy
+    Mac (`tools/flaky_list.py`), as a child of this run. Never its verdict."""
+    try:
+        root = main_checkout(root)
+        script = root / "tools/flaky_list.py"
+        if script.is_file():
+            subprocess.call([sys.executable, str(script), "--root", str(root), "prove"],
+                            cwd=str(root), stdin=subprocess.DEVNULL)
+    except (OSError, subprocess.SubprocessError) as error:
+        print("full run: the flaky list was not proved: %s" % error)
+
+
 def main(argv=None) -> int:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--root", default=str(Path(__file__).resolve().parents[1]))
@@ -316,8 +329,12 @@ def main(argv=None) -> int:
             suites = [s for s in args.suites.split(",") if s]
             if set(suites) - set(GROUPS):
                 parser.error("suites are " + ", ".join(GROUPS))
-            return run(root, record, why=args.why, suites=suites,
+            code = run(root, record, why=args.why, suites=suites,
                        commit=args.commit)
+            if code == 0 and args.why == "night" and argv is None:
+                sys.stdout.flush()
+                prove_flaky(root)
+            return code
         commit = git(root, "rev-parse", "--verify", args.commit + "^{commit}")
         missing = green(root, record, commit)
     except (OSError, subprocess.SubprocessError) as error:

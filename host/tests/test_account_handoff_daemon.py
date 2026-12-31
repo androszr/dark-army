@@ -1606,6 +1606,9 @@ async def test_early_never_while_a_question_prompt_or_unread_reply_is_open(world
     w.d._pending_questions["old"] = {"question": "which?"}
     await ticks()
     w.d._pending_questions.clear()
+    w.d._questions["old"] = {"id": "q", "text": "which?"}
+    await ticks()
+    w.d._questions.clear()
     w.d._active_notifications["old"] = {"hook": "Stop", "message": "done"}
     await ticks()
     w.d._active_notifications.clear()

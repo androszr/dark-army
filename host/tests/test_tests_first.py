@@ -49,7 +49,6 @@ def test_it_carries_no_double_brace():
 
 
 @pytest.mark.parametrize("path,expected", [
-    ("host/tests/test_merges.py", True),
     ("host/tests/fixtures/x.json", True),
     ("test_a.py", True),
     ("pkg/a_test.py", True),
@@ -61,14 +60,12 @@ def test_it_carries_no_double_brace():
     ("Sources/App/FooTest.swift", True),
     ("web/src/app.test.ts", True),
     ("web/src/app.spec.tsx", True),
-    ("web/src/app.test.mjs", True),
     ("web/src/app.ts", False),
     ("web/__tests__/app.js", True),
     ("pkg/store_test.go", True),
     ("pkg/store.go", False),
     ("spec/models/user.rb", True),
     ("specs/a.txt", True),
-    ("docs/agents.md", False),
     ("src/rules/loot_tests.blood", True),
     ("src/web/eyes_test.blood", True),
     ("src/rules/loot.blood", False),

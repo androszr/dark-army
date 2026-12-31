@@ -18,10 +18,22 @@ extension AppDelegate {
     nonisolated func readCommands(quitOnEOF: Bool) {
         DispatchQueue.global(qos: .utility).async { [weak self] in
             while let line = readLine(strippingNewline: true) {
-                guard let data = line.data(using: .utf8),
-                      let obj = try? JSONSerialization.jsonObject(with: data)
-                        as? [String: Any],
+                // This queue never drains a pool of its own, and a voice
+                // clip's line must not outlive its turn of the loop.
+                let parsed: [String: Any]? = autoreleasepool {
+                    line.data(using: .utf8).flatMap {
+                        try? JSONSerialization.jsonObject(with: $0)
+                            as? [String: Any]
+                    }
+                }
+                guard let obj = parsed,
                       let action = obj["action"] as? String else { continue }
+                // A paired device's voice clip: heard out of sight, and it
+                // shows nothing and moves no window.
+                if action == "clip_words" || action == "clip_drop" {
+                    ClipDesk.receive(action: action, obj)
+                    continue
+                }
                 DispatchQueue.main.async {
                   MainActor.assumeIsolated {
                     guard let self else { return }

@@ -107,6 +107,7 @@ if input.mode == "line" {
 } else if input.mode == "chip_label" {
     out["label"] = CommRules.chipLabel(for: input.text!) ?? NSNull()
     out["chiefChips"] = CommRules.chiefChips.map { [$0.key, $0.label, $0.question] }
+    out["abouts"] = CommRules.chiefChips.map { CommRules.phraseAbout($0.question) }
 } else if input.mode == "phrase_query" {
     out["query"] = CommRules.phraseQuery(in: input.text!) ?? NSNull()
 } else if input.mode == "chief_phrases" {
@@ -505,7 +506,10 @@ def test_the_chief_chips_are_the_hosts_word_for_word():
     for key, label, line in chief.CHIEF_CHIPS:
         assert f'(key: "{key}", label: "{label}", question: "{line}"),' in region
         assert '"' not in line and "\\" not in line
-        assert not line.startswith(("/", "!"))
+        # One button is a command: the skill it names has to be there.
+        assert not line.startswith(("/", "!")) or line == "/waiting"
+    skill = (REPO / ".claude" / "skills" / "waiting" / "SKILL.md").read_text()
+    assert "\nname: waiting\n" in skill
     assert tuple(k for k, _l, _q in chief.CHIEF_CHIPS) == panel_analytics.CHIEF_CHIP_KEYS
     assert "Tidy main" not in region and "Speed up" not in region
 
@@ -520,9 +524,9 @@ def test_the_phrase_list_opens_only_on_a_lone_slash_word(probe, draft, query):
 
 
 @pytest.mark.parametrize("query,labels", [
-    ("", ["Status & next", "Go", "Fix it", "Leads?", "Lineup"]),
+    ("", ["Status & next", "/waiting", "Go", "Fix it", "Leads?", "Lineup"]),
     ("l", ["Leads?", "Lineup"]),
-    ("LI", ["Lineup"]),
+    ("WA", ["/waiting"]),
     ("n", ["Status & next"]),
     ("it", ["Fix it"]),
     ("zz", []),
@@ -551,8 +555,12 @@ def test_chip_label_relabels_only_exact_lines(probe):
     def label(text):
         return probe({"mode": "chip_label", "text": text})["label"]
 
-    chips = probe({"mode": "chip_label", "text": ""})["chiefChips"]
-    assert [c[0] for c in chips][0] == "status" and len(chips) == 5
+    listed = probe({"mode": "chip_label", "text": ""})
+    chips = listed["chiefChips"]
+    assert [c[0] for c in chips][0] == "status" and len(chips) == 6
+    assert chips[1] == ["waiting", "/waiting", "/waiting"]
+    assert listed["abouts"][1] == "Show every question that waits for you"
+    assert listed["abouts"][2] == chips[2][2]
     for key, name, line in chief.CHIEF_CHIPS:
         assert label(line) == name
         assert label(line.replace(" ", "  ", 2)) == name

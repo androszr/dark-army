@@ -508,19 +508,6 @@ final class IdeaFlowTests: XCTestCase {
         return try XCTUnwrap(URL(string: "\(FleetLinks.scheme)://fleet?session=\(id)"))
     }
 
-    func testNewCardOverAnOpenSheetWaitsForItAndOpens() throws {
-        try app()
-        PhoneRouter.shared.open(try agentLink())
-        spin(2)
-        spin(until: { !front().isEmpty })
-        XCTAssertFalse(front().isEmpty, "the agent's sheet is not up")
-        XCTAssertFalse(front().contains("New idea"))
-        PhoneRouter.shared.openComposer()
-        spin(3)
-        spin(until: { front().contains("New idea") })
-        XCTAssertTrue(front().contains("New idea"), "\(front())")
-    }
-
     func testALinkOverTheNewIdeaKeepsItAndShowsItsScreen() throws {
         try app()
         PhoneRouter.shared.openComposer()

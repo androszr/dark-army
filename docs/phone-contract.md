@@ -1649,7 +1649,7 @@ page that found the room kept with nobody typing.
 
 The **round button** is Talk when the field is empty and he is ready, Stop while
 he works and it is empty, Send once something is in it, and Stop dictating while
-a tap's dictation runs. The **plus** holds the phrases (the Chief Agent's five,
+a tap's dictation runs. The **plus** holds the phrases (the Chief Agent's six,
 "Fix it" filling the field; a lead's `CommRules.menuLines`), Add a photo, Take a
 picture, New card and Clear chat…; "/" still lists his phrases. A picture goes
 to the Mac as it is picked and wears its own thumbnail; one that did not go says
@@ -3553,7 +3553,9 @@ screen goes through; un-pairing drops them all. A declined Face ID says so there
 too. An answer's or a card's refusal is never drawn on the row. A row under an
 open menu, question or Undo keeps its place (a menu holds it for a minute at
 most, because the system may never say it closed). A lead's chat opens on its
-tab once, so coming back to it moves nothing.
+tab once, so coming back to it moves nothing. The ages and a menu's hold are
+read by a 10 s watch behind the list (`StandingWatch`), never by a clock around
+it: the list is drawn again for them only when a word or the order has changed.
 
 At the foot: one row, **Catch up**, with its line. Pinned by
 `host/tests/test_phone_agents.py`, `AgentsRulesTests`, `AgentPressesTests`;

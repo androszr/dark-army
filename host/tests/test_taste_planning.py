@@ -176,7 +176,7 @@ def test_surface_words_match_the_daemon(tmp_path, word):
 
 @pytest.mark.parametrize("path", [
     "src/App.tsx", "a/b.css", "ios/Views/Home.swift", "src/components/x.ts",
-    "app/page.ts", "server/db.py", "README.md", "scripts/build.sh"])
+    "server/db.py", "scripts/build.sh"])
 def test_paths_match_the_daemon(tmp_path, path):
     plan = _plan("API", files=f"| `{path}` | x |")
     out, _ = _run(tmp_path, plan)

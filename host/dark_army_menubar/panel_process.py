@@ -11,6 +11,7 @@ changes, and the panel has no way to ask.
 """
 from __future__ import annotations
 
+import base64
 import json
 import logging
 import os
@@ -215,6 +216,8 @@ class PanelProcess:
             try:
                 stdin.write(line)
                 stdin.flush()
+                # A voice clip is a line here: nothing holds it until the next.
+                line = None
             except (BrokenPipeError, OSError):
                 # It died (or was rebuilt) underneath us. Mark it dead and
                 # stand down: the next `_send` spawns a fresh panel — the
@@ -288,6 +291,7 @@ class PanelProcess:
             try:
                 message = json.loads(raw.decode("utf-8", "replace"))
             except (ValueError, AttributeError):
+                raw = None
                 continue
             if not isinstance(message, dict):
                 continue
@@ -303,6 +307,8 @@ class PanelProcess:
                         self._on_action(name, message.get("value"))
                     except Exception:
                         logger.exception("Panel action %r failed", name)
+            # A clip's words are a line here: let go before the next one.
+            raw = message = None
         # EOF: the panel quit or died. A stale "visible" reading must never
         # outlive the process that reported it — this is the fail-open half of
         # the docked sidebar's alert-suppression contract (the daemon's
@@ -432,6 +438,35 @@ class PanelProcess:
         if not self.alive():
             return False
         return self._enqueue({"action": "undo_press", "id": str(ident)})
+
+    @staticmethod
+    def _clip_prefix(ident: str) -> bytes:
+        """How one clip's own line starts: `id` rides before `pcm`."""
+        return json.dumps({"action": "clip_words", "id": str(ident)}
+                          )[:-1].encode() + b","
+
+    def clip_words(self, ident: str, pcm: bytes, lang: str) -> bool:
+        """Hand a paired device's voice clip to the panel's recogniser, over
+        this private pipe (`docs/transport-contract.md`, *A voice clip becomes
+        words*). Never spawns. `lang` is `""` where none was named. The
+        payload is never logged."""
+        if not self.alive():
+            return False
+        return self._enqueue({
+            "action": "clip_words", "id": str(ident), "lang": str(lang or ""),
+            "pcm": base64.b64encode(pcm).decode("ascii")})
+
+    def drop_clip(self, ident: str) -> None:
+        """Let go of a clip: its line, if still queued, leaves the outbox, and
+        a running panel is told to stop. Never spawns."""
+        prefix = self._clip_prefix(ident)
+        with self._outbox_cond:
+            outbox = self._outbox
+            for i in range(len(outbox) - 1, -1, -1):
+                if outbox[i][0].startswith(prefix):
+                    del outbox[i]
+        if self.alive():
+            self._enqueue({"action": "clip_drop", "id": str(ident)})
 
     def hide(self) -> bool:
         return self._send({"action": "hide"}) if self._alive() else True

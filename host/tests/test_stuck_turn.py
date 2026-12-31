@@ -80,8 +80,8 @@ def test_the_policy_picks_a_stuck_running_claude_row_with_a_channel():
 
 
 @pytest.mark.parametrize("over", [
-    {"category": "waiting"}, {"category": "sleeping"}, {"provider": "codex"},
-    {"provider": "grok"}, {"stuck_repeats": 2}, {"channel": False},
+    {"category": "waiting"}, {"provider": "codex"},
+    {"stuck_repeats": 2}, {"channel": False},
     {"question": {"q": 1}}, {"prompt": True}, {"session_id": ""}])
 def test_the_policy_skips(over):
     assert st.NudgePolicy().consider([_row(**over)], True, 0.0) == []

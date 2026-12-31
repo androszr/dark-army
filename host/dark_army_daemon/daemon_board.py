@@ -1488,6 +1488,10 @@ class BoardVerbsMixin:
         """
         return {
             "queue_writable": True,
+            # This daemon knows the `dictate` request on `POST /api/upload`
+            # (`dictation.py`). A version marker, not a promise that the
+            # speech permission or the language is there.
+            "dictation_supported": True,
             # This daemon publishes `queue_place`, `queue_ready`, `queue_wait`
             # and `queue_lines`; absent from an older one, which decodes
             # false, and neither client draws the Queue column.
@@ -10264,7 +10268,7 @@ class BoardVerbsMixin:
         # `SNAPSHOT_REFRESH_SECONDS` stale while the dialog is up.
         # `self._pending_questions` is written by that hook the instant the
         # dialog opens. Reading both can only ever *refuse* more:
-        # `_pending_questions` is cleared on `QUESTION_CLEARING_EVENTS`, so a
+        # `_pending_questions` is cleared by `_question_news`' verdicts, so a
         # stale entry costs a refusal, never a permitted press.
         #
         # `can_message` needs no such pair: `_enrich_agent_stubs` fills

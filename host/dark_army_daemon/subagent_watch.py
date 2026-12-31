@@ -152,6 +152,40 @@ def transcript_for(transcript_path: str, agent_id: str) -> Optional[Path]:
     return parent / f"agent-{agent_id}.jsonl"
 
 
+def ask_call(transcript_path: str, agent_id: str, tool: str,
+             words: Optional[str], call_id: str, taken,
+             words_of, asked_at: float = 0.0) -> "tuple[str, str]":
+    """Whether the call a helper asked permission for is still waiting on its
+    result, in the helper's own record: `(open | closed | unknown, call id)`.
+
+    With `call_id` the answer is about that call alone. Without one it is the
+    newest open call of `tool` whose input reads as `words` (`words_of`) and
+    that no other ask has `taken`; with `words` None, the newest open call of
+    any tool. A file that cannot be read, or holds no such call yet, is
+    `unknown`: the record may lag the ask.
+
+    `asked_at` widens the read to reach back past the ask, however old: a call
+    outside the window would look answered."""
+    child = transcript_for(transcript_path, agent_id)
+    if child is None:
+        return "unknown", call_id
+    # The call may have queued behind a slow sibling before it asked.
+    ceiling = (max(0.0, time.time() - asked_at)
+               + background_watch.PARK_MAX_SECONDS if asked_at else None)
+    calls = background_watch._open_calls(str(child), ceiling, helper=True)
+    if calls is None:
+        return "unknown", call_id
+    if call_id:
+        return ("open" if call_id in calls else "closed"), call_id
+    for found, (_at, block) in reversed(list(calls.items())):
+        if found in taken:
+            continue
+        if words is None or (block.get("name") == tool
+                             and words_of(block.get("input")) == words):
+            return "open", found
+    return "unknown", ""
+
+
 def _read_tail(fd: int, st: os.stat_result) -> Optional[bytes]:
     """The last non-blank line within `TAIL_BYTES` of the open regular file
     `fd`, or None. Shared by `_tail` and `_tail_unless_same` so the two
@@ -575,6 +609,24 @@ class BackgroundSpawns:
         with self._lock:
             seen = self._seen.get(transcript_path)
             return list(seen[1]) if seen else []
+
+    def returned(self, transcript_path: str, agent_id: str,
+                 since: float) -> bool:
+        """Whether the parent recorded this child's return later than
+        `since`. A note that it is parked is no return, and silence proves
+        nothing."""
+        if not transcript_path or "\x00" in transcript_path:
+            return False
+        now = time.time()
+        with self._lock:
+            for _ in range(CATCH_UP_WINDOWS):
+                before = (self._seen.get(transcript_path) or [None])[0]
+                self._advance(transcript_path, now)
+                if (self._seen.get(transcript_path) or [None])[0] == before:
+                    break
+            seen = self._seen.get(transcript_path)
+            at = seen[5].get(agent_id) if seen else None
+        return at is not None and at > since
 
     def names(self, transcript_path: str) -> "set[str]":
         """Every child this parent's transcript has been seen to launch,
