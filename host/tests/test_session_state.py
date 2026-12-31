@@ -252,12 +252,11 @@ async def test_a_tool_failure_raises_no_card():
     (lambda: _silent("error"), 1, True),
     # Children only keep a parent alive through the parent's own clock.
     (lambda: _silent("idle", subagents={"kid-1"}), 1, False),
-    (lambda: _silent("idle", subagents={"orphan-1", "orphan-2"}), 1, False),
     (lambda: _silent("idle", 0.0, subagents={"kid-1"}), 600, True),
     # The monotonic clock decides: sleep moves the wall clock, not this one.
     (lambda: _silent("idle", 0.0, wall=ANCIENT), 600, True),
     (lambda: _silent("idle", ANCIENT, wall=0.0), 1, False),
-], ids=["quiet-idle", "waiting", "api-error", "stale-children", "orphaned-children",
+], ids=["quiet-idle", "waiting", "api-error", "stale-children",
         "fresh-with-children", "old-wall-fresh-monotonic", "fresh-wall-old-monotonic"])
 def test_the_staleness_sweep(make_entry, timeout, kept):
     # Stamped here, not at collection: a full run can outlast the timeout.

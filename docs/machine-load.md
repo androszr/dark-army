@@ -200,6 +200,37 @@ taking `main` in conflicts with one, keep `main`'s side and fit the card to it.
   still with it.
 - **A card that did not change is not prepared again for the panel**
   (`held_board.py`): one card moved, one card encoded.
+- **A chore asks once per folder, never once per card or session.** Each
+  file question gives the interpreter lock away, so with busy helpers a
+  chore's cost is about its number of questions. The scratch sweep lists each
+  transcript folder once, the finished-cards list runs under the picture's
+  folder memory, and readiness walks a project only for a test file a rule
+  names.
+- **A memory never covers a check that decides whether something may run or be
+  deleted.** Readiness puts it round its card filter alone, not round the
+  script checks; the sweep's index lives for one pass and still asks by name.
+- **Two heavy chores never share a minute**: the timer chores (the scratch
+  sweep, a readiness measurement) take `_chore_turn`; a person's press never
+  does.
+- Before and after those three, one trial on made-up data in this Mac's
+  proportions (31 Dec 2026), back to back. The counts are the measure; seconds
+  with two busy helpers swung from run to run with the Mac's own load.
+
+  | Chore | File questions | Database reads | Seconds, quiet | Seconds, two busy helpers |
+  |---|---|---|---|---|
+  | transcript search, before | 103,115 | 0 | 0.38 | 25.6 (a twentieth of the folders) |
+  | after (two runs) | 9,397 | 0 | 0.26, 0.25 | 1.2, 3.2 |
+  | finished cards, 285 of 1,100, before | 7,411 | 292 | 0.07 | 19.5 |
+  | after | 118 | 8 | 0.03, 0.02 | 0.1, 8.4 |
+  | readiness of one project, before | 15,334 | 1 | 0.07 | 2.9 |
+  | after | 748 | 1 | 0.00 | 0.1, 3.1 |
+
+- **The wait for a card folder's setup script was measured and left alone.**
+  It shows in the CPU ledger (4.8% of busy stacks) because the ledger counts
+  what the kernel calls running, and a timed wait checks up to 20 times a
+  second: it uses 0.04 to 0.23% of a core, holds no lock, and with one or two
+  setups under two busy helpers the loop's lateness could not be told from
+  none. Judge a wait by processor time and lateness, not by its share.
 - **A freeze is written down**: `loop.late` (how late the daemon loop woke),
   `lock.late` (the CPU sampler's own wait) and `loop.stood_still`, with one
   log line from a second (`stall_watch.py`). `loop.late` high with `lock.late`

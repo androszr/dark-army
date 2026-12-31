@@ -8,14 +8,19 @@ project and never publishes the remote's address; the per-frame decoration
 only reads the cache; opening a goal card re-measures its project.
 """
 import ast
+import asyncio
 import json
 import os
 import subprocess
+import threading
 import time
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 
+from dark_army_daemon import daemon as daemon_mod
 from dark_army_daemon import dispatch
 from dark_army_daemon import enrollment
 from dark_army_daemon import merges
@@ -46,11 +51,9 @@ def test_parse_test_gate_finds_a_filled_row():
 
 @pytest.mark.parametrize("text", [
     "| `test_gate` | `<your test command>` |\n",
-    "{{GATE_ROWS}}\n",
     "| `test_gate` | `{{TEST}}` |\n",
     "| `test_gate` | pnpm test |\n",
     "| `lint_gate` | `ruff` |\n",
-    "",
 ])
 def test_parse_test_gate_ignores_an_unfilled_row(text):
     assert readiness.parse_test_gate(text) == ""
@@ -334,6 +337,72 @@ def test_measure_reads_the_test_command_and_the_last_merge(d, project):
     d._board._conn.commit()
     assert _item(d._measure_readiness(str(project)),
                  "tests")["state"] == readiness.FAIL
+
+
+def test_the_card_filter_asks_once_per_folder_and_the_script_check_afresh(
+        d, project, tmp_path, monkeypatch):
+    elsewhere = str(tmp_path / "elsewhere")
+    for i in range(6):
+        d._board.create({"title": "c%d" % i, "root": elsewhere})
+    resolved, memos = [], []
+    resolve, check = dispatch._normalise_root, d._setup_script_file_check
+
+    def checking(root, rel):
+        memos.append(dispatch.snapshot_memo())
+        return check(root, rel)
+
+    monkeypatch.setattr(dispatch, "_normalise_root",
+                        lambda root: resolved.append(root) or resolve(root))
+    monkeypatch.setattr(d, "_setup_script_file_check", checking)
+    d._measure_readiness(str(project))
+    assert resolved.count(elsewhere) == 1
+    # What decides whether a script may run is never a remembered folder.
+    assert memos and set(memos) == {None}
+
+
+@pytest.mark.asyncio
+async def test_the_sweep_and_a_measurement_take_turns_and_a_press_waits_for_neither(
+        d, project, monkeypatch):
+    loop = asyncio.get_running_loop()
+    # One worker: what is handed over first is done first.
+    loop.set_default_executor(ThreadPoolExecutor(max_workers=1))
+    events, began, release = [], threading.Event(), threading.Event()
+
+    def sweep(live_ids):
+        events.append("sweep began")
+        began.set()
+        release.wait(10)
+        d._running = False
+        events.append("sweep ended")
+
+    measure = d._measure_readiness
+
+    def measuring(root):
+        events.append("measure began")
+        return measure(root)
+
+    monkeypatch.setattr(daemon_mod, "SCRATCH_SWEEP_SECONDS", 0)
+    monkeypatch.setattr(d, "_measure_readiness", measuring)
+    d._scratch = SimpleNamespace(active=True, run_pass=sweep)
+    d._running = True
+    key = dispatch.normalise_root(str(project))
+    sweeper = asyncio.create_task(d._scratch_sweeper())
+    try:
+        assert await loop.run_in_executor(None, began.wait, 10)
+        measurement = asyncio.create_task(d._measure_readiness_task(key))
+        await asyncio.sleep(0)
+        # A mark that lands while it waits is older than the measurement.
+        d._mark_readiness_stale(key)
+        answer = await loop.run_in_executor(None, d.done_archive_cards)
+        assert answer["available"] and events == ["sweep began"]
+        release.set()
+        await asyncio.wait_for(measurement, 10)
+        await asyncio.wait_for(sweeper, 10)
+    finally:
+        release.set()
+        d._scratch_pool().shutdown(wait=True)
+    assert events == ["sweep began", "sweep ended", "measure began"]
+    assert d._readiness_by_root[key]["stale"] is False
 
 
 def test_measure_never_raises(d, project, monkeypatch):

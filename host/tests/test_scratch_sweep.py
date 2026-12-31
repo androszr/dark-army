@@ -1541,7 +1541,7 @@ def _projects(tmp_path, count):
 def test_the_checks_before_a_delete_do_not_scale_with_projects_times_ids(
         roots, tmp_path, monkeypatch):
     from dark_army_daemon import session_stats
-    monkeypatch.setattr(session_stats, "_RACY_FOLDER_NS", 0)
+    monkeypatch.setattr(session_stats, "_RACY_FOLDER_NS", -10**9)
     projects, _folders = _projects(tmp_path, 20)
     sids = frozenset(_sid() for _ in range(5))
     candidates = [_leftover(roots, 13 * HOUR) for _ in range(10)]
@@ -1554,12 +1554,54 @@ def test_the_checks_before_a_delete_do_not_scale_with_projects_times_ids(
         return real(path, *args, **kwargs)
 
     monkeypatch.setattr(os, "stat", counting)
-    s = _sweeper(roots, records=lambda ids, index:
+    s = _sweeper(roots, alive=lambda pid, provider=None: True,
+                 records=lambda ids, index:
                  session_stats.find_transcripts(ids, [projects], index))
+    # An ended session whose process still runs is searched for too.
+    s.note_ended(_sid(), 4242, "claude", "", "ended")
     s.run_pass(lambda: sids)
     assert not any(c.exists() for c in candidates)
-    # The pass's first search alone: nothing moved before any delete.
-    assert len(probes) == 20 * 5
+    # One look at each folder for the whole pass: nothing moved.
+    assert len(probes) == 20
+
+
+@pytest.mark.parametrize("case", ["no listing", "no search", "link to nowhere",
+                                  "letter case", "lands while listed"])
+def test_a_listing_is_as_careful_as_asking_by_name(tmp_path, monkeypatch, case):
+    from dark_army_daemon import session_stats
+    monkeypatch.setattr(session_stats, "_RACY_FOLDER_NS", -10**9)
+    projects, (folder,) = _projects(tmp_path, 1)
+    sid = _sid()
+    path = folder / (sid + ".jsonl")
+    there, complete = True, True
+    if case == "link to nowhere":
+        path.symlink_to(tmp_path / "nowhere")
+        there = False
+    elif case == "letter case":
+        (folder / (sid.upper() + ".jsonl")).write_text("")
+        there = path.exists()                      # as the volume answers
+    elif case == "lands while listed":
+        os.utime(folder, (NOW - HOUR, NOW - HOUR))
+        listdir = os.listdir
+
+        def listing(where):
+            names = listdir(where)
+            if str(where) == str(folder):
+                path.write_text("")
+            return names
+
+        monkeypatch.setattr(os, "listdir", listing)
+    elif case == "no listing":
+        path.write_text("")
+        folder.chmod(0o100)
+    else:
+        folder.chmod(0o600)
+        there, complete = False, False
+    try:
+        answer = session_stats.TranscriptIndex().search([sid], [projects])
+    finally:
+        folder.chmod(0o700)
+    assert answer == ({sid: (str(path),)} if there else {}, complete)
 
 
 @pytest.mark.parametrize("change", ["file", "folder", "sid", "unsearchable"])

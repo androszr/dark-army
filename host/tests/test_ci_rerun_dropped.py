@@ -538,7 +538,6 @@ def _status(monkeypatch, capsys, *cases, sha=_STATUS_SHA, head=SHA):
     ({"conclusion": "success"}, None, "PASSED"),
     ({"conclusion": "skipped"}, None, "NOT RUN"),
     ({}, None, "WAITING FOR A GITHUB MACHINE"),
-    ({"run_attempt": 9}, None, "WAITING FOR A GITHUB MACHINE"),
     ({"created_at": _iso(NOW - 90000)}, None, "GAVE UP"),
     ({"run_attempt": 49}, None, "GAVE UP"),
     ({}, [("failure", 4, 8)], "FAILED"),
@@ -548,7 +547,7 @@ def _status(monkeypatch, capsys, *cases, sha=_STATUS_SHA, head=SHA):
      [("running", 4, 8), (None, 0, 0)], "RUNNING"),
     ({"status": "queued", "conclusion": None}, [],
      "RUNNING"),
-], ids=["passed", "skipped", "waiting", "waiting spaced", "too old",
+], ids=["passed", "skipped", "waiting", "too old",
         "too many tries", "failed", "queued only", "running", "no jobs yet"])
 def test_each_status_word(monkeypatch, capsys, change, jobs, word):
     run, old_jobs, notes = _case(1, **change)

@@ -349,6 +349,22 @@ def test_measuring_a_project_sorts_its_rules(d, project):
     assert rows[0]["kind"] == hr.PROSE
 
 
+def test_a_project_is_walked_only_for_a_test_file_a_rule_names(
+        d, project, monkeypatch):
+    walked, walk = [], os.walk
+
+    def walking(top, *args, **kwargs):
+        walked.append(str(top))
+        return walk(top, *args, **kwargs)
+
+    monkeypatch.setattr(os, "walk", walking)
+    d._measure_hard_rules(str(project))
+    assert str(project) not in walked
+    (project / "AGENTS.md").write_text("Always run `test_login.py`.\n")
+    d._measure_hard_rules(str(project))
+    assert walked.count(str(project)) == 1
+
+
 def test_a_measure_leaves_readiness_unchanged_apart_from_rules(d, project):
     with_rules = d._measure_readiness(str(project))
     items = {key: (readiness.NOT_APPLICABLE, "") for key in readiness.KEYS}
