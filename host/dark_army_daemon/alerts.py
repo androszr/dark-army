@@ -669,6 +669,11 @@ class AlertPolicy:
             state="", kind=KIND_PICKS, run_id=run_id,
             need=f"Pick the fixes: {count} finding" + ("" if count == 1 else "s"))
 
+    def already_told(self, sid: str, request_id: str, now: float) -> None:
+        """A permission prompt the person was told about before a restart:
+        stamped as delivered, so it is not announced again."""
+        self._fired.setdefault((sid, f"permission:{request_id}"), now)
+
     def _stamp_withheld(self, sid: str, entry: dict, card, category: str,
                         prompt, review_bound: bool, now: float) -> None:
         """Mark as fired every key this entry would have raised this tick —

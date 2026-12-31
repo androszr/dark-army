@@ -439,7 +439,7 @@ final class AskBandTests: XCTestCase {
         XCTAssertFalse(stage.state.next(), "⌘J is not swallowed by the ghost")
     }
 
-    /// Two permissions of one session share their entry's id: the one that is
+    /// Each permission of one session is its own entry: the one that is
     /// gone keeps its words and offers no Allow beside the one that waits.
     func testAGonePermissionOffersNoAllowInTheList() throws {
         _ = NSApplication.shared
@@ -457,10 +457,12 @@ final class AskBandTests: XCTestCase {
         held.flush()
         XCTAssertEqual(held.state(of: gone), .refused(AskRules.answeredAlready))
         let picture = desk.picture
-        XCTAssertEqual(AskModel.asks([AskFixtures.permission], in: picture)[0].id,
+        var next = AskFixtures.permission
+        next.requestId = "r-next"
+        XCTAssertEqual(AskModel.asks([next], in: picture)[0].id,
                        .permission(request: "r-next"))
         let window = DemoWindow(size: NSSize(width: NeedsYouList.width, height: 462)) {
-            NeedsYouList(needs: NeedsYou(items: [AskFixtures.permission]),
+            NeedsYouList(needs: NeedsYou(items: [next]),
                          agents: picture.agents, open: { _ in }, close: {},
                          snapshot: picture, presses: held)
         }

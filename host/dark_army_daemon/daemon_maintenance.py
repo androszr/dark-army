@@ -37,6 +37,7 @@ import time
 import uuid
 from datetime import datetime
 from pathlib import Path
+from typing import Optional
 
 from . import board
 from . import card_prepare
@@ -53,6 +54,56 @@ logger = logging.getLogger("dark-army.maintenance")
 
 FULL_RUN_CARD_TITLE = "Full test run failed"
 FULL_RUN_CHANCE_TITLE = "Tests that fail by chance"
+#: The flaky list's cards (`docs/test-budget.md`, *Tests that fail on a busy
+#: Mac*): one for the newly proven at most this often, one for each real fault.
+FLAKY_CARD_TITLE = "Flaky tests to take out or repair"
+FLAKY_FAULT_TITLE = "Bug: a suspected flaky test is a real fault"
+FLAKY_CARD_EVERY = 7 * 86400.0
+
+
+def flaky_card_words(rows: list) -> str:
+    """The weekly card: each newly proven test, what would be missed without it
+    and what is gained."""
+    out = ["These tests failed on a busy Mac and passed three times alone on a "
+           "quiet one. The test is unchanged, but the code it checks may have "
+           "been fixed since: before taking one out, look at what changed after "
+           "the red. Read each once. A protected "
+           "one is repaired so that it waits for the thing itself, and is shown "
+           "to fail with its feature broken. Any other is taken out, unless "
+           "its row says otherwise, pays for no new test, and the ceiling "
+           "is lowered with "
+           "`python3 tools/suite_budget.py ratchet`."]
+    for row in rows:
+        lines = row.get("lines")
+        out.append("- %s (%s): %s\n  What would be missed: %s%s\n  Gained: "
+                   "about %s s a run." % (
+                       str(row["id"])[:300],
+                       "protected, repair" if row.get("protected")
+                       else "looks like a safety check: repair it, or say why "
+                       "it may go" if row.get("guard")
+                       else "take out", str(row.get("why") or "")[:200],
+                       str(row.get("goes") or "")[:200],
+                       "" if not isinstance(lines, int)
+                       else " (%d lines only it runs)" % lines,
+                       row.get("seconds", "?")))
+    return "\n".join(out) + "\n"
+
+
+def flaky_card_rows(rows: list) -> list:
+    """The oldest proven rows whose words fit one card's prompt whole; the rest
+    wait for the next card."""
+    rows = sorted(rows, key=lambda r: r["proven_at"])
+    fit = 1
+    while fit < len(rows) and len(flaky_card_words(
+            rows[:fit + 1])) < board.MAX_PROMPT_CHARS:
+        fit += 1
+    if fit < len(rows):  # never a mark that passes a row left out
+        earlier = [r for r in rows[:fit]
+                   if r["proven_at"] < rows[fit]["proven_at"]]
+        return earlier or rows[:fit]
+    return rows
+
+
 MAINTENANCE_NO_FULL_RUN_REFUSAL = (
     "Dark Army's checkout has no full run script")
 MAINTENANCE_FULL_RUN_FAILED = "Dark Army could not start the full run"
@@ -134,7 +185,8 @@ class MaintenanceVerbsMixin:
                 self._maintenance_now(), self._maintenance_reading)
             return maintenance.snapshot(
                 self._maintenance_prefs(), self._maintenance_runs, holds,
-                self._full_run_last, self._full_run_proc is not None)
+                self._full_run_last, self._full_run_proc is not None,
+                self._flaky_listed)
         except Exception:
             logger.warning("maintenance snapshot failed", exc_info=True)
             return {"available": False, "enabled": False,
@@ -175,7 +227,11 @@ class MaintenanceVerbsMixin:
             await self._full_run_refresh()
         except Exception:  # an unreadable row never stops the other chores
             logger.warning("could not read the full run's record", exc_info=True)
-        if self.maintenance_enabled:
+        try:
+            await self._flaky_refresh()
+        except Exception:
+            logger.warning("could not read the flaky list", exc_info=True)
+        if self.maintenance_enabled and not self._quiet_hold():
             reading = self._maintenance_read_window()
             holds = self._maintenance_holds(self._maintenance_now(), reading)
             for chore in maintenance.CHORES:
@@ -416,12 +472,103 @@ class MaintenanceVerbsMixin:
                                       "full_run_seen": row["at"]}
             await self._maintenance_save()
 
+    # --- the flaky list ----------------------------------------------------
+
+    #: How many tests are on the list, None until its record is read.
+    _flaky_listed: Optional[int] = None
+
+    async def _flaky_refresh(self) -> None:
+        """Read `tools/flaky_list.py`'s record: count a proof that ended, file a
+        card for each new real fault and at most one a week, one open at a
+        time, for the newly proven tests."""
+        loop = asyncio.get_running_loop()
+        found = await loop.run_in_executor(
+            None, maintenance.load_flaky, paths.FLAKY_TESTS_PATH)
+        self._flaky_listed = found["listed"]
+        runs = self._maintenance_runs
+        if found["proved_at"] > float(runs.get("flaky_proof_seen") or 0):
+            counts = found["counts"]
+            self._crew_count(lambda: self.analytics().track(
+                "flaky_tests_listed",
+                {k: counts.get(k, 0)
+                 for k in ("suspects", "proven", "protected")}))
+            self._maintenance_runs = {**self._maintenance_runs,
+                                      "flaky_proof_seen": found["proved_at"]}
+            await self._maintenance_save()
+        seen = float(runs.get("flaky_fault_seen") or 0)
+        for row in sorted(found["fault"], key=lambda r: r["fault_at"]):
+            if row["fault_at"] <= seen:
+                continue
+            name = str(row["id"])[:300]
+            if not await self._flaky_card(
+                    FLAKY_FAULT_TITLE, "A suspected flaky test is red on a "
+                    "quiet Mac too",
+                    f"- {name}\nThis test was suspected of failing only on a "
+                    "busy Mac, and it failed alone on a quiet one, so it is a "
+                    "real fault. Find it and repair it.\n",
+                    one_open=f"- {name}\n"):
+                return
+            self._maintenance_runs = {**self._maintenance_runs,
+                                      "flaky_fault_seen": row["fault_at"]}
+            await self._maintenance_save()
+        now = self._maintenance_now().timestamp()
+        carded = float(runs.get("flaky_carded_at") or 0)
+        fresh = [r for r in found["proven"] if r["proven_at"] > carded]
+        if not fresh or now - float(runs.get("flaky_card_at") or 0) < FLAKY_CARD_EVERY:
+            return
+        fresh = flaky_card_rows(fresh)
+        if not await self._flaky_card(
+                FLAKY_CARD_TITLE, "Tests proven to fail only on a busy Mac",
+                flaky_card_words(fresh), one_open=""):
+            return
+        self._maintenance_runs = {
+            **self._maintenance_runs, "flaky_card_at": now,
+            "flaky_carded_at": max(r["proven_at"] for r in fresh)}
+        await self._maintenance_save()
+
+    async def _flaky_card(self, title: str, summary: str, prompt: str,
+                          one_open: str) -> bool:
+        """One Prep card. True when the matter is dealt with: filed, refused for
+        good, or (`one_open` a line of the prompt) already on an open card.
+        False to try again: the board is shut, or for the weekly card
+        (`one_open` blank) another of its title is still open."""
+        if self._board is None:
+            return False
+        cards = await self._board_call("cards") or []
+        held = [c for c in cards if c.get("column_name") != "done"
+                and str(c.get("title") or "") == title]
+        if held and not one_open:
+            return False
+        if any(one_open in str(c.get("prompt") or "") for c in held):
+            return True
+        root, label, known = await self._own_project()
+        card, detail = await self.create_card({
+            "title": title, "summary": summary,
+            "prompt": prompt[:board.MAX_PROMPT_CHARS - 1], "project": label,
+            "root": root if root in known else "", "column_name": "prep"})
+        if card is None:
+            logger.warning("could not file the flaky list's card: %s", detail)
+            return self._board is not None
+        return True
+
+    async def _own_project(self) -> tuple:
+        """`(root, label, known roots)` of Dark Army's own checkout."""
+        from .daemon_board import _find_own_checkout
+        loop = asyncio.get_running_loop()
+        root = str(await loop.run_in_executor(None, _find_own_checkout) or "")
+        label = ""
+        if root:
+            root = await loop.run_in_executor(None, dispatch.normalise_root, root)
+            label = await loop.run_in_executor(
+                None, enrollment.enrolled_label, root)
+        known = await loop.run_in_executor(None, self._known_project_roots)
+        return root, label, known
+
     async def _full_run_card(self, row: dict) -> bool:
         """One Prep card for a red night, or for a test that keeps failing by
         chance; none while an open card from an earlier night holds every name
         this one would write. False only while the board is shut; a card the
         board refuses is logged and the row passed."""
-        from .daemon_board import _find_own_checkout
         names = [str(n) for n in row.get("red") or []]
         for group, suite in row["suites"].items():
             if isinstance(suite, dict) and suite.get("status") == "red" \
@@ -470,15 +617,7 @@ class MaintenanceVerbsMixin:
             return True
         listed("Merged since the last green run:",
                [str(t)[:200] for t in row.get("since") or []], [])
-        loop = asyncio.get_running_loop()
-        root = await loop.run_in_executor(None, _find_own_checkout)
-        root = str(root or "")
-        label = ""
-        if root:
-            root = await loop.run_in_executor(None, dispatch.normalise_root, root)
-            label = await loop.run_in_executor(
-                None, enrollment.enrolled_label, root)
-        known = await loop.run_in_executor(None, self._known_project_roots)
+        root, label, known = await self._own_project()
         card, detail = await self.create_card({
             "title": FULL_RUN_CARD_TITLE if names else FULL_RUN_CHANCE_TITLE,
             "summary": "A test on the main line failed in the night run"

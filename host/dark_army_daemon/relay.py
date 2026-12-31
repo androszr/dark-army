@@ -640,6 +640,9 @@ def load() -> dict:
     """The store, memoised on its own ``(mtime_ns, size)``. Never raises: an
     unreadable store is an empty one, which fails closed (no channels)."""
     global _cache
+    held = _cache[1]
+    if held is not None and paths.ledgers_are_held():
+        return held
     path = paths.RELAY_PATH
     rev = _revision(path)
     cached_rev, cached = _cache
@@ -1179,6 +1182,18 @@ def _bot_fallback_write(device_id: str, clock: float) -> tuple[str, float]:
                       clock + BOT_ACCESS_SECONDS["24h"])
 
 
+def bot_grants_settled(device_id: str) -> bool:
+    """Whether `materialise_bot_grants` would have nothing to write: no
+    channel, or both sides stated and no day lease left."""
+    did = str(device_id or "")
+    entry = _channel(did)
+    if entry is None:
+        return True
+    return (all(f"bot_{side}_mode" in entry or f"bot_{side}_until" in entry
+                for side in BOT_ACCESS_SIDES)
+            and lease_days(did) == 0 and lease_expires_at(did) == 0.0)
+
+
 def materialise_bot_grants(device_id: str) -> tuple:
     """Take the bot off the day lease for good. ``(ok, detail)``.
 
@@ -1193,6 +1208,8 @@ def materialise_bot_grants(device_id: str) -> tuple:
     entry = _channel(did)
     if entry is None:
         return False, "that device is not paired"
+    if bot_grants_settled(did):
+        return True, ""
     clock = time.time()
     missing = {}
     for side in BOT_ACCESS_SIDES:
@@ -1200,9 +1217,6 @@ def materialise_bot_grants(device_id: str) -> tuple:
             continue
         missing[side] = (("forever", 0.0) if side == "read"
                          else _bot_fallback_write(did, clock))
-    if not missing and lease_days(did) == 0 \
-            and lease_expires_at(did) == 0.0:
-        return True, ""
     if lease_days(did) != 0 or lease_expires_at(did) != 0.0:
         ok, detail = set_lease_days(did, 0)
         if not ok:

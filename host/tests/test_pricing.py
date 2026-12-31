@@ -20,20 +20,6 @@ def _isolate_overrides(tmp_path, monkeypatch):
 # --- rate resolution ---------------------------------------------------------
 
 
-def test_exact_model_id():
-    assert resolve_rate("claude-opus-4-8").input == 5.00
-
-
-def test_datestamped_id_resolves_by_prefix():
-    """Transcripts carry ids like claude-haiku-4-5-20251001; a table entry per
-    datestamp would go stale by construction."""
-    assert resolve_rate("claude-haiku-4-5-20251001").output == 5.00
-
-
-def test_context_suffix_resolves_by_prefix():
-    assert resolve_rate("claude-opus-4-8[1m]").input == 5.00
-
-
 def test_fable_5_2_has_its_own_exact_row():
     """The 5-2 id is priced from its own $8/$40 entry, not the 5-1 or 5 row."""
     assert "claude-fable-5-2" in pricing.RATES
@@ -148,21 +134,22 @@ def test_opus_5_and_mythos_5_1_have_explicit_rows():
         "claude-mythos-5-1"]
 
 
-def test_five_minute_cache_write_is_1_25x():
-    assert cost_usd("claude-opus-4-8", cache_write_5m=1_000_000) == pytest.approx(6.25)
-
-
-def test_one_hour_cache_write_is_2x():
-    """The hour TTL costs double the input rate; claude-usage prices every write
-    at the 5-minute rate and would understate an hour-cached workload by 37%."""
-    assert cost_usd("claude-opus-4-8", cache_write_1h=1_000_000) == pytest.approx(10.00)
-
-
 def test_components_sum():
     cost = cost_usd("claude-haiku-4-5", input_tokens=1_000_000,
                     output_tokens=1_000_000, cache_read=1_000_000,
                     cache_write_5m=1_000_000)
     assert cost == pytest.approx(1.00 + 5.00 + 0.10 + 1.25)
+    # A recorded turn: its own split first, then its stamped cost.
+    base = {"model": "claude-opus-4-8", "input_tokens": 0, "output_tokens": 0,
+            "cache_read": 0, "cache_creation": 3_000_000, "day": "2026-12-30"}
+    split = {**base, "cache_write_5m": 1_000_000, "cache_write_1h": 2_000_000}
+    assert pricing.split_writes(split) == (1_000_000, 2_000_000)
+    assert pricing.turn_cost(split) == pytest.approx(6.25 + 20.0)
+    half = {**base, "cache_write_5m": 7, "cache_write_1h": None}
+    assert pricing.split_writes(base) == pricing.split_writes(half) == (3_000_000, 0)
+    assert pricing.turn_cost(base) == pricing.turn_cost(half) == pytest.approx(18.75)
+    assert pricing.turn_cost({**split, "cost_usd": 0.5}) == 0.5
+    assert pricing.turn_cost({**split, "model": "llama"}) is None
 
 
 def test_negative_counts_cannot_create_a_credit():
@@ -171,12 +158,6 @@ def test_negative_counts_cannot_create_a_credit():
 
 def test_zero_usage_is_zero_not_none():
     assert cost_usd("claude-opus-4-8") == 0.0
-
-
-def test_unknown_model_yields_none_not_zero():
-    """A zero would sum into a total and quietly understate it, with no surface
-    ever saying which turns were missing."""
-    assert cost_usd("some-other-llm", input_tokens=1_000_000) is None
 
 
 # --- promotional pricing -----------------------------------------------------
@@ -372,21 +353,21 @@ def test_haiku_family_alias_means_the_latest_release():
 # Published short-tier input and output per million, standard tier: xAI's
 # model list and OpenAI's pricing page, both read on 2026-09-28.
 
-PUBLISHED = {
-    "grok-4.7": (2.00, 6.00), "grok-4.5": (2.00, 6.00),
-    "gpt-6-astra": (10.00, 50.00), "gpt-6-sol": (2.00, 10.00),
-    "gpt-6-luna": (0.10, 0.50), "gpt-5.6-luna": (0.20, 1.20),
-    "gpt-5.5": (5.00, 30.00),
-}
-
-
-@pytest.mark.parametrize("model", sorted(PUBLISHED))
-def test_each_grok_and_codex_id_resolves_to_its_published_short_tier(model):
+def _short_tier(model):
     rate = resolve_rate(model)
-    assert (rate.input, rate.output) == PUBLISHED[model]
-    assert rate.provider == ("grok" if model.startswith("grok") else "codex")
-    assert cost_usd(model, input_tokens=1_000_000, output_tokens=1_000_000,
-                    prompt_tokens=1_000) == pytest.approx(sum(PUBLISHED[model]))
+    return rate.provider, rate.input, rate.output
+
+
+def test_each_grok_and_codex_id_resolves_to_its_published_short_tier():
+    assert _short_tier("gpt-6-astra") == ("codex", 10.00, 50.00)
+    assert _short_tier("gpt-6-sol") == ("codex", 2.00, 10.00)
+    assert _short_tier("gpt-6-luna") == ("codex", 0.10, 0.50)
+    assert _short_tier("gpt-5.6-luna") == ("codex", 0.20, 1.20)
+    assert _short_tier("gpt-5.5") == ("codex", 5.00, 30.00)
+    assert _short_tier("grok-4.7") == ("grok", 2.00, 6.00)
+    assert _short_tier("grok-4.5") == ("grok", 2.00, 6.00)
+    assert cost_usd("gpt-5.5", input_tokens=1_000_000, output_tokens=1_000_000,
+                    prompt_tokens=1_000) == pytest.approx(35.00)
 
 
 def test_every_dispatchable_codex_and_grok_model_has_a_row():

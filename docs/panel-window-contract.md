@@ -74,6 +74,12 @@ head and turns the label into *As of 14:02*; nothing is disabled. Before the fir
 (`WindowToolbar.detail`) says what is shown: *All projects · live*, one name, two names joined by *and*, else the number, with *· as of 14:02* while silent. A
 `DaemonClient` nobody started (a test's frame drawn off screen) asks port 0, never the running Dark Army.
 
+**Costs** (`WindowPlace.costs`, `RailLayout.LeftPane.costs`, `CostsPage`) is
+reached only from the Dashboard's Spend today: it has no number, sidebar or
+More row, covers the board, and Back or Escape returns. It reads
+`GET /api/costs` on opening, on a change of range and every minute while the
+window is visible.
+
 ## The panel is an ordinary window
 
 `.regular` activation policy, a titled/closable/miniaturizable/resizable `NSWindow` (`.fullSizeContentView`, hidden title: the toolbar row sits under it) at
@@ -693,7 +699,8 @@ window (`LookRings` in the window's toolbar: account letter, ring with the elaps
 the busiest four, the busiest two, the busiest one, then "+n" (`UsageDialRules.topBarCandidates`; the fullest windows, kept in account order); the compact
 toolbar shows the busiest one. A press on a ring opens the same row of dials in a popover (`UsageDialRow(place: .topBar)`). `UsageDialRules` is the only source
 of tiers and thresholds, and a dial opens `UsageDialDetails` through `UsageDialButton` in both places (`usage_dial_opened` carries `where`: `dashboard` or
-`top_bar`).
+`top_bar`). Unpinned details stay while the pointer is on the dial or on them (`UsageDialRules.keepsOpen`, asked of the pointer's place, never the dial's hover
+alone), a dial under open details stays shut, and no line in them is cut: it wraps.
 
 **"+ Terminal" is a "+" beside the rings.** The last thing in the rings' capsule (`LookRings.newTerminal`), on every view, with the hover text `+ Terminal`,
 spoken as New terminal. It is drawn only where `AdhocSpawn.shouldOffer` allows (absent, never inert). Its New terminal sheet hangs from `PanelView.scaffold`,
@@ -785,12 +792,12 @@ moved on since, the chat follows. macOS 14 keeps the foot row's signal. A button
 ## The Queue column
 
 A queued card (`queue_state`) keeps its stored column and is drawn in **Queue**, between Backlog and In progress, on both boards. The Mac composes what each
-line says: `queue_place` (1 = next, per project), `queue_ready`, `queue_wait`, and `board.queue_lines` (queued of the limit, places taken). The order is
+line says: `queue_place` (1 = next, per project), `queue_ready`, `queue_wait`, and `board.queue_lines` (queued of the limit, the waiting cards as a number of their own, places taken). The order is
 `board_queue.line_order`, the drain's own: ready scouts, ready code, then the cards that cannot start, so **the lowest card that can start is the next one**.
 `queue_column_supported` absent (an older Mac) draws the board as before.
 
 One group per project, the next card at the bottom, every card listed (`BoardQueueLine`, byte-equal on both clients, which also works out every move's
-`before_id`). On the Mac an update redraws only the cards it changed (`BoardQueueCell`). In the lines view a project's lines are built once they come within a screen of what is seen and then stay (`QueueLinesNear`); until then an empty space of their exact height. A card revealed, chosen or asking is drawn wherever it stands. A line says its place, `Next`, the card's marks and, for a card that waits, the Mac's words. The Mac's line has Later, Sooner and Take out, drag
+`before_id`). On the Mac an update redraws only the cards it changed (`BoardQueueCell`). In the lines view a project's lines are built five at a time, once they come within a screen of what is seen, and then stay (`QueueLinesNear`); until then an empty space of their exact height. A card revealed, chosen or asking is drawn wherever it stands. A line says its place, `Next`, the card's marks and, for a card that waits, the Mac's words. The Mac's line has Later, Sooner and Take out, drag
 and drop, a context menu and VoiceOver actions; a drop from Backlog or Prep joins the queue (`BoardQueueDrop`). The Mac's row is absent without
 `queue_column_supported`, as is the phone's; the phone's move buttons are also absent without `queue_writable`.
 
@@ -814,7 +821,38 @@ gives way.
   where it was put until the board reports it (`BoardQueueRules`, byte-equal with the iPhone).
 - **A column under a dragged card lights up and says what letting go does**; a strip opens after half a second, and a stage's choice takes a drop too.
 - **Cards or Lines** is in the toolbar while it has room, and in Settings.
-- **View** is in the toolbar at every width (`PlaceMenu.shrinks`): *Show cards in epics*, the switch Settings ▸ Board has (`docs/epics.md`, *Clients*). Below 1,000 points of toolbar it is its icon and the bar's parts and the rings close up; below 900 (`WindowLayout.menuBarSegmentsFrom`) *Cards or Lines* leaves the board's bar too, so everything fits down to the toolbar's 508 points, with a project filtered or not.
+- **View** is in the toolbar at every width (`PlaceMenu.shrinks`): *Show cards in epics*, the switch Settings ▸ Board has (`docs/epics.md`, *Clients*), then *Sort cards by* and *Turn the order round* (*The order inside a column*). Below 1,000 points of toolbar it is its icon and the bar's parts and the rings close up; below 900 (`WindowLayout.menuBarSegmentsFrom`) *Cards or Lines* leaves the board's bar too, so everything fits down to the toolbar's 508 points, with a project filtered or not.
+
+## The order inside a column
+
+One choice for the whole board, in the **View** menu and Settings ▸ Board ▸ *How
+the board looks*: Score (the default), Epic, Name, Date added or Project, each
+of which can be turned round. Preferences `board_sort` / `board_sort_turned`.
+**It changes only what is seen**: the Queue's places, the drain and every card
+read keep their own order, and each queued card still shows its place.
+
+- **The rule** is `BoardSort`, byte-equal with the phone's
+  (`test_mac_board_columns.py`): ties keep the board's order (score, place,
+  date, id); a card with nothing to sort by (no score, epic, title, date or
+  project) is last either way; inside an epic the best score stays first. Score
+  the usual way round runs no sort.
+- **Where it applies**: `BoardVisible.compute`, once per change of cards or
+  choice (`BoardSort.Memo`, one per column). Waiting cards still stand first;
+  the Queue is sorted inside each project; Done keeps its bands, an unread
+  close leading, and its folded end keeps the sorted order.
+- **The View menu leaves Project out** while one project is chosen, unless it
+  is the choice. With another order the title line says it ("sorted by name,
+  turned round").
+- **Epic with epics hidden** puts an epic's cards together, says its name on
+  each card (Queue lines too), and leaves cards without one last.
+- **Ranking by hand works only under Score, the usual way round**
+  (`BoardState.ranksByHand`). Otherwise a drag inside a column leaves the card
+  where it was with one line saying why, a drag to another column moves it with
+  no slot, no insertion mark is drawn, Move up and Move down are absent and a
+  Queue trade is refused. Joining and leaving the Queue, *Do next*, *Sooner*,
+  *Later* and a drop on an epic's heading work as before.
+- **A new choice sends every column to its start**; the Queue opens at its foot
+  only under Score.
 
 ## Above, beside and at the end of the columns
 

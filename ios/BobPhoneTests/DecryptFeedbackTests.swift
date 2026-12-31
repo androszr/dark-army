@@ -248,6 +248,36 @@ final class DecryptFeedbackTests: XCTestCase {
     }
 }
 
+/// The bundle's principal class (`NSPrincipalClass` in the project's
+/// settings), made once before the first test. The window scene connects on
+/// its own time; on a Mac that has just restarted, or is overloaded, the
+/// tests can start first and every one that needs a window then fails. So
+/// the first test waits for the scene, up to a limit; without one the tests
+/// run and fail as before.
+@objc(PhoneTestBundleStart)
+final class PhoneTestBundleStart: NSObject, XCTestObservation {
+    override init() {
+        super.init()
+        XCTestObservationCenter.shared.addTestObserver(self)
+    }
+
+    func testBundleWillStart(_ testBundle: Bundle) {
+        MainActor.assumeIsolated {
+            let start = Date()
+            while !Self.hasWindowScene, Date().timeIntervalSince(start) < 180 {
+                RunLoop.main.run(until: Date().addingTimeInterval(0.05))
+            }
+            print(String(format: "phone tests: window scene %@ after %.1f s",
+                         Self.hasWindowScene ? "there" : "still missing",
+                         Date().timeIntervalSince(start)))
+        }
+    }
+
+    @MainActor private static var hasWindowScene: Bool {
+        UIApplication.shared.connectedScenes.contains { $0 is UIWindowScene }
+    }
+}
+
 /// The test host is not the real app (`BobPhoneLaunch`): no unlock, no
 /// client, no push or background registration runs beside the tests, and a
 /// window scene is still there for the tests above.

@@ -92,8 +92,13 @@ its own project's rows), `card`, `plan`, `dispatches`
 a gate and 300 characters an id, with `failed_tests_dropped` when ids were
 cut; `{}` is a run with no red test) and `tests_added` (`{functions, files}`:
 test functions added minus removed and new test files since the run's
-baseline commit, as `loop.py tests-added` prints). A row without `failed_tests`
-or `tests_added` means not recorded, never none; `tools/suite_cost.py failing`
+baseline commit, as `loop.py tests-added` prints; Python, Swift, JavaScript and
+Blood) and `test_proof` (`new`, `before`, `planted`, `weak`, `not_proven`,
+`mistakes`, `caught`, `seconds`, `first_weak`, `survived`, numbers from the `proof.json` that
+`proof.py report` wrote; `proof.py figures [--days 30]` prints a line per
+project and the retrospective's `tests_proven_share` folds it). A row without
+`failed_tests`, `tests_added` or `test_proof` means not recorded, never none or
+zero; `tools/suite_cost.py failing`
 lists the tests red on most cards, and a test that never fails is not thereby
 safe to delete. It is a persisted
 shape: readers ignore unknown keys and default missing ones. The event log
@@ -140,12 +145,51 @@ list of boxes a ready card holds is in `docs/context-board.md`,
 
 **Tests first.** An implement run writes the plan's tests before any product
 file and runs them once with `.claude/skills/buildidea/tests_first.py red`,
-which saves a record in the run's scratch (`tests-first.json`): the tests and
-that they failed. A plan with nothing testable says so with `none`. The
-verifier runs `check`, re-runs the tests itself and reports one line,
-`Tests first: RED BEFORE / NOT FIRST / NOT RECORDED / NONE / INHERITED`, that never
-fails the run. `INHERITED`: the card was started again and an earlier run had
+which saves a record in the run's scratch (`tests-first.json`): the tests and,
+where the runner prints names, which failed, which were already green and which
+never ran. A collection, import or compile error is *never ran*, not red. `check`
+says `CHANGED SINCE` when a test was edited after the record. A plan with nothing
+testable says so with `none`. The verifier runs `check`, re-runs the tests
+itself and reports one line,
+`Tests first: RED BEFORE / NEVER RAN / NOT FIRST / NOT RECORDED / NONE / INHERITED`,
+that never fails the run. It is the author's report, never a gate. `INHERITED`: the card was started again and an earlier run had
 left its product files, so no test can be shown to have failed before them. A finished card lists its tests first.
+
+**Test proof.** The standard is `.claude/skills/buildidea/references/good-tests.md`
+(shipped with the pack). The author of a test never proves it: the verifier does,
+with `.claude/skills/buildidea/proof.py`, in throwaway copies holding only what
+git lists. A Python test whose only change is rows taken out of its table (how
+the test budget is paid) is not one of them. `before` runs the card's test files against the code as it was;
+`plant` changes one text in a changed product file (never a test) and runs
+again, after an unplanted run that must be green. A verdict is `PROVEN before`,
+`PROVEN planted`, `WEAK` (`survived`, `wording`, `fixed_wait`, `own_copy`) or
+`NOT PROVEN` (`time`, `unreadable`, `no_build`, `no_safe_mistake`, `not_tried`).
+A test that reads source text is never proven by a red before: it needs one
+mistake that turns it red and one harmless change that leaves it green. A
+repaired or removed weak test stays counted (`first_weak`, and every planted
+mistake in `mistakes`, `caught` and `survived`). A
+`WEAK` test fails the first verify pass once; after that it is left to the
+review, which reads new tests first. `NOT PROVEN` fails nothing.
+
+The copy is sealed with `sandbox-exec`: it writes only inside itself, talks only
+to this Mac, and reads no key: not the person's private folders and not the
+checkout's own `.dark-army`, `.bob-companion` or `.env*` files. Dark Army's
+checkout uses `tools/fault_box.py` (the helper adds the checkout's own refusals
+to its profile) while that file is unchanged; a card that changed it gets
+`no_build`, never a weaker seal. A project without one gets a shorter profile
+with the same refusals. The helper proves only the checkout it sits in. It sits under the
+run's scratch folder when that path is short enough for a test's socket, else in
+the system's short temporary folder, and is removed after each run. Blood's cache
+is put beside the copied tree, because Blood refuses one inside it. **The Mac
+window's Swift tests cannot be built inside the seal** (SwiftPM writes to the
+user's temporary folder and `~/.swiftpm`): they are `NOT PROVEN no_build`, so no
+figure for them is claimed. The iPhone simulator cannot be sealed: only an
+`xcodebuild test` of a fixed shape runs, in the copy, through the copy's own
+`gate.sh simulator`, never planted in code that sends, deletes, stops, signs or
+pairs, only in an app `.swift` source, and not at all on a card that changed the
+project file, a scheme or a package manifest. That run builds and runs the
+card's own code unsealed. Fast tracks and the Delivery Agent's repairs have no second agent and no
+proof.
 
 ## Area leads and banners
 
@@ -233,6 +277,46 @@ they read is kept for an hour, not five minutes. **Agent models** leaves it
 alone. It is ignored on usage credits, and its maker marks it experimental.
 The Codex, Grok and pack copies have no such line. To undo it, remove the two
 header lines, `test_the_real_briefs_keep_the_one_hour_memory` and this paragraph.
+
+A helper on the five-minute memory that ends its turn on its own background command is kept awake by the hook handler for up to 34 minutes; one that has handed in its report, or stores for an hour, is not (`docs/session-state-contract.md`, *A waiting helper is held awake*). Creating the empty file `~/.dark-army/waiting-helpers-off` turns that off for every helper within seconds, and deleting it turns it on.
+
+### Own-terminal builders: the trial
+
+**Cause.** A terminal that sends a `general-purpose` helper to write code gives
+it the terminal's own model, which is the dearer one; the project's
+`bc-implementer` brief pins the cheaper one, and nothing said which to send.
+The root rules now name `bc-implementer`.
+
+**Who is in it.** A `bc-implementer` sent with no model named, by the person's
+own interactive Claude terminal in Dark Army's own checkout. Card sessions,
+the Lead, Chief, Delivery and Scout Agents, reviewers and other projects are
+not asked about; a named model is used and not counted.
+
+**Turns.** Six builds, cheaper then dearer. Before the spawn the hook asks
+Dark Army (`builder_spawn`); for the dearer arm it adds `model: opus`, for the
+cheaper one nothing (`sonnet` resolves to an older model). A helper naming a
+build's `.worktrees/` folder joins it, keeps its model and adds to its cost.
+A build whose helper never appears, or replies on another model, is void and
+gives its turn back. Only builds under the same review rules are compared: a
+change of rules starts the six again.
+
+**Following a build.** Landed: a commit subject on `main` appears in the
+builder's own commit commands or written files. Review stops: the verdict
+words of the reviewers' reports. Cost: the builder's and its repairs', at list
+prices from `history.db`. A build closes 6 hours after it landed and fell
+quiet, or after 72 quiet hours.
+
+**The rule.** When six are closed, or after 21 days, the cheaper model stays
+only if each model has three builds, two landed and two with a readable
+review, every cost is known, reviews stopped the cheaper builds no more often
+and each landed cheaper build cost at least 30% less. Otherwise every such
+builder runs on the dearer model from then on. One Prep card says which, with
+the numbers; Dark Army follows the answer by itself. State:
+`~/.dark-army/builder-trial.json` (`builder_trial.py`,
+`daemon_builder_trial.py`).
+
+**To undo it,** remove the `_builder_model` call in the hook script: spawns
+then run as written.
 
 ## Running a card with a partner
 

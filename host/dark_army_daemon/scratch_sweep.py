@@ -70,6 +70,8 @@ from typing import Callable, Iterable, Optional
 
 import psutil
 
+from . import process_table
+
 from .session_registry import RegistryReading, read_registry_strict
 from .session_stats import TranscriptIndex
 
@@ -501,7 +503,7 @@ def held_paths() -> Optional[frozenset[str]]:
     uid = os.getuid()
     held: set[str] = set()
     try:
-        for proc in psutil.process_iter():
+        for proc in process_table.my_processes():
             try:
                 if proc.uids().real != uid:
                     continue
@@ -557,7 +559,7 @@ def claude_processes(commands: frozenset = frozenset()
     uid = os.getuid()
     found: dict[int, str] = {}
     try:
-        for proc in psutil.process_iter():
+        for proc in process_table.my_processes():
             session = False
             try:
                 if proc.uids().real != uid:
@@ -958,7 +960,8 @@ class ScratchSweeper:
             return "held"
         return None
 
-    def _protected(self, entries: list[_Ended], live: frozenset
+    def _protected(self, entries: list[_Ended], live: frozenset,
+                   index: Optional[TranscriptIndex] = None
                    ) -> tuple[frozenset, str]:
         """Real paths of the folders of ended sessions whose own process is
         still its harness, named by any of its records: guard 5 holds for the
@@ -968,7 +971,7 @@ class ScratchSweeper:
         alive = [e for e in entries if e.sid not in live and self._alive(e)]
         if not alive:
             return frozenset(), ""
-        found, problem = self._find([e.sid for e in alive])
+        found, problem = self._find([e.sid for e in alive], index)
         for e in alive:
             out.update(os.path.realpath(f) for f in self._ended_folders(e))
             for path in found.get(e.sid, ()):
@@ -992,7 +995,8 @@ class ScratchSweeper:
             logger.debug("Scratch: live ids unavailable; nothing removed", exc_info=True)
             keep.extend(entries)
             return []
-        # One per pass: the searches before each delete check only what moved.
+        # One per pass: each folder is listed once, and the searches before
+        # each delete look again only at what moved.
         index = TranscriptIndex()
         search_problem = self._refresh_memo(live, index=index)
         now = self._clock()
@@ -1001,7 +1005,7 @@ class ScratchSweeper:
         candidates: list[_Candidate] = []
         seen: set[str] = set()
         waiting: dict[str, list[Path]] = {}
-        protected, protected_problem = self._protected(entries, live)
+        protected, protected_problem = self._protected(entries, live, index)
         problem = problem or search_problem or protected_problem
         self._log_lists(problem, press)
 
@@ -1194,12 +1198,13 @@ class ScratchSweeper:
         held, extra = self._look(True)
         live |= extra
         listed |= extra
-        search_problem = self._refresh_memo(live)
+        index = TranscriptIndex()                 # this report's alone
+        search_problem = self._refresh_memo(live, index=index)
         now = self._clock()
         cutoff = now - SETTLE_SECONDS
         now_mono = self._mono()
         entries = [e for e in self.pending() if now_mono - e.at <= PENDING_MAX_SECONDS]
-        protected, protected_problem = self._protected(entries, live)
+        protected, protected_problem = self._protected(entries, live, index)
         problem = problem or search_problem or protected_problem
 
         # key -> (folder, ended sid); the ended sessions' folders first.

@@ -40,7 +40,7 @@ from typing import Optional
 import websockets
 from websockets.exceptions import InvalidStatus
 
-from . import api_server, devices, relay
+from . import devices, relay
 from .relay_client import (
     HEALTH_REPORT_SECONDS, SUPERVISE_SECONDS, RelayConnector, _Bucket,
     _Health, _WRITE_LIMIT_REFUSAL,
@@ -576,12 +576,11 @@ class RelaySocketConnector:
         if not any(d in self._sockets for d in self._armed):
             return
         try:
-            picture = api_server.phone_picture(self._api.state(done_review=True))
-            whole, sections = api_server._state_digests(picture)
+            built = self._api.phone_state(done_review=True)
         except Exception:
             logger.warning("relay socket push failed", exc_info=True)
             return
-        built = (picture, whole, sections)
+        whole = built.digest
         for device_id in list(self._armed):
             if device_id not in self._armed or device_id not in self._sockets:
                 continue

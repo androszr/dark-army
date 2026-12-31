@@ -14,11 +14,20 @@ untrimmed path.
 
 from __future__ import annotations
 
+import asyncio
 import json
+import os
+import random
+import sys
+import threading
 
 import pytest
 
 from dark_army_daemon import api_server as api_mod
+from dark_army_daemon import board as board_mod
+from dark_army_daemon import devices, dispatch, enrollment, relay
+from dark_army_daemon.daemon import BobDaemon
+from dark_army_daemon.held_board import HeldBoard
 
 
 def _board(title="one"):
@@ -118,6 +127,209 @@ def test_a_top_level_clock_never_reaches_the_news():
     assert "generated_at" not in frame.news
 
 
+# --- A changed board prepares only the cards that differ (`held_board`) -----
+
+
+def _many(n):
+    return [{"id": f"c{i}", "title": f"card {i}", "idle_seconds": i,
+             "done_preview": i % 3 == 0, "flag": True,
+             "steps": [{"at": 1.5, "received_at": 2}]} for i in range(n)]
+
+
+def _held_frame(state, sections, cards):
+    """Every board text a flush can ask for, as `_flush_frame` asks."""
+    frame = api_mod._Frame(state, sections, cards)
+    board = state["board"]
+    review = board_mod.review_only(board)
+    return (frame.news, frame.render(), frame.card_news(),
+            frame.review_news(review), frame.review_wire(review))
+
+
+def test_one_changed_card_of_200_is_the_only_one_prepared(monkeypatch):
+    sections: dict = {}
+    cards = HeldBoard(lambda card: api_mod._news(card))
+    before = {"generated_at": 1.0, "cards": _many(200)}
+    _held_frame(_state(before), sections, cards)
+
+    walked, dumped = [], []
+    real_news, real_dumps = api_mod._news, json.dumps
+
+    def news(value, *args, **kwargs):
+        if isinstance(value, dict) and "title" in value:
+            walked.append(value["id"])
+        return real_news(value, *args, **kwargs)
+
+    def dumps(value, *args, **kwargs):
+        if isinstance(value, dict) and "title" in value:
+            dumped.append(value["id"])
+        return real_dumps(value, *args, **kwargs)
+
+    monkeypatch.setattr(api_mod, "_news", news)
+    monkeypatch.setattr(api_mod.json, "dumps", dumps)
+    after = {"generated_at": 2.0, "cards": _many(200)}
+    after["cards"][7]["title"] = "moved"
+    _held_frame(_state(after), sections, cards)
+    assert walked == ["c7"]
+    assert dumped == ["c7", "c7"]           # its news text and its wire text
+
+
+def test_the_pieces_give_the_whole_paths_bytes_over_a_run_of_changes():
+    rng = random.Random(7)
+    sections: dict = {}
+    held = HeldBoard(lambda card: api_mod._news(card))
+    cards = _many(12)
+    for step in range(60):
+        cards = [dict(c) for c in cards]
+        kind = ("edit", "move", "add", "delete", "swap", "repeat")[step % 6]
+        at = rng.randrange(len(cards))
+        if kind == "edit":
+            cards[at]["title"] = f"step {step} \u00e9 \"q\""
+        elif kind == "move":
+            cards.insert(rng.randrange(len(cards)), cards.pop(at))
+        elif kind == "add":
+            cards.insert(at, dict(_many(1)[0], id=f"n{step}"))
+        elif kind == "delete" and len(cards) > 3:
+            del cards[at]
+        elif kind == "swap":              # equal in Python, not in JSON
+            was = cards[at]["flag"]
+            cards[at]["flag"] = 1 if was is True else 1.0 if type(
+                was) is int else True
+        shown = cards + [dict(cards[at])] if kind == "repeat" else cards
+        board = {"generated_at": float(step), "note": {"b": 1, "a": 2},
+                 "cards": shown}
+        state = _state(board)
+        plain = api_mod._Frame(state)
+        stripped = plain.stripped["board"]
+        review = board_mod.review_only(board)
+        assert _held_frame(state, sections, held) == (
+            plain.news, json.dumps(state),
+            api_mod.ApiServer._card_news(stripped),
+            json.dumps(board_mod.review_only(stripped), sort_keys=True),
+            json.dumps(review)), (step, kind)
+
+
+def test_the_daemons_own_board_is_taken_apart_card_by_card(tmp_path):
+    """`marshal` refuses a `dict` or `str` subclass, and one in the builder's
+    board would send every flush down the whole-board path unnoticed."""
+    daemon = BobDaemon(headless=True)
+    store = board_mod.BoardStore(tmp_path / "board.db")
+    store.connect()
+    try:
+        daemon._board = store
+        fields = {"title": "a card", "project": "bob", "root": str(tmp_path),
+                  "prompt": "go", "tool": "claude"}
+        store.create(dict(fields, column_name="prep"))
+        card, _detail = store.create(dict(fields, column_name="backlog"))
+        store.bind_session(card["id"], "sess-1")
+        built = daemon._build_board_state()
+    finally:
+        store.close()
+    parts = HeldBoard(api_mod._news).parts(built)
+    assert parts is not None and len(parts) == 2
+
+
+# --- The picture asks the disk for nothing (`docs/machine-load.md`) ----------
+
+
+def _enrolled_machine(tmp_path, roots):
+    """Those folders enrolled, a phone and the bot paired, a daemon that has
+    a readiness row for each folder."""
+    enrollment.save({"version": 1, "projects": [
+        {"root": r, "label": os.path.basename(r), "digest": "x"}
+        for r in roots]})
+    devices.save({"version": 1, "devices": [
+        {"id": "phone1", "name": "iPhone", "digest": "y",
+         "home_key_b64": "A" * 43 + "="},
+        {"id": "bot1", "name": "bot", "digest": "z", "headless": True}]})
+    relay.create_channel("phone1")
+    relay.create_channel("bot1")
+    daemon = BobDaemon(sessions_path=tmp_path / "s.json")
+    return daemon, api_mod.ApiServer(daemon)
+
+
+def _readiness_at(daemon, root):
+    daemon._readiness_by_root = {
+        **daemon._readiness_by_root,
+        root: {"summary": {"root": root}, "stale": False}}
+
+
+def _file_calls(fn):
+    """What `fn` asked the file system on this thread, and what it returned."""
+    calls: list = []
+
+    def profile(_frame, event, arg):
+        if (event == "c_call"
+                and getattr(arg, "__module__", "") in ("posix", "_io")
+                and arg.__name__ not in ("fspath", "_path_normpath")):
+            calls.append(arg.__name__)
+
+    sys.setprofile(profile)
+    try:
+        out = fn()
+    finally:
+        sys.setprofile(None)
+    return calls, out
+
+
+def test_one_picture_asks_the_disk_for_nothing(tmp_path, enforce_enrolment):
+    roots = [os.path.realpath(tmp_path / f"p{i}") for i in range(3)]
+    for root in roots:
+        os.makedirs(root)
+    daemon, api = _enrolled_machine(tmp_path, roots)
+    for root in roots:
+        _readiness_at(daemon, dispatch.normalise_root(root))
+    daemon._observe_checklist({})
+    api.state()
+
+    calls, state = _file_calls(api.state)
+
+    assert calls == []
+    assert len(state["enrollment"]["readiness"]["roots"]) == 3
+    assert {row["id"] for row in state["devices"]["devices"]} == {
+        "phone1", "bot1"}
+
+
+def test_a_moved_folder_is_drawn_after_the_next_pass(tmp_path):
+    here, there = tmp_path / "a", tmp_path / "b"
+    (here / "p").mkdir(parents=True)
+    root = os.path.realpath(here / "p")
+    daemon, api = _enrolled_machine(tmp_path, [root])
+    daemon._observe_checklist({})
+    here.rename(there)
+    here.symlink_to(there)
+    _readiness_at(daemon, os.path.realpath(there / "p"))
+    assert api.state()["enrollment"]["readiness"]["roots"] == []
+
+    daemon._observe_checklist({})
+
+    assert len(api.state()["enrollment"]["readiness"]["roots"]) == 1
+
+
+def test_the_loop_runs_while_the_readable_copy_is_written(tmp_path,
+                                                          monkeypatch):
+    daemon = BobDaemon(sessions_path=tmp_path / "s.json")
+    api = api_mod.ApiServer(daemon)
+    daemon._board_state = _board("readable")
+    ran = threading.Event()
+    seen: list = []
+    write = api_mod._indented
+
+    def held(*args):
+        seen.append(ran.wait(5))
+        return write(*args)
+
+    monkeypatch.setattr(api_mod, "_indented", held)
+
+    async def ask():
+        asyncio.get_running_loop().call_soon(ran.set)
+        return await api._state_pretty()
+
+    status, ctype, body = asyncio.run(ask())
+    assert seen == [True]
+    assert (status, ctype) == (200, "application/json")
+    assert json.loads(body)["board"] == _board("readable")
+
+
 # --- The strip's title (branch M1, `docs/machine-load.md`, *The second trim*) -
 #
 # `_render_strip` assembled a dozen ObjC objects on every `sig` miss, and a
@@ -164,19 +376,11 @@ def _tick(app, groups):
 
 def test_a_cycling_strip_builds_each_distinct_title_once():
     app, button, builds = _strip_app()
-    groups = [("work", "2", "")]
-    for _ in range(4):                    # four ticks, two frame names
-        _tick(app, groups)
-    assert len(builds) == 2
-    # Every tick still repainted: the frame changed, so the pixels must.
-    assert button.setAttributedTitle_.call_count == 4
-
-
-def test_a_changed_count_builds_one_more_title():
-    app, button, builds = _strip_app()
     for _ in range(4):
         _tick(app, [("work", "2", "")])
-    assert len(builds) == 2
+    assert len(builds) == 2               # four ticks, two frame names
+    # Every tick still repainted: the frame changed, so the pixels must.
+    assert button.setAttributedTitle_.call_count == 4
     _tick(app, [("work", "3", "")])
     assert len(builds) == 3
     _tick(app, [("work", "2", "")])       # a count that was seen is still kept

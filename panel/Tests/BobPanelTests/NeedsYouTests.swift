@@ -75,6 +75,7 @@ final class NeedsYouTests: XCTestCase {
                 trips: snap.board.mergeTrips, proposals: snap.settingAsks.proposals,
                 section: snap.needsYou)
             XCTAssertEqual(needs.items.map(\.target.key), keys, name)
+            XCTAssertEqual(Set(needs.items.map(\.id)).count, needs.items.count, name)
             XCTAssertEqual(needs.count, needs.items.count, name)
             XCTAssertEqual(needs.projects.sorted(), needs.items.map(\.project).sorted(), name)
         }

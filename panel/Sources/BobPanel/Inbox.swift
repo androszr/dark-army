@@ -215,9 +215,18 @@ struct InboxItem: Identifiable, Hashable {
     var material: String = ""
     /// The Dismiss fingerprint of what is listed, set by `Inbox.items`.
     var fp: String = ""
+    /// The permission question this entry stands on, `""` for every other
+    /// kind. A press is aimed at this id and at no other question.
+    var requestId: String = ""
+    /// When that question was asked, the order among an agent's questions;
+    /// 0 where nothing says.
+    var askedAt: Double = 0
 
     var kind: InboxKind { wire.kind }
-    var id: String { "\(target.key)#\(wire.rawValue)" }
+    var id: String {
+        let subject = "\(target.key)#\(wire.rawValue)"
+        return requestId.isEmpty ? subject : "\(subject)#\(requestId)"
+    }
 }
 
 struct InboxGroup: Identifiable, Hashable {
@@ -267,9 +276,9 @@ enum Inbox {
     /// passing it keeps the pure function honest without teaching it about
     /// `RowActions`.
     ///
-    /// **At most one item per row and one per card.** A thing that needs you
-    /// twice is still one thing to go and look at, and emitting two would both
-    /// inflate the count and draw the same subject in two places.
+    /// **One item per open permission question, else at most one per row and
+    /// one per card.** Two questions of one agent are two things to answer;
+    /// anything else that needs you twice is still one thing to look at.
     /// `now` is the snapshot's own stamp (`generated_at`), used for one
     /// thing: turning a row's `idleSeconds` — the only "how long" the fleet
     /// publishes — into the absolute moment it started waiting. Zero leaves
@@ -299,15 +308,18 @@ enum Inbox {
             // begin when the turn stopped.
             let waitingSince = now > 0 && agent.idleSeconds > 0
                 ? now - agent.idleSeconds : 0
-            if !agent.sessionId.isEmpty,
-               let prompt = prompts.first(where: {
-                   $0.sessionId == agent.sessionId && !answered.contains($0.requestId)
-               }) {
-                out.append(InboxItem(wire: .permission, project: agent.project,
-                                     title: name, detail: prompt.summary,
-                                     target: target, cardId: "",
-                                     sessionId: agent.sessionId,
-                                     since: waitingSince))
+            let open = agent.sessionId.isEmpty ? [] : prompts.filter {
+                $0.sessionId == agent.sessionId && !answered.contains($0.requestId)
+            }
+            if !open.isEmpty {
+                for prompt in open {
+                    out.append(InboxItem(
+                        wire: .permission, project: agent.project,
+                        title: name, detail: prompt.summary,
+                        target: target, cardId: "", sessionId: agent.sessionId,
+                        since: prompt.askedAt > 0 ? prompt.askedAt : waitingSince,
+                        requestId: prompt.requestId, askedAt: prompt.askedAt))
+                }
             } else if let question = agent.questionList.first(where: { !$0.text.isEmpty }) {
                 let asked = question.header.isEmpty
                     ? question.text : "\(question.header): \(question.text)"
@@ -340,18 +352,19 @@ enum Inbox {
         }
 
         // A permission whose agent has no row still blocks that agent.
-        var known = Set(rows.map(\.agent.sessionId))
+        let known = Set(rows.map(\.agent.sessionId))
         for prompt in prompts where !prompt.sessionId.isEmpty
             && !answered.contains(prompt.requestId)
             && fleet.row(session: prompt.sessionId) == nil
             && !fleet.abandoned.contains(where: { $0.sessionId == prompt.sessionId })
-            && known.insert(prompt.sessionId).inserted {
+            && !known.contains(prompt.sessionId) {
             out.append(InboxItem(
                 wire: .permission, project: "", title: prompt.sessionId,
                 detail: prompt.summary.isEmpty ? orphanUnavailable
                     : "\(prompt.summary) — \(orphanUnavailable)",
                 target: .session(prompt.sessionId), cardId: "",
-                sessionId: prompt.sessionId, since: 0))
+                sessionId: prompt.sessionId, since: prompt.askedAt,
+                requestId: prompt.requestId, askedAt: prompt.askedAt))
         }
 
         for card in cards {
@@ -484,7 +497,8 @@ enum Inbox {
         return oneEntryPerSubject(out.sorted(by: before))
     }
 
-    /// **One entry per subject, where a card and a session are one subject.**
+    /// **One entry per subject, where a card and a session are one subject** —
+    /// except that every open permission question keeps its own.
     /// A card bound to a waiting session used to be listed twice — the row's
     /// STOPPED and the card's LOOK AT — so "2 need you" named one agent. The
     /// list is already ranked, so the first entry that names a session wins
@@ -496,7 +510,7 @@ enum Inbox {
         var seen: Set<String> = []
         return ranked.filter { item in
             guard !item.sessionId.isEmpty else { return true }
-            return seen.insert(item.sessionId).inserted
+            return seen.insert(item.sessionId).inserted || item.wire == .permission
         }
     }
 
@@ -505,13 +519,17 @@ enum Inbox {
         return rows.first { $0.agent.sessionId == id }?.agent.questionList ?? []
     }
 
-    /// Kind, then the wire rank inside it, then title, then id — the raw
-    /// values *are* the ranks, so ordering and the enums cannot disagree.
+    /// Kind, then the wire rank inside it, then title, then id, one
+    /// subject's questions by their time — the raw values *are* the ranks, so ordering and the enums cannot disagree.
     private static func before(_ a: InboxItem, _ b: InboxItem) -> Bool {
         if a.kind != b.kind { return a.kind.rawValue < b.kind.rawValue }
         if a.wire != b.wire { return a.wire.rawValue < b.wire.rawValue }
         if a.title != b.title {
             return a.title.localizedStandardCompare(b.title) == .orderedAscending
+        }
+        // One agent's questions, the oldest first.
+        if a.target.key == b.target.key && a.askedAt != b.askedAt {
+            return a.askedAt < b.askedAt
         }
         return a.id < b.id
     }

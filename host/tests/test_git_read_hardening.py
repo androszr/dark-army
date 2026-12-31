@@ -24,7 +24,7 @@ READS = {
     work_record: ["argv_baseline", "argv_numstat", "argv_untracked",
                   "argv_file_diff", "argv_new_file_diff", "argv_upstream",
                   "argv_ahead", "argv_version_tags", "argv_status",
-                  "argv_subjects"],
+                  "argv_subjects", "argv_main_since"],
     merges: ["argv_head_branch", "argv_tip", "argv_landed", "argv_merge_base",
              "argv_ahead_behind", "argv_log", "argv_numstat_range",
              "argv_range_file_diff", "argv_unmerged", "argv_status",

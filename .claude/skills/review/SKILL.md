@@ -321,6 +321,15 @@ is a finding graded **FIX**: concrete input → on the runner, OCR reads no
 text / the setting is on / no window takes key → the job goes red after the
 push. The fix keeps what the test proves on a Mac where it can run.
 
+### A weak new test
+
+Every run, deep or not. Read the change's new and changed tests first, those
+reported `NOT PROVEN` before the others, and judge them by
+`.claude/skills/buildidea/references/good-tests.md`. A
+weak one is a finding graded **FIX**: the behaviour it names breaks and it
+stays green. The fix is to repair it or take it out, never an older or
+protected test.
+
 ## Step 6: say it in plain language
 
 This is the point of the skill. The reader may not write code.
@@ -477,7 +486,8 @@ every BLOCK and FIX finding yourself at once (skip steps 3 and 4 above). Before 
 step, run every suite the project's CI runs, whole (`.github/workflows` names them), not only the
 covering tests: repository-wide guards (budgets, allowlists) fail on untouched files. A failure is
 a BLOCK. The security step comes first, and a failed security step, a red suite or any BLOCK left
-unfixed means `STEP push: skipped` and no push. Write `DONE` last; offer no cards, ask nothing.
+unfixed means `STEP push: skipped` and no push. Write `DONE` last; offer no cards, and ask
+nothing except the one question the `ci` step describes.
 
 ## Ending the turn
 

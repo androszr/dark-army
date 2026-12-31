@@ -210,6 +210,9 @@ def _projects_carry_the_pack(monkeypatch):
     orders name its skills. A test of the
     written-out orders puts the real look back."""
     monkeypatch.setattr(plain_prompts, "has_skill", lambda *_a: True)
+    # `proof.py before` lays this file over older code, which may lack it.
+    monkeypatch.setattr(plain_prompts, "has_good_tests", lambda *_a: True,
+                        raising=False)
 
 
 @pytest.fixture(autouse=True)
@@ -407,6 +410,8 @@ def _isolate_sessions(tmp_path, monkeypatch, request):
     # pass records them, and no test may write the machine's own.
     monkeypatch.setattr(paths, "LOOP_READINGS_PATH",
                         tmp_path / "loop-readings.json")
+    monkeypatch.setattr(paths, "BUILDER_TRIAL_PATH",
+                        tmp_path / "builder-trial.json", raising=False)
     # Crew check's grades ledger (`crew_check.py`): never the machine's own.
     monkeypatch.setattr(paths, "CREW_GRADES_PATH",
                         tmp_path / "crew-grades.json", raising=False)

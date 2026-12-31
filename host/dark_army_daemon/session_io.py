@@ -217,7 +217,9 @@ async def _type_into_pty(handle, text: str, newline: bool,
     """`send_text`'s pty half, run under the handle's lock. `settle`, when
     given, is awaited after the words land and before the gap; a False
     answer sends no Enter and replies `settled: False`. `still_clear`, when
-    given, is asked after the gap and right before the Enter."""
+    given, is asked after the gap and right before the Enter; it is for what
+    a caller asks beyond the shared look (`port.hint`: a permission prompt or
+    question, reported or on the screen), which every line gets."""
     if not newline:
         steering.mark_touched()
         return ptyhost.send(handle, text, False)

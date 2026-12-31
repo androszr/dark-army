@@ -7,7 +7,8 @@ so rewording one without moving the mark fails.
 """
 
 from dark_army_daemon import (account_handoff, analytics_review, chief,
-                              goal_thread, goals, protocol, stuck_turn)
+                              deploys, goal_thread, goals, protocol,
+                              stuck_turn)
 from dark_army_daemon.daemon import BobDaemon
 from dark_army_menubar.hooks import NOTIFY_SCRIPT
 
@@ -57,6 +58,9 @@ def test_every_line_dark_army_types_as_itself_is_marked_own():
         "route end held": goals.ROUTE_END_HELD.format(n=1, titles="t"),
         "lead wait": chief.lead_wait_nudge(1),
         "milestone": chief.coordination_text("finished", "A card", "abcd"),
+        "deploy question": chief.deploy_ask_text("p", "/p", "aaaa1111", "w"),
+        "deploy note": deploys.note_line("Alpha", "hold on"),
+        "deploy answer": deploys.answer_line("Alpha", deploys.CI_NO),
         "fleet event": f'<channel source="dark-army" kind="fleet">\n{nudge}',
         "old name": f'<channel source="bob" kind="fleet">\n{nudge}',
         "leading space": "\n  AUTOPILOT: go on",

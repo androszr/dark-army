@@ -487,11 +487,11 @@ def test_a_stale_question_slot_still_wins_over_the_clocks():
 @pytest.mark.parametrize("entry, current", [
     ({}, True),                                            # no clocks: as before
     ({"prompt_at": 10.0}, False),                          # marker cleared
-    ({"marker_at": "junk", "prompt_at": 10.0}, True),      # unreadable: as before
 ])
 def test_marker_current_compares_the_two_clocks(entry, current):
     assert marker_current(entry) is current
     assert marker_current({"marker_at": 10.0, "prompt_at": 10.0}) is True  # same instant
+    assert marker_current({"marker_at": "junk", "prompt_at": 10.0}) is True  # unreadable
 
 
 @pytest.mark.parametrize("entry, offered", [

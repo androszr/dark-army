@@ -293,6 +293,15 @@ a finding graded **FIX** — never BLOCK, whatever its confidence — naming the
 rule and the file and line. A taste finding never turns the verdict to STOP on
 its own.
 
+### A weak new test
+
+Every run, deep or not. Read the change's new and changed tests first, those
+reported `NOT PROVEN` before the others, and judge them by
+`.claude/skills/buildidea/references/good-tests.md`. A
+weak one is a finding graded **FIX**: the behaviour it names breaks and it
+stays green. The fix is to repair it or take it out, never an older or
+protected test.
+
 ## Step 6: say it in plain language
 
 This is the point of the skill. The reader may not write code.
@@ -448,8 +457,9 @@ Deploy and nobody will pick: everything above holds except the wait. Write
 `findings.md`, then fix every BLOCK and FIX finding yourself at once (skip steps
 3 and 4 above), then perform the listed steps in order. The security step comes
 first, and a failed security step or any BLOCK left unfixed means `STEP push:
-skipped` and no push. Write `DONE` last, and do not offer cards or end on a
-question: a deploy ends on its ledger.
+skipped` and no push. Write `DONE` last and do not offer cards; ask nothing
+except the one question the `ci` step describes, and otherwise end on the
+ledger, never on a question.
 
 ## Ending the turn
 

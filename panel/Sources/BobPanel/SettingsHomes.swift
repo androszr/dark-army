@@ -61,11 +61,13 @@ enum SettingsHomes {
         ], ordered: true),
         SettingsHome(section: .board, heading: "Finishing", patterns: [
             "toggle:set_board_close_terminal", "toggle:set_fast_track",
-            "toggle:set_factory_fixes",
+            "toggle:set_factory_fixes", "toggle:set_deploy_repairs",
             "submenu:deploy-ci-reruns", "pick:set_deploy_ci_reruns:",
         ], ordered: true),
         SettingsHome(section: .board, heading: "How the board looks", patterns: [
             "toggle:set_board_compact", "toggle:set_board_show_epics",
+            "submenu:board-sort", "pick:set_board_sort:",
+            "toggle:set_board_sort_turned",
         ], ordered: true),
         SettingsHome(section: .board, heading: "Epics", patterns: [
             "toggle:set_board_epics", "send:regroup_epics", "info:epic-regroup",

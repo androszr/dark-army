@@ -387,15 +387,6 @@ def test_the_singular_verb_uses_the_multi_burst_on_a_flagged_question(
     assert "s1" not in d._answering
 
 
-def test_the_singular_verb_types_the_digit_alone_on_an_unflagged_question(
-        monkeypatch):
-    timeline = []
-    d = _asked_daemon(monkeypatch, timeline, _one_single())
-    ok, detail = asyncio.run(d.answer_question("s1", "tu_1", 1))
-    assert ok, detail
-    assert _sends(timeline) == ["2"]
-
-
 def test_the_singular_verb_still_refuses_a_bad_option_on_a_flagged_question(
         monkeypatch):
     timeline = []

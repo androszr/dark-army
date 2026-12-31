@@ -49,18 +49,22 @@ enum NeedsYouActivityRule {
                                                           agents: snapshot.agents)
             else { continue }
             // The ask's class off the tool's name, the Mac's table restated
-            // (`NeedsYouAttributes.ToolClass`): the session's oldest open
-            // prompt, the one the Mac's `_prompts_by_session` reads.
+            // (`NeedsYouAttributes.ToolClass`), read from the very prompt
+            // the buttons answer: the session's oldest, as on the Mac.
             let toolClass = item.wire == .permission
                 ? NeedsYouAttributes.ToolClass.of(toolName: snapshot.permissions
-                    .first(where: { $0.sessionId == id })?.toolName ?? "")
+                    .first(where: { $0.sessionId == id && $0.requestId == item.requestId })?
+                    .toolName ?? "")
                 : ""
             return NeedsYouAttributes.ContentState(
                 nickname: agent.nickname.isEmpty ? item.title : agent.nickname,
                 slug: Cast.character(for: agent),
                 kind: kindWord(item.wire),
                 work: work(for: agent, in: snapshot),
-                since: item.since,
+                // A permission entry is dated by its ask; the card counts
+                // from the row, as the Mac's push does.
+                since: item.wire == .permission
+                    ? rowSince(agent, in: snapshot) : item.since,
                 sessionId: id,
                 requestId: PhoneInboxVerdict.offered(item) ? item.requestId : "",
                 toolClass: toolClass)
@@ -78,13 +82,6 @@ enum NeedsYouActivityRule {
                                                              agents: snapshot.agents),
               PhoneInbox.liveBuckets.contains(category)
         else { return nil }
-        let since: Double
-        if agent.quietSince > 0 {
-            since = agent.quietSince
-        } else {
-            since = snapshot.generatedAt > 0 && agent.idleSeconds > 0
-                ? snapshot.generatedAt - agent.idleSeconds : 0
-        }
         return NeedsYouAttributes.ContentState(
             // The row's own nickname, as the Mac sends it (the item's title
             // is the card's).
@@ -92,8 +89,15 @@ enum NeedsYouActivityRule {
             slug: Cast.character(for: agent),
             kind: kindWord(.decision),
             work: work(for: agent, in: snapshot),
-            since: since,
+            since: rowSince(agent, in: snapshot),
             sessionId: item.sessionId)
+    }
+
+    /// The moment the row went quiet, the Mac's `content_state` rule.
+    private static func rowSince(_ agent: Agent, in snapshot: Snapshot) -> Double {
+        if agent.quietSince > 0 { return agent.quietSince }
+        return snapshot.generatedAt > 0 && agent.idleSeconds > 0
+            ? snapshot.generatedAt - agent.idleSeconds : 0
     }
 
     /// The card for a run waiting on picks. Bound to a live row it wears

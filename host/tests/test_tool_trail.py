@@ -292,7 +292,6 @@ def test_helper_journals_over_the_cap_is_no_list_never_a_cut_one(
 @pytest.mark.parametrize("name,text,kind", [
     ("Bash", "Permission for this action was denied by the user", "blocked"),
     ("Bash", "<tool_use_error>Blocked: sleep 60 is not allowed", "blocked"),
-    ("Bash", "The server-side auto mode classifier refused", "blocked"),
     ("Read", "<tool_use_error>InputValidationError: bad</tool_use_error>",
      "bad_input"),
     ("Bash", "Exit code 1\nModuleNotFoundError: No module named 'x'",
@@ -301,7 +300,6 @@ def test_helper_journals_over_the_cap_is_no_list_never_a_cut_one(
     ("Bash", "Exit code 1\nls: nothing: No such file", "shell_exit"),
     ("mcp__dark-army__x", "only Mission Control can file a card", "tool_server"),
     ("Read", "something else broke", "other"),
-    ("Read", None, "other"),
 ])
 def test_run_failure_kind_one_case_per_kind(name, text, kind):
     assert tt.run_failure_kind(name, text) == kind

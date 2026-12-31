@@ -150,22 +150,67 @@ _TOKEN_SHAPES = tuple(re.compile(p) for p in (
     r"(?i)\bBearer\s+[A-Za-z0-9._~+/=-]{8,}",
 ))
 # A keyword inside `client_secret` or `AUTH_TOKEN` starts after the `_` / `-`,
-# which the lookbehind allows. A joined-up name (`clientSecret`,
-# `awsSecretAccessKey`, `AWSSecretKey`) is one to six words, then a capitalised
-# keyword: case tells it from `mytoken`, so only the first alternative ignores
-# case, never the whole pattern. The words and the `_suffix` parts are capped,
-# or a long `token_token_…` is read again from every keyword in it, which is
-# quadratic. A bare `key` is never a keyword, only the compound forms, and
-# neither is `pass` (`pass: 12`).
+# which the lookbehind allows. A joined-up name (`clientSecret`, `clientSECRET`,
+# `awsSecretAccessKey`, `AWSSecretKey`) is one to six words, then a keyword in
+# any capitals: each word takes its lower-case run whole (possessive), so what
+# follows it starts with a capital and `mytoken` is left alone. The words and the
+# `_suffix` parts are capped, or a long `token_token_…` is read again from every
+# keyword in it, which is quadratic. A bare `key` is never a keyword, only the
+# compound forms, and neither is `pass` (`pass: 12`).
+_KEY_OF = r"(?:private|secret|access|auth|signing|encryption)"
+_NAME = (
+    r"(?:(?i:" + _KEY_OF + r"[_-]key|password|passwd|pwd|secret|token|api[_-]?key)"
+    r"|" + _KEY_OF + r"(?:Key|KEY)"
+    r"|(?:[A-Z]?[a-z0-9]++|[A-Z]+(?=APIKey|[A-Z][a-z])){1,6}?"
+    r"(?i:secret|token|password|passwd|pwd|api[_-]?key|" + _KEY_OF + r"key))"
+    r"[sS]?(?:[_-][A-Za-z0-9]+){0,8}+")
+# A quote as JSON inside a string writes it: `"`, `\"` or `\\\"`.
+_QUOTE = r"\\{0,3}[\"']"
+# The start of another `name:` that has a value of its own, on the same line. A
+# quote in front counts only with one behind it: `"token: a b"` is a quoted value.
+# An `=` counts with a value straight after it or a space on both sides, or the
+# padding of `Hunter2Pwd=` would read as a name and leave the secret.
+_WHOLE_NAME = r"(?:[A-Za-z0-9]++[_-]){0,8}" + _NAME
+_NEXT_NAME = (r"(?:" + _QUOTE + _WHOLE_NAME + _QUOTE + r"|" + _WHOLE_NAME
+              + r"(?:" + _QUOTE + r")?)(?:[ \t]*:[ \t]*|[ \t]+=[ \t]*|=)"
+              r"(?!\\{0,3}[\"'](?:[\s,;&)}\]>]|$))(?!\\(?!\\{0,2}[\"']))"
+              r"(?=[^\w\s]{0,4}\w)"
+              r"[^\s=,;&|)}\]>]")
+_CLOSER = r"[)\]}>.,;:!?|&`*]"
+
+
+def _quoted(n: int) -> str:
+    """A quoted value: up to the same quote with the same backslashes, or the
+    end of the line. A quote behind one more backslash belongs to the value,
+    unless another name follows before the next quote: a value ending in a
+    backslash (`"C:\" token="x"`) must not take the next value's opening quote."""
+    shut = r"(?P=slash%d)(?P=quote%d)" % (n, n)
+    return (r"(?P<slash%d>\\{0,3})(?P<quote%d>[\"'])" % (n, n)
+            + r"(?:(?!(?<!\\)" + shut + r")"
+            r"(?!" + shut + r"[^\n\"']*?(?<![A-Za-z0-9])" + _NEXT_NAME + r")"
+            r"[^\n])*+(?:" + shut + r")?")
+
+
+# What is glued onto a mark an earlier rung left goes with it, quoted or not.
+# Punctuation or a quote that closes something around the mark does not: a text
+# is cleaned again at the press, and a mark on its own must survive that.
+_GLUED = (
+    r"(?:(?!(?:" + _CLOSER + r"|" + _QUOTE + r"){0,8}+(?:\s|$)"
+    r"|" + _CLOSER + r"++" + _QUOTE + r"|" + _QUOTE + _CLOSER
+    + r"|" + _NEXT_NAME + r")"
+    r"(?:(?<![)}>,;])" + _quoted(1) + r"|[^\s\"']++))*+")
+# Never the next name as the value: in `pwd: token: abc` the value is `abc`, and
+# in `clientSECRET: (password: abc)` too, whatever opens in front of the name.
 _KEYWORD = re.compile(
-    r"(?<![A-Za-z0-9])"
-    r"((?i:(?:private|secret|access|auth|signing|encryption)[_-]key"
-    r"|password|passwd|pwd|secret|token|api[_-]?key)"
-    r"|(?:private|secret|access|auth|signing|encryption)Key"
-    r"|(?:[A-Z]?[a-z0-9]++|[A-Z]+(?=APIKey|[A-Z][a-z])){1,6}?(?:Secret|Token|Password|Passwd|Pwd|ApiKey|APIKey"
-    r"|(?:Private|Secret|Access|Auth|Signing|Encryption)Key))"
-    r"([sS]?)((?:[_-][A-Za-z0-9]+){0,8}+)([\"']?)(\s*[:=]\s*)"
-    r"((?i:\[secret removed\])[^\s\"']*+|\"[^\"\n]*\"?|'[^'\n]*'?|[^\s\"']+)")
+    r"(?<![A-Za-z0-9])(" + _NAME + r")((?:" + _QUOTE + r")?)(\s*[:=]\s*)"
+    r"(?![^A-Za-z0-9\s\"'\\]{0,3}" + _NEXT_NAME + r")"
+    r"(?P<value>(?i:\[secret removed\])" + _GLUED
+    # `password= x` may be a name and its value or a padded secret and a word:
+    # both go, unless the word opens another field.
+    + r"|[^A-Za-z0-9\s\"'\\]{0,3}" + _WHOLE_NAME + r"=[ \t]+"
+    r"(?!(?:" + _QUOTE + r")?" + _WHOLE_NAME + r"(?:" + _QUOTE + r")?[ \t]*[:=])"
+    r"(?:" + _quoted(3) + r"|[^\s\"'=][^\s\"']*+)"
+    + r"|" + _quoted(2) + r"|[^\s\"']+)")
 # Closing punctuation after the mark is no secret: `{token: [secret removed]}`
 # is already clean and keeps its bracket.
 _PLACEHOLDER = re.compile(r"\[secret removed\][)\]}>.,;:!?|&*`]*|<[^<>\s]*>")
@@ -323,10 +368,10 @@ def redact(text, *, root: str = "", home: str = "", known_secrets=()) -> tuple:
         count += n
 
         def keyword(m):
-            if _PLACEHOLDER.fullmatch(m.group(6).strip("\"'")):
+            if _PLACEHOLDER.fullmatch(m.group("value").strip("\\\"'")):
                 return m.group(0)
             keyword.n += 1
-            return "".join(m.group(i) for i in range(1, 6)) + SECRET_MARK
+            return "".join(m.group(1, 2, 3)) + SECRET_MARK
         keyword.n = 0
         out = _KEYWORD.sub(keyword, out)
         count += keyword.n

@@ -383,6 +383,8 @@ async def test_queued_ending_is_told_once(world, monkeypatch, case):
         assert lost == [] and bodies == ["dev1"]
         # A phone that cannot be buzzed: the Mac says it instead.
         monkeypatch.setattr(relay, "push_token", lambda did: None)
+        # The label is not asked: the question is open, so this is told.
+        d._session_states["s1"]["state"] = "working"
         gate, held = await held_lane(d)
         with steering.calling(caller):
             await d.answer_question("s1", "q1", 1)

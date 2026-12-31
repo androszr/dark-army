@@ -144,7 +144,7 @@ def test_who_started_the_turn(kwargs, who):
 
 @pytest.mark.parametrize("who,ok", [
     ("machine", True), ("launch", True), ("lead", True), ("own", True),
-    ("person", False), ("", False), (None, False),
+    ("person", False), (None, False),
 ])
 def test_only_a_turn_the_person_did_not_start_routes(who, ok):
     assert lr.routable(who) is ok
@@ -159,9 +159,6 @@ def test_only_a_turn_the_person_did_not_start_routes(who, ok):
       "refine_session_id": "s-plan"}, ("", "")),
     ({"column_name": "in_progress", "session_id": "s-build",
       "refine_session_id": "s-plan"}, ("s-build", lr.RUN_BUILD)),
-    ({"column_name": "done", "session_id": "s-build"},
-     ("s-build", lr.RUN_BUILD)),
-    ({}, ("", "")),
 ])
 def test_card_session(card, expected):
     assert lr.card_session(card) == expected

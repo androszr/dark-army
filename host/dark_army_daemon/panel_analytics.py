@@ -20,6 +20,7 @@ import math
 import re
 from typing import Optional
 
+from . import cost_breakdown
 from .analytics import clean_props
 from .refusals import CODES as _REFUSAL_CODES
 
@@ -31,7 +32,7 @@ PANEL_SCREENS = (
     "terminals", "terminals_git", "comm", "history", "reports", "library_plans",
     "library_knowledge", "library_rules", "library_magpie",
     "autopilot", "autopilot_lessons", "scouting", "agents", "test_machines",
-    "other", "chief_queue",
+    "costs", "other", "chief_queue",
 )
 RAILS = ("inbox", "agents", "map", "hidden", "chief_queue")
 SCREEN_VIA = ("click", "key", "palette", "dashboard", "inbox", "banner",
@@ -110,9 +111,9 @@ REASONS = ("refused", "conflict", "too_large", "rate", "server", "no_answer",
 #: The kind of refusal (`refusals.CODES`), plus `none` for a non-409.
 REFUSAL_CODES = _REFUSAL_CODES + ("none",)
 COMM_SURFACES = ("mac", "phone")
-#: The Chief Agent's four phrases after Status & next, listed on "/"
+#: The Chief Agent's five phrases after Status & next, listed on "/"
 #: (`chief.CHIEF_CHIPS`, pinned by `test_comm_rules.py`).
-CHIEF_CHIP_KEYS = ("go", "fix", "leads", "lineup")
+CHIEF_CHIP_KEYS = ("waiting", "go", "fix", "leads", "lineup")
 
 #: The kinds of line Dark Army types itself that a chat folds
 #: (`CommChat.FoldKind`, pinned by `test_comm_fold.py`).
@@ -252,7 +253,9 @@ PANEL_EVENTS: dict = {
         "typed": bool, "codes": (0, 20)},
     "setting_changed": {"setting": IDENTIFIER, "control": _set(CONTROLS),
                         "on": bool,
-                        "where": _set(("settings", "view_menu", "needs_you"))},
+                        "where": _set(("settings", "view_menu", "needs_you")),
+                        "choice": _set(("score", "epic", "name", "added",
+                                        "project"))},
     "settings_question_answered": {"question": _set(SETTINGS_QUESTIONS),
                                    "answer": _set(SETTINGS_ANSWERS)},
     "panel_request_failed": {"kind": IDENTIFIER, "write": bool,
@@ -301,6 +304,13 @@ PANEL_EVENTS: dict = {
         "ring": _set(("working", "waiting", "failing", "asleep")),
         "where": _set(("dashboard", "map_full")),
         "tab": _set(("main", "extra", "none"))},
+    # A row, a range or a way out pressed on the Costs page. Words from
+    # closed lists only, never an amount or a name.
+    "costs_pressed": {
+        "verb": _set(("open", "range", "card", "history")),
+        "level": _set(("role", "item")),
+        "role": _set(cost_breakdown.ROLES),
+        "range": _set(cost_breakdown.RANGES)},
     # A press on the dashboard's strip, its ▾ lists or its three lists
     # (`plans/2026-12-21-denser-dashboard.md`); enums only.
     "dashboard_item_pressed": {

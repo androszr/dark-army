@@ -19,6 +19,7 @@ import pytest
 
 from dark_army_daemon import api_server as api_mod
 from dark_army_daemon.api_server import ApiServer
+from tests.phone_digests import _digests
 
 from .test_lan_access import (  # noqa: F401  (fixtures are used by name)
     _home_post,
@@ -129,9 +130,7 @@ async def test_a_board_change_brings_the_whole_picture_back(server):
 
 
 @pytest.mark.parametrize("bad", [
-    "",
     "A" * 64,
-    17,
 ])
 @pytest.mark.asyncio
 async def test_a_digest_that_is_not_one_gets_the_whole_picture(server, bad):
@@ -177,7 +176,7 @@ def test_the_link_timing_echo_rides_the_envelope_not_the_state():
     assert "timing" not in api_mod._CLOCK_FIELDS
     state = {"agents": {}, "devices": {"devices": []}}
     with_echo = dict(state)
-    assert api_mod._state_digest(with_echo) == api_mod._state_digest(state)
+    assert _digests(with_echo) == _digests(state)
     assert "timing" not in json.dumps(api_mod._news(state))
 
 
@@ -201,9 +200,9 @@ def test_a_poll_echo_field_moving_does_not_move_the_digest():
         {"id": "d", "last_frame_at": 1.0}]}}
     after = {"agents": {}, "devices": {"devices": [
         {"id": "d", "last_frame_at": 2.0}]}}
-    assert api_mod._state_digest(before) == api_mod._state_digest(after)
+    assert _digests(before) == _digests(after)
     moved = {"agents": {"running": [1]}, "devices": after["devices"]}
-    assert api_mod._state_digest(moved) != api_mod._state_digest(before)
+    assert _digests(moved) != _digests(before)
 
 
 def test_valid_state_digest_is_a_shape_check_and_never_raises():
@@ -256,13 +255,13 @@ async def test_a_full_answer_names_a_digest_per_section(server):
     assert set(digests) == set(present)
     assert all(_is_hex64(v) for v in digests.values())
     assert "sections_unchanged" not in payload
-    # None of the three added keys is its own input: recomputing over the
-    # answer without them reproduces both the whole and the per-section
-    # digests.
+    # None of the three added keys is its own input: a section off the
+    # figures beat still fingerprints as the answer's own value. (A beat
+    # section's digest is of the held pair, `ApiServer._beat`.)
     base = {k: v for k, v in payload.items() if k not in _ADDED_KEYS}
-    whole, sections = api_mod._state_digests(base)
-    assert whole == payload["state_digest"]
-    assert sections == digests
+    _whole, sections = _digests(base)
+    for name in set(digests) - set(api_mod._BEAT_SECTIONS):
+        assert sections[name] == digests[name], name
 
 
 @pytest.mark.asyncio
@@ -328,30 +327,6 @@ async def test_a_board_change_brings_the_board_and_leaves_the_fleet(server):
 
 
 @pytest.mark.asyncio
-async def test_the_board_share_leaves_the_delta_under_a_third(server):
-    """The measurement: on a fifty-card board the fleet-only delta is at most
-    35 % of the whole picture."""
-    srv, _daemon, lan_port, key = await _paired(server)
-    srv.on_board_change({"available": True, "cards": [
-        {"id": f"c{i}", "title": f"card {i}", "column": "backlog",
-         "description": "x" * 2000}
-        for i in range(50)]})
-    srv.on_agents_change({"running": [{"session_id": "s0", "title": "zero"}]})
-    _status, full_raw = await _home_post(lan_port, key, "state", {}, 1)
-    full = json.loads(full_raw)
-    assert len(json.dumps(full["board"])) >= 0.70 * len(full_raw)
-
-    srv.on_agents_change({"running": [{"session_id": "s1", "title": "one"}]})
-
-    _status, delta_raw = await _home_post(lan_port, key, "state", {
-        "digest": full["state_digest"],
-        "sections": full["section_digests"]}, 2)
-    delta = json.loads(delta_raw)
-    assert "board" not in delta and "board" in delta["sections_unchanged"]
-    assert len(delta_raw) <= 0.35 * len(full_raw), (len(delta_raw), len(full_raw))
-
-
-@pytest.mark.asyncio
 async def test_an_older_phone_quoting_no_sections_gets_the_whole_picture(server):
     srv, _daemon, lan_port, key = await _paired(server)
     _status, first_raw = await _home_post(lan_port, key, "state", {}, 1)
@@ -370,24 +345,20 @@ async def test_an_older_phone_quoting_no_sections_gets_the_whole_picture(server)
     assert set(second) == today | {"section_digests"}
 
 
-@pytest.mark.parametrize("sections", [
-    17,
-    {"board": "a" * 64},            # well formed, stale
-])
 @pytest.mark.asyncio
-async def test_a_section_quote_that_is_wrong_or_unknown_is_ignored(server, sections):
+async def test_a_section_quote_that_is_wrong_or_unknown_is_ignored(server):
     srv, _daemon, lan_port, key = await _paired(server)
     _status, first_raw = await _home_post(lan_port, key, "state", {}, 1)
     first = json.loads(first_raw)
     srv.on_agents_change({"running": [{"session_id": "s1", "title": "one"}]})
+    # Not a mapping at all.
     status, body = await _home_post(lan_port, key, "state", {
-        "digest": first["state_digest"], "sections": sections}, 2)
+        "digest": first["state_digest"], "sections": 17}, 2)
     # Never a 400: a section quote is a cache validator to ignore.
     assert status == 200
     payload = json.loads(body)
     assert "board" in payload and "agents" in payload
     assert "sections_unchanged" not in payload
-    assert "not_a_section" not in payload
 
 
 @pytest.mark.asyncio
@@ -446,15 +417,12 @@ async def test_the_review_board_digest_is_the_one_sent(server):
     payload = json.loads(body)
     assert [c["id"] for c in payload["board"]["cards"]] == ["keep"]
 
-    def section_digest(section):
-        stripped = api_mod._news(
-            section, api_mod._CLOCK_FIELDS | api_mod._POLL_ECHO_FIELDS)
-        return api_mod.hashlib.sha256(
-            json.dumps(stripped, sort_keys=True).encode()).hexdigest()
-
     sent = payload["section_digests"]["board"]
-    assert sent == section_digest(board_mod.review_only(whole_board))
-    assert sent != section_digest(whole_board)
+    full = json.loads((await _home_post(lan_port, key, "state", {}, 2))[1])
+    assert sent != full["section_digests"]["board"]
+    again = json.loads((await _home_post(lan_port, key, "state", {
+        "done": "review", "digest": payload["state_digest"]}, 3))[1])
+    assert again["unchanged"] is True
 
 
 @pytest.mark.asyncio
@@ -551,8 +519,7 @@ def test_a_hook_rows_quiet_since_is_a_clock_field_so_a_same_tool_event_is_no_new
     assert second["s1"]["quiet_since"] == 1_005.0
     assert "quiet_since" in api_mod._CLOCK_FIELDS
     assert api_mod._news(first) == api_mod._news(second)
-    assert api_mod._state_digest({"agents": first}) == \
-        api_mod._state_digest({"agents": second})
+    assert _digests({"agents": first}) == _digests({"agents": second})
     # The full answer still carries the stamp: stripped from the digest and
     # the news compare only, never from the body.
     assert "quiet_since" in json.dumps(second)

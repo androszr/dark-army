@@ -397,14 +397,7 @@ def _reprice_session(store: HistoryStore, session_id: str) -> Optional[float]:
     priced = 0.0
     any_priced = False
     for group in store.session_token_totals(session_id):
-        cost = pricing.cost_usd(
-            group.get("model"),
-            input_tokens=group.get("input_tokens") or 0,
-            output_tokens=group.get("output_tokens") or 0,
-            cache_read=group.get("cache_read") or 0,
-            cache_write_5m=group.get("cache_creation") or 0,
-            day=group.get("day"),
-        )
+        cost = pricing.turn_cost(group, provider=None)
         if cost is not None:
             priced += cost
             any_priced = True
@@ -412,6 +405,23 @@ def _reprice_session(store: HistoryStore, session_id: str) -> Optional[float]:
         return None
     store.set_estimated_cost(session_id, priced)
     return priced
+
+
+#: Sessions priced before 2026-12 counted an hour-long cache write at the
+#: five-minute rate. One pass, marked done, under a `mark:` name `prune`
+#: never sweeps.
+ESTIMATES_MARK = "mark:estimates_split_v1"
+ESTIMATES_BATCH = 100
+
+
+def _reprice_old_estimates(store: HistoryStore) -> None:
+    if store.scan_mark(ESTIMATES_MARK):
+        return
+    ids = store.estimated_session_ids()
+    for start in range(0, len(ids), ESTIMATES_BATCH):
+        for session_id in ids[start:start + ESTIMATES_BATCH]:
+            _reprice_session(store, session_id)
+    store.set_scan_mark(ESTIMATES_MARK, 1)
 
 
 def _project_dir(path: Path) -> str:
@@ -630,6 +640,9 @@ def scan(store: HistoryStore, projects_dir: Path = CLAUDE_PROJECTS_DIR,
     # existed. Cheap after the first fill: the remaining untitled rows have
     # no transcript and no generated name, and we do not invent one.
     summary["titles_filled"] = _apply_missing_titles(store, paths + extra)
+
+    if not left:
+        _reprice_old_estimates(store)
 
     if summary["turns_added"] or summary["compactions_added"] or summary["titles_filled"]:
         logger.info("Transcript scan: %s", summary)

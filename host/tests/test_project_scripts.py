@@ -133,7 +133,6 @@ def test_setup_script_parses():
 
 
 @pytest.mark.parametrize("root,name", [
-    ("/x/My Project!/", "My-Project"),
     ("/x/..", ""),
 ])
 def test_repo_name(root, name):

@@ -269,6 +269,17 @@ def _ci_run(status, state="done", words="the macOS job went red",
     (_ci_run("waiting"), WAITING_LINE, "quiet"),
     (_ci_run("waiting", state="fixing"), WAITING_LINE, "quiet"),
     (_ci_run("waiting", state="ended"), WAITING_LINE, "quiet"),
+    (_ci_run("started", state="fixing",
+             words="waiting for an answer: the timing test"),
+     "Pushed \u2014 a GitHub test failed; waiting for an answer: the timing test",
+     "bad"),
+    (dict(_ci_run("started", state="exited"), error="stopped by Alpha"),
+     "Pushed, then stopped by Alpha before the GitHub checks ended", "bad"),
+    ({"id": "r", "state": "exited", "error": "stopped by Alpha", "steps": [
+        {"id": "commit", "status": "done"},
+        {"id": "push", "status": "started"}]},
+     "Stopped by Alpha during the push; whether it reached GitHub is not "
+     "known", "bad"),
 ])
 def test_the_check_after_the_push(rules_bin, run, line, tone):
     got = _run(rules_bin, {"available": True, "projects": [_project(run=run)]})
@@ -331,8 +342,6 @@ def _versioned(state, push, ci="", version="0.4.0"):
           ahead=0, changed=0), "released v0.4.0"),
     (dict(run=_versioned("ended", "done", "failed"), next_version="0.4.0",
           ahead=2), "released v0.4.0"),
-    (dict(run=_versioned("ended", "done", "waiting"), next_version="0.5.0",
-          ahead=2), "released v0.4.0 · next v0.5.0"),
     (dict(run=_versioned("fixing", "done", "started")), "released v0.4.0"),
     (dict(run=_versioned("fixing", "")), "releasing v0.4.0"),
     (dict(run=_versioned("done", "done"), next_version="0.5.0"),

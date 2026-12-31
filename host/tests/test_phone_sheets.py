@@ -91,7 +91,7 @@ def test_one_sheet_and_one_full_screen_terminal():
                               "SettingsPages.swift"]
     # The composer links to the key's page ("Add a key"); Settings pushes by
     # state, not by link.
-    assert Counter(links) == Counter({"UsageView.swift": 2,
+    assert Counter(links) == Counter({"UsageView.swift": 3,
                                       "ComposerView.swift": 1})
 
 

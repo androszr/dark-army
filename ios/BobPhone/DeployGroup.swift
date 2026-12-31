@@ -417,6 +417,22 @@ enum DeployRules {
         run.steps.first { $0.id == id }
     }
 
+    /// A red GitHub check whose run waits for an answer.
+    private static func asking(_ run: DeployRun) -> Bool {
+        step(run, "ci")?.words.hasPrefix("waiting for an answer") == true
+    }
+
+    /// A Lead stopped the run (the daemon's `error`).
+    private static func stopped(_ run: DeployRun) -> Bool {
+        run.error.hasPrefix("stopped by")
+    }
+
+    /// Pushed, and the terminal ended with the checks not settled.
+    private static func unwatched(_ run: DeployRun) -> Bool {
+        let ci = step(run, "ci")?.status ?? ""
+        return run.state == "exited" && (ci.isEmpty || ci == "started")
+    }
+
     /// What the newest deploy run says, in one line; nil with no run.
     static func runLine(_ run: DeployRun) -> String? {
         guard !run.id.isEmpty else { return nil }
@@ -438,7 +454,15 @@ enum DeployRules {
                     + "it is tried again by itself for up to a day"
             }
             if ci?.status == "started" && running(run) {
+                if asking(run) {
+                    return "Pushed — a GitHub test failed; " + (ci?.words ?? "")
+                }
                 return "Pushed — following the GitHub checks…"
+            }
+            if unwatched(run) {
+                return "Pushed, then "
+                    + (stopped(run) ? run.error : "its terminal closed")
+                    + " before the GitHub checks ended"
             }
             return "Deployed" + (push?.words.isEmpty == false ? " — \(push!.words)" : "")
         }
@@ -458,7 +482,19 @@ enum DeployRules {
         case "done":
             return "Finished without a push — open the review run to read why"
         case "exited":
-            return "The deploy's terminal closed before it finished"
+            if !stopped(run) {
+                return "The deploy's terminal closed before it finished"
+            }
+            // A push under way, or a commit settled with no push line yet,
+            // may have reached GitHub.
+            let pushing = push?.status ?? ""
+            let committed = commit?.status ?? ""
+            if pushing == "started" || (pushing.isEmpty
+                    && (committed == "done" || committed == "skipped")) {
+                return "S" + run.error.dropFirst() + " during the push; "
+                    + "whether it reached GitHub is not known"
+            }
+            return "Not pushed — " + run.error
         case "ended":
             return "Ended"
         default:
@@ -473,8 +509,10 @@ enum DeployRules {
             let ci = step(run, "ci")?.status
             if ci == "failed" { return .bad }
             if ci == "waiting" { return .quiet }
-            if ci == "started" && running(run) { return .working }
-            return .good
+            if ci == "started" && running(run) {
+                return asking(run) ? .bad : .working
+            }
+            return unwatched(run) ? .bad : .good
         }
         switch run.state {
         case "reviewing", "fixing": return .working

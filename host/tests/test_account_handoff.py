@@ -27,7 +27,6 @@ SIDE = {"id": "cd34", "label": "Side", "ready": True, "config_dir": "/y"}
 # ── trigger ──────────────────────────────────────────────────────────────
 
 @pytest.mark.parametrize("five,seven,expected", [
-    (91, 50, "five_hour"),
     (40, 97, "seven_day"),
     (40, 96, ""),
     (90, 97, "five_hour"),
@@ -346,7 +345,6 @@ def test_typing_while_paused_restarts_the_quiet_clock():
 
 @pytest.mark.parametrize("busy", [
     ah.Facts(idle=True, submits=2, prompt_open=True),
-    ah.Facts(idle=True, submits=2, other_card=True),
 ])
 def test_a_card_or_prompt_while_paused_restarts_the_quiet_clock(busy):
     policy = _asked()

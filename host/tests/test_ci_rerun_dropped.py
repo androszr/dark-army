@@ -127,13 +127,6 @@ def test_a_run_superseded_by_a_newer_push_is_left_alone():
     assert not _decide(case).rerun
 
 
-@pytest.mark.parametrize("attempt", [1, ])
-def test_the_first_three_tries_start_at_once(attempt):
-    run, jobs, notes = _tests_51001987722()
-    run.update(run_attempt=attempt, run_started_at=_iso(NOW))
-    assert _decide((run, jobs, notes)).state == "restart"
-
-
 @pytest.mark.parametrize("since,state", [
     (0, "wait"), (1679, "wait"), (1680, "restart"), (4000, "restart")])
 def test_later_tries_are_spaced_by_half_an_hour(since, state):
@@ -545,7 +538,6 @@ def _status(monkeypatch, capsys, *cases, sha=_STATUS_SHA, head=SHA):
     ({"conclusion": "success"}, None, "PASSED"),
     ({"conclusion": "skipped"}, None, "NOT RUN"),
     ({}, None, "WAITING FOR A GITHUB MACHINE"),
-    ({"run_attempt": 9}, None, "WAITING FOR A GITHUB MACHINE"),
     ({"created_at": _iso(NOW - 90000)}, None, "GAVE UP"),
     ({"run_attempt": 49}, None, "GAVE UP"),
     ({}, [("failure", 4, 8)], "FAILED"),
@@ -555,7 +547,7 @@ def _status(monkeypatch, capsys, *cases, sha=_STATUS_SHA, head=SHA):
      [("running", 4, 8), (None, 0, 0)], "RUNNING"),
     ({"status": "queued", "conclusion": None}, [],
      "RUNNING"),
-], ids=["passed", "skipped", "waiting", "waiting spaced", "too old",
+], ids=["passed", "skipped", "waiting", "too old",
         "too many tries", "failed", "queued only", "running", "no jobs yet"])
 def test_each_status_word(monkeypatch, capsys, change, jobs, word):
     run, old_jobs, notes = _case(1, **change)

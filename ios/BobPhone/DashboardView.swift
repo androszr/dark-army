@@ -63,12 +63,17 @@ enum DashboardRules {
         ]
     }
 
-    /// The spend tile: the live fleet's cost, its burn rate when said.
-    static func spend(_ figures: FleetFigures) -> (value: String, line: String) {
-        let value = figures.costUsd.map { String(format: "$%.2f", $0) } ?? "—"
-        var line = figures.costUsd == nil ? "not measured yet" : "live sessions"
-        if let rate = figures.costUsdHour { line = String(format: "$%.0f/h now", rate) }
-        return (value, line)
+    /// The day's spend row: the Mac's own figure and what kind of figure it
+    /// is. Nil where the Mac sends none.
+    static func spendRow(_ spend: SpendSection) -> (title: String, detail: String)? {
+        guard spend.available else { return nil }
+        let title: String
+        if let usd = spend.todayUsd {
+            title = "Spend today, \(CostRules.dayMoney(usd))"
+        } else {
+            title = spend.counting ? "Spend today" : "Spend today, not priced"
+        }
+        return (title, spend.counting ? CostRules.stillCounting : CostRules.listPricesShort)
     }
 
     /// What a Lead Agents session is on: its title with the `[Lead]:`
@@ -221,6 +226,7 @@ struct DashboardView: View {
     /// The full Needs you list, pushed on this tab.
     @State private var showingInbox = false
     @State private var showingMac = false
+    @State private var showingCosts = false
     @State private var quickOpen = false
     /// The stage of the road pressed open, in a sheet of its own; and the
     /// card pressed there, opened once that sheet has gone.
@@ -265,6 +271,9 @@ struct DashboardView: View {
         }
         .navigationDestination(isPresented: $showingMac) {
             YourMacView(client: client, part: .constant(nil), reports: true)
+        }
+        .navigationDestination(isPresented: $showingCosts) {
+            CostsView(client: client)
         }
         .navigationDestination(isPresented: $quickOpen) {
             QuickDecisionsView(client: client)
@@ -566,6 +575,11 @@ struct DashboardView: View {
                         title: UsageWords.paceTitle(client.usage),
                         detail: limits.isEmpty ? "No limit has been read yet." : limits,
                         opens: { PhoneRouter.shared.openUsage(on: .dashboard) })
+                if let spend = DashboardRules.spendRow(snapshot.spend) {
+                    LookRow(symbol: "dollarsign", title: spend.title, detail: spend.detail,
+                            opens: snapshot.board.costsSupported
+                                ? { showingCosts = true } : nil)
+                }
                 if let mac {
                     LookRow(symbol: "desktopcomputer", title: mac.title, detail: mac.detail,
                             opens: { showingMac = true },

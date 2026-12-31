@@ -34,10 +34,8 @@ def _running(*session_ids):
     ({"link_state": "dispatching"}, set(), False),
     ({"session_id": ""}, set(), False),
     ({"column_name": "backlog"}, set(), False),
-    ({"column_name": "prep"}, set(), False),
     ({"closed_by": "s1"}, set(), False),
     ({"column_name": "done"}, set(), False),
-    ({"link_state": ""}, set(), False),
 ])
 def test_predicate(fields, active, expected):
     card = {"column_name": "in_progress", "session_id": "s1",

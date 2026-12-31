@@ -89,7 +89,7 @@ def cause_of(text: str, origin: str = "", meta: bool = False,
         return "peer"
     if text.startswith(chief.BRIEFING_HEAD + " from Dark Army"):
         return "briefing"
-    if text.startswith(chief._MILESTONE_HEAD):
+    if text.startswith(chief._MILESTONE_HEADS):
         return "milestone"
     if _queue_answered(text):
         return "queue_answer"
@@ -203,14 +203,7 @@ def _empty_cell() -> dict:
 
 
 def _price(row) -> Optional[float]:
-    write_5m, write_1h = row["cache_write_5m"], row["cache_write_1h"]
-    if write_5m is None or write_1h is None:
-        write_5m, write_1h = row["cache_creation"] or 0, 0
-    return pricing.cost_usd(
-        row["model"], input_tokens=row["input_tokens"] or 0,
-        output_tokens=row["output_tokens"] or 0,
-        cache_read=row["cache_read"] or 0, cache_write_5m=write_5m,
-        cache_write_1h=write_1h, day=row["day"])
+    return pricing.turn_cost(row, provider=None)
 
 
 def fold(wakes, turns, compactions, day: str) -> dict:

@@ -272,8 +272,8 @@ def _on_tool_start(hook: dict, seen: dict) -> dict:
         msg["agent_id"] = str(helper)
     if not is_ask_user_question(tool):
         return msg
-    # A dialog's words exist nowhere else in time: the transcript records the
-    # asking turn only once it has been answered, so they ride this message.
+    # A dialog's words may exist nowhere else in time: the transcript can
+    # record the asking turn late, so they ride this message.
     asked = questions_from_tool_input(
         _hook_get(hook, "tool_input", "toolInput", default=None),
         str(_hook_get(hook, "tool_use_id", "toolUseId") or ""),
@@ -366,7 +366,11 @@ _PEER_RE = re.compile(
 
 #: How a line Dark Army itself puts into a session opens. Nobody typed it.
 _OWN_PROMPTS = ("BRIEFING from Dark Army", "AUTOPILOT:", "ANALYTICS REVIEW ",
-                "Goal thread: ", "From Dark Army, for the card")
+                "Goal thread: ", "From Dark Army, for the card",
+                "Quiet time is over",
+                "From Dark Army, about the deploy you pressed",
+                "From Dark Army, a note from ",
+                "From Dark Army, the answer from ")
 
 
 def _is_own_prompt(text: str) -> bool:

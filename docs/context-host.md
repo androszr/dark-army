@@ -42,6 +42,7 @@ its submodules, and the session state model. `board.py`, `dispatch.py` and
   first), stamped onto every message in `_with_common`; an unkeyed message is
   turned away (`enrollment.py`). It does **not** start the daemon: if nothing
   is listening it exits 0 and the event is dropped.
+  One spawn it may rewrite: `docs/agents.md`, *Own-terminal builders*.
 
   **The pid walk is memoised per session.** `_session_pid_cached` keeps the
   answer under `~/.dark-army/hook-pids/` (0600 in a 0700 dir,
@@ -247,7 +248,10 @@ its submodules, and the session state model. `board.py`, `dispatch.py` and
     forward. `AGENTS_PUSH_MIN_INTERVAL_SECONDS` floors pushes; only a full
     one (key moved, `FULL_PUSH_INTERVAL_SECONDS`) reconciles. `_flush`
     builds one `_Frame` (one `state()`, each key serialised once), derives
-    the review board and renders variants lazily; the socket push builds once. Queues are bounded (`SSE_CLIENT_QUEUE_MAX`, 8): overflow
+    the review board and renders variants lazily; the socket push builds once
+    per push. Held: the board per card (`held_board.py`); also
+    `process_table.py`, `stall_watch.py`. Queues are bounded
+    (`SSE_CLIENT_QUEUE_MAX`, 8): overflow
     drops the oldest and puts a **whole** frame.
 
     **`?sections=changed` is the opt-in that keeps an unchanged *section* off
@@ -352,8 +356,8 @@ its submodules, and the session state model. `board.py`, `dispatch.py` and
     `available: false` are never cached, and `generated_at` is the
     computation's time.
 
-    **The dashboard's three loopback-only reads**: the `spend` section
-    (`spend_today.py`; `daily_report` priced at API rates, composed on the
+    **The dashboard's reads**: the `spend` section, on every picture
+    (`spend_today.py`; `daily_report` priced at list prices, composed on the
     executor beside `_vitals_refresh`, memoised 60 s; before the store opens,
     today's remembered figure marked `counting` when there is one, else
     `{"available": false}`) and `GET /api/vitals-history`, the last hour
@@ -368,8 +372,10 @@ its submodules, and the session state model. `board.py`, `dispatch.py` and
     second for its delta). A process's memory is the smaller of resident size
     and physical footprint (`process_memory.py`); the outside share is used
     memory minus Dark Army's (itself held at used), `null` when used is
-    unknown. `spend` is in `_LOOPBACK_ONLY_SECTIONS`; neither
-    route is on a sealed door, so process names never leave the Mac.
+    unknown. Neither
+    route is on a sealed door, so process names never leave the Mac. Where
+    the spend went is `GET /api/costs` and the sealed `costs` kind
+    (`cost_breakdown.py`, `daemon_costs.py`; `docs/sealed-reads-contract.md`).
 
     **The per-frame log pair is behind a switch**: `_log_broadcast` is DEBUG,
     the panel's `snapshot` line behind `Trace.verbose`
@@ -401,7 +407,8 @@ its submodules, and the session state model. `board.py`, `dispatch.py` and
     bot is gated by `relay.bot_grant_valid` instead, on every door it
     reaches (`docs/transport-contract.md`, *The bot's access is two
     grants*). `POST
-    /api/upload` is LAN-only with its own body rule (`_lan_body_rule`);
+    /api/upload` is LAN-only with its own body rule (`_lan_body_rule`),
+    `dictate` voice clips too;
     `/api/action`'s cap is pinned. The sealed `state` read's `unchanged:
     true` and `sections_unchanged` are **present keys**,
     not omissions. No key,
@@ -456,7 +463,7 @@ its submodules, and the session state model. `board.py`, `dispatch.py` and
     never `hook.sock`); on CLI 2.1.278 `:*` misses a URL and a quoted URL,
     a `?` or a pipe into `python3` is denied, so the brief forbids pipes.
     Never bare `Read` or `Bash(curl:*)`. The brief curls
-    `/api/state/pretty` (`_route`, loopback only; SSE stays one line):
+    `/api/state/pretty` (`_state_pretty`, loopback only; SSE stays one line):
     `/api/state` is one line `Read` refuses whole. `/api/board?card=`
     carries no plan; `plan_path` is read in place. **The identity is the
     terminal**: `mission.json` (`paths.MISSION_PATH`, private,
@@ -569,6 +576,8 @@ its submodules, and the session state model. `board.py`, `dispatch.py` and
     the enrolled root, failing closed on an empty key and on an empty ledger.
     There is **no "missing key means allowed" grace**;
     `install_notify_script()` rewrites the handler on every launch.
+
+    A picture takes the held parse, a gate never (`paths.ledgers_held`).
 
     **The most damaging bug available here is the walk-up.** Dark Army's own state
     folder `~/.dark-army` and its old-name link `~/.bob-companion` carry
@@ -878,7 +887,10 @@ A row kept after its tab vanished publishes `tab_gone` (*A Grok turn outlives it
   (`set_limit_resume`, on by default; `test_limit_resume.py`). A Review &
   merge reviewer it will not carry on in time is closed by its identity check
   and its card requeued (`daemon_review_limits.py`; `docs/card-worktrees.md`,
-  *Review and merge*).
+  *Review and merge*). Quiet time's carry-on line (`daemon_quiet_time.py`,
+  steering kind `quiet_resume`) takes the same path into a session it paused
+  and is not a ninth; quiet time itself holds every other row of this list
+  (`docs/quiet-time.md`, `quiet_time.py`).
   An autopilot wake (`_type_goal_wake`, `docs/context-board.md`, *Goals
   and autopilot*) is not a ninth either: it is the goal card's own START at
   work, typed only into the pilot Dark Army started for a running goal, only

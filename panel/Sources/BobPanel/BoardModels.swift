@@ -2233,6 +2233,9 @@ struct Board: Decodable, Equatable {
     /// A version marker: this daemon carries `board_speed_up_stop`. Absent
     /// from an older one, so Stop is drawn absent rather than inert.
     var speedUpStopWritable = false
+    /// Quiet time, composed by the daemon, and whether it takes the presses.
+    var quietTime = QuietTime()
+    var quietTimeWritable = false
     /// Whether Dark Army will start the head of a project's queue by itself. Drives
     /// a queued card's *wording*, not a button: "Dark Army will start it when the
     /// files are free" against "press Start when the files are free".
@@ -2496,6 +2499,8 @@ struct Board: Decodable, Equatable {
         case mergeTrips = "merge_trips"
         case speedUp = "speed_up"
         case speedUpStopWritable = "speed_up_stop_writable"
+        case quietTime = "quiet_time"
+        case quietTimeWritable = "quiet_time_writable"
         case doneClearToken = "done_clear_token"
         case doneViewToken = "done_view_token"
         case doneScopes = "done_scopes"
@@ -2576,6 +2581,8 @@ struct Board: Decodable, Equatable {
         mergeTrips = c.value(.mergeTrips, [])
         speedUp = c.value(.speedUp, [])
         speedUpStopWritable = c.value(.speedUpStopWritable, false)
+        quietTime = c.value(.quietTime, QuietTime())
+        quietTimeWritable = c.value(.quietTimeWritable, false)
     }
 
     init() {}
@@ -2591,9 +2598,11 @@ struct QueueLine: Decodable, Equatable {
     var queueLimit = 0
     var taken = 0
     var places = 0
+    /// Queued cards that only wait on others; `queued` does not count them.
+    var waiting = 0
 
     enum CodingKeys: String, CodingKey {
-        case project, root, queued, taken, places
+        case project, root, queued, taken, places, waiting
         case queueLimit = "queue_limit"
     }
 
@@ -2605,16 +2614,19 @@ struct QueueLine: Decodable, Equatable {
         queueLimit = c.value(.queueLimit, 0)
         taken = c.value(.taken, 0)
         places = c.value(.places, 0)
+        waiting = c.value(.waiting, 0)
     }
 
     init(project: String = "", root: String = "", queued: Int = 0,
-         queueLimit: Int = 0, taken: Int = 0, places: Int = 0) {
+         queueLimit: Int = 0, taken: Int = 0, places: Int = 0,
+         waiting: Int = 0) {
         self.project = project
         self.root = root
         self.queued = queued
         self.queueLimit = queueLimit
         self.taken = taken
         self.places = places
+        self.waiting = waiting
     }
 }
 

@@ -103,7 +103,7 @@ final class CommCompletionTests: XCTestCase {
         CommCompletionItem(name: label, detail: "line", phrase: key)
     }
 
-    private var fivePhrases: [CommCompletionItem] {
+    private var sixPhrases: [CommCompletionItem] {
         CommRules.chiefChips.map { phrase($0.label, key: $0.key) }
     }
 
@@ -114,10 +114,20 @@ final class CommCompletionTests: XCTestCase {
                        ["Status & next", "/compact", "/status", "/clear", "/cost"])
         XCTAssertEqual(CommComplete.merged(phrases: some, commands: commands, query: "Status").map(\.name),
                        ["/status", "Status & next", "/compact", "/clear", "/cost"])
-        let many = CommComplete.merged(phrases: fivePhrases, commands: commands, query: "")
+        let many = CommComplete.merged(phrases: sixPhrases, commands: commands, query: "")
         XCTAssertEqual(many.count, 8)
-        XCTAssertEqual(many.prefix(5).map(\.phrase), ["status", "go", "fix", "leads", "lineup"])
-        XCTAssertEqual(many.suffix(3).map(\.name), ["/compact", "/status", "/clear"])
+        XCTAssertEqual(many.prefix(6).map(\.phrase),
+                       ["status", "waiting", "go", "fix", "leads", "lineup"])
+        XCTAssertEqual(many.suffix(2).map(\.name), ["/compact", "/status"])
+        // A command a phrase already names is listed once, as the phrase,
+        // so it is sent and never only put in the field.
+        let waiting = [phrase("/waiting", key: "waiting")]
+        let commanded = ["/waiting", "/review"].map(command)
+        let part = CommComplete.merged(phrases: waiting, commands: commanded, query: "wa")
+        XCTAssertEqual(part.map(\.name), ["/waiting", "/review"])
+        XCTAssertEqual(part.first?.phrase, "waiting")
+        XCTAssertEqual(CommComplete.merged(phrases: waiting, commands: commanded, query: "waiting"),
+                       part, "typed in full, still the phrase and never the command")
     }
 
     @MainActor
@@ -134,17 +144,17 @@ final class CommCompletionTests: XCTestCase {
         var publishes: [[CommCompletionItem]] = []
         let watch = model.$items.dropFirst().sink { publishes.append($0) }
         defer { watch.cancel() }
-        model.update(text: "/", caret: 1, phrases: fivePhrases) { _, _ in [] }
+        model.update(text: "/", caret: 1, phrases: sixPhrases) { _, _ in [] }
         XCTAssertFalse(model.isOpen, "nothing is shown before the read")
         try await settled(model)
-        XCTAssertEqual(model.items, fivePhrases)
+        XCTAssertEqual(model.items, sixPhrases)
         XCTAssertEqual(publishes.count, 1, "phrases and commands arrive together")
     }
 
     @MainActor
     func testAFileWordNeverShowsThePhrases() async throws {
         let model = CommCompletionModel()
-        model.update(text: "@a", caret: 2, phrases: fivePhrases) { _, _ in
+        model.update(text: "@a", caret: 2, phrases: sixPhrases) { _, _ in
             [CommCompletionItem(name: "a.py", detail: "")]
         }
         try await settled(model)
@@ -165,9 +175,9 @@ final class CommCompletionTests: XCTestCase {
         model.update(text: "/", caret: 1) { _, _ in [] }
         try await Task.sleep(for: .milliseconds(200))
         XCTAssertFalse(model.isOpen)
-        model.update(text: "/", caret: 1, phrases: fivePhrases) { _, _ in [] }
+        model.update(text: "/", caret: 1, phrases: sixPhrases) { _, _ in [] }
         try await settled(model)
-        XCTAssertEqual(model.items, fivePhrases)
+        XCTAssertEqual(model.items, sixPhrases)
     }
 
     @MainActor

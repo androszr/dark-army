@@ -155,6 +155,8 @@ class AnalyticsReviewMixin:
     async def _analytics_review_pass(self, now: Optional[float] = None) -> str:
         """One decision. Returns `"sent"`, or the reason nothing was sent (also
         kept in `_analytics_review_last_skip`). Starts nothing."""
+        if self._quiet_hold():
+            return self._review_skip("other", "quiet time")
         now = time.time() if now is None else float(now)
         day = ar.local_day(now)
         self._expire_analytics_review_window(now)

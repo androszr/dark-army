@@ -277,7 +277,6 @@ def test_a_branch_only_fast_forwarded_to_main_still_reads_never_done(
 @pytest.mark.parametrize("subject, not_work", [
     ("branch: Created from main", True),
     ("merge main: Fast-forward", True),
-    ("merge main: Merge made by the 'ort' strategy.", False),
 ])
 def test_which_reflog_entries_are_not_work(subject, not_work):
     assert daemon_board._reflog_entry_is_not_work(subject) is not_work

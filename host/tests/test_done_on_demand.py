@@ -10,6 +10,7 @@ serves the whole column separately to a client that asks.
 """
 
 import asyncio
+import contextlib
 import json
 import urllib.error
 import urllib.request
@@ -19,6 +20,8 @@ import pytest_asyncio
 
 from dark_army_daemon import api_server as api_mod
 from dark_army_daemon import board as board_mod
+from dark_army_daemon import dispatch
+from dark_army_daemon import paths
 from dark_army_daemon.api_server import ApiServer
 from dark_army_daemon.board import BoardStore
 from dark_army_daemon.daemon import BobDaemon
@@ -187,6 +190,38 @@ def test_state_done_review_narrows_only_the_board(daemon_with_board):
 
 
 # --- the on-demand read ---------------------------------------------------
+
+def test_the_archive_asks_once_per_folder_and_once_for_shared_sessions(
+        daemon_with_board, tmp_path, monkeypatch):
+    daemon, store = daemon_with_board
+    roots = [str(tmp_path / "one"), str(tmp_path / "two")]
+    entries = []
+    for i in range(12):
+        card, _ = store.create({"title": "c%d" % i, "project": "p",
+                                "root": roots[i % 2]})
+        _close(store, card["id"], "shared" if i < 2 else "sess-%d" % i)
+        entries.append({"card_id": card["id"], "root": roots[i % 2],
+                        "at": 2.0, "dispatched_at": 1.0, "reading": {
+                            "turns": 30, "tokens_k": 100, "live": False}})
+    ledger = tmp_path / "run-health.json"
+    ledger.write_text(json.dumps({"version": 1, "entries": entries}))
+    monkeypatch.setattr(paths, "RUN_HEALTH_PATH", ledger)
+    with monkeypatch.context() as off:
+        off.setattr(dispatch, "normalise_memo", contextlib.nullcontext)
+        unremembered = daemon.done_archive_cards()["cards"]
+
+    resolved, asked = [], []
+    resolve, by_session = dispatch._normalise_root, store.by_session
+    monkeypatch.setattr(dispatch, "_normalise_root",
+                        lambda root: resolved.append(root) or resolve(root))
+    monkeypatch.setattr(store, "by_session",
+                        lambda sid: asked.append(sid) or by_session(sid))
+    cards = daemon.done_archive_cards()["cards"]
+
+    assert cards == unremembered and len(cards) == 12
+    assert [resolved.count(root) for root in roots] == [1, 1]
+    assert asked == []
+
 
 def test_the_archive_comes_back_in_the_snapshots_own_shape(daemon_with_board):
     """A client splices these into `board.cards`, so they must be the frame's

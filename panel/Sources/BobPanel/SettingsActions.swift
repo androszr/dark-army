@@ -380,7 +380,10 @@ final class SettingsActions {
     }
 
     func sendPick(action: String, value: SettingsRow.SendValue) {
-        PanelUsage.shared.settingChanged(action, control: .pick)
+        // A sort pick is counted with the order chosen.
+        var choice: String?
+        if action == "set_board_sort", case .string(let name) = value { choice = name }
+        PanelUsage.shared.settingChanged(action, control: .pick, choice: choice)
         // Counted anonymously when a person points the helpers at the local
         // model (the surface, never the model's name).
         if action == "set_helpers_local_model", case .string(let picked) = value,
@@ -501,6 +504,8 @@ final class SettingsActions {
         // Whether a Lead may commit on main is the person's alone.
         if case .toggle("set_fast_track", _) = row.kind { return false }
         if case .toggle("set_factory_fixes", _) = row.kind { return false }
+        // And whether a deploy may repair and push by itself.
+        if case .toggle("set_deploy_repairs", _) = row.kind { return false }
         switch row.kind {
         case .toggle(let action, let isOn):
             sendToggle(action: action,

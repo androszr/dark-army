@@ -28,6 +28,7 @@ ACTIONS = {
     "answer_burst": {"type": NEVER},
     "steer": {"type": NEVER},
     "limit_resume": {"type": NEVER},
+    "quiet_resume": {"type": NEVER},
     "account_handoff": {"ask": NEVER, "spawn": NEVER, "close": NEVER},
 }
 
@@ -69,6 +70,7 @@ INTERRUPTED_WORDS = {
     "answer_burst": "typing an answer",
     "steer": "typing into it",
     "limit_resume": "carrying a session on after its usage limit",
+    "quiet_resume": "carrying a session on after quiet time",
     "account_handoff": "handing a session to another account",
 }
 

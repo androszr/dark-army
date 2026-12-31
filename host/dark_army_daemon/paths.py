@@ -13,6 +13,8 @@ were not — the directory was world-readable and ``history.db`` inside it was
 within reach of any other account on it.
 """
 
+import contextlib
+import contextvars
 import json
 import logging
 import os
@@ -23,6 +25,32 @@ import time
 from pathlib import Path
 
 logger = logging.getLogger("dark-army")
+
+
+#: On while a picture is being drawn: the three ledgers (`enrollment`,
+#: `devices`, `relay`) then answer from the parse they hold, without a `stat`.
+_LEDGERS_HELD = contextvars.ContextVar("ledgers_held", default=False)
+
+
+def ledgers_are_held() -> bool:
+    return _LEDGERS_HELD.get()
+
+
+@contextlib.contextmanager
+def ledgers_held(on: bool = True):
+    """Answer the ledgers from what is held in memory, for this block.
+
+    For what is **drawn**, never for a gate: a held answer can be behind the
+    file. One synchronous block, with no ``await``, no task and no timer
+    inside — a task or a ``call_later`` copies the context and would keep the
+    switch on after the block has ended. ``on=False`` reads afresh inside a
+    held block.
+    """
+    token = _LEDGERS_HELD.set(bool(on))
+    try:
+        yield
+    finally:
+        _LEDGERS_HELD.reset(token)
 
 
 def running_under_pytest() -> bool:
@@ -167,6 +195,10 @@ LOOP_READINGS_PATH = STATE_DIR / "loop-readings.json"
 # Crew check's grades ledger (`crew_check.py`, docs/maintenance-runs.md): card
 # ids, skill and brief digests and repo paths, so the private ring.
 CREW_GRADES_PATH = STATE_DIR / "crew-grades.json"
+# The own-terminal builder trial (`builder_trial.py`, docs/agents.md): session
+# ids and card folder names, so the private ring. A missing or damaged file
+# reads as a new trial.
+BUILDER_TRIAL_PATH = STATE_DIR / "builder-trial.json"
 # The local model's ledger (local_usage.py): one entry per local session and
 # helper call, the figures the dashboard draws and the last speed test. Model
 # names, token counts and card ids, so it is in _PRIVATE_FILES; a missing or
@@ -253,6 +285,10 @@ REVIEW_MERGE_STATE_PATH = STATE_DIR / 'review-merge.json'
 # the private ring below; a missing or damaged file reads as nothing paused.
 # Not in the nightly backup: losing it only forgets a pause.
 MERGE_TRIP_PATH = STATE_DIR / 'merge-trip.json'
+#: Quiet time (`docs/quiet-time.md`): the one record, and the hook's per-session
+#: notes (who was paused, who has a pass).
+QUIET_TIME_PATH = STATE_DIR / 'quiet-time.json'
+QUIET_SESSIONS_DIR = STATE_DIR / 'quiet-sessions'
 # The board's project strip (daemon_board.py, `set_board_project_shown`): the
 # enrolled roots a person added with + and the ones they removed with ×, so the
 # strip says what they chose across a restart. Project roots, so 0600 in the
@@ -320,6 +356,10 @@ MAINTENANCE_PATH = STATE_DIR / "maintenance.json"
 # which spells the record's place itself).
 FULL_RUNS_PATH = STATE_DIR / "full-runs.jsonl"
 FULL_RUN_LOG_PATH = STATE_DIR / "full-run.log"
+# The tests that fail only on a busy Mac and the merges a suite stopped
+# (`tools/flaky_list.py`, `tools/landing_check.py`, which spell both).
+FLAKY_TESTS_PATH = STATE_DIR / "flaky-tests.json"
+MERGE_STOPS_PATH = STATE_DIR / "merge-stops.jsonl"
 
 # The other Macs that run our tests (machine_link.py, `docs/testing-machines.md`):
 # the person's list, what each has shown, one line a run; and a folder a
@@ -482,7 +522,9 @@ DASHBOARD_MEMORY_NAME = "dashboard-memory.json"
 #: matter. It holds every project path and the full text of every instruction
 #: anybody queued on the board.
 _PRIVATE_FILES = (MAINTENANCE_PATH.name, FAST_TRACKS_PATH.name,
+                  QUIET_TIME_PATH.name,
                   FULL_RUNS_PATH.name, FULL_RUN_LOG_PATH.name,
+                  FLAKY_TESTS_PATH.name, MERGE_STOPS_PATH.name,
                   # The other Macs that run tests: addresses, card ids.
                   TEST_MACHINES_PATH.name, TEST_MACHINES_STATE_PATH.name,
                   TEST_MACHINE_RUNS_PATH.name,
@@ -514,6 +556,8 @@ _PRIVATE_FILES = (MAINTENANCE_PATH.name, FAST_TRACKS_PATH.name,
                   # Crew check's grades (crew_check.py): card ids, digests
                   # and repo paths, the same ring.
                   "crew-grades.json",
+                  # The own-terminal builder trial (builder_trial.py).
+                  "builder-trial.json",
                   # Dark Army's frozen run-health readings (run_health.py): card
                   # ids, project roots and counts, so the same ring.
                   "run-health.json",
@@ -743,6 +787,8 @@ def ensure_state_dir() -> Path:
             _restrict(SHUNT_LEDGER_DIR, 0o700)
         if TEST_MACHINES_DIR.exists():
             _restrict(TEST_MACHINES_DIR, 0o700)
+        if QUIET_SESSIONS_DIR.exists():
+            _restrict(QUIET_SESSIONS_DIR, 0o700)
         if REVIEW_RUNS_DIR.exists():
             _restrict(REVIEW_RUNS_DIR, 0o700)
         if BACKUPS_DIR.exists():

@@ -35,6 +35,13 @@ number, and `_reconcile_deploy` works the road out again when a reading moved,
 so one frame carries both. **A reading that cannot tell is never a 0**: `known`
 is false and `note` says why (not read yet, not a git project, could not be
 read, not on a branch, no remote set, not on its main branch), drawn as a dash.
+A project published from a separate copy (no remote at all, and a GitHub page
+in its Deploy setting, `docs/deploy.md`) reads **Public on <owner/repo>** when
+it is marked Public and **On <owner/repo>** otherwise, in place of *no remote
+set*; `known` stays false.
+A project on its main branch whose push is held because its setting only
+matches a remote by address (the reading's `address_only`) reads **The page
+may have work this folder lacks**, also with `known` false.
 Another branch's cards are never listed. A block's age is the time since the
 card landed. While a deploy runs the cards stay. It is never the slowest stage:
 when to deploy is the person's choice. `landed` and `finished` still feed the
@@ -118,8 +125,8 @@ whose column changed; empty previous is a baseline). A move glides a tile over
 newest first). Moves seen in the first second or while hidden are stamped 0.
 
 **On the phone's doors too.** `fleet_activity` is in `_OMITTABLE_SECTIONS` and
-**not** in `_LOOPBACK_ONLY_SECTIONS` (those four are `spend`, `setting_asks`,
-`model_router`, `local_split`), so both sealed `state` reads carry it and name
+**not** in `_LOOPBACK_ONLY_SECTIONS` (those four are `setting_asks`,
+`model_router`, `local_split`, `test_machines`), so both sealed `state` reads carry it and name
 it in `section_digests` / `sections_unchanged`. It holds station ids and labels,
 tool names, call `seq` and `end`, counts and hand-off words: no clock, path,
 command or key. Size: at most `MAX_CALLS_PER_SESSION` (8) calls a live session,

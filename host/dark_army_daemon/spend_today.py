@@ -10,8 +10,9 @@ Composed on the snapshot executor (`BobDaemon._spend_refresh`), never on the
 loop — the report is a `history.db` scan — and memoised for
 `SPEND_MEMO_SECONDS`. Before the store is open the section is
 the last figure it composed for today (`spend-last.json`) or
-`{"available": False}`. Loopback-only (`api_server._LOOPBACK_ONLY_SECTIONS`):
-the phone's Live Activity and its `fleet_figures` are untouched.
+`{"available": False}`. It rides every picture, the phone's included, so the
+phone's Spend today is the Mac's number; the costs page
+(`daemon_costs.py`) says where it went.
 """
 
 from __future__ import annotations

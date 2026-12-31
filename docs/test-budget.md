@@ -1,15 +1,21 @@
 # The test budget
 
 The number of tests, and the time they take, only go down. A change takes out
-at least as many tests, and at least as much test time, as it adds, in each of
+at least as many tests, and at least as much test time, as it adds (but for the
+capped tenth of time below), in each of
 the suites: host, panel and phone, and `other`, every test file outside those
 three by its name. `tools/suite_budget.py` holds the rule.
 
 ## The rule
 
 A change is red when, in any suite, it adds more cases than it removes, or
-more reference seconds than it removes. The total, and any room under a limit,
-do not matter. There is no margin.
+more reference seconds than it removes, past the 10% below. The suite's total,
+and any room under a limit, do not matter. The number of tests gets no margin.
+
+What is worth adding is what `.claude/skills/buildidea/references/good-tests.md`
+says: a test that fails when the thing it names breaks. A card's new tests are
+proven by somebody else (`docs/agents.md`, *Test proof*); taking out a weak new
+one always settles it.
 
 - A case is one test as it runs: a table row counts. A loop over a list written
   out in the test's file, with a check in its body, counts every entry after the
@@ -48,13 +54,60 @@ do not matter. There is no margin.
   At a merge the first parent is always there, so there it is red, as it is
   wherever git cannot say what changed.
 
+## The 10% on time
+
+A card may be over in time by up to a tenth of the time that the test files it
+changes already took, by the price list of the comparison commit, but never by
+more than 5 seconds. A new file adds nothing to that, so a card with only new
+test files gets no tenth. Time only: a test too many is red as before, no test
+is dropped or skipped, and no limit moves.
+
+All such overruns together stay under **10 s for the host, 5 s for the panel,
+5 s for the phone and none for `other`**. A change may be over by the smallest
+of its tenth, 5 s and what is left. Inside that, the check is green and says
+`test budget: host: 1.01 s over, inside the 10% (2.68 s); 6.2 of 10 s used`.
+Over it, the whole sum is owed as before, with a
+`test budget: only 0.39 s over is allowed here (...)` line.
+
+**The running total** is a git note, `refs/notes/test-time`, on each commit a
+merge check judged: `{suite: [over, used]}`, where `over` is the change's net
+seconds and `used` is the earlier `used` plus `over`, never below 0. Time taken
+out pays it back. A raise the person allowed counts as 0. A change is judged
+against the nearest note on the first-parent line of its comparison commit, so
+a merge that never landed is never read. No note, or one that cannot be read,
+means no tenth.
+
+- **Who writes:** the source gate (`landing`), the whole host run
+  (`budget_watch.py`) and the Swift time rule, only in a detached merge commit,
+  only for a suite that passed and only where time is judged. A later one
+  overwrites its suite's figure. A merge's note is also written on the branch's
+  tip, so a suite a repeated check skips keeps what it measured: that figure is
+  charged to the total in full, also past what is left by then, and is never red
+  by itself. A tenth that
+  was used and cannot be written down is red.
+- **A train** notes each card's commit in turn, so the next card sees what the
+  one before used. Its joint runs are judged as one change: one tenth, one cap.
+- **A suite that ran again** states its own figure, `0.00` too, ending in
+  `measured in this run`; that line replaces what the source gate said. A
+  figure the gate took from an earlier check says so.
+- **The card** carries those lines after a merge: in a train every card does,
+  worded as the cards tested together, and a suite that was not run adds up
+  the gate's line for each card. The log's trim keeps them.
+- **A ratchet** leaves the total alone. Taking tests out pays it back.
+- **Other machines.** Notes are not pushed or fetched, so another Mac and
+  GitHub have no tenth; GitHub only prints time, and a run on another Mac is
+  judged here by `card`.
+- **`card`** on a branch reads main's tip and says what the merge will say; it
+  writes nothing. Edits on main itself get no tenth.
+- A commit on main by hand has no note; the nearest earlier one counts.
+
 ## The files
 
 All under `host/tests/budget/`.
 
 | File | Holds |
 |---|---|
-| `budget.json` | per suite: `promise` (27 Dec 2026), `ceiling` and `seconds`. It changes only at a ratchet, never in an ordinary card |
+| `budget.json` | per suite: `promise` (27 Dec 2026), `ceiling`, `seconds` and `merge_minutes`. It changes only at a ratchet, never in an ordinary card (a listed flaky test's removal lowers `ceiling`) |
 | `times.json` | reference seconds of each host function over 0.05 s and of each Swift class, the flat rate for the rest, and the case counts of computed tables |
 | `retire_next.json` | what could go next, rows that run the same lines as one that stays, the dearest first |
 
@@ -101,10 +154,11 @@ until the person has pressed yes to it:
    “<card>”?", and under it the person's sentence and the agent's reason. A
    raise already allowed or already asked before this rule keeps working, and
    one whose question was lost is filed again.
-3. Only the person's press on **Yes, raise it** counts, or their own short
+3. Only the person's press on **Yes, raise it** counts, or their own
    answer in the Chief Agent's chat that Dark Army carried in itself
-   (`docs/chief-agent.md`, *A test limit in the chat*); never an answer to
-   several at once (`daemon_test_limits.py`). The merge check of that card is
+   (`docs/chief-agent.md`, *Risky ones*); never a group press or
+   bulk words; one confirming press may cover several, each spelled out
+   (`daemon_test_limits.py`). The merge check of that card is
    told of it by Dark Army, from its memory, in `DARK_ARMY_TEST_RAISES`. The
    check counts again: another branch, other tests, more of them, more time or a
    higher limit than was named is red. Editing a test's body keeps the yes; the
@@ -226,6 +280,73 @@ containment, approval or destruction (`suite_budget.GUARDS`) pays nothing either
 still be taken out. `suggest` is wider again (`NOT_OFFERED`) and never prints
 an id a push scanner would take for a key.
 
+## Tests that fail on a busy Mac
+
+A test that fails only because the Mac is busy is listed by
+`tools/flaky_list.py`, and taken out or, where it is protected, repaired.
+
+**A suspect** is a test red in a run with two waiting programs per core or more,
+or red in two builds. A build or a stopped merge counts only where the change
+under test touched neither the test's file nor a source file it names
+(`landing_check.the_cards_own`), and a card counts once however often it built
+or pressed to merge. "A file it names" here counts the docs and data files too,
+a fixture it names read for what it names. **A red counts only while the test reads as it did then:** its own text at the
+record's commit (a build, which names none: the card's merged tree, and main as
+it was at the run) against the text now. It is dropped where that cannot be
+said, and a suspect no record supports any more is removed. A change elsewhere
+does not drop it, so **a real fault that was since fixed can be listed**; the
+weekly card is where somebody reads each one. The records read are `overload-reruns.jsonl`,
+`merge-stops.jsonl` (a suite that stopped a merge, written by
+`landing_check.py`), `ship-runs.jsonl` and `full-runs.jsonl`, the last two
+joined to the load in `suite-runs.jsonl` (`load_most`).
+
+**`prove`** runs after a green night run, as its child, and waits for the load
+to fall under one per core before each suspect. Each runs three times alone
+through the merge check's own test line (the Mac window's tests are built
+first). One red is a real fault: it gets a Prep card of its own, and only a red
+newer than that verdict suspects it again. Green three times on the same test
+text puts it on the list **only where a red on a busy Mac is on record**; two
+builds alone leave it a suspect, as does anything else. At most ten a night,
+the busy ones first. Each entry says when, where, the load, protected or not,
+whether its name looks like a safety check (`suite_budget.GUARDS`: repair it,
+or say why it may go), and what goes with it: the test's own first sentence and
+the lines only it runs (the line record; *not measured* without one, and for a
+Swift test).
+
+The record is `~/.dark-army/flaky-tests.json` (0600).
+`python3 tools/flaky_list.py report` prints the list, the reason for each, and
+the merges a listed test stopped in the last 14 days, a test that failed again
+included; the night check's line in Settings says the count. Newly proven tests
+make one Prep card, at most one a week and one open at a time, holding as many
+rows as its prompt takes and leaving the rest for the next. An edited test
+leaves the list and starts again: it comes back only if it fails again. A
+proven or faulty test that is gone from the tree is marked taken out.
+
+**A listed test pays nothing** when it is taken out, is never offered by
+`suggest`, and lowers the ceiling as it goes: a change that takes out listed
+cases leaves `ceiling` that much lower. No automatic fix may edit
+`tools/flaky_list.py` (`factory_fix.never`).
+
+**The list started** on 30 December 2026 with 19 tests from past runs
+(`flaky_list.SEED`): seven taken out, eight protected ones made to wait for the
+thing itself, two already repaired before that day, and two
+(`test_an_app_that_finished_while_xcodebuild_hangs_ends_stuck`,
+`test_memory_over_the_limit_on_two_looks_ends_on_one_does_not`) kept unchanged
+and watched: each was red in one build and no cause was found.
+
+**Watched only, too:** `test_terminal_socket.py::test_the_sealed_paint_stays_under_the_frame_cap_in_order`
+failed in two builds with no busy Mac shown.
+
+**The Mac window's seconds are a list price**, not a clock: most of its
+classes stand at a placeholder of 0.004 s a test, and a whole run really takes
+about 620 s. Real prices would put it far over a limit only the person may
+raise, so the 30 December step left those prices as they were.
+
+**Minutes for a merge** stand beside the limits (`merge_minutes`): host 5.5,
+Mac 2.7, iPhone 16 to start. `ratchet` lowers one to the median of the last 20
+green merge checks and nothing raises one but the person: a rise in
+`budget.json` is red at a merge, and `settle` keeps the lower of two sides.
+
 ## How to take a test out
 
 1. `python3 tools/suite_budget.py card` says what the change adds and still
@@ -251,11 +372,11 @@ changed what the test asserts.
 |---|---|
 | `card` | this change's cost, early |
 | `check [--collect]` | each suite's count, ceiling and promise |
-| `landing --base <commit>` | the rule, one line a suite, exit 1 when red |
+| `landing --base <commit>` | the rule, one line a suite, exit 1 when red; writes the note in a merge check |
 | `ask-raise --suite S --reason "…" --asked "…"` | the wish for a higher limit the person asked for, for their press |
 | `suggest --cases N --seconds S` | tests that could go |
 | `suggest --refresh [--record <file>]` | rebuild `retire_next.json` from `tools/fault_check.py record` |
-| `ratchet [--times DUMP] [--panel-log L] [--phone-log L]` | new reference times and lower ceilings |
+| `ratchet [--times DUMP] [--panel-log L] [--phone-log L]` | new reference times, lower ceilings and lower merge minutes |
 | `opening` | the first limits, only while main has none |
 | `settle` | `budget.json` of a merge both sides changed it in |
 | `protected --since <commit>` | protected tests that are gone |

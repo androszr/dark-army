@@ -156,6 +156,7 @@ from . import (board_queue, goals, local_models, merges, router_models,
                plain_prompts, split_proxy, taste_canvas)
 from . import (agents_poll, channel_server, grok_leader, origin, ptyhost,
                terminal_app)
+from . import paths, quiet_time
 
 logger = logging.getLogger("dark-army.dispatch")
 
@@ -1427,6 +1428,11 @@ def speed_up_applies(card: dict) -> bool:
             and str(card.get("kind") or "") not in ("scout", goals.KIND_GOAL))
 
 
+#: Added to a Start in a project without the page on what a good test is
+#: (`good_tests_missing`, set by the daemon beside `skill_missing`).
+GOOD_TESTS_ORDERS = plain_prompts.GOOD_TESTS_ORDERS
+
+
 def start_prompt(card: dict) -> str:
     """The prompt a Start session opens with.
 
@@ -1461,7 +1467,10 @@ def start_prompt(card: dict) -> str:
     tail = f"\n\n{taste}" if taste else ""
     path = str(card.get("plan_path") or "").strip()
     if path and card.get("skill_missing"):
+        # The written orders carry the rule about tests already.
         return preamble + plain_prompts.build_orders(path) + tail
+    if card.get("good_tests_missing"):
+        tail = "\n\n" + GOOD_TESTS_ORDERS + tail
     if not path:
         return preamble + str(card.get("prompt") or "") + tail if preamble or tail \
             else str(card.get("prompt") or "")
@@ -1775,7 +1784,10 @@ def implement_batch_prompt(cards: list) -> str:
             + " after each card")
     if cards and cards[0].get("skill_missing"):
         head = "\n".join(plain_prompts.batch_build_head(n))
-    return "\n".join([head, "", batch_blocks(cards)])
+    parts = [head, "", batch_blocks(cards)]
+    if cards and cards[0].get("good_tests_missing"):
+        parts += ["", GOOD_TESTS_ORDERS]
+    return "\n".join(parts)
 
 
 #: The head of the block `objective_block` appends. Two newlines in front
@@ -2338,6 +2350,14 @@ def rubric_orders(plan_rubric=None) -> str:
     return " ".join(parts)
 
 
+#: The new tests come first in every review, packed or not.
+NEW_TESTS_ORDERS = (
+    "Read this change's new and changed tests first, those reported NOT PROVEN "
+    "before the others: a weak one (green with the behaviour it names broken, "
+    "a check of wording or source text, a fixed wait) is a FIX, to repair or "
+    "take out, never an older or protected test. That finding is never a "
+    "reason for STOP.")
+
 #: The review helper's lead: it only reads, and answers through the channel.
 REVIEW_PREAMBLE = (
     "You are reviewing one Dark Army board card's branch. Change no files. "
@@ -2373,6 +2393,7 @@ def review_prompt(card: dict, *, branch: str, trunk: str, worktree: str,
         "line of your answer must be `VERDICT: SHIP` or `VERDICT: STOP — "
         "<the reason in a few words>`, then the review itself. Use no "
         "bob-tldr or bob-actions blocks.")
+    parts.append(NEW_TESTS_ORDERS)
     parts.append(rubric_orders(plan_rubric))
     return "\n".join(parts)
 
@@ -2589,6 +2610,7 @@ def review_merge_prompt(card: dict, *, branch: str, trunk: str,
         "other way round). Where it conflicts, keep what both sides meant, "
         "and commit the merge on the card branch. ")
     answer = (
+        NEW_TESTS_ORDERS + " "
         "Commit the fixes on the card branch with real messages and leave "
         "the folder clean. "
         + (LANDING_TEST_ORDERS if landing_runs_all
@@ -2713,6 +2735,7 @@ def review_batch_prompt(items: list, *, branch: str, trunk: str,
         f"FIX finding on the branch ({branch}) in this folder, and end each "
         "fix commit's message with a line `Repairs: <id8>` naming the card "
         "it repairs. Commit every fix and leave the folder clean. "
+        + NEW_TESTS_ORDERS + " "
         + LANDING_TEST_ORDERS
         + "When the project's packages are missing from this folder, restore "
         "them first, exactly as its lockfile pins them; adding, removing or "
@@ -2741,7 +2764,8 @@ def review_batch_prompt(items: list, *, branch: str, trunk: str,
 
 
 async def spawn_local(root: str, argv: list, name: str, *,
-                      stamp: str = "", cwd: str = "") -> tuple:
+                      stamp: str = "", cwd: str = "",
+                      quiet_ok: bool = False) -> tuple:
     """Run `argv` on a terminal Dark Army itself owns (`ptyhost`), with
     `cwd=root`. Returns `(ok, detail, pid)`; the third element is the child's
     **own** pid, which is what lets the bind be an identity rather than a
@@ -2766,7 +2790,8 @@ async def spawn_local(root: str, argv: list, name: str, *,
     """
     if not argv:
         return False, "nothing to start", None
-    refusal = takeover_refusal(argv)
+    refusal = ((not quiet_ok and quiet_time.refusal(paths.QUIET_TIME_PATH))
+               or takeover_refusal(argv))
     if refusal:
         return False, refusal, None
     argv = offer_off_argv(argv)
@@ -2800,7 +2825,8 @@ def spawner(launcher: str):
 
 
 async def spawn_terminal_app(root: str, argv: list, name: str, *,
-                             stamp: str = "", cwd: str = "") -> tuple:
+                             stamp: str = "", cwd: str = "",
+                             quiet_ok: bool = False) -> tuple:
     """Run `argv` in a new Terminal.app window, or
     in a new tab of the window where `root` is already open.
     The same `(ok, detail, pid)` triple; the third element is the receipt the
@@ -2814,7 +2840,8 @@ async def spawn_terminal_app(root: str, argv: list, name: str, *,
     """
     if not argv:
         return False, "nothing to start", None
-    refusal = takeover_refusal(argv)
+    refusal = ((not quiet_ok and quiet_time.refusal(paths.QUIET_TIME_PATH))
+               or takeover_refusal(argv))
     if refusal:
         return False, refusal, None
     argv = offer_off_argv(argv)

@@ -136,6 +136,9 @@ def load() -> dict:
     fails closed (nothing is enrolled) rather than open.
     """
     global _cache
+    held = _cache[1]
+    if held is not None and paths.ledgers_are_held():
+        return held
     path = paths.ENROLLMENT_PATH
     rev = _revision(path)
     cached_rev, cached = _cache

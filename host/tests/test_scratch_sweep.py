@@ -523,6 +523,10 @@ def test_the_process_scan_answers_a_frozenset_holding_our_cwd():
 
 
 
+def _unlistable():
+    raise OSError("no process table")
+
+
 def test_one_process_psutil_cannot_list_is_skipped_not_the_whole_scan(monkeypatch):
     """macOS psutil raises a bare RuntimeError (`proc_pidinfo(PROC_PIDLISTFDS)
     ... syscall failed`) for some processes; that one is skipped, its cwd kept,
@@ -545,11 +549,14 @@ def test_one_process_psutil_cannot_list_is_skipped_not_the_whole_scan(monkeypatc
             return [type("F", (), {"path": p})() for p in self._files]
 
     procs = [_Proc("/odd", [], boom=True), _Proc("/fine", ["/fine/open.txt"])]
-    monkeypatch.setattr(sw.psutil, "process_iter", lambda: iter(procs))
+    monkeypatch.setattr(sw.process_table, "my_processes", lambda: iter(procs))
     held = sw.held_paths()
     assert held is not None
     assert os.path.realpath("/odd") in held
     assert os.path.realpath("/fine/open.txt") in held
+    # The processes cannot be listed at all: nothing may be deleted.
+    monkeypatch.setattr(sw.process_table, "my_processes", _unlistable)
+    assert sw.held_paths() is None
 
 # ── the daemon wiring ───────────────────────────────────────────────────────
 
@@ -1534,7 +1541,7 @@ def _projects(tmp_path, count):
 def test_the_checks_before_a_delete_do_not_scale_with_projects_times_ids(
         roots, tmp_path, monkeypatch):
     from dark_army_daemon import session_stats
-    monkeypatch.setattr(session_stats, "_RACY_FOLDER_NS", 0)
+    monkeypatch.setattr(session_stats, "_RACY_FOLDER_NS", -10**9)
     projects, _folders = _projects(tmp_path, 20)
     sids = frozenset(_sid() for _ in range(5))
     candidates = [_leftover(roots, 13 * HOUR) for _ in range(10)]
@@ -1547,12 +1554,63 @@ def test_the_checks_before_a_delete_do_not_scale_with_projects_times_ids(
         return real(path, *args, **kwargs)
 
     monkeypatch.setattr(os, "stat", counting)
-    s = _sweeper(roots, records=lambda ids, index:
+    s = _sweeper(roots, alive=lambda pid, provider=None: True,
+                 records=lambda ids, index:
                  session_stats.find_transcripts(ids, [projects], index))
+    # An ended session whose process still runs is searched for too.
+    s.note_ended(_sid(), 4242, "claude", "", "ended")
     s.run_pass(lambda: sids)
     assert not any(c.exists() for c in candidates)
-    # The pass's first search alone: nothing moved before any delete.
-    assert len(probes) == 20 * 5
+    # One look at each folder for the whole pass: nothing moved.
+    assert len(probes) == 20
+
+
+@pytest.mark.parametrize("case", ["no listing", "no search", "listed names",
+                                  "lands while listed", "changed just now"])
+def test_a_listing_is_as_careful_as_asking_by_name(tmp_path, monkeypatch, case):
+    from dark_army_daemon import session_stats
+    monkeypatch.setattr(session_stats, "_RACY_FOLDER_NS", -10**9)
+    projects, (folder,) = _projects(tmp_path, 1)
+    sid = _sid()
+    path = folder / (sid + ".jsonl")
+    asked, there, complete = [sid], True, True
+    if case == "listed names":
+        # A link to nowhere is listed and is no transcript; a name in other
+        # letters is one where the volume says so.
+        asked.append(_sid())
+        (folder / (asked[1] + ".jsonl")).symlink_to(tmp_path / "nowhere")
+        (folder / (sid.upper() + ".jsonl")).write_text("")
+        there = path.exists()                      # as the volume answers
+    elif case == "lands while listed":
+        os.utime(folder, (NOW - HOUR, NOW - HOUR))
+        listdir = os.listdir
+
+        def listing(where):
+            names = listdir(where)
+            if str(where) == str(folder):
+                path.write_text("")
+            return names
+
+        monkeypatch.setattr(os, "listdir", listing)
+    elif case == "changed just now":
+        # A file inside the folder's last timestamp step: the listing misses
+        # it and the folder's times do not say so.
+        monkeypatch.setattr(session_stats, "_RACY_FOLDER_NS", 3600 * 10**9)
+        path.write_text("")
+        listdir = os.listdir
+        monkeypatch.setattr(os, "listdir", lambda where: [
+            n for n in listdir(where) if n != path.name])
+    elif case == "no listing":
+        path.write_text("")
+        folder.chmod(0o100)
+    else:
+        folder.chmod(0o600)
+        there, complete = False, False
+    try:
+        answer = session_stats.TranscriptIndex().search(asked, [projects])
+    finally:
+        folder.chmod(0o700)
+    assert answer == ({sid: (str(path),)} if there else {}, complete)
 
 
 @pytest.mark.parametrize("change", ["file", "folder", "sid", "unsearchable"])
@@ -1639,7 +1697,7 @@ def test_a_running_session_no_list_shows_is_found_or_keeps_everything(
         _Proc(109, ["claude", "daemon", "run"], name="claude"),
         _Proc(110, ["/u/bin/claude", "--bg-pty-host", "x"], name="claude"),
     ]
-    monkeypatch.setattr(sw.psutil, "process_iter", lambda: iter(table))
+    monkeypatch.setattr(sw.process_table, "my_processes", lambda: iter(table))
     look = daemon_mod.BobDaemon()._scratch._unlisted
     assert look() == frozenset({other})
     # A crashed session's file under a pid since reused hides nothing.
@@ -1651,3 +1709,5 @@ def test_a_running_session_no_list_shows_is_found_or_keeps_everything(
     assert look() is None
     table[-1] = _Proc(108, [], name="claude")             # no arguments
     assert look() is None
+    monkeypatch.setattr(sw.process_table, "my_processes", _unlistable)
+    assert sw.claude_processes() is None

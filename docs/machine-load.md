@@ -97,14 +97,29 @@ taking `main` in conflicts with one, keep `main`'s side and fit the card to it.
 - **A far tray is empty space.** Every lazy stack costs something on every
   scrolled frame, however far away, and the board has one per epic tray. A
   tray of closed lines more than a screen away is `NearbyLines`' blank of
-  exactly its height. On a board of 796 cards and 105 epics, in instructions:
+  exactly its height. **A drawn tray stays while one project is chosen**, and
+  leaves otherwise: with one project the whole length down, up and down again
+  is 3,477 / 2,177 / 2,815 million instructions against 3,595 / 2,416 / 3,089
+  where trays leave; with all projects shown, kept trays made a long scroll
+  down 90,136 against 69,747 (30 Dec 2026, scratch builds). The Queue comes in
+  fives (`BoardQueueRow.trayLines`): a project's whole line in one step was
+  1,423, in fives 704. On a board of 796 cards and 105 epics, in instructions:
   opening Backlog 56% cheaper, clearing a search 54%, a scroll step 36%. The
-  Queue's lines too, but once drawn they stay: on a board of 828 cards with 20
+  Queue's lines too, but once drawn they stay, however many projects are
+  shown: on a board of 828 cards with 20
   queued, opening again cost 2,960 million instructions against 4,276 and
   switching project 3,937 against 6,000; leaving again made ten scroll steps
   2,845 against 2,283 (29 Dec 2026, scratch builds).
-- **A custom layout answers for its alignment.** `BoardBeside` returns nil;
-  SwiftUI's default measured the whole Board to answer.
+- **The board's type stays short.** Every view property is spliced into one
+  nested generic type, which the Swift runtime reads from its name at the first
+  opening: 175,898 letters made that opening 8,445 million instructions against
+  6,835 before the redesign (30 Dec 2026, 828 cards, lines, one project). Six
+  `AnyView` boundaries in `BoardView` make it 2,786 letters and the opening
+  6,790 to 6,831. A wrapped place always holds the same type.
+  `BoardVisibleTests` holds the length under 20,000.
+- **A custom layout answers for its alignment.** `BoardBeside` and
+  `ShipLayout` return nil; SwiftUI's default measured the whole Board to
+  answer.
 - **A refused press waits for a change.** A held Review & merge press is tried
   again when its project moved, or after 60 seconds, not on every pass.
 - **Git is asked once per change.** The merge lanes remember branch tips by the
@@ -120,7 +135,136 @@ taking `main` in conflicts with one, keep `main`'s side and fit the card to it.
   30 times a second, 23% of the window's work.
 - **A closed Settings window is empty**, and the list published for Lead Agents
   is looked at 2 s after a setting moved but 15 s after any other live update.
+- **On the phone, a clock never stands around a list.** A `TimelineView`
+  that encloses a `List` whose rows hold clocks of their own locks SwiftUI's
+  layout on every update. How often it ticks does not matter: Needs you had
+  one 5 s clock, and with 11 made-up entries the tap took 10,199 ms and every
+  answer from the Mac 4,515 ms; with the clock beside the list the tap from
+  a drawn Dashboard took 168 ms and an answer 9 ms (30 Dec 2026, simulator,
+  optimised build). The clock stands
+  behind the list and writes state only when what it reads has changed
+  (`StandingWatch` in `NeedsYouView.swift`). A fixed start in place of `.now`
+  does not help. No page is an exception. Agents' one clock was a 10 s one and
+  its rows hold none but the line shown during a pull, and that was enough:
+  with 22 made-up agents, 11 s pulled and at rest took 32,726 million
+  instructions with the clock around the list and 336 million with it beside,
+  and an unchanged answer while pulled 2,228 and 25 million (31 Dec 2026,
+  simulator, optimised build; three fresh starts after, two before). The first time the line appears in a freshly
+  started app is still heavy, 3,268 million before and 2,350 after; a second
+  appearance took 2,378 and 232. That the rest is a one-off first draw is an
+  inference from those two readings, not profiled. A view body count does not
+  see this fault, so instructions are counted:
+  `PhoneInboxTests.testMixedListRendersAtAccessibilityXXXL` for an unchanged
+  answer on Needs you, and
+  `AgentsListDrawnTests.testAnAbandonedAgentAndAnAbandonedLeadReachADrawnRow`
+  for an Agents list pulled a second time.
+- **A quiet phone check-in is one short line.** Moving figures travel together
+  twice a minute and a board that did not change is not prepared again: under
+  300 bytes quiet, under 70,000 for one changed agent
+  (`test_phone_board_delta.py`; `docs/transport-contract.md`, *The figures
+  beat*).
+- **A long page builds what is near the screen, and asks about the whole board
+  once a pass, never once a row.** The phone's page for choosing cards built
+  all 615 rows and walked the board for each: with 615 cards in Prep, mounted
+  alone, it took over 3.5 s to open and about 1 s of main thread for a check-in
+  that changed nothing on it, against at most 140 ms to open and 30 ms a
+  check-in. Pushed over the real Board the same check-in costs about 100 ms
+  (1.1 s before), mostly the Board behind (30 Dec 2026, simulator, optimised
+  build; `BoardSelectView.swift`). Each row is redrawn only where its facts
+  changed. Held by counts, not a stopwatch:
+  `BoardStageScreenTests.testFourHundredCardsBuildOnlyWhatIsDrawnAndTheListEndsAtTheLast`
+  on the phone, not by `test_speed_rules.py`.
+- **A sort asks each row its question once, before sorting.** The phone's
+  Search asked both titles inside the sort's comparator: with 996 made-up
+  cards, about 40,000 times a letter. Asked once, a typed key went from 38 to
+  24 ms of the main thread and from 388 to 121 million instructions; *Show
+  all*, which now builds only the rows near the screen, from 592 ms and 1,004
+  rows to 41 ms and 15 (31 Dec 2026, simulator, optimised build, three fresh
+  starts). Held by counts, not a stopwatch:
+  `SearchRulesTests.testTitleMatchesComeFirstThenNewest` and
+  `TabsPicturesTests.testALockWhileTypingInSearch` on the phone.
 - **The panel suite is split and its windows stay hidden**, below.
+- **The phone's chat holds to the same rules** (30 Dec 2026). A message row
+  (`ChatRow`, `ios/BobPhone/CommChatView.swift`) is drawn again only when
+  something it shows changed, so **a new thing a row draws goes into
+  `ChatRowFacts`**; and its lights run on the phone's `LayerLoop` and rest
+  out of sight. Before, on a long made-up chat (Mac simulator, optimised
+  build, millions of instructions): a check-in that changed nothing 754, and
+  3,169 with earlier messages open; five seconds of an agent working with
+  nothing arriving 1,308; Chat to Queue and back 16,769. With both repairs:
+  202, 753, 298 and 3,779. Opening a chat and scrolling it did not get
+  faster. `ChatHoldsStillTests` counts the rows drawn and the clocks woken.
+
+- **The Mac's programs are listed through `process_table` alone.** psutil
+  holds the interpreter lock while macOS answers, so every other thread stood
+  still with it.
+- **A card that did not change is not prepared again for the panel**
+  (`held_board.py`): one card moved, one card encoded.
+- **A chore asks once per folder, never once per card or session.** Each
+  file question gives the interpreter lock away, so with busy helpers a
+  chore's cost is about its number of questions. The scratch sweep lists each
+  transcript folder once, the finished-cards list runs under the picture's
+  folder memory, and readiness walks a project only for a test file a rule
+  names.
+- **A memory never covers a check that decides whether something may run or be
+  deleted.** Readiness puts it round its card filter alone, not round the
+  script checks; the sweep's index lives for one pass and still asks by name.
+- **Two heavy chores never share a minute**: the timer chores (the scratch
+  sweep, a readiness measurement) take `_chore_turn`; a person's press never
+  does.
+- Before and after those three, one trial on made-up data in this Mac's
+  proportions (31 Dec 2026), back to back. The counts are the measure; seconds
+  with two busy helpers swung from run to run with the Mac's own load.
+
+  | Chore | File questions | Database reads | Seconds, quiet | Seconds, two busy helpers |
+  |---|---|---|---|---|
+  | transcript search, before | 103,115 | 0 | 0.38 | 25.6 (a twentieth of the folders) |
+  | after (two runs) | 9,397 | 0 | 0.26, 0.25 | 1.2, 3.2 |
+  | finished cards, 285 of 1,100, before | 7,411 | 292 | 0.07 | 19.5 |
+  | after | 118 | 8 | 0.03, 0.02 | 0.1, 8.4 |
+  | readiness of one project, before | 15,334 | 1 | 0.07 | 2.9 |
+  | after | 748 | 1 | 0.00 | 0.1, 3.1 |
+
+- **The wait for a card folder's setup script was measured and left alone.**
+  It shows in the CPU ledger (4.8% of busy stacks) because the ledger counts
+  what the kernel calls running, and a timed wait checks up to 20 times a
+  second: it uses 0.04 to 0.23% of a core, holds no lock, and with one or two
+  setups under two busy helpers the loop's lateness could not be told from
+  none. Judge a wait by processor time and lateness, not by its share.
+- **A freeze is written down**: `loop.late` (how late the daemon loop woke),
+  `lock.late` (the CPU sampler's own wait) and `loop.stood_still`, with one
+  log line from a second (`stall_watch.py`). `loop.late` high with `lock.late`
+  low is the loop's own work; both high, the lock was held.
+- Read 30 Dec 2026 on the running app: waits up to 4.4 s for a tiny request
+  and 6.6 s for the whole picture. Two pauses were caught in `psutil.pids()`,
+  which stood another thread still for 589 ms of a 570 ms call (140 ms with
+  the lock released). Not proven: why macOS was slow, or that the two longest
+  pauses had this cause.
+- **The live picture asks the disk for nothing.** Each file-system call on the
+  daemon loop gives the interpreter lock away, and with busy helper threads the
+  loop waits up to 5 ms to get it back. Enrolled folders are remembered
+  (`_enrolled_paths`, refreshed off the loop with the checklist) and the three
+  ledgers answer from the held parse while the picture is drawn
+  (`paths.ledgers_held`). A gate reads neither: it looks at the disk afresh.
+  Held by `test_one_picture_asks_the_disk_for_nothing`.
+- **The readable copy is written on a helper** (`ApiServer._state_pretty`): the
+  indenting writer is pure Python. The board goes by reference, because it is
+  never edited in place; every other section leaves the loop as text.
+- Before and after those two, one Mac, 31 Dec 2026, made-up data, back to back
+  while it was busy, so compare the columns (median ms, longest in brackets).
+  File-system calls in one picture: 74 before, 0 after.
+
+  | Busy helpers | 0 | 1 | 2 | 3 |
+  |---|---|---|---|---|
+  | picture, before | 0.7 (1) | 353 (463) | 527 (724) | 373 (1,757) |
+  | picture, after | 0.3 (1) | 0.3 (0) | 0.3 (0) | 0.3 (0) |
+  | picture and frame, before | 4.5 (63) | 208 (416) | 487 (692) | 795 (1,257) |
+  | picture and frame, after | 3.7 (56) | 1.8 (19) | 1.9 (28) | 1.9 (3) |
+  | loop waits during the readable copy, before | 2 (57) | 229 (432) | 636 (872) | 315 (1,088) |
+  | loop waits during the readable copy, after | 4 (41) | 18 (30) | 25 (61) | 33 (85) |
+
+  Not proven: that these two explain every second of the longest freeze
+  (6.4 s), when several jobs ran at once.
 
 ## Two test runs at most
 
@@ -1069,6 +1213,16 @@ Data is in `~/.dark-army/test-quality/` (0700), written only from outside the
 box. Exit 1: a protected test failed or the run could not finish; exit 2: the
 seal did not hold.
 
+## Test proof runs
+
+`.claude/skills/buildidea/proof.py` (`docs/agents.md`, *Test proof*) is not suite
+time: it writes no row in the gate ledger and nothing to the test-time figures,
+so it does not count towards the limits above. A card gets at most five planted
+mistakes, one harmless change per test that reads source text, ten minutes of
+runs and two minutes per interpreted run; past a bound the rest is `NOT PROVEN
+time`. A compiled run (Swift, `xcodebuild`) waits its turn in the suite queue
+under the label `proof`.
+
 ## A test that failed on an overloaded Mac
 
 The merge check (`landing_check.second_chance`, 26 Dec 2026) runs a failed test
@@ -1087,7 +1241,14 @@ counts them (`rerun_tests`), and each is a line in
 `~/.dark-army/overload-reruns.jsonl`. A test that needs it three times in a
 week gets one Prep card of its own (`_lane_note_reruns`).
 
+**What stopped, and how busy it was, is kept** for the flaky list
+(`docs/test-budget.md`, *Tests that fail on a busy Mac*): a suite that stops a
+merge adds its failed tests to `~/.dark-army/merge-stops.jsonl`, each marked as
+the card's own or not and with the card's branch, and a test run's row in `suite-runs.jsonl` carries
+`load_most`, the busiest load while it ran.
+
 **A timing test never stops a merge** (27 Dec 2026). `landing_check.TIMING`
+(empty since 30 Dec 2026: its four tests were repaired or taken out)
 names the tests whose verdict is a stopwatch's, each with what was seen. A red
 one is a line in the check's log and a name in the same note on the card, and
 the merge goes on, on a calm Mac too. It runs with its suite as before, since a

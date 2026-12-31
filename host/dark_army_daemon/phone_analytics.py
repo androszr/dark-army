@@ -21,6 +21,7 @@ import re
 import time
 from typing import Callable, Optional
 
+from . import cost_breakdown
 from .analytics import clean_props
 from .refusals import CODES as _REFUSAL_CODES
 
@@ -38,7 +39,7 @@ PHONE_SCREENS = (
     "menu_scouting", "menu_checks", "menu_plans", "menu_rebuild",
     "menu_design_system", "menu_terminals", "menu_files", "menu_flags",
     "menu_autopilot", "menu_map", "menu_your_mac", "road_stage", "menu_magpie",
-    "usage", "profile", "needs_you",
+    "usage", "profile", "costs", "needs_you",
     "chief_questions", "composer",
     "sheet_agent", "sheet_card", "sheet_catch_up", "sheet_decision",
     "sheet_work_file", "sheet_notification", "sheet_agent_side", "agent_chat", "agent_details",
@@ -57,7 +58,7 @@ REQUEST_KINDS = (
     "outcomes", "work_record", "agent_report", "lifecycle", "terminal",
     "conversation", "done", "knowledge", "access_log", "bearings",
     "scout_reports", "scout_report", "autopilot", "manual_checks", "plans",
-    "plan", "image", "history_week", "history_insights", "card_changes", "review_offer",
+    "plan", "image", "history_week", "history_insights", "costs", "card_changes", "review_offer",
     "worktrees", "project_git", "scouting", "other",
 )
 
@@ -188,6 +189,12 @@ PHONE_EVENTS: dict = {
     "phone_board_project_chosen": {"scope": frozenset({"one", "all"}),
                                    "scrolled": bool,
                                    "where": frozenset({"board", "dashboard"})},
+    # The Costs pages: a row, a range or a way out pressed.
+    "phone_costs_pressed": {
+        "verb": frozenset({"open", "range", "card", "history"}),
+        "level": frozenset({"role", "item"}),
+        "role": frozenset(cost_breakdown.ROLES),
+        "range": frozenset(cost_breakdown.RANGES)},
     # History's insights (`docs/phone-contract.md`, *History*): a range chip
     # pressed; the one finding button the phone has (Open the board).
     "phone_history_range_changed": {"range": frozenset({"7d", "30d", "90d"})},

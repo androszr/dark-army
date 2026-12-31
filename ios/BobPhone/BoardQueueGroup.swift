@@ -52,6 +52,8 @@ struct PhoneQueueGroup: View {
     @State private var held: BoardQueueRules.Held?
     /// The "agents at once" presses not sent yet.
     @State private var burst: BoardQueueRules.Burst?
+    /// The line's last sort.
+    @StateObject private var sortMemos = PhoneSortMemos()
 
     private var board: Board { client.snapshot.board }
 
@@ -68,15 +70,20 @@ struct PhoneQueueGroup: View {
         Dictionary(cards.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
     }
 
-    /// The whole line, the next card at the bottom.
+    /// The whole line, the next card at the bottom, or under another order
+    /// the Mac's sort of it. Each card keeps its place number either way.
     private var reported: [String] {
         let present = byId
         let whole = Self.line(project, in: board).filter { present[$0.id] != nil }
-        return BoardQueueLine.drawn(whole, shown: true).ids
+        let ids = BoardQueueLine.drawn(whole, shown: true).ids
+        if board.ranksByHand { return ids }
+        return board.sorted(ids.compactMap { present[$0] },
+                            memo: sortMemos.memo(project)).map(\.id)
     }
 
     private var drawn: [String] {
-        BoardQueueRules.drawn(reported, held: held)
+        // An order a drag left says nothing about another sort.
+        BoardQueueRules.drawn(reported, held: board.ranksByHand ? held : nil)
     }
 
     var body: some View {
@@ -93,7 +100,8 @@ struct PhoneQueueGroup: View {
             if let card = present[id] {
                 row(card, place: places[id] ?? 0, in: whole)
                     .modifier(BoardListRow())
-                    .moveDisabled(!board.queueWritable || card.queueReady == false)
+                    .moveDisabled(!board.queueWritable || !board.ranksByHand
+                                  || card.queueReady == false)
             }
         }
         .onMove { from, to in drop(from, to, ids: drawn, in: whole) }
@@ -112,7 +120,8 @@ struct PhoneQueueGroup: View {
             if let figures {
                 Text(BoardQueueLine.headline(
                     queued: figures.queued, limit: figures.queueLimit,
-                    taken: figures.taken, places: figures.places))
+                    taken: figures.taken, places: figures.places,
+                    waiting: figures.waiting))
                     .lookFont(.fine)
                     .foregroundStyle(Look.muted)
                     .fixedSize(horizontal: false, vertical: true)
@@ -320,7 +329,7 @@ struct PhoneQueueGroup: View {
 
     @ViewBuilder
     private func dragHandle(ready: Bool) -> some View {
-        if board.queueWritable && ready {
+        if board.queueWritable && board.ranksByHand && ready {
             Image(systemName: "line.3.horizontal")
                 .foregroundStyle(Look.muted)
                 .accessibilityHidden(true)
@@ -361,7 +370,7 @@ struct PhoneQueueGroup: View {
     /// of its own kind.
     private func drop(_ from: IndexSet, _ to: Int, ids: [String],
                       in whole: [BoardQueueLine.Member]) {
-        guard board.queueWritable, let index = from.first, ids.indices.contains(index),
+        guard board.queueWritable, board.ranksByHand, let index = from.first, ids.indices.contains(index),
               let moving = whole.first(where: { $0.id == ids[index] }) else { return }
         let movable = Set(whole.filter { $0.ready && $0.scout == moving.scout }.map(\.id))
         guard let target = BoardQueueRules.target(from: index, to: to, ids: ids,
@@ -401,5 +410,39 @@ struct PhoneQueueGroup: View {
                                               scope: card.id)
             client.notePipeline(card.id, result.detail)
         }
+    }
+}
+
+/// Each list's last sort, held by the view that draws it, so a redraw
+/// compares and does not sort.
+final class PhoneSortMemos: ObservableObject {
+    private var memos: [String: BoardSort.Memo] = [:]
+
+    func memo(_ key: String) -> BoardSort.Memo {
+        if let memo = memos[key] { return memo }
+        let memo = BoardSort.Memo()
+        memos[key] = memo
+        return memo
+    }
+}
+
+extension Board {
+    var sort: BoardSort { BoardSort.named(sortBy) }
+    var ranksByHand: Bool { BoardSort.ranksByHand(sort, turned: sortTurned) }
+
+    /// `cards`, given in the board's order, as the Mac's sort choice stands.
+    func sorted(_ cards: [BoardCard], memo: BoardSort.Memo) -> [BoardCard] {
+        if ranksByHand { return cards }
+        let titles = Dictionary(epics.map { ($0.id, $0.title) },
+                                uniquingKeysWith: { a, _ in a })
+        let keys = cards.map { card -> BoardSort.Card in
+            let title = titles[card.epicId]
+            return BoardSort.Card(id: card.id, title: card.title,
+                                  epic: title == nil ? "" : card.epicId,
+                                  epicTitle: title ?? "", project: card.project,
+                                  score: Int(card.priority) ?? 0, addedAt: card.createdAt)
+        }
+        let byId = Dictionary(cards.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
+        return memo.order(keys, by: sort, turned: sortTurned).compactMap { byId[$0] }
     }
 }

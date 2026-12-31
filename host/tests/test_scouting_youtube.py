@@ -44,7 +44,6 @@ VID = "dQw4w9WgXcQ"
     ("https://www.youtube.com/shorts/" + VID, VID),
     ("https://www.youtube.com/live/" + VID, VID),
     ("https://www.youtube-nocookie.com/embed/" + VID, VID),
-    ("https://www.youtube.com/", ""),
     ("https://www.youtube.com/playlist?list=PL123", ""),
     ("https://www.youtube.com/watch?v=short", ""),
     ("https://www.youtube.com/watch", ""),

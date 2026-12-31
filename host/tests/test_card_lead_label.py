@@ -390,9 +390,11 @@ async def test_a_changed_name_moves_that_cards_digest_and_no_other(
     other = _card(store, tmp_path, "Card two")
     _follow(d, followed)
     await d._publish_board()
-    before = api_mod._board_card_digests(d._board_state)
+    before = {c["id"]: api_mod._card_digests(c)[0]
+              for c in d._board_state["cards"]}
     d._nicknames_shown["lead-2"] = "Delta"
     await d._publish_board()
-    after = api_mod._board_card_digests(d._board_state)
+    after = {c["id"]: api_mod._card_digests(c)[0]
+             for c in d._board_state["cards"]}
     assert after[followed["id"]] != before[followed["id"]]
     assert after[other["id"]] == before[other["id"]]

@@ -170,9 +170,22 @@ then the held) and the drain reads it. The snapshot publishes it per card as
 `queue_lines` per project (`docs/panel-window-contract.md`, *The Queue
 column*); a second START on a held card answers with what it waits for.
 
-**Limits stand.** `MAX_QUEUED_PER_PROJECT` (20) is refused at the store: a
-press on a full queue answers "`<project>` already has 20 cards queued" and the
-card keeps no `queue_state`. `start_project` queues a held card and counts it as queued.
+**Limits stand, and there are two**, both refused at the store and counted per
+project: `MAX_QUEUED_PER_PROJECT` (20) queued cards that are ready to start,
+and `MAX_WAITING_PER_PROJECT` (20) queued cards waiting on another card. A
+waiting card uses no queue place. **Who judges:** the daemon
+(`_dependency_waiting_ids`, the queue's own reading of `dependencies`, a wait
+for a merge included; a card being split does not count) hands the waiting ids
+to `BoardStore.update`, which counts under its own lock
+(`queued_counts`). The refusal is one `board_queue.QueueFull` string
+(`board.queue_full_refusal`): it names the project, the count, the limit and
+what makes room, its `.waiting` says which limit, and it is passed on as it is.
+The card keeps no `queue_state`. The limit is checked only when a card joins,
+so the ready cards may pass 20 when a wait ends, when a wait is added to or
+taken off a queued card, or by the stages of a split; no card is pushed out,
+and a move or a re-stamp of a queued card is never refused. `start_project`
+queues a held card and counts it as queued; once a limit is met it tries no
+further card of that kind, and goes on to the other kind's. `queue_lines` publishes `queued` (cards using a place) and `waiting`.
 
 ## Three sentences, composed once
 

@@ -27,16 +27,18 @@ struct BoardDoneTail: Equatable {
     }
 
     /// `cards` in the column's own order; `finished` are the ones finished
-    /// with. Today is the Mac's own day, newest first.
+    /// with. Today is the Mac's own day, newest first, unless `keepsOrder`:
+    /// the board is sorted another way, and each list keeps the given order.
     static func split(_ cards: [Card], finished: Set<String>, now: Date,
-                      calendar: Calendar = .current) -> BoardDoneTail {
+                      calendar: Calendar = .current,
+                      keepsOrder: Bool = false) -> BoardDoneTail {
         let start = calendar.startOfDay(for: now).timeIntervalSince1970
         var out = BoardDoneTail()
         var tail: [Card] = []
         for card in cards {
             if finished.contains(card.id) { tail.append(card) } else { out.top.append(card.id) }
         }
-        let sorted = tail.enumerated().sorted { a, b in
+        let sorted = keepsOrder ? tail : tail.enumerated().sorted { a, b in
             let x = a.element.finishedAt ?? 0, y = b.element.finishedAt ?? 0
             return x != y ? x > y : a.offset < b.offset
         }.map(\.element)
