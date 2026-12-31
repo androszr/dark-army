@@ -86,6 +86,8 @@ extension DaemonClient {
         /// Whether the Delivery Agent may put its own checked repairs on main.
         /// Off unless the daemon says otherwise.
         var factoryFixes = false
+        /// Whether a deploy repairs a red test and pushes without asking.
+        var deployRepairs = false
         /// The repo-economy switches: learned command facts, the stuck-turn
         /// watch and unused-tool-server suggestions are on; the nudge, which
         /// sends a session a message, is off until the person turns it on.
@@ -341,6 +343,7 @@ extension DaemonClient {
             if let v = raw["chief_rebuilds"] as? Bool { chiefRebuilds = v }
             if let v = raw["fast_track"] as? Bool { fastTrack = v }
             if let v = raw["factory_fixes"] as? Bool { factoryFixes = v }
+            if let v = raw["deploy_repairs"] as? Bool { deployRepairs = v }
             if let v = raw["repo_facts_enabled"] as? Bool { repoFactsEnabled = v }
             if let v = raw["stuck_turn_enabled"] as? Bool { stuckTurnEnabled = v }
             if let v = raw["tool_suggestions_enabled"] as? Bool { toolSuggestionsEnabled = v }

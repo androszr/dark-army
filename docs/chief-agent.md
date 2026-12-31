@@ -466,7 +466,8 @@ the tab has been gone for `DELIVERY_WAIT_SECONDS` after the terminals are
 connected (one `⚠` line naming the cards still open).
 
 **Verbs that name no card** (`deploy`, `rebuild`, `enroll`, `unenroll`,
-`setting`, `delete_done`, `hide_live`, `order_merges`) never read the records: they need a
+`setting`, `delete_done`, `hide_live`, `order_merges`, `deploy_stop`, `deploy_note`,
+`deploy_answer`) never read the records: they need a
 hand-off being worked on now (`_carries_chief_handoff`), and deploys, clears,
 the guarded settings and the `send:restart` / `send:quit_app` rows the
 person's quoted word as well. `rebuild` alone also takes
@@ -495,11 +496,14 @@ has been handed work. The ask grants nothing.
 | `reopen` | the person's Reopen with their words: `reset_card` to Backlog with `change` (their words whole, at most 3,900, refused rather than cut); needs `persons_word`; a finished card with an unmerged branch only, refused once merged or while its merge or a Fix helper is under way, judged again as the write fires; a card note records it, and it starts nothing |
 | `goal_limit` | no press: how many cards one goal may file (`card_limit`, 40–100, 40 puts it back), on a handed goal card that is unfinished and no standing loop: `set_goal_card_limit`; needs `persons_word`, never `standing_decision`; touches no pilot |
 | `deploy` | Deploy: `start_deploy` (push, tag, GitHub release and the TestFlight upload are its steps) |
+| `deploy_stop` (`root`, `run_id`) | the person's Stop on a running Deploy's session: `stop_session_recorded`; no quoted word; a wrong or missing `run_id` is refused with the live one |
+| `deploy_note` (`root`, `run_id`, `text`) | no press: one line typed into the running Deploy, marked as no answer; no quoted word; refused over a permission prompt, a pop-up or a draft |
+| `deploy_answer` (`root`, `run_id`, `text`) | *Repair and push* or *Leave it red* on a red test's question: only the tab and terminal that pressed that Deploy, only while it waits (`docs/deploy.md`, *A red test after the push asks first*) |
 | `rebuild` | Rebuild & restart: with `persons_word`, `request_rebuild` (refused mid-merge; installs and restarts); with `standing_decision: true`, `request_standing_rebuild` (*He decides on Rebuild & restart*) |
 | `enroll` / `unenroll` | Settings' Enrol / Un-enrol: `enrollment.enroll` / `unenroll`, then the rail |
 | `delete_done` | Clear done in one project: `clear_done_cards(count, token, root)`. Deletes for good; needs `root`, `persons_word`, `expected_count` and `expected_token`, and a call without the true ones is refused with the project, the count, the number under Live and the current token. No every-project form |
 | `hide_live` | Clear <project> in Live: `clear_live(root)`. Hides only, deletes nothing; needs `root` and `persons_word`. No every-project form |
-| `setting` | any Settings row, by its id in `GET /api/settings-list`, pressed by the panel through the row's own code (`setting_asks.press`, `SettingsPressWatcher`, `SettingsActions.pressRow`): a switch goes to `on` when given, else flips; a row that asks (the kill switch, a removal) opens its question on the first press and a second press answers it; a submenu heading and the desk key are refused, as is the person's own switch for the Chief Agent's Rebuild & restart, word or no word |
+| `setting` | any Settings row, by its id in `GET /api/settings-list`, pressed by the panel through the row's own code (`setting_asks.press`, `SettingsPressWatcher`, `SettingsActions.pressRow`): a switch goes to `on` when given, else flips; a row that asks (the kill switch, a removal) opens its question on the first press and a second press answers it; a submenu heading and the desk key are refused, as is the person's own switch for the Chief Agent's Rebuild & restart, and the Deploy's repair switch (`deploy_repairs`), word or no word |
 
 `goal_limit`, `reopen`, `deploy`, `rebuild`, `delete_done`, `hide_live` and every row on the Security,
 Devices and Advanced pages, Restart, Quit and the kill switch also need

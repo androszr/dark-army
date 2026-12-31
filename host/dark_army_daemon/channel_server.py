@@ -1764,7 +1764,8 @@ HANDOFF_ACTIONS = ("start", "start_new_tab", "refine", "edit", "priority",
                    "message", "answer", "pick", "close", "request_start",
                    "unqueue", "goal_limit", "reopen", "deploy", "rebuild", "enroll",
                    "unenroll", "setting",
-                   "delete_done", "hide_live", "order_merges")
+                   "delete_done", "hide_live", "order_merges",
+                   "deploy_stop", "deploy_note", "deploy_answer")
 
 HANDOFF_TOOL = {
     "name": HANDOFF_TOOL_NAME,
@@ -1820,7 +1821,15 @@ HANDOFF_TOOL = {
         "takes card_ids: the cards waiting to merge, first to last, and "
         "optionally reasons beside them; finished cards may be placed before "
         "anyone presses, and placing presses nothing. An "
-        "empty list clears the hand order in every project. Never answers a "
+        "empty list clears the hand order in every project. deploy_stop, "
+        "deploy_note and deploy_answer act on a running Deploy, named by root "
+        "and run_id (a wrong or missing run_id is refused with the live one): "
+        "deploy_stop is the person's own Stop, leaving what was pushed and "
+        "any unfinished edits; deploy_note types text into it, which it reads "
+        "as information, never as a yes; neither needs a quoted word. "
+        "deploy_answer (text: \"Repair and push\" or \"Leave it red\") is "
+        "only for the Lead that pressed that Deploy, while it waits after a "
+        "red test. Never answers a "
         "permission prompt, merges by hand or kills the pty broker."
     ),
     "inputSchema": {
@@ -1856,6 +1865,16 @@ HANDOFF_TOOL = {
                                         "the agent asked it (every one of a "
                                         "pop-up's)."},
             "root": {"type": "string", "maxLength": 1024},
+            "run_id": {"type": "string", "maxLength": 16,
+                       "description": "The running deploy's id, with root, "
+                                      "for deploy_stop, deploy_note and "
+                                      "deploy_answer (a wrong one is refused "
+                                      "with the live id). Stop and note need "
+                                      "no quoted word; a note goes in text; "
+                                      "deploy_answer (text \"Repair and "
+                                      "push\" or \"Leave it red\") is only "
+                                      "for the Lead that pressed that "
+                                      "Deploy."},
             "row": {"type": "string", "maxLength": 160},
             "on": {"type": "boolean"},
             "card_ids": {"type": "array", "maxItems": 50,
@@ -3708,7 +3727,7 @@ class ChannelServer:
         keys = ("card_id", "title", "summary", "notes", "priority", "path",
                 "text", "root", "row", "on", "persons_word",
                 "expected_count", "expected_token", "standing_decision",
-                "question", "target", "card_limit", "change")
+                "question", "target", "card_limit", "change", "run_id")
         passed = {k: args[k] for k in keys if k in args
                   and isinstance(args[k], (str, int, bool))}
         ids = args.get("card_ids")

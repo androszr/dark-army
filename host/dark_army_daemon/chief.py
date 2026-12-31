@@ -680,6 +680,19 @@ def coordination_text(kind: str, title: str, card_id: str, ask: str = "",
 _BRIEF_LEAD = " The hand-off you took this card on: "
 
 
+def deploy_ask_text(project: str, root: str, run_id: str, words: str) -> str:
+    """The line telling the Lead that pressed a Deploy that it waits on a
+    red test."""
+    return (f"{DEPLOY_ASK_HEAD} ({project}, run {run_id}): its GitHub check "
+            "failed and it waits. The run's own words: "
+            f"\"{' '.join(str(words).split())[:600]}\". The "
+            "whole question is in the run's terminal. Choose with "
+            "dark_army_handoff_action: action \"deploy_answer\", root "
+            f"\"{root}\", run_id \"{run_id}\", text \"Repair and push\" "
+            "or \"Leave it red\", or leave it to the person. A change to how "
+            "a test judges is worth the person's eye. Then end your turn.")
+
+
 def rebrief_milestone(text: str, message: str, brief: str,
                       at: float) -> str:
     """A milestone still waiting when a later decision replaced the hand-off
@@ -3711,6 +3724,10 @@ def undelivered_line(target: str, label: str, text: str) -> str:
 #: queue, or a coordinated card's milestone.
 ENTRY_KINDS = ("handoff", "answer", "milestone")
 _MILESTONE_HEAD = "From Dark Army, for the card"
+#: The head of a deploy's question, handed to the Lead that pressed it. A
+#: milestone with no card.
+DEPLOY_ASK_HEAD = "From Dark Army, about the deploy you pressed"
+_MILESTONE_HEADS = (_MILESTONE_HEAD, DEPLOY_ASK_HEAD)
 
 
 #: What a hand-off left in a Lead's line is told, in both of its sentences.
@@ -3748,7 +3765,7 @@ def _clean_entry(raw):
         at = 0.0
     kind = raw.get("kind")
     if kind not in ENTRY_KINDS:
-        kind = ("milestone" if text.startswith(_MILESTONE_HEAD)
+        kind = ("milestone" if text.startswith(_MILESTONE_HEADS)
                 else "handoff")
     try:
         withdrawn = max(0, int(raw.get("withdrawn") or 0))

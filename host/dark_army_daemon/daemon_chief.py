@@ -66,7 +66,7 @@ from . import (background_watch, bearings, board_queue, cast, chat_names, chief,
                limit_resume, live_activity, merges, mission, paths, session_io)
 from . import (daemon_test_limits, decision_delivery, delivery, factory_fix, input_draft,
                lead_fresh, lead_permission, lead_route, scout_agent)
-from . import steering, typed_line, waiting_numbers
+from . import review_run, steering, typed_line, waiting_numbers
 from .board import LIVE_RUN_STATES, MAX_QUEUED_PER_PROJECT
 from .daemon_handoff_verbs import MAX_WORD_CHARS
 from .work_record import argv_subjects, git_env
@@ -1311,7 +1311,8 @@ class ChiefMixin:
         if target == "mission" and not route:
             handed = self._chief_state().setdefault("handed", {})
             brief = text[:chief.COORDINATION_BRIEF_CHARS * 2]
-            if text.startswith("From Dark Army, for the card"):
+            if text.startswith(("From Dark Army, for the card",
+                                chief.DEPLOY_ASK_HEAD)):
                 # A milestone is not what the card was taken on.
                 brief = (handed.get(sid) or {}).get("text", brief)
             handed.pop(sid, None)
@@ -3611,6 +3612,35 @@ class ChiefMixin:
         if kept() != before:
             self._chief_save_lines()
         return lines, routed
+
+    def _deploy_ask_pass(self, state: dict, now: float, bob: str) -> None:
+        """Hand a Deploy's waiting question to the Lead Agents tab that
+        pressed it, once per question. A tab that is gone, or is on another
+        terminal, gets nothing: the question stays the person's."""
+        with self._review_lock:
+            runs = [dict(r) for r in self._review_runs
+                    if r.get("pressed_by") == "lead" and review_run.asking(r)]
+        if not runs:
+            return
+        pool = {p["tab"]: p for p in self._delegate_pool("mission")}
+        for rec in runs:
+            words = str(review_run.ci_line(rec).get("words") or "")
+            digest = hashlib.sha256(words.encode("utf-8")).hexdigest()[:16]
+            tab = str(rec.get("pressed_tab") or "")
+            entry = pool.get(tab)
+            terminal = str(rec.get("pressed_terminal") or "")
+            if (rec.get("told_lead") == digest or entry is None
+                    or not entry["session_id"] or not terminal
+                    or self._delegate_tab_handle(tab) != terminal):
+                continue
+            text = chief.deploy_ask_text(
+                str(rec.get("project") or ""), str(rec.get("root") or ""),
+                str(rec.get("id") or ""), words)
+            ok, _ = self._delegate_queue(bob, "mission", tab, text,
+                                         entry["label"], kind="milestone")
+            if ok and self._review_set(rec["id"], told_lead=digest):
+                asyncio.get_running_loop().run_in_executor(
+                    None, self._review_save)
 
     # --- the briefing ----------------------------------------------------
 
@@ -6534,6 +6564,11 @@ class ChiefMixin:
         wait = {sid: mark for sid, mark in wait.items()
                 if sid not in self._lead_route_persons()}
         coord_lines, routed = self._coordination_pass(state, wait, now, bob)
+        try:
+            self._deploy_ask_pass(state, now, bob)
+        except Exception:
+            logger.warning("could not hand on a deploy's question",
+                           exc_info=True)
         # An old Done card on the frame only for a queue item's Open button
         # is not a new card.
         before = dict(state["cards"])

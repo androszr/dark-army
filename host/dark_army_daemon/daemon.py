@@ -2837,6 +2837,9 @@ class BobDaemon(BoardVerbsMixin, CardSizeMixin, IssueVerbsMixin,
         # The Delivery Agent putting its own fixes on main
         # (`daemon_factory_fix.py`): the person's switch, off until pressed.
         self.factory_fixes_enabled: bool = False
+        # The person's switch (`deploy_repairs`): a red check after a deploy's
+        # push is repaired and pushed without asking.
+        self.deploy_repairs_enabled: bool = False
         # Scheduled maintenance (maintenance.py, docs/maintenance-runs.md):
         # the master switch (off until the person turns it on), the night
         # window's start hour and one switch per chore. The same
