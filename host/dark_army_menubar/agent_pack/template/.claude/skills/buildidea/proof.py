@@ -322,7 +322,7 @@ def _source_rules(source):
     rules = []
     for root in sorted(roots):
         top = "^%s/(.*/)?" % re.sub(r'([.^$*+?()\[\]{}|\\])', r"\\\1", root)
-        rules += ['(regex #"%s\\.(dark-army|bob-companion)(/|$)")' % top,
+        rules += ['(regex #"%s(\\.dark-army|\\.bob-companion)(/|$)")' % top,
                   '(regex #"%s\\.env[^/]*(/|$)")' % top]
     return "(deny file-read* file-write* %s)\n" % " ".join(rules)
 
