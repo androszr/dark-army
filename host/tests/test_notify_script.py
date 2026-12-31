@@ -14,6 +14,7 @@ import sys
 import tempfile
 import threading
 import time
+from concurrent.futures import ThreadPoolExecutor
 
 import pytest
 
@@ -1480,27 +1481,32 @@ def test_a_builder_spawn_is_given_the_model_dark_army_answers(tmp_path):
     asked = {"subagent_type": "bc-implementer", "prompt": "fix it in "
              "/r/.worktrees/card-a.", "run_in_background": True}
 
-    def run(tool_input, replies):
+    def run(tool_input, replies, port):
         payload = {"hook_event_name": "PreToolUse", "session_id": "s",
                    "cwd": str(tmp_path), "tool_name": "Agent",
                    "tool_use_id": "toolu_1", "tool_input": tool_input}
-        port = _free_port()
         with _BrokerDaemon(port, replies) as daemon:
             proc = _run_broker(payload, port, env_extra=cli)
         return proc.stdout, [m for m in daemon.received
                              if m["event"] == "builder_spawn"]
 
-    out, sent = run(asked, [None, {"model": "opus"}])
+    answer = [None, {"model": "opus"}]
+    # Each starts a Python, so they run side by side.
+    with ThreadPoolExecutor() as pool:
+        added, named, other, unheard = pool.map(run, (
+            asked, dict(asked, model="sonnet"),
+            dict(asked, subagent_type="general-purpose"), asked),
+            (answer, answer, answer, [None, None]),
+            [_free_port() for _ in range(4)])
+    out, sent = added
     assert json.loads(out)["hookSpecificOutput"] == {
         "hookEventName": "PreToolUse",
         "updatedInput": dict(asked, model="opus")}
     assert sent[0]["folders"] == ["card-a"]
     assert "prompt" not in sent[0]
-    for other in (dict(asked, model="sonnet"),
-                  dict(asked, subagent_type="general-purpose")):
-        assert run(other, [None, {"model": "opus"}]) == (b"", [])
-    # No daemon to answer: the spawn goes ahead as written.
-    assert run(asked, [None, None])[0] == b""
+    assert named == other == (b"", [])
+    # Dark Army gives no answer: the spawn goes ahead as written.
+    assert unheard[0] == b"" and unheard[1]
 
 
 # --- The address rule: the private socket, the bridge port, and silence ---

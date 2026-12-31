@@ -83,6 +83,7 @@ STARTERS = {
     "_settle_ended_reviews": "runs",
     "_standing_offer_tick": "held",
     # the tasks `run` makes
+    "_builder_trial_keeper": "runs",
     "_chief_briefer": "held",
     "_factory_watch": "held",
     "_flags_tick": "runs",

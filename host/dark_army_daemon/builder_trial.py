@@ -17,7 +17,7 @@ import re
 import subprocess
 from pathlib import Path
 
-from . import agent_models
+from . import agent_models, work_record
 
 logger = logging.getLogger("dark-army")
 
@@ -279,15 +279,16 @@ def commit_subjects(root: str, since: float):
     None when git would not answer."""
     try:
         done = subprocess.run(
-            ["git", "-C", root, "log", "main", "--since=@%d" % int(since),
-             "--format=%ct%x00%s"],
-            capture_output=True, text=True, timeout=30, check=True)
+            work_record.argv_main_since(root, int(since)),
+            env=work_record.git_env(), stdin=subprocess.DEVNULL,
+            capture_output=True, encoding="utf-8", errors="replace",
+            timeout=30, check=True)
     except (OSError, subprocess.SubprocessError) as exc:
         logger.warning("builder trial: could not read main's commits: %s", exc)
         return None
     out = []
-    for line in done.stdout.splitlines():
-        when, _, subject = line.partition("\0")
+    for line in done.stdout.split("\n"):
+        when, _, subject = line.partition("\x1f")
         if when.isdigit():
             out.append((int(when), subject))
     return out
