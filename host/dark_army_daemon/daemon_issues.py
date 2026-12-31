@@ -24,6 +24,7 @@ import datetime
 import hmac
 import logging
 import os
+import re
 import shutil
 import subprocess
 import tempfile
@@ -72,28 +73,47 @@ def _first_sentence(text: str, limit: int = 400) -> str:
 # --- secrets kept on disk, for redaction only -------------------------------
 # Read fresh for each report, on an executor. Never cached, never logged.
 
-def _key_forms(raw) -> list:
-    """The forms a binary key is pasted in. Unpadded base64 also takes out a
-    padded paste, leaving its `=`."""
-    if not raw:
+def _key_bytes(text: str) -> bytes:
+    """The 32 bytes `text` spells in base64 (either alphabet, padded or not)
+    or in hex, or `b""`."""
+    bare = text.rstrip("=")
+    if re.fullmatch(r"[0-9A-Fa-f]{64}", bare):
+        return bytes.fromhex(bare)
+    if re.fullmatch(r"[A-Za-z0-9+/_-]{43}", bare):
+        return base64.urlsafe_b64decode(
+            bare.replace("+", "-").replace("/", "_") + "=")
+    return b""
+
+
+def _key_forms(key) -> list:
+    """Every spelling a stored key is pasted in: the text it is stored as, then
+    base64 with either alphabet, with JSON's `\\/`, and hex in either case.
+    Unpadded base64 also takes out a padded paste, leaving its `=`. Text that
+    does not spell 32 bytes has its own spelling only."""
+    if not key:
         return []
-    return [base64.b64encode(raw).decode("ascii").rstrip("="), raw.hex()]
+    text = [key] if isinstance(key, str) else []
+    raw = _key_bytes(key) if text else key
+    if not raw:
+        return text
+    plain = base64.b64encode(raw).decode("ascii").rstrip("=")
+    return list(dict.fromkeys(text + [
+        plain, plain.replace("+", "-").replace("/", "_"),
+        plain.replace("/", "\\/"), raw.hex(), raw.hex().upper()]))
 
 
 def _enrolment_keys() -> list:
-    return [key for root in enrollment.enrolled_roots()
-            for key in enrollment.keys_at(root)]
+    return [form for root in enrollment.enrolled_roots()
+            for key in enrollment.keys_at(root) for form in _key_forms(key)]
 
 
 def _relay_keys() -> list:
     found = [relay.get_push_secret()]
     for device_id in list(relay.load().get("channels") or {}):
-        found += _key_forms(relay.channel_key(device_id))
-        # The two push tokens are stored as text and pasted as they are.
-        found += [relay.push_token(device_id), relay.activity_token(device_id)]
-        # The pass each phone shows the relay is only ever sent as hex.
-        found.append(relay.pass_for_device(device_id))
-    return [secret for secret in found if secret]
+        found += [relay.channel_key(device_id), relay.push_token(device_id),
+                  relay.activity_token(device_id),
+                  relay.pass_for_device(device_id)]
+    return [form for key in found for form in _key_forms(key)]
 
 
 def _device_keys() -> list:
@@ -133,7 +153,8 @@ class IssueVerbsMixin:
 
     def _issue_known_secrets(self) -> list:
         api = getattr(self, "_api", None)
-        found = [getattr(api, "token", ""), getattr(api, "session_token", "")]
+        found = [form for name in ("token", "session_token")
+                 for form in _key_forms(str(getattr(api, name, "") or ""))]
         for entry in list((getattr(self, "_channels", None) or {}).values()):
             if isinstance(entry, dict):
                 found.append(entry.get("secret"))
