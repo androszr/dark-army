@@ -380,13 +380,14 @@ def test_a_session_long_quiet_before_the_restart_is_not_brought_back(tmp_path):
     assert set(d._session_states) == {"new"}
 
 
-@pytest.mark.parametrize("row", [
-    _now("idle", turn_asked=True, asked_chief=True),
-    _now("working", turn_parked_at=time.time(), turn_closing="ask",
-         asked_chief=True),
-], ids=["asked", "parked"])
-def test_a_lead_that_asked_the_chief_agent_does_not_stop_the_start(tmp_path, row):
-    d = _saved(tmp_path, {"sessions": {"lead": {**row, "origin": "mission"}}})
+@pytest.mark.parametrize("parked", [False, True], ids=["asked", "parked"])
+def test_a_lead_that_asked_the_chief_agent_does_not_stop_the_start(tmp_path, parked):
+    # Stamped here, not in the parameters: those are read when the suite is
+    # collected, and a row five minutes old is not brought back.
+    row = (_now("working", turn_parked_at=time.time(), turn_closing="ask")
+           if parked else _now("idle", turn_asked=True))
+    d = _saved(tmp_path, {"sessions": {
+        "lead": {**row, "asked_chief": True, "origin": "mission"}}})
     assert "lead" in d._session_states
 
 
