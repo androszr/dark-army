@@ -33,6 +33,8 @@ def test_every_protected_file_named_whole_exists():
     assert ff.never(".claude/skills/buildidea/inherited.py")
     # What says a release may go.
     assert ff.never("tools/full_run.py")
+    # What says a test may go and pay for nothing.
+    assert ff.never("tools/flaky_list.py")
 
 
 @pytest.mark.parametrize("path", [

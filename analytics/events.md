@@ -354,6 +354,7 @@ An enum, a count and a duration only; never a link, a question or an answer
 | Event | When it fires | Properties | Question it answers | Status |
 |---|---|---|---|---|
 | `full_run_ended` | the daemon reads the row of a night or release full run that ended (`daemon_maintenance.py`) | `status` (`green` / `red` / `not_proved`), `red_tests`, `merges_since_green`, `minutes` | Does the nightly full run find faults that merges let through? | live |
+| `flaky_tests_listed` | the daemon reads that a proof of the flaky tests ended (`daemon_maintenance.py`) | `suspects`, `proven`, `protected` | Do proven flaky tests really stop coming back? | live |
 
 ### Fast track
 

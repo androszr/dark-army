@@ -1151,7 +1151,14 @@ counts them (`rerun_tests`), and each is a line in
 `~/.dark-army/overload-reruns.jsonl`. A test that needs it three times in a
 week gets one Prep card of its own (`_lane_note_reruns`).
 
+**What stopped, and how busy it was, is kept** for the flaky list
+(`docs/test-budget.md`, *Tests that fail on a busy Mac*): a suite that stops a
+merge adds its failed tests to `~/.dark-army/merge-stops.jsonl`, each marked as
+the card's own or not and with the card's branch, and a test run's row in `suite-runs.jsonl` carries
+`load_most`, the busiest load while it ran.
+
 **A timing test never stops a merge** (27 Dec 2026). `landing_check.TIMING`
+(empty since 30 Dec 2026: its four tests were repaired or taken out)
 names the tests whose verdict is a stopwatch's, each with what was seen. A red
 one is a line in the check's log and a name in the same note on the card, and
 the merge goes on, on a calm Mac too. It runs with its suite as before, since a
