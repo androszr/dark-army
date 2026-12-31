@@ -3,6 +3,7 @@
 
 `compose_ms` at the foot is the speed check the plan runs by hand; it is not a
 test."""
+import os
 import tempfile
 import time
 from pathlib import Path
@@ -241,7 +242,11 @@ def test_a_stop_is_red_says_why_with_no_path_and_shows_through_the_retry():
     assert lane["line"].startswith("Its changes clash with main")
     assert "/Users" not in repr(answer)
     assert answer["say"] == {"tone": "stopped", "lane": "a", "line": "1 stopped"}
-    assert answer["since_start"]["stopped"] <= 1
+    # The day's counts begin at this Mac's own midnight.
+    midnight = answer["since_start"]["since"]
+    assert time.localtime(midnight)[2:6] == (time.localtime(NOW)[2], 0, 0, 0)
+    day = [dict(moments[1], ts=midnight + off) for off in (-1, 1)]
+    assert flow(facts([stopped], day))["since_start"]["stopped"] == 1
 
     def retry(ago):
         again = card("a", "done", worktree_branch="card/a", done_at=NOW - 90 * MIN,
@@ -341,7 +346,6 @@ def test_one_reconcile_pass_records_starts_and_a_batch_review_without_writing_ca
     del d._review_merge_pending[head["id"]]
     d._merging = {head["id"]: {"root": "/p", "since": NOW, "review_since": pressed}}
     d._reconcile_board(snapshot)
-    assert daemon_card_flow.ANSWER_TTL_S < 3  # the pane's gap between asks
     got = sorted((m["kind"], m["card_id"]) for m in store.flow_history(0)["moments"])
     assert got == sorted([("flow_checking", building["id"]),
                           ("flow_merge_review", head["id"]),
@@ -362,6 +366,39 @@ def test_one_reconcile_pass_records_starts_and_a_batch_review_without_writing_ca
     assert daemon_card_flow.press_start(
         "h", {}, {}, {}, {"h": {"verb": "review_merge"}},
         {"h": {"review_since": pressed}}) == pressed
+
+
+@pytest.mark.asyncio
+async def test_the_answer_holds_the_asked_projects_and_follows_the_board(
+        tmp_path, monkeypatch):
+    store = store_at(tmp_path / "board.db")
+    now = time.time()
+    # Finished days ago and never merged: the board's own frame leaves it off.
+    old = made(store, title="Old", column="done", worktree_branch="card/o",
+               worktree_path="/p/o", done_at=now - 3 * 86400)
+    made(store, title="Other", column="done", worktree_branch="card/x",
+         project="q", root="/q", done_at=now - 60)
+    line = tmp_path / "heavy-suite.lock.queue"
+    line.mkdir()
+    monkeypatch.setattr(daemon_card_flow.paths, "STATE_DIR", tmp_path)
+    for joined, pid in ((now - 300, os.getpid()), (now - 900, 2 ** 22 + 1)):
+        (line / f"10-{int(joined * 1e9):020d}-{pid}").write_text('{"cwd": "/p/o"}')
+    d = daemon_with(store, tmp_path, "s")
+    clock = [1000.0]
+    monkeypatch.setattr(daemon_card_flow.time, "monotonic", lambda: clock[0])
+    assert (await d.card_flow_report(["p"]))["available"] is False
+    d._board_state = {"cards": []}
+    first = await d.card_flow_report(["p"])
+    assert [(x["title"], x["column"], x["note"]) for x in first["lanes"]] == [
+        ("Old", "wait", "in the test line 5 min")]
+    assert first["since_start"]["in_test_line"] == 1
+    assert len((await d.card_flow_report([]))["lanes"]) == 2
+    assert await d.card_flow_report(["p"]) is first
+    # Three seconds on, the pane's gap between asks, a change shows.
+    store.record_merge(old["id"], "conflict", "no")
+    clock[0] += 3
+    assert [x["state"] for x in (await d.card_flow_report(["p"]))["lanes"]] == [
+        "stopped"]
 
 
 def compose_ms() -> float:

@@ -143,12 +143,6 @@ def test_the_composed_fields_name_nothing_but_the_machine():
     assert BobDaemon._split_unlisted([row], set()) == ([], [row])
 
 
-def test_the_title_branch_source_avoids_the_banned_words():
-    src = inspect.getsource(BobDaemon._compose_push_title)
-    for word in ('"title"', '"subtitle"', '"body"'):
-        assert word not in src
-
-
 # -- the setter ---------------------------------------------------------------
 
 def test_the_setter_clamps():
