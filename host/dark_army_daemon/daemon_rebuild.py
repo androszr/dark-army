@@ -38,7 +38,7 @@ RESTART_GRACE_SECONDS = 120.0
 _LOG_LIMIT = 1024 * 1024
 
 #: The hold's readings under which no merge starts.
-HELD = ("building", "restarting")
+HELD = ("building", "restarting", "quiet")
 
 
 class StandingRebuildMixin:
@@ -178,7 +178,7 @@ class StandingRebuildMixin:
                                "on_standing_build")),
             enabled=bool(self.chief_rebuilds_enabled),
             busy=bool(rebuild.get("rebuilding") or rebuild.get("restarting")),
-            prompt_open=bool(getattr(self, "_permission_requests", None)),
+            prompt_open=self._prompt_holds_restart(),
             last_attempt_at=record["last_attempt_at"],
             now=self._standing_now())
         return facts
@@ -209,6 +209,8 @@ class StandingRebuildMixin:
     async def _standing_offer_tick(self) -> None:
         """From the agents push: once merges have settled, tell the Chief
         Agent, one line per tip of main."""
+        if self._quiet_hold():
+            return
         self._standing_keep_offer()
         now = self._standing_now()
         if (not self._rb_stale_first or self._rb_offering or self._rb_phase
@@ -361,15 +363,22 @@ class StandingRebuildMixin:
     # -- the hold ------------------------------------------------------------
 
     def _restart_hold(self) -> str:
-        """`""`, `waiting`, `building` or `restarting`. The last two also
-        hold while any rebuild runs, the person's included."""
+        """`""`, `waiting`, `building`, `restarting` or `quiet`
+        (`docs/quiet-time.md`). Building and restarting also hold while any
+        rebuild runs, the person's included."""
         rebuild = getattr(self, "_rebuild", None) or {}
         if rebuild.get("restarting") or self._rb_phase == "restarting":
             return "restarting"
         if rebuild.get("rebuilding") or self._rb_phase in ("building",
                                                            "ready"):
             return "building"
+        if self._quiet_hold():
+            return "quiet"
         return "waiting" if self._rb_phase == "waiting" else ""
+
+    def _batch_held_refusal(self) -> str:
+        return (merges.QUIET_BATCH_REFUSAL if self._restart_hold() == "quiet"
+                else merges.BATCH_HELD_REFUSAL)
 
     def _standing_hold_sync(self) -> None:
         """Start or stop the hold's clock."""
@@ -526,10 +535,23 @@ class StandingRebuildMixin:
             return ""
         return facts["head"]
 
+    def _prompt_holds_restart(self) -> bool:
+        """Whether a restart now would lose an open permission prompt. The
+        one kind that survives it: a helper's, terminal-only, whose call is
+        in the last file written, so it is listed again."""
+        rows = getattr(self, "_permission_requests", None) or {}
+        saved = getattr(self, "_saved_asks", None) or set()
+        now = time.time()
+        return any(
+            not (row.get("agent_id") and row.get("via") == "hook"
+                 and (rid, row.get("call_id")) in saved
+                 and not self._ask_answerable(row, now))
+            for rid, row in list(rows.items()))
+
     def _standing_unquiet(self, cards: list) -> str:
         """Why the restart must wait, or `""`. Pure reads of the loop's own
         memory: nothing may be awaited between this and the notify."""
-        if getattr(self, "_permission_requests", None):
+        if self._prompt_holds_restart():
             return "prompt"
         if getattr(self, "_answering", None):
             return "typing"

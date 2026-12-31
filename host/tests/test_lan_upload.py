@@ -17,7 +17,9 @@ nothing writes the live ``~/.dark-army/attachments``, and
 from __future__ import annotations
 
 import asyncio
+import base64
 import json
+import logging
 import socket
 import stat
 import urllib.error
@@ -27,7 +29,8 @@ import pytest
 import pytest_asyncio
 
 from dark_army_daemon import api_server as api_mod
-from dark_army_daemon import attachments, devices, lan_hosts, paths, relay
+from dark_army_daemon import (access_log, attachments, devices, dictation,
+                              event_log, lan_hosts, paths, relay)
 from dark_army_daemon.api_server import HOME_UPDATE_REFUSAL, ApiServer
 from dark_army_daemon.daemon import BobDaemon
 from tests.pake_pair import pair_typed
@@ -392,10 +395,16 @@ async def test_a_stranger_cannot_make_the_daemon_buffer_an_attachment(paired):
         "POST", "/api/upload",
         {"x-bob-channel": phone.chan, "x-bob-frame": phone.seal("state", {})}
     ) == ordinary
+    dictate = relay.seal_frame(relay.mint_key(), relay.DIR_PHONE_TO_MAC, 1,
+                               "dictate", {}, ns=relay.HOME)
+    theirs = {"x-bob-channel": phone.chan, "x-bob-frame": dictate}
+    assert ApiServer._lan_body_rule("POST", "/api/upload", theirs) == ordinary
     reader, writer = await asyncio.open_connection("127.0.0.1", lan_port)
     try:
         writer.write(
             b"POST /api/upload HTTP/1.1\r\nHost: 192.168.1.5\r\n"
+            + f"X-Bob-Channel: {phone.chan}\r\n".encode()
+            + f"X-Bob-Frame: {dictate}\r\n".encode()
             + f"Content-Length: {len(big)}\r\n\r\n".encode() + big)
         await writer.drain()
         with pytest.raises((asyncio.IncompleteReadError, asyncio.TimeoutError,
@@ -722,3 +731,282 @@ async def test_a_removed_phone_upload_book_is_empty_after_an_ordinary_upload(
     status, body = await _upload(lan_port, phone)
     assert status == 200, body
     assert await _until(lambda: srv._lan_uploads == {})
+
+
+# --- a voice clip becomes words (`docs/transport-contract.md`) ----------------
+
+PCM = bytes(range(256)) * 75   # 19,200 bytes: 0.6 s of 16 kHz mono
+WORDS = "yes but only for the zanzibar project"
+
+
+class Ear:
+    """A stand-in for the menu bar and the panel behind it. `say` is the
+    panel's answer without its id; `None` stays silent."""
+
+    def __init__(self, daemon, say=None):
+        self.desk = daemon.dictation
+        self.loop = asyncio.get_running_loop()
+        self.say = say
+        self.given, self.dropped = [], []
+        daemon.add_observer(self)
+
+    def on_dictation_clip(self, ident, pcm, lang):
+        self.given.append((ident, pcm, lang))
+        if self.say is not None:
+            self.answer(dict(self.say, id=ident))
+        return True
+
+    def on_dictation_drop(self, ident):
+        self.dropped.append(ident)
+
+    def answer(self, value):
+        self.loop.call_soon_threadsafe(self.desk.answered, value)
+
+
+def _header(**changes) -> dict:
+    header = {"v": 1, "format": "pcm_s16le", "rate": 16000, "channels": 1,
+              "bytes": len(PCM), "lang": "en-US"}
+    header.update(changes)
+    return header
+
+
+async def _dictate(port, phone, *, body=PCM, header=None, blob_frame_id=None):
+    """One sealed clip: the **inner** `(status, body_dict)` of the reply."""
+    frame_id = f"say-{phone.ctr + 1}"
+    wire = phone.seal("dictate", header or _header(bytes=len(body)),
+                      frame_id=frame_id)
+    blob = relay.seal_blob(phone.key, relay.DIR_PHONE_TO_MAC,
+                           blob_frame_id or frame_id, body)
+    status, out = await _fetch(
+        "/api/upload", port=port, data=blob,
+        headers={"X-Bob-Channel": phone.chan, "X-Bob-Frame": wire,
+                 "Content-Type": "application/octet-stream"})
+    assert status == 200, out
+    frame = phone.open(out)
+    assert frame["kind"] == "reply", frame
+    assert frame["body"]["re"] == frame_id
+    return int(frame["body"]["status"]), json.loads(frame["body"]["body"])
+
+
+@pytest.mark.asyncio
+async def test_a_dictated_clip_comes_back_as_words(paired):
+    _srv, daemon, lan_port, _loop, phone = paired
+    ear = Ear(daemon, {"words": "  yes,\n only  this\x07 one ", "lang": "en-US"})
+    status, body = await _dictate(lan_port, phone)
+    assert status == 200, body
+    assert body == {"ok": True, "v": 1, "text": "yes, only this one",
+                    "lang": "en-US", "on_device": True}
+    assert [(p, lang) for _i, p, lang in ear.given] == [(PCM, "en-US")]
+    assert ear.dropped == []
+    devices.reset()
+    assert devices.last_home_recv_ctr(phone.device_id) == phone.ctr
+    assert daemon._pipeline_writable()["dictation_supported"] is True
+    daemon._board_state = daemon._build_board_state()
+    wire = phone.seal("state", {})
+    _status, out = await _fetch("/api/home", port=lan_port, data=wire.encode(),
+                                headers={"X-Bob-Channel": phone.chan})
+    state = json.loads(phone.open(out)["body"]["body"])
+    assert state["board"]["dictation_supported"] is True
+
+
+@pytest.mark.parametrize("changes, reason, status", [
+    ({"bytes": len(PCM) - 1}, "bad_sound", 400),
+    ({"rate": 48000}, "bad_sound", 400),
+    ({"lang": "en US; rm"}, "bad_sound", 400),
+    ({"bytes": dictation.MAX_BYTES + 2}, "too_long", 413),
+])
+@pytest.mark.asyncio
+async def test_a_dictation_header_is_refused(paired, changes, reason, status):
+    _srv, daemon, lan_port, _loop, phone = paired
+    ear = Ear(daemon)
+    got, body = await _dictate(lan_port, phone, header=_header(**changes))
+    assert (got, body["ok"], body["reason"]) == (status, False, reason)
+    assert body["detail"]
+    assert ear.given == []
+
+
+@pytest.mark.parametrize("say, reason, status", [
+    ({"reason": "nothing_heard"}, "nothing_heard", 409),
+    ({"reason": "not_on_device"}, "not_on_device", 409),
+    ({"reason": "mic_consent"}, "mic_consent", 409),
+    ({"reason": "not_opened"}, "not_ready", 409),
+    ({"words": "a" * (dictation.MAX_TEXT + 1), "lang": "en-US"},
+     "too_long", 413),
+])
+@pytest.mark.asyncio
+async def test_what_the_dictation_panel_says(paired, say, reason, status):
+    _srv, daemon, lan_port, _loop, phone = paired
+    Ear(daemon, say)
+    got, body = await _dictate(lan_port, phone)
+    assert (got, body["ok"], body["reason"]) == (status, False, reason)
+
+
+@pytest.mark.asyncio
+async def test_a_dictation_blob_bound_to_another_frame_is_not_opened(paired):
+    _srv, daemon, lan_port, _loop, phone = paired
+    ear = Ear(daemon)
+    status, body = await _dictate(lan_port, phone, blob_frame_id="say-999")
+    assert (status, body["reason"]) == (403, "not_opened")
+    assert ear.given == []
+
+
+@pytest.mark.asyncio
+async def test_dictation_with_no_panel_or_a_lost_panel_is_not_ready(paired):
+    _srv, daemon, lan_port, _loop, phone = paired
+    status, body = await _dictate(lan_port, phone)
+    assert (status, body["reason"]) == (409, "not_ready")
+    ear = Ear(daemon)
+    task = asyncio.create_task(_dictate(lan_port, phone))
+    assert await _until(lambda: ear.given)
+    daemon.dictation.lost()
+    # Well inside `TURN_SECONDS`: nothing waited for the limit.
+    status, body = await asyncio.wait_for(task, timeout=10)
+    assert (status, body["reason"]) == (409, "not_ready")
+    assert ear.dropped == [ear.given[0][0]]
+
+
+@pytest.mark.asyncio
+async def test_a_second_dictation_is_busy_and_the_next_works(paired):
+    _srv, daemon, lan_port, _loop, phone = paired
+    ear = Ear(daemon)
+    first = asyncio.create_task(_dictate(lan_port, phone))
+    assert await _until(lambda: ear.given)
+    status, body = await _dictate(lan_port, phone)
+    assert (status, body["reason"]) == (429, "busy")
+    ear.answer({"id": ear.given[0][0], "words": "one", "lang": "en-US"})
+    assert (await first)[1]["text"] == "one"
+    ear.say = {"words": "two", "lang": "en-US"}
+    assert (await _dictate(lan_port, phone))[1]["text"] == "two"
+    assert len(ear.given) == 2
+
+
+@pytest.mark.asyncio
+async def test_a_dictation_with_no_answer_times_out(paired, monkeypatch):
+    _srv, daemon, lan_port, _loop, phone = paired
+    monkeypatch.setattr(dictation, "TURN_SECONDS", 0.2)
+    ear = Ear(daemon)
+    status, body = await _dictate(lan_port, phone)
+    assert (status, body["reason"]) == (504, "timed_out")
+    late = ear.given[0][0]
+    assert ear.dropped == [late]
+    # The late words do not become the next clip's words.
+    monkeypatch.setattr(dictation, "TURN_SECONDS", 20.0)
+    task = asyncio.create_task(_dictate(lan_port, phone))
+    assert await _until(lambda: len(ear.given) == 2)
+    ear.answer({"id": late, "words": "late", "lang": "en-US"})
+    ear.answer({"id": ear.given[1][0], "words": "fresh", "lang": "en-US"})
+    assert (await task)[1]["text"] == "fresh"
+
+
+@pytest.mark.asyncio
+async def test_the_dictation_body_cap_is_for_a_verified_frame_alone(
+        paired, monkeypatch):
+    _srv, _daemon, _lan_port, _loop, phone = paired
+    headers = {"x-bob-channel": phone.chan,
+               "x-bob-frame": phone.seal("dictate", _header())}
+    assert ApiServer._lan_body_rule("POST", "/api/upload", headers) == (
+        1_921_024, 20.0)
+    assert devices.last_home_recv_ctr(phone.device_id) == 0
+    monkeypatch.setattr(devices, "is_bot", lambda device_id: True)
+    assert ApiServer._lan_body_rule("POST", "/api/upload", headers) == (
+        api_mod.MAX_BODY_BYTES, api_mod.READ_TIMEOUT)
+
+
+@pytest.mark.asyncio
+async def test_a_dictation_survives_a_poll_and_its_header_is_spent(paired):
+    _srv, daemon, lan_port, _loop, phone = paired
+    ear = Ear(daemon, {"words": "kept going", "lang": "en-US"})
+    frame_id = "say-slow"
+    wire = phone.seal("dictate", _header(), frame_id=frame_id)
+    blob = relay.seal_blob(phone.key, relay.DIR_PHONE_TO_MAC, frame_id, PCM)
+    reader, writer = await asyncio.open_connection("127.0.0.1", lan_port)
+    try:
+        writer.write(
+            b"POST /api/upload HTTP/1.1\r\nHost: 192.168.1.5\r\n"
+            + f"X-Bob-Channel: {phone.chan}\r\n".encode()
+            + f"X-Bob-Frame: {wire}\r\n".encode()
+            + f"Content-Length: {len(blob)}\r\n\r\n".encode() + blob[:10])
+        await writer.drain()
+        assert await _until(lambda: _srv._lan_uploads.get(phone.device_id))
+        assert await _sealed_state(lan_port, phone) == ("reply", 200)
+        writer.write(blob[10:])
+        await writer.drain()
+        status, out = await _read_http(reader)
+    finally:
+        writer.close()
+    assert status == 200
+    assert phone.open(out)["body"]["status"] == 200
+    # The same header on a fresh connection: the ordinary replay refusal.
+    status, out = await _fetch(
+        "/api/upload", port=lan_port, data=blob,
+        headers={"X-Bob-Channel": phone.chan, "X-Bob-Frame": wire})
+    assert phone.open(out)["body"]["error"] == relay.REFUSAL_WORDS["ctr"]
+    assert len(ear.given) == 1
+
+
+@pytest.mark.asyncio
+async def test_the_bot_cannot_dictate_with_write_on(paired, monkeypatch):
+    _srv, daemon, lan_port, _loop, phone = paired
+    monkeypatch.setattr(devices, "is_bot", lambda device_id: True)
+    monkeypatch.setattr(relay, "bot_grant_valid", lambda *a, **k: True)
+    opened = []
+    monkeypatch.setattr(relay, "open_blob",
+                        lambda *a, **k: opened.append(1))
+    ear = Ear(daemon)
+    status, body = await _dictate(lan_port, phone)
+    assert (status, body["reason"]) == (403, "not_allowed")
+    assert opened == [] and ear.given == []
+
+
+@pytest.fixture
+def books(tmp_path, monkeypatch):
+    """The access log and the diary, pointed where a test can read them.
+    Asked for before `paired`, which builds the daemon that opens them."""
+    monkeypatch.setattr(access_log, "ACCESS_LOG_PATH", tmp_path / "access.log")
+    monkeypatch.setattr(event_log, "EVENT_LOG_PATH", tmp_path / "events.log")
+
+
+@pytest.mark.asyncio
+async def test_dictated_sound_and_words_are_not_kept(books, paired, tmp_path,
+                                                    monkeypatch, caplog):
+    _srv, daemon, lan_port, _loop, phone = paired
+    sent = []
+    monkeypatch.setattr(daemon, "track_event",
+                        lambda event, props=None, **kw: sent.append(
+                            (event, props, kw)))
+    caplog.set_level(logging.DEBUG)
+    ear = Ear(daemon, {"words": WORDS, "lang": "en-US"})
+    assert (await _dictate(lan_port, phone))[1]["text"] == WORDS
+    ear.say = {"reason": "nothing_heard"}
+    assert (await _dictate(lan_port, phone))[0] == 409
+    ear.say = None
+    monkeypatch.setattr(dictation, "TURN_SECONDS", 0.2)
+    assert (await _dictate(lan_port, phone))[0] == 504
+    secrets_held = (PCM[:64], base64.b64encode(PCM[:63]), WORDS.encode(),
+                    b"zanzibar")
+    written = [p.read_bytes() for p in tmp_path.rglob("*") if p.is_file()]
+    written.append(caplog.text.encode("utf-8", "replace"))
+    written.append(repr(sent).encode())
+    written.append(repr(daemon.dictation.__dict__).encode())
+    assert not [s for data in written for s in secrets_held if s in data]
+    events = [(e, p) for e, p, _kw in sent if e == "device_dictation_finished"]
+    assert [p["outcome"] for _e, p in events] == [
+        "words", "nothing_heard", "timed_out"]
+    for _event, props in events:
+        assert set(props) == {"outcome", "sound", "turn_ms"}
+        assert props["sound"] == "under_5"
+    assert {kw["source"] for e, _p, kw in sent
+            if e == "device_dictation_finished"} == {"phone_home"}
+
+
+@pytest.mark.asyncio
+async def test_dictate_is_no_action_and_not_on_the_relay(paired):
+    srv, _daemon, lan_port, _loop, phone = paired
+    assert "dictate" not in ApiServer.LAN_ACTIONS
+    assert "dictate" not in ApiServer.REMOTE_ACTIONS
+    status, _type, _body = await srv._remote_run("dictate", {}, phone.device_id)
+    assert status == 404
+    wire = phone.seal("dictate", _header())
+    _status, out = await _fetch("/api/home", port=lan_port, data=wire.encode(),
+                                headers={"X-Bob-Channel": phone.chan})
+    assert phone.open(out)["body"]["status"] == 404

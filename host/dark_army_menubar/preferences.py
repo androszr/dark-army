@@ -107,6 +107,9 @@ DEFAULTS = {
     # The Delivery Agent may put its own checked repairs on main
     # (daemon_factory_fix.py). Off by default: only the person turns it on.
     "factory_fixes": False,
+    # A deploy whose GitHub check goes red repairs and pushes by itself
+    # (`docs/deploy.md`); off, it asks whoever pressed Deploy.
+    "deploy_repairs": False,
     # Learned command facts (repo_facts.py): a spelling that failed "not found"
     # and then a working variant, seen in three separate sessions, is told to
     # new sessions in that project at their start. Only the commands agents
@@ -384,6 +387,10 @@ DEFAULTS = {
     # is a different switch. The panel reads it off the context push, the phone
     # off the board snapshot. The key is never renamed.
     "board_show_epics": True,
+    # How the cards stand inside each column (`daemon_board.BOARD_SORTS`), and
+    # whether that order is turned round. A view only.
+    "board_sort": "score",
+    "board_sort_turned": False,
     # Whether the phone's Magpie tile works (Magpie must also be installed).
     "magpie_enabled": True,
     # Whether a card arriving in Done disposes the session's terminal tab.

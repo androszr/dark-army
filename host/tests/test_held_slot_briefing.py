@@ -66,6 +66,12 @@ def test_held_slot_line_stalled_coordinated_and_no_queue():
     assert "Cipher silent 64 min mid-turn" in line
     assert "(Bravo looks after it)" in line
     assert "cards wait" not in line and "card waits" not in line
+    assert "Done, Close its terminal or Send" in line
+    asked = chief.held_slot_line(
+        [("k", "x", 40.0)], {"k": _detail(reason="question", queued=0)})
+    assert "Cipher's question has waited 40 min and needs an answer" in asked
+    assert "Answer it, or bring it to the person" in asked
+    assert "Send back" not in asked and "Done" not in asked
 
 
 def test_held_slot_line_caps_at_three_cards_and_its_length():
@@ -149,6 +155,15 @@ async def test_names_held_card_after_ten_minutes(daemon, monkeypatch):
     assert "8 cards wait" in lines[0]
     assert events == [("run_slot_held_noted", {
         "reason": "idle", "minutes": 10, "queued": 8, "coordinated": False})]
+
+    # An open question is named as one, with its wait and none of its words.
+    d._pending_questions["card-s"] = {"id": "q1", "text": "Postgres?"}
+    d._session_states["card-s"]["ask_at"] = time.time() - 2400
+    reason, waited = d._held_slot_reason(_card(), "bob")
+    assert reason == "question" and 2399 <= waited <= 2460
+    line = chief.held_slot_line(
+        [("k", "x", waited / 60)], {"k": _detail(reason=reason)})
+    assert "question has waited 40 min" in line and "Postgres" not in line
 
 
 @pytest.mark.asyncio

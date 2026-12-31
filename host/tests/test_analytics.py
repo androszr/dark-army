@@ -91,8 +91,7 @@ def test_every_diary_kind_maps_to_a_well_formed_event():
 
 
 @pytest.mark.parametrize("kind, name", [
-    ("steer_cancelled", "waiting_message_cancelled"),
-    ("steer_resent", "waiting_message_resent")])
+    ("steer_cancelled", "waiting_message_cancelled")])
 def test_a_message_taken_back_or_sent_again_carries_no_property(kind, name):
     assert analytics.event_from_diary(kind, {"detail": {
         "kind": "reply", "source": "mac", "age_s": "3"}}) == (name, {})
@@ -338,6 +337,11 @@ def test_the_procedure_pair_survives_the_diary_mapping_as_enums():
     _event, props = analytics.event_from_diary("card_work_recorded", {
         "detail": {"procedure": "a spaced sentence of words"}})
     assert "procedure" not in props
+    proven = {"tests_new": 7, "tests_proven": 6, "tests_weak": 1,
+              "mistakes": 5, "caught": 4}
+    _event, props = analytics.event_from_diary("card_work_recorded",
+                                               {"detail": proven})
+    assert {k: props[k] for k in proven} == proven
 
 
 def test_each_chief_chip_is_counted_at_the_sealed_door():

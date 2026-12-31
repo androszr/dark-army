@@ -29,7 +29,8 @@ from datetime import datetime
 from typing import NamedTuple, Optional
 from pathlib import Path
 
-from . import board_queue, channel_server, lead_fresh, lead_permission
+from . import (board_queue, channel_server, chief_confirm, lead_fresh,
+               lead_permission)
 from . import merges, mission, paths
 from . import typed_line
 from .board_queue import CLAIMING_LINK_STATES, in_open_projects
@@ -354,11 +355,12 @@ STATUS_PLAIN_ENDING = (
     "number or press Go.")
 STATUS_LINE = STATUS_OPENING + STATUS_PLAIN_ENDING
 
-#: His other four phrases, `(key, label, line)`, in their list's order after
+#: His other five phrases, `(key, label, line)`, in their list's order after
 #: Status & next. `key` is the `chief_chip_pressed` analytics value; the
-#: lines are the person's own most repeated words, restated byte for byte in
-#: `CommRules.chiefChips` (`test_comm_rules.py`).
+#: lines are the `/waiting` command and the person's own most repeated words,
+#: restated byte for byte in `CommRules.chiefChips` (`test_comm_rules.py`).
 CHIEF_CHIPS = (
+    ("waiting", "/waiting", "/waiting"),
     ("go", "Go", "Proceed with your recommendation."),
     ("fix", "Fix it",
      "Find the root cause of what I just showed you, fix it directly from "
@@ -676,6 +678,19 @@ def coordination_text(kind: str, title: str, card_id: str, ask: str = "",
 
 
 _BRIEF_LEAD = " The hand-off you took this card on: "
+
+
+def deploy_ask_text(project: str, root: str, run_id: str, words: str) -> str:
+    """The line telling the Lead that pressed a Deploy that it waits on a
+    red test."""
+    return (f"{DEPLOY_ASK_HEAD} ({project}, run {run_id}): its GitHub check "
+            "failed and it waits. The run's own words: "
+            f"\"{' '.join(str(words).split())[:600]}\". The "
+            "whole question is in the run's terminal. Choose with "
+            "dark_army_handoff_action: action \"deploy_answer\", root "
+            f"\"{root}\", run_id \"{run_id}\", text \"Repair and push\" "
+            "or \"Leave it red\", or leave it to the person. A change to how "
+            "a test judges is worth the person's eye. Then end your turn.")
 
 
 def rebrief_milestone(text: str, message: str, brief: str,
@@ -1199,9 +1214,74 @@ NO_PLAN_HINT = ("This card has no plan yet, so it cannot start. Plan it "
                 "\"Plan attached\" tells you when it can start.")
 
 
-def waiting_marks(agents, skip=()) -> dict:
+def asks_by_session(rows) -> dict:
+    """`{session_id: its open permission rows}`, in the order given (the
+    published list is oldest first)."""
+    out: dict = {}
+    for row in rows or ():
+        if isinstance(row, dict) and row.get("session_id"):
+            out.setdefault(str(row["session_id"]), []).append(row)
+    return out
+
+
+#: A command field inside a tool's JSON arguments, closed or cut off.
+_PREVIEW_COMMAND = re.compile(
+    r'"(?:command|file_path|path)"\s*:\s*"((?:\\.|[^"\\])*)("?)')
+
+
+def _preview_command(preview) -> str:
+    """The command or path named in a relayed ask's `input_preview`, the
+    tool's arguments as JSON that Claude Code may have cut short; "" where
+    none can be read."""
+    text = str(preview or "")
+    try:
+        parsed = json.loads(text, strict=False)
+    except (ValueError, RecursionError):
+        found = _PREVIEW_COMMAND.search(text)
+        if not found:
+            return ""
+        body = re.sub(r"\\u[0-9a-fA-F]{0,3}(?=\u2026?$)", "", found.group(1))
+        try:
+            value = json.loads(f'"{body}"', strict=False)
+        except ValueError:
+            value = body
+        cut = not found.group(2) and not value.endswith("\u2026")
+        return value + "\u2026" if value and cut else value
+    if isinstance(parsed, dict):
+        for key in ("command", "file_path", "path"):
+            if isinstance(parsed.get(key), str) and parsed[key].strip():
+                return parsed[key]
+    return ""
+
+
+def _permission_words(asks: list) -> str:
+    """A permission wait's words: the newest ask's tool and command, and how
+    many more stand. Both are an agent's own text: one line, no control
+    characters, clipped."""
+    newest = asks[-1]
+
+    def plain(value, limit):
+        text = "".join(c for c in str(value or "")
+                       if c.isprintable() or c.isspace())
+        return _one_line(text, limit)
+
+    tool = plain(newest.get("tool_name"), 40) or "a tool"
+    if newest.get("via") in ("hook", "codex-hook", "grok"):
+        command = newest.get("description") or newest.get("input_preview")
+    else:
+        # A channel relay's description is the model's words about its call.
+        command = (_preview_command(newest.get("input_preview"))
+                   or newest.get("description"))
+    command = plain(command, 110)
+    words = f"asks permission for {tool}" + (f": {command}" if command else "")
+    more = len(asks) - 1
+    return words + (f" (and {more} more)" if more else "")
+
+
+def waiting_marks(agents, skip=(), asks=None) -> dict:
     """`{session_id: (name, project, question)}` for every session waiting
-    on a person, Bob's own (`skip`) left out."""
+    on a person, Bob's own (`skip`) left out. `asks` is `asks_by_session`:
+    an open permission question is what the session waits on."""
     out = {}
     rows = (agents or {}).get("waiting") if isinstance(agents, dict) else None
     for row in rows or ():
@@ -1211,29 +1291,35 @@ def waiting_marks(agents, skip=()) -> dict:
         if not sid or sid in skip:
             continue
         q = row.get("question") if isinstance(row.get("question"), dict) else {}
+        open_asks = (asks or {}).get(sid)
         # A card run is told by its card's title, not its terminal's name.
         out[sid] = (_one_line(row.get("origin_title") or row.get("name")
                               or row.get("nickname"), 50),
                     str(row.get("project") or ""),
+                    _permission_words(open_asks) if open_asks else
                     _one_line(q.get("text") or row.get("ask_note")
                               or row.get("last_summary"), 110))
     return out
 
 
-def ask_ids(agents, prompts) -> dict:
+def ask_ids(agents, asks) -> dict:
     """`{session_id: the id of what it is stopped on}`: its open permission
-    prompt's, else its question's, else that its turn ended or failed. A wait
-    that says none of these has no id."""
+    questions' (all of them, sorted and joined, so a second one and the one
+    left after an answer are both new), else its question's, else that its
+    turn ended or failed. A wait that says none of these has no id. `asks` is
+    `asks_by_session`."""
     out = {}
     rows = (agents or {}).get("waiting") if isinstance(agents, dict) else None
     for row in rows or ():
         if not isinstance(row, dict):
             continue
         sid = str(row.get("session_id") or "")
-        prompt = (prompts or {}).get(sid) or {}
+        open_ids = "|".join(sorted(
+            str(a.get("request_id")) for a in (asks or {}).get(sid) or ()
+            if a.get("request_id")))
         q = row.get("question") if isinstance(row.get("question"), dict) else {}
         why = str(row.get("waiting_reason") or "")
-        ident = str(prompt.get("request_id") or q.get("id")
+        ident = str(open_ids or q.get("id")
                     or (why if why in ("turn", "failure") else ""))
         if sid and ident:
             out[sid] = ident
@@ -2581,13 +2667,16 @@ def lane_for(source: str, question: str = "", lane: str = "",
     return "risky" if _is_risky(question, titles) else "blocking"
 
 
-CHAT_RISKY_REFUSAL = ("a risky decision takes one code sent alone from Dark "
-                      "Army's own chat, or a press on the Mac or phone")
+CHAT_RISKY_REFUSAL = ("a risky decision needs your own answer from Dark "
+                      "Army's chat, or a press on the Mac or iPhone")
+#: What the list and `waiting_line` say while a confirming entry is open.
+PRESS_WAITS = ("A press waits on the Mac or iPhone: the first of your "
+               "questions there.")
 
 
 def chat_risky(item: dict) -> bool:
-    """Whether the chat (`/waiting`) may answer this item only by one code
-    the person sent alone: it wears the
+    """Whether the chat (`/waiting`) may answer this item at once only with
+    full proof of the person's own line: it wears the
     queue's risky lane, or its words or any part's would by `lane_for`'s own
     reading. Wider than the lane: a later part and a card's decision, which
     the queue files as blocking, are read too. No card titles are passed, so
@@ -2968,9 +3057,21 @@ def load_risky_marks(path) -> list:
     return [k[:96] for k in keys if isinstance(k, str) and k][-MAX_RISKY_MARKS:]
 
 
+def load_confirm(path):
+    """The file's `confirm` entry (`chief_confirm.py`); None for a missing,
+    damaged or older one."""
+    try:
+        raw = json.loads(Path(path).read_text(encoding="utf-8"))
+    except (OSError, ValueError, UnicodeError):
+        return None
+    return chief_confirm.clean(
+        raw.get("confirm") if isinstance(raw, dict) else None)
+
+
 def queue_payload(items, snoozed=None, ready_asked=None,
                   reminded_cards=None, risky_marks=None,
-                  notified=None, settled=None, group_presses=None) -> dict:
+                  notified=None, settled=None, group_presses=None,
+                  confirm=None) -> dict:
     """What is written: only `chief` and `delegate` items (a card's item is
     derived from the board again), and the `snoozed` map `{item id: epoch}`
     when it holds anything. `ready_asked`, `reminded_cards`, `risky_marks`,
@@ -2993,6 +3094,8 @@ def queue_payload(items, snoozed=None, ready_asked=None,
         out["settled"] = list(settled)[:MAX_SETTLED]
     if group_presses:
         out["group_presses"] = dict(group_presses)
+    if confirm:
+        out["confirm"] = confirm
     return out
 
 
@@ -3003,11 +3106,13 @@ def dump_queue(items, snoozed=None, ready_asked=None) -> str:
 
 def save_queue(path, items, snoozed=None, ready_asked=None,
                reminded_cards=None, risky_marks=None,
-               notified=None, settled=None, group_presses=None) -> None:
+               notified=None, settled=None, group_presses=None,
+               confirm=None) -> None:
     """Write the queue atomically, 0600. Raises `OSError`."""
     paths.atomic_write_json(
         path, queue_payload(items, snoozed, ready_asked, reminded_cards,
-                            risky_marks, notified, settled, group_presses))
+                            risky_marks, notified, settled, group_presses,
+                            confirm))
 
 
 def load_snoozes(path) -> dict:
@@ -3390,11 +3495,14 @@ def _open_asks_words(permissions: int, questions: int) -> str:
 
 
 def waiting_line(items, permissions: int = 0, questions: int = 0,
-                 chat: int = 0) -> str:
+                 chat: int = 0, press: bool = False) -> str:
     """How many decisions wait for the person, from the queue's awake items
     (`chief_queue_awake`), and what is open on screen
     (`BobDaemon.open_asks_for_person`), which only an app can answer; `chat`
     are questions written in a chat, answered there."""
+    if press:
+        line = waiting_line(items, permissions, questions, chat)
+        return f"{line} {PRESS_WAITS}"
     items = list(items or ())
     asks = _open_asks_words(permissions, questions)
     it = "it" if permissions + questions == 1 else "them"
@@ -3616,6 +3724,10 @@ def undelivered_line(target: str, label: str, text: str) -> str:
 #: queue, or a coordinated card's milestone.
 ENTRY_KINDS = ("handoff", "answer", "milestone")
 _MILESTONE_HEAD = "From Dark Army, for the card"
+#: The head of a deploy's question, handed to the Lead that pressed it. A
+#: milestone with no card.
+DEPLOY_ASK_HEAD = "From Dark Army, about the deploy you pressed"
+_MILESTONE_HEADS = (_MILESTONE_HEAD, DEPLOY_ASK_HEAD)
 
 
 #: What a hand-off left in a Lead's line is told, in both of its sentences.
@@ -3653,7 +3765,7 @@ def _clean_entry(raw):
         at = 0.0
     kind = raw.get("kind")
     if kind not in ENTRY_KINDS:
-        kind = ("milestone" if text.startswith(_MILESTONE_HEAD)
+        kind = ("milestone" if text.startswith(_MILESTONE_HEADS)
                 else "handoff")
     try:
         withdrawn = max(0, int(raw.get("withdrawn") or 0))
@@ -3899,9 +4011,13 @@ def queued_count(cards, project=None) -> int:
 
 
 def queue_full(cards, projects, limit: int) -> bool:
-    """True when any of `projects` has `limit` cards queued, counted by
-    project name as the board store counts its queue. Pure."""
-    return any(queued_count(cards, p.get("name")) >= limit
+    """True when any of `projects` has `limit` queued cards using a place,
+    counted by project name as the board store counts its queue: a card
+    waiting on another card uses none. Pure."""
+    ready = [card for card in cards or ()
+             if isinstance(card, dict)
+             and not board_queue.waits_on_a_card(card)]
+    return any(queued_count(ready, p.get("name")) >= limit
                for p in projects or ()
                if isinstance(p, dict) and p.get("name"))
 
@@ -3975,7 +4091,9 @@ def held_slot_line(due: list, details: dict) -> str:
             d = details.get(key) or {}
             who = str(d.get("who") or "its agent")
             mins = int(minutes)
-            sat = (f"{who} silent {mins} min mid-turn"
+            sat = (f"{who}'s question has waited {mins} min and needs an "
+                   "answer" if d.get("reason") == "question"
+                   else f"{who} silent {mins} min mid-turn"
                    if d.get("reason") == "stalled"
                    else f"{who} idle {mins} min")
             text = (f"\u201c{_one_line(d.get('title'), room)}\u201d "
@@ -3994,10 +4112,19 @@ def held_slot_line(due: list, details: dict) -> str:
                 + "; ".join(parts))
         if more > 0:
             line += f"; and {more} more"
-        line += (". A place frees only when its card moves on: in your Next "
-                 "question offer the person Done, Close its terminal or Send "
-                 "back (on their pick a Lead with your hand-off can press "
-                 "Done or close) \u2014 never on your own.")
+        asked = [(details.get(key) or {}).get("reason") == "question"
+                 for key, _, _ in due[:HELD_SLOT_CARDS]]
+        if all(asked):
+            line += (". Answer it, or bring it to the person \u2014 never on "
+                     "your own.")
+        else:
+            line += (". A place frees only when its card moves on: in your "
+                     "Next question offer the person Done, Close its terminal "
+                     "or Send back (on their pick a Lead with your hand-off "
+                     "can press Done or close) \u2014 never on your own.")
+            if any(asked):
+                line += (" Not for a waiting question: answer it or bring it "
+                         "to the person.")
         if len(line) <= 700:
             break
     return _clip(line, 700)

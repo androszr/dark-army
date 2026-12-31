@@ -116,7 +116,7 @@ struct UsageView: View {
     /// looking-back reports.
     @ViewBuilder
     private var rows: some View {
-        let spend = client.map { DashboardRules.spend($0.snapshot.fleetFigures) }
+        let spend = client.flatMap { DashboardRules.spendRow($0.snapshot.spend) }
         let reports = client?.snapshot.board
         if !others.isEmpty || spend != nil {
             LookCard {
@@ -124,9 +124,26 @@ struct UsageView: View {
                     ForEach(others) { bar in
                         UsageWindowRow(bar: bar)
                     }
-                    if let spend {
-                        LookRow(symbol: "dollarsign", title: "Spend \(spend.value)",
-                                detail: spend.line)
+                    if let spend, let client {
+                        if reports?.costsSupported == true {
+                            NavigationLink {
+                                CostsView(client: client)
+                            } label: {
+                                reportLabel(symbol: "dollarsign") {
+                                    Text(spend.title)
+                                        .fixedSize(horizontal: false, vertical: true)
+                                    Text(spend.detail)
+                                        .lookFont(.detail)
+                                        .foregroundStyle(Look.muted)
+                                        .fixedSize(horizontal: false, vertical: true)
+                                }
+                                .accessibilityHint("Shows where the money went")
+                            }
+                            .buttonStyle(.plain)
+                        } else {
+                            LookRow(symbol: "dollarsign", title: spend.title,
+                                    detail: spend.detail)
+                        }
                     }
                     if let client, reports?.agentReportSupported == true {
                         NavigationLink {
@@ -365,7 +382,7 @@ private struct UsageBigFigure: View {
 }
 
 /// One other limit as a row.
-private struct UsageWindowRow: View {
+struct UsageWindowRow: View {
     let bar: UsageBar
 
     private var spoken: String { UsageWindowFacts(bar: bar).spoken }

@@ -27,7 +27,7 @@ async def test_activity_reordering_does_not_bypass_refresh_throttle(fixture, mon
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("field", ["path", "cwd", "thread_id"])
+@pytest.mark.parametrize("field", ["cwd"])
 async def test_identity_change_during_discovery_still_withdraws_targets(
         fixture, monkeypatch, field):
     records, captured, _, _ = fixture

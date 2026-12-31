@@ -14,9 +14,10 @@ It is not in the template.
 
 The copy lives at
 `host/dark_army_menubar/agent_pack/template/.claude/skills/security-audit/`:
-`SKILL.md` is Dark Army's adapter, `upstream/` is Cloudflare's files byte for
-byte, `upstream-pin.json` records the commit and a SHA-256 for each. Never edit
-anything under `upstream/` by hand.
+`SKILL.md` is Dark Army's adapter, `OWN-CHECKS.md` is Dark Army's own extra
+checks, `upstream/` is Cloudflare's files byte for byte, `upstream-pin.json`
+records the commit and a SHA-256 for each. Never edit anything under
+`upstream/` by hand.
 
 ## Steps, in order
 
@@ -38,7 +39,8 @@ anything under `upstream/` by hand.
    language: what Cloudflare changed and why it matters for an audit. Then
    re-read the adapter's *What this overlay assumes about upstream* list (in
    the template's `SKILL.md`) against the new text and name every assumption
-   that moved.
+   that moved. Re-read `OWN-CHECKS.md` against the newer text too, and name
+   every check the newer text now covers, changes or contradicts.
 5. **Stop and ask.** The next step runs only after the person's explicit yes
    in words. A new commit is not consent.
 6. `python3 tools/security_audit_upstream.py apply <that directory>`.

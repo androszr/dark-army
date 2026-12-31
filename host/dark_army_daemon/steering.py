@@ -114,6 +114,7 @@ KINDS: dict = {
     "answer": Kind(True, False, "own"),
     "autocompact": Kind(False, False, "own"),
     "limit_resume": Kind(False, False, "own"),
+    "quiet_resume": Kind(False, False, "own"),
     "account_handoff": Kind(False, False, "own"),
     "goal_wake": Kind(False, False, ""),
     "goal_thread_wake": Kind(False, False, ""),
@@ -137,6 +138,7 @@ WORDS: dict = {
     "answer": "an answer",
     "autocompact": "an auto-compact",
     "limit_resume": "a continue after the usage limit",
+    "quiet_resume": "the carry-on line after quiet time",
     "account_handoff": "a hand-off brief request",
     "goal_wake": "an autopilot wake",
     "goal_thread_wake": "a goal-thread wake",
@@ -163,6 +165,7 @@ TYPING_SITES = frozenset({
     "_grok_permission_key_now",
     "_auto_compact_now",
     "_limit_resume_now",
+    "_quiet_resume_now",
     "_handoff_ask_now",
     "_terminal_raw_input",
     "_terminal_line_input",
@@ -986,6 +989,7 @@ def detail_item(*, kind, source, created_at, group, state, text="",
     noun = WORDS.get(kind, "a message")
     noun = noun[:1].upper() + noun[1:]
     origin = ("Dark Army" if kind in ("autocompact", "limit_resume",
+                                 "quiet_resume",
                                  "account_handoff", "stuck_nudge")
               else SOURCE_WORDS.get(source, "the Mac"))
     try:

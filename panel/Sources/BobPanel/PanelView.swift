@@ -914,6 +914,53 @@ struct PanelView: View {
             awake: ChiefQueueRules.awakeCount(snapshot.mission.chiefAsks))
     }
 
+    /// The board's View menu: the epics switch and the order inside a
+    /// column. Stays in a narrow bar, as its icon.
+    private var viewMenu: PlaceMenu {
+        let chosen = boardMirror.sort
+        // One project shown has nothing to sort by project, unless it is
+        // already the choice.
+        let offered = BoardSort.allCases.filter {
+            $0 != .project || chosen == .project || boardMirror.projectFilter.count != 1
+        }
+        return PlaceMenu(
+            title: "View", symbol: "slider.horizontal.3",
+            rows: [(id: "epics", title: "Show cards in epics",
+                    on: boardMirror.showsEpics)],
+            parts: [("Sort cards by", offered.map {
+                        (id: "sort:" + $0.rawValue, title: $0.word, on: $0 == chosen)
+                    }),
+                    ("", [(id: "turn", title: "Turn the order round",
+                           on: boardMirror.sortTurned)])],
+            shrinks: true,
+            pick: pickView)
+    }
+
+    /// One press in the View menu: the board first, so it does not wait for
+    /// the push.
+    private func pickView(_ id: String) {
+        switch id {
+        case "epics":
+            let shown = !board.showsEpics
+            board.setShowsEpics(shown)
+            Panel.send(action: "set_board_show_epics", value: shown)
+            PanelUsage.shared.settingChanged(
+                "set_board_show_epics", control: .toggle, on: shown, from: .viewMenu)
+        case "turn":
+            let turned = !board.sortTurned
+            board.setSortTurned(turned)
+            Panel.send(action: "set_board_sort_turned", value: turned)
+            PanelUsage.shared.settingChanged(
+                "set_board_sort_turned", control: .toggle, on: turned, from: .viewMenu)
+        default:
+            let next = BoardSort.named(String(id.dropFirst("sort:".count)))
+            board.setSort(next)
+            Panel.send(action: "set_board_sort", value: next.rawValue)
+            PanelUsage.shared.settingChanged(
+                "set_board_sort", control: .pick, from: .viewMenu, choice: next.rawValue)
+        }
+    }
+
     /// What the toolbar says for one place.
     private func placeBar(for place: WindowPlace) -> PlaceBar {
         if !dashboardOpen, !agentBesideBoard, let row = detailRow { return agentBar(row) }
@@ -941,21 +988,9 @@ struct PanelView: View {
                         Panel.send(action: "set_board_compact", value: lines)
                     })
             }
-            // Stays in a narrow bar, as its icon.
-            bar.menu = PlaceMenu(
-                title: "View", symbol: "slider.horizontal.3",
-                rows: [(id: "epics", title: "Show cards in epics",
-                        on: boardMirror.showsEpics)],
-                shrinks: true,
-                pick: { _ in
-                    // The board first, so it does not wait for the push.
-                    let shown = !board.showsEpics
-                    board.setShowsEpics(shown)
-                    Panel.send(action: "set_board_show_epics", value: shown)
-                    PanelUsage.shared.settingChanged(
-                        "set_board_show_epics", control: .toggle, on: shown,
-                        from: .viewMenu)
-                })
+            bar.menu = viewMenu
+            let order = BoardSort.words(boardMirror.sort, turned: boardMirror.sortTurned)
+            if !order.isEmpty { bar.detail += " \u{00B7} " + order }
         case .library:
             bar.search = .page(library.search)
             bar.freshness = library.freshness
@@ -2296,6 +2331,13 @@ struct PanelView: View {
                 .onChange(of: client.context.settings.boardShowEpics, initial: true) { _, on in
                     board.setShowsEpics(on)
                 }
+                // And the order inside each column.
+                .onChange(of: client.context.settings.boardSort, initial: true) { _, name in
+                    board.setSort(BoardSort.named(name))
+                }
+                .onChange(of: client.context.settings.boardSortTurned, initial: true) { _, on in
+                    board.setSortTurned(on)
+                }
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
                 .opacity(boardCovered ? 0 : 1)
                 .allowsHitTesting(!boardCovered)
@@ -2313,6 +2355,11 @@ struct PanelView: View {
             }
             if case .agents = workspacePane { agentsPage }
             if case .testMachines = workspacePane { TestMachinesPage(client: client) }
+            if case .costs = workspacePane {
+                CostsPage(client: client,
+                          onOpenCard: { openCard(id: $0) },
+                          onHistory: { goPlace(.history) })
+            }
             if case .reports = workspacePane {
                 library(scope: boardMirror.projectFilter)
             }
@@ -2965,7 +3012,7 @@ struct PanelView: View {
         switch workspacePane {
         case .detail: return !agentBesideBoard
         case .history: return true
-        case .reports, .autopilot, .terminals, .agents, .testMachines: return true
+        case .reports, .autopilot, .terminals, .agents, .testMachines, .costs: return true
         case .board: return false
         }
     }
@@ -4305,7 +4352,8 @@ struct PanelView: View {
             },
             onNextWaiting: { jumpNextWaiting() },
             onAllWaiting: { needsShown = true },
-            onTestMachines: { goPlace(.testMachines, via: .dashboard) })
+            onTestMachines: { goPlace(.testMachines, via: .dashboard) },
+            onCosts: { goPlace(.costs, via: .dashboard) })
     }
 
     /// A card verb pressed on the dashboard: the card's window opens, with the

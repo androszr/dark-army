@@ -148,20 +148,6 @@ def test_both_clients_name_the_figures_the_report_exists_for():
 # --- the reversal is recorded, not deleted -----------------------------------
 
 
-def test_history_swift_records_the_reversed_judgment():
-    text = PANEL.read_text()
-    header = text.split("struct HistoryReport", 1)[0]
-    # The old reasoning is quoted rather than deleted…
-    assert "curiosities nobody acted on twice" in header
-    assert "honest minimum" in header
-    # …and recorded as reversed on purpose, with the reason.
-    assert re.search(r"reversed", header, re.I)
-    assert re.search(r"no longer holds|superseded", header, re.I)
-    assert "goal" in header
-    # It must not still read as current policy.
-    assert "What survives is the honest minimum" not in header
-
-
 def test_the_panel_decodes_the_sections_it_used_to_withhold():
     named = _coding_keys(PANEL.read_text(), "HistoryReport")
     assert named >= {"by_model", "waiting", "limits", "hourly", "context",
@@ -184,6 +170,8 @@ def test_the_desk_gates_acceptance_on_whether_it_was_measured():
     assert "outcomesAvailable" in body
     assert "if effectiveness.available" not in body
     assert "not computed" in body
+    assert ("picture.acceptance" in PANEL_VIEW.read_text()
+            or "acceptanceSentence" in fold)
 
 
 def test_the_desk_can_ask_about_one_project():
@@ -221,20 +209,6 @@ def test_the_desk_does_not_draw_the_helper_table():
     assert "agentTable" not in view
     assert "report.byAgent" not in view
     assert "agents" in _coding_keys(PANEL.read_text(), "HistoryEffectiveness")
-
-
-def test_the_desk_does_not_hide_acceptance_behind_the_helper_table():
-    """Acceptance is a sentence of its own. There is no helper table for it
-    to be the last row of, and it is still gated on outcomes, not on
-    whether a report merely loaded."""
-    view = PANEL_VIEW.read_text()
-    assert "agentTable" not in view
-    assert "helperRows" not in view
-    fold = (REPO / "panel/Sources/BobPanel/LedgerFold.swift").read_text()
-    assert "outcomesAvailable" in fold
-    assert "picture.acceptance" in view or "acceptanceSentence" in fold
-
-
 
 
 def test_the_per_day_card_list_and_its_cost_drill_in_are_gone():

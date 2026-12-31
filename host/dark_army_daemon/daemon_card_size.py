@@ -430,15 +430,8 @@ class CardSizeMixin:
                     card, dispatch.not_installed(tool),
                     queued_replay)
         if str(card.get("queue_state") or "") != "queued":
-            updated, detail = await self._board_call(
-                "update", card_id, {"queue_state": "queued",
-                                    "queued_at": time.time(),
-                                    "dispatch_error": ""})
+            updated, detail = await self._join_queue(card)
             if updated is None:
-                if await loop.run_in_executor(
-                        None, self._queue_is_full, project):
-                    self.__dict__.setdefault(
-                        "_queue_wanted", {})[card_id] = time.time()
                 return False, detail
             # Only the queue fields: the session opens on the row the guards
             # judged, never on a root edited during the press.
@@ -450,6 +443,9 @@ class CardSizeMixin:
             return False, self._splitting_note()
         if other:
             return False, self._split_turn_reason()
+        if self._quiet_hold():
+            # Queued: the spawn gate's refusal is not a failed split.
+            return False, self._quiet_words()
         return await self._open_split(card, tool, executable, queued_replay)
 
     async def _open_split(self, card: dict, tool: str, executable: str,

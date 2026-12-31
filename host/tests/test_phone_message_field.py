@@ -59,6 +59,7 @@ case "placeholder":
     precondition(R.placeholder(name: "Alpha", chief: true, status: "ready", questionOpen: true, macSilent: true) == "Will send when your Mac is back")
 case "menu":
     let chief = R.menu(chief: true, draftEmpty: true)
+    precondition(chief[1] == .phrase(label: "/waiting", line: "/waiting", fills: false))
     precondition(chief.contains { if case .phrase(let l, _, true) = $0 { return l == "Fix it\u{2026}" }; return false })
     precondition(!R.menu(chief: true, draftEmpty: false).contains { if case .phrase(_, _, true) = $0 { return true }; return false })
     precondition(chief.contains(.addPhoto) && chief.contains(.takePicture) && chief.contains(.newCard) && chief.last == .clearChat)

@@ -86,6 +86,8 @@ extension DaemonClient {
         /// Whether the Delivery Agent may put its own checked repairs on main.
         /// Off unless the daemon says otherwise.
         var factoryFixes = false
+        /// Whether a deploy repairs a red test and pushes without asking.
+        var deployRepairs = false
         /// The repo-economy switches: learned command facts, the stuck-turn
         /// watch and unused-tool-server suggestions are on; the nudge, which
         /// sends a session a message, is off until the person turns it on.
@@ -193,6 +195,10 @@ extension DaemonClient {
         /// Whether Prep and Backlog are drawn in epic boxes
         /// (`board_show_epics`). On by default and when the key is absent.
         var boardShowEpics = true
+        /// How the cards stand inside each column (`board_sort`, a
+        /// `BoardSort` name) and whether that is turned round.
+        var boardSort = "score"
+        var boardSortTurned = false
         /// Whether the phone's Magpie tile works (`magpie_enabled`). On by
         /// default and when the key is absent; the key is never renamed.
         var magpieEnabled = true
@@ -337,6 +343,7 @@ extension DaemonClient {
             if let v = raw["chief_rebuilds"] as? Bool { chiefRebuilds = v }
             if let v = raw["fast_track"] as? Bool { fastTrack = v }
             if let v = raw["factory_fixes"] as? Bool { factoryFixes = v }
+            if let v = raw["deploy_repairs"] as? Bool { deployRepairs = v }
             if let v = raw["repo_facts_enabled"] as? Bool { repoFactsEnabled = v }
             if let v = raw["stuck_turn_enabled"] as? Bool { stuckTurnEnabled = v }
             if let v = raw["tool_suggestions_enabled"] as? Bool { toolSuggestionsEnabled = v }
@@ -373,6 +380,8 @@ extension DaemonClient {
             if let v = raw["comm_chat"] as? Bool { commChat = v }
             if let v = raw["board_compact"] as? Bool { boardCompact = v }
             if let v = raw["board_show_epics"] as? Bool { boardShowEpics = v }
+            if let v = raw["board_sort"] as? String { boardSort = v }
+            if let v = raw["board_sort_turned"] as? Bool { boardSortTurned = v }
             if let v = raw["magpie_enabled"] as? Bool { magpieEnabled = v }
             if let v = raw["magpie_installed"] as? Bool { magpieInstalled = v }
             if let v = raw["board_close_terminal"] as? Bool { boardCloseTerminal = v }

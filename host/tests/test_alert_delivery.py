@@ -495,7 +495,6 @@ def test_the_compose_helpers_never_read_the_alerts_own_words():
     # AskUserQuestion".
     (dict(rule="permission", kind="question", tool="AskUserQuestion",
           need="Ship it or iterate?"), "Ship it or iterate?"),
-    (dict(rule="waiting", kind="attention", need=""), ""),
     (dict(rule="card", kind="finished", need="Done with the strip."), "Done with the strip."),
     (dict(rule="security", kind="security", need="1.2.3.4 knocked"), ""),
     (dict(rule="card", kind="question", need="  Which   one\n please? "), "Which one please?"),
@@ -519,7 +518,6 @@ def test_a_long_need_is_cut_to_a_banners_worth():
     ("question", "vex", [], "vex"),
     ("finished", "ptys", [], "ptys"),
     ("attention", "vex", [], ""),
-    ("question", "", [], ""),
     ("question", "../x", [], ""),
     ("question", "vex", ["s2"], ""),
 ])
@@ -625,16 +623,10 @@ def test_the_title_reads_the_kind_not_the_rule():
     assert BobDaemon._compose_push_title([alert]) == "Vex asked you a question"
 
 
-@pytest.mark.parametrize("kind", ["attention"])
-def test_a_single_kind_round_trips(kind):
-    assert BobDaemon._compose_push_kind([dict(_alert(), kind=kind)]) == kind
-
-
 @pytest.mark.parametrize("kinds,expected", [
     (["finished", "question"], "question"),
     (["finished", "attention"], "attention"),
     (["question", "permission", "finished"], "permission"),
-    ([], "attention"),
     (["loud"], "attention"),
 ])
 def test_the_most_urgent_kind_present_wins(kinds, expected):

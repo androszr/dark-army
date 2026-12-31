@@ -20,9 +20,9 @@ from unittest.mock import AsyncMock
 
 import pytest
 
-from dark_army_daemon import (channel_server, chief, chief_waiting, devices,
-                              lead_permission, paths, steering,
-                              waiting_numbers)
+from dark_army_daemon import (channel_server, chief, chief_confirm, chief_reply,
+                              chief_waiting, devices, lead_permission, paths,
+                              steering, waiting_numbers)
 from dark_army_daemon.api_server import BOT_CHIEF_REFUSAL, ApiServer
 from tests.test_chief_agent import _pool, chief_checkout  # noqa: F401
 from tests.test_mission_control import (  # noqa: F401 — fixtures
@@ -151,8 +151,8 @@ async def test_the_list_is_the_queue_in_its_own_order(chat):
     assert "**1.** Older blocking?" in text
     assert "**RISKY \u00b7 3.** Second lane?" in text
     assert "- **1A** Ship it (recommended)" in text and "- **2B** Hold" in text
-    assert "Type 1A or 1B. Or 1: and your own words." in text
-    assert 'Several at once: 1A 2B, or "all recommended".' in text
+    assert "Say it in your own words, or type 1A or 1B." in text
+    assert 'Several at once: 1A 2B, or "all as you recommend".' in text
 
 
 @pytest.mark.asyncio
@@ -226,8 +226,8 @@ async def test_several_parts_and_no_options_say_how_to_answer(chat):
              _item("n", "Name it?", options=(), at=2.0))
     text = await c.listed()
     assert "- **A** Red (recommended)" in text and "- **B** Small" in text
-    assert "Type 1 and one letter for each part, such as 1AA." in text
-    assert ("No choices came with this one. Type 2: and your own words."
+    assert "Say one letter for each part, such as 1AA" in text
+    assert ("No choices came with this one. Say 2: and your answer."
             in text)
 
 
@@ -257,43 +257,46 @@ _LISTED = {1: {"options": [{}, {}]}, 2: {"options": [{}, {}]},
     ("1\u2013a, 2 b", [(1, 1, ""), (2, 2, "")]),
     ("1-A and 2: B.", [(1, 1, ""), (2, 2, "")]),
     ("  1-2  ", [(1, 2, "")]),
-    ("2: ship it, and 1A too", [(2, 0, "ship it, and 1A too")]),
+    ("2: ship it, and 1A too", [(2, 0, "ship it"), (1, 1, "")]),
     ("1 A 4: call it Fox", [(1, 1, ""), (4, 0, "call it Fox")]),
     ("1a\n2: hold on", [(1, 1, ""), (2, 0, "hold on")]),
 ])
 def test_a_good_reply_is_read(line, want):
-    got = chief_waiting.read_reply(line, _LISTED)
-    assert not got.problem, got.problem
+    got = chief_reply.read(line, _LISTED)
+    assert not got.asks, got.asks
     assert [(p["number"], p["option"], p["text"]) for p in got.picks] == want
 
 
 def test_several_parts_take_one_letter_each():
-    got = chief_waiting.read_reply("3AC", _LISTED)
+    got = chief_reply.read("3AC", _LISTED)
     assert got.picks[0]["parts"] == [(1, ""), (3, "")]
 
 
 def test_a_bare_letter_counts_when_one_question_was_listed():
-    got = chief_waiting.read_reply("b", {1: _LISTED[1]})
+    got = chief_reply.read("b", {1: _LISTED[1]})
     assert got.picks[0]["option"] == 2
-    assert chief_waiting.read_reply("b", _LISTED).problem
-    gone = chief_waiting.read_reply("1 yes, go on", {2: _LISTED[2]}).problem
-    assert "1 is not on the last list" in gone and "yes" not in gone
+    assert chief_reply.read("b", _LISTED).asks
+    gone = chief_reply.read("1 yes, go on", {2: _LISTED[2]})
+    said = chief_reply.question_for(gone.asks, {2: _LISTED[2]})
+    assert "1 is not on the last list" in said and "yes" not in said
 
 
 @pytest.mark.parametrize("line,named", [
-    ("1A please", "1A or 1B"), ("1 yes, go on", "exactly: 1A or 1B."),
-    ("wait", "4: and your own words"), ("47 bad", "1A or 1B"),
-    ("1", "exactly: 1A or 1B."), ("A 1", "1A or 1B"), ("1C", "1A or 1B"),
-    ("9A", "9 is not on the last list"), ("1A 1B", "1A or 1B"),
-    ("3A", "3AA"), ("5-1", "5A or 5B"), ("1AB", "1A or 1B"),
-    ("3: my words", "3AA"), ("4A", "4: and your own words"),
-    ("2:", "2A or 2B"), ("1A\nthanks", "1A or 1B"), ("", "3AA")])
+    ("1A but later", "Question 1"), ("1A no", "Question 1"),
+    ("wait until Friday", "question 4"),
+    ("47 bad", "47 is not on the last list"),
+    ("1", "Question 1"), ("A 1", "question"), ("1C", "Question 1"),
+    ("9A", "9 is not on the last list"), ("1A 1B", "Question 1"),
+    ("3A", "Question 3"), ("5-1", "Question 5"), ("1AB", "Question 1"),
+    ("3: my words", "Question 3"), ("1A?", "Question 1"),
+    ("2:", "Question 2"), ("all except 5", "question"), ("", None)])
 def test_anything_else_answers_nothing_and_shows_an_example(line, named):
     listed = {**_LISTED,
               5: {"options": [{"label": "Keep 30 days"}, {"label": "Drop"}]}}
-    got = chief_waiting.read_reply(line, listed)
-    assert got.picks == [] and "Type exactly: " in got.problem
-    assert named in got.problem, got.problem
+    got = chief_reply.read(line, listed)
+    assert got.picks == []
+    said = chief_reply.question_for(got.asks, listed) if got.asks else None
+    assert (named is None and said is None) or named in said, said
 
 
 def test_all_recommended_leaves_risky_and_optionless_ones():
@@ -301,9 +304,10 @@ def test_all_recommended_leaves_risky_and_optionless_ones():
               2: {"options": [{}], "lane": "risky"},
               3: {"options": [], "lane": "blocking"},
               4: {"options": [{}], "lane": "blocking", "source": "card"}}
-    got = chief_waiting.read_reply("All recommended", listed)
-    assert [p["number"] for p in got.picks] == [1]
-    assert got.risky == [2] and got.left == [3, 4]
+    got = chief_reply.read("All recommended", listed)
+    assert [p["number"] for p in got.picks] == [1, 2, 4]
+    assert not any(p["stated"] for p in got.picks)
+    assert got.asks[0]["numbers"] == [3]
 
 
 # --- whose line --------------------------------------------------------------
@@ -372,7 +376,7 @@ async def test_a_reply_with_no_list_is_refused(chat):
     c = chat(_item("a", "Which?"))
     c.says("1A")
     got = await c.call("answer")
-    assert not got["ok"] and "/waiting" in got["detail"]
+    assert got["ok"] and "**1.** Which?" in got["detail"]    # the list again
     assert c.open_ids() == ["a"] and c.reply.await_count == 0
 
 
@@ -403,8 +407,8 @@ async def test_a_question_the_chief_reworded_cannot_be_answered(chat):
     c.says("1A 2A")
     got = await c.call("answer")
     assert got["ok"]
-    assert c.open_ids() == ["a"]
-    assert "word for word" in got["detail"]
+    assert c.open_ids() == ["a"] and _numbers_in(_entry(c)) == [1]
+    assert "One press on the Mac or iPhone" in got["detail"]
     assert "Keep it?" in got["detail"]
 
 
@@ -549,7 +553,8 @@ async def test_all_recommended_leaves_the_risky_one_waiting_and_says_so(chat):
     c.says("all recommended")
     got = await c.call("answer")
     assert c.open_ids() == ["r"]
-    assert "Risky, not taken: 2A or 2B." in got["detail"]
+    assert "One press on the Mac or iPhone" in got["detail"]
+    assert _numbers_in(_entry(c)) == [2]
 
 
 @pytest.mark.asyncio
@@ -566,12 +571,14 @@ async def test_all_recommended_covers_only_what_was_shown(chat):
 async def test_a_bad_reply_answers_nothing_and_shows_an_example(chat):
     c = chat(_item("a", "Which?"))
     await c.listed()
-    c.says("1A please")
+    c.says("1A but later")
     got = await c.call("answer")
-    assert got["ok"] and "nothing was answered" in got["detail"].lower()
-    assert c.open_ids() == ["a"]
-    assert ("waiting_reply_read",
-            {"outcome": "unreadable", "answered": 0, "gone": 0}) in c.events
+    assert got["ok"] and "Question 1" in got["detail"]
+    c.says("no idea, really")
+    got = await c.call("answer")
+    assert "stays open" in got["detail"] and c.open_ids() == ["a"]
+    assert [p["outcome"] for n, p in c.events
+            if n == "waiting_reply_read"] == ["asked_back", "unreadable"]
 
 
 @pytest.mark.asyncio
@@ -613,7 +620,7 @@ async def test_only_what_he_wrote_before_the_reply_counts_as_shown(chat):
     c.says("1A")
     c.chief_writes(shown)
     got = await c.call("answer")
-    assert "word for word" in got["detail"] and c.open_ids() == ["a"]
+    assert "One press" in got["detail"] and c.open_ids() == ["a"]
 
 
 @pytest.mark.parametrize("change", [
@@ -631,7 +638,7 @@ async def test_the_number_question_and_options_must_stand_as_drawn(
     c.chief_writes(change(shown))
     c.says("1A")
     got = await c.call("answer")
-    assert "word for word" in got["detail"] and c.open_ids() == ["a"]
+    assert "One press" in got["detail"] and c.open_ids() == ["a"]
 
 
 @pytest.mark.asyncio
@@ -664,6 +671,13 @@ def _untrusted(c, got):
     assert c.open_ids() == ["a"] and c.reply.await_count == 0
 
 
+def _waits_for_press(c, got):
+    assert got["ok"], got
+    assert "One press on the Mac or iPhone" in got["detail"]
+    assert c.open_ids() == ["a"] and c.reply.await_count == 0
+    assert _numbers_in(_entry(c)) == [1]
+
+
 async def _listed_one(chat):
     c = chat(_item("a", "Which?"))
     await c.listed()
@@ -687,7 +701,7 @@ async def test_a_rewritten_chat_is_refused(chat):
     body = c.path.read_text().replace("what is waiting?", "what is waiting!")
     c.path.write_text(body)
     c.says("1A")
-    _untrusted(c, await c.call("answer"))
+    _waits_for_press(c, await c.call("answer"))
 
 
 @pytest.mark.asyncio
@@ -697,14 +711,14 @@ async def test_a_cut_chat_is_refused(chat):
     await c.listed()
     c.path.write_text("")
     c.says("1A")
-    _untrusted(c, await c.call("answer"))
+    _waits_for_press(c, await c.call("answer"))
 
 
 @pytest.mark.asyncio
 async def test_a_line_stamped_in_the_future_is_refused(chat):
     c = await _listed_one(chat)
     c.says("1A", timestamp=c._stamp(3600))
-    _untrusted(c, await c.call("answer"))
+    _waits_for_press(c, await c.call("answer"))
 
 
 @pytest.mark.asyncio
@@ -721,14 +735,15 @@ async def test_a_refusal_says_reopening_the_tab_is_a_way_out(chat, refused):
     c = chat(_item("a", "Which?"))
     c.says("what is waiting?")
     await c.listed()
-    if refused == "unreadable":
-        c.path.unlink()
-    else:
+    if refused == "rewritten":
         c.path.write_text("")
-    c.says("1A")
-    got = await c.call("answer")
-    _untrusted(c, got)
-    assert "reopen the Chief Agent's tab" in got["detail"]
+        c.says("1A")
+        _waits_for_press(c, await c.call("answer"))
+    else:
+        c.path.unlink()
+        got = await c.call("answer")
+        _untrusted(c, got)
+        assert "reopen the Chief Agent's tab" in got["detail"]
 
 
 @pytest.mark.asyncio
@@ -755,7 +770,7 @@ def _risky_pair(chat, **risky):
 
 def _left(c, got):
     assert got["ok"], got
-    assert "the Mac or phone" in got["detail"].split("\n")[-1]
+    assert "the Mac or iPhone" in got["detail"]
     assert "r" in c.open_ids()
 
 
@@ -778,7 +793,7 @@ async def test_the_ordinary_answer_in_a_mixed_reply_still_goes(chat, reply):
     _left(c, got)
     assert c.open_ids() == ["r"] and c.reply.await_count == 1
     assert ("waiting_reply_read",
-            {"outcome": "partly", "answered": 1, "gone": 0}) in c.events
+            {"outcome": "needs_press", "answered": 1, "gone": 0}) in c.events
 
 
 def _two_parts(second):
@@ -820,7 +835,7 @@ async def test_a_question_that_turned_risky_after_the_list_is_left(chat):
     c.d._chief_state()["open_asks"][0]["lane"] = "risky"
     c.says("1A")
     got = await c.call("answer")
-    assert "type /waiting again" in got["detail"]
+    assert "changed" in got["detail"] and "RISKY" in got["detail"]
     assert c.open_ids() == ["a"] and c.reply.await_count == 0
 
 
@@ -1058,9 +1073,8 @@ async def test_the_list_never_invites_a_reply_to_a_risky_one(chat):
              _item("t", "Publish it?", lane="risky", at=3.0))
     text = await c.listed()
     assert text.count("RISKY") == 3
-    assert "Several at once" not in text and "your own words" not in text
-    assert "This one is answered on the Mac or phone." in text
-    assert "1A" not in text and "Send 2A or 2B alone" in text
+    assert "Several at once" not in text and "1A" not in text
+    assert "one press on the Mac or iPhone" in text and "2A or 2B" in text
 
 
 @pytest.mark.parametrize("number", [1, 2])
@@ -1071,8 +1085,9 @@ def test_the_example_reply_names_no_risky_number(number):
     assert f"{number}A" not in example and f"{number}B" not in example
     assert f"{number}:" not in example
     assert "3" in example
-    problem = chief_waiting.read_reply("nonsense", listed).problem
-    assert f"{number}A or {number}B, alone (RISKY)" in problem
+    asked = chief_reply.read("nonsense", listed).asks
+    said = chief_reply.question_for(asked, listed)
+    assert f"{number}A" not in said and "Type exactly" not in said
 
 
 # --- the bot never types into his chat ---------------------------------------
@@ -1499,8 +1514,8 @@ async def test_a_persons_own_line_raises_one_limit_once(chat, monkeypatch,
                                                         tmp_path):
     c = await _limit_chat(chat, monkeypatch, tmp_path)
     text = await c.listed()
-    assert "Send 1A or 1B alone, from Dark Army's own chat" in text
-    assert "Type 2A or 2B, nothing else." in text
+    assert "Say your choice in your own words, or 1A or 1B." in text
+    assert "or 2A or 2B." in text
     assert "Several at once" not in text
     route = c.d._queue_route
     monkeypatch.setattr(c.d, "_queue_route",
@@ -1509,7 +1524,7 @@ async def test_a_persons_own_line_raises_one_limit_once(chat, monkeypatch,
     assert "not delivered" in (await c.call("answer"))["detail"]
     monkeypatch.setattr(c.d, "_queue_route", route)
     c.says("2a")                       # copied in: that send is spent
-    assert "cannot be counted" in (await c.call("answer"))["detail"]
+    assert "One press" in (await c.call("answer"))["detail"]
     assert _stages(c) == ["asking", "asking"]
     await _sends(c, "2a")
     got = await c.call("answer")
@@ -1545,11 +1560,11 @@ async def test_a_line_that_is_not_the_persons_own_raises_no_limit(
     await _sends(c, "1A", record=False)          # sent before the list
     await shown()
     c.says("1A")
-    await asked("cannot be counted")
+    await asked("One press")
     for how in ({"door": False}, {"bot": True}):  # Dark Army's own, the bot
         await shown()
         await _sends(c, "1A", **how)
-        await asked("cannot be counted")
+        await asked("One press")
     await shown()                 # sent again (only a reply offers that)
     replied = AsyncMock(return_value=(False, "no"))
     monkeypatch.setattr(c.d, "_reply_to_session_now", replied)
@@ -1559,27 +1574,27 @@ async def test_a_line_that_is_not_the_persons_own_raises_no_limit(
     held = c.d._steer_undelivered["bob"][-1]
     assert (await c.d.resend_waiting_message("bob", held.handle))[0]
     c.says("1A")
-    await asked("cannot be counted")
+    await asked("One press")
     await shown()                                 # a later "wait"
     await _sends(c, "1A")
     await _sends(c, "wait", record=False)
-    await asked("cannot be counted")
-    for line in ("1A 2A", "1: yes"):
+    await asked("One press")
+    for line in ("all recommended", "both yes"):
         await shown()
         await _sends(c, line)
-        await asked("whole line")
+        await asked("One press")
     await shown()                                 # only in the transcript
     c.says("1A")
-    await asked("cannot be counted")
+    await asked("One press")
     await shown()                 # a button since gone from the row
     c.chief_writes("Pick.\n<!-- bob-actions: 2a | Hold -->")
     await _sends(c, "2A")
-    await asked("cannot be counted")
+    await asked("One press")
     await shown()                                 # a button an agent named
     c.d._agents_snapshot_cache = {"sleeping": [
         {"session_id": "bob", "reply_options": ["1A", "Hold"]}]}
     await _sends(c, "1A")
-    await asked("cannot be counted")
+    await asked("One press")
     for made_up in (SimpleNamespace(counts=True, ask_id=ids[0]),
                     chief_waiting.Heard("h", "bob", time.time(), "d")):
         ok, detail = await c.d.chief_queue_answer(
@@ -1595,9 +1610,9 @@ async def test_a_line_that_is_not_the_persons_own_raises_no_limit(
               "attachment": {"type": "queued_command", "timestamp": typed_at,
                              "commandMode": "prompt",
                              "origin": {"kind": "human"}, "prompt": "1A"}})
-    assert "cannot be counted" in (await c.call("answer"))["detail"]
+    assert "One press" in (await c.call("answer"))["detail"]
     c.says("1A")                  # then only copied into the transcript
-    assert "cannot be counted" in (await c.call("answer"))["detail"]
+    assert "One press" in (await c.call("answer"))["detail"]
     assert _stages(c) == ["asking", "asking"]
     await _sends(c, "1A")         # typed after it was printed
     await c.call("answer")
@@ -1722,8 +1737,8 @@ async def test_a_risky_code_sent_alone_answers_that_question_once(
     card = AsyncMock(return_value=(False, "that card is busy"))
     monkeypatch.setattr(c.d, "answer_card_decision", card)
     text = await c.listed()
-    assert ("**RISKY \u00b7 1.** Delete the folder?\nSend 1A or 1B alone, "
-            "from Dark Army's own chat on the Mac or phone.") in text
+    assert ("**RISKY \u00b7 1.** Delete the folder?\nSay your choice in your "
+            "own words, or 1A or 1B.") in text
     assert "- **1A** Delete it (recommended)" in text
     await _sends(c, "2a")                           # refused by the card
     got = await c.call("answer")
@@ -1732,7 +1747,7 @@ async def test_a_risky_code_sent_alone_answers_that_question_once(
     card.return_value = (True, "")
     c.says("2a")                                    # that send is spent
     got = await c.call("answer")
-    assert "cannot be counted" in got["detail"], got
+    assert "One press" in got["detail"], got
     c.chief_writes(got["detail"])
     await _sends(c, "2A")
     await c.call("answer")
@@ -1771,14 +1786,14 @@ async def test_a_risky_code_nobody_but_the_person_can_send(chat, monkeypatch):
     await _sends(c, "1A", record=False)             # before the list
     await shown()
     c.says("1A")
-    await held("cannot be counted")
+    await held("One press")
     await shown()                                   # only in the transcript
     c.says("1A")
-    await held("cannot be counted")
+    await held("One press")
     for how in ({"door": False}, {"bot": True}):    # Dark Army's own, the bot
         await shown()
         await _sends(c, "1A", **how)
-        await held("cannot be counted")
+        await held("One press")
     await shown()                                   # sent again
     replied = AsyncMock(return_value=(False, "no"))
     monkeypatch.setattr(c.d, "_reply_to_session_now", replied)
@@ -1788,31 +1803,32 @@ async def test_a_risky_code_nobody_but_the_person_can_send(chat, monkeypatch):
     unsent = c.d._steer_undelivered["bob"][-1]
     assert (await c.d.resend_waiting_message("bob", unsent.handle))[0]
     c.says("1A")
-    await held("cannot be counted")
+    await held("One press")
     await shown()                                   # a later "wait"
     await _sends(c, "1A")
     await _sends(c, "wait", record=False)
-    await held("cannot be counted")
-    for line, why in (("1A 2A", "whole line"), ("1 A", "whole line"),
-                      ("1: yes", "whole line"), ("a", "Type exactly"),
-                      ("all recommended", "Risky, not taken")):
+    await held("One press")
+    for line, why in (("both recommended", "One press"),
+                      ("1A but later", "Question 1"),
+                      ("1: yes", "One press"), ("a", "Is that for"),
+                      ("all recommended", "One press")):
         await shown()
         await _sends(c, line)
         await held(why)
     await shown()                                   # a button he offered
     c.chief_writes("Pick.\n<!-- bob-actions: 1a | Hold -->")
     await _sends(c, "1A")
-    await held("cannot be counted")
+    await held("One press")
     await shown()                                   # a code of his own
     c.chief_writes("I would type **1A** here.")
     await _sends(c, "1B")           # "1a" was offered above, "1b" never was
-    await held("in its own words")
+    await held("One press")
     await shown()                       # the record changed after the send
     await _sends(c, "1B")
     await c.d._chief_waiting_newest("bob").stood
-    c.path.write_text("Type 2A or 2C, nothing".join(
-        c.path.read_text().rsplit("Type 2A or 2B, nothing", 1)))
-    await held("cannot be counted")
+    c.path.write_text("or 2A or 2C.".join(
+        c.path.read_text().rsplit("or 2A or 2B.", 1)))
+    await held("One press")
 
     async def made_up(heard):
         return await c.d.chief_queue_answer(
@@ -1868,7 +1884,7 @@ async def test_a_question_the_person_could_not_read_as_drawn_is_not_answered(
             await _sends(c, "1A")
             got = await c.call("answer")
             assert c.open_ids() == ids, got
-            assert "/waiting again" in got["detail"], got
+            assert "One press" in got["detail"], got
         # As drawn, with a marker of his own after it, it counts; a list he
         # misprinted since the filing would name its codes.
         c.d._chief_state()["open_asks"][0]["at"] = time.time()
@@ -1911,8 +1927,8 @@ async def test_a_code_suggested_since_the_question_was_filed_does_not_count(
     await c.listed()                                # a newer list
     await _sends(c, "1A")
     got = await c.call("answer")
-    assert "in its own words" in got["detail"], got
-    assert "Mac or phone" in got["detail"] and c.open_ids() == ["r", "s"]
+    assert _risky_events(c)[-1] == "named", got
+    assert "Mac or iPhone" in got["detail"] and c.open_ids() == ["r", "s"]
     c.chief_writes(got["detail"])
     await _sends(c, "2A")           # Dark Army's own earlier texts are no hint
     got = await c.call("answer")
@@ -1926,7 +1942,7 @@ async def test_a_code_suggested_since_the_question_was_filed_does_not_count(
     assert (await _again(c))["Drop it?"] == 3
     await _sends(c, "3A")
     got = await c.call("answer")
-    assert "in its own words" in got["detail"], got
+    assert _risky_events(c)[-1] == "named", got
     assert c.open_ids() == ["t", "u"]
     # Also once that question is gone; and an option line he quotes is his.
     c.d._chief_state()["open_asks"][1:] = [
@@ -1934,14 +1950,14 @@ async def test_a_code_suggested_since_the_question_was_filed_does_not_count(
     assert (await _again(c))["Wipe it?"] == 5
     await _sends(c, "3A")
     got = await c.call("answer")
-    assert "in its own words" in got["detail"], got
+    assert _risky_events(c)[-1] == "named", got
     c.says("/waiting")
     drawn = await c.listed()
     c.chief_writes("I would pick this one:\n" + next(
         line for line in drawn.splitlines() if "**5A**" in line))
     await _sends(c, "5A")
     got = await c.call("answer")
-    assert "in its own words" in got["detail"], got
+    assert _risky_events(c)[-1] == "named", got
     assert c.open_ids() == ["t", "v"]
     # In a chat begun after the filing nobody can say what he wrote before.
     c.d._chief_state()["open_asks"][0]["at"] = 0.25
@@ -1952,8 +1968,705 @@ async def test_a_code_suggested_since_the_question_was_filed_does_not_count(
     await _again(c)
     await _sends(c, "3A")
     got = await c.call("answer")
-    assert "older than this chat" in got["detail"], got
+    assert _risky_events(c)[-1] == "older", got
     assert c.open_ids() == ["t"]
+
+
+# --- plain words: the morning of 29 December ----------------------------------
+
+
+_YES_RAISE = "6A Yes, raise it \u2014 Once, for these tests only."
+_FIVE_RAISE = "5A Yes, raise it \u2014 Once, for these tests only."
+
+
+async def _morning(chat, monkeypatch, tmp_path):
+    """Questions 3 and 4 are cards' questions with no options, 5 and 6 test
+    limits, as listed that morning. `c.again()` puts them all back."""
+    c = await _limit_chat(chat, monkeypatch, tmp_path)
+    cards = [_item(f"k{n}", f"Release {n} waits: go as your recommendation?",
+                   options=(), lane="risky", source="card", sid="",
+                   card_id=f"c{n}", who=f"Card: {n}", at=float(n))
+             for n in (3, 4)]
+    state = c.d._chief_state()
+    state["open_asks"][:0] = cards
+    waiting_numbers.give(
+        c.d._waiting_numbers(),
+        ["x", "y", *(a["id"] for a in state["open_asks"])],
+        waiting_numbers.month_of(time.time()))
+    numbers = json.dumps(c.d._waiting_numbers())
+    c.card = AsyncMock(return_value=(True, ""))
+    monkeypatch.setattr(c.d, "answer_card_decision", c.card)
+    asks = json.dumps(state["open_asks"])
+    limits = json.dumps(c.d._limits())
+
+    def again():
+        state["open_asks"] = json.loads(asks)
+        c.d.__dict__["_limit_raises"] = json.loads(limits)
+        c.d.__dict__["_waiting_numbers_rec"] = json.loads(numbers)
+        state.pop("confirm", None)
+        c.d.__dict__.pop("_chief_waiting_list", None)
+        c.d.__dict__.pop("_chief_waiting_pending", None)
+        c.card.reset_mock()
+        c.reply.reset_mock()
+
+    c.again = again
+    return c
+
+
+def _entry(c):
+    """The confirming entry, the first of the person's questions, or None."""
+    asks = c.d.chief_asks_snapshot()
+    return asks[0] if asks and asks[0]["id"].startswith("confirm-") else None
+
+
+def _numbers_in(entry):
+    return [int(n) for n in re.findall(r"(?m)^(\d+)\. Your answer", entry["question"])]
+
+
+def _answered(c):
+    """The numbers answered so far, of 3 to 6."""
+    here = set(c.open_ids())
+    ids = {3: "k3", 4: "k4"}
+    for n, row in zip((5, 6), c.d._limits()):
+        ids[n] = row["id"]
+    return sorted(n for n, ident in ids.items() if ident not in here)
+
+
+async def _say(c, text, *, own):
+    if own:
+        await _sends(c, text)
+    else:
+        c.says(text)
+    got = await c.call("answer")
+    assert got["ok"], got
+    assert "Type exactly" not in got["detail"]
+    return got["detail"]
+
+
+async def _outcome(c, reply, *, own, then=None, twice=False):
+    """`(answered at once, numbers waiting for the press, the reply's text)`
+    after one reply to a fresh list."""
+    c.again()
+    c.says("/waiting")
+    await c.listed()
+    if twice:                        # sent before a second list was drawn
+        typed = c._stamp(0.0)
+        if own:
+            await _sends(c, reply, record=False)
+        c.says("/waiting", timestamp=typed)
+        await c.listed()
+        c.says(reply, timestamp=typed)
+        got = await c.call("answer")
+        assert got["ok"], got
+        text = got["detail"]
+    else:
+        text = await _say(c, reply, own=own)
+    if then:
+        c.chief_writes(text)
+        text = await _say(c, then, own=own)
+    entry = _entry(c)
+    return _answered(c), _numbers_in(entry) if entry else [], text
+
+
+async def _pressed(c, numbers):
+    """The press answers exactly what it lists."""
+    ok, why = await c.d.chief_queue_answer(
+        ask_id=_entry(c)["id"], option=1, surface="phone")
+    assert ok, why
+    assert _answered(c) == numbers and _entry(c) is None
+
+
+@pytest.mark.asyncio
+async def test_every_refused_reply_from_the_claude_app_needs_one_press_or_one_question(
+        chat, monkeypatch, tmp_path):
+    c = await _morning(chat, monkeypatch, tmp_path)
+
+    async def press(reply, numbers, **how):
+        done, held, text = await _outcome(c, reply, own=False, **how)
+        assert (done, held) == ([], numbers), (reply, text)
+        assert "One press on the Mac or iPhone" in text, (reply, text)
+        await _pressed(c, numbers)
+
+    async def asks(reply, *words):
+        done, held, text = await _outcome(c, reply, own=False)
+        assert (done, held) == ([], []), (reply, text)
+        assert all(w in text for w in words), (reply, text)
+
+    await press("Answer all per your recommendation", [3, 4, 5, 6])
+    await asks("3 is answered on the Mac or phone (RISKY)", "Question 3",
+               "what should the answer be")
+    await press("6A yes raise it", [6])
+    await press("5a yes raise it", [5])
+    await press("6A", [6])
+    await press("5A", [5], twice=True)
+    await press(_YES_RAISE, [6])
+    await press(_FIVE_RAISE, [5])
+    await press("3A", [3])
+    assert c.card.await_args.args[:2] == ("c3", "A")
+    await press("4 - go as your reco.", [4])
+    assert c.card.await_args.args[:2] == ("c4", "go as your reco.")
+    await asks("yes raise it", "question 5", "question 6", "or both")
+    await press("both yes", [5, 6])
+    await press("all as you recommend", [3, 4, 5, 6])
+    await asks("wait for release 2", "question 3", "question 4", "or both")
+    await press("wait for release 2", [3, 4], then="both")
+    assert c.card.await_args.args[1] == "wait for release 2"
+
+
+@pytest.mark.asyncio
+async def test_the_same_replies_from_dark_armys_own_chat(
+        chat, monkeypatch, tmp_path):
+    c = await _morning(chat, monkeypatch, tmp_path)
+
+    async def want(reply, done, held=(), **how):
+        got_done, got_held, text = await _outcome(c, reply, own=True, **how)
+        assert (got_done, got_held) == (list(done), list(held)), (reply, text)
+
+    async def asks(reply, *words):
+        done, held, text = await _outcome(c, reply, own=True)
+        assert (done, held) == ([], []), (reply, text)
+        assert all(w in text for w in words), (reply, text)
+
+    await want("Answer all per your recommendation", (), (3, 4, 5, 6))
+    await asks("3 is answered on the Mac or phone (RISKY)", "Question 3",
+               "what should the answer be")
+    await want("6A yes raise it", (6,))
+    await want("5a yes raise it", (5,))
+    await want("6A", (6,))
+    await want("5A", (5,), twice=True)
+    await want(_YES_RAISE, (6,))
+    await want(_FIVE_RAISE, (5,))
+    await want("3A", (3,))
+    assert c.card.await_args.args[:2] == ("c3", "A")
+    await want("4 - go as your reco.", (4,))
+    assert c.card.await_args.args[:2] == ("c4", "go as your reco.")
+    # A yes to the question asked back, after a refusal, raises nothing alone.
+    done, _held, text = await _outcome(
+        c, "do not raise 5", own=True, then="yes, that is for 5")
+    assert done == [], text
+    done, _held, text = await _outcome(
+        c, "leave 5", own=True, then="for 5, yes")
+    assert done == [], text
+    done, _held, text = await _outcome(
+        c, "hold off on that", own=True, then="5: yes")
+    assert done == [], text
+    await asks("yes raise it", "question 5", "question 6", "or both")
+    await want("both yes", (), (5, 6))
+    await want("all as you recommend", (), (3, 4, 5, 6))
+    await asks("wait for release 2", "question 3", "question 4", "or both")
+    await want("wait for release 2", (), (3, 4), then="both")
+    await asks("yes for 5, no for 6", "Question 5")
+    await asks("5A, not 6A", "Question 5")
+    # A second message takes the first back before anything is done.
+    c.again()
+    c.says("/waiting")
+    await c.listed()
+    await _sends(c, "6A")
+    await _sends(c, "no don't")
+    assert "Question 6" in (await c.call("answer"))["detail"]
+    assert _answered(c) == [] and _entry(c) is None
+
+    async def never(reply):
+        """Nothing is done at once, however good the proof."""
+        done, _held, text = await _outcome(c, reply, own=True)
+        assert done == [] and text != "Nothing was answered.", (reply, text)
+
+    await never("5A 6A no wait")
+    await never("5A and 6A. No, don't do either")
+    await never("5A, 6A, neither")
+    await never("5A 6A cancel that")
+    await never("5A, 6A. scrap the first")
+    await never("5A, 6A, ignore 5")
+    await never("5A, 6A but wait on 5")
+    await never("6A \u274c")
+    await never("6A \U0001f44e")
+    await never("6A \u043d\u0435\u0442")
+    await never("6A\n\u274c")
+    await never("5A, \u274c 6A")
+    await never("5A \u2705 6A \u274c")
+    await never("5A != 6A")
+    await never("5A ~~6A~~")
+    await never("6A\ufe0f")
+    await never("5A, 6A, pick one")
+    await never("5A 6A, just one")
+    await never("5 and 6, pick one yes")
+    await never("6A\n?")
+    await never("?\n6A")
+    # Company after an answer changes nothing, and still takes the press.
+    await want("6 yes\ngo ahead", (), (6,))
+    await want("6A yes raise it", (6,))
+    await want("5 and 6 yes", (5, 6))
+    await want("5A 6B", (5, 6))
+    # Own words too long are refused, never held for a press.
+    done, held, text = await _outcome(c, "3: " + "x" * 1001, own=False)
+    assert (done, held) == ([], []) and "keep the answer under" in text
+
+
+_RAISE = [{"label": "Yes, raise it", "detail": "Once, for these tests only."},
+          {"label": "No, keep the limit",
+           "detail": "The card takes other tests out."}]
+_MORNING_LIST = {
+    3: {"question": "Release 2: as your recommendation?", "options": [],
+        "source": "card", "lane": "risky"},
+    4: {"question": "Which first, as you recommend?", "options": [],
+        "source": "card", "lane": "risky"},
+    5: {"question": "Raise it for card 1?", "options": _RAISE,
+        "lane": "risky", "limit": True, "closed": True},
+    6: {"question": "Raise it for card 2?", "options": _RAISE,
+        "lane": "risky", "limit": True, "closed": True}}
+
+
+def test_plain_words_are_read_by_fixed_rules():
+    def read(line, listed=_MORNING_LIST, pending=None):
+        return chief_reply.read(line, listed, pending)
+
+    def picks(line, *want, **how):
+        got = read(line, **how)
+        assert not got.asks, (line, got.asks)
+        assert [(p["number"], p["option"], p["text"])
+                for p in got.picks] == list(want), (line, got.picks)
+
+    def refused(line):
+        got = read(line)
+        assert got.picks == [] and got.asks, (line, got.picks)
+
+    picks("6A yes raise it", (6, 1, ""))
+    picks("6 keep the limit", (6, 2, ""))
+    picks("5 and 6 yes", (5, 1, ""), (6, 1, ""))
+    picks("please go with yes for 6", (6, 1, ""))
+    picks("**6**A", (6, 1, ""))
+    picks("6\u200bA", (6, 1, ""))
+    picks("3: wait for release 2", (3, 0, "wait for release 2"))
+    picks("4: use 3 retries, keep 6 days", (4, 0, "use 3 retries, keep 6 days"))
+    picks("3 - hold it, 4: ship", (3, 0, "hold it"), (4, 0, "ship"))
+    picks("thanks, ok")
+    refused("6A no")
+    refused("6A but only tomorrow")
+    refused("6 don't raise it")
+    refused("5A 5B")
+    refused("6A?")
+    refused("what does 5A mean?")
+    refused("is 5A ok")
+    refused("would 5A be right")
+    refused("all except 5")
+    refused("1A 2B")
+    refused("2: B")
+    refused("1ABBB")
+    refused("9A")
+    refused("yes")
+    refused("a")
+    refused("6: maybe later")                  # closed: options only
+    refused("3 is answered on the Mac or phone (RISKY)")
+    wary = {1: {"options": [{"label": "Hold", "detail": "do not raise it"},
+                            {"label": "Raise it", "detail": ""}]}}
+    assert chief_reply.read("1 not raise it", wary).picks[0]["option"] == 0
+    assert read("6 ok").picks[0]["stated"] is False
+    assert read("6 yes raise it").picks[0]["stated"] is True
+    assert [p["stated"] for p in read("both yes").picks] == [False, False]
+    pending = {"kind": "choice", "numbers": [6], "words": ""}
+    got = read("yes", pending=pending)
+    assert [(p["number"], p["option"], p["stated"])
+            for p in got.picks] == [(6, 1, False)]
+    assert read("wait").takeback and not read("wait for release 2").takeback
+
+    ship = {"options": [{"label": "Ship it"}, {"label": "Hold"}],
+            "question": "Ship?"}
+    free = {"options": [], "question": "Which colour?"}
+    many = {**_MORNING_LIST, 1: ship, 2: free}
+
+    def silent(line):
+        """No pick at all: the person is asked, or has taken it back."""
+        got = read(line, many)
+        assert got.picks == [] and (got.asks or got.takeback), (line, got.picks)
+
+    # One question's words never reach another.
+    silent("yes for 5, no for 6")
+    silent("no for 5, yes for 6")
+    silent("yes to 5 and no to 6")
+    silent("yes to 6, no to 5")
+    silent("no to 6, yes to 5")
+    silent("yes for 5, not for 7")
+    silent("yes for 5, not for 6")
+    silent("raise it for 5 but not for 7")
+    silent("raise it for 5 but not for 6")
+    silent("5A, not 6A")
+    silent("5A and don't do 6A")
+    silent("5A instead of 6A")
+    silent("5 yes, not 6A")
+    silent("5A, but hold off on 6A")
+    silent("5A, never 4A")
+    silent("5A rather than 6A")
+    silent("5A except 6A")
+    silent("6A only if 5A")
+    silent("5A unless 6A")
+    silent("5 yes but 6 no")
+    silent("3 not 6A")
+    silent("ship it for 1, hold for 2")
+    # A bare number inside the words delivers neither half.
+    silent("3: change the timeout to 5 seconds")
+    picks("3: wait until 5", (3, 0, "wait until 5"))
+    silent("6: raise it for 5 days")
+    silent("just do it for 2 weeks")
+    silent("2: blue, 3 of them")
+    silent("2 or 6")
+    # A later line takes back or cannot be read.
+    silent("6A\nwait")
+    silent("6A\nno don't")
+    silent("5A\nleave 5 alone")
+    silent("6A\nhmm not sure")
+    # Company changes nothing; a later answer of its own wins.
+    picks("2 blue\nno rush", (2, 0, "blue"), listed=many)
+    picks("2 blue\ncheers", (2, 0, "blue"), listed=many)
+    picks("6 yes\nthat's it", (6, 1, ""))
+    picks("6 yes\nno problem", (6, 1, ""))
+    picks("6 yes\ndon't worry", (6, 1, ""))
+    only = {6: _MORNING_LIST[6]}
+    picks("6 yes\nno, keep the limit", (6, 2, ""), listed=only)
+    # `N: words` ends where the next question is named.
+    picks("3: use the old one. 6 yes", (3, 0, "use the old one."), (6, 1, ""))
+    picks("3: hello, 6 yes", (3, 0, "hello"), (6, 1, ""))
+    picks("ok, 2 blue, 6 yes", (2, 0, "blue"), (6, 1, ""), listed=many)
+    assert [p["number"] for p in read("2 green, 6 go for it",
+                                      many).picks] == [2]
+    silent("6 yes, not 5")
+    unseen = "2: a\u17b4\u17b5\u180b\u180c\u180d\u180f\U0001d159b"
+    assert read(unseen, many).picks[0]["text"] == "ab"
+    silent("6 yes and also 5")
+
+    def asked(line, *numbers, listed=many):
+        got = read(line, listed)
+        assert not got.picks, (line, got.picks)
+        assert [a["numbers"] for a in got.asks] == [[n] for n in numbers], line
+
+    # Another number with one of its choices is never sent as words.
+    asked("3 blue 6 no", 3, 6)
+    asked("6 no 3 blue", 6, 3)
+    asked("3 Orion 5 yes", 3, 5)
+    asked("5 yes 3 Orion", 5, 3)
+
+    def then(line, reply, listed):
+        """The line, the one question asked back, and the reply to it."""
+        ask = read(line, listed).asks[0]
+        return ask["numbers"], read(reply, listed, {
+            "kind": ask["kind"], "numbers": ask["numbers"],
+            "words": ask["words"]})
+
+    archive = {1: ship, 2: free}
+    numbers, got = then("Archive", "yes", archive)
+    assert numbers == [2]
+    assert [(p["number"], p["text"]) for p in got.picks] == [(2, "Archive")]
+    _numbers, got = then("Archive", "no", archive)
+    assert got.picks == got.asks == []
+    merge = {5: _MORNING_LIST[6],
+             7: {"options": [], "question": "Merge it now?"}}
+    numbers, got = then("do not merge 5", "yes", merge)
+    assert numbers == [5] and got.picks == []
+    assert then("don't merge question 5", "yes", merge)[1].picks == []
+    assert then("do not raise 5", "yes, for 5\ncheers",
+                _MORNING_LIST)[1].picks == []
+    assert then("yes raise it", "yes, both", _MORNING_LIST)[1].picks[0][
+        "stated"] is False
+    got = then("yes raise it", "no, both\ngo ahead", _MORNING_LIST)[1]
+    assert got.picks == got.asks == []
+    assert read("do not merge 5\nyes", merge).asks[0]["numbers"] == [5]
+    assert read("do not merge 5\nno", merge).asks[0]["kind"] == "which"
+    for_2 = then("Archive", "yes it is", archive)[1].picks
+    assert then("Archive", "yes, go with it", archive)[1].picks == for_2
+    assert [p["number"] for p in for_2] == [2]
+    got = then("Archive", "yes\n2 later", archive)[1]
+    assert [p["text"] for p in got.picks] == ["later"]
+    got = then("Archive", "yes\nbut only tomorrow", archive)[1]
+    assert got.picks == [] and got.asks
+    three = {1: ship, 2: free, 3: {"options": [{"label": "Orion"}]}}
+    def numbers_of(reply):
+        return [p["number"] for p in then("Archive", reply, three)[1].picks]
+
+    assert numbers_of("yes\n3 Orion") == [2, 3]
+    assert numbers_of("3 Orion\nyes") == [2, 3]
+    assert numbers_of("no\n3 Orion") == [3]
+    assert then("Archive", "yes\nhold on", {**three, 1: ship})[1].picks == []
+    assert then("Archive", "yes\nno wait", three)[1].takeback
+    no = then("do not raise 5", "yes, that is for 5", _MORNING_LIST)[1]
+    also = then("do not raise 5", "yes, question 5 it is", _MORNING_LIST)[1]
+    assert no.picks == also.picks == []
+    got = then("don't raise it", "yes, 5 and 6", _MORNING_LIST)[1]
+    assert got.picks == [] and got.asks
+    assert then("do not raise 5", "actually yes", _MORNING_LIST)[1].doubt
+    assert [p["number"] for p in then(
+        "do not raise 5", "6 no", _MORNING_LIST)[1].picks] == [6]
+    assert read("7 wait 2 a day", {2: _MORNING_LIST[6], 7: free}).picks[0][
+        "text"] == "wait 2 a day"
+    assert read("do not merge 5 and 7", merge).asks[0]["numbers"] == [5, 7]
+    assert read("do not merge the 9", merge).asks[0]["kind"] == "unknown"
+    assert read("leave card 9 alone", merge).asks[0]["kind"] == "unknown"
+    asked("3 Orion 5 A", 3, 5)
+    assert read("do not merge 9", merge).asks[0] == {
+        "kind": "unknown", "numbers": [9], "words": ""}
+    assert read("5 yes\ndo not merge 5", merge).picks == []
+    numbers, got = then("yes raise it", "yes", _MORNING_LIST)
+    assert numbers == [5, 6] and got.picks == []
+    assert got.asks[0]["numbers"] == [5, 6]
+    _numbers, got = then("yes raise it", "no", _MORNING_LIST)
+    assert got.picks == got.asks == []
+    assert read("2: a\ufe0f\u3164\u2800\u034fb", many).picks[0]["text"] == "ab"
+    # A number named with nothing to say about it is asked about.
+    assert read("ok 5", many).asks[0]["numbers"] == [5]
+    assert read("raise 6", many).asks[0]["numbers"] == [6]
+    assert read("skip 5", many).asks[0]["numbers"] == [5]
+    skipped = {"kind": "choice", "numbers": [5], "words": "skip 5"}
+    assert read("both", many, skipped).picks == []
+    picks("5 yes, 6 no", (5, 1, ""), (6, 2, ""))
+    # Kept, shown and sent are one text.
+    typed = read("2: a \u201cb\u201d \"c\"\x9bd\u200be", many).picks[0]["text"]
+    assert typed == "a 'b' 'c' de" or typed == "a 'b' 'c' d e", typed
+    assert chief_reply.plain(typed) == typed
+
+
+def _proof(word=""):
+    """`missing_proof` for a line that lacks exactly `word`."""
+    now = time.time()
+    line = chief_waiting.PersonLine("u1", now, "6A")
+    heard = chief_waiting.Heard("h", "bob", now - 1,
+                                chief_waiting.words_digest("6A"))
+    how = {"offered": frozenset(), "rewritten": word == "rewritten",
+           "shown": word != "not_shown", "named": word == "named",
+           "older": word == "older"}
+    if word == "no_door":
+        heard = None
+    if word == "old":
+        heard.at = now - chief_waiting.HEARD_SECONDS - 5
+    return chief_waiting.missing_proof(
+        {"stated": word != "unstated"}, line, heard,
+        now - 3000, now, **how)
+
+
+@pytest.mark.asyncio
+async def test_a_missing_proof_becomes_a_press_and_never_an_answer(
+        chat, monkeypatch, tmp_path):
+    assert _proof() == ""
+    assert _proof("unstated") == "unstated"
+    assert _proof("no_door") == "no_door"
+    assert _proof("old") == "old"
+    assert _proof("not_shown") == "not_shown"
+    assert _proof("named") == "named"
+    assert _proof("older") == "older"
+    assert _proof("rewritten") == "rewritten"
+    c = await _morning(chat, monkeypatch, tmp_path)
+    limit = c.d._limits()[0]["id"]
+    c.again()
+    fix = _item("f1", "The Delivery Agent asks to change a.py: broken.",
+                options=("Yes", "No"), lane="risky", source="chief", sid="bob",
+                at=time.time())
+    c.d._chief_state()["open_asks"].append(fix)
+    c.d._factory_state()["fixes"]["f"] = {"ask_id": "f1", "stage": "asking"}
+    c.says("/waiting")
+    await c.listed()
+    heard = chief_waiting.Heard("h", "bob", time.time(), "d")
+    for_limit = await c.d.chief_queue_answer(
+        limit, option=1, surface="chat", heard=heard)
+    changed = chief_waiting.Heard("h", "bob", time.time(), "d")
+    changed.allowed[limit] = (2, "", ())
+    for_pick = await c.d.chief_queue_answer(
+        limit, option=1, surface="chat", heard=changed)
+    assert for_limit == for_pick == (False, chief.CHAT_RISKY_REFUSAL)
+    await _sends(c, "5A 7A", bot=True)          # the bot leaves no proof
+    got = await c.call("answer")
+    assert c.reply.await_count == 0 and c.open_ids()[-1] == "f1", got
+    assert _stages(c) == ["asking", "asking"]
+    assert _numbers_in(_entry(c)) == [5, 7], got
+    assert [p["outcome"] for n, p in c.events
+            if n == "limit_chat_reply_read"] == ["no_door"]
+    assert [p["outcome"] for n, p in c.events
+            if n == "risky_chat_reply_read"] == ["no_door"]
+    assert ("waiting_reply_read",
+            {"outcome": "needs_press", "answered": 0, "gone": 0}) in c.events
+
+
+@pytest.mark.asyncio
+async def test_the_confirming_press(chat, monkeypatch, tmp_path):
+    c = await _morning(chat, monkeypatch, tmp_path)
+
+    async def held(reply="both yes"):
+        c.again()
+        c.says("/waiting")
+        await c.listed()
+        c.says(reply)
+        await c.call("answer")
+        return _entry(c)
+
+    async def press(ident, **how):
+        how.setdefault("surface", "mac")
+        return await c.d.chief_queue_answer(ask_id=ident, **how)
+
+    entry = await held()
+    assert entry["who"] == "Dark Army" and entry["source"] == "chief"
+    assert entry["lane"] == "blocking" and entry["group_bulk"] is False
+    assert entry["question"].startswith("Do what you typed in the chat?\n5. ")
+    assert ("Your answer: \u201cYes, raise it \u2014 Once, for these tests "
+            "only.\u201d To: Raise the test limit") in entry["question"]
+    assert [o["label"] for o in entry["options"]] == [
+        "Yes, do this", "No, leave them open"]
+    # /waiting never lists it, and says a press waits.
+    c.says("/waiting")
+    listed = await c.listed()
+    assert "Do what you typed" not in listed
+    assert listed.splitlines()[-1].startswith("A press waits")
+    ident = entry["id"]
+    assert not (await press(ident, text="yes"))[0]
+    assert not (await press(ident, surface="chat", option=1))[0]
+    assert not (await press(ident, option=1, parts=[(1, "")]))[0]
+    ok, why = await c.d.chief_queue_answer(group="confirm")
+    assert not ok
+    ok, why = c.d.chief_queue_snooze(ident, "hour")
+    assert not ok and "Yes or No" in why
+    assert (await press(ident, option=2)) == (
+        True, "left open; the questions still wait")
+    assert _entry(c) is None and len(c.open_ids()) == 4
+    assert (await c.d.chief_queue_answer(ask_id=ident, option=2))[0]
+    dismissed = (await held())["id"]
+    assert c.d.chief_ask_dismiss(dismissed)[0] and _entry(c) is None
+    assert len(c.open_ids()) == 4 and c.reply.await_count == 0
+    # Taken back, or asked about again: it waits for no press.
+    assert await held("5A yes raise it")
+    c.says("wait")
+    await c.call("answer")
+    assert _entry(c) is None
+    assert await held("both yes")
+    c.says("leave 5 alone")
+    await c.call("answer")
+    assert _entry(c) is None or 5 not in _numbers_in(_entry(c))
+    # Company leaves the held answers; one asked back about is named.
+    assert await held("both yes")
+    c.says("cheers")
+    await c.call("answer")
+    assert _numbers_in(_entry(c)) == [5, 6]
+    c.says("actually no")
+    said = (await c.call("answer"))["detail"]
+    assert "still waits for 5, 6." in said and _numbers_in(_entry(c)) == [5, 6]
+    c.says("6 yes raise it, 5A maybe")
+    said = (await c.call("answer"))["detail"]
+    assert "No press waits for 5 " in said and _numbers_in(_entry(c)) == [6]
+    # A full entry takes no more, and says which.
+    c.again()
+    nine = [{"ask_id": f"z{n}", "number": n, "digest": "d", "option": 1,
+             "parts": [], "text": "", "card": False} for n in range(1, 10)]
+    assert c.d._confirm_hold(nine) == {"z9"}
+    assert len(c.d._chief_state().pop("confirm")["members"]) == 8
+    # A new pick, a question changed or answered elsewhere: a new id.
+    old = (await held("5A yes raise it"))["id"]
+    c.says("6A yes raise it")
+    await c.call("answer")
+    both = _entry(c)["id"]
+    assert both != old and (await press(old, option=1)) == (
+        False, "that question is no longer waiting")
+    c.d._chief_state()["open_asks"][-1]["options"][0]["detail"] = "For ever."
+    assert _numbers_in(_entry(c)) == [5] and _entry(c)["id"] != both
+    assert not (await press(both, option=1))[0]
+    await c.d.chief_queue_answer(ask_id=c.open_ids()[-2], option=2)
+    assert _entry(c) is None
+    # Yes types each once; a repeat types nothing and says the same.
+    entry = await held("3A")
+    first = await press(entry["id"], option=1, surface="phone")
+    again = await press(entry["id"], option=1, surface="phone")
+    assert first == again == (True, "answered 1") and c.card.await_count == 1
+    entry = await held("3A")                    # a refused member stays
+    c.card.return_value = (False, "that card is busy")
+    ok, why = await press(entry["id"], option=1)
+    assert not ok and why == "that card is busy" and "k3" in c.open_ids()
+    assert _entry(c) is None
+    settled = [p for n, p in c.events if n == "waiting_confirm_settled"]
+    assert [p["outcome"] for p in settled][:2] == ["no", "no"]
+    assert "gone" in [p["outcome"] for p in settled]
+    assert settled[-1]["outcome"] == "yes" and settled[-1]["refused"] == 1
+
+
+@pytest.mark.asyncio
+async def test_a_confirming_entry_survives_a_restart_and_no_agent_can_reach_it(
+        chat, monkeypatch, tmp_path):
+    monkeypatch.setattr(paths, "CHIEF_QUEUE_PATH", tmp_path / "queue.json")
+    raised = []
+    c = chat(_item("r", "Delete it?", lane="risky", source="chief", sid="bob"))
+    monkeypatch.setattr(c.d, "_queue_raise", lambda *a: raised.append(a))
+    await c.listed()
+    c.says("1A")
+    await c.call("answer")
+    entry = _entry(c)
+    assert entry and len(raised) == 1
+    c.says("1: keep it")                        # the same question again
+    await c.call("answer")
+    assert _numbers_in(_entry(c)) == [1] and len(raised) == 1
+    await c.d._chief_saves_done()
+    c.d.__dict__.pop("_chief")
+    assert _entry(c)["id"] and c.d.chief_asks_snapshot()[1]["id"] == "r"
+    ident = _entry(c)["id"]
+    state = c.d._chief_state()
+    assert ident not in [a["id"] for a in state["open_asks"]]
+    assert c.d._queue_item(ident) is None
+    assert ident not in {a.get("id") for a in c.d.chief_queue_awake()}
+    ok, _ = await c.d.chief_queue_answer(ident, option=1, surface="chat")
+    assert not ok
+    # A card the board has not loaded yet keeps its place on the entry.
+    state.pop("cards_baselined", None)
+    state["confirm"]["members"].append(
+        {"ask_id": "card-1", "number": 2, "digest": "d", "option": 0,
+         "parts": [], "text": "yes", "card": True})
+    assert c.d.chief_ask_dismiss(_entry(c)["id"])[0]
+    assert [m["ask_id"] for m in state["confirm"]["members"]] == ["card-1"]
+    # A one-word answer he suggested with its number counts as named.
+    suggested = "Just reply 6 yes and it is done."
+    assert chief_waiting.named_words("yes", suggested, (), 6)
+    assert not chief_waiting.named_words("yes", "yes, it is", (), 6)
+    await c.d._chief_saves_done()           # or a late save overwrites it
+    (tmp_path / "queue.json").write_text('{"items": [], "confirm": 7}')
+    assert chief.load_confirm(tmp_path / "queue.json") is None
+    assert chief_confirm.clean({"at": 1, "members": [{"ask_id": 3}]}) is None
+
+
+@pytest.mark.asyncio
+async def test_a_late_or_crossed_reply_still_counts(chat, monkeypatch):
+    def fresh(*items):
+        for item in items:                      # typed straight into his chat
+            item.update(source="chief", sid="bob")
+        c = chat(*items)
+        for name in ("_chief_waiting_list", "_chief_waiting_pending"):
+            c.d.__dict__.pop(name, None)
+        c.d._chief_state().pop("confirm", None)
+        c.d.__dict__["_waiting_numbers_rec"] = waiting_numbers.clean(None)
+        return c
+
+    c = fresh(_item("a", "First?"), _item("b", "Second?"),
+             _item("r", "Delete it?", lane="risky"))
+    c.d.__dict__.pop("_chief_waiting_read_lines", None)
+    with c.path.open("a") as fh:                # a long chat before the list
+        fh.writelines(json.dumps(
+            {"type": "user", "uuid": f"old{n}", "origin": {"kind": "human"},
+             "timestamp": c._stamp(-9000), "message": {"content": "1B"}}) + "\n"
+            for n in range(501))
+    await c.listed()
+    c.says("1A")                                # not read before the next list
+    await c.listed()
+    c.says("2B")
+    got = await c.call("answer")
+    assert c.open_ids() == ["r"] and c.reply.await_count == 2, got
+    assert len(c.d._chief_waiting_used()) == 2     # none of the old ones
+    # A later line that contradicts wins.
+    c = fresh(_item("a", "First?"), _item("b", "Second?"))
+    await c.listed()
+    c.says("1A")
+    c.says("1B")
+    got = await c.call("answer")
+    assert c.open_ids() == ["b"] and "Hold" in c.reply.await_args.args[1], got
+    # A restart: the number still names it, and the press does the rest.
+    c = fresh(_item("a", "First?"))
+    await c.listed()
+    c.d.__dict__.pop("_chief_waiting_list")
+    c.says("1A")
+    got = await c.call("answer")
+    assert c.open_ids() == ["a"] and _numbers_in(_entry(c)) == [1], got
+    c.d.__dict__.pop("_chief_waiting_list", None)
+    c.says("go on then")
+    got = await c.call("answer")
+    assert got["ok"] and "**1.** First?" in got["detail"], got
 
 
 HEADED = ("**Is the old file kept?** Yes, it is.\n\n"

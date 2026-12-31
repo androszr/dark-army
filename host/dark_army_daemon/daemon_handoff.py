@@ -181,7 +181,7 @@ class HandoffMixin:
         if policy.episode(ep.sid) is not ep:
             return "switched_off"
         if (ep.sid in self._prompts_by_session()
-                or (self._pending_questions or {}).get(ep.sid)):
+                or self._question_open(ep.sid)):
             return "prompt_open"
         # A move before the limit never closes a session that is working
         # again (a background watch counts as working).
@@ -335,7 +335,7 @@ class HandoffMixin:
             limit_card=S.limit_resume.is_limit_card(
                 self._active_notifications.get(sid)),
             prompt_open=sid in self._prompts_by_session(),
-            question_open=bool((self._pending_questions or {}).get(sid)),
+            question_open=self._question_open(sid),
             kind=kind,
             goal_pilot=str((card or {}).get("kind") or "") == goals.KIND_GOAL,
             hosted=bool(term is not None and not term.exited),
@@ -391,6 +391,8 @@ class HandoffMixin:
         decides and queues; the typing and the launch are the loop's
         (`_flush_account_handoffs`). Every live row of a session in play is
         stamped `handoff_line`. With the switch off it opens nothing."""
+        if self._quiet_hold():
+            return
         policy = self._handoff_policy()
         policy.enabled = bool(self.account_handoff_enabled
                               and self.launch_accounts_enabled)
@@ -521,7 +523,7 @@ class HandoffMixin:
     def _handoff_facts(self, sid, ep, entry, category, card):
         S = account_handoff
         limit_card = bool(card) and S.limit_resume.is_limit_card(card)
-        question = bool((self._pending_questions or {}).get(sid))
+        question = self._question_open(sid)
         closing = ""
         if ep.state == S.ASKED:
             path = str((self._session_states.get(sid) or {}).get(
@@ -760,7 +762,7 @@ class HandoffMixin:
                     logger.debug("hand-off push failed", exc_info=True)
             return False, ("the card is already finished"
                            if reason == "card_done" else "the card moved")
-        if sid in self._prompts_by_session() or self._pending_questions.get(sid):
+        if sid in self._prompts_by_session() or self._question_open(sid):
             return untyped("the session is waiting on a person")
         if not await self._input_line_ready(sid):
             # A refused ask left `ASKED` would be composed and launched later,

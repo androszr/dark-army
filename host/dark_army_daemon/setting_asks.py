@@ -72,6 +72,7 @@ HANDS_ONLY = frozenset({
     "set_analytics_enabled", "set_maintenance", "set_start_when_planned",
     "set_autopilot", "set_local_split_mode", "set_local_split_model",
     "set_chief_rebuilds", "set_fast_track", "set_factory_fixes",
+    "set_deploy_repairs",
     # Which Mac our tests are sent to (`docs/testing-machines.md`): the
     # person's alone, and no Settings row.
     "test_machine_add", "test_machine_look", "test_machine_trust",

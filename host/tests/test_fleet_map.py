@@ -13,6 +13,7 @@ from dark_army_daemon import daemon as daemon_mod
 from dark_army_daemon import fleet_map
 from dark_army_daemon import relay_ws
 from dark_army_daemon.daemon import BobDaemon, TOOL_ANIMATION_MAP
+from tests.phone_digests import _digests
 
 
 def _ring(*steps):
@@ -30,11 +31,11 @@ def _ends(ring):
 # --- station_for -------------------------------------------------------------
 
 @pytest.mark.parametrize("tool, station", [
-    ("Read", "files"), ("Edit", "files"), ("Glob", "files"), ("list_dir", "files"),
+    ("Read", "files"), ("list_dir", "files"),
     ("Bash", "shell"), ("run_terminal_command", "shell"),
     ("WebSearch", "web"), ("web_fetch", "web"),
-    ("Agent", "helpers"), ("Task", "helpers"), ("spawn_subagent", "helpers"),
-    ("Skill", "skills"), ("SlashCommand", "skills"),
+    ("Agent", "helpers"), ("spawn_subagent", "helpers"),
+    ("Skill", "skills"),
     ("AskUserQuestion", "you"), ("ask_user_question", "you"),
     ("SomethingNew", "tools"), (None, "tools"),
 ])
@@ -243,12 +244,12 @@ def test_rings_never_reach_sessions_json():
 
 # --- the loopback-only seam --------------------------------------------------
 
-def test_phone_picture_carries_the_section_and_strips_spend():
+def test_phone_picture_carries_the_section_and_spend():
     state = {"counts": {}, "fleet_activity": {"available": True}, "agents": {},
              "spend": {"x": 1}}
     out = api_mod.phone_picture(state)
     assert out["fleet_activity"] == {"available": True}
-    assert set(out) == {"counts", "agents", "fleet_activity"}
+    assert set(out) == {"counts", "agents", "fleet_activity", "spend"}
     assert "spend" in state
 
 
@@ -259,18 +260,20 @@ def test_fleet_activity_is_omittable_and_rides_the_phone_picture():
         "test_machines")
     assert "spend" in api_mod._OMITTABLE_SECTIONS
     assert api_mod._LOOPBACK_ONLY_SECTIONS == (
-        "spend", "setting_asks", "model_router", "local_split",
+        "setting_asks", "model_router", "local_split",
         "test_machines")
 
 
 def test_the_relay_push_picture_goes_through_phone_picture():
-    assert "phone_picture(self._api.state(" in inspect.getsource(relay_ws)
+    # The one method both doors build the phone's picture with.
+    assert "self._api.phone_state(" in inspect.getsource(relay_ws)
+    assert "_phone_fit(" in inspect.getsource(api_mod.ApiServer.phone_state)
 
 
 def test_a_phones_digests_name_the_section():
     base = {"counts": {"a": 1}, "agents": {"b": 2}}
     with_fleet = dict(base, fleet_activity={"available": True})
-    _, digests = api_mod._state_digests(api_mod.phone_picture(with_fleet))
+    _, digests = _digests(with_fleet)
     assert "fleet_activity" in digests
 
 

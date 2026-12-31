@@ -84,6 +84,8 @@ class StandingOpenMixin:
 
     async def _standing_look(self) -> None:
         """Settle the ones that are there, then open at most one."""
+        if self._quiet_hold():
+            return
         owed = self.__dict__.get("_standing_owed") or {}
         if not owed:
             return

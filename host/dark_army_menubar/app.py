@@ -35,6 +35,7 @@ from dark_army_daemon import buzz_ledger
 from dark_army_daemon import chief_rebuild
 from dark_army_daemon import broker_stop, paths, ptyhost
 from dark_army_daemon.daemon import BobDaemon, DaemonObserver
+from dark_army_daemon.daemon_board import BOARD_SORTS
 from dark_army_daemon.subprocess_env import clean_env
 from . import (
     banner_answers, channel_install, hooks, kill_switch, launchd, dev_build, first_run, logsetup,
@@ -1054,6 +1055,8 @@ class BobCompanionApp(rumps.App, DaemonObserver):
             # The Delivery Agent's own repairs (daemon_factory_fix.py). Off
             # until pressed.
             "factory_fixes": bool(prefs.get("factory_fixes", False)),
+            # A deploy's own repair of a red test. Off until pressed.
+            "deploy_repairs": bool(prefs.get("deploy_repairs", False)),
             # The repo-economy switches: learned command facts, the stuck-turn
             # watch, unused-tool-server suggestions (all on) and the nudge
             # (off until the person turns it on).
@@ -1206,6 +1209,9 @@ class BobCompanionApp(rumps.App, DaemonObserver):
             "board_compact": bool(prefs.get("board_compact", False)),
             # Prep and Backlog in epic boxes. On by default.
             "board_show_epics": bool(prefs.get("board_show_epics", True)),
+            # The order inside each column, and whether it is turned round.
+            "board_sort": str(prefs.get("board_sort", "score")),
+            "board_sort_turned": bool(prefs.get("board_sort_turned", False)),
             # The phone's Magpie tile switch. The daemon reads it; the row's
             # words read what the daemon found (`magpie_installed`, added to the context push).
             "magpie_enabled": bool(prefs.get("magpie_enabled", True)),
@@ -1375,6 +1381,8 @@ class BobCompanionApp(rumps.App, DaemonObserver):
             self._settings.get("fast_track", False))
         self._daemon.factory_fixes_enabled = bool(
             self._settings.get("factory_fixes", False))
+        self._daemon.deploy_repairs_enabled = bool(
+            self._settings.get("deploy_repairs", False))
         self._feed_maintenance()
         self._daemon.typed_reply_enabled = bool(
             self._settings.get("typed_reply", False))
@@ -1399,6 +1407,10 @@ class BobCompanionApp(rumps.App, DaemonObserver):
             self._settings.get("board_epics", True))
         self._daemon.board_show_epics = bool(
             self._settings.get("board_show_epics", True))
+        sort = self._settings.get("board_sort", "score")
+        self._daemon.board_sort = sort if sort in BOARD_SORTS else "score"
+        self._daemon.board_sort_turned = bool(
+            self._settings.get("board_sort_turned", False))
         # Where a new project goes; a non-string is read as "not set".
         folder = self._settings.get("projects_folder", "")
         self._daemon.projects_folder_override = (
@@ -1620,6 +1632,14 @@ class BobCompanionApp(rumps.App, DaemonObserver):
     def on_answer_lost(self, session_id: str, why: str) -> None:
         """An answer that waited was refused. Arrives on the daemon's loop."""
         callAfter(self._post_answer_lost, session_id, why)
+
+    def on_dictation_clip(self, ident: str, pcm: bytes, lang: str) -> bool:
+        """A paired device's clip for the panel. Arrives on an executor
+        thread and only queues a line: no AppKit, so no `callAfter`."""
+        return self._panel.clip_words(ident, pcm, lang)
+
+    def on_dictation_drop(self, ident: str) -> None:
+        self._panel.drop_clip(ident)
 
     def _post_answer_lost(self, session_id: str, why: str) -> None:
         if self._settings["notification_banners"]:
@@ -3063,6 +3083,14 @@ class BobCompanionApp(rumps.App, DaemonObserver):
         if self._daemon:
             self._daemon.factory_fixes_enabled = enabled
 
+    def _set_deploy_repairs(self, enabled: bool) -> None:
+        """Whether a deploy may repair a red test and push by itself. Read
+        when a deploy starts."""
+        self._settings["deploy_repairs"] = enabled
+        save_preferences(updates={"deploy_repairs": enabled})
+        if self._daemon:
+            self._daemon.deploy_repairs_enabled = enabled
+
     def _feed_maintenance(self) -> None:
         """Hand the daemon the maintenance schedule's three facts from
         `_settings`. Plain attribute assignments, the chore dict **replaced
@@ -3384,6 +3412,27 @@ class BobCompanionApp(rumps.App, DaemonObserver):
         save_preferences(updates={"board_show_epics": enabled})
         if self._daemon:
             self._daemon.board_show_epics = enabled
+            if self._loop:
+                asyncio.run_coroutine_threadsafe(
+                    self._daemon._publish_board(), self._loop)
+
+    def _set_board_sort(self, name: str) -> None:
+        """The order the cards stand in inside each column. A view only: a
+        name Dark Army does not know is kept as Score."""
+        self._save_board_view("board_sort",
+                              name if name in BOARD_SORTS else "score")
+
+    def _set_board_sort_turned(self, turned: bool) -> None:
+        """Turn the order inside each column round, or back."""
+        self._save_board_view("board_sort_turned", turned)
+
+    def _save_board_view(self, key: str, value) -> None:
+        """Save one of the board's view choices, tell the daemon under the
+        same name and republish so the phone hears it."""
+        self._settings[key] = value
+        save_preferences(updates={key: value})
+        if self._daemon:
+            setattr(self._daemon, key, value)
             if self._loop:
                 asyncio.run_coroutine_threadsafe(
                     self._daemon._publish_board(), self._loop)
@@ -5236,6 +5285,7 @@ class BobCompanionApp(rumps.App, DaemonObserver):
         "set_chief_rebuilds":         lambda app, v: app._set_chief_rebuilds(bool(v)),
         "set_fast_track":             lambda app, v: app._set_fast_track(bool(v)),
         "set_factory_fixes":          lambda app, v: app._set_factory_fixes(bool(v)),
+        "set_deploy_repairs":         lambda app, v: app._set_deploy_repairs(bool(v)),
         "set_maintenance":            lambda app, v: app._set_maintenance(bool(v)),
         "set_maintenance_chore":      lambda app, v: app._on_maintenance_request(v),
         "set_maintenance_docs":       lambda app, v: app._set_maintenance_chore("docs", bool(v)),
@@ -5252,6 +5302,8 @@ class BobCompanionApp(rumps.App, DaemonObserver):
         "set_board_epics":            lambda app, v: app._set_board_epics(bool(v)),
         "set_board_show_epics":       lambda app, v: app._set_board_show_epics(bool(v)),
         "regroup_epics":              lambda app, _v: app._request_epic_regroup(),
+        "set_board_sort":             lambda app, v: app._set_board_sort(str(v)),
+        "set_board_sort_turned":      lambda app, v: app._set_board_sort_turned(bool(v)),
         "set_board_parallel":         lambda app, v: app._set_board_parallel(int(v)),
         "set_board_load_ceiling":     lambda app, v: app._set_board_load_ceiling(int(v)),
         "set_default_tool":           lambda app, v: app._set_default_tool(str(v)),
@@ -5347,9 +5399,21 @@ class BobCompanionApp(rumps.App, DaemonObserver):
         change no settings, and EOF fires `dictate_up` after the panel is
         already dead — a push would `_send` → `_spawn` a hidden panel.
         """
+        if name == "clip_words_done":
+            # A voice clip's words: straight to the daemon's loop. Never the
+            # table, whose path runs on the AppKit thread and pushes the
+            # context, which can start a panel.
+            daemon, loop = self._daemon, self._loop
+            if daemon and loop:
+                loop.call_soon_threadsafe(daemon.dictation.answered, value)
+            return
         if name == "panel_visibility":
             if self._daemon:
                 self._daemon.note_panel_visible(bool(value))
+            loop = getattr(self, "_loop", None)
+            if not value and self._daemon and loop:
+                # A clip the panel held is lost with it.
+                loop.call_soon_threadsafe(self._daemon.dictation.lost)
             # False is the pipe's last word: the panel is gone, and with it
             # any answer it still held.
             if not value and getattr(self, "_panel_held", None):

@@ -19,7 +19,7 @@ import pytest
 
 from dark_army_daemon import (daemon_board, devices, dispatch, enrollment,
                               fast_track as ft, merges, mission, paths,
-                              session_io, steering, trust_marks)
+                              session_io, steering, trust_marks, work_record)
 from dark_army_daemon.api_server import ApiServer
 from dark_army_daemon.board import BoardStore
 from dark_army_daemon.daemon import BobDaemon
@@ -157,7 +157,8 @@ class World:
         ok, detail = await self.start(cid)
         assert ok, detail
         self.work(cid, **work)
-        await self.land(cid)
+        ok, detail = await self.land(cid)
+        assert ok, detail
         return cid
 
     def main(self):
@@ -221,6 +222,9 @@ def _wire(w, mp):
     d.fast_track_enabled = True
     d.board_dispatch_enabled = True
     d._FAST_POLL_SECONDS = 0.01
+    # The daemon gives one git read 8 s and then sends the card back; on an
+    # overloaded Mac a read can take longer, and no test here is about that.
+    mp.setattr(work_record, "GIT_TIMEOUT_SECONDS", 120.0)
     mp.setattr(d, "_fast_now", lambda: w.clock[0])
     mp.setattr(d, "_is_chief_session", lambda sid: sid == "bob")
     mp.setattr(d, "mission_snapshot", lambda: {

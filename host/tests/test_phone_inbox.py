@@ -334,6 +334,7 @@ struct PermissionPrompt {
     var sessionId = ""
     var requestId = ""
     var summary = ""
+    var askedAt: Double = 0
 }
 struct BoardCard {
     var id = ""
@@ -424,6 +425,7 @@ struct Fixture: Decodable {
         var sessionId = ""
         var requestId = ""
         var summary = ""
+        var askedAt: Double? = nil
     }
     struct Card: Decodable {
         var id = ""
@@ -507,6 +509,7 @@ enum Runner {
             prompt.sessionId = p.sessionId
             prompt.requestId = p.requestId
             prompt.summary = p.summary
+            prompt.askedAt = p.askedAt ?? 0
             return prompt
         }
         let cards: [BoardCard] = fixture.cards.map { c in
@@ -704,7 +707,8 @@ def _desktop_payload(picture: dict) -> dict:
         "rows": rows,
         "present": [r["session_id"] for b in agents.values() for r in b],
         "prompts": [{"sessionId": p["session_id"], "requestId": p["request_id"],
-                     "summary": p["tool_name"]} for p in picture["permissions"]],
+                     "summary": p["tool_name"],
+                     "askedAt": p.get("asked_at", 0)} for p in picture["permissions"]],
         "cards": [{**camel(c), "column": c["column_name"]}
                   for c in picture["board"]["cards"]],
         "acks": picture["inbox"]["acks"],
@@ -801,9 +805,7 @@ def test_phone_duplicate_normalization_is_separate(binaries):
         "cards": [],
     }
     rows = _run(phone_bin, _phone_snapshot(payload))
-    assert len(rows) == 1
-    assert rows[0][0] == "s:dup"
-    assert rows[0][1] == 0
+    assert rows == [("s:dup", 0, 0), ("s:dup", 0, 0)]
 
 
 def test_one_projected_list_and_shared_count_consumers():

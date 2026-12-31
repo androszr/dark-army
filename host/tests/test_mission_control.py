@@ -10,6 +10,7 @@ that only `end_mission` closes the terminal — plus that a quiet, evicted row
 can still be typed at by its last id through the record's rung.
 """
 
+import asyncio
 import json
 import os
 import stat
@@ -1226,14 +1227,46 @@ def test_the_brief_curls_the_api_port_never_the_hook_socket():
     assert "hook socket" in text
 
 
-def test_the_pretty_state_route_is_the_same_picture_in_lines(daemon, checkout):
+class _Reply(bytearray):
+    """The writer half of a connection, kept in memory."""
+
+    write = bytearray.extend
+
+    async def drain(self):
+        return None
+
+    def close(self):
+        return None
+
+    async def wait_closed(self):
+        return None
+
+
+def _pretty_from_the_door(server) -> bytes:
+    """What `curl` gets for the readable copy, through the loopback door."""
+    async def ask():
+        reader = asyncio.StreamReader()
+        reader.feed_data(b"GET /api/state/pretty HTTP/1.1\r\n"
+                         b"host: localhost\r\n\r\n")
+        reader.feed_eof()
+        reply = _Reply()
+        await server._handle_client(reader, reply)
+        return bytes(reply)
+
+    head, _, body = asyncio.run(ask()).partition(b"\r\n\r\n")
+    assert head.split()[1] == b"200" and b"application/json" in head
+    return body
+
+
+def test_the_pretty_state_route_is_the_same_picture_in_lines(daemon, checkout,
+                                                             monkeypatch):
     """Integration (CLI 2.1.278): `/api/state` is one ~100 KB line, which the
     CLI's `Read` refuses whole (a token ceiling, not a permission) and whose
     only `Grep` hit is "[Omitted long matching line]", so the brief's one
     route to the live picture was unreadable. `GET /api/state/pretty` is the
     same `state()` indented: newline-bearing, short lines, one path (the
-    curl rule can carry no `?`), served by `_route` alone so the LAN door
-    never sees it, and the SSE frame stays one line."""
+    curl rule can carry no `?`), served by `_state_pretty` from the loopback
+    door alone so the LAN door never sees it, and the SSE frame stays one line."""
     d, store = daemon
     for n in range(40):
         card, detail = store.create({"title": f"card {n}", "project": checkout.name,
@@ -1243,16 +1276,17 @@ def test_the_pretty_state_route_is_the_same_picture_in_lines(daemon, checkout):
     d._board_state = d._build_board_state()
     server = ApiServer(d)
     plain = _Request("GET", "/api/state", "", {}, b"")
-    pretty = _Request("GET", "/api/state/pretty", "", {}, b"")
     status, ctype, flat = server._route(plain)
     assert status == 200 and b"\n" not in flat
-    status, ctype, body = server._route(pretty)
-    assert status == 200 and ctype == "application/json"
-    text = body.decode()
+    text = _pretty_from_the_door(server).decode()
     assert text.count("\n") > 100
     a, b = json.loads(text), json.loads(flat)
     a.pop("generated_at"), b.pop("generated_at")   # each call stamps its own clock
     assert a == b and len(a["board"]["cards"]) == 40
+    # Letter for letter what writing the whole picture at once gives.
+    held = server.state()
+    monkeypatch.setattr(server, "state", lambda **_: held)
+    assert _pretty_from_the_door(server) == json.dumps(held, indent=2).encode()
     # A window of 300 lines (`Read` with `offset` / `limit`) stays well
     # under the CLI's 25 000-token ceiling at roughly four bytes a token;
     # no single line is anywhere near it.

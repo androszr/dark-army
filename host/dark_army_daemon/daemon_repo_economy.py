@@ -582,7 +582,7 @@ class RepoEconomyMixin:
 
     def _has_open_prompt(self, sid: str) -> bool:
         try:
-            if sid in self._pending_questions:
+            if self._question_open(sid):
                 return True
             return any((row.get("session_id") or "") == sid
                        and not row.get("verdict")
@@ -596,6 +596,8 @@ class RepoEconomyMixin:
         marks nothing but queues `(sid, turn, sample)`; the loop performs
         (`_flush_stuck_nudges`). The turn and the sample are the loop's own
         copy (`_stuck_published`), never `_session_states`."""
+        if self._quiet_hold():
+            return
         if not (self._stuck_nudge_enabled and self._stuck_turn_enabled):
             return
         published = self._economy_published()
@@ -640,6 +642,8 @@ class RepoEconomyMixin:
         **marked first**, so a slow judge and a second snapshot never launch
         a second one for the same turn. Each runs as its own task: the flush
         must not hold the agents-push path for the judge's seconds."""
+        if self._quiet_hold():
+            return
         queue = self.__dict__.get("_stuck_queue")
         if not queue:
             return

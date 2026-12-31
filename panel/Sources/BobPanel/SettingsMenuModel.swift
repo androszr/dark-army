@@ -385,6 +385,7 @@ enum SettingsMenuModel {
         "set_chief_rebuilds",
         "set_fast_track",
         "set_factory_fixes",
+        "set_deploy_repairs",
         "set_board_autostart",
         "set_model_router",
         "set_launch_accounts_enabled",
@@ -398,6 +399,7 @@ enum SettingsMenuModel {
         "set_board_close_terminal",
         "set_board_compact",
         "set_board_show_epics",
+        "set_board_sort_turned",
         "set_board_epics",
         "set_classic_look",
         "set_cyber_cursor",
@@ -411,6 +413,10 @@ enum SettingsMenuModel {
         "set_remote_access",
         "set_relay_ws",
     ]
+
+    /// The help on the two sort rows.
+    static let sortTooltip = "Only what you see changes. The Queue starts "
+        + "cards in the same order."
 
     /// `Panel.send` carries the state a switch *wants*. Every surviving
     /// toggle is a Bool.
@@ -569,6 +575,14 @@ enum SettingsMenuModel {
                 + "it first. Nothing is pushed, and each one can be taken "
                 + "back. Off, it only watches and proposes, though it may "
                 + "still run tests on this Mac. Only you can change this."))
+
+        out.append(toggle(
+            "Deploy: repairs a failed GitHub test by itself",
+            action: "set_deploy_repairs", isOn: s.deployRepairs,
+            tooltip: "When a test fails on GitHub after a deploy, the run "
+                + "repairs it once and pushes again without asking. Off, it "
+                + "says what failed and what it would change, and waits for "
+                + "whoever pressed Deploy. Only you can change this."))
 
         out.append(submenu(
             "Pipeline", id: "submenu:pipeline",
@@ -737,6 +751,21 @@ enum SettingsMenuModel {
             tooltip: "On, Prep and Backlog show each epic as a box with its "
                 + "cards. Off, they are one plain list, highest score first. "
                 + "Only the view changes: epics and their cards stay."))
+
+        // The order inside each column (`BoardSort`). Project is always
+        // offered here; the View menu leaves it out under one project.
+        let sort = BoardSort.named(s.boardSort)
+        out.append(submenu(
+            "Sort cards by", id: "submenu:board-sort",
+            tooltip: sortTooltip,
+            rows: BoardSort.allCases.map { one in
+                pick(one.word, action: "set_board_sort",
+                     value: .string(one.rawValue), selected: sort == one)
+            }))
+        out.append(toggle(
+            "Turn the order round",
+            action: "set_board_sort_turned", isOn: s.boardSortTurned,
+            tooltip: sortTooltip))
 
         // Epics (`docs/epics.md`): the switch stops the after-filing and
         // twice-a-day runs; "Regroup now" works whatever it says.

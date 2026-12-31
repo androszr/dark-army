@@ -79,7 +79,10 @@ enum AskFixtures {
     }
 
     static var permission: InboxItem {
-        item(.permission, "Ledger", session: "ledger-1", project: "trailhead-api", since: 200)
+        var ask = item(.permission, "Ledger", session: "ledger-1", project: "trailhead-api",
+                       since: 200)
+        ask.requestId = "perm-1"
+        return ask
     }
 
     static var check: InboxItem {

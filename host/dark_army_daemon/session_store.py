@@ -1,7 +1,7 @@
 """`sessions.json`: the per-session state the daemon keeps across a restart.
 
-One envelope, `{"sessions": {...}, "pending_questions": {...}}`, written
-atomically at 0600. Some keys are only true inside the process that wrote
+One envelope, `{"sessions": {...}, "pending_questions": {...},
+"open_asks": {...}}`, written atomically at 0600. Some keys are only true inside the process that wrote
 them (a pid the OS may have handed to someone else since, a monotonic clock
 reading), so they are left out on the way out or dropped on the way in; a
 session's `subagents` is a set in memory and a sorted list on disk. An older
@@ -14,10 +14,13 @@ from __future__ import annotations
 
 import json
 import logging
+import math
+import re
 from pathlib import Path
 from typing import Optional
 
 from .paths import SESSIONS_PATH, STATE_DIR, atomic_write_json, ensure_state_dir
+from .subagent_watch import SAFE_ID
 
 logger = logging.getLogger("dark-army")
 
@@ -26,6 +29,8 @@ logger = logging.getLogger("dark-army")
 _PROCESS_ONLY = ("last_event_monotonic", "wait_stood_monotonic")
 _DROPPED_ON_READ = ("pid", "last_event_monotonic", "wait_stood_monotonic",
                     "async_park_at")
+
+_DIGEST = re.compile(r"^[0-9a-f]{64}$")
 
 _UNREADABLE = (FileNotFoundError, json.JSONDecodeError, OSError, ValueError)
 
@@ -47,8 +52,14 @@ def _on_disk(state: dict) -> dict:
 
 
 def save_sessions(sessions: dict[str, dict], path: Path = SESSIONS_PATH,
-                  pending_questions: dict[str, dict] | None = None) -> None:
+                  pending_questions: dict[str, dict] | None = None,
+                  open_asks: dict[str, dict] | None = None) -> bool:
     """Write every session, and the questions sessions are stopped on.
+    True when the file was written.
+
+    `open_asks` says who asked each open permission question, by request id:
+    ids and the digest of the script's claim, never the claim, a verdict or
+    the command.
 
     The questions sit beside the sessions rather than inside them: they are
     not state-machine fields, `load_pending_questions` filters them against
@@ -62,6 +73,8 @@ def save_sessions(sessions: dict[str, dict], path: Path = SESSIONS_PATH,
             sid: question for sid, question in pending_questions.items()
             if isinstance(question, dict) and question
         }
+    if open_asks:
+        envelope["open_asks"] = open_asks
     _make_room(path)
     try:
         # The helper fsyncs before the rename, so a crash cannot leave a
@@ -69,6 +82,8 @@ def save_sessions(sessions: dict[str, dict], path: Path = SESSIONS_PATH,
         atomic_write_json(path, envelope, mode=0o600)
     except OSError:
         logger.warning("Could not write session state to %s", path)
+        return False
+    return True
 
 
 def _restored(state: object) -> Optional[dict]:
@@ -126,14 +141,14 @@ def load_pending_questions(path: Path = SESSIONS_PATH) -> dict[str, dict]:
     into the state dict would hand the state machine a key it has no opinion
     about.
 
-    Why persist at all: an `AskUserQuestion` exists in the transcript only once
-    it has been *answered* (see `session_stats.question_from_tool_input`), so
-    the `PreToolUse` hook is the sole source of the text while the dialog is
-    actually up. Held in memory alone, a menu-bar restart — which the rebuild
-    row in the panel invites — erased the one thing the row had to say, and the
-    session went on blocking for as long as the human took to notice. Measured:
-    a question raised at 00:23:19 and still standing at 00:31, drawn as the
-    prose of the turn before it, because the app restarted at 00:26:40.
+    Why persist at all: the transcript may hold the asking turn late (see
+    `session_stats.ask_standing`), so the `PreToolUse` hook is the first
+    source of the text while the dialog is up. Held in memory alone, a
+    menu-bar restart — which the rebuild row in the panel invites — erased the
+    one thing the row had to say, and the session went on blocking for as long
+    as the human took to notice. Measured: a question raised at 00:23:19 and
+    still standing at 00:31, drawn as the prose of the turn before it, because
+    the app restarted at 00:26:40.
 
     Returns `{}` on anything unreadable; a missing or malformed key is a panel
     one line poorer, never a daemon that will not start.
@@ -151,3 +166,51 @@ def load_pending_questions(path: Path = SESSIONS_PATH) -> dict[str, dict]:
         sid: q for sid, q in raw.items()
         if isinstance(sid, str) and sid and isinstance(q, dict) and q
     }
+
+
+def _saved_ask(request_id: str, raw: object) -> Optional[dict]:
+    """One `open_asks` entry made safe to use, or None."""
+    if not request_id or not isinstance(raw, dict):
+        return None
+    ask = {key: raw.get(key) or "" for key in (
+        "session_id", "agent_id", "call_id", "tool_name", "claim_sha")}
+    asked_at = raw.get("asked_at")
+    if isinstance(asked_at, bool) or not isinstance(asked_at, (int, float)):
+        return None
+    try:
+        asked_at = float(asked_at)
+    except OverflowError:  # a huge integer in a damaged file
+        return None
+    if (not all(isinstance(value, str) for value in ask.values())
+            or not ask["session_id"]
+            or not _DIGEST.match(ask["claim_sha"])
+            # It becomes part of a path.
+            or (ask["agent_id"] and not SAFE_ID.match(ask["agent_id"]))
+            or not math.isfinite(asked_at)):
+        return None
+    return {**ask, "request_id": request_id,
+            "call_id": ask["call_id"][:200], "tool_name": ask["tool_name"][:200],
+            "asked_at": asked_at}
+
+
+def load_open_asks(path: Path, hold_seconds: float,
+                   now: float) -> dict[str, dict]:
+    """The permission questions open when the daemon last wrote, by request
+    id. Anything damaged is dropped, and so is one past its hold, except a
+    helper's matched to its call: that one stays for the terminal."""
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+    except _UNREADABLE:
+        return {}
+    raw = data.get("open_asks") if isinstance(data, dict) else None
+    if not isinstance(raw, dict):
+        return {}
+    asks = {}
+    for request_id, entry in raw.items():
+        ask = _saved_ask(request_id, entry)
+        if ask is None:
+            continue
+        if ((ask["agent_id"] and ask["call_id"])
+                or now <= ask["asked_at"] + hold_seconds):
+            asks[request_id] = ask
+    return asks

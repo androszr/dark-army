@@ -385,6 +385,12 @@ class ReviewVerbsMixin:
                            remote=str(deploy.get("remote") or ""),
                            visibility=str(deploy.get("visibility") or ""),
                            release_version=str(deploy.get("version") or ""))
+                pressed = deploy.get("pressed") or {}
+                rec.update(
+                    pressed_by="lead" if pressed else "person",
+                    pressed_tab=str(pressed.get("tab") or ""),
+                    pressed_terminal=str(pressed.get("terminal") or ""),
+                    pressed_label=str(pressed.get("label") or ""))
             elif merge is not None:
                 rec.update(mode=branch_merges.MODE,
                            branch=str(merge.get("branch") or ""),
@@ -637,8 +643,10 @@ class ReviewVerbsMixin:
         # Else the link is up and neither the handle nor the name finds a
         # live terminal: it is already gone, and the run is ended truly.
         finished = float(rec.get("finished_at") or 0.0) or time.time()
-        self._review_set(run_id, state="ended", finished_at=finished,
-                         **fields)
+        if self._review_set(run_id, state="ended", finished_at=finished,
+                            **fields) \
+                and rec.get("state") in review_run.LIVE_STATES:
+            self._note_question_ended(run_id)
         loop = asyncio.get_running_loop()
         await loop.run_in_executor(None, self._review_save)
         self._review_notify()
@@ -861,6 +869,9 @@ class ReviewVerbsMixin:
                 fields = {}
                 if lines != rec.get("ledger"):
                     fields["ledger"] = lines
+                if not rec.get("asked_at") and not finished and review_run.asking(
+                        dict(rec, state="fixing", ledger=lines)):
+                    fields["asked_at"] = now
                 if finished:
                     fields.update(state="done", finished_at=now)
                 if fields and self._review_set(
@@ -868,19 +879,47 @@ class ReviewVerbsMixin:
                     changed = True
                     if finished:
                         state = "done"
+                        self._note_question_ended(run_id)
                         if rec.get("mode") == branch_merges.MODE:
                             # A branch with no card landed: the running app
                             # may be behind it (`daemon_rebuild`).
                             self._standing_merge_landed()
             if state in review_run.LIVE_STATES and (
                     fact is None or (isinstance(fact, tuple) and fact[0])):
-                if self._review_set(run_id, expect_state=state,
-                                    state="exited", finished_at=now,
-                                    error="terminal closed"):
+                with self._review_lock:
+                    stopped = str((self._review_find(run_id) or {}).get(
+                        "stopped_by") or "")
+                if self._review_set(
+                        run_id, expect_state=state, state="exited",
+                        finished_at=now,
+                        error=(f"stopped by {stopped}" if stopped
+                               else "terminal closed")):
                     changed = True
+                    self._note_question_ended(run_id)
         if changed:
             self._review_save()
         return changed
+
+    def _note_question_ended(self, run_id: str) -> None:
+        """A deploy run that asked is over: count it, once (a run leaves
+        `LIVE_STATES` only once)."""
+        with self._review_lock:
+            rec = dict(self._review_find(run_id) or {})
+        if not rec.get("asked_at"):
+            return
+        status = review_run.ci_line(rec).get("status")
+        if status == "done":
+            outcome = "passed"
+        elif rec.get("stopped_by") or (rec.get("state") != "done"
+                                       and status != "failed"):
+            outcome = "stopped"
+        else:
+            outcome = "left_red"
+        self.analytics().track("deploy_question_ended", {
+            "pressed_by": rec.get("pressed_by") or "person",
+            "outcome": outcome,
+            "waited_minutes": int(max(0.0, float(
+                rec.get("finished_at") or 0.0) - rec["asked_at"]) // 60)})
 
     def _review_drifted(self) -> bool:
         """Buy a frame when any run's drawn facts moved since the last
@@ -1036,10 +1075,13 @@ class ReviewVerbsMixin:
             handle = str(rec.get("handle") or "")
             term = pty.get(handle) if handle else None
             if term is None or term.exited:
-                if pty.connected:
-                    changed |= self._review_set(
+                stopped = str(rec.get("stopped_by") or "")
+                if pty.connected and self._review_set(
                         rec["id"], state="exited", finished_at=now,
-                        error="terminal closed")
+                        error=(f"stopped by {stopped}" if stopped
+                               else "terminal closed")):
+                    changed = True
+                    self._note_question_ended(rec["id"])
                 continue
             if not term.session_id and now - float(
                     rec.get("started_at") or 0.0) \

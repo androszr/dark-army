@@ -369,14 +369,24 @@ Ready and Finished.
 
 **Order** (`BoardStageRule`, `BoardStage.swift`), outside Done: the cards that wait for the
 person first (`CardStateRule.read(...).waitsOnPerson`), then the others, each
-half in the Mac's order; nothing moves while a finger is on a card. Queue is
-never sorted. Done sorts newest first only when its menu asks, for this
+half in the Mac's order; nothing moves while a finger is on a card. In Queue
+nothing that waits is lifted out of its place. Done sorts newest first only when its menu asks, for this
 visit. Prep and Backlog fold an epic's cards into one row (`BoardEpics`,
 byte-pinned with the Mac); a card of it that waits is still listed first, and
 the row opens the epic's page: how much is done, its cards in order and
 **Start the N planned** (`board_start_epic`, sent with `post`). With epics hidden
 on the Mac (`board.show_epics`, absent is on) there is no epic row and no
 *Epics* page: every card is listed. The phone has no switch of its own.
+
+**The order inside a stage is the Mac's** (`board.sort_by`, `board.sort_turned`;
+absent is Score): `BoardSort`, byte-equal with the Mac's, sorts a stage's cards
+and, inside each project, the Queue's line, each card keeping its place number.
+It works through one memo per list, so a redraw compares and does not sort. The
+thin line says the order ("sorted by name"). Under another order the Queue has
+no ranking drag and no handle and opens at its top; the Queue's *Sooner* and the other named presses
+stay, while Prep and Backlog lose *Sooner* and the card screen its Move up and
+Move down. Done's *Sort by newest* wins there while it is on. The phone has no
+choice of its own.
 
 **One card** (`BoardTile`) is the card screen's own pieces: the state words
 of `CardStateRule`, the chip, the progress bar, the face (in Active the
@@ -518,7 +528,9 @@ is said in the Mac's words.
 A half-second hold on a Prep, Backlog or Done card, or the stage menu's
 **Select cards**, pushes `BoardSelectView` with that card ticked
 (`PhoneCardHold`: 0.5s, 10pt, only where the Mac takes the stage's batch verb
-and at least two cards could be ticked). Tick, open and barred differ in
+and at least two cards could be ticked). The page builds the rows near the screen,
+asks what is ticked once per pass, and redraws a row only where its facts
+(`BoardSelectRowFacts`) changed (`docs/machine-load.md`). Tick, open and barred differ in
 shape and are spoken; `PhoneRowSelection.admits` keeps Prep and Backlog to
 one folder. The bar's one button reads **Plan n together** (`board_refine_batch`,
 `enqueueHeld` under `batch:refine`), **Start n together** (`board_start_batch`,
@@ -543,7 +555,11 @@ Catch up (Catch up is the history, a page behind one row at the foot of
 **Agents**, not above the decisions). Each subject is
 one row: `s:<sessionId>`, `c:<cardId>`, `r:<run id>` (a review run waiting on
 picks) or `p:<root>` (a project whose automatic starts are paused), stable as
-the reason changes.
+the reason changes. The exception is a permission ask: **each open one is its
+own row**, its id the subject plus `#<request id>`, with its own command and
+its own Allow and Deny, oldest first (`asked_at`), and its line names the
+agent's card after the project. The buzz and the Lock Screen card stay on an
+agent's oldest ask.
 Classification matches the Mac Inbox's **three kinds, named by what you
 do**, in this rank: **Answer** (a permission ask or a question), **Look at**
 (a card whose assistant has gone, or a hand-check somebody asked for),
@@ -1095,7 +1111,10 @@ read (`AskCards.swift`, `AskRules.swift`, `AskPress.swift`).
   failed the headline is "Your Mac is slow to answer" and the card says the
   answer is taking longer than usual. Needs you says the same with the same
   card, on the list and on the empty page, and a silent Mac is never "All
-  clear". Both pages count what they draw
+  clear". Needs you learns what time alone changes (the silence, a taken
+  answer's buttons, an old refusal) from a 5 s watch behind its list, never
+  from a clock around it (`docs/machine-load.md`, *Rules that keep Dark Army
+  quick*). Both pages count what they draw
   (`AskPress.waitingCount`): an entry a Dismiss hides is not counted.
 - **A held notification** (Catch up) whose ask is a permission or a single
   question draws that card at once, its buttons off and "Getting the
@@ -1115,7 +1134,10 @@ and later does not draw its toolbar background, so solid is made two ways:
 `signalTabBarBackground` on the `TabView` (older systems) and
 `signalTabBarGround` on each page builder, which lays `bar` over the page's
 bottom safe area under the system's bar, keyboard excluded, taking no press
-(`testTheSolidTabBarHidesTheListUnderIt`). A fresh launch, or a saved
+(`testTheSolidTabBarHidesTheListUnderIt`). The one around the `TabView`
+branches on the system alone, never on a setting: a flip there built the tabs
+anew, and with a search open that crashed UIKit
+(`testALockWhileTypingInSearch`). A fresh launch, or a saved
 place naming an unknown tab, lands on Dashboard. Pinned by
 `test_phone_tabs_and_search.py` and `test_phone_menu.py`.
 
@@ -1302,8 +1324,9 @@ look with its own bar:
 
 `SearchView` over `SearchRules`: one field over cards, agents, plans and
 reports, with four chips (Everything, Waiting for me, Mine, This week). Each
-group shows eight rows, then *Show all N*; a plan or report held from before
-draws first, then a fresh read; a report's text is searched from three
+group shows eight rows, then *Show all N*; nothing is searched before a word
+is typed, and a long group is built as it is scrolled; a plan or report held
+from before draws first, then a fresh read; a report's text is searched from three
 characters after a pause, only where the Mac supports it. A failed read says so
 in its own group with Retry. A card names its column as the Board does, Queue
 included (`SearchRules.column`). Nothing on the phone
@@ -1350,6 +1373,18 @@ and a failure is the Mac's own words. An agent whose row says
 `docs/session-state-contract.md`) draws `rebuildBox` on its screen with the
 two-press arm (`Arm.Slot.rebuild`). Pinned by `RebuildRulesTests.swift` and
 `test_phone_your_mac.py`.
+
+**Spend today opens Costs.** Where the Mac sends `spend`, the Dashboard has a
+row between the limits and the Mac, "Spend today, $1,015" over "List prices,
+not money charged" (or "Still counting"), and Limits shows the same figure.
+Against a Mac that publishes `costs_supported` either opens `CostsView`: Today
+/ 24 hours / 7 days, the total, the roles, a pushed page per role and one per
+card or terminal with *By step* and *By helper*, *Open card*, and each
+account's limit bars with no dollar amount. It reads the sealed `costs` kind on
+appear, on a change of range and on a pull, never on the poll, the background
+refresh or a widget. An older Mac sends neither: no row without `spend`, a
+plain line without `costs_supported`. Words and models are `CostBreakdown`,
+byte-pinned with the Mac.
 
 **History is one page under one choice of time.** Against a Mac that
 publishes `history_week_supported` the Menu's History tile is lit
@@ -1593,6 +1628,9 @@ a message landing below, or the oldest row leaving above for it, moves no word.
 On iOS 18 and later every row of the drawn window is drawn (`ChatStack`), since
 a lazy column guesses the height of unbuilt rows and can leave the chat empty;
 iOS 17 keeps the lazy one.
+A row is drawn again only when something it shows changed (`ChatRowFacts`),
+and the chat's lights rest in another tab, while the app is not active and
+under Reduce Motion (`LayerLoop`).
 
 The **message field** is the foot (`MessageField.swift`, 23 Dec 2026; rules in
 `MessageFieldRules` and `FieldLines`, Foundation only, run under `swiftc` by
@@ -1619,7 +1657,7 @@ page that found the room kept with nobody typing.
 
 The **round button** is Talk when the field is empty and he is ready, Stop while
 he works and it is empty, Send once something is in it, and Stop dictating while
-a tap's dictation runs. The **plus** holds the phrases (the Chief Agent's five,
+a tap's dictation runs. The **plus** holds the phrases (the Chief Agent's six,
 "Fix it" filling the field; a lead's `CommRules.menuLines`), Add a photo, Take a
 picture, New card and Clear chat…; "/" still lists his phrases. A picture goes
 to the Mac as it is picked and wears its own thumbnail; one that did not go says
@@ -2849,7 +2887,7 @@ longer what keeps the dim clock honest. Foundation-only, run under
 **A state read may carry the usage bars** (21 Sep 2026): the phone sends
 `with_usage` on both `state` reads and the Mac folds `_usage_report_for`'s
 body in under a sibling `usage` key — on the full picture and the
-`unchanged` line alike, after `_state_digest`, so moving bars never change
+`unchanged` line alike, after the state digest, so moving bars never change
 the digest. `takeUsage(from:)` applies them as the `usage` read does; the
 separate leg runs only when nothing rode (an older Mac). **A press closes at
 the number the Mac names**: `accept(_:revision:)` lowers a `.cardRevision`
@@ -2929,7 +2967,9 @@ never the string, and an older daemon's row decodes `false`) and `since` = the r
 `quiet_since` — the daemon's one stamp for the moment the row went quiet,
 the number its push carries too, so the two ends agree to the second;
 `generatedAt - idleSeconds` stands in against an older Mac (`Agent.
-quietSince` decodes 0), and it is the inbox's `since` as well.
+quietSince` decodes 0), and it is the inbox's `since` as well, except on a
+permission entry: the list dates that by the ask's own `asked_at`, while the
+card keeps the row's moment, the Mac's figure.
 `plan(current: subject:)` is the whole decision: nothing → something
 starts, changed updates, empty ends, equal (every key but a `since` drift
 under 2 s) is no step. **`current` is what is standing, not what was
@@ -3523,7 +3563,9 @@ screen goes through; un-pairing drops them all. A declined Face ID says so there
 too. An answer's or a card's refusal is never drawn on the row. A row under an
 open menu, question or Undo keeps its place (a menu holds it for a minute at
 most, because the system may never say it closed). A lead's chat opens on its
-tab once, so coming back to it moves nothing.
+tab once, so coming back to it moves nothing. The ages and a menu's hold are
+read by a 10 s watch behind the list (`StandingWatch`), never by a clock around
+it: the list is drawn again for them only when a word or the order has changed.
 
 At the foot: one row, **Catch up**, with its line. Pinned by
 `host/tests/test_phone_agents.py`, `AgentsRulesTests`, `AgentPressesTests`;

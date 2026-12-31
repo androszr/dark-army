@@ -33,6 +33,9 @@ struct PlaceMenu {
     let symbol: String
     var rows: [(id: String, title: String, on: Bool)]
     var note = ""
+    /// Further groups under `rows`, each behind a divider, under its title
+    /// where it has one.
+    var parts: [(title: String, rows: [(id: String, title: String, on: Bool)])] = []
     /// Its icon alone in a narrow bar, named by its title for VoiceOver.
     var shrinks = false
     let pick: (String) -> Void
@@ -118,6 +121,7 @@ struct WindowToolbar: View {
     /// The board's search as a pop-up, where the bar has no room for a field.
     @State private var boardSearchShown = false
     @State private var moreShown = false
+    @State private var quietShown = false
     @State private var width: CGFloat = 0
 
     /// Narrow: search is an icon, one ring stays, and More goes (its items
@@ -200,6 +204,11 @@ struct WindowToolbar: View {
                 }
                 LookBarGroup(tools)
                     .popover(isPresented: $moreShown, arrowEdge: .bottom) { moreList }
+                    .background {
+                        Color.clear.popover(isPresented: $quietShown, arrowEdge: .bottom) {
+                            QuietTimeMenu(client: client) { quietShown = false }
+                        }
+                    }
                     .background {
                         Color.clear.popover(isPresented: $boardSearchShown, arrowEdge: .bottom) {
                             BoardSearchField(client: client, board: board, needs: needs,
@@ -295,7 +304,9 @@ struct WindowToolbar: View {
             .popover(isPresented: $limitsShown, arrowEdge: .bottom) {
                 UsageDialRow(client: client, place: .topBar)
                     .padding(12)
-                    .frame(minWidth: 320)
+                    // Four dials in one row: a second row would lie under
+                    // the details of the first.
+                    .frame(minWidth: 332)
             }
         }
     }
@@ -336,13 +347,23 @@ struct WindowToolbar: View {
         }
     }
 
+    private func menuRows(_ rows: [(id: String, title: String, on: Bool)],
+                          pick: @escaping (String) -> Void) -> some View {
+        ForEach(rows, id: \.id) { row in
+            Toggle(row.title, isOn: Binding(get: { row.on },
+                                            set: { _ in pick(row.id) }))
+        }
+    }
+
     private func placeMenu(_ menu: PlaceMenu) -> some View {
         let shape = Capsule(style: .continuous)
         let small = menu.shrinks && tight
         return Menu {
-            ForEach(menu.rows, id: \.id) { row in
-                Toggle(row.title, isOn: Binding(get: { row.on },
-                                                set: { _ in menu.pick(row.id) }))
+            menuRows(menu.rows, pick: menu.pick)
+            ForEach(Array(menu.parts.enumerated()), id: \.offset) { _, part in
+                Divider()
+                if !part.title.isEmpty { Text(part.title) }
+                menuRows(part.rows, pick: menu.pick)
             }
             if !menu.note.isEmpty { Text(menu.note) }
         } label: {
@@ -417,6 +438,13 @@ struct WindowToolbar: View {
                                      action: onNewCard))
         }
         if searchesBoard, let ship { out.append(ship) }
+        let board = client.snapshot.board
+        if board.quietTimeWritable {
+            out.append(LookBarButton(
+                id: "quiet", symbol: "moon",
+                label: board.quietTime.line.isEmpty ? "Quiet time" : board.quietTime.line,
+                isOn: board.quietTime.state != "off", action: { quietShown = true }))
+        }
         out.append(LookBarButton(id: "column", symbol: "sidebar.right",
                                  label: columnHint, isOn: columnOpen,
                                  waiting: columnWaiting && !columnOpen, action: onColumn))

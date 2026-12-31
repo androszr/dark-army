@@ -131,11 +131,15 @@ struct PhoneInboxItem: Identifiable, Hashable {
     /// How many choices a parked question (`.decision`) can be answered with
     /// from its row; 0 where it only opens the card.
     var choices: Int = 0
+    /// When the permission question was asked, the order among an agent's
+    /// questions; 0 where nothing says.
+    var askedAt: Double = 0
 
     var kind: PhoneInboxKind { wire.kind }
 
-    /// Stable subject identity, independent of the current reason.
-    var id: String { target.key }
+    /// Stable subject identity, independent of the current reason; a
+    /// permission question adds its request, so each keeps its own.
+    var id: String { requestId.isEmpty ? target.key : "\(target.key)#\(requestId)" }
 }
 
 struct PhoneInboxGroup: Identifiable, Hashable {
@@ -255,7 +259,8 @@ enum PhoneInbox {
         return (waiting || notified) && (asked || !staff)
     }
 
-    /// Every live decision, one per session subject and one per card.
+    /// Every live decision, one per open permission question, else one per
+    /// session subject and one per card.
     static func items(from snapshot: Snapshot) -> [PhoneInboxItem] {
         var out: [PhoneInboxItem] = []
         out.append(contentsOf: sessionItems(from: snapshot))
@@ -283,11 +288,12 @@ enum PhoneInbox {
     /// list is ranked, the first entry naming a session wins, every later
     /// entry naming the same session is dropped, and it runs after the
     /// dismissals so dismissing the card's entry lets the session's reappear.
+    /// Every open permission question keeps its own entry.
     static func oneEntryPerSubject(_ ranked: [PhoneInboxItem]) -> [PhoneInboxItem] {
         var seen: Set<String> = []
         return ranked.filter { item in
             guard !item.sessionId.isEmpty else { return true }
-            return seen.insert(item.sessionId).inserted
+            return seen.insert(item.sessionId).inserted || item.wire == .permission
         }
     }
 
@@ -386,6 +392,9 @@ enum PhoneInbox {
         if a.title != b.title {
             return a.title.localizedStandardCompare(b.title) == .orderedAscending
         }
+        // One agent's questions, the oldest first.
+        if a.target.key == b.target.key && a.askedAt != b.askedAt { return a.askedAt < b.askedAt }
+        if a.target.key == b.target.key { return a.id < b.id }
         return a.target.key < b.target.key
     }
 
@@ -451,10 +460,9 @@ enum PhoneInbox {
 
             let wire: PhoneInboxWireKind
             let detail: String
-            if let prompt = prompts.first {
+            if !prompts.isEmpty {
                 wire = .permission
-                detail = prompt.detail.isEmpty ? prompt.toolName
-                    : "\(prompt.toolName): \(prompt.detail)"
+                detail = ""     // each question says its own below
             } else if let question = agent.questionList.first(where: { !$0.text.isEmpty }) {
                 wire = .question
                 detail = question.header.isEmpty
@@ -491,13 +499,19 @@ enum PhoneInbox {
                 since = snapshot.generatedAt > 0 && agent.idleSeconds > 0
                     ? snapshot.generatedAt - agent.idleSeconds : 0
             }
-            if wire == .permission, let prompt = prompts.first {
-                out.append(PhoneInboxItem(
-                    wire: wire, project: project, title: name,
-                    detail: detail, target: .session(id), cardId: "",
-                    sessionId: id, category: category, since: since,
-                    requestId: prompt.requestId, answerable: prompt.answerable,
-                    answerNote: prompt.answerNote))
+            if wire == .permission {
+                for prompt in prompts {
+                    out.append(PhoneInboxItem(
+                        wire: wire, project: project, title: name,
+                        detail: prompt.detail.isEmpty ? prompt.toolName
+                            : "\(prompt.toolName): \(prompt.detail)",
+                        target: .session(id), cardId: "",
+                        sessionId: id, category: category,
+                        since: prompt.askedAt > 0 ? prompt.askedAt : since,
+                        requestId: prompt.requestId,
+                        answerable: prompt.answerable,
+                        answerNote: prompt.answerNote, askedAt: prompt.askedAt))
+                }
             } else {
                 out.append(PhoneInboxItem(
                     wire: wire, project: project, title: name,
@@ -508,15 +522,18 @@ enum PhoneInbox {
 
         for (id, prompts) in promptsBySession {
             if seen.contains(id) { continue }
-            guard let prompt = prompts.first else { continue }
-            let detail = prompt.detail.isEmpty ? prompt.toolName
-                : "\(prompt.toolName): \(prompt.detail)"
-            out.append(PhoneInboxItem(
-                wire: .permission, project: prompt.projectHint,
-                title: id, detail: detail,
-                target: .session(id), cardId: "", sessionId: id,
-                category: nil, requestId: prompt.requestId,
-                answerable: prompt.answerable, answerNote: prompt.answerNote))
+            for prompt in prompts {
+                let detail = prompt.detail.isEmpty ? prompt.toolName
+                    : "\(prompt.toolName): \(prompt.detail)"
+                out.append(PhoneInboxItem(
+                    wire: .permission, project: prompt.projectHint,
+                    title: id, detail: detail,
+                    target: .session(id), cardId: "", sessionId: id,
+                    category: nil, since: prompt.askedAt,
+                    requestId: prompt.requestId,
+                    answerable: prompt.answerable,
+                    answerNote: prompt.answerNote, askedAt: prompt.askedAt))
+            }
         }
         return out
     }

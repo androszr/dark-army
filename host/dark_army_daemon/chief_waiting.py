@@ -1,6 +1,7 @@
 """/waiting, the pure half: draw the question queue for the Chief Agent's
-chat, read the person's short reply, and pick their newest line out of his
-transcript (`docs/chief-agent.md`, *Typing /waiting*).
+chat, pick the person's lines out of his transcript and say why a risky answer
+may not count at once (`docs/chief-agent.md`, *Typing /waiting*). Reading a
+reply is `chief_reply.py`.
 
 The person's words decide an answer, so every reading here fails closed: a
 line that is not surely an answer answers nothing, and a line of unknown
@@ -25,29 +26,14 @@ NO_LIST = "There is no list to answer; type /waiting again."
 NOT_NEWER = ("The person has not typed anything since the last list, so it "
              "stays as it is.")
 ON_THE_APPS = "answered on the Mac or phone"
-#: A risky question's line under its head, and why a code on it is asked
-#: again (`docs/chief-agent.md`, *Risky ones*). `{codes}` are its own.
-RISKY_HOW = ("Send {codes} alone, from Dark Army's own chat on the Mac or "
-             "phone.")
-ALONE_WHY = {
-    "not_alone": ("not answered; send {codes} as the whole line, one answer "
-                  "at a time, or press it on the Mac or phone"),
-    "no_door": ("not answered; that line cannot be counted (it has to be typed "
-                "fresh, after the list is on screen, within 10 minutes): send "
-                "{codes} again from this chat in Dark Army on the Mac or "
-                "phone, or press it there"),
-    "not_shown": ("not answered; the list was not printed exactly as Dark Army "
-                  "drew it; type /waiting again"),
-    "named": ("not answered; an agent wrote that code in its own words, so "
-              "answer this one on the Mac or phone"),
-    "older": ("not answered; this question is older than this chat, so answer "
-              "this one on the Mac or phone"),
-}
+#: A risky question's line under its head (`docs/chief-agent.md`, *Risky
+#: ones*). `{codes}` are its own.
+RISKY_HOW = ("Say your choice in your own words, or {codes}. It may wait for "
+             "one press on the Mac or iPhone.")
+RISKY_SAY = ("Say your answer in your own words after its number. It may wait "
+             "for one press on the Mac or iPhone.")
 #: How long a line Dark Army carried in can answer a risky question.
 HEARD_SECONDS = 600.0
-#: One code and nothing else: the only shape a risky answer takes.
-_CODE_RE = re.compile(r"[0-9]{1,4}[a-d]{1,4}", re.IGNORECASE)
-
 #: Openings of the lines Dark Army itself types into a tab. Everything else
 #: of human origin is the person's.
 DARK_ARMY_OPENINGS = (
@@ -83,6 +69,12 @@ class Heard:
     ask_id: str = ""
     #: A future of the transcript's `anchor` as the line was sent.
     stood: object = None
+    #: The transcript line this note proved, so a copy of the words proves
+    #: nothing.
+    line: str = ""
+    #: `{ask_id: (option, text, parts)}`: the exact picks this line may make on
+    #: risky questions, each spent once.
+    allowed: dict = field(default_factory=dict)
 
 
 def folded_words(text) -> str:
@@ -94,36 +86,42 @@ def words_digest(text) -> str:
         folded_words(text).encode("utf-8", "replace")).hexdigest()
 
 
-def is_code(text) -> bool:
-    return bool(_CODE_RE.fullmatch(str(text or "").strip()))
+def is_command(text) -> bool:
+    """A line that asks for the list and answers nothing."""
+    words = folded_words(text).casefold()
+    return words.startswith(("/", "<command-")) or words == "more"
 
 
-def alone_line(line: PersonLine, heard: Optional[Heard], shown_at: float,
-               now: float, offered=frozenset()) -> str:
-    """`""` when the person's line may answer a risky question (a test limit
-    included), else the key of `ALONE_WHY`. `heard` is this session's newest
+def missing_proof(pick: dict, line: PersonLine, heard: Optional[Heard],
+                  shown_at: float, now: float, *, offered=frozenset(),
+                  rewritten: bool = False, shown: bool = True,
+                  named: bool = False, older: bool = False) -> str:
+    """`""` when a risky pick may count at once (a test limit included), else
+    the one word that says why not: `unstated`, `rewritten`, `no_door`,
+    `old`, `not_shown`, `named` or `older`. `heard` is this session's newest
     noted line, `offered` the choices he has drawn as buttons since the
-    question was filed."""
-    if not is_code(line.text):
-        return "not_alone"
+    question was filed, `shown_at` when the list was printed."""
+    if not pick.get("stated"):
+        return "unstated"
+    if rewritten:
+        return "rewritten"
     if (heard is None or not heard.counts
             or heard.digest != words_digest(line.text)
+            or (heard.line and heard.line != line.ident)
             or folded_words(line.text).casefold() in offered
             or heard.at <= shown_at
-            or not 0 <= now - heard.at <= HEARD_SECONDS
+            or now < heard.at
             or line.at < heard.at - FUTURE_SLACK_SECONDS):
         return "no_door"
+    if now - heard.at > HEARD_SECONDS:
+        return "old"
+    if not shown:
+        return "not_shown"
+    if named:
+        return "named"
+    if older:
+        return "older"
     return ""
-
-
-@dataclass
-class Reply:
-    picks: list = field(default_factory=list)
-    #: Numbers "all recommended" left: risky ones, ones with no option and
-    #: cards' questions.
-    risky: list = field(default_factory=list)
-    left: list = field(default_factory=list)
-    problem: str = ""
 
 
 # --- the transcript ------------------------------------------------------------
@@ -351,6 +349,19 @@ def filed_words(entry: dict) -> str:
     return "\n".join(str(w) for w in words if w)
 
 
+def named_words(words: str, said: str, texts, number: int = 0) -> bool:
+    """Whether a line he wrote, outside a whole text of `texts`, holds these
+    words, two or more of them, in order, or the question's number with them,
+    however few."""
+    wanted = re.findall(r"\w+", _bare(words))
+    needles = [f" {' '.join(wanted)} "] if len(wanted) > 1 else []
+    if wanted and number:
+        needles.append(f" {number} {' '.join(wanted)} ")
+    lines = [f" {' '.join(re.findall(chr(92) + 'w+', _bare(line)))} "
+             for line in _own_lines(said, texts)]
+    return any(needle in line for needle in needles for line in lines)
+
+
 def named_code(number: int, said: str, texts, letters: int = 1) -> bool:
     """Whether a line he wrote, outside a whole text of `texts` (what Dark
     Army returned), holds `number` with a letter (up to `letters` of them, one
@@ -418,8 +429,9 @@ def _option_lines(options: list, number="") -> list:
 
 
 def is_risky(entry: dict) -> bool:
-    """A listed entry the chat answers only by one code sent alone
-    (`chief.chat_risky`, set on the entry when the list is drawn)."""
+    """A listed entry the chat answers at once only with full proof of the
+    person's own line (`chief.chat_risky`, set on the entry when the list is
+    drawn)."""
     return (bool(entry.get("risky")) or bool(entry.get("limit"))
             or entry.get("lane") == "risky")
 
@@ -439,7 +451,7 @@ def _joined(words: list) -> str:
 
 
 def codes(number: int, entry: dict) -> str:
-    """What to type for this question, `""` when it has no letters."""
+    """The codes this question takes, `""` when it has no letters."""
     if not _lettered(entry):
         return ""
     parts = entry.get("questions") or []
@@ -459,8 +471,7 @@ def _head_lines(number: int, entry: dict) -> list:
     out = [_question_line(number, entry)]
     if is_risky(entry):
         how = codes(number, entry)
-        out.append(RISKY_HOW.format(codes=how) if how
-                   else f"This one is {ON_THE_APPS}.")
+        out.append(RISKY_HOW.format(codes=how) if how else RISKY_SAY)
     return out
 
 
@@ -499,15 +510,17 @@ def proof_lines(number: int, entry: dict) -> list:
 def _last_line(number: int, entry: dict) -> str:
     how = codes(number, entry)
     if is_risky(entry):
-        return f"Type {how}, nothing else." if how else ""
+        return ""
     if not how:
         if entry.get("questions"):
             return f"This one is {ON_THE_APPS}."
-        return (f"No choices came with this one. Type {number}: and your own "
-                "words.")
+        return ("No choices came with this one. Say "
+                f"{number}: and your answer.")
     if entry.get("questions"):
-        return f"Type {how}."
-    return f"Type {how}. Or {number}: and your own words."
+        return (f"Say one letter for each part, such as "
+                f"{number}{'A' * len(entry['questions'])}, or \"as you "
+                "recommend\".")
+    return f"Say it in your own words, or type {how}."
 
 
 def example(listed: dict) -> str:
@@ -523,7 +536,7 @@ def example(listed: dict) -> str:
         second = i and len(entry.get("options") or []) > 1
         like.append(f"{number}" + ("A" * len(parts) if parts
                                    else _letter(1 if second else 0)))
-    return f"Several at once: {' '.join(like)}, or \"all recommended\"."
+    return f"Several at once: {' '.join(like)}, or \"all as you recommend\"."
 
 
 def entry_text(number: int, entry: dict) -> str:
@@ -535,7 +548,8 @@ def entry_text(number: int, entry: dict) -> str:
     return "\n".join(lines)
 
 
-def page_text(entries: list, remaining: int, snoozed: int) -> str:
+def page_text(entries: list, remaining: int, snoozed: int,
+              press: str = "") -> str:
     """One page: `entries` is `[(number, entry)]`."""
     blocks = [entry_text(number, entry) for number, entry in entries]
     tail = []
@@ -546,172 +560,8 @@ def page_text(entries: list, remaining: int, snoozed: int) -> str:
     several = example(dict(entries))
     if several:
         tail.append(several)
+    if press:
+        tail.append(press)
     if tail:
         blocks.append("\n".join(tail))
     return "\n\n".join(blocks)
-
-
-# --- the reply -----------------------------------------------------------------
-
-
-_OWN_RE = re.compile(r"(?:^|(?<=[\s,]))([0-9]{1,4})\s*:(.*)$")
-#: One piece of a line: a number with its letters (attached, after a dash, or
-#: one letter after a space), a number with a dash and a digit, or bare
-#: letters.
-_PIECE_RE = re.compile(
-    r"(?:(?P<number>[0-9]{1,4})"
-    r"(?:(?:[-\u2013]?(?P<letters>[a-d]{1,4}))"
-    r"|(?:[-\u2013](?P<digit>[1-4]))"
-    r"|(?:\s+(?P<spaced>[a-d])))"
-    r"|(?P<bare>[a-d]{1,4}))(?=$|[\s,])")
-_SEPARATORS_RE = re.compile(r"(?:\s|,|\band\b)*")
-#: A number that stands where a code would, and one with something after it
-#: that makes it a code.
-_LEADING_RE = re.compile(r"^[^\S\n]*([0-9]{1,4})(?![0-9])", re.MULTILINE)
-_NAMED_RE = re.compile(r"(?<![\w\-\u2013])[0-9]{1,4}(?![0-9])")
-_CODELIKE_RE = re.compile(
-    r"(?<![\w\-\u2013])[0-9]{1,4}(?=\s*(?:[:\-\u2013]|[a-d]{1,4}(?![a-z])))")
-
-
-def _letter_pick(number: int, letters: str, entry: dict) -> Optional[dict]:
-    parts = entry.get("questions") or []
-    choices = [ord(c) - ord("a") + 1 for c in letters]
-    if parts:
-        if len(choices) != len(parts) or any(
-                c > len(p.get("options") or [])
-                for c, p in zip(choices, parts)):
-            return None
-        return {"number": number, "option": 0, "text": "",
-                "parts": [(c, "") for c in choices]}
-    if len(choices) != 1 or choices[0] > len(entry.get("options") or []):
-        return None
-    return {"number": number, "option": choices[0], "text": "", "parts": None}
-
-
-def _digit_letter(digit: str, entry: dict) -> str:
-    """`4-1` as that question's first letter, or `""` where the digit could
-    mean something else."""
-    options = entry.get("options") or []
-    if entry.get("questions") or any(
-            re.search(r"[0-9]", f"{o.get('label') or ''} "
-                      f"{o.get('detail') or ''}") for o in options):
-        return ""
-    return "abcd"[int(digit) - 1]
-
-
-def _named_codes(number: int, entry: dict) -> str:
-    how = codes(number, entry)
-    if is_risky(entry):
-        return (f"{how}, alone (RISKY)" if how
-                else f"{number} is {ON_THE_APPS} (RISKY)")
-    if not how:
-        return f"{number}: and your own words"
-    if entry.get("questions"):
-        return (f"{number}{'A' * len(entry['questions'])} (one letter for "
-                "each part)")
-    return how
-
-
-def _bad(text: str, listed: dict, page=None) -> Reply:
-    """Nothing was read: name the codes that work, never the person's
-    words."""
-    said = str(text or "").casefold()
-    wanted = [int(n) for n in _NAMED_RE.findall(said)]
-    # A line's first number is meant as a question's, whatever follows it.
-    missing = sorted({int(n) for n in _CODELIKE_RE.findall(said)
-                      + _LEADING_RE.findall(said)} - set(listed))
-    numbers = [n for n in listed if n in wanted] or [
-        n for n in listed if page is None or n in page]
-    problem = "Nothing was answered: that reply could not be read."
-    for number in missing:
-        problem += f" {number} is not on the last list."
-    named = " \u00b7 ".join(_named_codes(n, listed[n]) for n in numbers)
-    if named:
-        problem += f" Type exactly: {named}."
-    return Reply(problem=problem)
-
-
-def _read_pieces(line: str, listed: dict) -> Optional[list]:
-    """The picks of one line's codes, or None when any of it is not one."""
-    picks = []
-    at = _SEPARATORS_RE.match(line).end()
-    while at < len(line):
-        match = _PIECE_RE.match(line, at)
-        if not match:
-            return None
-        if match["bare"]:
-            # A lone letter counts only for one ordinary question.
-            if len(listed) != 1 or is_risky(next(iter(listed.values()))):
-                return None
-            number = next(iter(listed))
-        else:
-            number = int(match["number"])
-        entry = listed.get(number)
-        if entry is None:
-            return None
-        letters = (match["bare"] or match["letters"] or match["spaced"]
-                   or _digit_letter(match["digit"], entry))
-        pick = letters and _letter_pick(number, letters, entry)
-        if not pick:
-            return None
-        picks.append(pick)
-        at = _SEPARATORS_RE.match(line, match.end()).end()
-    return picks
-
-
-def _own_pick(number: int, words: str, entry: Optional[dict]):
-    """`47: words` as a pick: a lone letter of that question is its code."""
-    if not entry or entry.get("questions") or not words:
-        return None
-    letter = words.rstrip(". ").casefold()
-    if len(letter) == 1 and letter in "abcd":
-        pick = _letter_pick(number, letter, entry)
-        if pick:
-            return pick
-    return {"number": number, "option": 0, "text": words, "parts": None}
-
-
-def read_reply(text: str, listed: dict, page=None) -> Reply:
-    """The whole line(s) as picks over `listed` (`{number: entry}`), or a
-    problem and no picks at all. `page` is the numbers last printed."""
-    whole = str(text or "").strip()
-    if whole.rstrip(".!").casefold() == "all recommended":
-        picks, risky, left = [], [], []
-        for number, entry in sorted(listed.items()):
-            parts = entry.get("questions") or []
-            if is_risky(entry):
-                risky.append(number)
-                continue
-            # A parked question is often hard to undo: one at a time.
-            if (entry.get("source") == "card"
-                    or not (parts or entry.get("options"))):
-                left.append(number)
-                continue
-            picks.append({"number": number, "option": 0 if parts else 1,
-                          "text": "",
-                          "parts": [(1, "")] * len(parts) if parts else None})
-        return Reply(picks=picks, risky=risky, left=left)
-    picks: list = []
-    for line in whole.splitlines():
-        line = line.strip()
-        if not line:
-            continue
-        own = _OWN_RE.search(line)
-        words = ""
-        if own:
-            words = own.group(2).strip()
-            line = line[:own.start()]
-        found = _read_pieces(line.casefold().rstrip(". "), listed)
-        if found is None:
-            return _bad(whole, listed, page)
-        picks.extend(found)
-        if own:
-            number = int(own.group(1))
-            pick = _own_pick(number, words, listed.get(number))
-            if not pick:
-                return _bad(whole, listed, page)
-            picks.append(pick)
-    numbers = [p["number"] for p in picks]
-    if not picks or len(numbers) != len(set(numbers)):
-        return _bad(whole, listed, page)
-    return Reply(picks=picks)

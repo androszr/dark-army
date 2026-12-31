@@ -213,6 +213,13 @@ enum Runner {
         check("every asks", ClearDoneScope.asked(root: "", board: emptied)?.root == nil
               && ClearDoneScope.asked(root: "", board: emptied) != nil)
 
+        // The board's sort, the Mac's own rule.
+        let named = [("b", "beta"), ("a", "Alpha")].map { id, title in
+            BoardSort.Card(id: id, title: title, epic: "", epicTitle: "",
+                           project: "", score: 0, addedAt: 0) }
+        check("sorted by name", BoardSort.order(named, by: .name, turned: false) == ["a", "b"]
+              && BoardSort.order(named, by: .score, turned: false) == ["b", "a"])
+
         // Queue: the drop's target.
         typealias Q = BoardQueueRules
         let ids = ["p4", "p3", "p2", "p1"]
@@ -325,7 +332,8 @@ def results(tmp_path_factory):
                              "CardBarRule.swift", "CardStateRule.swift", "CardMerge.swift",
                              "CardCheckRule.swift", "BoardQueueLine.swift",
                              "BoardStage.swift", "BoardQueueRules.swift",
-                             "MergeRunRule.swift", "ShipWords.swift", "ClearDoneScope.swift"]
+                             "MergeRunRule.swift", "ShipWords.swift", "ClearDoneScope.swift",
+                             "BoardSort.swift"]
     sources = [str(PHONE / name) for name in names] + [str(epics), str(sections)]
     binary = swift_build.build(sources, name="phone-board-stages", harness=HARNESS,
                                harness_name="stages_main.swift", timeout=300,
@@ -451,6 +459,19 @@ def test_the_board_keeps_its_two_inputs():
     assert "@ObservedObject var outbox: OutboxStore" in body
     assert "BoardStage.launch" in body
     assert "LookSegments(" in body
+    # Another order: no ranking by hand, the merge run keeps the board's own
+    # order, the choose-several page lists it, and Sort by newest is not
+    # called the Mac's order.
+    card, select = (_code(PHONE / name) for name in
+                    ("CardDetailView.swift", "BoardSelectView.swift"))
+    assert "guard board.ranksByHand else { return nil }" in card
+    assert re.search(r"parityVerbsWritable && board\.ranksByHand\s+&& sooner", code)
+    assert re.search(r'mergeable\(board\.shownCards\(in: "done"\)\s+\.filter', code)
+    assert "cards: board.sorted(cards, memo:" in select
+    assert re.search(r'shownStage == \.done && newestFirst\s+\? "" : BoardSort\.words', code)
+    # A sorted Queue opens at its top, and an order a drag left is not drawn.
+    assert "let foot = queue && board.ranksByHand" in code
+    assert "held: board.ranksByHand ? held : nil" in _code(PHONE / "BoardQueueGroup.swift")
 
 
 def test_only_the_project_row_is_pinned():

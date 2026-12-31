@@ -26,6 +26,10 @@ extension EnvironmentValues {
 /// on the phone; from three characters they also go, sealed, to the Mac as
 /// `q` on `scout_reports`, and are kept in memory as that read's memo key.
 struct SearchView: View {
+    /// Result rows drawn, for the tests: a long group builds only what is near
+    /// the screen.
+    nonisolated(unsafe) static fileprivate(set) var rowsBuilt = 0
+
     @EnvironmentObject private var sheets: PhoneSheetRouter
     @ObservedObject var client: PhoneClient
     @Environment(\.phoneSearchSeed) private var seed
@@ -55,12 +59,15 @@ struct SearchView: View {
     }
 
     var body: some View {
-        let rows = FleetView.rows(snapshot: client.snapshot)
-        let found = results(rows: rows)
+        // With nothing typed there is nothing to prepare: only the branch
+        // under the typed words reads either of these.
+        let searching = ListSearch.isSearching(query)
+        let rows = searching ? FleetView.rows(snapshot: client.snapshot) : []
+        let found = searching ? results(rows: rows) : SearchRules.Results()
         return ScrollView {
             VStack(alignment: .leading, spacing: Look.Size.gap) {
                 silentLine
-                if !ListSearch.isSearching(query) {
+                if !searching {
                     Text("Search your cards, agents, plans and reports.")
                         .lookFont(.body)
                         .foregroundStyle(Look.muted)
@@ -226,7 +233,8 @@ struct SearchView: View {
                 .padding(.top, 4)
                 .accessibilityAddTraits(.isHeader)
             LookCard {
-                VStack(alignment: .leading, spacing: 0) {
+                // Lazy: after "Show all" only the rows near the screen are built.
+                LazyVStack(alignment: .leading, spacing: 0) {
                     rows(shown.rows)
                     if shown.more > 0 {
                         divider
@@ -411,7 +419,8 @@ private struct SearchRow<Leading: View>: View {
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
     var body: some View {
-        DecryptButton(action: action) {
+        SearchView.rowsBuilt += 1
+        return DecryptButton(action: action) {
             AdaptiveStack(stacked: dynamicTypeSize.isAccessibilitySize, spacing: Look.Size.gap) {
                 leading()
                 VStack(alignment: .leading, spacing: 2) {

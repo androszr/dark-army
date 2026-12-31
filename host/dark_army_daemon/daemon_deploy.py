@@ -37,10 +37,16 @@ from . import merges
 from . import paths
 from . import releases
 from . import review_run
+from . import scout_report
+from . import steering
 from . import work_record
 from . import worktrees
 from . import fast_track
 from .daemon_rebuild import HELD
+from .daemon_review import (REVIEW_ENDED_REFUSAL, REVIEW_GONE_REFUSAL,
+                            REVIEW_HOST_DOWN_REFUSAL, REVIEW_IDENTITY_REFUSAL,
+                            REVIEW_NOT_BOUND_REFUSAL,
+                            REVIEW_TERMINAL_GONE_REFUSAL)
 
 logger = logging.getLogger("dark-army.deploy")
 
@@ -63,7 +69,20 @@ MERGE_ALL_BUSY = "Merge all is already working through this project's branches"
 #: its session is still busy in the terminal it left open.
 MERGE_ALL_WAIT_REFUSALS = frozenset({
     deploys.BUSY_REFUSAL, deploys.TERMINAL_OPEN_REFUSAL,
-    merges.BATCH_HELD_REFUSAL})
+    merges.BATCH_HELD_REFUSAL, merges.QUIET_BATCH_REFUSAL})
+
+
+#: A Lead's note to a running deploy, and why one is turned down.
+MAX_DEPLOY_NOTE_CHARS = 1500
+DEPLOY_NOTE_EMPTY_REFUSAL = "give the note's words in text"
+DEPLOY_NOTE_LONG_REFUSAL = (
+    f"that note is longer than {MAX_DEPLOY_NOTE_CHARS} characters")
+DEPLOY_CHOICE_REFUSAL = (
+    f'text is "{deploys.CI_YES}" or "{deploys.CI_NO}", exactly')
+DEPLOY_NOT_ASKING_REFUSAL = "that deploy is not waiting for an answer"
+DEPLOY_NOT_PRESSER_REFUSAL = (
+    "only the Lead tab that pressed this Deploy may answer it; it is the "
+    "person's to answer")
 
 
 class DeployVerbsMixin:
@@ -376,11 +395,22 @@ class DeployVerbsMixin:
         ok, raw, _why = self._git_blocking(
             work_record.argv_upstream(canonical), canonical)
         upstream = raw.decode("utf-8", "replace").strip() if ok else ""
+        wanted = setting.get("remote", "")
         remote, refusal = deploys.resolve_remote(
-            setting.get("remote", ""), remotes, upstream, branch)
+            wanted, remotes, upstream, branch)
         if refusal:
-            return entry(branch=branch, changed=changed, refusal=refusal,
-                         read_failed=failed)
+            page = deploys.separate_page(wanted, remotes)
+            if page and failed:
+                # An unread list is not an empty one: nothing about the page.
+                page, refusal = "", deploys.REMOTES_UNREAD_REFUSAL
+            out = entry(branch=branch, changed=changed, refusal=refusal,
+                        read_failed=failed)
+            if page:
+                # Published elsewhere: quiet like a project with no remote.
+                if self._no_card_merged_sync(canonical):
+                    out["news"] = False
+                out["page"] = page
+            return out
         url = remotes.get(remote, "")
         trunk = ""
         trunk_of = getattr(self, "_merge_trunk_sync", None)
@@ -431,10 +461,26 @@ class DeployVerbsMixin:
         elif branch != trunk:
             refusal = deploys.NOT_TRUNK_REFUSAL.format(branch=branch,
                                                        trunk=trunk)
-        return entry(branch=branch, remote=remote, remote_url=url,
-                     commits=commits, total=total, changed=changed,
-                     cards_by_short=cards_by_short, refusal=refusal,
-                     tracked=bool(tracked), read_failed=failed)
+        # An address alone opens nothing: a setting that only matched a
+        # remote by URL, with no upstream there, needs the page's branch to
+        # be part of this one. A missing ref or a failed command refuses.
+        address_only = False
+        if (not refusal and wanted and wanted not in remotes
+                and deploys.upstream_remote(upstream, remotes) != remote):
+            ok, _raw, _why = self._git_blocking(
+                deploys.argv_holds_remote(canonical, remote, branch),
+                canonical)
+            if not ok:
+                address_only = True
+                refusal = deploys.ADDRESS_ONLY_REFUSAL.format(remote=remote)
+        out = entry(branch=branch, remote=remote, remote_url=url,
+                    commits=commits, total=total, changed=changed,
+                    cards_by_short=cards_by_short, refusal=refusal,
+                    tracked=bool(tracked), read_failed=failed)
+        if address_only:
+            # On its main branch: the map needs its own words for this one.
+            out["address_only"] = True
+        return out
 
     def _no_card_merged_sync(self, root: str) -> bool:
         """Whether git says no card was ever merged here. **Executor.** The
@@ -942,6 +988,10 @@ class DeployVerbsMixin:
         ended = run.get("state") == "ended"
         keep = deploys.SHOW_FINISHED_SECONDS
         shown = not ended
+        if not ended and str(run.get("error") or "").startswith("stopped by"):
+            # A Lead stopped it while nobody watched: the row says so until a
+            # newer deploy.
+            keep = deploys.SHOW_FAILED_CHECK_SECONDS
         if not ended or run.get("closed_itself"):
             if review_run.check_failed_after_push(run):
                 keep = deploys.SHOW_FAILED_CHECK_SECONDS
@@ -966,9 +1016,11 @@ class DeployVerbsMixin:
 
     # --- the verbs -------------------------------------------------------------
 
-    async def start_deploy(self, root) -> tuple:
+    async def start_deploy(self, root, pressed: Optional[dict] = None) -> tuple:
         """Deploy one project: a fresh reading, then a review run in deploy
-        mode. `(ok, detail)`; the run id on success."""
+        mode. `(ok, detail)`; the run id on success. `pressed` (`{tab,
+        terminal, label}`) is a Lead's press on a hand-off, never off the
+        wire; `None` is the person's."""
         canonical = dispatch.normalise_root(str(root or ""))
         if not canonical:
             return False, "Dark Army needs an enrolled project"
@@ -987,7 +1039,9 @@ class DeployVerbsMixin:
                                   branch=reading["branch"],
                                   vis=reading["visibility"],
                                   tracked=bool(reading.get("tracked")),
-                                  ci_reruns=self._ci_reruns())
+                                  ci_reruns=self._ci_reruns(),
+                                  repairs=bool(getattr(
+                                      self, "deploy_repairs_enabled", False)))
         # Every deploy is a numbered release (`releases.py`): the version is
         # decided here, its notes written by the run ahead of the security
         # check, so the check reads them and the commit carries them.
@@ -1002,7 +1056,10 @@ class DeployVerbsMixin:
             "remote": reading["remote"],
             "visibility": reading["visibility"],
             "version": version,
+            "pressed": dict(pressed or {}),
         }
+        if self._quiet_hold():
+            return True, self._quiet_keep_deploy(canonical, pressed)
         ok, detail = await self.start_review(canonical, DEPLOY_TOOL, [],
                                              deploy=plan)
         if ok:
@@ -1016,13 +1073,155 @@ class DeployVerbsMixin:
                 logger.debug("deploy republish failed", exc_info=True)
         return ok, detail
 
+    # --- a running Deploy: stop, note, answer (`docs/deploy.md`) ------------
+
+    def _deploy_run_bound(self, run_id: str) -> tuple:
+        """`(record, handle, session_id, refusal)` for a live deploy run,
+        read now: the terminal at its handle wears the run's name and is bound
+        to a session."""
+        with self._review_lock:
+            rec = self._review_find(run_id)
+            rec = dict(rec) if rec is not None else None
+        if rec is None or rec.get("mode") != deploys.MODE:
+            return None, "", "", REVIEW_GONE_REFUSAL
+        if rec.get("state") not in review_run.LIVE_STATES:
+            return None, "", "", REVIEW_ENDED_REFUSAL
+        if not self._pty.connected:
+            return None, "", "", REVIEW_HOST_DOWN_REFUSAL
+        handle = self._review_resolve_handle(run_id, rec)
+        term = self._pty.get(handle) if handle else None
+        if term is None or term.exited:
+            return None, "", "", REVIEW_TERMINAL_GONE_REFUSAL
+        if term.name != review_run.pty_name(run_id):
+            return None, "", "", REVIEW_IDENTITY_REFUSAL
+        session_id = str(term.session_id or rec.get("session_id") or "")
+        if not session_id:
+            return None, "", "", REVIEW_NOT_BOUND_REFUSAL
+        return rec, handle, session_id, ""
+
+    async def stop_deploy_run(self, run_id: str, by: str) -> tuple:
+        """The person's own Stop on a running deploy's session, pressed by
+        `by`. Nothing is discarded. `(ok, detail)`."""
+        async with self._dispatch_lock:
+            rec, _handle, session_id, refusal = self._deploy_run_bound(run_id)
+            if refusal:
+                return False, refusal
+            self._review_set(run_id, stopped_by=by)
+            try:
+                ok, detail = await self.stop_session_recorded(session_id)
+            except BaseException:
+                self._review_set(run_id, stopped_by="")
+                raise
+            if not ok:
+                self._review_set(run_id, stopped_by="")
+                return False, str(detail)
+        loop = asyncio.get_running_loop()
+        await loop.run_in_executor(None, self._review_save)
+
+        def read():
+            lines = review_run.parse_steps(scout_report.read_text(
+                review_run.folder_for(run_id) / review_run.STEPS_NAME))["lines"]
+            status = next((ln["status"] for ln in lines if ln["id"] == "push"),
+                          "")
+            return status, self._deploy_reading_sync(rec["root"])
+
+        pushed = next((ln.get("status") for ln in rec.get("ledger") or []
+                       if ln.get("id") == "push"), "")
+        changed = None
+        try:
+            status, reading = await loop.run_in_executor(None, read)
+            pushed = status or pushed
+            changed = reading.get("changed")
+        except Exception:
+            logger.warning("could not read a stopped deploy", exc_info=True)
+        if pushed == "done":
+            words = "its push had landed"
+        elif pushed in ("failed", "skipped"):
+            words = "nothing was pushed"
+        else:
+            words = "whether anything was pushed is not known"
+        files = ("the count of unsaved files could not be read"
+                 if changed is None else
+                 f"{changed} {'file' if changed == 1 else 'files'} not "
+                 "committed, left in the project")
+        return True, f"deploy {run_id} stopped; {words}; {files}"
+
+    async def note_deploy_run(self, run_id: str, by: str, text: str) -> tuple:
+        """One line typed into a running deploy under a head that says it is
+        no answer. `(ok, detail)`."""
+        text = " ".join(str(text or "").split())
+        if not text:
+            return False, DEPLOY_NOTE_EMPTY_REFUSAL
+        if len(text) > MAX_DEPLOY_NOTE_CHARS:
+            return False, DEPLOY_NOTE_LONG_REFUSAL
+        _rec, handle, session_id, refusal = self._deploy_run_bound(run_id)
+        if refusal:
+            return False, refusal
+        ok, why = await self._deploy_type(
+            handle, session_id, deploys.note_line(by, text))
+        return ok, why or "note sent"
+
+    async def answer_deploy_run(self, run_id: str, session_id: str,
+                                choice: str) -> tuple:
+        """The Lead that pressed this Deploy answers its question. Every
+        condition is read again inside the terminal's lane, so an answer the
+        person gave first wins. `(ok, detail)`."""
+        if choice not in (deploys.CI_YES, deploys.CI_NO):
+            return False, DEPLOY_CHOICE_REFUSAL
+
+        def refused():
+            rec, handle, sid, refusal = self._deploy_run_bound(run_id)
+            if refusal:
+                return "", "", refusal
+            if not review_run.asking(rec):
+                return "", "", DEPLOY_NOT_ASKING_REFUSAL
+            lead = self._lead_of(session_id)
+            if (rec.get("pressed_by") != "lead" or lead is None
+                    or not rec.get("pressed_terminal")
+                    or lead[0] != rec.get("pressed_tab")
+                    or lead[1] != rec.get("pressed_terminal")):
+                return "", "", DEPLOY_NOT_PRESSER_REFUSAL
+            # The drawn frame may be old: the live state must wait too, and
+            # no line entered there may still be unconfirmed (the person's
+            # own answer, its prompt hook not yet in).
+            if (self._chief_row(sid)[1] != "waiting"
+                    or self._reconciled_categories().get(sid) != "waiting"
+                    or sid in self._typed_unconfirmed):
+                return "", "", DEPLOY_NOT_ASKING_REFUSAL
+            return handle, sid, ""
+
+        handle, sid, refusal = refused()
+        if refusal:
+            return False, refusal
+        line = deploys.answer_line(self._lead_of(session_id)[2], choice)
+        ok, why = await self._deploy_type(
+            handle, sid, line, still=lambda: refused()[2])
+        return ok, why or "answer sent"
+
+    async def _deploy_type(self, handle: str, session_id: str, line: str,
+                           still=None) -> tuple:
+        """Type `line` in the run's steering lane, memory-only, with every
+        refusal of a phone's line (a permission prompt, an open pop-up, a
+        person's draft, control characters)."""
+        async def work():
+            refusal = still() if still is not None else ""
+            if refusal:
+                return False, refusal
+            return await self._terminal_line_input(
+                handle, line, session_id, from_phone=True)
+
+        with steering.composing():
+            ok, why = await self._steer("terminal_line", session_id, {},
+                                        key="pty:" + handle, work=work)
+        return bool(ok), str(why or "")
+
     async def start_branch_merge(self, root, branch) -> tuple:
         """Review and merge one branch no card owns: a fresh reading, then a
         review run in merge mode. The branch must be one the fresh reading
         lists — a name off the wire is matched, never trusted. `(ok,
         detail)`; the run id on success."""
         if self._restart_hold() in HELD:
-            return False, merges.BATCH_HELD_REFUSAL
+            return False, self._batch_held_refusal()
         with self._standing_starting():
             return await self._start_branch_merge_gated(root, branch)
 
@@ -1053,7 +1252,7 @@ class DeployVerbsMixin:
                 "worktree": str(row.get("worktree") or "")}
         # A rebuild may have begun while the branch was being read.
         if self._restart_hold() in HELD:
-            return False, merges.BATCH_HELD_REFUSAL
+            return False, self._batch_held_refusal()
         ok, detail = await self.start_review(canonical, DEPLOY_TOOL, [],
                                              merge=plan)
         if ok:
@@ -1142,7 +1341,9 @@ class DeployVerbsMixin:
                 ok, detail = False, ""
                 while waited < MERGE_ALL_WAIT_SECONDS:
                     await asyncio.sleep(MERGE_ALL_POLL_SECONDS)
-                    waited += MERGE_ALL_POLL_SECONDS
+                    # Quiet time is no part of the wait.
+                    if not self._quiet_hold():
+                        waited += MERGE_ALL_POLL_SECONDS
                     if canonical not in queues:
                         return
                     try:
@@ -1214,6 +1415,8 @@ class DeployVerbsMixin:
                 tasks = self._deploy_tasks = set()
             tasks.add(task)
             task.add_done_callback(tasks.discard)
+        if first_ok and self._quiet_hold():
+            return True, first_detail    # kept, not started
         head = (f"Deploying {names[0]}" if first_ok
                 else f"{names[0]} was not deployed: {first_detail}")
         if rest:

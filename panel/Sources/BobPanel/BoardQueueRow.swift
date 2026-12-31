@@ -85,6 +85,8 @@ struct BoardQueueRow: View {
     var held: [String: BoardQueueRules.Held] = [:]
     /// The keyboard's card and the picked ones.
     var pick = BoardPick()
+    /// Epic names by id, while the board is sorted by epic; else empty.
+    var epicNames: [String: String] = [:]
     /// Marks where a card stands.
     var spot: (BoardCard) -> AnyView = { _ in AnyView(EmptyView()) }
     let open: (BoardCard) -> Void
@@ -123,10 +125,11 @@ struct BoardQueueRow: View {
         "\(figures.queued) of \(figures.queueLimit) queued"
     }
 
-    /// "2 working \u{00B7} 4 places".
+    /// "2 working \u{00B7} 4 places", then "\u{00B7} 5 waiting" where any do.
     static func placeWords(_ figures: QueueLine) -> String {
         "\(figures.taken) working \u{00B7} \(figures.places) "
             + (figures.places == 1 ? "place" : "places")
+            + BoardQueueLine.waitingWords(figures.waiting)
     }
 
     /// One project's cards as drawn, top to bottom, each with the place it
@@ -138,6 +141,18 @@ struct BoardQueueRow: View {
         guard order != ids else { return cards.map { ($0, $0.queuePlace ?? 0) } }
         let places = cards.map { $0.queuePlace ?? 0 }.sorted(by: >)
         return zip(BoardVisible.arranged(cards, order), places).map { ($0, $1) }
+    }
+
+    /// The lines one `QueueLinesNear` builds at once.
+    static let trayLines = 5
+
+    /// A project's drawn line in runs of `trayLines`, top to bottom, the last
+    /// one shorter.
+    static func trays(_ drawn: [(card: BoardCard, place: Int)])
+    -> [[(card: BoardCard, place: Int)]] {
+        stride(from: 0, to: drawn.count, by: trayLines).map {
+            Array(drawn[$0..<min($0 + trayLines, drawn.count)])
+        }
     }
 
     var body: some View {
@@ -153,18 +168,25 @@ struct BoardQueueRow: View {
         let whole = Self.line(project, in: board)
         if project != singleProject { groupHeading(project) }
         let mine = cards.filter { $0.project == project }
+        let drawn = Self.drawn(mine, held: held[project])
         if lines {
-            QueueLinesNear(height: trayHeight(mine), wanted: wanted(mine)) {
-                cells(mine, in: whole, held: held[project])
+            // By index, never by a first card's id: a card joining on top
+            // would make every run new and blank for one layout.
+            let runs = Self.trays(drawn)
+            ForEach(runs.indices, id: \.self) { at in
+                let run = runs[at].map(\.card)
+                QueueLinesNear(height: trayHeight(run), wanted: wanted(run)) {
+                    cells(runs[at], in: whole)
+                }
             }
         } else {
-            cells(mine, in: whole, held: held[project])
+            cells(drawn, in: whole)
         }
     }
 
-    private func cells(_ mine: [BoardCard], in whole: [BoardQueueLine.Member],
-                       held: BoardQueueRules.Held?) -> some View {
-        ForEach(Self.drawn(mine, held: held), id: \.card.id) { one in
+    private func cells(_ run: [(card: BoardCard, place: Int)],
+                       in whole: [BoardQueueLine.Member]) -> some View {
+        ForEach(run, id: \.card.id) { one in
             let card = one.card
             BoardQueueCell(
                 card: card, place: one.place,
@@ -179,6 +201,7 @@ struct BoardQueueRow: View {
                 ticking: pick.column == BoardColumn.queue.rawValue,
                 asking: asking?.cardId == card.id ? asking : nil,
                 lines: lines,
+                epicName: epicNames[card.epicId] ?? "",
                 entries: actions.menu(card),
                 spot: spot, open: open, actions: actions, carry: carry,
                 move: move, takeOut: takeOut, drop: drop, hover: hover, probe: probe)
@@ -186,7 +209,7 @@ struct BoardQueueRow: View {
         }
     }
 
-    /// The room a project's lines take, or nil where a refusal makes one
+    /// The room a run of lines takes, or nil where a refusal makes one
     /// taller than its line (`BoardRowDensity.trayHeight`).
     private func trayHeight(_ mine: [BoardCard]) -> CGFloat? {
         if mine.contains(where: { !(refusals[$0.id] ?? "").isEmpty }) { return nil }
@@ -289,9 +312,11 @@ struct BoardQueueRow: View {
     }
 }
 
-/// One project's queued lines, built only within a screen of the view
-/// (`BoardVisible.near`, the other columns' rule); until then an empty space
-/// of exactly their height. Once near they stay: leaving again made ten
+/// A run of one project's queued lines (`BoardQueueRow.trays`), built only
+/// within a screen of the view (`BoardVisible.near`, the other columns' rule);
+/// until then an empty space of exactly their height. A whole line at once was
+/// the dearest step of a scroll (1,423 million instructions, 704 in fives).
+/// Once near they stay, with all projects shown too: leaving again made ten
 /// scroll steps dearer (2,845 against 2,283 million instructions) and a fold
 /// too (1,457 against 545).
 private struct QueueLinesNear<Content: View>: View {
@@ -339,6 +364,8 @@ struct BoardQueueCell: View {
     let asking: BoardCardAsk?
     /// One line, or a block.
     let lines: Bool
+    /// Its epic's name while sorted by epic; "" otherwise.
+    let epicName: String
     /// The card's list as it stands. The menus work it out for themselves; a
     /// change in it is what redraws them.
     let entries: [BoardCardMenu.Entry]
@@ -380,7 +407,7 @@ struct BoardQueueCell: View {
             } else {
                 BoardQueueBlock(
                     card: card, place: place, mark: mark,
-                    under: BoardQueueRow.under(card, place: place), refusal: refusal,
+                    under: under, refusal: refusal,
                     spoken: spoken(mark: mark),
                     moves: moves, actions: actions,
                     asking: asking,
@@ -428,6 +455,12 @@ struct BoardQueueCell: View {
         }
     }
 
+    /// What it waits on, then its epic where the board is sorted by epic.
+    private var under: String {
+        let words = BoardQueueRow.under(card, place: place)
+        return epicName.isEmpty ? words : words + " \u{00B7} " + epicName
+    }
+
     private func spoken(mark: String) -> String {
         let ready = card.queueReady != false
         var spoken = BoardQueueLine.spoken(place: place, ready: ready,
@@ -435,6 +468,7 @@ struct BoardQueueCell: View {
         if !card.scoreSpoken.isEmpty { spoken += ", " + card.scoreSpoken }
         if !mark.isEmpty { spoken += ", " + mark.lowercased() }
         if ready && place == 1 && !card.queueReason.isEmpty { spoken += ", " + card.queueReason }
+        if !epicName.isEmpty { spoken += ", " + epicName }
         if !refusal.isEmpty { spoken += ", " + refusal }
         return spoken
     }
@@ -487,7 +521,7 @@ struct BoardQueueCell: View {
                                     .padding(.trailing, 8)
                             }
                         } state: {
-                            Text(BoardQueueRow.under(card, place: place))
+                            Text(under)
                                 .lookFont(.detail)
                                 .foregroundStyle(Look.muted)
                                 .lineLimit(1)
@@ -561,7 +595,7 @@ extension BoardQueueCell: Equatable {
             && a.needsYou == b.needsYou && a.moves == b.moves && a.revealed == b.revealed
             && a.probed == b.probed && a.chosen == b.chosen && a.ticked == b.ticked
             && a.ticking == b.ticking && a.asking == b.asking && a.lines == b.lines
-            && a.entries == b.entries
+            && a.epicName == b.epicName && a.entries == b.entries
     }
 }
 

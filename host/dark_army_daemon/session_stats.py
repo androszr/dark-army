@@ -504,6 +504,12 @@ class SessionStats:
     questions: list = field(default_factory=list)
     # Internal bounded outcomes, consumed only by durable decision capture.
     question_results: list = field(default_factory=list)
+    # When the standing question was asked (epoch seconds), and the last ask
+    # the transcript ended with how it ended (`_ask_ending`). Memory only:
+    # `stats_to_dict` leaves all three out.
+    question_at: float = 0.0
+    question_settled: str = ""
+    question_settled_how: str = ""
     # The tail of the agent's most recent message, trimmed to a caption. What
     # you are being asked to accept, in the agent's own words, for the very
     # common wait that has no tool call behind it at all.
@@ -695,6 +701,51 @@ def _is_tool_result(content) -> bool:
     return False
 
 
+#: How a prompt nobody typed opens (`protocol._MACHINE_PROMPTS`, plus a
+#: peer's message): none of them takes a dialog off the screen.
+_MACHINE_OPENINGS = (
+    "<agent-message ",
+    "<cross-session-message",
+    "Another Claude session sent a message:",
+)
+_INTERRUPTED_OPENING = "[Request interrupted by user"
+
+
+def _ask_ending(obj: dict, ask_id: str, message_id: str) -> str:
+    """How this transcript record ends the ask `ask_id`, or `""`.
+
+    `answered`: its result. `dropped`: its error result, or the turn
+    interrupted. `passed`: a later prompt of the person's, or an assistant
+    message other than the one that asked (parallel calls share the id).
+    Queue bookkeeping, another call's result and a machine prompt end
+    nothing."""
+    if not ask_id or obj.get("isSidechain"):
+        return ""
+    otype = obj.get("type")
+    msg = obj.get("message")
+    msg = msg if isinstance(msg, dict) else {}
+    content = msg.get("content")
+    if otype == "assistant":
+        return "passed" if str(msg.get("id") or "") != message_id else ""
+    if otype != "user":
+        return ""
+    if _is_tool_result(content):
+        for item in content:
+            if (isinstance(item, dict) and item.get("type") == "tool_result"
+                    and str(item.get("tool_use_id") or "") == ask_id):
+                return "dropped" if item.get("is_error") is True else "answered"
+        return ""
+    text = content if isinstance(content, str) else next(
+        (str(item.get("text") or "") for item in content or []
+         if isinstance(item, dict) and item.get("type") == "text"), "")
+    lead = text.lstrip()
+    if lead.startswith(_INTERRUPTED_OPENING):
+        return "dropped"
+    if lead.startswith(_MACHINE_OPENINGS) or not _is_person_prompt(obj, content):
+        return ""
+    return "passed"
+
+
 def _collect_spawn_types(content, out: dict) -> None:
     """Record ``tool_use id -> subagent_type`` for any Agent/Task call in an
     assistant message. The spawn's own record carries only a description, so
@@ -745,6 +796,8 @@ class _Accum:
     # as a tool_result carrying this id, and matching on the id is the only way
     # to tell "answered" from "asked again".
     question_id: str = ""
+    # The assistant message the ask was part of: parallel calls share it.
+    question_message_id: str = ""
     # tool_use id -> tool name, so a failed result can be named by its call;
     # bounded at `tool_trail.MAX_PENDING_CALLS`, oldest dropped.
     call_names: "OrderedDict[str, str]" = field(default_factory=OrderedDict)
@@ -794,6 +847,19 @@ def _fold_line(line: str, acc: _Accum) -> None:
     # labels for reasons that have nothing to do with labelling.
     if otype == "assistant":
         _collect_spawn_types(msg.get("content"), spawn_types)
+
+    # Whether this record ends the standing question, read before anything it
+    # may itself ask. Matched on the id: a session asks and keeps working.
+    if acc.question_id:
+        ending = _ask_ending(obj, acc.question_id, acc.question_message_id)
+        if ending:
+            if ending == "answered":
+                _record_question_result(acc, msg.get("content"))
+            stats.question_settled = acc.question_id
+            stats.question_settled_how = ending
+            acc.question_id = ""
+            stats.question = {}
+            stats.questions = []
 
     if otype == "assistant":
         model = msg.get("model")
@@ -915,7 +981,8 @@ def _fold_line(line: str, acc: _Accum) -> None:
                     _record_message(stats, item.get("input"),
                                     obj.get("timestamp"))
                 elif name in _QUESTION_TOOLS:
-                    _record_question(acc, item)
+                    _record_question(acc, item, str(msg.get("id") or ""),
+                                     _epoch(ts))
 
     elif otype == "user":
         _count_failures(msg.get("content"), acc)
@@ -939,28 +1006,6 @@ def _fold_line(line: str, acc: _Accum) -> None:
             stats.last_actions = []
             stats.marker_at = 0.0
             stats.prompt_at = _epoch(ts)
-
-        # The answer to a pending question arrives as its tool_result. Matched
-        # on the id rather than on "any tool_result": a session asks a question
-        # and then keeps working, and every Read in between would otherwise
-        # clear a question nobody has answered.
-        if acc.question_id and _answers_question(msg.get("content"),
-                                                 acc.question_id):
-            for result in msg.get("content") or []:
-                if (isinstance(result, dict) and result.get("type") == "tool_result"
-                        and str(result.get("tool_use_id") or "") == acc.question_id
-                        and result.get("is_error") is not True):
-                    content = result.get("content")
-                    if isinstance(content, list):
-                        content = "\n".join(str(part.get("text") or "") for part in content
-                                            if isinstance(part, dict) and part.get("type") == "text")
-                    if isinstance(content, str) and content:
-                        stats.question_results.append({"source_id": acc.question_id,
-                            "outcome": content[:2000], "truncated": len(content) > 2000})
-                        del stats.question_results[:-32]
-            acc.question_id = ""
-            stats.question = {}
-            stats.questions = []
 
         # A subagent spawn lands here as the Agent/Task tool_result.
         # Written at launch, so this names *running* subagents too.
@@ -1222,7 +1267,26 @@ def clamp_questions(raw) -> list:
     return [dict(cut, index=0)] if cut else []
 
 
-def _record_question(acc: _Accum, item: dict) -> None:
+def _record_question_result(acc: _Accum, content) -> None:
+    """Keep what the answered ask's result said, for decision capture."""
+    stats = acc.stats
+    for result in content or []:
+        if (isinstance(result, dict) and result.get("type") == "tool_result"
+                and str(result.get("tool_use_id") or "") == acc.question_id):
+            text = result.get("content")
+            if isinstance(text, list):
+                text = "\n".join(str(part.get("text") or "") for part in text
+                                 if isinstance(part, dict)
+                                 and part.get("type") == "text")
+            if isinstance(text, str) and text:
+                stats.question_results.append({
+                    "source_id": acc.question_id, "outcome": text[:2000],
+                    "truncated": len(text) > 2000})
+                del stats.question_results[:-32]
+
+
+def _record_question(acc: _Accum, item: dict, message_id: str = "",
+                     asked_at: float = 0.0) -> None:
     """Note the question this session has just stopped on.
 
     Deliberately unlike `_record_message`, which keeps the recipient and throws
@@ -1240,16 +1304,8 @@ def _record_question(acc: _Accum, item: dict) -> None:
     acc.stats.question = {k: v for k, v in every[0].items() if k != "index"}
     acc.stats.questions = every
     acc.question_id = str(item.get("id") or "")
-
-
-def _answers_question(content, question_id: str) -> bool:
-    if not isinstance(content, list):
-        return False
-    return any(
-        isinstance(it, dict) and it.get("type") == "tool_result"
-        and str(it.get("tool_use_id") or "") == question_id
-        for it in content
-    )
+    acc.question_message_id = message_id
+    acc.stats.question_at = asked_at
 
 
 def _finalize(acc: _Accum) -> SessionStats:
@@ -1309,6 +1365,51 @@ def _read_new(acc: _Accum, p: Path, hold_partial: bool = True) -> None:
 #: message of a turn is the last `assistant` record carrying text, and a
 #: 25-line report plus the records around it fits in a fraction of this.
 CLOSING_TAIL_BYTES = 256 * 1024
+
+
+#: The second, wider reading `ask_standing` takes when the ask is not in the
+#: closing tail.
+ASK_TAIL_BYTES = 4 * 1024 * 1024
+
+
+def ask_standing(path: str, ask_id: str) -> tuple:
+    """`(verdict, asked_at)` for the ask `ask_id`, read fresh from the
+    transcript's tail: `open`, `settled`, or `unknown` when the file cannot be
+    read, is not a regular file or does not hold the ask. `unknown` is never
+    `answered`. Blocking file I/O."""
+    if not path or not ask_id:
+        return "unknown", 0.0
+    for limit in (CLOSING_TAIL_BYTES, ASK_TAIL_BYTES):
+        tail = _read_tail_bytes(path, limit)
+        if tail is None:
+            break
+        asked_at: Optional[float] = None
+        message_id = ""
+        for line in tail.decode("utf-8", errors="replace").splitlines():
+            try:
+                obj = json.loads(line)
+            except json.JSONDecodeError:
+                continue
+            if not isinstance(obj, dict):
+                continue
+            msg = obj.get("message")
+            msg = msg if isinstance(msg, dict) else {}
+            if asked_at is None:
+                content = msg.get("content")
+                if obj.get("type") == "assistant" and isinstance(content, list):
+                    if any(isinstance(item, dict)
+                           and item.get("type") == "tool_use"
+                           and item.get("name") in _QUESTION_TOOLS
+                           and str(item.get("id") or "") == ask_id
+                           for item in content):
+                        asked_at = _epoch(_parse_ts(obj.get("timestamp")))
+                        message_id = str(msg.get("id") or "")
+                continue
+            if _ask_ending(obj, ask_id, message_id):
+                return "settled", asked_at
+        if asked_at is not None:
+            return "open", asked_at
+    return "unknown", 0.0
 
 
 def _read_tail_bytes(path: str, limit: int) -> Optional[bytes]:
@@ -2297,6 +2398,7 @@ WAITING_HYSTERESIS_SECONDS = 3.0
 def categorize(
     state_name: Optional[str], subagents_count: int, has_notification: bool,
     *, seconds_since_event: Optional[float] = None, with_who: bool = False,
+    paused: bool = False,
 ) -> str:
     """Bucket a session for the menu: waiting (needs the human) > running
     (actively working) > sleeping (idle).
@@ -2316,7 +2418,12 @@ def categorize(
 
     `with_who`: the session's question is with a Lead or the Chief Agent
     (`lead_route.py`), so it asks nobody else for anything — quiet unless it
-    is working. A permission prompt is the caller's to except."""
+    is working. A permission prompt is the caller's to except.
+
+    `paused`: quiet time stopped it at its next step (`docs/quiet-time.md`);
+    it rests until Dark Army carries it on."""
+    if paused:
+        return "sleeping"
     if with_who and state_name not in ("working", "thinking"):
         return "sleeping"
     if has_notification or state_name in ("waiting", "error"):

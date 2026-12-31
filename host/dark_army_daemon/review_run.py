@@ -430,7 +430,34 @@ RECORD_DEFAULTS = {
     # of another run's start), so a failed check outlives it on the Deploy
     # row (a person's End never sets it).
     "closed_itself": False,
+    # Who pressed Deploy (`"lead"` or `"person"`, `""` reads as the person)
+    # and, for a Lead, the tab, terminal and name it was.
+    "pressed_by": "", "pressed_tab": "", "pressed_terminal": "",
+    "pressed_label": "",
+    # Who stopped the run; the digest of the question its Lead was told; when
+    # the run first asked. None of these rides a snapshot.
+    "stopped_by": "", "told_lead": "", "asked_at": 0.0,
 }
+
+#: The first words of a deploy's `ci` line while it waits for an answer. The
+#: step stays `started`, so the run stays open (`docs/deploy.md`).
+ASK_WORDS = "waiting for an answer"
+
+
+def ci_line(run: dict) -> dict:
+    """The run's `ci` ledger line, `{}` with none."""
+    for line in run.get("ledger") or []:
+        if isinstance(line, dict) and line.get("id") == "ci":
+            return line
+    return {}
+
+
+def asking(run: dict) -> bool:
+    """Whether this deploy run's red check waits for an answer."""
+    line = ci_line(run)
+    return (run.get("mode") == "deploy" and run.get("state") == "fixing"
+            and line.get("status") == "started"
+            and str(line.get("words") or "").startswith(ASK_WORDS))
 
 #: The modes that fix their own BLOCK and FIX findings: no picks pause, so
 #: no `review_picks` Needs you entry and no picks buzz.

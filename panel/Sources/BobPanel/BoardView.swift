@@ -227,6 +227,11 @@ struct BoardView: View {
         scrolls.at(state.compactCards ? "lines" : column.rawValue)
     }
 
+    // The `AnyView`s here and in `boardArea` keep the board's type short.
+    // Without them every view property is spliced into one nested generic
+    // type, 175,898 letters long, which the Swift runtime reads from its name
+    // at the first opening; with them it is 2,786. A wrapped place must always
+    // hold the same type, or everything under it is thrown away.
     var body: some View {
         refreshVisible()
         _ = shapeSteps
@@ -235,8 +240,8 @@ struct BoardView: View {
         return ShipLayout {
             VStack(spacing: 0) {
                 if board.available {
-                    linesAbove
-                    if let page = emptyPage { emptyPage(page) } else { boardArea }
+                    AnyView(linesAbove)
+                    if let page = emptyPage { AnyView(emptyPage(page)) } else { AnyView(boardArea) }
                 } else if link == .connecting {
                     LookLoading("Reading the board")
                         .frame(maxHeight: .infinity)
@@ -767,11 +772,11 @@ struct BoardView: View {
     private var boardArea: some View {
         Group {
             switch arrangement {
-            case .lines: rows
-            case .stage: oneStage
+            case .lines: AnyView(rows)
+            case .stage: AnyView(oneStage)
             case .columns:
                 if case .columns(let open, let strips)? = shape {
-                    columns(open: open, strips: strips)
+                    AnyView(columns(open: open, strips: strips))
                 } else {
                     Color.clear
                 }
@@ -801,9 +806,23 @@ struct BoardView: View {
         .onChange(of: state.showsEpics) { _, _ in
             for place in scrolls.places.values { place.toStart() }
         }
+        // And another order.
+        .onChange(of: state.sort) { _, _ in toColumnStarts() }
+        .onChange(of: state.sortTurned) { _, _ in toColumnStarts() }
     }
 
     private static let margin: CGFloat = 12
+
+    /// Every column to its start under the order now chosen. The Queue's
+    /// start is its foot only while it stands in the start line's order.
+    private func toColumnStarts() {
+        if let queue = scrolls.places[BoardColumn.queue.rawValue],
+           let scroller = queue.scroller {
+            queue.foot = state.ranksByHand && !state.compactCards
+                ? (queue.foot ?? BoardFoot(scroller)) : nil
+        }
+        for place in scrolls.places.values { place.toStart() }
+    }
 
     // MARK: - Keys and picking
 
@@ -913,7 +932,8 @@ struct BoardView: View {
                 BoardLookPlace(card: at) {
                     BoardQuickLook(card: card, facts: BoardTileFacts(
                         card: card, state: state, chrome: feed.chrome, board: board,
-                        row: { feed.rows[$0] }, now: feed.frameTime, rowsAt: feed.rowsTime),
+                        row: { feed.rows[$0] }, now: feed.frameTime, rowsAt: feed.rowsTime,
+                        epicTitles: visible.epicTitles),
                                    column: holding(card))
                 }
             }
@@ -995,7 +1015,8 @@ struct BoardView: View {
         let place = place(of: column)
         if place.scroller !== scroller {
             place.scroller = scroller
-            place.foot = column == .queue && !state.compactCards ? BoardFoot(scroller) : nil
+            place.foot = column == .queue && !state.compactCards && state.ranksByHand
+                ? BoardFoot(scroller) : nil
         }
         guard let landed = scrolls.landed else { return }
         scrolls.landed = nil
@@ -1452,6 +1473,11 @@ struct BoardView: View {
             }
     }
 
+    /// A drawn tray stays: the lines view with one project chosen.
+    private var traysStay: Bool {
+        state.compactCards && state.singleProject != nil
+    }
+
     /// The Queue's cards (`BoardQueueRow`): blocks, or lines in the lines view.
     private var queueRow: some View {
         let cards = visible.cards(.queue)
@@ -1464,6 +1490,7 @@ struct BoardView: View {
             singleProject: state.singleProject,
             revealed: state.revealedCard, refusals: state.refusals,
             needsYou: needs, held: state.queueHeld, pick: state.pick,
+            epicNames: state.sort == .epic ? visible.epicTitles : [:],
             spot: { AnyView(BoardSpot(spots: spots, id: $0.id)) },
             open: { card in
                 state.disarm()
@@ -1540,7 +1567,7 @@ struct BoardView: View {
             })
             .modifier(anchorProbe(key, column))
         if !folded {
-            RowCardStack(compact: compact, oneColumn: arrangement == .columns, items: mine) {
+            RowCardStack(compact: compact, oneColumn: arrangement == .columns, items: mine, stays: traysStay) {
                 ForEach(mine) { item in
                     tileCell(item, column: column, compact: compact)
                 }
@@ -1592,7 +1619,7 @@ struct BoardView: View {
                 })
                 .modifier(anchorProbe(probe, column))
             if !folded {
-                RowCardStack(compact: compact, oneColumn: arrangement == .columns, items: mine) {
+                RowCardStack(compact: compact, oneColumn: arrangement == .columns, items: mine, stays: traysStay) {
                     ForEach(mine) { item in
                         tileCell(item, column: column, compact: compact)
                     }
@@ -1640,7 +1667,7 @@ struct BoardView: View {
         let above = plan.first.compactMap { byId[$0] }
         return VStack(alignment: .leading, spacing: 0) {
             if !above.isEmpty {
-                RowCardStack(compact: compact, oneColumn: arrangement == .columns, items: above) {
+                RowCardStack(compact: compact, oneColumn: arrangement == .columns, items: above, stays: traysStay) {
                     ForEach(above) { tileCell($0, column: column, compact: compact) }
                 }
                 .padding(.bottom, arrangement == .stage ? 8 : 0)
@@ -1653,7 +1680,7 @@ struct BoardView: View {
                         looseSection(column, all: all, mine: mine, compact: compact,
                                      known: epicIds)
                     } else {
-                        RowCardStack(compact: compact, oneColumn: arrangement == .columns, items: mine) {
+                        RowCardStack(compact: compact, oneColumn: arrangement == .columns, items: mine, stays: traysStay) {
                             ForEach(mine) { item in
                                 tileCell(item, column: column, compact: compact)
                             }
@@ -1699,7 +1726,7 @@ struct BoardView: View {
             finished: state.finishedCards.filter {
                 (state.refusals[$0] ?? "").isEmpty && !state.needsYouCards.contains($0)
             },
-            now: Date())
+            now: Date(), keepsOrder: !state.ranksByHand)
     }
 
     private func doneCards(_ ids: [String]) -> [BoardCard] {
@@ -1795,7 +1822,7 @@ struct BoardView: View {
         let cards = doneCards(ids)
         if compact {
             let items = tileItems(cards, compact: true)
-            RowCardStack(compact: true, oneColumn: false, items: items) {
+            RowCardStack(compact: true, oneColumn: false, items: items, stays: traysStay) {
                 ForEach(items) { tileCell($0, column: .done, compact: true) }
             }
         } else {
@@ -1837,7 +1864,7 @@ struct BoardView: View {
                               board: board, row: { feed.rows[$0] },
                               now: feed.frameTime, rowsAt: feed.rowsTime,
                               press: presses.current,
-                              askAtEdge: atEdge),
+                              askAtEdge: atEdge, epicTitles: visible.epicTitles),
                           chrome: feed.chrome,
                           face: BoardRowDensity.face(compact: compact))
         }
@@ -1944,7 +1971,8 @@ struct BoardView: View {
     private func gapView(_ column: BoardColumn, beforeId: String,
                          axis: Axis) -> some View {
         let active: Bool = {
-            if case .gap(let col, let bid) = state.drag.dropTarget {
+            // Under another order no place is taken, so no mark says one.
+            if state.ranksByHand, case .gap(let col, let bid) = state.drag.dropTarget {
                 return col == column && bid == beforeId
             }
             return false
@@ -2020,7 +2048,8 @@ struct BoardView: View {
             column = row
         }
         switch BoardQueueDrop.action(card: card, onto: under, column: column,
-                                     supported: board.queueColumnSupported) {
+                                     supported: board.queueColumnSupported,
+                                     refusingRank: state.ranksByHand ? nil : rankRefusal) {
         case .asToday:
             return false
         case .move, .nothing:
@@ -2072,10 +2101,19 @@ struct BoardView: View {
         state.disarm()
         // A queued card is drawn in Queue, so it is never "already here".
         if holding(card) == column {
-            actions.reorder(card, column: column, beforeId: beforeId)
+            if state.ranksByHand {
+                actions.reorder(card, column: column, beforeId: beforeId)
+            } else if beforeId != card.id {
+                state.refuse(card.id, rankRefusal)
+            }
             return
         }
-        actions.move(card, to: column, beforeId: beforeId, via: via)
+        actions.move(card, to: column, beforeId: state.ranksByHand ? beforeId : nil, via: via)
+    }
+
+    /// Why a card stays where it was under another order.
+    private var rankRefusal: String {
+        BoardSort.refusal(state.sort, turned: state.sortTurned)
     }
 
     /// A card released over a column. **This is the board's one dispatch
@@ -2101,13 +2139,6 @@ struct BoardView: View {
             return
         }
         actions.move(card, to: column, via: via)
-    }
-
-    /// The column's order — `BoardVisible.cardOrder`, where the one pass
-    /// that uses it lives. Kept here so its callers read unchanged.
-    static func cardOrder(_ a: BoardCard, _ b: BoardCard,
-                          column: BoardColumn) -> Bool {
-        BoardVisible.cardOrder(a, b, column: column)
     }
 
     /// The session doing this card, looked up in the agents snapshot the panel
@@ -2180,12 +2211,14 @@ private struct RowCardStack<Content: View>: View {
     /// One under the other, each with its own gap above it.
     let oneColumn: Bool
     let items: [BoardTileItem]
+    /// Handed on to `NearbyLines.stays`.
+    let stays: Bool
     @ViewBuilder let content: () -> Content
 
     var body: some View {
         if compact {
             NearbyLines(height: BoardRowDensity.trayHeight(items),
-                        items: items, content: content)
+                        items: items, stays: stays, content: content)
         } else if oneColumn {
             if items.count <= Self.eagerTileLimit {
                 VStack(alignment: .leading, spacing: 0) { content() }
@@ -2215,10 +2248,18 @@ private struct RowCardStack<Content: View>: View {
 /// guessed and nothing under the reader moves. A line saying why its press
 /// was refused is taller by as many rows as the words need, so its tray is
 /// drawn and measured instead: `height` is nil then.
+///
+/// **Drawn trays stay while one project is chosen** (`stays`), so scrolling
+/// back builds nothing: the whole length down, up and down again is 3,477 /
+/// 2,177 / 2,815 million instructions, against 3,595 / 2,416 / 3,089 where
+/// they leave. With all projects shown they leave: kept, a long scroll down
+/// was 90,136 against 69,747.
 private struct NearbyLines<Content: View>: View {
     let height: CGFloat?
     /// Held for the same reason as `RowCardStack.items`.
     let items: [BoardTileItem]
+    /// Once drawn, not emptied again.
+    let stays: Bool
     @ViewBuilder let content: () -> Content
     @State private var near = false
 
@@ -2236,9 +2277,22 @@ private struct NearbyLines<Content: View>: View {
             guard let seen = proxy.bounds(of: .scrollView) else { return true }
             return BoardVisible.near(top: 0, bottom: proxy.size.height,
                                      seenTop: seen.minY, seenBottom: seen.maxY)
-        } action: { near = $0 }
+        } action: {
+            let next = $0 || (near && stays)
+            #if DEBUG
+            if near && !next && height != nil { BoardTrays.left += 1 }
+            #endif
+            near = next
+        }
     }
 }
+
+#if DEBUG
+/// How many times a tray went from drawn to empty (`BoardQueueRowTests`).
+@MainActor enum BoardTrays {
+    static var left = 0
+}
+#endif
 
 /// The eager twin of `GridItem.adaptive(minimum:maximum:)`: as many columns
 /// of at least `minimum` as the width holds, each widened up to `maximum`,

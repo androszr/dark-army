@@ -234,14 +234,15 @@ Each is stated in full where named. Standing no's: `docs/decisions/`.
 - **Shared rules are byte-pinned: both copies move together**: `BoardRowFold` (folds: `board_column_flips`),
   `BoardEpics`, `TerminalWhereabouts`, `CardSections`, `CardTimeline`, `PrepareClock`,
   `ProviderChoice`, `Markdown`, `MarkdownBlocks`, `Areas`, `Specialists`, `AgentChatter`,
-  `LedgerWeek`, `LimitPressure`, `Insights`, `RefusalRecovery`, `CastQuotes`, `WorkReport`, `AgentStateMark`, `WorkInHand`, `WorkRoad`, `BoardCardDelta`, `BoardQueueLine`, `BoardQueueRules`, `MergeRunRule`, `Inbox.oneEntryPerSubject`, `FlagRules`, `GoalThreadRule`, `SentPictures`, `LookRules`, `AnotherPass`, `AskRules`, `CardStateRule`, `CardCheckRule`, `CardVerbWords`, `HowSoonRule`, `FieldLines`, `ChatJump`, `ShipWords`, `IdeaCard`, `ChiefPaneRules`; tests: `docs/context-panel.md`. `DetailTab`: Mac only.
+  `LedgerWeek`, `CostBreakdown`, `LimitPressure`, `Insights`, `RefusalRecovery`, `CastQuotes`, `WorkReport`, `AgentStateMark`, `WorkInHand`, `WorkRoad`, `BoardCardDelta`, `BoardQueueLine`, `BoardQueueRules`, `MergeRunRule`, `Inbox.oneEntryPerSubject`, `FlagRules`, `GoalThreadRule`, `SentPictures`, `LookRules`, `AnotherPass`, `AskRules`, `CardStateRule`, `CardCheckRule`, `CardVerbWords`, `HowSoonRule`, `FieldLines`, `ChatJump`, `ShipWords`, `IdeaCard`, `ChiefPaneRules`, `BoardSort`; tests: `docs/context-panel.md`. `DetailTab`: Mac only.
 - **A card outlines one verb, chosen by its column** (`CardActionWeight`,
   byte-equal on the phone's card screen):
   Answer while a decision waits outside Done, else Refine in Prep (a scout: Start), Start in Backlog, Done in In progress once nobody is working it (`being_worked`),
   Review & merge in Done where offered, else Do next; every other verb is in its list, and an absent primary promotes nothing (`docs/context-panel.md`,
   `test_card_action_weight.py`, `test_phone_parity_verbs.py`).
 - **The daemon acts on a session in exactly eight places** — `autocompact`
-  (and `limit_resume` and its close), `alerts`, the question burst, the
+  (and `limit_resume`, its close and quiet time's carry-on line,
+  `docs/quiet-time.md`), `alerts`, the question burst, the
   account hand-off (`account_handoff`), the stuck-turn nudge, the
   goal-thread wake (`daemon_goal_thread.py`, one fixed line into a running
   goal's own card session), the Scout Agent's lines and the Chief Agent's briefing

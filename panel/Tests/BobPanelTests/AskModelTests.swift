@@ -33,6 +33,18 @@ final class AskModelTests: XCTestCase {
         XCTAssertEqual(asks[1].permission?.block, "npm run migrate -- --env staging")
         XCTAssertTrue(asks[1].answerableHere)
         XCTAssertEqual(asks[2].shape, .row)
+        // Two asks in the same words are still two, each by its request.
+        let twice = try AskFixtures.snapshot { root in
+            var all = root["permissions"] as? [[String: Any]] ?? []
+            var again = all.first { $0["request_id"] as? String == "perm-1" } ?? [:]
+            again["request_id"] = "perm-2"
+            all.append(again)
+            root["permissions"] = all
+        }
+        var second = AskFixtures.permission
+        second.requestId = "perm-2"
+        XCTAssertEqual(AskModel.asks([AskFixtures.permission, second], in: twice).map(\.id),
+                       [.permission(request: "perm-1"), .permission(request: "perm-2")])
     }
 
     private func question(_ edit: @escaping (inout [String: Any]) -> Void) throws -> Ask {

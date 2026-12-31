@@ -4082,6 +4082,9 @@ async def test_collaboration_loopback_home_relay_digest_and_transport_size(serve
     unchanged = json.loads(srv._state_answer({"digest": digest})[2])
     assert unchanged["unchanged"] is True
     daemon._collaboration = build({})
+    # Collaboration has no news of its own: it travels on the figures beat.
+    later = srv._phone_clock() + api_mod.PHONE_FIGURES_SECONDS
+    srv._phone_clock = lambda: later
     changed = json.loads(srv._state_answer({"digest": digest})[2])
     assert "unchanged" not in changed and changed["state_digest"] != digest
 

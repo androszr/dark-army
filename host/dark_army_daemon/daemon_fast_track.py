@@ -114,8 +114,15 @@ class FastTrackMixin:
             delay, lambda: self._fast_spawn(self._fast_time_up(cid)))
 
     async def _fast_time_up(self, cid: str) -> None:
+        await self._quiet_uncount(time.time())
         rec = self._fast_rec(cid)
         if rec.get("stage") != "working":
+            return
+        if self._quiet_hold():
+            # No limit ends during quiet time: looked at again in a minute.
+            self._fast_disarm(cid)
+            self._fast_timers[cid] = asyncio.get_running_loop().call_later(
+                60.0, lambda: self._fast_spawn(self._fast_time_up(cid)))
             return
         if self._fast_worked(rec) < ft.WORK_SECONDS - 0.5:
             self._fast_arm(cid)
@@ -616,6 +623,8 @@ class FastTrackMixin:
                     (rec.get("wait_seconds") or 0) + self._fast_now() - began)
                 await self._fast_put(rec)
                 return token, None
+            if self._quiet_hold():
+                began = self._fast_now()    # no part of the half hour
             if self._fast_now() - began >= ft.WAIT_SECONDS:
                 return "", ("waited", "a merge, deploy or restart did not "
                             "finish within 30 minutes.")
@@ -850,6 +859,13 @@ class FastTrackMixin:
         reader: dict = {}
         try:
             while True:
+                if self._quiet_hold():
+                    # The reader waits for the end rather than failing.
+                    if self._fast_abort_reason(cid):
+                        return "untested", "the check was stopped"
+                    await asyncio.sleep(self._FAST_POLL_SECONDS)
+                    began = self._fast_now()
+                    continue
                 async with self._dispatch_lock:
                     # Read inside the lock: the switches may have gone off
                     # while this waited for it.
@@ -876,6 +892,8 @@ class FastTrackMixin:
                 await asyncio.wait({future}, timeout=self._FAST_POLL_SECONDS)
                 if future.done():
                     break
+                if self._quiet_hold():
+                    began = self._fast_now()    # a resting reader is not late
                 entry = self._consults.get(cid) or {}
                 if entry.get("commit") != commit:
                     return "untested", "the reader left without answering"
@@ -1024,6 +1042,8 @@ class FastTrackMixin:
                                 else "conflict"), refusal
             if stopped and stopped[0] != "wait":
                 return stopped
+            if self._quiet_hold():
+                began = self._fast_now()    # no part of the half hour
             if self._fast_now() - began >= ft.WAIT_SECONDS:
                 return "waited", "main could not be moved within 30 minutes."
             await asyncio.sleep(self._FAST_POLL_SECONDS)

@@ -74,6 +74,13 @@ RULE = (TOOL, "tools/landing_check.py", "tools/train_blame.py", "host/tests/budg
 #: check, and its own record, which only a run outside a merge check reads.
 RAISES_ENV = "DARK_ARMY_TEST_RAISES"
 RAISES_FILE = "~/.dark-army/test-limits.json"
+#: The tests proven to fail only on a busy Mac (`tools/flaky_list.py`).
+FLAKY_ENV = "DARK_ARMY_FLAKY_TESTS"
+FLAKY_FILE = "~/.dark-army/flaky-tests.json"
+#: Minutes a merge's suite may take, as first written down (30 Dec 2026); the
+#: median of the last `MERGE_LAST` green checks lowers them, nothing raises them.
+MERGE_MINUTES = {"host": 5.5, "panel": 2.7, "phone": 16.0}
+MERGE_LAST = 20
 #: A test under this many reference seconds costs the flat rate.
 SLOW = 0.05
 FLAT = 0.005
@@ -823,8 +830,26 @@ def is_protected(suite, key, path, protected):
     return path in protected
 
 
+def flaky_marks():
+    """A mark for each test on the flaky list, to stand in a protected set:
+    taking one out pays nothing. A missing or damaged list marks nothing."""
+    try:
+        rows = json.loads(Path(os.environ.get(FLAKY_ENV) or os.path.expanduser(
+            FLAKY_FILE)).read_text("utf-8"))["tests"]
+        return {_flaky(r["suite"], r["id"]) for r in rows
+                if r["state"] == "proven"}
+    except (OSError, ValueError, KeyError, TypeError):
+        return set()
+
+
+def _flaky(suite, key):
+    return "flaky:%s:%s" % (suite, key)
+
+
 def no_payment(suite, key, path, protected):
     """Whether taking this test out pays nothing."""
+    if _flaky(suite, key) in protected:
+        return True
     return is_protected(suite, key, path, protected) \
         or bool(GUARDS.search(key)) or bool(GUARDS.search(path))
 
@@ -1022,6 +1047,8 @@ class Change:
         self.factor = 1.0
         #: More rows inside loops than before.
         self.loops = 0
+        #: Cases of listed flaky tests this change takes out.
+        self.flaky_gone = 0
         #: What two whole collections say, where the change calls for them.
         self.grown = None
         #: Which tests came, went or changed size: what a yes is bound to.
@@ -1149,6 +1176,8 @@ def change(root, base, suite, times, protected, ids=None, measured=None,
     for key in sorted(set(before) - set(after) - set(moved.values())
                       - set(stood.values())):
         n0 = held(key)
+        if _flaky(suite, key) in protected:
+            out.flaky_gone += n0
         add(-n0, -table.price(key, n0),
             no_payment(suite, key, before[key][1], protected))
 
@@ -1537,7 +1566,7 @@ def _judge(root, base, suites, ids, measured, timed, protected, keep):
                      + ", ".join(edited))
     counted = collections.Counter(
         i.split("[", 1)[0] for i in ids) if ids is not None else None
-    guarded = protected_set(root, base)
+    guarded = protected_set(root, base) | flaky_marks()
     # The change that brings the limits: what came before them is no debt, and
     # each suite is held to the number it opens with.
     first = base is not None and not _at(root, base, BUDGET)
@@ -1599,6 +1628,16 @@ def _judge(root, base, suites, ids, measured, timed, protected, keep):
                              "counted as tests" % (suite, found.loops))
             cases = found.cases
             seconds = found.seconds if timed else 0.0
+            if found.flaky_gone:
+                was = (base_budget(root, base).get(suite) or {}).get("ceiling")
+                most = None if was is None else was - found.flaky_gone
+                if most is not None and (budget.get(suite) or {}).get(
+                        "ceiling", most) > most:
+                    red = True
+                    passed = False
+                    lines.append("test budget: %s: %d listed flaky tests go, so "
+                                 "the ceiling goes to %d or lower"
+                                 % (suite, found.flaky_gone, most))
             lifted = dict(raised.get(suite) or {})
             lift = (lifted.pop("ceiling", 0), lifted.pop("seconds", 0.0))
             if (lift > (0, 0.0) or cases > 0 or seconds >= TINY) \
@@ -1719,7 +1758,7 @@ def swift_time(root, suite, lines, base):
             if is_test_file(suite, rel):
                 before.update(items_of(suite, rel, _at(root, base, rel)))
                 after.update(items_of(suite, rel, _now(root, rel)))
-        protected = protected_set(root, base)
+        protected = protected_set(root, base) | flaky_marks()
         found = change(root, base, suite, times, protected, changed=changed)
     except Unreadable:
         return True, ["test budget: the change could not be read"]
@@ -1898,7 +1937,8 @@ def ask_raise(root, suite, reason, seconds=0.0, asked=""):
 def settle(root):
     """`(exit code, lines)`. A merge stopped on two changed `budget.json`: the
     other side's numbers plus what this branch moved since they parted, so a
-    raise is asked for once and a lowered limit stays lowered."""
+    raise is asked for once and a lowered limit stays lowered. `merge_minutes`
+    is a median, never a sum: the lower of the two sides."""
     parted = _git(root, "merge-base", "HEAD", "MERGE_HEAD")
     if not parted:
         return 1, ["test budget: no merge is going on here"]
@@ -1907,6 +1947,9 @@ def settle(root):
     if not theirs:
         return 1, ["test budget: the other side has no limits: keep these"]
     for suite, held in theirs.items():
+        ours = (mine.get(suite) or {}).get("merge_minutes")
+        if ours is not None:
+            held["merge_minutes"] = min(held.get("merge_minutes", ours), ours)
         for name in ("ceiling", "seconds"):
             was, now = ((side.get(suite) or {}).get(name) for side in (old, mine))
             if name in held and was is not None and now is not None:
@@ -1916,6 +1959,33 @@ def settle(root):
                % (suite, held.get("ceiling"), held.get("seconds"))
                for suite, held in theirs.items()] + [
         "test budget: now `git add %s` and finish the merge" % BUDGET]
+
+
+def merge_minutes():
+    """`{suite: minutes}`, the median of the last green merge checks on record
+    beside the test queue; a suite with none is left out."""
+    try:
+        import suite_lock  # beside this file
+
+        path = suite_lock.lock_path().parent / suite_lock.RECORD_NAME
+        text = path.read_text(encoding="utf-8", errors="replace")
+    except (ImportError, OSError):
+        return {}
+    held = collections.defaultdict(list)
+    for line in text.splitlines():
+        try:
+            row = json.loads(line)
+            suite = "phone" if row.get("kind") == "phone" else row.get("suite")
+            if suite in MERGE_MINUTES and row["front"] and row["code"] == 0:
+                held[suite].append(float(row["held_s"]))
+        except (ValueError, KeyError, TypeError, AttributeError):
+            continue
+    out = {}
+    for suite, seconds in held.items():
+        last = sorted(seconds[-MERGE_LAST:])
+        middle = (last[(len(last) - 1) // 2] + last[len(last) // 2]) / 2.0
+        out[suite] = round(middle / 60.0, 1)
+    return out
 
 
 def ratchet(root, dump=None, panel_log=None, phone_log=None):
@@ -1937,6 +2007,7 @@ def ratchet(root, dump=None, panel_log=None, phone_log=None):
     if dump:
         found["host"]["count"] = len(dump["ids"])
     out, lines = {}, []
+    minutes = merge_minutes()
     for suite in SUITES:
         held = dict(budget.get(suite) or {})
         now = found[suite]
@@ -1944,6 +2015,10 @@ def ratchet(root, dump=None, panel_log=None, phone_log=None):
             old = held.get(name)
             held[name] = value if old is None else min(old, value)
         held.setdefault("promise", held["ceiling"])
+        if suite in MERGE_MINUTES:
+            held["merge_minutes"] = min(
+                held.get("merge_minutes", MERGE_MINUTES[suite]),
+                minutes.get(suite) or math.inf)
         out[suite] = held
         lines.append("test budget: %s: %d tests, ceiling %d, %.1f s, promise %d"
                      % (suite, now["count"], held["ceiling"], held["seconds"],
@@ -2001,7 +2076,7 @@ def suggest(root, cases, seconds):
         branch = _git(root, "symbolic-ref", "-q", "--short", "HEAD") or ""
         start = zlib.crc32(branch.strip().encode()) % len(held)
         held = held[start:] + held[:start]
-    protected = protected_set(root)
+    protected = protected_set(root) | flaky_marks()
     there: dict = {}
     out, total = [], 0.0
     for row in held:
@@ -2024,7 +2099,7 @@ def refresh(root, record, ids=None):
     same lines, take the same jumps and open the same files."""
     table = Table("host", load_times(root))
     items = suite_items(root, "host")
-    protected = protected_set(root)
+    protected = protected_set(root) | flaky_marks()
     last = {}
     with open(record, "rb") as handle:
         for line in handle:
