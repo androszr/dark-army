@@ -1390,6 +1390,83 @@ async def test_a_pilots_other_question_still_refuses(words):
     assert not words.typed
 
 
+# --- a running goal's pilot that only reports ---------------------------------
+
+_STUCK = ("The goal is stuck until the harbour card is started again. Likely "
+          "reason it stopped: the window closed early. Don't discard that "
+          "folder.\n\n<!-- bob-tldr: The goal is stuck until the harbour card "
+          "is started again. -->")
+_NONE_WAITS = "None has failed or is waiting for your decision."
+
+
+def _resting_pilot(w):
+    """`s-card` pilots the running goal `c1`, which has a step `c2`."""
+    _pilot(w, "goal").update(goal_on=True, link_state="live")
+
+
+@pytest.mark.asyncio
+async def test_plain_pilot_statement_lets_the_note_in(words):
+    _resting_pilot(words)
+    for n, closing in enumerate((
+            _STUCK, "Two cards are at work. " + _NONE_WAITS
+            + "\n\n<!-- bob-tldr: Two cards are at work. -->")):
+        _turn(words, closing, "launch")
+        assert words.state["open_ask"] is False
+        ok, detail = await words.send("Step out of the harbour folder.")
+        assert ok, detail
+        assert len(words.typed) == n + 1
+
+
+@pytest.mark.asyncio
+async def test_plain_pilot_question_keeps_the_note_out(words):
+    _resting_pilot(words)
+    goal, step = words.d._board_state["cards"]
+
+    async def refused(closing, quoted):
+        _turn(words, closing, "launch")
+        ok, detail = await words.send()
+        assert not ok and quoted in detail, detail
+        assert words.typed == []
+
+    await refused("Parked.\n\n<!-- bob-tldr: Shall I drop the old step? -->",
+                  "Shall I drop the old step?")
+    await refused("Parked.\n\n<!-- bob-tldr: pick the storage format -->",
+                  "pick the storage format")
+    await refused("Parked.\n\n<!-- bob-actions: Keep it | Drop it -->",
+                  "Keep it | Drop it")
+    await refused(_NONE_WAITS[:-1] + " except step 3.", "except step 3")
+    await refused(_NONE_WAITS[:-1] + "\nexcept step 3.",
+                  "waiting for your decision")
+    await refused(_NONE_WAITS[:-1] + "\n(except step 3).",
+                  "waiting for your decision")
+    await refused(_NONE_WAITS[:-1] + ". Except step 3.",
+                  "waiting for your decision")
+
+    async def order(said):
+        await refused(f"Parked.\n\n<!-- bob-tldr: {said} -->", said)
+
+    await order("Approve the release")
+    await order("Pick a format")
+    await order("Choose a format")
+    await order("Decide on the format")
+    await order("Sign off the release")
+    await order("Give me the API key")
+    await order("Authorise the upload")
+    await order("Permission to delete the bucket")
+    _turn(words, "Done.\n\n<!-- bob-tldr: Approved the release. -->", "launch")
+    assert words.state["open_ask"] is False
+    step.update(decision_question="Which format?", decision_answer="")
+    await refused(_STUCK, "stuck until the harbour card")
+    step.update(decision_question="")
+    goal["goal_on"] = False
+    await refused(_STUCK, "stuck until the harbour card")
+    goal["goal_on"] = True
+    _waiting(words, _STUCK)
+    ok, detail = await words.send()
+    assert not ok and "stuck until the harbour card" in detail, detail
+    assert words.typed == []
+
+
 @pytest.mark.asyncio
 @pytest.mark.parametrize("action", ["answer", "message"])
 async def test_queued_ending_reaches_the_lead_once(words, monkeypatch,

@@ -610,10 +610,48 @@ def _drop_condition(hit) -> str:
     return ". "
 
 
-def closing_match(words) -> Match:
-    """What in an ended turn's closing words leaves something open."""
+#: "None has failed or is waiting for your decision": read so for a goal's
+#: pilot alone, and only where the sentence ends right there. The bounded
+#: gap keeps a long run of these words quick to read.
+_PILOT_NOTHING_RE = re.compile(
+    r"\b(?:none|nothing|nobody)\b[^.!?,;:\n]{0,40}?\b(?:or|nor) "
+    r"(?:(?:is|are) )?waiting (?:for|on) "
+    r"(?:you|the person|(?:your|the person['\u2019]s) " + _NOUN + r")"
+    r"(?=[.!]|[ \t]*$)", re.I | re.M)
+
+#: A goal pilot's summary that opens as an order to the reader.
+_PILOT_ORDER_RE = re.compile(
+    r"[ \t*_`>-]{0,8}(?:approve|pick|choose|decide|sign[- ]off|give me|"
+    r"authori[sz]e|permission to)\b", re.I)
+
+
+def _pilot_words(words: str) -> str:
+    """A goal pilot's closing words as they are judged: each summary comment
+    is its own text on a line of its own, not a sign that somebody is needed,
+    and its "nothing is waiting" sentence is blanked, unless an exception
+    follows it, on the next line or past its full stop too."""
+    text = session_stats._TLDR_RE.sub(
+        lambda m: "\n" + m.group(1) + "\n", words)
+
+    def blank(m) -> str:
+        end = m.end() + m.string.startswith((".", "!"), m.end())
+        return m.group() if _EXCEPT_RE.match(m.string, end) else " "
+
+    return _PILOT_NOTHING_RE.sub(blank, text)
+
+
+def closing_match(words, pilot: bool = False) -> Match:
+    """What in an ended turn's closing words leaves something open. `pilot`
+    reads a running goal's pilot, which is told never to ask in words: a
+    summary comment is words like any other, unless it opens as an order, and
+    a step it only reports as risky leaves nothing open."""
     if not isinstance(words, str) or not words.strip():
         return Match()
+    if pilot:
+        for summary in session_stats._TLDR_RE.findall(words):
+            if _PILOT_ORDER_RE.match(summary):
+                return Match("mark", clip_match(summary))
+        words = _pilot_words(words)
     marked = _marked(words)
     if marked.rule:
         return marked
@@ -629,6 +667,8 @@ def closing_match(words) -> Match:
     held = held or _HELD_RE.search(tail)
     if held:
         return _found("held", tail, held)
+    if pilot:
+        return Match()
     # A finished report is read for what it says is left, not for how the
     # work went.
     looks = ((_LEFT_STEP_RE, 0),)
@@ -644,12 +684,12 @@ def closing_match(words) -> Match:
     return Match()
 
 
-def closing_asks(words) -> bool:
+def closing_asks(words, pilot: bool = False) -> bool:
     """Whether a stop's closing words leave anything open for the person.
     Unreadable counts."""
     if not isinstance(words, str) or not words.strip():
         return True
-    return bool(closing_match(words).rule)
+    return bool(closing_match(words, pilot).rule)
 
 
 def asks_person(words) -> bool:
@@ -772,7 +812,9 @@ def question_open(closing, facts: dict, parked: bool = False) -> str:
     """`""` only when it can be told that nothing is open on a stopped agent,
     else why a Lead's words are refused. `closing` is the standing stop's
     closing message, `None` when it cannot be read; `parked` reads it as a
-    turn that only waits on its own background work."""
+    turn that only waits on its own background work. The fact `pilot` reads
+    an ended turn as a running goal's pilot's (`closing_match`); a parked one
+    is read the same whoever it is."""
     if facts.get("permission"):
         return "permission"
     if facts.get("dialog") or facts.get("pending"):
@@ -784,7 +826,8 @@ def question_open(closing, facts: dict, parked: bool = False) -> str:
     # What it asked was a step's question, answered on that card since.
     if facts.get("answered"):
         return ""
-    if (asks_person if parked else closing_asks)(closing):
+    if (asks_person(closing) if parked
+            else closing_asks(closing, bool(facts.get("pilot")))):
         return "question_open"
     if facts.get("open_ask") is not False:
         return "asked_earlier"
