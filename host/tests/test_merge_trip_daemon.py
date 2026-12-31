@@ -10,7 +10,7 @@ import time
 import pytest
 
 from dark_army_daemon import (board, dispatch, fast_track, merge_trip, merges,
-                              paths)
+                              paths, suite_line)
 from dark_army_daemon.board import BoardStore
 from dark_army_daemon.daemon import BobDaemon
 from dark_army_daemon.event_log import EventLog
@@ -501,15 +501,61 @@ async def test_five_cards_waiting_to_merge_hold_their_project_alone(daemon):
     assert d._queue_candidates == [other["id"]]
 
 
-def test_nothing_starts_while_a_landing_is_tested(daemon):
-    d, _store = daemon
+def _line(lock, kind, **kw):
+    """One holder line of the test line, as this process would write it."""
+    row = {"pid": os.getpid(), "kind": kind, "since": time.time(),
+           "front": True}
+    row.update(kw)
+    lock.write_text(json.dumps(row) + "\n")
+
+
+def test_only_a_merges_main_or_mac_tests_hold_starts(
+        daemon, monkeypatch, tmp_path):
+    d, store = daemon
+    lock, second = tmp_path / "line", tmp_path / "line.2"
+    monkeypatch.setenv(suite_line.LOCK_ENV, str(lock))
     alpha = dispatch.normalise_root("/tmp/alpha")
-    d._merging = {"c": {"root": alpha}}
-    assert d._auto_start_hold("/tmp/beta") == ""
-    d._lane_roots = {alpha: True}
-    assert d._auto_start_hold("/tmp/beta") == merge_trip.LANDING_REASON
+    d._merging, d._lane_roots = {"c": {"root": alpha}}, {alpha: True}
+    card = _card(store, "beta", "other")
+    _queue(store, card)
+
+    def look():
+        changed = d._reconcile_board({})
+        return changed, d._queue_candidates == [card["id"]]
+
+    def words():
+        return d._decorate_card_for_snapshot(
+            store.get(card["id"]), {})["queue_reason"]
+
+    assert look()[1]
+    _line(lock, "host")
+    assert look() == (True, False)
+    assert "main tests" in words() and "few minutes" not in words()
+    lock.unlink()
+    _line(second, "panel")
+    assert not look()[1] and "Mac app tests" in words()
+    # The gap between two sets of tests still counts, for a minute.
+    second.unlink()
+    assert not look()[1]
+    with monkeypatch.context() as m:
+        m.setattr(merge_trip, "BETWEEN_SUITES_SECONDS", 0)
+        assert look()[1]
+    _line(lock, "host")
+    assert not look()[1]
+    _line(lock, "phone")
+    assert look() == (True, True)
+    _line(lock, "host", front=False)
+    assert look()[1]
+    # A line older than the process on its number is a run that is over.
+    _line(lock, "host", since=1.0)
+    assert look()[1]
+    lock.write_text("not json\n")
+    assert not look()[1] and words() == merge_trip.LANDING_REASON
+    _line(lock, "")
+    assert not look()[1]
+    _line(lock, "host")
     d._merging = {}
-    assert d._auto_start_hold("/tmp/beta") == ""
+    assert look()[1]
 
 
 _LANDED = merges.MERGED_NOTE.format("main", "abcd1234")
