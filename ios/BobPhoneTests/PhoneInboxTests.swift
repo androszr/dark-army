@@ -589,10 +589,10 @@ final class PhoneInboxTests: XCTestCase {
     /// Ends well inside the five seconds a verdict is held.
     private static func letItGoQuiet() {
         let deadline = Date().addingTimeInterval(3)
-        var before = instructions()
+        var before = WorkCounted.instructions()
         repeat {
             RunLoop.main.run(until: Date().addingTimeInterval(0.25))
-            let after = instructions()
+            let after = WorkCounted.instructions()
             if after - before < 100_000_000 { return }
             before = after
         } while Date() < deadline
@@ -608,9 +608,9 @@ final class PhoneInboxTests: XCTestCase {
         let body = Self.unchangedAnswer
         // Asked before the first reading: the check behind it runs a long
         // loop once, which is not the answer's work.
-        let counts = Self.countsInstructions
-        let instructions = Self.instructions()
-        let time = Self.threadTime()
+        let counts = WorkCounted.counts
+        let instructions = WorkCounted.instructions()
+        let time = WorkCounted.threadTime()
         XCTAssertEqual(client.applyStateForTests(body, record: record, route: .lan),
                        .unchanged, line: line)
         host.view.layoutIfNeeded()
@@ -618,41 +618,15 @@ final class PhoneInboxTests: XCTestCase {
         // second; half a second holds all of it.
         RunLoop.main.run(until: Date().addingTimeInterval(0.5))
         if counts {
-            let million = (Self.instructions() - instructions) / 1_000_000
+            let million = (WorkCounted.instructions() - instructions) / 1_000_000
             print("needs-you \(name): \(million) million instructions")
             XCTAssertLessThan(million, 2_000, "\(name): million instructions", line: line)
         } else {
             // A machine that does not count them: this thread's own time.
-            let milliseconds = Self.threadTime() - time
+            let milliseconds = WorkCounted.threadTime() - time
             print("needs-you \(name): \(Int(milliseconds)) ms of the main thread")
             XCTAssertLessThan(milliseconds, 1_500, "\(name): ms", line: line)
         }
-    }
-
-    /// The process's retired instructions (`ri_instructions` of
-    /// `proc_pid_rusage`, flavor 4), or 0 where they are not counted.
-    private static func instructions() -> UInt64 {
-        typealias Usage = @convention(c) (Int32, Int32, UnsafeMutableRawPointer) -> Int32
-        // RTLD_DEFAULT: the simulator's SDK does not declare the call.
-        guard let found = dlsym(UnsafeMutableRawPointer(bitPattern: -2),
-                                "proc_pid_rusage") else { return 0 }
-        let usage = unsafeBitCast(found, to: Usage.self)
-        var words = [UInt64](repeating: 0, count: 64)
-        let read = words.withUnsafeMutableBytes { usage(getpid(), 4, $0.baseAddress!) }
-        // Two words of uuid, then `ri_instructions` is the thirtieth.
-        return read == 0 ? words[31] : 0
-    }
-
-    /// Checked over a known loop: a counter that stays at 0 decides nothing.
-    private static let countsInstructions: Bool = {
-        let before = instructions()
-        var sum = 0
-        for step in 0..<1_000_000 { sum &+= step }
-        return withExtendedLifetime(sum) { instructions() > before }
-    }()
-
-    private static func threadTime() -> Double {
-        Double(clock_gettime_nsec_np(CLOCK_THREAD_CPUTIME_ID)) / 1_000_000
     }
 
     // MARK: - routing helper

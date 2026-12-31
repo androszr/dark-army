@@ -188,16 +188,46 @@ final class AgentsListDrawnTests: XCTestCase {
         SpokenScreen.set(spokenBefore ?? false)
     }
 
-    func testAnAbandonedAgentAndAnAbandonedLeadReachADrawnRow() throws {
-        let client = PhoneClient()
-        client.snapshot = try JSONDecoder().decode(Snapshot.self, from: Data("""
-        {"generated_at":1,"agents":{"abandoned":[
-          {"session_id":"gone","nickname":"Ghost","last_summary":"Left behind"},
-          {"session_id":"lead","nickname":"Alpha","name":"Sorting"}]},
-         "mission":{"available":true,"session_id":"lead","main_name":"Wraith"}}
-        """.utf8))
-        client.status = .live
+    /// The rows drawn, then the same page's work while it is pulled down a
+    /// second time and an age that moves with nothing published on the client.
+    func testAnAbandonedAgentAndAnAbandonedLeadReachADrawnRow() async throws {
+        // A pretend Mac whose home address never answers: its clock stands
+        // still, so a pull stays out until the client is stopped.
+        let mac = PretendMac()
+        mac.home = .silent
+        let client = PhoneClient(world: mac.world)
+        defer { client.stop() }
+        // Each picture is newer than the last, or it would be dropped as late.
+        var stamp = 0
+        func picture(_ digest: String, waiting: String = "",
+                     working: Int = 0) -> Data {
+            stamp += 1
+            let running = (0..<working).map {
+                """
+                {"session_id":"run\($0)","nickname":"Run\($0)","started_at":1,
+                 "last_summary":"Working through step \($0)"}
+                """
+            }.joined(separator: ",")
+            return Data("""
+            {"generated_at":\(stamp),"state_digest":"\(digest)","agents":{"abandoned":[
+              {"session_id":"gone","nickname":"Ghost","last_summary":"Left behind"},
+              {"session_id":"lead","nickname":"Alpha","name":"Sorting"}],
+              "waiting":[\(waiting)],"running":[\(running)]},
+             "mission":{"available":true,"session_id":"lead","main_name":"Wraith"}}
+            """.utf8)
+        }
+        func apply(_ body: Data) -> PhoneClient.StateOutcome {
+            client.applyStateForTests(body, record: mac.record, route: .lan)
+        }
+        func unchanged(_ digest: String) {
+            XCTAssertEqual(apply(Data("""
+            {"unchanged":true,"state_digest":"\(digest)","generated_at":\(stamp)}
+            """.utf8)), .unchanged)
+        }
+        client.start(record: mac.record)
+        XCTAssertEqual(apply(picture("d1")), .applied)
         XCTAssertEqual(FleetView.found("lead", in: client.snapshot)?.category, .abandoned)
+        let pull = Task { await client.refreshNow() }
 
         let list = NavigationStack { FleetView(client: client, terminalsOnly: .constant(false)) }
             .environmentObject(PhoneSheetRouter())
@@ -213,17 +243,93 @@ final class AgentsListDrawnTests: XCTestCase {
             window.rootViewController = nil
         }
         var said: [String] = []
-        var ghost: Bool { said.contains { $0.contains("Ghost") && $0.contains("Stopped unexpectedly") } }
-        var lead: Bool { said.contains { $0.contains("Wraith") } }
-        let deadline = Date().addingTimeInterval(10)
-        repeat {
-            RunLoop.main.run(until: Date().addingTimeInterval(0.1))
-            said = []
-            BoardStageScreenTests.elements(window) {
-                if let label = $0.accessibilityLabel { said.append(label) }
-            }
-        } while !(ghost && lead) && Date() < deadline
+        func says(_ words: String..., seconds: Double = 10) async throws -> Bool {
+            let deadline = Date().addingTimeInterval(seconds)
+            repeat {
+                try await Task.sleep(nanoseconds: 50_000_000)
+                said = []
+                BoardStageScreenTests.elements(window) {
+                    if let label = $0.accessibilityLabel { said.append(label) }
+                }
+                if said.contains(where: { label in words.allSatisfy(label.contains) }) {
+                    return true
+                }
+            } while Date() < deadline
+            return false
+        }
+        let ghost = try await says("Ghost", "Stopped unexpectedly")
         XCTAssertTrue(ghost, "\(said)")
+        let lead = try await says("Wraith")
         XCTAssertTrue(lead, "\(said)")
+
+        // The first pull is not judged: it pays once for drawing the line at
+        // all. It ends here, and the first draw's work is left to finish.
+        let first = try await says("Checking with the Mac")
+        XCTAssertTrue(first, "\(said)")
+        client.stop()
+        await pull.value
+        func letItGoQuiet() async throws {
+            var before = WorkCounted.instructions()
+            for _ in 0..<20 {
+                try await Task.sleep(nanoseconds: 100_000_000)
+                let now = WorkCounted.instructions()
+                if now - before < 40_000_000 { return }
+                before = now
+            }
+        }
+
+        // Pulled again, with a roster the size of a busy Mac's: one unchanged
+        // answer while the line types.
+        client.start(record: mac.record)
+        XCTAssertEqual(apply(picture("d2", working: 20)), .applied)
+        try await letItGoQuiet()
+        let again = Task { await client.refreshNow() }
+        let pulled = try await says("Checking with the Mac")
+        XCTAssertTrue(pulled && client.refreshing, "\(said)")
+        func halfSecond(_ digest: String) async throws -> (million: UInt64, ms: Double) {
+            let instructions = WorkCounted.instructions()
+            let time = WorkCounted.threadTime()
+            unchanged(digest)
+            try await Task.sleep(nanoseconds: 500_000_000)
+            return ((WorkCounted.instructions() - instructions) / 1_000_000,
+                    WorkCounted.threadTime() - time)
+        }
+        let counts = WorkCounted.counts
+        let work = try await halfSecond("d2")
+        XCTAssertTrue(client.refreshing, "the pull came in before it was counted")
+        client.stop()
+        await again.value
+        XCTAssertFalse(client.refreshing)
+        if counts {
+            print("agents pulled: \(work.million) million instructions")
+            XCTAssertLessThan(work.million, 1_000, "pulled: million instructions")
+        } else {
+            XCTAssertEqual(apply(picture("d3", working: 20)), .applied)
+            try await letItGoQuiet()
+            let still = try await halfSecond("d3")
+            print("agents pulled: \(Int(work.ms)) ms, not pulled: \(Int(still.ms)) ms")
+            XCTAssertLessThan(work.ms, still.ms * 5, "pulled: ms of the main thread")
+        }
+
+        // An age passes a minute, and only an unchanged answer arrives.
+        var young = false
+        var since = 0.0
+        var digest = ""
+        for attempt in 1...3 where !young {
+            since = Date().timeIntervalSince1970 - 59.6
+            digest = "age\(attempt)"
+            XCTAssertEqual(apply(picture(digest, waiting: """
+            {"session_id":"tick\(attempt)","nickname":"Tick\(attempt)","quiet_since":\(since)}
+            """)), .applied)
+            let drawn = try await says("Tick\(attempt)")
+            XCTAssertTrue(drawn, "\(said)")
+            young = said.contains { $0.contains("Tick\(attempt)") && $0.contains("under a minute") }
+        }
+        XCTAssertTrue(young, "\(said)")
+        let over = since + 60.1 - Date().timeIntervalSince1970
+        try await Task.sleep(nanoseconds: UInt64(max(0, over) * 1_000_000_000))
+        unchanged(digest)
+        let aged = try await says("Tick", "1 min", seconds: 3)
+        XCTAssertTrue(aged, "\(said)")
     }
 }

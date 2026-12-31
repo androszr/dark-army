@@ -129,11 +129,20 @@ taking `main` in conflicts with one, keep `main`'s side and fit the card to it.
   optimised build). The clock stands
   behind the list and writes state only when what it reads has changed
   (`StandingWatch` in `NeedsYouView.swift`). A fixed start in place of `.now`
-  does not help. The Agents page's clock stays around its list: its rows hold
-  no clock but the line shown during a pull, measured without a lock. A view
-  body count does not see this fault, so
-  `PhoneInboxTests.testMixedListRendersAtAccessibilityXXXL` counts the
-  instructions of an unchanged answer.
+  does not help. No page is an exception. Agents' one clock was a 10 s one and
+  its rows hold none but the line shown during a pull, and that was enough:
+  with 22 made-up agents, 11 s pulled and at rest took 32,726 million
+  instructions with the clock around the list and 336 million with it beside,
+  and an unchanged answer while pulled 2,228 and 25 million (31 Dec 2026,
+  simulator, optimised build; three fresh starts after, two before). The first time the line appears in a freshly
+  started app is still heavy, 3,268 million before and 2,350 after; a second
+  appearance took 2,378 and 232. That the rest is a one-off first draw is an
+  inference from those two readings, not profiled. A view body count does not
+  see this fault, so instructions are counted:
+  `PhoneInboxTests.testMixedListRendersAtAccessibilityXXXL` for an unchanged
+  answer on Needs you, and
+  `AgentsListDrawnTests.testAnAbandonedAgentAndAnAbandonedLeadReachADrawnRow`
+  for an Agents list pulled a second time.
 - **A quiet phone check-in is one short line.** Moving figures travel together
   twice a minute and a board that did not change is not prepared again: under
   300 bytes quiet, under 70,000 for one changed agent
