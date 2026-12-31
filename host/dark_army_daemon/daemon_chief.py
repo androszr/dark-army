@@ -61,6 +61,7 @@ from typing import Optional
 
 from . import alerts as alerting
 from . import decision_choices
+from . import chief_confirm, daemon_chief_confirm
 from . import (background_watch, bearings, board_queue, cast, chat_names, chief, dispatch, identity,
                limit_resume, live_activity, merges, mission, paths, session_io)
 from . import (daemon_test_limits, decision_delivery, delivery, factory_fix, input_draft,
@@ -265,6 +266,8 @@ class ChiefMixin:
                      "answer_waited": "", "answers_left": [],
                      "delegations": {}, "pending": {}, "asked": {},
                      "open_asks": chief.load_queue(paths.CHIEF_QUEUE_PATH),
+                     # The entry waiting for one press (`chief_confirm.py`).
+                     "confirm": chief.load_confirm(paths.CHIEF_QUEUE_PATH),
                      # `{item id: epoch}`: what the person put off, kept in
                      # the same file so it survives a restart.
                      "snoozed": chief.load_snoozes(paths.CHIEF_QUEUE_PATH),
@@ -3909,6 +3912,7 @@ class ChiefMixin:
             self._chief_state().get("group_presses"), time.time(),
             steering.STEER_RETENTION_SECONDS)
         path = paths.CHIEF_QUEUE_PATH
+        confirm = self._chief_state().get("confirm")
         seq = self.__dict__["_queue_save_seq"] = (
             self.__dict__.get("_queue_save_seq", 0) + 1)
         lock = self.__dict__.setdefault("_queue_save_lock", threading.Lock())
@@ -3920,7 +3924,7 @@ class ChiefMixin:
                 try:
                     chief.save_queue(path, items, snoozed, ready_asked,
                                      reminded, marks, notified, settled,
-                                     pressed)
+                                     pressed, confirm)
                 except OSError:
                     logger.warning("could not save the question queue",
                                    exc_info=True)
@@ -4413,6 +4417,7 @@ class ChiefMixin:
                 state.setdefault("card_dismissed", set()).add(a.get("id"))
         state["open_asks"] = keep
         self._waiting_numbers_change(waiting_numbers.drop, ask_id)
+        self._confirm_prune(save=False)
         self._queue_save()
         self._notify_board()
         return True
@@ -4860,6 +4865,8 @@ class ChiefMixin:
         choice = str(choice or "").strip()
         if not ask_id or len(ask_id) > 64:
             return False, "say which question"
+        if chief_confirm.is_confirm(ask_id):
+            return False, daemon_chief_confirm.PRESS_REFUSAL
         if choice not in ("hour", "morning", "wake"):
             return False, "pick for an hour, until tomorrow morning or now"
         state = self._chief_state()
@@ -5298,6 +5305,10 @@ class ChiefMixin:
                             for p in a.get("questions") or []],
                         "link": str(a.get("link") or ""),
                         "ready": str(a.get("ready") or "")})
+        # The person's one press stands first, and is no queue item.
+        rows = self._confirm_rows()
+        if rows:
+            out.insert(0, chief_confirm.wire(state["confirm"], rows))
         return out
 
     def chief_queue_awake(self) -> list:
@@ -5317,6 +5328,8 @@ class ChiefMixin:
         ask_id = str(ask_id or "").strip()
         if not ask_id or len(ask_id) > 64:
             return False, "say which question"
+        if chief_confirm.is_confirm(ask_id):
+            return self._confirm_dismiss(ask_id)
         item = self._queue_item(ask_id)
         if item is not None and self._queue_with_him(item, time.time()):
             return False, self._queue_refusal(item)
@@ -5605,6 +5618,10 @@ class ChiefMixin:
         except (TypeError, ValueError):
             return False, "pick one of the options"
         state = self._chief_state()
+        if chief_confirm.is_confirm(ask_id):
+            return await self._confirm_press(
+                ask_id, option, surface,
+                bool(text or group or parts is not None))
         if group:
             if ask_id or option or text:
                 return False, "answer one question or one group, not both"
@@ -5754,8 +5771,8 @@ class ChiefMixin:
         if surface == "chat" and self._queue_hold_risky():
             self._queue_save()
             self._notify_board()
-        # One code the person sent alone is the one exception, and the line is
-        # spent in the same step the question leaves the queue.
+        # The person's own proved line is the one exception, and it is spent in
+        # the same step the question leaves the queue.
         if (surface == "chat" and chief.chat_risky(item)
                 and not self._chief_waiting_spend(item, option, picks, text,
                                                   heard)):
@@ -5836,6 +5853,7 @@ class ChiefMixin:
         typed = bool(pick.get("typed"))
         bulk = bool(pick.get("bulk"))
         self._waiting_numbers_change(waiting_numbers.drop, ident)
+        self._confirm_prune()
         self._fix_answered(str(ident or ""), option=option, typed=typed,
                            bulk=bulk)
         await self._limits_answered(str(ident or ""), option=option,
@@ -6451,6 +6469,7 @@ class ChiefMixin:
         self._queue_cards_sweep(state, now)
         await self._queue_ready_sweep(state)
         self._queue_snooze_sweep(state, now)
+        self._confirm_prune()
         await self._queue_names_read()
         try:
             await self._permission_sweep(state, now)
@@ -6572,7 +6591,8 @@ class ChiefMixin:
         text, left = chief.compose(
             batch, rules=rules, waited=state.get("answer_waited") or "",
             waiting=chief.waiting_line(self.chief_queue_awake(),
-                                       *self.open_asks_for_person()))
+                                       *self.open_asks_for_person(),
+                                       press=bool(self._confirm_rows())))
         delivered = await self._chief_deliver(bob, text)
         if not delivered:
             logger.info("the Chief Agent could not be briefed (%s)", bob[:8])

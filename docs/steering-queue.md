@@ -293,7 +293,7 @@ decision's push) offer neither: it keeps its own books on whether they arrived.
 
 The same mark is read for a test limit: a `reply` or `terminal_line` entry
 carrying it into the Chief Agent's session is noted as the person's own line
-(`docs/chief-agent.md`, *A test limit in the chat*). A line sent again
+(`docs/chief-agent.md`, *Risky ones*). A line sent again
 (`Caller.resent`, `Entry.resent`) or replayed never counts there. A `reply`
 (reply box, banner) counts only when it is typed into the terminal; by
 default a tab with a channel gets it over the channel, which is never counted.
