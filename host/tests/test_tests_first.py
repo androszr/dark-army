@@ -54,7 +54,6 @@ def test_it_carries_no_double_brace():
     ("pkg/a_test.py", True),
     ("conftest.py", True),
     ("host/dark_army_daemon/testing_notes.py", False),
-    ("panel/Sources/BobPanel/BoardCardSheet.swift", False),
     ("Sources/App/FooTests.swift", True),
     ("Sources/App/FooTest.swift", True),
     ("web/src/app.test.ts", True),

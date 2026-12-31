@@ -13,8 +13,9 @@ the wide pane) and the phone's Menu > Map draw it. Inspired by lot-map (MIT); no
 
 ## The road
 
-The Dashboard's Map opens on the **road** (**Work**); the org chart below is its
-second view (**Team**), and stays the phone's Menu > Map. The road is where
+The Dashboard's Map has three views. It opens on the **road** (**Work**); the org
+chart below is the second (**Team**), and stays the phone's Menu > Map; the third
+(**Flow**, at the foot of this page) is one lane per moving card. The road is where
 work waits: Prep, Queue, Building, Tests, Review & merge, Ready for deploy.
 
 **The Mac decides, the clients draw.** `work_road.py` is pure and composes one
@@ -218,3 +219,79 @@ newest call (`FleetFeed.capped`); a card agent's state mark sits on its ring.
 naming `visible`, `reduceMotion` and nothing in flight (calls, rings, glides,
 pulses); flight is a pure function of the arrival stamp. Reduce Motion draws
 still marks. No `ProgressView`.
+
+## Flow
+
+The Map's third view, on the Mac: one lane for every moving card, its step, how
+long it has been there, what is usual in its project, and whether it is slow or
+stopped. Work stays the first view.
+
+**What has a lane.** A card that is queued, being planned, in progress, finished
+and not in main (`work_road.unmerged`), or merged in the last 12 minutes. Goal
+and scout cards have none. At most 3 queued lanes, by place in the line; the
+rest are one line with a count. At most 60 lanes.
+
+**The daemon decides, the clients draw.** `card_flow.py` is pure;
+`daemon_card_flow.py` gathers. Nothing is composed until somebody asks, and
+nothing rides `/api/state` or SSE.
+
+| Column (`column`) | Steps it holds (`step`) |
+|---|---|
+| Start | `plan` (being planned), `queue` |
+| Build | `build`, and `build_check` (no checker was seen: Check is drawn skipped) |
+| Check | `check` |
+| Repair | `repair`; once repairing, the lane stays until the run ends |
+| Wait to merge | `wait` |
+| Review & merge | `merge` |
+| In main | `main` |
+
+Checking and repairing come from the session's timed helper starts, recorded as
+they are seen (`docs/lifecycle-timing.md`). A tool with no timed helpers, or a
+Claude run with no builder or checker after 15 minutes, keeps one stretch and
+says "This run reports no steps". A helper that cannot be named yet is waited
+for, never guessed.
+
+**Usual** is per project folder and step, over stretches finished in the last
+30 days (merges only where they landed): the half, and the 85 in 100
+(`board_lifecycle.nearest_rank`).
+The runs and waits of scout and goal cards are not counted. A Review & merge is timed from
+its press's first start, through the wait to land, the merge and
+any further round Dark Army starts by itself; the person's next press starts a
+new clock. Under 10 stretches nothing is drawn, the lane
+is never amber and it says "No usual time yet". `slow` is a time above the 85 in
+100.
+
+**State**: `moving`, `waiting` (Start, Wait, or nobody working the card), `slow`,
+`stopped` (a STOP, a clash or a failed check, in `work_road`'s words),
+`retrying` (the first 8 minutes of a review after a stop) and `merged`. Amber is
+slow, red is stopped; coral stays for Needs you.
+
+**The answer** (`GET /api/flow?projects=a,b`, or the sealed `card_flow` kind):
+`available`, `reason`, `now`, `truncated`, `say` (`tone`, `line`, `lane`),
+`columns` (`id`, `name`, `short`, `half`: filled only with one project in view),
+`waiting` (`count`, `more`, `oldest`, `line`), `lanes` (`id`, `title`,
+`project`, `column`, `step`, `state`, `since`, `known`, `half`, `slow_at`,
+`doing`, `line`, `note`, `face`, `past`, `skipped`), `more`, `since_start`
+(`since`, `merged`, `stopped`, `repairs`, `failed_tests`, `in_test_line`). Times
+are epoch seconds, lengths seconds, an unknown number 0. No session id, folder or
+path rides it.
+
+**Asking.** The pane asks while it is on screen and at no other time: at once,
+on a changed board at least 3 s apart, and once a minute (nothing is pushed when
+a helper starts, a test run joins the line or time passes). A failed read keeps
+the last answer and says "Not updated since".
+
+**Drawing** (`CardFlow.swift`, whose `enum CardFlow` the phone copies, and
+`CardFlowView.swift`). The face walks the track; a change of column slides it
+once over 0.7 s and Reduce Motion moves it at once. No endless motion, one tick
+a minute. A lane is one button and one VoiceOver sentence; a press opens the
+card. Counted as `work_road_pressed` (`flow`, `lane`).
+
+**Speed.** An answer is held 2 s (under the
+pane's 3 s gap) for one set of projects, usual times 10 min.
+30 cards over 11,000 records compose cold in 12 to 21 ms, and 30 lanes are laid
+out in a new window in about 50 ms (31 Dec 2026). Before this view shipped,
+`cpu_monitor.py --once` read the host at 24.3 % and the panel at 16.7 % on a busy
+Mac. Still to read once the build is installed: the same with Flow closed, and
+with Flow open.
+

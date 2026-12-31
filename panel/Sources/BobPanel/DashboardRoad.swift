@@ -1,9 +1,9 @@
 import SwiftUI
 
-/// The Dashboard's Map box: the road (**Work**) or the org chart (**Team**),
-/// and the gauges under it. Every press is the Dashboard's own.
+/// The Dashboard's Map box: the road (**Work**), the org chart (**Team**) or
+/// one lane per moving card (**Flow**), and the gauges under it. Every press is the Dashboard's own.
 struct DashboardRoadBox: View {
-    enum Side: String { case work, team }
+    enum Side: String { case work, team, flow }
 
     let road: WorkRoad.Road
     let expanded: Bool
@@ -16,6 +16,7 @@ struct DashboardRoadBox: View {
     let count: (_ stage: String, _ verb: String) -> Void
     let onExpand: () -> Void
     let team: AnyView
+    var flow = AnyView(EmptyView())
 
     var body: some View {
         LookCard {
@@ -23,10 +24,11 @@ struct DashboardRoadBox: View {
                 HStack(spacing: Look.Size.gap) {
                     Text("Map").lookFont(.lead).foregroundStyle(Look.text)
                         .accessibilityAddTraits(.isHeader)
-                    LookSegments(items: [(Side.work.rawValue, "Work"), (Side.team.rawValue, "Team")],
+                    LookSegments(items: [(Side.work.rawValue, "Work"), (Side.team.rawValue, "Team"),
+                                         (Side.flow.rawValue, "Flow")],
                                  choice: Binding(get: { side.rawValue }, set: { word in
                         side = Side(rawValue: word) ?? .work
-                        count("map", side == .work ? "work" : "team")
+                        count("map", side.rawValue)
                     }))
                     Spacer(minLength: 0)
                     LookVerbButton(verb: LookVerb(
@@ -36,6 +38,7 @@ struct DashboardRoadBox: View {
                 switch side {
                 case .work: work
                 case .team: team
+                case .flow: flow
                 }
             }
         }

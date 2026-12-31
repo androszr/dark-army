@@ -634,6 +634,8 @@ async def test_a_ship_overtaken_by_the_main_line_starts_the_next_round(
     ok, _ = await d.review_merge_card(card["id"])
     assert ok and len(opened) == 1
     assert "/review " in opened[0]["argv"][-1]
+    first = d._consults[card["id"]]["review_since"] = \
+        d._review_merge_meta[card["id"]]["review_since"] = 5.0
     # Another card lands on main between the review and the merge.
     with open(os.path.join(repo, "a.txt"), "w") as handle:
         handle.write("main edit\n")
@@ -648,6 +650,7 @@ async def test_a_ship_overtaken_by_the_main_line_starts_the_next_round(
     await _ship_round(d, store, card, "rm-r2")
     assert len(opened) == 3
     assert d._consults[card["id"]]["round"] == 2
+    assert d._consults[card["id"]]["review_since"] == first  # one press
     # ...and past the limit the conflict stands, offering Fix.
     await _ship_round(d, store, card, "rm-r3")
     assert len(opened) == 3
@@ -664,8 +667,10 @@ async def test_a_person_press_starts_the_count_afresh(daemon, repo, monkeypatch)
     _stub_spawn(d, monkeypatch, repo, opened)
     card = await _done_card(d, store, repo)
     d._review_merge_rounds[card["id"]] = 2
+    d._review_merge_meta = {card["id"]: {"review_since": 5.0}}
     ok, _ = await d.review_merge_card(card["id"])
     assert ok
+    assert d._consults[card["id"]]["review_since"] > 5.0  # its own clock
     assert card["id"] not in d._review_merge_rounds
     assert d._consults[card["id"]]["round"] == 0
     assert "/review " in opened[0]["argv"][-1]

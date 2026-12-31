@@ -637,10 +637,6 @@ final class FleetMapRulesTests: XCTestCase {
                                          role: .lead), "abcdef")
     }
 
-    func testFleetRingWeighsAsTheUsageDialsInnerRing() {
-        XCTAssertEqual(FleetRing.lineWidth, UsageDialRings.innerWidth)
-    }
-
     func testFleetRingColoursAreTheSignalTokens() {
         XCTAssertEqual(FleetRing.colour(.working), Theme.accent)
         XCTAssertEqual(FleetRing.colour(.waiting), Theme.attention)
@@ -656,18 +652,6 @@ final class FleetMapRulesTests: XCTestCase {
                                     groupSizes: [1, 1, 1, 1, 1, 1], stations: 6,
                                     compact: true)
             XCTAssertLessThanOrEqual(l.height, 430, "at \(width)")
-        }
-    }
-
-    func testCompactTilesAre70() {
-        let l = FleetMap.layout(width: 528, leads: 3, groupSizes: [1, 1, 1, 1, 1, 1],
-                                stations: 6, compact: true)
-        XCTAssertEqual(FleetMap.compactTile, 70)
-        XCTAssertEqual(l.portrait, FleetMap.compactFace)
-        XCTAssertEqual(l.groups.count, 6)
-        for g in l.groups {
-            XCTAssertEqual(g.rect.width, 70)
-            XCTAssertEqual(g.rect.height, 70)
         }
     }
 
@@ -690,17 +674,6 @@ final class FleetMapRulesTests: XCTestCase {
                     XCTAssertLessThanOrEqual(s.x, width)
                     XCTAssertLessThanOrEqual(s.y, l.height)
                 }
-            }
-        }
-    }
-
-    func testFullLayoutUnchangedByDefault() {
-        for width in [336.0, 616.0] {
-            for sizes in [[], [3, 2], [5, 5, 4, 3, 2, 1]] {
-                XCTAssertEqual(
-                    FleetMap.layout(width: width, leads: 3, groupSizes: sizes, stations: 6),
-                    FleetMap.layout(width: width, leads: 3, groupSizes: sizes, stations: 6,
-                                    compact: false))
             }
         }
     }

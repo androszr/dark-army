@@ -1629,6 +1629,9 @@ class BoardVerbsMixin:
             # The sealed `history_insights` read, on the same argument: an older
             # daemon sends no key and the phone draws no insights section.
             "history_insights_supported": True,
+            # The sealed `card_flow` read: a phone draws Flow only where this
+            # is stated.
+            "card_flow_supported": True,
             # The sealed `costs` read: the phone opens its costs page only
             # where this is stated; absent, its spend line is plain text.
             "costs_supported": True,
@@ -2692,20 +2695,25 @@ class BoardVerbsMixin:
                        if any(r.get("worktree_path") for r in rows) else None)
         cards = []
         merge_frame: dict = {}
-        for row in rows:
-            card = self._decorate_card_for_snapshot(
-                self._trim_card_for_snapshot(row), by_id, active,
-                None, None, run_heads, mid_turn,
-                run_figures=figure_parts, ctx_by_session={},
-                run_counts=run_counts, run_ledger=run_ledger,
-                dep_by_id=dep_by_id, dependents=dependents,
-                dep_running_ids=dep_running, worktree_cards=share_cards,
-                issue_heads=issue_heads, merge_frame=merge_frame)
-            card["thread_count"] = int(
-                thread_counts.get(card.get("id") or "", 0))
-            card["run_step_count"] = int(
-                run_step_counts.get(card.get("id") or "", 0))
-            cards.append(card)
+        # The live picture's own memory (`_build_board_state`): each project
+        # folder resolved once and the shared sessions read once for the
+        # whole list, not once per card. Nothing here starts, merges or
+        # deletes anything.
+        with dispatch.normalise_memo():
+            for row in rows:
+                card = self._decorate_card_for_snapshot(
+                    self._trim_card_for_snapshot(row), by_id, active,
+                    None, None, run_heads, mid_turn,
+                    run_figures=figure_parts, ctx_by_session={},
+                    run_counts=run_counts, run_ledger=run_ledger,
+                    dep_by_id=dep_by_id, dependents=dependents,
+                    dep_running_ids=dep_running, worktree_cards=share_cards,
+                    issue_heads=issue_heads, merge_frame=merge_frame)
+                card["thread_count"] = int(
+                    thread_counts.get(card.get("id") or "", 0))
+                card["run_step_count"] = int(
+                    run_step_counts.get(card.get("id") or "", 0))
+                cards.append(card)
         return {"available": True, "generated_at": time.time(),
                 "cards": cards, "count": count, "more": more,
                 "done_clear_token": clear_token,
@@ -12549,6 +12557,10 @@ class BoardVerbsMixin:
                 win = win or (None, None)
                 changed |= self._record_card_stages(
                     cid, sid, since=win[0], until=win[1], shared=shared)
+                try:
+                    self._flow_note_helpers(card, sid, win[0], win[1])
+                except Exception:
+                    logger.debug("flow helpers failed for %s", cid, exc_info=True)
                 continue
             first_missing = self._board_missing_since.setdefault(cid, now)
             if state != "ended" and now - first_missing >= self.BOARD_SESSION_GRACE:
@@ -12617,6 +12629,10 @@ class BoardVerbsMixin:
         # for `_flush_merge_trip_landings` (`daemon_merge_trip.py`).
         self._consider_merge_trips(cards)
         changed |= self._bind_consults(snapshot, now)
+        try:
+            self._flow_note_reviews(cards)
+        except Exception:
+            logger.debug("flow reviews failed", exc_info=True)
         changed |= self._manual_due_drifted(cards, snapshot, active=active)
         changed |= self._needs_you_drifted(cards, active=active)
         changed |= self._being_worked_drifted(cards, snapshot, active)
@@ -17491,11 +17507,15 @@ class BoardVerbsMixin:
     async def _measure_readiness_task(self, root: str) -> None:
         try:
             loop = asyncio.get_running_loop()
-            began = time.monotonic_ns()
-            summary = await loop.run_in_executor(
-                None, functools.partial(
-                    cpu_watch.run_as, cpu_watch.caller_here(),
-                    functools.partial(self._measure_readiness, root)))
+            # The turn the scratch sweep also takes. `began` is read inside
+            # it: a mark that lands while this waits is older than the
+            # measurement and must not keep the result stale.
+            async with self._chore_turn:
+                began = time.monotonic_ns()
+                summary = await loop.run_in_executor(
+                    None, functools.partial(
+                        cpu_watch.run_as, cpu_watch.caller_here(),
+                        functools.partial(self._measure_readiness, root)))
             enrolled = {dispatch.normalise_root(r)
                         for r in await loop.run_in_executor(
                             None, enrollment.enrolled_roots)}
@@ -17683,10 +17703,16 @@ class BoardVerbsMixin:
                            self._HARD_RULES_FLOW_BYTES)
                 if got is not None:
                     workflows.append((rel, got))
+            found, truncated = hard_rules.extract(texts)
+            found = found + hard_rules.launch_rows()
+            # The files are only compared with test files a rule names, so a
+            # project whose rules name none is not walked at all.
+            named = {s for r in found for s in r.get("subjects") or []
+                     if hard_rules.is_test_file(s)}
             tests_present: set = set()
             seen = 0
             top = os.path.realpath(root)
-            for here, dirs, files in os.walk(top):
+            for here, dirs, files in os.walk(top) if named else ():
                 depth = here[len(top):].count(os.sep)
                 dirs[:] = sorted(d for d in dirs
                                  if d not in self._HARD_RULES_WALK_SKIP)
@@ -17694,13 +17720,12 @@ class BoardVerbsMixin:
                     dirs[:] = []
                 for name in files:
                     seen += 1
-                    if hard_rules.is_test_file(name):
+                    if name in named:
                         tests_present.add(name)
                 seen += len(dirs)
-                if seen > self._HARD_RULES_WALK_ENTRIES:
+                if (seen > self._HARD_RULES_WALK_ENTRIES
+                        or tests_present == named):
                     break
-            found, truncated = hard_rules.extract(texts)
-            found = found + hard_rules.launch_rows()
             rows = [hard_rules.classify(
                 r, deny=deny, ask=ask, bypass=bypass, hooks=hooks,
                 workflows=workflows, tests_present=tests_present)
@@ -17881,8 +17906,13 @@ class BoardVerbsMixin:
             # Only a merge check MERGE would run counts as a test command.
             present = items.get("merge_check", ("", ""))[0] \
                 == readiness.PASS
-            mine = [c for c in self._board.cards()
-                    if dispatch.normalise_root(str(c.get("root") or "")) == root]
+            cards = self._board.cards()
+            # One resolve per folder, not one per card. The memory covers
+            # this filter alone: the script checks above decide whether a
+            # project's script may run, and must resolve afresh.
+            with dispatch.normalise_memo():
+                mine = [c for c in cards if dispatch.normalise_root(
+                    str(c.get("root") or "")) == root]
             return readiness.tests_item(
                 command, present, readiness.last_check_outcome(mine),
                 readable)
@@ -21361,6 +21391,9 @@ class BoardVerbsMixin:
         token = secrets.token_hex(8)
         merging = dict(getattr(self, "_merging", None) or {})
         merging[cid] = {"root": root, "since": time.time(), "token": token}
+        pressed = (getattr(self, "_flow_press", None) or {}).get(cid)
+        if pressed:
+            merging[cid]["review_since"] = pressed
         landing = (getattr(self, "_review_merge_landing", None) or {}).get(cid)
         if landing and landing.get("lanes"):
             merging[cid].update(lanes=True,
@@ -23726,6 +23759,14 @@ class BoardVerbsMixin:
             "line_since": line_since,
             **(extra or {}),
         }
+        # One press, one clock (the Flow view): a round Dark Army starts, or a
+        # reviewer it opens again, keeps the first reviewer's start. A person's
+        # new press empties this record first (`_lane_note_press`).
+        first = self._lane_meta(cid).get("review_since") or now
+        self._consults[cid]["review_since"] = first
+        for one in (self._batch_of(cid) or {}).get("cards") or (cid,):
+            if not self._lane_meta(one).get("review_since"):
+                self._lane_meta_set(one, review_since=first)
         if again_sid:
             # Known by its id, so never bound by elimination. The grace is
             # the time it has to appear.
@@ -23946,6 +23987,11 @@ class BoardVerbsMixin:
                             "since": time.time(),
                             "round": int((entry or {}).get("round") or 0),
                             "root": root}
+        # When this press's review began: the Flow view's one clock for it.
+        pressed = (entry or {}).get("review_since") \
+            or (entry or {}).get("started")
+        if pressed:
+            pending[card_id]["review_since"] = pressed
         if lanes:
             pending[card_id].update(lanes=True,
                                     title=str(card.get("title") or ""))
@@ -23992,7 +24038,8 @@ class BoardVerbsMixin:
                 consults[str(cid)].update(
                     lanes=True, title=str(entry.get("title") or ""))
             if entry.get("purpose") == "review_merge":
-                for key in ("line_since", "ended", "continued", "batch"):
+                for key in ("line_since", "review_since", "ended", "continued",
+                            "batch"):
                     if entry.get(key) is not None:
                         consults[str(cid)][key] = entry[key]
                 stop = stops.get(str(entry.get("session_id") or ""))
@@ -24131,6 +24178,9 @@ class BoardVerbsMixin:
                     self._consults[str(cid)].update(
                         lanes=True, title=str(entry.get("title") or ""))
                 if entry["purpose"] == "review_merge":
+                    if isinstance(entry.get("review_since"), (int, float)):
+                        self._consults[str(cid)]["review_since"] = float(
+                            entry["review_since"])
                     if isinstance(entry.get("line_since"), (int, float)):
                         self._consults[str(cid)]["line_since"] = float(
                             entry["line_since"])
@@ -24477,7 +24527,16 @@ class BoardVerbsMixin:
                     **(getattr(self, "_review_merge_landing", None) or {}),
                     cid: dict(entry)}
                 await self._save_review_merge_state()
-            ok, detail = await self.merge_card(cid, expected_tip=tip)
+            # `_merge_start` puts it on the merging entry it makes.
+            if entry.get("review_since"):
+                self._flow_press = {**(getattr(self, "_flow_press", None) or {}),
+                                    cid: entry["review_since"]}
+            try:
+                ok, detail = await self.merge_card(cid, expected_tip=tip)
+            finally:
+                self._flow_press = {
+                    k: v for k, v in (getattr(self, "_flow_press", None)
+                                      or {}).items() if k != cid}
             if lanes and cid not in (getattr(self, "_merging", None) or {}):
                 self._review_merge_landing = {
                     k: v for k, v in self._review_merge_landing.items()

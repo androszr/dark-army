@@ -61,7 +61,9 @@ with. `dispatch.py` does not mention readiness; a test pins that.
 ## Measuring, caching and refreshing
 
 - **Only `_flush_readiness` measures**, on the default executor, one root at
-  a time, at most one in flight. The goal card's decoration
+  a time, at most one in flight. It takes the chore turn (`_chore_turn`,
+  which the timer's scratch sweep also takes) around the measuring hop only,
+  and reads `began` inside it (`docs/machine-load.md`). The goal card's decoration
   (`_decorate_goal`, per frame) and `enrollment_snapshot()` read the cache and
   compute nothing.
 - The cache is memory only (`_readiness_by_root`: root to `{summary, stale}`),
@@ -146,6 +148,8 @@ schedules and Start when planned all run whatever the count says.
   Settings read: `<root>/.claude/settings.json`, `settings.local.json` and
   `~/.claude/settings.json` (the one file read outside a root). False comfort
   is the worst failure, so matching is literal and conservative.
+  The files are walked only when a rule names a test file, and the walk
+  stops once every named file is found.
 - **Measured** in `_measure_readiness`'s executor pass, so the cadence, the
   cache and `readiness.same` are the score's own. The summary rides the
   readiness summary as its **`rules` key**, not an eighth item: `score`,

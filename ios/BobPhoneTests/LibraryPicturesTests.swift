@@ -343,10 +343,7 @@ final class LibraryPicturesTests: XCTestCase {
         let window = UIWindow(windowScene: scene)
         window.windowLevel = .alert + 1
         window.overrideUserInterfaceStyle = scheme
-        if variant == "text" {
-            window.traitOverrides.preferredContentSizeCategory = .accessibilityExtraExtraExtraLarge
-        }
-        if variant == "contrast" { window.traitOverrides.accessibilityContrast = .high }
+        LookVariant.dress(window, variant)
         let solid = variant == "solid"
         let sized = variant == "text"
             ? AnyView(view.environment(\.dynamicTypeSize, .accessibility5)) : view

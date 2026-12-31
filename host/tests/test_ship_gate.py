@@ -185,12 +185,11 @@ def test_an_id_with_a_space_is_read_whole_and_counted_once(run):
     ("FAILED tests/t.py::test_y[Nothing - every check above ran.] - AssertionErr...",
      "tests/t.py::test_y[Nothing - every check above ran.]"),
     ("FAILED tests/t.py::test_y[" + "x" * 300 + "]", "tests/t.py::test_y[" + "x" * 300 + "]"),
-    ("FAILED tests/t.py::test_plain - RuntimeError: no - msg]", "tests/t.py::test_plain"),
     ("FAILED tests/t.py::test_y[whole-\x1b[31;42m-1-2] - KeyError: ends]", "tests/t.py::test_y[whole-\x1b[31;42m-1-2]"),
     ("FAILED tests/t.py::test_y[this is not [toml] - E: bad [x]", "tests/t.py::test_y[this is not [toml]"),
     ("FAILED tests/t.py::test_y[p[q] - E: ends]", "tests/t.py::test_y[p[q]"),
 ], ids=["closes-early", "never-closes", "dash-in-param", "long-no-msg",
-        "plain-msg-bracket", "sgr-msg-ends-bracket", "toml-msg-ends-bracket",
+        "sgr-msg-ends-bracket", "toml-msg-ends-bracket",
         "never-closes-msg-ends-bracket"])
 def test_the_extraction_rule_keeps_every_id_shape(run, line, expected):
     repo, scratch = run

@@ -189,6 +189,7 @@ from .daemon_merge_train import MergeTrainMixin
 from .daemon_merge_trip import MergeTripMixin
 from .daemon_test_machines import MachineDeskMixin
 from .daemon_work_road import WorkRoadMixin
+from .daemon_card_flow import CardFlowMixin
 from .daemon_pilot_lessons import PilotLessonsMixin
 from .daemon_fast_track import FastTrackMixin
 from .daemon_factory import FactoryMixin
@@ -2359,7 +2360,7 @@ class BobDaemon(BoardVerbsMixin, CardSizeMixin, IssueVerbsMixin,
                 ChiefWaitsMixin, BrokerStopMixin, ReviewLimitsMixin,
                 ReviewBatchMixin, WorkRoadMixin, MachineDeskMixin,
                 MergeTrainMixin, FinishedHoldMixin, QuietTimeMixin,
-                BuilderTrialMixin):
+                BuilderTrialMixin, CardFlowMixin):
     def __init__(
         self,
         observer: Optional["DaemonObserver"] = None,
@@ -3005,6 +3006,10 @@ class BobDaemon(BoardVerbsMixin, CardSizeMixin, IssueVerbsMixin,
         self._hard_rules_pending: dict = {}
         self._readiness_want: str = ""
         self._readiness_task = None
+        # The heavy chores on a timer take turns: the scratch sweep and a
+        # readiness measurement, each around its one executor hop. A person's
+        # press never takes it (`docs/machine-load.md`).
+        self._chore_turn = asyncio.Lock()
         self._readiness_stamps = None
         # root -> time.monotonic_ns() of the newest `_mark_readiness_stale`,
         # so a mark that lands while a measurement is out is not overwritten.
@@ -9863,7 +9868,14 @@ class BobDaemon(BoardVerbsMixin, CardSizeMixin, IssueVerbsMixin,
             state = self._session_states.get(sid)
             if state is None or state.get("state") != "waiting":
                 continue
-            question = self._clamped_reading(raw)
+            try:
+                question = self._clamped_reading(raw)
+            except Exception:
+                # A damaged question costs the question, never its session.
+                session_store.set_aside(self._sessions_path,
+                                        [f"{sid[:25]} (its question)"],
+                                        what="question")
+                continue
             if question:
                 self._pending_questions[sid] = question
         if self._pending_questions:
@@ -21032,8 +21044,9 @@ class BobDaemon(BoardVerbsMixin, CardSizeMixin, IssueVerbsMixin,
             if not self._scratch.active:
                 continue
             try:
-                await loop.run_in_executor(
-                    self._scratch_pool(), self._scratch.run_pass, live_ids)
+                async with self._chore_turn:
+                    await loop.run_in_executor(
+                        self._scratch_pool(), self._scratch.run_pass, live_ids)
             except Exception:
                 logger.warning("The scratch sweep failed; trying again next pass",
                                exc_info=True)

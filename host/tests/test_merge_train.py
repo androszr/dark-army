@@ -78,8 +78,14 @@ async def test_what_waits_together_lands_on_one_check(train):
     cards = await _shipped(train, "alpha", "beta", "gamma")
     lines: list = []
     publish = train.d._publish_board
+    # Each card, a rider too, keeps its own press's clock (the Flow view).
+    pressed = {cid: e["review_since"]
+               for cid, e in train.d._review_merge_pending.items()}
+    clocks: list = []
 
     async def spy():
+        clocks.append({cid: e.get("review_since")
+                       for cid, e in train.d._merging.items()})
         lines.append([_snap(train.d, train.store, c["id"]).get(
             "merge_line", "") for c in cards])
         await publish()
@@ -87,6 +93,7 @@ async def test_what_waits_together_lands_on_one_check(train):
     train.monkeypatch.setattr(train.d, "_publish_board", spy)
     await train.flush()
     assert train.checks() == [before]
+    assert len(set(pressed.values())) == 3 and pressed in clocks
     assert [s.split(": ")[1] for s in _main(train)] == ["alpha", "beta", "gamma"]
     assert [merges.MERGING_NOTE + merges.TRAIN_SUFFIX.format(2, "s")] * 3 in lines
     for card in cards:
