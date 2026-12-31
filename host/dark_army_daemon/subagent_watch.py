@@ -186,6 +186,22 @@ def ask_call(transcript_path: str, agent_id: str, tool: str,
     return "unknown", ""
 
 
+def call_input(transcript_path: str, agent_id: str, call_id: str,
+               asked_at: float = 0.0) -> Optional[dict]:
+    """The input of a helper's still-open call, out of its own record, or
+    None. For an ask listed again after a restart, whose words were never
+    saved. Same read and same reach as `ask_call`."""
+    child = transcript_for(transcript_path, agent_id)
+    if child is None:
+        return None
+    ceiling = (max(0.0, time.time() - asked_at)
+               + background_watch.PARK_MAX_SECONDS if asked_at else None)
+    calls = background_watch._open_calls(str(child), ceiling, helper=True)
+    found = (calls or {}).get(call_id)
+    value = found[1].get("input") if found else None
+    return value if isinstance(value, dict) else None
+
+
 def _read_tail(fd: int, st: os.stat_result) -> Optional[bytes]:
     """The last non-blank line within `TAIL_BYTES` of the open regular file
     `fd`, or None. Shared by `_tail` and `_tail_unless_same` so the two
