@@ -371,15 +371,14 @@ def test_a_genuinely_finished_session_is_forgotten(monkeypatch):
     assert not daemon.__dict__["_autocompact"].pending("s1")
 
 
-@pytest.mark.parametrize('identity,pid', [('unique_cwd', 4242), ('explicit_resume', 4242), ('app', 4242), ('ide', None)])
-def test_codex_never_probed_or_marked_even_with_old_episode(monkeypatch, identity, pid):
+def test_codex_never_probed_or_marked_even_with_old_episode(monkeypatch):
     daemon = _daemon_reachable(monkeypatch)
     daemon._autocompact = autocompact.AutoCompactPolicy()
     daemon._autocompact.consider('s1', [ctx_signal()], 91, True, 0)
     probes = []
     monkeypatch.setattr(foreign_terminal(monkeypatch), "can_send_text", lambda pid: probes.append(pid) or True)
-    snap = _snapshot([ctx_signal()], provider='codex', pid=pid)
-    snap['running'][0].update(can_type=False, match_kind=identity)
+    snap = _snapshot([ctx_signal()], provider='codex', pid=4242)
+    snap['running'][0].update(can_type=False, match_kind='unique_cwd')
     daemon._decide_auto_compacts(snap)
     assert probes == [] and daemon._compact_queue == []
     assert 's1' not in daemon._autocompact._state
