@@ -228,8 +228,9 @@ after a confirmed press per project.
   do not stop a shell command: measured on CLI 2.1.352 with fake files, a
   wildcard (`cat .dark-army/k*`), a real `grep` (`command grep -r`, `git grep
   --no-index`, `rg --hidden --no-ignore`) and pre-approved pack script rows
-  printed a `Read`-denied key. A plain `grep -r` prints it only where the key
-  folder does not ignore itself. Three things narrow that. The shell guard
+  printed a `Read`-denied key. A plain `grep -r` prints it wherever the
+  shell has no `grep` function of Claude's own, and the guard refuses it.
+  Three things narrow that. The shell guard
   refuses such commands (`docs/hook-door-contract.md`, *The key check*). The
   shunt helpers `bulk_read.py` and `code_write.py --reference` refuse a
   protected file, by its real location, before opening anything (exit 2).

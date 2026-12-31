@@ -42,7 +42,9 @@ order — known secrets (the desk and session tokens and every channel's
 key under both folder names, each phone's home key, and each relay channel's
 key, password, push tokens and pass; and the analytics personal key; one under
 16 characters is left, and a start of 8 or more that a length limit cut off at
-the end of a field goes too), PEM private keys, token shapes (GitHub,
+the end of a field goes too; each one that spells 32 bytes is looked for in
+every usual spelling: as stored, base64 with either alphabet, with JSON's `\/`,
+and hex in either case), PEM private keys, token shapes (GitHub,
 Anthropic, OpenAI-style, Slack, AWS, Google, JWT, PostHog's personal `phx_`,
 `Bearer`), `Basic
 <credential>` (the word `Basic` stays; any value after an `Authorization`
@@ -55,12 +57,32 @@ by `:` or `=` and a value, the credentials in a URL, and finally paths. The
 keyword rung takes `password`, `passwd`, `pwd`, `secret`, `token`, `api_key`
 and the compound `private|secret|access|auth|signing|encryption` `_key` (never a bare
 `key`), with a plural or a `_suffix` (`secret_key`, `AWS_SECRET_ACCESS_KEY`,
-`tokens`), a quoted key, and a value that is quoted, unclosed or bare. A
-joined-up name is caught when one to six words stand before a capitalised
-keyword (`clientSecret`, `awsSecretAccessKey`, `AWSSecretKey`), while `mytoken`
-is not; at most eight `_suffix` parts are read, and `pass` is deliberately not a
-keyword. Only an exact `[secret removed]` or `<…>` placeholder is left, and text
-glued onto the marker goes with it, bar closing punctuation. The path rung turns the
+`tokens`), a quoted key, and a value that is quoted, unclosed or bare; the
+quotes may be the escaped ones of JSON inside a string. A joined-up name is
+caught when one to six words stand before a keyword that starts with a capital,
+all capitals included (`clientSecret`, `clientSECRET`, `client2Secret`,
+`awsSecretAccessKey`, `AWSSecretKey`), while `mytoken` is not; at most eight
+`_suffix` parts are read, and `pass` is deliberately not a keyword. When the value is itself a name
+with a value (`pwd: token: abc`), the last value goes. Only an exact
+`[secret removed]` or `<…>` placeholder is left. Text glued onto the marker,
+quoted or not, goes with it, but not punctuation or a quote that closes
+something around it, so a mark on its own survives the second cleaning at the
+press. **Not caught:** a quoted piece glued onto any other value (`ab"cd"`), the
+words after a space in an unquoted value, a joined-up name with no capital to
+mark the keyword (`clientsecret`, `CLIENTSECRET`) or with more than six words
+before it, a key that is percent-encoded or escaped twice, and the first part of
+a value that itself reads as a name (`hunterSecret:abc` keeps `hunterSecret`).
+Two quoting cases also leave a secret. A value ending in a backslash, followed
+by a field in the other quote style, hides the next secret
+(`token="a\" user='bob' password="hunter2"` keeps `hunter2`). A value with an
+escaped quote before another name closes at that quote
+(`password: "a\"hunter2 token: c d9"` keeps `hunter2`).
+Nor is a value on the line under a name that was itself read as the value of the
+name before it (`pwd: token:`, then `abc` below). The second cleaning at the
+press reads any quote straight after a mark as glued on, so ordinary code such
+as `d.get("a", "b")` can lose more and be counted again; that is accepted,
+because it cannot tell that quote from a password stuck onto the mark, and it
+removes too much rather than too little. The path rung turns the
 project root into `<project>`, then every other absolute path under the home
 folder, `/Users/`, `/private/`, `/var/folders/`, `/Volumes/`, `/opt/`,
 `/home/`, `/tmp/` (also as a `file://` address) or `~/` into
