@@ -191,9 +191,7 @@ def test_needs_you_goal_level_items_and_empty():
     assert paused["needs_you"][0]["card_id"] == "g1"
     parked = detail([kid(1)], goal={"decision_question": "Which?"})
     assert kinds(parked) == ["goal_decision"]
-
-
-def test_a_goals_own_permission_says_waiting_on_you():
+    # The goal's own agent stopped on a permission question.
     d = detail([kid(1)], permission_ids={"g1"})
     assert d["header"]["state"] == "waiting"
     assert d["header"]["state_words"] == "Waiting on you"

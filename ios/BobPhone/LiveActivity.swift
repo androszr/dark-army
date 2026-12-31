@@ -49,11 +49,12 @@ enum NeedsYouActivityRule {
                                                           agents: snapshot.agents)
             else { continue }
             // The ask's class off the tool's name, the Mac's table restated
-            // (`NeedsYouAttributes.ToolClass`): the session's oldest open
-            // prompt, the one the Mac's `_prompts_by_session` reads.
+            // (`NeedsYouAttributes.ToolClass`), read from the very prompt
+            // the buttons answer: the session's oldest, as on the Mac.
             let toolClass = item.wire == .permission
                 ? NeedsYouAttributes.ToolClass.of(toolName: snapshot.permissions
-                    .first(where: { $0.sessionId == id })?.toolName ?? "")
+                    .first(where: { $0.sessionId == id && $0.requestId == item.requestId })?
+                    .toolName ?? "")
                 : ""
             return NeedsYouAttributes.ContentState(
                 nickname: agent.nickname.isEmpty ? item.title : agent.nickname,
