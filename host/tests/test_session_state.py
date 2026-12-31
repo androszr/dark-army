@@ -168,12 +168,12 @@ async def test_a_short_sequence_ends_where_the_last_event_says(messages, after):
     assert d._session_states["one"]["state"] == after
 
 
-@pytest.mark.parametrize("entry", [
-    _now("working", subagents={"kid-1", "kid-2"}),
+@pytest.mark.parametrize("make_entry", [
+    lambda: _now("working", subagents={"kid-1", "kid-2"}),
 ], ids=["with-children"])
 @pytest.mark.asyncio
-async def test_session_end_forgets_the_session_whatever_it_was_doing(entry):
-    d = _daemon(one=entry)
+async def test_session_end_forgets_the_session_whatever_it_was_doing(make_entry):
+    d = _daemon(one=make_entry())
     await _send(d, _end())
     assert "one" not in d._session_states
     # A child's stop arriving after the end is a no-op, not a resurrection.
@@ -183,19 +183,20 @@ async def test_session_end_forgets_the_session_whatever_it_was_doing(entry):
 
 # --- Whether a stop is a card -----------------------------------------------
 
-@pytest.mark.parametrize("entry, hook, card, after", [
-    (_now("working", subagents={"kid-1"}), "Stop", False, "working"),
-    (_now("working", subagents={"kid-1"}), "Notification", False, "working"),
-    (_now("working"), "Stop", True, "idle"),
-    (_now("working"), "Notification", True, "confused"),
+@pytest.mark.parametrize("make_entry, hook, card, after", [
+    (lambda: _now("working", subagents={"kid-1"}), "Stop", False, "working"),
+    (lambda: _now("working", subagents={"kid-1"}), "Notification", False, "working"),
+    (lambda: _now("working"), "Stop", True, "idle"),
+    (lambda: _now("working"), "Notification", True, "confused"),
     # An API error is news even while children run: never a parked hook.
-    (_now("working", subagents={"kid-1"}), "StopFailure", True, "error"),
+    (lambda: _now("working", subagents={"kid-1"}), "StopFailure", True, "error"),
     # No `prompted` key (restored, or older than the key) reads as asked.
-    (_now("idle"), "Notification", True, "confused"),
+    (lambda: _now("idle"), "Notification", True, "confused"),
 ], ids=["stop-while-children-run", "idle-prompt-while-children-run", "plain-stop",
         "plain-idle-prompt", "api-error-while-children-run", "never-saw-it-start"])
 @pytest.mark.asyncio
-async def test_a_stop_is_a_card_unless_the_turn_is_parked(entry, hook, card, after):
+async def test_a_stop_is_a_card_unless_the_turn_is_parked(make_entry, hook, card, after):
+    entry = make_entry()
     d = _daemon(one=entry)
     await _send(d, _stop(hook))
     assert ("one" in d._active_notifications) is card
@@ -380,14 +381,14 @@ def test_a_session_long_quiet_before_the_restart_is_not_brought_back(tmp_path):
     assert set(d._session_states) == {"new"}
 
 
-@pytest.mark.parametrize("parked", [False, True], ids=["asked", "parked"])
-def test_a_lead_that_asked_the_chief_agent_does_not_stop_the_start(tmp_path, parked):
-    # Stamped here, not in the parameters: those are read when the suite is
-    # collected, and a row five minutes old is not brought back.
-    row = (_now("working", turn_parked_at=time.time(), turn_closing="ask")
-           if parked else _now("idle", turn_asked=True))
-    d = _saved(tmp_path, {"sessions": {
-        "lead": {**row, "asked_chief": True, "origin": "mission"}}})
+@pytest.mark.parametrize("make_row", [
+    lambda: _now("idle", turn_asked=True, asked_chief=True),
+    lambda: _now("working", turn_parked_at=time.time(), turn_closing="ask",
+                 asked_chief=True),
+], ids=["asked", "parked"])
+def test_a_lead_that_asked_the_chief_agent_does_not_stop_the_start(tmp_path, make_row):
+    # Stamped here, not at collection: a slow run outlasts the restore limit.
+    d = _saved(tmp_path, {"sessions": {"lead": {**make_row(), "origin": "mission"}}})
     assert "lead" in d._session_states
 
 
