@@ -42,7 +42,7 @@ USAGE_EVENTS = (
     "agent_side_panel_toggled",
     "chief_status_pressed",
     "chief_ask_answered", "fleet_map_portrait_pressed",
-    "dashboard_item_pressed", "work_road_pressed",
+    "dashboard_item_pressed", "costs_pressed", "work_road_pressed",
     "comm_ask_dock_shown", "comm_mic_used", "comm_message_rescued", "comm_fold_expanded",
     "comm_card_action",
     "chief_team_shown", "chief_team_pressed", "chief_chip_pressed",
@@ -142,6 +142,8 @@ VALID = {
                          "on_cards": 3, "others": 1, "idle": 2},
     "chief_team_pressed": {"target": "card_restart"},
     "dashboard_item_pressed": {"place": "review_cell", "verb": "review_merge"},
+    "costs_pressed": {"verb": "open", "level": "role", "role": "checks",
+                      "range": "today"},
     "work_road_pressed": {"stage": "merge", "verb": "open", "slow": True},
     "page_link_shown": {"place": "plan", "has_copy": True},
     "page_copy_opened": {"place": "chat", "ok": True},
@@ -434,11 +436,13 @@ def test_the_chief_team_events_take_closed_values_only():
     assert admit("chief_team_shown", {"middle": "elsewhere"}) == {}
 
 
-def test_a_chief_chip_press_outside_the_four_is_dropped(tmp_path):
+def test_a_chief_chip_press_outside_the_list_is_dropped(tmp_path):
     daemon = _Daemon(tmp_path)
     server = _server(daemon)
     _send(server, "chief_chip_pressed", {"surface": "mac", "chip": "tidy"})
+    _send(server, "chief_chip_pressed", {"surface": "mac", "chip": "waiting"})
     rows = [r for r in daemon.rows() if r["event"] == "chief_chip_pressed"]
+    assert any(r["properties"].get("chip") == "waiting" for r in rows)
     assert all(r["properties"].get("chip") != "tidy" for r in rows)
 
 

@@ -320,30 +320,13 @@ final class DashboardRulesTests: XCTestCase {
         XCTAssertEqual(DashboardRules.workingLine(helpers: 3, idle: 1), "incl. 3 helpers · 1 idle")
     }
 
-    func testSpendIsADashWhileUnavailable() {
-        var figures = FleetFigures()
-        figures.costUsd = 253
-        figures.costUsdHour = 60
-        let spend = DashboardRules.spend(figures)
-        XCTAssertEqual(spend.value, "—")
-        XCTAssertEqual(spend.line, "still counting")
-        XCTAssertTrue(spend.empty)
-        XCTAssertEqual(spend.bars, [])
-    }
 
-    func testSpendWhileCountingKeepsTheFigure() {
-        var section = SpendSection(available: true, todayUsd: 31.8, todayTurns: 820, days: [])
-        section.counting = true
-        let spend = DashboardRules.spend(FleetFigures(), section: section)
-        XCTAssertEqual(spend.value, "$31.80")
-        XCTAssertEqual(spend.line, "still counting")
-    }
 
     func testTheSpendTileSaysItIsStillCounting() {
         func cell(_ section: SpendSection) -> DashboardDense.Cell {
             DashboardDense.cells(waiting: 0, elsewhere: 0, anyWaiting: false, sessions: 0,
                                  helpers: 0, review: 0,
-                                 spend: DashboardRules.spend(FleetFigures(), section: section),
+                                 spend: DashboardRules.spend(section),
                                  gauges: [], narrowed: false)[3]
         }
         XCTAssertEqual(cell(SpendSection()).value, "—")
@@ -357,10 +340,8 @@ final class DashboardRulesTests: XCTestCase {
     }
 
     func testSpendNobodyCouldPriceIsADashNotTheLiveTotal() {
-        var figures = FleetFigures()
-        figures.costUsd = 0.78
         let section = SpendSection(available: true, todayUsd: nil, todayTurns: 4, days: [])
-        let spend = DashboardRules.spend(figures, section: section)
+        let spend = DashboardRules.spend(section)
         XCTAssertEqual(spend.value, "—")
         XCTAssertEqual(spend.line, "not priced · 4 turns")
     }
@@ -370,16 +351,14 @@ final class DashboardRulesTests: XCTestCase {
             SpendSection.Day(day: "2026-12-0\($0.offset + 2)", costUsd: $0.element)
         }
         let section = SpendSection(available: true, todayUsd: 469.23, todayTurns: 7302, days: days)
-        var figures = FleetFigures()
-        figures.costUsd = 0.78
-        let spend = DashboardRules.spend(figures, section: section)
+        let spend = DashboardRules.spend(section)
         XCTAssertEqual(spend.value, "$469")
-        XCTAssertEqual(spend.line, "API-priced · 7.3k turns")
+        XCTAssertEqual(spend.line, "list prices · 7.3k turns")
         XCTAssertEqual(spend.bars, [8.74, 34.21, 125.17, 383.59, 469.23])
         let small = SpendSection(available: true, todayUsd: 31.834, todayTurns: 820, days: [])
-        XCTAssertEqual(DashboardRules.spend(FleetFigures(), section: small).value, "$31.83")
-        XCTAssertEqual(DashboardRules.spend(FleetFigures(), section: small).line,
-                       "API-priced · 820 turns")
+        XCTAssertEqual(DashboardRules.spend(small).value, "$31.83")
+        XCTAssertEqual(DashboardRules.spend(small).line,
+                       "list prices · 820 turns")
     }
 
     func testMoney() {

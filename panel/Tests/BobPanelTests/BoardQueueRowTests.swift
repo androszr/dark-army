@@ -246,12 +246,20 @@ final class BoardQueueRowTests: XCTestCase {
                 snapshot.board = shown
                 client.apply(snapshot, normalized: "board \(serial)", via: "test")
             }
-            /// The ids of the queued cards `change` redrew.
-            func redrawn(_ change: () -> Void) -> Set<String> {
+            /// The ids of the queued cards `change` redrew. The redraw it must
+            /// bring, `want`, is waited for: one that lands late would else be
+            /// counted against the next change.
+            func redrawn(_ want: Set<String> = [], _ change: () -> Void) -> Set<String> {
                 BoardQueueCell.bodyEvaluations = 0
                 BoardQueueCell.drawnPlaces = [:]
                 change()
-                settle(host, turns: 20)
+                if !want.isEmpty {
+                    PumpWait.until {
+                        host.layoutSubtreeIfNeeded()
+                        return want.isSubset(of: BoardQueueCell.drawnPlaces.keys)
+                    }
+                }
+                settle(host, turns: want.isEmpty ? 20 : 10)
                 return Set(BoardQueueCell.drawnPlaces.keys)
             }
             state.setShowsEpics(epics)
@@ -297,22 +305,22 @@ final class BoardQueueRowTests: XCTestCase {
                 XCTAssertEqual(BoardVisible.sortsRun, 0, "agents only, \(how)")
             }
 
-            XCTAssertEqual(redrawn {
+            XCTAssertEqual(redrawn([ids[0]]) {
                 shown.cards[0].title = "A queued card, renamed"
                 publish()
             }, [ids[0]], how)
             XCTAssertEqual(BoardQueueCell.bodyEvaluations, 1, how)
 
-            XCTAssertEqual(redrawn { state.refusals[ids[1]] = "The launcher is off." },
+            XCTAssertEqual(redrawn([ids[1]]) { state.refusals[ids[1]] = "The launcher is off." },
                            [ids[1]], "a refusal, \(how)")
-            XCTAssertEqual(redrawn { shown.cards[2].needsYou = true; publish() },
+            XCTAssertEqual(redrawn([ids[2]]) { shown.cards[2].needsYou = true; publish() },
                            [ids[2]], "needs you, \(how)")
-            XCTAssertEqual(redrawn { state.pick.choose(ids[3]) }, [ids[3]], "chosen, \(how)")
-            XCTAssertEqual(redrawn { state.pick.ticked = [ids[4]] }, [ids[4]],
+            XCTAssertEqual(redrawn([ids[3]]) { state.pick.choose(ids[3]) }, [ids[3]], "chosen, \(how)")
+            XCTAssertEqual(redrawn([ids[4]]) { state.pick.ticked = [ids[4]] }, [ids[4]],
                            "ticked, \(how)")
             // A change nothing on the card's face shows: its list gains an epic.
             // With epics hidden no card has a list of them to gain one in.
-            if epics { XCTAssertEqual(redrawn {
+            if epics { XCTAssertEqual(redrawn([ids[5]]) {
                 var epic = BoardEpic()
                 epic.id = "e1"
                 epic.title = "A sample epic"
@@ -321,13 +329,14 @@ final class BoardQueueRowTests: XCTestCase {
                 shown.epics.append(epic)
                 publish()
             }, [ids[5]], "an epic in its list, \(how)") }
-            XCTAssertEqual(redrawn {
+            XCTAssertEqual(redrawn([ids[0]]) {
                 state.askCard(BoardCardAsk(cardId: ids[0], verb: .remove))
             }, [ids[0]], "a question, \(how)")
-            XCTAssertEqual(redrawn { state.cardAsk = nil }, [ids[0]],
+            XCTAssertEqual(redrawn([ids[0]]) { state.cardAsk = nil }, [ids[0]],
                            "the question put away, \(how)")
 
-            _ = redrawn {
+            let left = Set(ids.dropFirst())
+            _ = redrawn(left) {
                 shown.cards.removeFirst()
                 for at in 0..<23 { shown.cards[at].queuePlace = at + 1 }
                 publish()
@@ -337,9 +346,11 @@ final class BoardQueueRowTests: XCTestCase {
                                .map { ($0.element, $0.offset + 1) }),
                            "every card shows its new place, \(how)")
 
-            // The same with epics hidden: one changed card, one redraw.
-            _ = redrawn { state.setShowsEpics(false) }
-            XCTAssertEqual(redrawn {
+            // Hiding epics changes every card's list. Then, with them hidden:
+            // one changed card, one redraw.
+            XCTAssertEqual(redrawn(epics ? left : []) { state.setShowsEpics(false) },
+                           epics ? left : [], "hiding epics, \(how)")
+            XCTAssertEqual(redrawn([ids[1]]) {
                 shown.cards[0].title = "Renamed while epics are hidden"
                 publish()
             }, [ids[1]], "epics hidden, \(how)")
@@ -351,6 +362,11 @@ final class BoardQueueRowTests: XCTestCase {
         let figures = QueueLine(project: "alpha", queued: 3, queueLimit: 7, taken: 2, places: 4)
         XCTAssertEqual(BoardQueueRow.queuedWords(figures), "3 of 7 queued")
         XCTAssertEqual(BoardQueueRow.placeWords(figures), "2 working \u{00B7} 4 places")
+        var held = figures
+        held.waiting = 5
+        XCTAssertEqual(BoardQueueRow.queuedWords(held), "3 of 7 queued")
+        XCTAssertEqual(BoardQueueRow.placeWords(held),
+                       "2 working \u{00B7} 4 places \u{00B7} 5 waiting")
         XCTAssertEqual(BoardQueueRow.groups([]), [])
         XCTAssertEqual(BoardQueueRow.groups(queue(2)).count, 1)
         let cards = Array(queue(3).reversed())
@@ -478,6 +494,11 @@ final class BoardQueueRowTests: XCTestCase {
                     "queue_ready": false, "queue_wait": "Waits for \\"A\\""}]}
         """.utf8))
         XCTAssertEqual(new.queueLines.first?.queueLimit, 20)
+        XCTAssertEqual(new.queueLines.first?.waiting, 0)
+        let split = try decoder.decode(Board.self, from: Data("""
+        {"queue_lines": [{"project": "p", "queued": 3, "waiting": 5}]}
+        """.utf8))
+        XCTAssertEqual(split.queueLines.first?.waiting, 5)
         XCTAssertEqual(new.cards.first?.queuePlace, 2)
         XCTAssertEqual(new.cards.first?.queueReady, false)
     }

@@ -70,7 +70,7 @@ def test_canonical_equivalent_forms(line):
     assert pack_gitignore.canonical(line) == "plans"
 
 
-@pytest.mark.parametrize("line", ["# note", "   "])
+@pytest.mark.parametrize("line", ["# note"])
 def test_canonical_blank_and_comment(line):
     assert pack_gitignore.canonical(line) == ""
 

@@ -62,6 +62,7 @@ from urllib.parse import unquote, parse_qs
 
 from . import cpu_watch
 from . import github_remote
+from . import cost_breakdown
 from . import (access_log, agent_report, attachments, bearings, board,
                board_queue, board_workflow, card_timeline, claude_usage, codex_spenders,
                command_receipts, comm_complete, conversation, daemon_board,
@@ -243,6 +244,23 @@ HISTORY_INSIGHTS_TOKEN_DAY_KEYS = ("day", "label", "tokens_k", "text")
 #: The sealed answer's bound before sealing.
 HISTORY_INSIGHTS_MAX_BYTES = 64 * 1024
 
+# The `costs` read is a **closed** projection of `costs_report(range)`, the
+# same on the loopback door and both sealed doors (`docs/sealed-reads-contract.md`,
+# *`costs` is a sealed read*): every row rebuilt from these tuples, so no
+# session id, folder, account or helper id can leave.
+COSTS_BODY_KEYS = (
+    "available", "reason", "range", "as_of", "counting", "total_usd", "turns",
+    "unpriced_turns", "split_unknown_turns", "codex_turns", "roles",
+)
+COSTS_ROLE_KEYS = ("key", "name", "usd", "turns", "count", "cards_only",
+                   "helpers", "items")
+COSTS_ITEM_KEYS = ("kind", "key", "card_id", "title", "usd", "turns", "steps",
+                   "helpers")
+COSTS_STEP_KEYS = ("key", "name", "usd")
+COSTS_HELPER_KEYS = ("name", "count", "usd", "dearest_usd")
+#: The answer's bound before sealing; over it items fold into `more`.
+COSTS_MAX_BYTES = 64 * 1024
+
 # A request line plus headers. Anything larger is not a client of ours.
 MAX_HEADER_BYTES = 16 * 1024
 MAX_BODY_BYTES = 256 * 1024
@@ -386,14 +404,13 @@ _OMITTABLE_SECTIONS = (
     "test_machines",
 )
 # Sections the Mac panel reads on the loopback door and no sealed door ever
-# carries. `phone_picture` is the one seam both phone sites call. `spend` is
-# the dashboard's day at API prices; the phone keeps `fleet_figures`.
+# carries. `phone_picture` is the one seam both phone sites call.
 # `setting_asks` is Lead Agents' Settings proposals and open request:
 # Mac only, the phone gets nothing (`docs/transport-contract.md`).
 # `fleet_activity` is NOT here: the phone's Menu > Map draws it (station ids,
 # tool names, call seq/end, counts and hand-off words only, never a clock,
 # path, command or key; `docs/fleet-map-contract.md`).
-_LOOPBACK_ONLY_SECTIONS = ("spend", "setting_asks", "model_router",
+_LOOPBACK_ONLY_SECTIONS = ("setting_asks", "model_router",
                            "local_split", "test_machines")
 
 
@@ -1824,6 +1841,19 @@ class ApiServer:
                     return
                 status, ctype, body = await self._history_insights_loopback(
                     request.query)
+                await self._respond(writer, status, ctype, body)
+                return
+            if request.path == "/api/costs" and request.method == "GET":
+                # Where the money went, for the Mac's page: token-gated
+                # exactly as `/api/history-insights`, the same bytes the
+                # sealed `costs` kind answers.
+                if not self._authorised(request):
+                    await self._respond(writer, 403, "application/json",
+                                        b'{"error":"forbidden"}')
+                    return
+                params = parse_qs(request.query or "")
+                status, ctype, body = await self._costs_for(
+                    {"range": params.get("range", [""])[0]})
                 await self._respond(writer, status, ctype, body)
                 return
             if request.path == "/api/scout-reports" and request.method == "GET":
@@ -4374,6 +4404,14 @@ class ApiServer:
                                     json.dumps(
                                         {"error": HOME_UPDATE_REFUSAL}).encode())
                 return
+            if request.path == "/api/costs" and request.method == "GET":
+                # The costs ride the sealed `costs` kind on `/api/home`,
+                # never plaintext.
+                self._record_access("lan", peer, "plaintext")
+                await self._respond(writer, 426, "application/json",
+                                    json.dumps(
+                                        {"error": HOME_UPDATE_REFUSAL}).encode())
+                return
             if request.path == "/api/history-week" and request.method == "GET":
                 # The week rides the sealed `history_week` kind on
                 # `/api/home`, never plaintext. `/api/history` is not listed
@@ -4627,7 +4665,7 @@ class ApiServer:
                     "terminal", "conversation", "done", "open_cards", "knowledge",
                     "access_log", "bearings", "scout_reports",
                     "scout_report", "autopilot", "manual_checks", "plans", "plan", "image",
-                    "history_week", "history_insights", "card_changes", "scouting",
+                    "history_week", "history_insights", "costs", "card_changes", "scouting",
                     "review_offer",
                     "worktrees", "project_git", "analytics", "action"):
             status, ctype, out = await self._sealed_run(
@@ -6990,6 +7028,11 @@ class ApiServer:
             # branch like `history_week` — neither action tuple, no lease
             # check, no `remote_activity` record. Only `range` is read.
             return await self._history_insights_for(payload)
+        if kind == "costs":
+            # Where the money went: a **read**, above the `action` branch like
+            # `history_week` — neither action tuple, no lease check, no
+            # `remote_activity` record. Only `range` is read.
+            return await self._costs_for(payload)
         if kind == "action":
             action = str(payload.get("action") or "")
             # `board_create` alone is exempt: a card may be written *with*
@@ -8146,6 +8189,85 @@ class ApiServer:
             body["chart"]["markers"] = []
             out = json.dumps(body, allow_nan=False, default=str).encode()
         return 200, "application/json", out
+
+    async def _costs_for(self, payload=None):
+        """The `costs` read on all three doors: only `payload["range"]` is
+        read (closed set, `today` otherwise) and the answer is rebuilt from
+        the `COSTS_*_KEYS` tuples."""
+        key = payload.get("range") if isinstance(payload, dict) else None
+        if not isinstance(key, str) or key not in cost_breakdown.RANGES:
+            key = "today"
+        handler = getattr(self._daemon, "costs_report", None)
+        report = None
+        if handler is not None:
+            report = await handler(key)
+        if not isinstance(report, dict) or not report.get("available"):
+            reason = report.get("reason") if isinstance(report, dict) else ""
+            body = {"available": False, "range": key,
+                    "reason": str(reason or "the costs could not be read")}
+            return 200, "application/json", json.dumps(body).encode()
+
+        def pick(row, keys):
+            return {name: row[name] for name in keys
+                    if isinstance(row, dict) and row.get(name) is not None}
+
+        def rows(items, keys):
+            return [pick(r, keys) for r in items or [] if isinstance(r, dict)]
+
+        body = pick(report, COSTS_BODY_KEYS)
+        roles = rows(report.get("roles"), COSTS_ROLE_KEYS)
+        for role in roles:
+            role["items"] = rows(role.get("items"), COSTS_ITEM_KEYS)
+            for item in role["items"]:
+                item["steps"] = rows(item.get("steps"), COSTS_STEP_KEYS)
+                item["helpers"] = rows(item.get("helpers"), COSTS_HELPER_KEYS)
+        body["roles"] = roles
+        return 200, "application/json", self._costs_bytes(body)
+
+    @staticmethod
+    def _costs_bytes(body) -> bytes:
+        """`body` as bytes, at most `COSTS_MAX_BYTES`: the cheapest items
+        fold into their role's `more` row, which keeps their sum."""
+        def encode():
+            return json.dumps(body, allow_nan=False, default=str).encode()
+
+        out = encode()
+        # A role's own `more` row counts what `compose` already folded.
+        folded = {}
+        for n, role in enumerate(body.get("roles") or []):
+            items = role.get("items") or []
+            if items and items[-1].get("kind") == "more":
+                head = str(items[-1].get("title") or "").split(" ")[0]
+                folded[n] = int(head) if head.isdigit() else 0
+        while len(out) > COSTS_MAX_BYTES:
+            cheapest = sorted(
+                (item.get("usd") or 0.0, n, i)
+                for n, role in enumerate(body["roles"])
+                for i, item in enumerate(role["items"])
+                if item.get("kind") != "more")
+            if not cheapest:
+                break
+            # A batch at once, so a long page is a few passes.
+            batch = cheapest[:max(1, len(cheapest) // 8)]
+            for n in sorted({n for _u, n, _i in batch}):
+                role = body["roles"][n]
+                gone = {i for _u, m, i in batch if m == n}
+                items = role["items"]
+                more = items[-1] if items[-1].get("kind") == "more" else {}
+                cents = round(more.get("usd", 0.0) * 100)
+                turns = more.get("turns", 0)
+                for i in gone:
+                    cents += round((items[i].get("usd") or 0.0) * 100)
+                    turns += items[i].get("turns") or 0
+                folded[n] = folded.get(n, 0) + len(gone)
+                role["items"] = [
+                    item for i, item in enumerate(items)
+                    if i not in gone and item.get("kind") != "more"
+                ] + [{"kind": "more", "key": "more", "card_id": "",
+                      "title": f"{folded[n]} more", "usd": cents / 100,
+                      "turns": turns, "steps": [], "helpers": []}]
+            out = encode()
+        return out
 
     async def _history_week_limits(self, pick):
         """Claude's limit pressure for the week, projected through

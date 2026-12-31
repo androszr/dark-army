@@ -1262,7 +1262,7 @@ providers key as neutral legacy Spenders, honors an explicit empty list,
 and replaces attribution on both successful transport legs; pairing reset
 clears it. The desktop panel keeps its existing legacy response.
 
-The sealed reads — `log`, `work_record`, `lifecycle`, `history_week`, `history_insights`, `knowledge`, `manual_checks`, `card_changes`, `review_offer`, `worktrees`, `scout_reports` / `scout_report`, `plans` / `plan`, `image`, `conversation`, `done`, `open_cards`, `bearings`, `card_sync` — are `docs/sealed-reads-contract.md`; `log`'s rule (a read above the `action` branch, on `_lan_home`'s allowlist and in `_sealed_run`, no lease, no `remote_activity`) is stated there once.
+The sealed reads — `log`, `work_record`, `lifecycle`, `history_week`, `history_insights`, `costs`, `knowledge`, `manual_checks`, `card_changes`, `review_offer`, `worktrees`, `scout_reports` / `scout_report`, `plans` / `plan`, `image`, `conversation`, `done`, `open_cards`, `bearings`, `card_sync` — are `docs/sealed-reads-contract.md`; `log`'s rule (a read above the `action` branch, on `_lan_home`'s allowlist and in `_sealed_run`, no lease, no `remote_activity`) is stated there once.
 
 ## The phone doors keep an access log
 
@@ -1494,6 +1494,13 @@ key; `devices` is on the ungated loopback `/api/state`) and doubles as the
 version marker: an older Mac sends none, which decodes false, and the phone
 sends nothing. A bundle that arrives while off is answered 200 with
 `collecting: false` and tracked nowhere. Tests: `test_phone_analytics.py`.
+
+## The day's spend rides the phone's picture
+
+`spend` (`spend_today.py`) is in `_OMITTABLE_SECTIONS` and not loopback-only,
+so both sealed `state` reads carry the Mac's own figure for today, composed at
+most once a minute; where it went is the `costs` read
+(`docs/sealed-reads-contract.md`).
 
 ## Lead Agents' settings asks are loopback-only
 

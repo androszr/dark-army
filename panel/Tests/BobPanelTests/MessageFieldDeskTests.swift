@@ -109,6 +109,7 @@ final class MessageFieldDeskTests: XCTestCase {
         XCTAssertEqual(Desk.phrases(chat: .agent).map(\.label), ["Continue"])
         XCTAssertEqual(Desk.phrases(in: "/sta", caret: 4, chat: .chief).map(\.key), ["status"])
         XCTAssertTrue(Desk.phrases(in: "/sta", caret: 2, chat: .chief).isEmpty)
+        XCTAssertEqual(Desk.phrases(in: "/wa", caret: 3, chat: .chief).map(\.key), ["waiting"])
         XCTAssertTrue(Desk.phrases(in: "/ and more", caret: 10, chat: .chief).isEmpty,
                       "a phrase never throws other words away")
     }

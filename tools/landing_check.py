@@ -104,25 +104,19 @@ RERUN_SECONDS = 600
 #: A red here is said and noted on the card, and never stops a merge. Each name
 #: is one test, with what was seen. Never a test of access, secrets, lost data
 #: or a destructive press, and never more than `TIMING_MOST`
-#: (`test_guard_tier.py`): one more in means one repaired and out.
+#: (`test_guard_tier.py`): one more in means one repaired and out. Empty since
+#: 30 Dec 2026: the four that were on it were repaired or taken out.
 TIMING_MOST = 8
-TIMING = {
-    "tests/test_simulator_lock.py::test_a_looping_phone_beside_our_own_crash_is_counted":
-        "27 Dec 2026: three of its cases red in two runs at load 79 and over, "
-        "the second report came after the watch had looked",
-    "tests/test_simulator_lock.py::test_a_lock_timeout_under_run_is_not_an_attempt":
-        "26 Dec 2026: red in two runs whose lock wait of a second ran out late",
-    "BobPhoneTests/ChatJumpTests/testFromFarUpItTakesAsLongAsFromTwoScreens":
-        "26 Dec 2026 (31428a0d): compares two stopwatch times, already widened once",
-    "BobPhoneTests/ChatJumpTests/testWithReducedMotionTheEndIsThereInTheNextFrame":
-        "red in three phone runs: one drawn frame has 20 ms to arrive",
-}
+TIMING: dict = {}
 #: One line per test that passed only when run again, beside the test queue's
 #: record; so many in a week and the test needs a card of its own.
 RERUN_NAME = "overload-reruns.jsonl"
 RERUN_WEEK = 7 * 86400.0
 RERUN_CARD_AT = 3
 RERUN_KEEP = 500
+#: One line per suite that stopped a merge, with the failed tests and whether
+#: each is the card's own (`tools/flaky_list.py`), beside the test queue's record.
+STOPS_NAME = "merge-stops.jsonl"
 #: Which merge commits a suite ran whole on, beside the test queue's record. A
 #: later check of the same branch may build on one this long, over at most so
 #: many changed files.
@@ -598,7 +592,7 @@ def second_chance(key: str, root: Path, proof: "Proof | None", again,
     if not again(names):
         print("merge check: failed again", flush=True)
         return False
-    weeks = write_down(names, proof.load)
+    weeks = write_down(names, proof.load, root)
     for name in names:
         print("merge check: passed on rerun: %s" % name, flush=True)
         if weeks.get(name, 0) >= RERUN_CARD_AT:
@@ -606,7 +600,8 @@ def second_chance(key: str, root: Path, proof: "Proof | None", again,
     return True
 
 
-def second_try(key: str, proof: "Proof | None", again, flaky: list) -> bool:
+def second_try(key: str, proof: "Proof | None", again, flaky: list,
+               root: "Path | None" = None) -> bool:
     """A full run's own second try: there is no card to blame and nobody
     waiting, so a few named failures are run again whatever the load, and all
     must pass. What keeps needing it is added to `flaky`."""
@@ -615,7 +610,7 @@ def second_try(key: str, proof: "Proof | None", again, flaky: list) -> bool:
         return False
     if len(names) > RERUN_MOST or not again(names):
         return False
-    weeks = write_down(names, proof.load)
+    weeks = write_down(names, proof.load, root)
     for name in names:
         print("merge check: passed on rerun: %s" % name, flush=True)
         if weeks.get(name, 0) >= FULL_CARD_AT:
@@ -716,7 +711,7 @@ def full_check(root: Path, main_root: str, env, child: dict, runner) -> int:
             elif ended and not too_long and code in (EXIT_TIMEOUT, EXIT_STUCK):
                 status = "not_proved"
             elif ended or not second_try(key, proof[0] if proof else None,
-                                         again, flaky):
+                                         again, flaky, root):
                 status = "red"
                 red = (failed_tests(key, proof[0]) or []) if not ended else []
                 print("merge check: %s failed (exit %d)" % (key, code), flush=True)
@@ -734,7 +729,7 @@ def full_check(root: Path, main_root: str, env, child: dict, runner) -> int:
         else EXIT_TIMEOUT if "not_proved" in states else 0
 
 
-def write_down(names: list, load: float) -> dict:
+def write_down(names: list, load: float, root: "Path | None" = None) -> dict:
     """Each name noted; how often each has needed this in the last week. Never
     the reason a check fails."""
     now = time.time()
@@ -751,8 +746,12 @@ def write_down(names: list, load: float) -> dict:
                 rows.append(row)
     except OSError:
         pass
-    rows += [{"v": 1, "at": round(now, 1), "test": n, "load": round(load)}
-             for n in names]
+    try:  # the tree that ran them, for the flaky list
+        commit = _git_out(root, "rev-parse", "HEAD") if root else ""
+    except (OSError, subprocess.SubprocessError):
+        commit = ""
+    rows += [{"v": 1, "at": round(now, 1), "test": n, "load": round(load),
+              "commit": commit} for n in names]
     try:
         spare = path.with_name(RERUN_NAME + ".tmp")
         out = os.open(str(spare), os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
@@ -764,6 +763,40 @@ def write_down(names: list, load: float) -> dict:
         pass
     return {n: sum(1 for row in rows if row["test"] == n
                    and now - row["at"] <= RERUN_WEEK) for n in names}
+
+
+def note_stop(key: str, root: Path, proof: "Proof | None", base: str,
+              branch: str = "") -> None:
+    """The failed tests of a suite that stopped this merge. A name is the
+    card's own when its file or subject changed, or when that cannot be said.
+    Never the reason a check fails."""
+    try:
+        names = failed_tests(key, proof) if proof else None
+        if not names:
+            return
+        changed = card_changes(root, base)
+        rows = []
+        for name in names:
+            path = test_file(key, root, name)
+            own = changed is None or path is None \
+                or bool(the_cards_own(root, changed, path))
+            rows.append({"test": name, "own": own})
+        record = suite_lock.lock_path().parent / STOPS_NAME
+        try:
+            kept = record.read_text(encoding="utf-8").splitlines()[-(RERUN_KEEP - 1):]
+        except OSError:
+            kept = []
+        kept.append(json.dumps({
+            "v": 1, "at": round(time.time(), 1), "load": round(proof.load),
+            "commit": _git_out(root, "rev-parse", "HEAD"), "branch": branch,
+            "tests": rows}))
+        spare = record.with_name("%s.%d.tmp" % (STOPS_NAME, os.getpid()))
+        out = os.open(str(spare), os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+        with os.fdopen(out, "w", encoding="utf-8") as handle:
+            handle.write("".join(line + "\n" for line in kept))
+        os.replace(str(spare), str(record))
+    except (OSError, ValueError, subprocess.SubprocessError):
+        pass
 
 
 def phone_failures(build: str) -> "list | None":
@@ -1221,6 +1254,7 @@ def main(root: "Path | None" = None, env=None, runner=run) -> int:
             red = True
             if not queue_ended:
                 leave_verdict(beside, root, False, proof[0] if proof else None)
+                note_stop(key, root, proof[0] if proof else None, base, branch)
             if whole:
                 names = failed_tests(key, proof[0]) if proof \
                     and not queue_ended and key == "host_tests" else None

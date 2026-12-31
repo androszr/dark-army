@@ -12,6 +12,13 @@ installed CLI, not of Bob, and the three figures it gates — `hooks.py`'s
 `daemon.py`'s `HOOK_PROMPT_HOLD_SECONDS` — follow its `VERDICT:` line, not the
 other way round.
 
+**Correction, 31 Dec 2026.** The SCOPE line below says the daemon refuses to
+hold a subagent's ask. It refuses only an ask whose `session_id` is a child's
+own. Claude's helpers send the parent's id, so their asks were being held, and
+answering two of them from Dark Army worked on 30 Dec 2026. Whether the
+terminal draws a helper's dialog during the hold has not been watched
+(`docs/hook-door-contract.md`, *A helper's ask*).
+
 ## The four lines a later reader needs
 
 CLI-VERSION: 2.1.263
