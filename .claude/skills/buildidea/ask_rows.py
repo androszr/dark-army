@@ -6,11 +6,11 @@ module matches a command against such rows the way Claude Code 2.1.352 was
 measured to (`tests/fixtures/ask_rows_measured.json`; the contract is
 `docs/goal-readiness.md`, *An ask row that also stops reading*).
 
-It reads files and prints; it writes nothing and answers nothing. Standard
-library only, Python 3.9: three byte copies run it (the daemon, this
-project's skills folder and the agent pack).
+It reads files and prints; it writes nothing, starts nothing and answers
+nothing. Standard library only, Python 3.9: three byte copies run it (the
+daemon, this project's skills folder and the agent pack).
 
-    python3 ask_rows.py check [--root DIR] [--base REV]
+    python3 ask_rows.py check [--root DIR] [--before SETTINGS|-]
     python3 ask_rows.py plan PLAN.md
 """
 from __future__ import annotations
@@ -19,7 +19,6 @@ import json
 import os
 import re
 import stat
-import subprocess
 import sys
 
 _SETTINGS = (".claude/settings.json", ".claude/settings.local.json")
@@ -671,39 +670,28 @@ def _finding(level, root, row, got, rows):
         level, _plain(row), _plain(command), words))
 
 
-def _git(root, *argv):
+def _rows_before(source):
+    """The ask rows of an earlier settings file, from a file or (`-`) standard
+    input; None when that is not settings, an empty text included."""
     try:
-        # A partial clone would fetch a missing object with a program its
-        # own git settings name.
-        done = subprocess.run(
-            ["git", "--no-pager", "-C", root] + list(argv),
-            env=dict(os.environ, GIT_NO_LAZY_FETCH="1"),
-            stdin=subprocess.DEVNULL, capture_output=True, timeout=30)
-    except (OSError, subprocess.SubprocessError):
+        if source == "-":
+            data = sys.stdin.buffer.read(_FILE_BYTES)
+        else:
+            with open(source, "rb") as handle:
+                data = handle.read(_FILE_BYTES)
+    except OSError:
         return None
-    if done.returncode:
-        return None
-    return done.stdout.decode("utf-8", errors="replace")
+    return _permissions(data.decode("utf-8", errors="replace"), "ask")
 
 
-def _check(root, base):
+def _check(root, source):
     before = None
-    if base is not None:
-        # git runs with the named folder's own settings, so only this
-        # project's is ever asked.
-        if os.path.realpath(root) != os.path.realpath(_root_of_script()):
-            print("BLOCK: --base compares only the project this script is in, "
-                  "so no row was compared")
+    if source is not None:
+        before = _rows_before(source)
+        if before is None:
+            print("BLOCK: --before gave no settings, so no row was compared; "
+                  "where the project had no settings file yet, give it {}")
             return 1
-        commit = None
-        if re.fullmatch(r"[A-Za-z0-9_./~^-]+", base) and base[0] != "-":
-            commit = _git(root, "rev-parse", "--verify", "--quiet",
-                          base + "^{commit}")
-        if commit is None:
-            print("BLOCK: --base names no commit here, so no row was compared")
-            return 1
-        shown = _git(root, "show", commit.strip() + ":./" + _SETTINGS[0])
-        before = set(_permissions(shown or "", "ask") or [])
     rows, unreadable = ask_rows_of(root)
     for rel in unreadable:
         print("WARN: %s could not be read, so its rows were not tried" % rel)
@@ -785,10 +773,11 @@ def main(argv=None):
         return _plan(_root_of_script(), args[1])
     if args[:1] == ["check"] and len(args) % 2 == 1:
         options = dict(zip(args[1::2], args[2::2]))
-        if set(options) <= {"--root", "--base"}:
+        if set(options) <= {"--root", "--before"}:
             root = os.path.abspath(options.get("--root") or _root_of_script())
-            return _check(root, options.get("--base"))
-    print("usage: ask_rows.py check [--root DIR] [--base REV] | plan FILE")
+            return _check(root, options.get("--before"))
+    print("usage: ask_rows.py check [--root DIR] [--before FILE|-] | "
+          "plan FILE")
     return 2
 
 

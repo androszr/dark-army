@@ -23,8 +23,8 @@ weakens one is a finding even when the tests pass.
 ## Notes for the reviewer
 
 - **An ask row that also stops reading.** When `.claude/settings.json` changed,
-  run `python3 .claude/skills/buildidea/ask_rows.py check --base <the commit
-  compared with>`. Its BLOCK is a BLOCK, and a rule about a device, a secret,
+  run `git show <the commit compared with>:.claude/settings.json | python3
+  .claude/skills/buildidea/ask_rows.py check --before -`. Its BLOCK is a BLOCK, and a rule about a device, a secret,
   deleting, publishing or spending is never narrowed on this check alone.
 - `never_ship_without`: a test that fails before the fix, for anything in the
   hermetic half; a stated manual check, written as steps, for the rest.

@@ -213,12 +213,13 @@ the program, offered only while each old row by itself stops a plain python
 run, every tried way of running it still asks and no reading or test command
 does.
 
-**The check.** `ask_rows.py check [--base REV]` tries the settings rows;
+**The check.** `ask_rows.py check [--before FILE]` tries the settings rows;
 `plan <file>` tries the rows on a plan's `Ask row:` lines (preflight runs it).
 A wide `script` row is a BLOCK where it is new in `settings.json` (a
-`settings.local.json` row only ever warns). `--base` runs only in the project
-holding the script, and with `GIT_NO_LAZY_FETCH=1` (a git older than 2.45
-ignores that); a wide `tool` row is a WARN.
+`settings.local.json` row only ever warns); a wide `tool` row is a WARN.
+`--before` takes the earlier settings file (`git show <commit>:.claude/settings.json`
+piped to `--before -`): the script starts no program itself, and an empty or
+unreadable text is a BLOCK, never "nothing new".
 Settings ▸ Projects says how many script rows are wide after a pack sync.
 
 **The repair route.** The rule itself is Step 1, changed with Read and Edit,

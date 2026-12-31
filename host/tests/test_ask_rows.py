@@ -2,12 +2,10 @@
 
 import ast
 import asyncio
+import io
 import json
 import os
-import subprocess
 from pathlib import Path
-
-import pytest
 
 from dark_army_daemon import ask_rows, chief, enrollment
 from dark_army_daemon.daemon import BobDaemon
@@ -79,19 +77,12 @@ def test_a_narrower_row_is_offered_only_where_every_run_still_asks(tmp_path):
     assert ask_rows.guarded("Bash(*git push --force*)") == "push"
 
 
-@pytest.mark.slow
 def test_the_check_blocks_a_new_wide_row_and_reports_an_old_one(
         tmp_path, monkeypatch, capsys):
     root = _project(tmp_path / "p", ["Bash(*old_step.py *)"],
                     ("tools/old_step.py", "tools/check_loop.py"))
-    env = dict(os.environ, GIT_AUTHOR_NAME="t", GIT_AUTHOR_EMAIL="t@t",
-               GIT_COMMITTER_NAME="t", GIT_COMMITTER_EMAIL="t@t")
-    def git(*argv):
-        subprocess.run(["git", "-C", str(root), *argv], check=True, env=env)
-
-    git("init", "-q")
-    git("add", "-A")
-    git("-c", "commit.gpgsign=false", "commit", "-qm", "x")
+    before = tmp_path / "before.json"
+    before.write_bytes((root / ".claude" / "settings.json").read_bytes())
 
     def run(*argv):
         code = ask_rows.main(list(argv))
@@ -102,7 +93,7 @@ def test_the_check_blocks_a_new_wide_row_and_reports_an_old_one(
     local = root / ".claude" / "settings.local.json"
     local.write_text(json.dumps(
         {"permissions": {"ask": ["Bash(*tools/check_loop.py*)"]}}))
-    code, out = run("check", "--root", str(root), "--base", "HEAD")
+    code, out = run("check", "--root", str(root), "--before", str(before))
     assert code == 1
     assert "WARN: Bash(*old_step.py *)" in out
     assert "BLOCK: Bash(*check_loop.py *)" in out
@@ -110,9 +101,15 @@ def test_the_check_blocks_a_new_wide_row_and_reports_an_old_one(
     assert "WARN: Bash(*tools/check_loop.py*)" in out
     assert "read what the script does first" in out
     local.unlink()
-    assert run("check", "--root", str(tmp_path), "--base", "HEAD")[0] == 1
     assert run("check", "--root", str(root))[0] == 0
-    assert run("check", "--root", str(root), "--base", "--output=x")[0] == 1
+    monkeypatch.setattr("sys.stdin", io.TextIOWrapper(io.BytesIO(b"{}")))
+    code, out = run("check", "--root", str(root), "--before", "-")
+    assert code == 1 and "BLOCK: Bash(*old_step.py *)" in out
+    # A failed `git show` pipes nothing: never read as "nothing new".
+    _project(root, [], ())
+    before.write_text("")
+    code, out = run("check", "--root", str(root), "--before", str(before))
+    assert code == 1 and "no row was compared" in out
     _project(root, ["Bash(python* */check_loop.py *)"], ())
     assert run("check", "--root", str(root)) == (
         0, "ask rows: nothing too wide (1 tried)\n")

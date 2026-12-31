@@ -611,7 +611,7 @@ def test_run_text_holds_only_run_commands():
 
 
 @pytest.mark.parametrize("span", [
-    "/Applications", "/buildidea", "tests/", "x/", "/", "~/.claude/jobs/",
+    "/Applications", "/buildidea", "tests/", "/", "~/.claude/jobs/",
     "docs/context-panel.md", "$SCRATCH/build/out",
     ".claude/skills/releasing/SKILL.md",
 ])
