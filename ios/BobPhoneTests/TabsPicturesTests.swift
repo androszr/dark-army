@@ -371,6 +371,9 @@ final class TabsPicturesTests: XCTestCase {
         for letter in ["t", "r", "a"] {
             let before = SearchRules.searches
             field.insertText(letter)
+            // Until it is so: a CI runner is slower than a Mac. Then a moment
+            // for any further search the letter causes.
+            wait(upTo: 20) { SearchRules.searches > before }
             wait(0.15)
             let made = SearchRules.searches - before
             XCTAssertTrue((1...2).contains(made), "\(letter): \(made) searches")
@@ -414,16 +417,15 @@ final class TabsPicturesTests: XCTestCase {
     /// Words typed over hundreds of results: *Show all* builds only the rows
     /// near the screen. The bar turning solid leaves the tabs standing (built
     /// anew under an open search, UIKit crashes). A lock then ends the search
-    /// in the same turn, and,
-    /// though ending a search can send the tab bar back to the earlier tab,
-    /// the saved place still says Search.
+    /// in the same turn, and, though ending a search can send the tab bar back
+    /// to the earlier tab, the saved place still says Search.
     func testALockWhileTypingInSearch() throws {
         let place = PhonePlaceStore.shared
         place.adopt(identity: "lock-from-search-test")
         defer { place.forget() }
         let wasSpoken = SpokenScreen.set(true)
         defer { SpokenScreen.set(wasSpoken ?? false) }
-        try typeInSearch { lock, window, _, glass in
+        try typeInSearch { lock, window, field, glass in
             // The button stands under the eight rows, past the keyboard.
             let page = try XCTUnwrap(scrolls(in: window)
                 .filter { $0.contentSize.height > $0.contentSize.width }
@@ -452,6 +454,7 @@ final class TabsPicturesTests: XCTestCase {
             place.flushNow()
             XCTAssertEqual(place.record?.tab, "search")
             XCTAssertTrue(searchIsOpen(window), "no search was open to end")
+            XCTAssertTrue(field.isFirstResponder, "the keyboard was down before the lock")
             lock.lock()
             // No wait: the lock and the end of the search are one turn.
             XCTAssertFalse(lock.unlocked)
