@@ -62,7 +62,8 @@
 # `pytest-fast`, `swift`, `swift-targeted`, `phone` and `phone-targeted` queue on the machine-wide suite lock
 # (tools/suite_lock.py); exit 75 is that wait running out (start it again, it keeps
 # its place; `STILL WAITING` after three hours), exit 76 the lock ending
-# a stuck run: neither is an attempt, and two 76s for a gate end the dispatch (3).
+# a stuck run. `pytest-touched` and `pytest-guard` do not queue but are watched by
+# the same stuck rule (`--watch-only`): neither is an attempt, and two 76s for a gate end the dispatch (3).
 # Exit 77 is tools/suite_lock.py turning a command away, never an attempt, told
 # apart by what it prints: `suite lock: not queued: …` (it cannot start) is
 # reported as NOT QUEUED and stays 77; `CARD RUNS USED` or `STUCK TWICE ON THIS
@@ -2092,6 +2093,16 @@ cmd_run() {
             sim_wrapped=1
         fi
     fi
+    # The small runs take no turn in the line but keep its stuck rule, so a
+    # frozen one ends as exit 76. Added after `logged_argv`: `reuse` compares
+    # the command without it.
+    case "$gate" in
+        pytest-touched|pytest-guard)
+            if [ -f "$TOOLS_ROOT/tools/suite_lock.py" ]; then
+                set -- python3 "$TOOLS_ROOT/tools/suite_lock.py" --watch-only --label "$gate" -- "$@"
+            fi
+            ;;
+    esac
     # The reusable gates carry a fingerprint taken before and after the run,
     # and an exit line, so `reuse` can re-prove the log later (see `reuse`).
     local fp0="" fp1="" ios0="" ios_digest=""
