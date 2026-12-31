@@ -300,7 +300,7 @@ def test_notify_script_does_not_treat_the_grok_leader_as_a_session():
     every live Grok hook started stamping the leader pid again.
     """
     assert "agent\\s+leader" in NOTIFY_SCRIPT
-    assert "2026-12-31-ask-again" in NOTIFY_SCRIPT
+    assert "2026-12-31-quiet-time" in NOTIFY_SCRIPT
     # Walking past the leader onto its parent TUI is the bug that stamped
     # one tab's pid on every Grok session.
     assert "if prefer_grok:" in NOTIFY_SCRIPT

@@ -701,6 +701,8 @@ class FactoryFixMixin:
                     fid: {"root": root, "since": time.time(),
                           "token": secrets.token_hex(8)}}
                 return ""
+            if self._quiet_hold():
+                began = self._fix_now()    # no part of the half hour
             if self._fix_now() - began >= WAIT_SECONDS:
                 return ("a merge, deploy or restart did not finish within "
                         "30 minutes")
@@ -850,7 +852,10 @@ class FactoryFixMixin:
     async def _fix_tick(self, now: float) -> None:
         """From the minute's look: a fix worked on too long, and landed ones
         whose result is due."""
+        await self._quiet_uncount(time.time())
         for rec in list(self._factory_state()["fixes"].values()):
+            if rec["stage"] == "working" and self._quiet_hold():
+                continue
             if rec["stage"] == "working" and now - rec["since"] > WORK_SECONDS:
                 await self._fix_end(rec["id"], "time",
                                     "two hours of work were up")

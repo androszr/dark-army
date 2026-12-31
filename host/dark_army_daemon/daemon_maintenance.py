@@ -231,7 +231,7 @@ class MaintenanceVerbsMixin:
             await self._flaky_refresh()
         except Exception:
             logger.warning("could not read the flaky list", exc_info=True)
-        if self.maintenance_enabled:
+        if self.maintenance_enabled and not self._quiet_hold():
             reading = self._maintenance_read_window()
             holds = self._maintenance_holds(self._maintenance_now(), reading)
             for chore in maintenance.CHORES:

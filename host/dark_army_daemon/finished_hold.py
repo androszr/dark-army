@@ -43,6 +43,8 @@ WORDS = {
 #: theirs are the queued cards' words ("Queued ... press Start yourself").
 #: Each is found by its fixed opening.
 _HOLDS = (
+    ("Quiet ",
+     "quiet time is on, so its automatic merges and starts wait"),
     (merge_trip.LANDING_REASON,
      "Dark Army is testing one of its own merges, and other merges and "
      "starts wait until it ends"),

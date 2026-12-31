@@ -253,6 +253,11 @@ class LeadFreshMixin:
 
     async def _lead_line(self, sid: str, text: str) -> bool:
         """One fixed line into a Lead tab, which is not the person typing."""
+        if self._quiet_hold():
+            # As a draft refuses it, so the caller keeps the line.
+            self.__dict__.setdefault("_lead_line_refused", {})[sid] = \
+                session_io.PTY_DRAFT_REFUSAL
+            return False
         state = self._chief_state()
         submits = int((self.__dict__.get("_prompt_submits") or {}).get(sid, 0))
         handed = state.setdefault("handed", {})

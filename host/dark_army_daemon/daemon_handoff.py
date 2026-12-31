@@ -391,6 +391,8 @@ class HandoffMixin:
         decides and queues; the typing and the launch are the loop's
         (`_flush_account_handoffs`). Every live row of a session in play is
         stamped `handoff_line`. With the switch off it opens nothing."""
+        if self._quiet_hold():
+            return
         policy = self._handoff_policy()
         policy.enabled = bool(self.account_handoff_enabled
                               and self.launch_accounts_enabled)

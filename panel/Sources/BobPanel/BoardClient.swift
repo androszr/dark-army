@@ -583,6 +583,14 @@ extension DaemonClient {
         await post(["action": "board_speed_up_stop", "root": root])
     }
 
+    /// Start, end or lengthen quiet time (`board_quiet_time`). `from` and
+    /// `to` are wall-clock times, read only for `length` = `between`.
+    func quietTime(op: String, length: String = "", from: String = "",
+                   to: String = "") async -> ActionResult {
+        await post(["action": "board_quiet_time", "op": op, "length": length,
+                    "from": from, "to": to])
+    }
+
     /// The project strip's + (`show`) and confirmed × (not `show`): which
     /// enrolled projects the strip above the board lists. It starts, closes
     /// and moves nothing; a removed project's cards stay under ALL.

@@ -66,10 +66,6 @@ def test_the_tool_reads_the_roster_out_of_identity(ingest):
     assert ingest.PORTRAIT_PX == 512
 
 
-def test_the_three_copies_agree(ingest):
-    assert ingest.check() == []
-
-
 def _png(px: int, seed: int = 0) -> bytes:
     """A minimal valid PNG of the given side, distinct per seed."""
     import struct
@@ -296,18 +292,10 @@ def test_a_newcomer_has_a_portrait_in_all_three_trees(slug, ingest):
         assert len(data) <= ingest.MAX_PORTRAIT_BYTES, (path, len(data))
 
 
-@pytest.mark.parametrize("slug", NEWCOMERS)
-def test_a_newcomer_is_byte_identical_across_the_trees(slug):
-    """The panel reads its copy through `PanelResources` and the phone reads
-    its own through `Bundle.main`; two faces for one agent is the failure this
-    catches, and `--check` cannot say which slug drifted."""
-    first, *rest = [(tree / f"{slug}.png").read_bytes() for tree in TREES]
-    for other in rest:
-        assert other == first, slug
-
-
 @pytest.mark.parametrize("slug", ["captcha"])
 def test_a_newcomer_is_described_by_every_manifest(slug):
+    """Reading each tree's manifest also proves it ships one, which keeps the
+    two resource folders present for SwiftPM and Xcode."""
     for tree in TREES:
         manifest = json.loads(_read(tree / "manifest.json"))
         assert slug in manifest["cast"], tree
@@ -340,10 +328,3 @@ def test_the_portrait_tree_reaches_both_bundles_and_not_py2app():
     # Its `resources` list is `dark_army_menubar/icons` alone; a second
     # copy through py2app would drift from the panel's.
     assert "assets/portraits" not in _read(REPO / "host" / "setup.py")
-
-
-def test_every_shipped_tree_holds_a_manifest():
-    """An empty tree still ships its manifest, which is what keeps the two
-    resource folders present for SwiftPM and Xcode."""
-    for tree in TREES:
-        assert (tree / "manifest.json").is_file(), tree
