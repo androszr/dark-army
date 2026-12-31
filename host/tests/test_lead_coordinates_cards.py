@@ -290,9 +290,8 @@ def test_the_contract_names_every_kind():
     flat = " ".join((REPO / "docs" / "chief-agent-brief.md").read_text().split())
     assert "hand a card's whole run in **one** delegation" in flat
     assert "a `\u21e2` line is never yours to act on" in flat
-    # pick is on the tool, with the person's quote.
-    """A Lead chooses only in a routine pop-up, or hands on the person's own
-    answer (`test_lead_words.py`)."""
+    # pick is on the tool, with the person's quote: a Lead chooses only in a
+    # routine pop-up, or hands on the person's own answer (`test_lead_words.py`).
     properties = channel_server.HANDOFF_TOOL["inputSchema"]["properties"]
     assert "pick" in channel_server.HANDOFF_ACTIONS
     assert "pick" in hv.CARD_ACTIONS

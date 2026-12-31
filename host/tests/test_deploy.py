@@ -453,6 +453,9 @@ async def test_deploy_opens_a_review_run_in_deploy_mode(
     assert ok, run_id
     rec = daemon._review_find(run_id)
     assert rec["mode"] == deploys.MODE and rec["remote"] == "origin"
+    # The person's own press, with the repair switch off: a red check asks.
+    assert rec["pressed_by"] == "person"
+    assert deploys.CI_ASK in rec["steps"][-1]["how"]
     # Every deploy is a numbered release: the version step leads, so the
     # security check reads the notes and the commit carries them.
     assert [s["id"] for s in rec["steps"]] == ["version", "security", "commit", "push", "ci"]
@@ -547,7 +550,8 @@ async def test_nothing_to_deploy_is_refused_and_opens_nothing(daemon, project):
 
 
 @pytest.mark.asyncio
-async def test_deploy_all_starts_the_offered_project(daemon, project):
+async def test_deploy_all_starts_the_offered_project(
+        daemon, project, monkeypatch):
     # With the launcher off nothing opens.
     daemon.board_dispatch_enabled = False
     ok, detail = await daemon.start_deploy(str(project))
@@ -557,6 +561,19 @@ async def test_deploy_all_starts_the_offered_project(daemon, project):
     ok, detail = await daemon.deploy_all()
     assert ok and detail.startswith(f"Deploying {project.name}")
     assert len(daemon.opened) == 1
+    # A Lead's press is written on the run, and the switch reaches its step.
+    rec = daemon._review_runs[-1]
+    ok, detail = await daemon.end_review(rec["id"])
+    assert ok, detail
+    daemon.deploy_repairs_enabled = True
+    monkeypatch.setattr(dispatch, "DISPATCH_COOLDOWN", 0.0)
+    ok, run_id = await daemon.start_deploy(str(project), pressed={
+        "tab": "main", "terminal": "h-lead", "label": "Alpha"})
+    assert ok, run_id
+    rec = daemon._review_find(run_id)
+    assert [rec["pressed_" + k] for k in ("by", "tab", "terminal", "label")] \
+        == ["lead", "main", "h-lead", "Alpha"]
+    assert deploys.CI_REPAIR in rec["steps"][-1]["how"]
 
 
 @pytest.mark.asyncio
@@ -987,6 +1004,7 @@ def test_a_red_run_after_the_push_gets_one_repair_round():
     assert "never --force" in asks and "never --force" in repairs
     assert "One repair round only" in repairs
     assert "Reduce Motion" in repairs and "OCR" in repairs
+    # These words are the whole guard: nothing else stops the run's push.
     assert "change, commit and push nothing" in deploys.CI_ASK
     assert f"bob-actions: {deploys.CI_YES} | {deploys.CI_NO}" in deploys.CI_ASK
     assert "STEP ci: started \u2014 waiting for an answer:" in deploys.CI_ASK
