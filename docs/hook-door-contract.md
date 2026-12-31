@@ -288,8 +288,8 @@ skips it whole. While one is open the row reads `waiting`
 
 **What ends it** (`_end_helper_ask`, on the loop, counted as
 `helper_ask_ended`): the verdict is collected (`here`); its own record, the
-helper's transcript (`subagent_watch.ask_call`), no longer shows the call open
-(`elsewhere`); the parent recorded its return after the ask
+helper's transcript (`subagent_watch.ask_call`, read back past the ask however
+old it is), no longer shows the call open (`elsewhere`); the parent recorded its return after the ask
 (`BackgroundSpawns.returned`, `helper_ended`; a parked note is no return);
 the session is forgotten or starts again other than by a compaction
 (`session_ended`). The transcript is read by the regular pass, at once after an

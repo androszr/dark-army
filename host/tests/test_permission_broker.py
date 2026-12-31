@@ -695,20 +695,21 @@ def _record(path, record):
         f.write(json.dumps(record) + "\n")
 
 
-def _call(tmp_path, agent, command, call_id, sid="s1"):
+def _call(tmp_path, agent, command, call_id, sid="s1", shift=0.0):
     _record(tmp_path / sid / "subagents" / f"agent-{agent}.jsonl", {
-        "type": "assistant", "isSidechain": True, "timestamp": _now_stamp(),
+        "type": "assistant", "isSidechain": True,
+        "timestamp": _now_stamp(shift),
         "message": {"content": [{
             "type": "tool_use", "id": call_id, "name": "Bash",
             "input": {"command": command}}]}})
 
 
-def _result(tmp_path, agent, call_id, sid="s1"):
+def _result(tmp_path, agent, call_id, sid="s1", shift=0.0, text="ok"):
     _record(tmp_path / sid / "subagents" / f"agent-{agent}.jsonl", {
-        "type": "user", "isSidechain": True, "timestamp": _now_stamp(),
+        "type": "user", "isSidechain": True, "timestamp": _now_stamp(shift),
         "message": {"content": [{
             "type": "tool_result", "tool_use_id": call_id,
-            "content": "ok"}]}})
+            "content": text}]}})
 
 
 def _launched(tmp_path, agent, sid="s1"):
@@ -880,10 +881,21 @@ def test_only_a_helpers_own_record_ends_its_ask(tmp_path):
     daemon = _held(tmp_path)
     for agent in ("a", "b"):
         _launched(tmp_path, agent)
-        _call(tmp_path, agent, "make it", f"toolu_{agent}")
+        _call(tmp_path, agent, "make it", f"toolu_{agent}", shift=-7200)
         _helper_ask(daemon, agent, "make it")
+    daemon.detailed_snapshot()
     for row in daemon._permission_requests.values():
-        row["asked_at"] -= 20 * 60
+        row["asked_at"] -= 7200
+    # More than one read window, written by siblings of the waiting call.
+    for n in range(3):
+        _result(tmp_path, "a", f"toolu_{n}", shift=-7200, text="x" * 300_000)
+    # A start or an end that names a helper is not the session's own.
+    _hook(daemon, "session_start", agent_id="c", source="startup")
+    _hook(daemon, "dismiss", hook="SessionEnd", agent_id="c")
+    # A prompt typed under the ask joins the turn that is really going on.
+    daemon._session_states["s1"]["under_ask"] = "working"
+    _hook(daemon, "dismiss", hook="UserPromptSubmit")
+    assert daemon._turn_prompt["s1"][2] is True
     _reported(tmp_path, "b", "Agent is waiting on its own background work")
     daemon.detailed_snapshot()
     assert sorted(_open(daemon)) == ["hook-a", "hook-b"]

@@ -4630,7 +4630,7 @@ class BobDaemon(BoardVerbsMixin, CardSizeMixin, IssueVerbsMixin,
         # The state the session held before this Stop's own step moves it, so
         # a re-check that finds it parked can put it back.
         before = self._session_states.get(session_id) or {}
-        prior = before.get("state")
+        prior = before.get(self._true_state_key(before))
         prior_snag = bool(before.get("tool_snag"))
         tasks = self.__dict__.setdefault("_grace_tasks", set())
 
@@ -4859,7 +4859,8 @@ class BobDaemon(BoardVerbsMixin, CardSizeMixin, IssueVerbsMixin,
         news = (self._question_news(event, hook, session_id, msg)
                 if session_id else "none")
         question_held = news in QUESTION_STAYS
-        if event == "session_start" and msg.get("source") != "compact":
+        if (event == "session_start" and msg.get("source") != "compact"
+                and not msg.get("agent_id")):
             self._end_session_asks(session_id)
         if session_id and msg.get("agent_id") and event != "permission":
             self._note_helper_moved(event, session_id, str(msg["agent_id"]))
@@ -4897,7 +4898,8 @@ class BobDaemon(BoardVerbsMixin, CardSizeMixin, IssueVerbsMixin,
                 self._prompt_submits[session_id], time.time(),
                 # Dark Army's own line is never the hand-off's.
                 msg.get("own_prompt") is True
-                or (held.get("state") in ("working", "thinking")
+                or (held.get(self._true_state_key(held))
+                    in ("working", "thinking")
                     and not held.get("turn_parked_at")))
             if msg.get("own_prompt") is True:
                 self._own_submits[session_id] = (
@@ -8730,7 +8732,7 @@ class BobDaemon(BoardVerbsMixin, CardSizeMixin, IssueVerbsMixin,
             verdict, call_id = subagent_watch.ask_call(
                 path, row["agent_id"], row.get("tool_name") or "",
                 row.get("description") or "", row.get("call_id") or "",
-                taken, _ask_words)
+                taken, _ask_words, float(row.get("asked_at") or 0))
             if call_id:
                 taken.add(call_id)
             if verdict != "closed" and self._spawn_reader().returned(
@@ -9828,8 +9830,8 @@ class BobDaemon(BoardVerbsMixin, CardSizeMixin, IssueVerbsMixin,
             self._push_when_compaction_lapses()
         apply = self._STATE_STEPS.get(event)
         # No helper's start or end replaces or forgets a parent with a
-        # question up.
-        if question_held and agent_id and event in ("session_start", "dismiss"):
+        # question, or a helper's ask, up.
+        if (question_held or covered) and agent_id and event in ("session_start", "dismiss"):
             apply = None
         if covered and event == "permission":
             # An ask or its reminder moves nothing underneath.

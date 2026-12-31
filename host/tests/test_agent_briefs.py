@@ -196,7 +196,11 @@ def test_local_codex_roster_rejects_broken_shims(tmp_path, mutation):
     elif mutation == 'writable-security':
         shim.write_text(shim.read_text().replace('read-only', 'workspace-write'))
     else:
-        shim.write_text(shim.read_text().replace('bc-security-reviewer.md', 'bc-verifier.md'))
+        whole = shim.read_text()
+        shim.write_text(whole.replace('docs/agent-context.json', 'your own judgment'))
+        with pytest.raises(AssertionError):
+            _check_local_codex_roster(tmp_path)
+        shim.write_text(whole.replace('bc-security-reviewer.md', 'bc-verifier.md'))
     with pytest.raises(AssertionError):
         _check_local_codex_roster(tmp_path)
 

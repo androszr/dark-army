@@ -154,7 +154,7 @@ def transcript_for(transcript_path: str, agent_id: str) -> Optional[Path]:
 
 def ask_call(transcript_path: str, agent_id: str, tool: str,
              words: Optional[str], call_id: str, taken,
-             words_of) -> "tuple[str, str]":
+             words_of, asked_at: float = 0.0) -> "tuple[str, str]":
     """Whether the call a helper asked permission for is still waiting on its
     result, in the helper's own record: `(open | closed | unknown, call id)`.
 
@@ -162,11 +162,17 @@ def ask_call(transcript_path: str, agent_id: str, tool: str,
     newest open call of `tool` whose input reads as `words` (`words_of`) and
     that no other ask has `taken`; with `words` None, the newest open call of
     any tool. A file that cannot be read, or holds no such call yet, is
-    `unknown`: the record may lag the ask."""
+    `unknown`: the record may lag the ask.
+
+    `asked_at` widens the read to reach back past the ask, however old: a call
+    outside the window would look answered."""
     child = transcript_for(transcript_path, agent_id)
     if child is None:
         return "unknown", call_id
-    calls = background_watch._open_calls(str(child), helper=True)
+    # The call may have queued behind a slow sibling before it asked.
+    ceiling = (max(0.0, time.time() - asked_at)
+               + background_watch.PARK_MAX_SECONDS if asked_at else None)
+    calls = background_watch._open_calls(str(child), ceiling, helper=True)
     if calls is None:
         return "unknown", call_id
     if call_id:
