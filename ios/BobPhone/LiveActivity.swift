@@ -60,7 +60,10 @@ enum NeedsYouActivityRule {
                 slug: Cast.character(for: agent),
                 kind: kindWord(item.wire),
                 work: work(for: agent, in: snapshot),
-                since: item.since,
+                // A permission entry is dated by its ask; the card counts
+                // from the row, as the Mac's push does.
+                since: item.wire == .permission
+                    ? rowSince(agent, in: snapshot) : item.since,
                 sessionId: id,
                 requestId: PhoneInboxVerdict.offered(item) ? item.requestId : "",
                 toolClass: toolClass)
@@ -78,13 +81,6 @@ enum NeedsYouActivityRule {
                                                              agents: snapshot.agents),
               PhoneInbox.liveBuckets.contains(category)
         else { return nil }
-        let since: Double
-        if agent.quietSince > 0 {
-            since = agent.quietSince
-        } else {
-            since = snapshot.generatedAt > 0 && agent.idleSeconds > 0
-                ? snapshot.generatedAt - agent.idleSeconds : 0
-        }
         return NeedsYouAttributes.ContentState(
             // The row's own nickname, as the Mac sends it (the item's title
             // is the card's).
@@ -92,8 +88,15 @@ enum NeedsYouActivityRule {
             slug: Cast.character(for: agent),
             kind: kindWord(.decision),
             work: work(for: agent, in: snapshot),
-            since: since,
+            since: rowSince(agent, in: snapshot),
             sessionId: item.sessionId)
+    }
+
+    /// The moment the row went quiet, the Mac's `content_state` rule.
+    private static func rowSince(_ agent: Agent, in snapshot: Snapshot) -> Double {
+        if agent.quietSince > 0 { return agent.quietSince }
+        return snapshot.generatedAt > 0 && agent.idleSeconds > 0
+            ? snapshot.generatedAt - agent.idleSeconds : 0
     }
 
     /// The card for a run waiting on picks. Bound to a live row it wears

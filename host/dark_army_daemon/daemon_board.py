@@ -15207,9 +15207,18 @@ class BoardVerbsMixin:
                     ledger_info[str(card.get("id") or "")] = {
                         "lapsed": not goals.check_charter(charter)
                         and loops.lapsed(card, charter, now)}
+            asking: set = set()
+            try:
+                prompts = self._prompts_by_session() or {}
+                asking = {str(c.get("id") or "") for c in cards
+                          if str(c.get("session_id") or "") in prompts}
+            except Exception:
+                logger.debug("autopilot page: live state unavailable",
+                             exc_info=True)
             return {"supported": True, "available": True,
                     "goals": autopilot_view.goal_list(
-                        cards, now, loop_info=ledger_info)}
+                        cards, now, loop_info=ledger_info,
+                        permission_ids=asking)}
         goal = next((c for c in cards if str(c.get("id") or "") == goal_id
                      and str(c.get("kind") or "") == goals.KIND_GOAL), None)
         if goal is None:

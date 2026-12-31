@@ -555,7 +555,11 @@ Catch up (Catch up is the history, a page behind one row at the foot of
 **Agents**, not above the decisions). Each subject is
 one row: `s:<sessionId>`, `c:<cardId>`, `r:<run id>` (a review run waiting on
 picks) or `p:<root>` (a project whose automatic starts are paused), stable as
-the reason changes.
+the reason changes. The exception is a permission ask: **each open one is its
+own row**, its id the subject plus `#<request id>`, with its own command and
+its own Allow and Deny, oldest first (`asked_at`), and its line names the
+agent's card after the project. The buzz and the Lock Screen card stay on an
+agent's oldest ask.
 Classification matches the Mac Inbox's **three kinds, named by what you
 do**, in this rank: **Answer** (a permission ask or a question), **Look at**
 (a card whose assistant has gone, or a hand-check somebody asked for),
@@ -2959,7 +2963,9 @@ never the string, and an older daemon's row decodes `false`) and `since` = the r
 `quiet_since` — the daemon's one stamp for the moment the row went quiet,
 the number its push carries too, so the two ends agree to the second;
 `generatedAt - idleSeconds` stands in against an older Mac (`Agent.
-quietSince` decodes 0), and it is the inbox's `since` as well.
+quietSince` decodes 0), and it is the inbox's `since` as well, except on a
+permission entry: the list dates that by the ask's own `asked_at`, while the
+card keeps the row's moment, the Mac's figure.
 `plan(current: subject:)` is the whole decision: nothing → something
 starts, changed updates, empty ends, equal (every key but a `since` drift
 under 2 s) is no step. **`current` is what is standing, not what was

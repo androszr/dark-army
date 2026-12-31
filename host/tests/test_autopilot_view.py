@@ -193,6 +193,18 @@ def test_needs_you_goal_level_items_and_empty():
     assert kinds(parked) == ["goal_decision"]
 
 
+def test_a_goals_own_permission_says_waiting_on_you():
+    d = detail([kid(1)], permission_ids={"g1"})
+    assert d["header"]["state"] == "waiting"
+    assert d["header"]["state_words"] == "Waiting on you"
+    assert kinds(d) == ["permission"]
+    assert d["needs_you"][0]["card_id"] == "g1"
+    assert d["needs_you"][0]["words"] == (
+        "The goal's own agent waits for a permission answer")
+    listed = av.goal_list([goal()], NOW, permission_ids={"g1"})[0]
+    assert listed["state_words"] == "Waiting on you"
+
+
 def test_trouble_from_cards_and_long_waits():
     d = detail([
         kid(1, done_at=NOW - 4000, updated_at=NOW - 1000),  # 50 min wait

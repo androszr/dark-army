@@ -127,6 +127,15 @@ final class AskPressTests: XCTestCase {
         await press.verdict(try item("p-r2"), behavior: "allow", client: client)
         press.verdicts.flush()
         XCTAssertEqual(written(PhoneActions.permissionVerdict).count, 2)
+
+        // Answered elsewhere while held: the line lands on the agent's row.
+        try show(permissions: ["r3"])
+        await press.verdict(try item("p-r3"), behavior: "allow", client: client)
+        client.snapshot.permissions = []
+        press.verdicts.flush()
+        XCTAssertEqual(written(PhoneActions.permissionVerdict).count, 2)
+        XCTAssertEqual(press.note(try item("p-r3"), snapshot: client.snapshot),
+                       AskRules.answeredAlready)
     }
 
     /// Two presses under one id within the wait: the later one takes the

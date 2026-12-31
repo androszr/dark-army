@@ -74,6 +74,8 @@ final class PhoneInboxTests: XCTestCase {
         }
     }
 
+    /// A session's other entries collapse into its permission asks, and each
+    /// open ask keeps its own.
     func testRepeatedSessionCollapsesToOnePermission() throws {
         let snap = try snapshot("""
         {
@@ -83,15 +85,17 @@ final class PhoneInboxTests: XCTestCase {
             "waiting": [{"session_id":"dup","nickname":"Wait","project":"P"}]
           },
           "permissions": [
-            {"request_id":"a","session_id":"dup","tool_name":"Read"},
-            {"request_id":"b","session_id":"dup","tool_name":"Write"}
+            {"request_id":"b","session_id":"dup","tool_name":"Write","asked_at":200},
+            {"request_id":"a","session_id":"dup","tool_name":"Read","asked_at":100}
           ],
           "notifications": [{"session_id":"dup","message":"n"}]
         }
         """)
         let items = snap.decisionItems
-        XCTAssertEqual(items.count, 1)
-        XCTAssertEqual(items[0].wire, .permission)
+        XCTAssertEqual(items.map(\.wire), [.permission, .permission])
+        XCTAssertEqual(items.map(\.requestId), ["a", "b"])
+        XCTAssertEqual(items.map(\.id), ["s:dup#a", "s:dup#b"])
+        XCTAssertEqual(items.map(\.since), [100, 200])
         XCTAssertEqual(items[0].target.key, "s:dup")
         XCTAssertEqual(items[0].category, .running)
         XCTAssertEqual(snap.permissions.count, 2)
