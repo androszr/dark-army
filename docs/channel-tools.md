@@ -458,6 +458,9 @@ they did not have:
   `change` (string, `maxLength` 3900, the person's words whole, never cut and
   never in the diary): the card goes back to Backlog with them, and `start` is
   the next press.
+  `deploy_stop`, `deploy_note` and `deploy_answer` take `root` and `run_id`
+  (string, at most 16; forwarded), `deploy_note` its words and
+  `deploy_answer` its choice in `text`.
   `message` takes `target` (`building`, the default, or `review`, the card's
   review or Review & merge session), and the Chief Agent may call `message`
   alone, with `persons_word` and never `question`. Each refusal says which reason it was
@@ -594,10 +597,11 @@ they did not have:
 - `dark_army_waiting` — **the Chief Agent's `/waiting`**
   (`chief_waiting_request`, `docs/chief-agent.md`, *Typing /waiting*). One
   field, `action`: `show`, `more` or `answer`; **none for an answer**, which
-  Dark Army reads from the person's own typed line. Each question has a
-  lasting number and each answer a code (`47A`). A risky decision (a test
-  limit included) is answered from here only by one code sent alone, which
-  Dark Army carried in itself (`docs/chief-agent.md`, *Risky ones*). The list
+  Dark Army reads from the person's own typed line, in plain words or as a
+  code (`47A`), against a lasting number. A risky decision (a test limit
+  included) is answered at once only from a line Dark Army carried in itself;
+  any other clear risky answer waits for one press on the Mac or iPhone
+  (`docs/chief-agent.md`, *Risky ones*, *The confirming entry*). The list
   and the answer's text are printed as returned. Only the Chief Agent's
   session is answered, proved by the channel's secret; it lists on Claude
   only, last, after `dark_army_cancel_card`, and the channel waits

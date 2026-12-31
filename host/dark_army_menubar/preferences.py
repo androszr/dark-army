@@ -107,6 +107,9 @@ DEFAULTS = {
     # The Delivery Agent may put its own checked repairs on main
     # (daemon_factory_fix.py). Off by default: only the person turns it on.
     "factory_fixes": False,
+    # A deploy whose GitHub check goes red repairs and pushes by itself
+    # (`docs/deploy.md`); off, it asks whoever pressed Deploy.
+    "deploy_repairs": False,
     # Learned command facts (repo_facts.py): a spelling that failed "not found"
     # and then a working variant, seen in three separate sessions, is told to
     # new sessions in that project at their start. Only the commands agents

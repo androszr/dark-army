@@ -599,8 +599,9 @@ def rerun_rule(reruns=CI_RERUNS, step: str = "ci") -> str:
             "cancel a run.")
 
 
-def ci_how(reruns=CI_RERUNS) -> str:
-    """The deploy's fourth step, `ci`."""
+def ci_how(reruns=CI_RERUNS, repairs: bool = False) -> str:
+    """The deploy's fourth step, `ci`: on a red run it asks, or with
+    `repairs` it repairs once by itself."""
     return (
         "only after STEP push is done: when the project has "
         ".github/workflows and gh answers gh auth status, list the runs the "
@@ -613,7 +614,7 @@ def ci_how(reruns=CI_RERUNS) -> str:
         "<id> --exit-status, in a background shell or repeated short waits, "
         "since a build can take 20 minutes), except a dropped one the next "
         "rule leaves waiting. " + rerun_rule(reruns) + " "
-        + CI_REPAIR + " Write "
+        + (CI_REPAIR + " " + NO_CANCEL if repairs else CI_ASK) + " Write "
         "STEP ci: done — <each workflow and how it ended, with any re-runs "
         "and the repair> when every run passed, STEP ci: waiting — as above "
         "when nothing failed by itself and a dropped run is being tried "
@@ -623,23 +624,83 @@ def ci_how(reruns=CI_RERUNS) -> str:
     )
 
 
-#: The deploy's one repair round after the push: a run that failed in its
-#: own steps is read, its root cause named and fixed once, and pushed again.
-#: Added 14 Dec 2026: three releases in a row went red on CI with tests that
-#: held on the Mac and not on GitHub's runner, each left for a person to fix.
+#: A repair may make a test less strict: that is always said.
+TEST_RULE = (
+    "A repair that changes how a test judges (a limit, a tolerance, what is "
+    "measured, a skip, a removed check) is added to findings.md as its own "
+    "NOTE finding whose line begins \"Changes how a test judges:\" with "
+    "what it judged before and what it judges now, and the commit message "
+    "says so."
+)
+
+#: A push to the branch cancels the run already in progress on it, so a repair
+#: waits for runs somebody else started.
+NO_CANCEL = (
+    "Before pushing a repair, list the branch's runs (gh run list --branch "
+    "<branch> --limit 20 --json databaseId,name,status,headSha,event). While "
+    "any is queued or in progress, wait for it to end, up to 60 minutes. "
+    "Never cancel one. Still running after that, or the list cannot be read: "
+    "do not push, and write STEP ci: failed naming the run and the repair "
+    "commit left unpushed."
+)
+
+#: The answer's two words, the question's buttons and the Lead's choice.
+CI_YES = "Repair and push"
+CI_NO = "Leave it red"
+
+#: How a repair is made, after a yes or with the switch on.
+_CI_FIX = (
+    "make the smallest fix to the code or the test (a test that holds only "
+    "on this Mac \u2014 it reads the screen with OCR, follows Reduce Motion "
+    "or another accessibility setting, needs a key window or a real "
+    "display, or times the wall clock \u2014 adapts to the runner or skips "
+    "there with its reason, and still proves what it proved on a Mac where "
+    "it can run), run the tests that cover it, commit exactly those files by "
+    "name, push again the same way (never --force) and follow the runs the "
+    "new commit starts. One repair round only; a second failure is reported. "
+    "A failure you cannot reproduce or explain from the log is reported, "
+    "not guessed at."
+)
+
+#: The deploy's one repair round after the push, with the switch on: a run
+#: that failed in its own steps is read, its root cause named and fixed once,
+#: and pushed again. Added 14 Dec 2026: three releases in a row went red on CI
+#: with tests that held on the Mac and not on GitHub's runner, each left for a
+#: person to fix.
 CI_REPAIR = (
     "When a run failed in its own steps, read why (gh run view <id> "
-    "--log-failed) and repair it once: write STEP ci: started — <the root "
-    "cause in one line>, make the smallest fix to the code or the test (a "
-    "test that holds only on this Mac — it reads the screen with OCR, "
-    "follows Reduce Motion or another accessibility setting, needs a key "
-    "window or a real display, or times the wall clock — adapts to the "
-    "runner or skips there with its reason, and still proves what it proved "
-    "on a Mac where it can run), run the tests that cover it, commit exactly "
-    "those files by name, push again the same way (never --force) and "
-    "follow the runs the new commit starts. One repair round only; a second "
-    "failure is reported. A failure you cannot reproduce or explain from "
-    "the log is reported, not guessed at."
+    "--log-failed) and repair it once: write STEP ci: started \u2014 <the "
+    "root cause in one line>, " + _CI_FIX + " " + TEST_RULE
+)
+
+#: The default: the same failure is read and put to whoever pressed Deploy.
+CI_ASK = (
+    "When a run failed in its own steps, follow every run of the pushed "
+    "commit to its end, read why the failed one failed (gh run view <id> "
+    "--log-failed), and change, commit and push nothing. Write STEP ci: "
+    "started \u2014 waiting for an answer: <the failed test and why>, and "
+    "never STEP ci: waiting or DONE while the question is open. Then end your "
+    "turn on a question that names the failed job and test, the cause, the "
+    "files and the change you would make, whether that changes how a test "
+    "judges, any other run in progress on the branch, and how many commits "
+    "landed since the push would travel with it. End that message with the "
+    "two marker lines, a <!-- bob-tldr: ... --> summary and "
+    f"<!-- bob-actions: {CI_YES} | {CI_NO} -->. Do not use a pop-up question. "
+    "Only the person's own clear yes, or the line from Dark Army that begins "
+    "\"From Dark Army, the answer from\", allows the repair. Silence, a "
+    "timeout, a note from Dark Army or anything unclear is not a yes: read "
+    "it, then ask again. On yes: write a new STEP ci: started \u2014 "
+    "repairing: <cause> first, then " + _CI_FIX + " Before that push, run "
+    "the security step again over everything outgoing, and add to findings.md "
+    "rather than replace the first pass's findings. When that pass finds a "
+    "BLOCK or fails, do not push the repair: write STEP ci: failed \u2014 "
+    "<the BLOCK>, repair not pushed, and DONE. This overrides the STEP push: "
+    "skipped rule: never rewrite the first push's security, commit or push "
+    "lines. A second failure is "
+    "reported, never repaired and never asked about. On no: write STEP ci: "
+    "failed \u2014 <cause>, left red on <who>'s answer and DONE. This one "
+    "question wins over any skill that says to ask nothing. " + TEST_RULE
+    + " " + NO_CANCEL
 )
 
 
@@ -678,11 +739,9 @@ FULL_SUITE = (
 )
 
 
-_CI_HOW = ci_how(CI_RERUNS)
-
-
 def steps_for(*, remote: str, branch: str, vis: str, tracked: bool = True,
-              card_titles=None, ci_reruns=CI_RERUNS) -> list:
+              card_titles=None, ci_reruns=CI_RERUNS,
+              repairs: bool = False) -> list:
     """The deploy run's four steps, in order: security, commit, push and
     the watch of the checks the push started (`ci`).
     `remote` and `branch` have passed `safe_name` / `safe_branch`; no card
@@ -712,7 +771,7 @@ def steps_for(*, remote: str, branch: str, vis: str, tracked: bool = True,
                 f"— never --force; when the remote has moved on, write STEP "
                 f"push: failed with git's words and stop"},
         {"id": "ci", "label": "Watch the remote's checks",
-         "how": ci_how(ci_reruns)},
+         "how": ci_how(ci_reruns, repairs)},
     ]
 
 
@@ -726,6 +785,7 @@ def prompt(run: dict) -> str:
     steps = list(run.get("steps") or [])
     remote = str(run.get("remote") or "")
     vis = str(run.get("visibility") or "unset")
+    asks = not any(CI_REPAIR in str(s.get("how") or "") for s in steps)
     lines = [
         "/review remote",
         "",
@@ -735,12 +795,14 @@ def prompt(run: dict) -> str:
         f"- Remote: {remote} ({vis})",
         f"- Write `{review_run.FINDINGS_NAME}` in that folder in the "
         "report's own format (VERDICT line first, then the graded findings). "
-        "Do not wait for anything and do not ask anything.",
+        "Do not wait for anything and do not ask anything"
+        + (" except the one question the `ci` step describes." if asks
+           else "."),
         "- Then fix every BLOCK and FIX finding yourself, keeping each fix "
         "as small as the finding. Leave WARN and NOTE findings alone. A "
         "FIX finding you judge wrong is not fixed: say why in one line of "
         "`steps.md` as `STEP fix: skipped — <why>`. Run the tests that cover "
-        "what you touched.",
+        "what you touched. " + TEST_RULE,
         "- " + FULL_SUITE,
         "- Then perform exactly these authorised steps, in order:",
         review_run.authorised_block(steps),
@@ -758,6 +820,19 @@ def prompt(run: dict) -> str:
         "- Never signal the pty broker.",
     ]
     return "\n".join(lines)
+
+
+def note_line(label: str, text: str) -> str:
+    """A Lead's note as it is typed: the fixed head comes first, so no words
+    in it can read as an answer."""
+    return (f"From Dark Army, a note from {label}, not an answer; it allows "
+            f"no change, commit or push: {text}")
+
+
+def answer_line(label: str, choice: str) -> str:
+    """The pressing Lead's answer as it is typed."""
+    return (f"From Dark Army, the answer from {label}, who pressed this "
+            f"Deploy: {choice}")
 
 
 def run_line(run: Optional[dict]) -> dict:

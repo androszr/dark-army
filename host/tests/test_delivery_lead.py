@@ -143,9 +143,10 @@ def test_opening_it_is_the_persons_and_the_switch_is_theirs_alone():
     assert "delivery_open" in cls.LAN_ACTIONS
     assert "delivery_open" in cls.REMOTE_ACTIONS
     assert "delivery_open" in cls.BOT_NEVER_ACTIONS
-    assert "set_factory_fixes" in setting_asks.HANDS_ONLY
-    for door in (cls.LAN_ACTIONS, cls.REMOTE_ACTIONS):
-        assert "set_factory_fixes" not in door
+    for switch in ("set_factory_fixes", "set_deploy_repairs"):
+        assert switch in setting_asks.HANDS_ONLY
+        for door in (cls.LAN_ACTIONS, cls.REMOTE_ACTIONS):
+            assert switch not in door
 
 
 @pytest.mark.asyncio

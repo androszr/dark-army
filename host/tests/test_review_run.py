@@ -54,6 +54,9 @@ def test_a_stop_verdict_and_a_ship_verdict():
     assert review_run.parse_findings("VERDICT: SHIP\nnothing worth acting on")[
         "verdict"] == "SHIP"
     assert review_run.parse_findings(REPORT)["verdict"] == "STOP"
+    # No verdict line is not a report.
+    assert review_run.parse_findings("FIX · something\n") is None
+    assert review_run.parse_findings("") is None
 
 
 def test_a_finding_with_no_where_has_an_empty_one():
@@ -61,11 +64,6 @@ def test_a_finding_with_no_where_has_an_empty_one():
     assert third["grade"] == "WARN"
     assert third["where"] == ""
     assert third["fix"] == "log the retry"
-
-
-def test_no_verdict_line_is_not_a_report():
-    assert review_run.parse_findings("FIX · something\n") is None
-    assert review_run.parse_findings("") is None
 
 
 def test_long_lines_are_clamped():
@@ -216,15 +214,11 @@ def test_the_prompt_lists_only_the_ticked_steps_and_denies_the_rest():
     assert "Not authorised in this run: push, rebuild, restart, testflight." in text
     assert "any step not listed here is not authorised" in text.lower()
     assert "Never signal the pty broker" in text
-
-
-def test_the_prompt_with_no_steps_authorises_nothing():
+    # No steps authorises nothing.
     text = review_run.prompt(_run())
     assert "No after-steps are authorised." in text
     assert "Not authorised in this run: commit, push" in text
-
-
-def test_the_continue_line_is_one_short_printable_line():
+    # The continue line is one short printable line.
     line = review_run.continue_line(_run([{"id": "commit", "label": "c", "how": "h"}]),
                                     [2, 3])
     assert "\n" not in line and "\r" not in line
@@ -245,9 +239,9 @@ def test_records_round_trip_keeping_an_unknown_key_and_defaulting_a_missing_one(
     sparse = review_run.load_records(path)[0]
     assert sparse["state"] == "reviewing" and sparse["findings"] == []
     assert sparse["handle"] == "" and sparse["picks"] == []
-
-
-def test_a_corrupt_or_missing_file_reads_as_no_runs(tmp_path):
+    assert not sparse["pressed_by"] and not sparse["stopped_by"]
+    assert sparse["asked_at"] == 0.0 and not review_run.asking(sparse)
+    # A corrupt or missing file is no runs.
     assert review_run.load_records(tmp_path / "nope.json") == []
     bad = tmp_path / "bad.json"
     bad.write_text("{not json")
