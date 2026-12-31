@@ -458,6 +458,9 @@ they did not have:
   `change` (string, `maxLength` 3900, the person's words whole, never cut and
   never in the diary): the card goes back to Backlog with them, and `start` is
   the next press.
+  `deploy_stop`, `deploy_note` and `deploy_answer` take `root` and `run_id`
+  (string, at most 16; forwarded), `deploy_note` its words and
+  `deploy_answer` its choice in `text`.
   `message` takes `target` (`building`, the default, or `review`, the card's
   review or Review & merge session), and the Chief Agent may call `message`
   alone, with `persons_word` and never `question`. Each refusal says which reason it was

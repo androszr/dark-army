@@ -448,8 +448,9 @@ Deploy and nobody will pick: everything above holds except the wait. Write
 `findings.md`, then fix every BLOCK and FIX finding yourself at once (skip steps
 3 and 4 above), then perform the listed steps in order. The security step comes
 first, and a failed security step or any BLOCK left unfixed means `STEP push:
-skipped` and no push. Write `DONE` last, and do not offer cards or end on a
-question: a deploy ends on its ledger.
+skipped` and no push. Write `DONE` last and do not offer cards; ask nothing
+except the one question the `ci` step describes, and otherwise end on the
+ledger, never on a question.
 
 ## Ending the turn
 

@@ -477,7 +477,8 @@ every BLOCK and FIX finding yourself at once (skip steps 3 and 4 above). Before 
 step, run every suite the project's CI runs, whole (`.github/workflows` names them), not only the
 covering tests: repository-wide guards (budgets, allowlists) fail on untouched files. A failure is
 a BLOCK. The security step comes first, and a failed security step, a red suite or any BLOCK left
-unfixed means `STEP push: skipped` and no push. Write `DONE` last; offer no cards, ask nothing.
+unfixed means `STEP push: skipped` and no push. Write `DONE` last; offer no cards, and ask
+nothing except the one question the `ci` step describes.
 
 ## Ending the turn
 

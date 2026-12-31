@@ -96,6 +96,11 @@ older ones and removes their folders.
   `review_run.pty_name(run_id)` (`end_mission`'s rule); an unconfirmed close
   keeps the record (`REVIEW_CLOSE_FAILED_REFUSAL`); a second End is
   `REVIEW_ENDED_REFUSAL`.
+- **A deploy record also holds** `pressed_by`, `pressed_tab`,
+  `pressed_terminal`, `pressed_label`, `stopped_by`, `told_lead` and
+  `asked_at` (none published; `docs/deploy.md`, *A red test after the push
+  asks first*). A terminal that exits with `stopped_by` set reads `error`
+  *stopped by <name>* instead of *terminal closed*.
 - **A clean deploy ends itself** (`_flush_finished_deploys`, on the full
   snapshot push) → `ended`, by End's own close and identity check. Until
   16 Dec 2026 only a press closed a finished run, so every deploy left its

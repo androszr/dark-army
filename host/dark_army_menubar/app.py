@@ -1055,6 +1055,8 @@ class BobCompanionApp(rumps.App, DaemonObserver):
             # The Delivery Agent's own repairs (daemon_factory_fix.py). Off
             # until pressed.
             "factory_fixes": bool(prefs.get("factory_fixes", False)),
+            # A deploy's own repair of a red test. Off until pressed.
+            "deploy_repairs": bool(prefs.get("deploy_repairs", False)),
             # The repo-economy switches: learned command facts, the stuck-turn
             # watch, unused-tool-server suggestions (all on) and the nudge
             # (off until the person turns it on).
@@ -1379,6 +1381,8 @@ class BobCompanionApp(rumps.App, DaemonObserver):
             self._settings.get("fast_track", False))
         self._daemon.factory_fixes_enabled = bool(
             self._settings.get("factory_fixes", False))
+        self._daemon.deploy_repairs_enabled = bool(
+            self._settings.get("deploy_repairs", False))
         self._feed_maintenance()
         self._daemon.typed_reply_enabled = bool(
             self._settings.get("typed_reply", False))
@@ -3078,6 +3082,14 @@ class BobCompanionApp(rumps.App, DaemonObserver):
         save_preferences(updates={"factory_fixes": enabled})
         if self._daemon:
             self._daemon.factory_fixes_enabled = enabled
+
+    def _set_deploy_repairs(self, enabled: bool) -> None:
+        """Whether a deploy may repair a red test and push by itself. Read
+        when a deploy starts."""
+        self._settings["deploy_repairs"] = enabled
+        save_preferences(updates={"deploy_repairs": enabled})
+        if self._daemon:
+            self._daemon.deploy_repairs_enabled = enabled
 
     def _feed_maintenance(self) -> None:
         """Hand the daemon the maintenance schedule's three facts from
@@ -5273,6 +5285,7 @@ class BobCompanionApp(rumps.App, DaemonObserver):
         "set_chief_rebuilds":         lambda app, v: app._set_chief_rebuilds(bool(v)),
         "set_fast_track":             lambda app, v: app._set_fast_track(bool(v)),
         "set_factory_fixes":          lambda app, v: app._set_factory_fixes(bool(v)),
+        "set_deploy_repairs":         lambda app, v: app._set_deploy_repairs(bool(v)),
         "set_maintenance":            lambda app, v: app._set_maintenance(bool(v)),
         "set_maintenance_chore":      lambda app, v: app._on_maintenance_request(v),
         "set_maintenance_docs":       lambda app, v: app._set_maintenance_chore("docs", bool(v)),

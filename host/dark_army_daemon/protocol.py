@@ -366,7 +366,10 @@ _PEER_RE = re.compile(
 
 #: How a line Dark Army itself puts into a session opens. Nobody typed it.
 _OWN_PROMPTS = ("BRIEFING from Dark Army", "AUTOPILOT:", "ANALYTICS REVIEW ",
-                "Goal thread: ", "From Dark Army, for the card")
+                "Goal thread: ", "From Dark Army, for the card",
+                "From Dark Army, about the deploy you pressed",
+                "From Dark Army, a note from ",
+                "From Dark Army, the answer from ")
 
 
 def _is_own_prompt(text: str) -> bool:

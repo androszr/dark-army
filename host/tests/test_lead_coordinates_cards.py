@@ -10,8 +10,8 @@ from unittest.mock import AsyncMock
 
 import pytest
 
-from dark_army_daemon import (board_queue, channel_server, chief, daemon_handoff_verbs as hv,
-                              merges)
+from dark_army_daemon import (agent_wakes, board_queue, channel_server, chief,
+                              daemon_handoff_verbs as hv, merges)
 from tests.test_mission_control import (  # noqa: F401 — fixtures
     checkout, daemon)
 
@@ -75,15 +75,6 @@ def _routine(question="Which colour?", **kw):
     return _card(column="in_progress", decision_question=question,
                  decision_session_id=kw["session_id"],
                  decision_mark=board_queue.routine_stamp(question), **kw)
-
-
-def test_pick_is_on_the_tool_with_the_persons_quote():
-    """A Lead chooses only in a routine pop-up, or hands on the person's own
-    answer (`test_lead_words.py`)."""
-    properties = channel_server.HANDOFF_TOOL["inputSchema"]["properties"]
-    assert "pick" in channel_server.HANDOFF_ACTIONS
-    assert "pick" in hv.CARD_ACTIONS
-    assert {"picks", "persons_word", "question"} <= set(properties)
 
 
 # --- coordination ---------------------------------------------------------------
@@ -279,20 +270,6 @@ async def test_a_gone_tab_leaves_the_question_with_bob(daemon, monkeypatch):
 # --- the words ------------------------------------------------------------------
 
 
-def test_the_lead_brief_says_it_answers_and_coordinates():
-    flat = " ".join((REPO / "docs" / "mission-control-brief.md").read_text().split())
-    assert "**Most questions never go up: you answer them.**" in flat
-    assert "## A card you coordinate, end to end" in flat
-    assert 'marked routine' in flat
-    assert "Only a **critical** question goes to the Chief Agent" in flat
-
-
-def test_the_chief_brief_hands_a_whole_run_in_one_delegation():
-    flat = " ".join((REPO / "docs" / "chief-agent-brief.md").read_text().split())
-    assert "hand a card's whole run in **one** delegation" in flat
-    assert "a `\u21e2` line is never yours to act on" in flat
-
-
 def test_the_contract_names_every_kind():
     doc = (REPO / "docs" / "chief-agent.md").read_text()
     for kind in chief.COORDINATION_KINDS:
@@ -303,3 +280,52 @@ def test_the_contract_names_every_kind():
             if line.startswith("| `lead_coordination_routed`")]
     for kind in chief.COORDINATION_KINDS:
         assert f"`{kind}`" in row
+    # The Lead brief says it answers and coordinates.
+    flat = " ".join((REPO / "docs" / "mission-control-brief.md").read_text().split())
+    assert "**Most questions never go up: you answer them.**" in flat
+    assert "## A card you coordinate, end to end" in flat
+    assert 'marked routine' in flat
+    assert "Only a **critical** question goes to the Chief Agent" in flat
+    # The Chief Agent's brief hands a whole run over.
+    flat = " ".join((REPO / "docs" / "chief-agent-brief.md").read_text().split())
+    assert "hand a card's whole run in **one** delegation" in flat
+    assert "a `\u21e2` line is never yours to act on" in flat
+    # pick is on the tool, with the person's quote.
+    """A Lead chooses only in a routine pop-up, or hands on the person's own
+    answer (`test_lead_words.py`)."""
+    properties = channel_server.HANDOFF_TOOL["inputSchema"]["properties"]
+    assert "pick" in channel_server.HANDOFF_ACTIONS
+    assert "pick" in hv.CARD_ACTIONS
+    assert {"picks", "persons_word", "question"} <= set(properties)
+
+
+@pytest.mark.asyncio
+async def test_a_deploys_question_goes_once_to_the_lead_that_pressed(
+        daemon, monkeypatch):
+    d, _ = daemon
+    _events, _pushed, queued = _lead(d, monkeypatch, [_card()])
+    monkeypatch.setattr(d, "_delegate_tab_handle", lambda tab: "h-lead")
+    run = {"id": "aaaa1111", "mode": "deploy", "state": "fixing",
+           "root": "/p/bob", "project": "bob", "pressed_by": "person",
+           "pressed_tab": "main", "pressed_terminal": "h-lead",
+           "told_lead": "", "ledger": [{"id": "ci", "status": "started",
+                                        "words": "waiting for an answer: "
+                                                 "the timing test"}]}
+    d._review_runs.append(run)
+    await d._chief_pass(1000.0)                      # baseline
+    await d._chief_pass(1010.0)                      # the person pressed
+    run.update(pressed_by="lead", pressed_terminal="h-gone")
+    await d._chief_pass(1020.0)
+    assert queued == []
+    run.update(pressed_terminal="h-lead")
+    await d._chief_pass(1030.0)
+    await d._chief_pass(1040.0)
+    assert len(queued) == 1
+    tab, text = queued[0]
+    assert tab == "main" and text.startswith(chief.DEPLOY_ASK_HEAD)
+    assert "The run's own words: \"waiting for an answer: the timing test\"" in text
+    assert "the timing test" in text and "deploy_answer" in text
+    assert "aaaa1111" in text and "/p/bob" in text
+    assert "Repair and push" in text and "Leave it red" in text
+    assert chief._clean_entry({"text": text})["kind"] == "milestone"
+    assert agent_wakes.cause_of(text) == "milestone"
