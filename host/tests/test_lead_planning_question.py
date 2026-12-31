@@ -77,6 +77,7 @@ async def test_the_report_end_to_end(plan):
     assert ok, detail
     assert plan.typed == ["2"]
     assert ("bob", "Bravo chose in the pop-up: 2") in plan.notes
+    await _hook(plan, "tool_done", "PostToolUse", tool_name="AskUserQuestion")
     await _hook(plan, "tool_use", "PreToolUse", tool_name="Read")
     assert plan.route() is None and not plan.with_who()
     closed = plan.names("lead_route_closed")

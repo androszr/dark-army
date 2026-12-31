@@ -26,13 +26,6 @@ FAST_CLOCKS = {
 CLOCK = re.compile(r"TimelineView\((?:\.animation|AnimationTimelineSchedule\()"
                    r"(?:\(?minimumInterval:\s*([^,)]+))?")
 
-#: The phone files whose `TimelineView` may enclose a `List`, and why.
-CLOCKS_AROUND_A_LIST = {
-    # The Agents page: its rows hold no clock but the line shown during a
-    # pull to refresh, measured without a lock on 30 Dec 2026.
-    "FleetView.swift",
-}
-
 
 def _code(path: Path) -> str:
     return re.sub(r"^\s*//.*$", "", path.read_text(encoding="utf-8"), flags=re.M)
@@ -99,10 +92,10 @@ def test_no_new_fast_clock():
         f"draws changes, or use LayerLoop ({RULES})")
     support = _code(PANEL / "CommComposerSupport.swift")
     assert "static let tick: TimeInterval = 0.5" in support
-    around = {p.name for p in PHONE.glob("*.swift") if _clock_holds_a_list(_code(p))}
-    assert around == CLOCKS_AROUND_A_LIST, (
-        f"{sorted(around ^ CLOCKS_AROUND_A_LIST)}: a clock around a list locks the phone's "
-        f"layout for seconds on every update; stand the clock beside the list ({RULES})")
+    around = sorted(p.name for p in PHONE.glob("*.swift") if _clock_holds_a_list(_code(p)))
+    assert not around, (
+        f"{around}: a clock around a list lays the phone's whole list out on every "
+        f"update; stand the clock beside the list ({RULES})")
 
 
 def test_the_decorations_stay_with_core_animation():

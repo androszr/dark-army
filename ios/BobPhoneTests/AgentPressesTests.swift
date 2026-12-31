@@ -29,7 +29,7 @@ final class AgentPressesTests: XCTestCase {
         let defaults = UserDefaults(suiteName: suite)!
         defaults.removePersistentDomain(forName: suite)
         return AgentPresses(
-            presses: LookPresses(hold: VerdictHold(seconds: 0.2)),
+            presses: LookPresses(hold: VerdictHold(seconds: 0.05)),
             authorise: { asked?(); return authorised },
             isAway: { _ in away },
             send: { [unowned self] _, verb, session in
@@ -44,7 +44,7 @@ final class AgentPressesTests: XCTestCase {
     }
 
     private func settle() async {
-        try? await Task.sleep(nanoseconds: 600_000_000)
+        try? await Task.sleep(nanoseconds: 150_000_000)
     }
 
     /// Waits for the send that is due, however slow the machine.
@@ -273,7 +273,7 @@ final class AgentPressesTests: XCTestCase {
         await agent.deliver(.close, session: session, client: client)
         answer = PhoneActionResult(ok: true, detail: "")
         await agent.deliver(.stop, session: session, client: client)
-        let again = AgentPresses(presses: LookPresses(hold: VerdictHold(seconds: 0.2)),
+        let again = AgentPresses(presses: LookPresses(hold: VerdictHold(seconds: 0.05)),
                                  defaults: UserDefaults(suiteName: suite)!)
         XCTAssertEqual(again.note(for: session, client: client)?.text, "no longer paired")
         again.putAway(session: session, client: client)

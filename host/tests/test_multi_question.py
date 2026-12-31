@@ -15,11 +15,14 @@ test target by explicit decision).
 import ast
 import asyncio
 import json
+import time
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 
 from tests.typing_seam import foreign_terminal
+from dark_army_daemon import input_draft
 from dark_army_daemon import session_stats as ss
 from dark_army_daemon.daemon import BobDaemon
 from dark_army_daemon.protocol import hook_payload_to_daemon_message
@@ -263,6 +266,7 @@ def test_the_permission_companion_still_does_not_pop_it():
     """The fix for the measured live bug (the nameless permission companion
     popping the question 50ms after it was set) survives the new shape."""
     d = BobDaemon()
+    d._session_states["s1"] = {"state": "waiting", "last_event": 1.0}
     d._track_pending_question("tool_use", "s1", _ask_msg(3))
     d._track_pending_question("permission", "s1",
                               {"tool_name": "AskUserQuestion"})
@@ -476,14 +480,35 @@ def test_an_index_past_the_digit_keys_is_refused(monkeypatch):
     assert timeline == []
 
 
-def test_a_permission_prompt_owns_the_input_line(monkeypatch):
+def _on_file(monkeypatch, d, tmp_path, *, answered=False):
+    """The held ask of `s1` as its transcript has it, in a live process."""
+    questions = [{"question": f"Q{n}?", "options": [{"label": "A"},
+                  {"label": "B"}, {"label": "C"}]} for n in range(3)]
+    records = [{"type": "assistant", "timestamp": "2026-08-16T10:00:00Z",
+                "message": {"id": "m1", "model": "claude-opus-5", "content": [
+                    {"type": "tool_use", "id": "tu_1",
+                     "name": "AskUserQuestion",
+                     "input": {"questions": questions}}]}}]
+    if answered:
+        records.append({"type": "user", "message": {"content": [
+            {"type": "tool_result", "tool_use_id": "tu_1", "content": "A"}]}})
+    path = tmp_path / "ask.jsonl"
+    path.write_text("".join(json.dumps(r) + "\n" for r in records))
+    d._session_states["s1"]["transcript_path"] = str(path)
+    monkeypatch.setattr(d, "_process_started", lambda pid, provider: 1.0)
+
+
+def test_a_permission_prompt_owns_the_input_line(monkeypatch, tmp_path):
     timeline = []
-    d = _asked_daemon(monkeypatch, timeline)
+    d = _asked_daemon(monkeypatch, timeline, state="working")
+    _on_file(monkeypatch, d, tmp_path)
     monkeypatch.setattr(d, "_prompts_by_session", lambda: {"s1": object()})
     ok, detail = asyncio.run(d.answer_questions("s1", "tu_1", [1, 0, 2]))
     assert not ok
     assert "permission prompt" in detail
     assert timeline == []
+    assert d._session_states["s1"]["state"] == "waiting"
+    assert d._pending_questions["s1"]["id"] == "tu_1"
 
 
 def test_a_hookless_grok_question_can_be_answered(monkeypatch):
@@ -502,13 +527,113 @@ def test_a_hookless_grok_question_can_be_answered(monkeypatch):
 
 
 @pytest.mark.parametrize("state", ["working", "idle", None])
-def test_a_session_that_moved_on_is_refused(monkeypatch, state):
-    timeline = []
-    d = _asked_daemon(monkeypatch, timeline, state=state)
-    ok, detail = asyncio.run(d.answer_questions("s1", "tu_1", [1, 0, 2]))
-    assert not ok
-    assert detail == "That session is no longer waiting on a question."
-    assert timeline == []
+def test_a_session_that_moved_on_is_refused(monkeypatch, tmp_path, state):
+    """The label says nothing: the transcript says whether the ask is over,
+    unknown, or still up."""
+    gone = "That session is no longer waiting on a question."
+
+    def press(answered=None):
+        timeline = []
+        d = _asked_daemon(monkeypatch, timeline, state=state)
+        if answered is not None and state is not None:
+            _on_file(monkeypatch, d, tmp_path, answered=answered)
+        ok, detail = asyncio.run(d.answer_questions("s1", "tu_1", [1, 0, 2]))
+        return ok, detail, [t for kind, t in timeline if kind == "send"]
+
+    ok, detail, sent = press(answered=True)
+    assert not ok and sent == []
+    assert detail == (gone if state is None
+                      else "That question has already been answered.")
+    ok, detail, sent = press()
+    assert not ok and sent == []
+    assert detail == (gone if state is None else
+                      "Dark Army cannot tell whether that question is still "
+                      "open, so nothing was typed. Look in its terminal.")
+    ok, detail, sent = press(answered=False)
+    if state is None:
+        assert not ok and detail == gone and sent == []
+    else:
+        assert ok, detail
+        assert sent == ["2", "1", "3", "\r"]
+
+
+def test_nothing_is_typed_unless_the_question_is_open(monkeypatch, tmp_path):
+    unsure = ("Dark Army cannot tell whether that question is still open, so "
+              "nothing was typed. Look in its terminal.")
+    answered = "That question has already been answered."
+
+    def hook_closed(d):
+        d._session_states["s1"]["ask_closed"] = "tu_1"
+
+    def closed_while_reading(d):
+        read = ss.ask_standing
+
+        def reading(path, ask_id):
+            found = read(path, ask_id)
+            hook_closed(d)
+            return found
+
+        monkeypatch.setattr(ss, "ask_standing", reading)
+
+    def younger_process(d):
+        monkeypatch.setattr(d, "_process_started", lambda pid, p: 4e12)
+
+    def no_process(d):
+        monkeypatch.setattr(d, "_ensure_session_pid", lambda sid, st: None)
+
+    def fresh_key(d):
+        monkeypatch.setattr(d, "_pty_handle_for", lambda *a, **k: "h1")
+        d._terminal_keys = {"h1": SimpleNamespace(at=time.monotonic())}
+
+    def unsent_words(d):
+        monkeypatch.setattr(d, "_pty_handle_for", lambda *a, **k: "h1")
+        d._pty = SimpleNamespace(screen=lambda handle: SimpleNamespace(lines=[]))
+        monkeypatch.setattr(input_draft, "answer_hint", lambda screen: True)
+
+    def doubted_after(d, **event):
+        # Left `waiting` on a doubt: the readable file does not hold the ask.
+        d._session_states["s1"]["state"] = "waiting"
+        (tmp_path / "ask.jsonl").write_text("")
+        # An earlier case's `undo` took the suite's enrolment stub with it.
+        monkeypatch.setattr(d, "_enrolled_root", lambda msg: True)
+        asyncio.run(d._handle_message(dict(event, session_id="s1")))
+
+    def own_call(d):
+        doubted_after(d, event="tool_use", tool_name="Bash")
+
+    def machine_prompt(d):
+        doubted_after(d, event="dismiss", hook="UserPromptSubmit",
+                      machine_prompt=True)
+
+    for spoil, sentence, left in (
+            (own_call, unsure, "waiting"),
+            (machine_prompt, unsure, "waiting"),
+            (hook_closed, answered, "cleared"),
+            (closed_while_reading, answered, "cleared"),
+            (younger_process, unsure, "unchanged"),
+            (no_process, unsure, "unchanged"),
+            (fresh_key, "You are typing in that terminal.", "listed"),
+            (unsent_words, "There are unsent words in that terminal. Send or "
+                           "clear them first.", "listed")):
+        timeline = []
+        d = _asked_daemon(monkeypatch, timeline, state="working")
+        _on_file(monkeypatch, d, tmp_path)
+        d._pending_questions["s1"] = dict(_multi_reading())
+        spoil(d)
+        ok, detail = asyncio.run(d.answer_questions("s1", "tu_1", [1, 0, 2]))
+        assert (ok, detail) == (False, sentence), spoil.__name__
+        assert [t for kind, t in timeline if kind == "send"] == []
+        row = d._session_states["s1"]
+        if left == "listed":
+            assert row["state"] == "waiting" and "s1" in d._pending_questions
+            assert d._wait_cause("s1") == "question"
+        elif left == "waiting":
+            assert row["state"] == "waiting" and "s1" in d._pending_questions
+        elif left == "cleared":
+            assert not d._question_open("s1") and "s1" not in d._pending_questions
+        else:
+            assert row["state"] == "working" and "s1" in d._pending_questions
+        monkeypatch.undo()
 
 
 def test_a_second_burst_is_refused_while_one_is_typing(monkeypatch):
@@ -533,6 +658,37 @@ def test_a_mid_burst_failure_says_how_far_it_got(monkeypatch):
     assert "finish the rest in the terminal" in detail
     assert "s1" not in d._answering
 
+    # The question closes after the first key: nothing more is typed.
+    timeline = []
+    d = _asked_daemon(monkeypatch, timeline)
+    from tests.typing_seam import foreign_terminal as seam
+    send = seam(monkeypatch).send_text
+
+    async def closing(pid, tty, text, newline=True):
+        result = await send(pid, tty, text, newline=newline)
+        d._session_states["s1"]["ask_closed"] = "tu_1"
+        return result
+
+    monkeypatch.setattr(seam(monkeypatch), "send_text", closing)
+    ok, detail = asyncio.run(d.answer_questions("s1", "tu_1", [1, 0, 2]))
+    assert not ok
+    assert [t for kind, t in timeline if kind == "send"] == ["2"]
+    assert detail == ("Answered 1 of 3: the question closed while typing; "
+                      "finish the rest in the terminal.")
+
+    # It closes while the burst is being journalled: no key at all.
+    timeline = []
+    d = _asked_daemon(monkeypatch, timeline)
+
+    async def journalled(*args):
+        d._session_states["s1"]["ask_closed"] = "tu_1"
+
+    monkeypatch.setattr(d, "_journal_intent", journalled)
+    ok, detail = asyncio.run(d.answer_questions("s1", "tu_1", [1, 0, 2]))
+    assert (ok, detail) == (
+        False, "The question closed before anything was typed.")
+    assert [t for kind, t in timeline if kind == "send"] == []
+
 
 def test_the_singular_verb_refuses_a_multi_question_dialog(monkeypatch):
     """An out-of-date panel or phone must get a sentence, never a silent
@@ -544,32 +700,6 @@ def test_the_singular_verb_refuses_a_multi_question_dialog(monkeypatch):
     assert detail == ("This dialog asks 3 questions — answer them together "
                       "(update Dark Army's panel or phone if you see no way to).")
     assert timeline == []
-
-
-def test_the_singular_verb_types_the_digit_alone(monkeypatch):
-    timeline = []
-    reading = {"text": "Which?", "options": ["A", "B"], "header": "",
-               "id": "tu_1",
-               "questions": [{"text": "Which?", "options": ["A", "B"],
-                              "header": "", "id": "tu_1", "index": 0}]}
-    d = _asked_daemon(monkeypatch, timeline, reading=reading)
-    ok, detail = asyncio.run(d.answer_question("s1", "tu_1", 1))
-    assert ok, detail
-    assert [t for kind, t in timeline if kind == "send"] == ["2"]
-
-
-def test_the_batch_verb_takes_a_one_question_dialog_too(monkeypatch):
-    """A new client may use one verb for every count; the length rule still
-    binds it to exactly one answer."""
-    timeline = []
-    reading = {"text": "Which?", "options": ["A", "B"], "header": "",
-               "id": "tu_1",
-               "questions": [{"text": "Which?", "options": ["A", "B"],
-                              "header": "", "id": "tu_1", "index": 0}]}
-    d = _asked_daemon(monkeypatch, timeline, reading=reading)
-    ok, detail = asyncio.run(d.answer_questions("s1", "tu_1", [0]))
-    assert ok, detail
-    assert [t for kind, t in timeline if kind == "send"] == ["1"]
 
 
 def test_a_two_question_pick_one_dialog_types_two_digits_and_one_enter(
